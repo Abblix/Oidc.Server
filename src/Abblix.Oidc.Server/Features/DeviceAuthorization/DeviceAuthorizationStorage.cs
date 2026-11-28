@@ -214,9 +214,9 @@ public partial class DeviceAuthorizationStorage(
 
         // The device code is consumed at this point, and that is the fact the caller asked about. Tidying
         // the secondary index is a different question, so a store that refuses it does not get to take the
-        // answer away: the token endpoint calls this inside a `when` clause, where an exception becomes a
-        // server fault rather than a grant error - no tokens for a code that can never be presented again,
-        // and the end user's approval lost with it.
+        // answer away: the token endpoint calls this once the tokens are issued (DeviceCodeRedemption), where an
+        // exception becomes a server fault rather than a grant error - no tokens for a code that can never be
+        // presented again, and the end user's approval lost with it.
         //
         // The entry left behind carries its own expiry, so it goes away unattended. Removing the index
         // FIRST instead would make the fault retryable, at the cost of a window in which the user code

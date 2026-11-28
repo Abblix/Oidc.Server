@@ -26,8 +26,9 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// request asked for: another end user, a weaker authentication, or wider authorization_details.
 /// </summary>
 /// <remarks>
-/// Each of those is a specification the grant must satisfy (Specification), and the grant is judged against
-/// them twice - see <see cref="RedeemAsync"/> for why.
+/// Each of those is a specification the grant must satisfy (Specification), judged on the grant as read, which is the
+/// one the tokens are issued from; the request consumed once they are issued must still hold that grant
+/// (<see cref="BackChannelRequestRedemption"/>).
 /// </remarks>
 /// <param name="loggerFactory">Creates the logger that records a refusal the client is deliberately told nothing
 /// specific about. It writes under the grant handler's category, since the refusal is the token endpoint's answer
@@ -54,49 +55,50 @@ internal sealed partial class BackChannelGrantRedeemer(
     /// decoupled flow the end user authenticates out of band, so what the request named is compared against
     /// whoever the host reported by the time a grant is asked for.
     /// <para>
-    /// Judged twice, on two different objects, because one comparison cannot do both jobs. Before the
-    /// request is consumed, so an ordinary mismatch spends nothing - redeeming removes the stored entry.
-    /// And again on the grant the processor returned, because the processor consumes the stored request
-    /// itself, and between the earlier read and that removal a host - writing to that same storage through
-    /// the public seam - can replace what is stored. Judging only the earlier copy would approve one grant
-    /// and hand over another.
+    /// Judged on the grant as read, which is the one the tokens are issued from, so an ordinary mismatch spends
+    /// nothing.
     /// </para>
     /// </remarks>
+    /// <param name="tenant">The tenant the request is served at.</param>
+    /// <param name="authenticationRequestId">The authentication request being redeemed.</param>
+    /// <param name="request">The authenticated request, as read for this token request.</param>
+    /// <param name="clientInfo">The client redeeming it.</param>
+    /// <param name="processor">The processor of the client's delivery mode, which consumes the request.</param>
+    /// <param name="cancellationToken">Abandons the judgement when the caller stops waiting.</param>
     public async Task<Result<AuthorizedGrant, OidcError>> RedeemAsync(
         TenantDefinition tenant,
         [Credential] string authenticationRequestId,
         StoredRequest request,
         ClientInfo clientInfo,
-        IBackChannelGrantProcessor processor)
+        IBackChannelGrantProcessor processor,
+        CancellationToken cancellationToken)
     {
         var yardstick = BackChannelGrantYardstick.Of(request);
 
         if (RefuseBeforeRedemption(tenant, yardstick, clientInfo) is { } early)
             return early;
 
-        var result = await processor.ProcessAuthenticatedRequestAsync(tenant, authenticationRequestId, request);
-        if (result.TryGetFailure(out var error))
-            return error;
-
-        var grant = result.GetSuccess();
-
-        if (RefuseRedeemed(tenant, yardstick, grant, clientInfo) is { } late)
-            return late;
+        var grant = request.AuthorizedGrant;
 
         // And what the type comparison structurally cannot see: an entry of a type the request DID ask
         // for, carrying content it did not. RFC 9396 section 6.1 leaves that to the type's own validator, so this
-        // asks it - on a copy, because the question must not rewrite its own subject. Without the caller's
-        // cancellation token, because the request is already taken: giving up here would spend it and issue
-        // nothing, where finishing issues tokens a departed client simply never reads.
+        // asks it - on a copy, because the question must not rewrite its own subject.
         if (await authorizationDetailsPolicy.RefuseAsync(
-                tenant, grant, request.RequestedAuthorizationDetails, clientInfo, CancellationToken.None)
-            is not { } refusal)
-            return grant;
+                tenant, grant, request.RequestedAuthorizationDetails, clientInfo, cancellationToken)
+            is { } refusal)
+        {
+            // The reason goes to the log and a fixed string to the client: a granted-phase rejection's text is
+            // written for whoever runs the host, not for the client.
+            LogGrantedAuthorizationDetailsRefused(clientInfo.ClientId, refusal.Reason);
+            return refusal.Error;
+        }
 
-        // The reason goes to the log and a fixed string to the client: a granted-phase rejection's text is
-        // written for whoever runs the host, not for the client.
-        LogGrantedAuthorizationDetailsRefused(clientInfo.ClientId, refusal.Reason);
-        return refusal.Error;
+        // The request is consumed once tokens are issued, so a refusal its client can correct - a resource outside
+        // the grant - leaves it for the corrected token request
+        return grant with
+        {
+            Redemption = new BackChannelRequestRedemption(processor, authenticationRequestId, request, grant),
+        };
     }
 
     /// <summary>
@@ -120,33 +122,6 @@ internal sealed partial class BackChannelGrantRedeemer(
         // failed authentication attempt either way.
         if (!AcceptsRecordedLevel(yardstick, storedGrant))
             return NotTheRequiredAuthenticationLevel();
-
-        return null;
-    }
-
-    /// <summary>
-    /// Judges again, on what was actually consumed.
-    /// </summary>
-    /// <remarks>
-    /// The processor removes the stored entry and returns the grant it found there, so between the check
-    /// before redemption and that removal a host - writing to that same storage through the public seam - can
-    /// replace what is stored, which is the ordinary shape of a retried or corrected completion rather than an
-    /// attack. Approving one grant and handing over another is the whole failure this comparison exists to
-    /// prevent.
-    /// </remarks>
-    private OidcError? RefuseRedeemed(TenantDefinition tenant, BackChannelGrantYardstick yardstick, AuthorizedGrant grant, ClientInfo clientInfo)
-    {
-        if (!NamesTheRequestedEndUser(tenant, yardstick.NamedEndUsers, grant, clientInfo))
-            return NotTheRequestedEndUser();
-
-        if (!AcceptsRecordedLevel(yardstick, grant))
-            return NotTheRequiredAuthenticationLevel();
-
-        // And the same for what the grant authorises. The completion path judges this too, but a host can
-        // complete with a narrowed grant and then store a wider one before the client polls - the same
-        // window the subject comparison above exists for, and the same answer.
-        if (WidensTheRequest(yardstick.Request, grant))
-            return NotWhatTheRequestAskedFor();
 
         return null;
     }
