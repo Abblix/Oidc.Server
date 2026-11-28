@@ -7,29 +7,46 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.MultiTenancy;
+using Abblix.Oidc.Server.Features.Storages.Proto.Mappers;
 using Abblix.Utils;
+using StoredRequest = Abblix.Oidc.Server.Features.BackChannelAuthentication.BackChannelAuthenticationRequest;
 
 namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 
 /// <summary>
 /// The authenticated backchannel authentication request a grant was read from, consumed once tokens are issued for
-/// it.
+/// it, and refused when the grant consumed is not the one read.
 /// </summary>
-/// <param name="redeemer">Consumes the request and judges the grant it consumed.</param>
+/// <remarks>
+/// Between the read and the removal a host - writing to that same storage through the public seam - can replace what
+/// is stored, which is the ordinary shape of a retried or corrected completion rather than an attack. The tokens were
+/// issued from the grant as read, so they are handed over only when that is the grant consumed: approving one grant
+/// and handing over another is the failure this comparison exists to prevent (OpenID Connect Core 1.0 section
+/// 3.1.2.2).
+/// </remarks>
 /// <param name="processor">The processor of the client's delivery mode, which consumes the request.</param>
 /// <param name="authenticationRequestId">The authentication request being redeemed.</param>
-/// <param name="yardstick">What the request asked for, as read.</param>
+/// <param name="request">The request as read, whose grant the tokens are issued from.</param>
 internal sealed class BackChannelRequestRedemption(
-    BackChannelGrantRedeemer redeemer,
     IBackChannelGrantProcessor processor,
     [Credential] string authenticationRequestId,
-    BackChannelGrantYardstick yardstick) : ISingleUseRedemption
+    StoredRequest request) : ISingleUseRedemption
 {
     /// <inheritdoc />
-    public Task<OidcError?> SpendAsync(TenantDefinition tenant, ClientInfo clientInfo)
-        => redeemer.ClaimAsync(tenant, authenticationRequestId, yardstick, clientInfo, processor);
+    public async Task<OidcError?> SpendAsync(TenantDefinition tenant, ClientInfo clientInfo)
+    {
+        var result = await processor.ProcessAuthenticatedRequestAsync(tenant, authenticationRequestId, request);
+        if (result.TryGetFailure(out var error))
+            return error;
+
+        if (result.GetSuccess().IsStoredAlike(request.AuthorizedGrant))
+            return null;
+
+        return new OidcError(ErrorCodes.InvalidGrant, "The authentication request changed while it was redeemed");
+    }
 }
