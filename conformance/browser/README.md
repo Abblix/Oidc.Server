@@ -63,7 +63,7 @@ Against a suite outside dev mode, set `CONFORMANCE_TOKEN` to an API token create
 
 ## Running against the hosted suite
 
-The driver works with the OpenID Foundation's hosted suite as with a local one. Create the test plan in its web interface, then start the driver with the suite's address, a token and the deployment's sign-in:
+The driver works with the OpenID Foundation's hosted suite as with a local one. `run.ps1 -HostedSuiteUrl` runs plans there against a deployed server, starting the suite's runner and this driver with the settings below; its help lists the parameters. To drive modules started some other way, such as from the suite's web interface, start the driver alone with the suite's address, a token and the deployment's sign-in:
 
 ```
 docker build -t abblix-oidf-browser conformance/browser
