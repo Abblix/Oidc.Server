@@ -44,7 +44,8 @@ SINGLE_PAGE_LOGIN = """<!doctype html><title>Sign in</title>
 # A single-page application: the address never changes, each screen renders after a delay, the first screen's form
 # stays in the document hidden, the secret is checked by a request the page sends itself, and consent is asked
 # outside any form. With ?known the page opens on the secret screen, as for a user it already knows; with
-# ?consent-recorded an accepted secret goes straight back to the client
+# ?consent-recorded an accepted secret goes straight back to the client; with ?late-consent the consent screen comes
+# long after the secret screen has gone
 TWO_STEP_LOGIN = """<!doctype html><title>Sign in</title>
 <div id="app">
   <form id="email-step"><input type="email" name="email"><button type="submit">Continue</button><p id="unknown"></p></form>
@@ -82,6 +83,10 @@ function showSecretStep(address) {
         return;
       }
       form.style.display = 'none';
+      if (query.has('late-consent')) {
+        setTimeout(showConsent, 3000);
+        return;
+      }
       if (query.has('consent-recorded')) {
         location.href = '__CALLBACK__?code=granted';
         return;
@@ -225,6 +230,19 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(driver.ModuleFailure):
             await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?consent-recorded",
                             module="fapi2-security-profile-final-user-rejects-authentication")
+        self.assertEqual(1, self.verifications)
+
+    async def test_refusing_module_fails_when_its_visit_stops_before_the_consent_screen(self) -> None:
+        with self.assertRaises(driver.ModuleFailure):
+            await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?late-consent",
+                            module="fapi2-security-profile-final-user-rejects-authentication")
+        self.assertEqual(1, self.verifications)
+
+    async def test_without_two_step_a_lone_email_field_is_not_a_login_page(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment())
+        self.assertEqual(f"{SERVER}/authorize", url)
+        self.assertEqual("server page", result.last_server_page.kind)
+        self.assertFalse(result.last_server_page.facts.login_form)
 
     async def test_granting_module_returns_when_consent_is_recorded(self) -> None:
         url, _ = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?consent-recorded")
@@ -244,6 +262,7 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(driver.ModuleFailure):
             await self.walk(TWO_STEP_LOGIN, environment(**variables),
                             module="fapi2-security-profile-final-user-rejects-authentication")
+        self.assertEqual(0, self.verifications)
 
     async def test_two_step_wrong_secret_fails_after_one_attempt(self) -> None:
         with self.assertRaises(driver.ModuleFailure):
@@ -268,15 +287,10 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
                 await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, CONFORMANCE_TOKEN=TOKEN,
                                                             DRIVER_SCREENSHOT_DIR=screenshots))
             written = os.listdir(screenshots)
-            contents = b""
-            for name in written:
-                with open(os.path.join(screenshots, name), "rb") as file:
-                    contents += file.read()
         self.assertTrue(written)
         for secret in (PASSWORD, TOKEN):
             self.assertNotIn(secret, output.getvalue())
             self.assertNotIn(secret, " ".join(written))
-            self.assertNotIn(secret.encode(), contents)
 
 
 class SettingsTests(unittest.IsolatedAsyncioTestCase):

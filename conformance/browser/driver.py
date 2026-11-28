@@ -460,6 +460,9 @@ class ModuleDriver:
             log(self.scope, "click", f"sign-out on {current}")
             await page.locator("#sign-out").first.click()
             return True
+        if walk.refusal_pending:
+            raise ModuleFailure(f"the driver signed in to refuse on the consent screen, but the visit stopped on "
+                                f"{current}, which shows neither CONSENT_GRANT_SELECTOR nor CONSENT_REFUSE_SELECTOR")
         # A page of the server under test that neither asks to sign in nor to confirm a logout and does not
         # move on: an error page or a logged-out page, the one a module expecting a screenshot wants
         walk.last_server_page = await self.capture(page, "server page")
