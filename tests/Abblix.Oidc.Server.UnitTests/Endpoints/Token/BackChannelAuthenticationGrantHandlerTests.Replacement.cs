@@ -74,6 +74,40 @@ public partial class BackChannelAuthenticationGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
     }
 
+    /// <summary>
+    /// A host whose storage hands out the instance it holds replaces the grant on that instance, the one the token
+    /// request read, so the grant the tokens were issued from is compared as it was when they were issued.
+    /// </summary>
+    [Fact]
+    public async Task ARequestReplacedInPlaceBeforeItIsConsumed_IsRefused()
+    {
+        var clientInfo = new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll };
+        var readGrant = new AuthorizedGrant(
+            new AuthSession("first-user", "session_123", _currentTime, "backchannel"),
+            new AuthorizationContext(ClientId, [Scopes.OpenId, Scopes.Profile], null));
+        var shared = Authenticated(readGrant);
+
+        _storage.Setup(s => s.TryGetAsync(TestTenant.Matched, AuthReqId)).ReturnsAsync(shared);
+        _storage.Setup(s => s.TryRemoveAsync(TestTenant.Matched, AuthReqId)).ReturnsAsync(() =>
+        {
+            shared.AuthorizedGrant = readGrant with
+            {
+                AuthSession = new AuthSession("corrected-user", "session_456", _currentTime, "backchannel"),
+            };
+            return shared;
+        });
+
+        var result = await _handler.AuthorizeAsync(
+            SingleIssuer.Tenant,
+            new TokenRequest { AuthenticationRequestId = AuthReqId },
+            clientInfo,
+            Mock.Of<IClientInfoProvider>(),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+    }
+
     private static BackChannelAuthenticationRequest Authenticated(AuthorizedGrant grant)
         => new(grant, TimeProvider.System.GetUtcNow().AddMinutes(5))
         {

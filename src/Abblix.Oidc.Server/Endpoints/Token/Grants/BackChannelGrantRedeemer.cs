@@ -97,7 +97,7 @@ internal sealed partial class BackChannelGrantRedeemer(
         // the grant - leaves it for the corrected token request
         return grant with
         {
-            Redemption = new BackChannelRequestRedemption(processor, authenticationRequestId, request),
+            Redemption = new BackChannelRequestRedemption(processor, authenticationRequestId, request, grant),
         };
     }
 

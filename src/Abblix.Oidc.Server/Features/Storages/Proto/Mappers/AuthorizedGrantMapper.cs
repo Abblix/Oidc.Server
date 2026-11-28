@@ -40,14 +40,6 @@ internal static class AuthorizedGrantMapper
     }
 
     /// <summary>
-    /// Whether two grants are stored alike: every member the storage keeps holds the same value in both.
-    /// </summary>
-    public static bool IsStoredAlike(
-        this Endpoints.Token.Interfaces.AuthorizedGrant source,
-        Endpoints.Token.Interfaces.AuthorizedGrant other)
-        => source.ToProto().Equals(other.ToProto());
-
-    /// <summary>
     /// Converts a protobuf AuthorizedGrant message to a C# record.
     /// </summary>
     public static Endpoints.Token.Interfaces.AuthorizedGrant FromProto(this AuthorizedGrant source)

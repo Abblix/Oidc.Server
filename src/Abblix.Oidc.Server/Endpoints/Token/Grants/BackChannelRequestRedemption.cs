@@ -31,12 +31,17 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// </remarks>
 /// <param name="processor">The processor of the client's delivery mode, which consumes the request.</param>
 /// <param name="authenticationRequestId">The authentication request being redeemed.</param>
-/// <param name="request">The request as read, whose grant the tokens are issued from.</param>
+/// <param name="request">The request as read, which the processor consumes.</param>
+/// <param name="grant">The grant the tokens are issued from, held in the form the storage keeps from the moment this
+/// redemption is built: a storage handing out the instance it holds lets a host change that instance in place.</param>
 internal sealed class BackChannelRequestRedemption(
     IBackChannelGrantProcessor processor,
     [Credential] string authenticationRequestId,
-    StoredRequest request) : ISingleUseRedemption
+    StoredRequest request,
+    AuthorizedGrant grant) : ISingleUseRedemption
 {
+    private readonly Features.Storages.Proto.AuthorizedGrant _issuedFrom = grant.ToProto();
+
     /// <inheritdoc />
     public async Task<OidcError?> SpendAsync(TenantDefinition tenant, ClientInfo clientInfo)
     {
@@ -44,7 +49,8 @@ internal sealed class BackChannelRequestRedemption(
         if (result.TryGetFailure(out var error))
             return error;
 
-        if (result.GetSuccess().IsStoredAlike(request.AuthorizedGrant))
+        // Every member the storage keeps, compared in the form it keeps them
+        if (result.GetSuccess().ToProto().Equals(_issuedFrom))
             return null;
 
         return new OidcError(ErrorCodes.InvalidGrant, "The authentication request changed while it was redeemed");
