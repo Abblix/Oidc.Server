@@ -48,9 +48,16 @@ MAX_STEPS_PER_VISIT = 15
 # The most sign-ins one visit may perform: a third login form means the credentials are not accepted
 MAX_SIGN_INS_PER_VISIT = 2
 
-# Modules whose end user signs in and then refuses the request, which the host's login page offers as #deny: the
-# module expects access_denied back from the authorization endpoint
+# Modules whose end user signs in and then refuses the request, which the host's login page offers as #deny and a
+# deployment asking for consent offers on its consent screen: the module expects access_denied back from the
+# authorization endpoint
 REFUSING_MODULE_SUFFIX = "-user-rejects-authentication"
+
+# The field the end user's email is typed into, on the login form or on the first screen of a two-step sign-in
+EMAIL_SELECTOR = "input[name='email']"
+
+# The submit buttons of a form, the one the driver presses when the page has no button LOGIN_SUBMIT_SELECTOR names
+FORM_SUBMIT_SELECTOR = "button:not([type]), button[type='submit'], input[type='submit']"
 
 # Modules that open the authorization endpoint twice with one request_uri and want no sign-in on the first visit
 # (FAPI 2.0 Security Profile section 5.3.2.2, note 3): the first visit stops at the login page
@@ -92,6 +99,10 @@ def positive_number_env(name: str, default: float | None = None) -> float:
     return value
 
 
+def optional_env(name: str) -> str | None:
+    return os.environ.get(name, "").strip() or None
+
+
 def flag_env(name: str) -> bool:
     raw = os.environ.get(name, "").strip()
     if raw not in ("", "0", "1"):
@@ -117,6 +128,11 @@ class Settings:
     settle_ms: float
     screenshot_dir: str | None
     insecure_tls: bool
+    two_step: bool
+    secret_selector: str
+    submit_selector: str
+    consent_grant_selector: str | None
+    consent_refuse_selector: str | None
 
     @property
     def suite_origin(self) -> str:
@@ -128,6 +144,10 @@ class Settings:
         if not suite_url.endswith("/"):
             suite_url += "/"
         host_origin = origin_of(required_env("HOST_ORIGIN"))
+        consent_grant_selector = optional_env("CONSENT_GRANT_SELECTOR")
+        consent_refuse_selector = optional_env("CONSENT_REFUSE_SELECTOR")
+        if (consent_grant_selector is None) != (consent_refuse_selector is None):
+            raise SystemExit("driver: CONSENT_GRANT_SELECTOR and CONSENT_REFUSE_SELECTOR are set together or not at all")
         return Settings(
             suite_url=suite_url,
             host_origin=host_origin,
@@ -140,6 +160,11 @@ class Settings:
             settle_ms=positive_number_env("DRIVER_SETTLE_MS", 1500),
             screenshot_dir=os.environ.get("DRIVER_SCREENSHOT_DIR", "").strip() or None,
             insecure_tls=flag_env("DRIVER_INSECURE_TLS"),
+            two_step=flag_env("LOGIN_TWO_STEP"),
+            secret_selector=optional_env("LOGIN_SECRET_SELECTOR") or "input[name='password']",
+            submit_selector=optional_env("LOGIN_SUBMIT_SELECTOR") or "#sign-in",
+            consent_grant_selector=consent_grant_selector,
+            consent_refuse_selector=consent_refuse_selector,
         )
 
 
@@ -190,9 +215,11 @@ class VisitResult:
 
 @dataclass
 class WalkState:
-    """What one visit has seen so far: how often it signed in, and the last page of the server under test."""
+    """What one visit has seen so far: how often it signed in, the last page of the server under test, and whether
+    a refusal is still due on a consent screen."""
     sign_ins: int = 0
     last_server_page: Screenshot | None = None
+    refusal_pending: bool = False
 
 
 class SuiteApi:
@@ -400,6 +427,9 @@ class ModuleDriver:
                 return VisitResult(walk.last_server_page)
 
             if origin == self.settings.suite_origin:
+                if walk.refusal_pending:
+                    raise ModuleFailure(f"the driver signed in to refuse on the consent screen, but the server sent "
+                                        f"the browser back to {current} without showing one")
                 await self.finish_on_suite(page)
                 return VisitResult(walk.last_server_page)
 
@@ -409,7 +439,8 @@ class ModuleDriver:
 
     async def step_on_server(self, page: Page, current: str, walk: WalkState) -> bool:
         """Acts on a page of the server under test; False when the visit stops on it."""
-        if await self.is_login_page(page):
+        screen = await self.login_screen(page)
+        if screen is not None:
             walk.sign_ins += 1
             if walk.sign_ins > MAX_SIGN_INS_PER_VISIT:
                 raise ModuleFailure(f"the login page came back after {MAX_SIGN_INS_PER_VISIT} sign-ins: "
@@ -420,7 +451,10 @@ class ModuleDriver:
                 self.abandoned_login = True
                 log(self.scope, "stop", f"login page left without signing in, as the module asks, at {current}")
                 return False
-            await self.sign_in(page)
+            await self.sign_in(page, screen, walk)
+            return True
+        if await self.on_consent_screen(page):
+            await self.answer_consent(page, walk)
             return True
         if await page.locator("#sign-out").count() > 0:
             log(self.scope, "click", f"sign-out on {current}")
@@ -450,26 +484,84 @@ class ModuleDriver:
                                     f"last at {page.url}")
 
     @staticmethod
-    async def is_login_page(page: Page) -> bool:
-        return (await page.locator("input[name='email']").count() > 0
-                and await page.locator("input[name='password']").count() > 0)
+    def shown(page: Page, selector: str):
+        """The elements matching the selector that are visible: a single-page application keeps a screen it has left
+        in the document, hidden."""
+        return page.locator(selector).filter(visible=True)
 
-    async def sign_in(self, page: Page) -> None:
+    async def login_screen(self, page: Page) -> str | None:
+        """The sign-in screen the page shows: 'form' for the email and the secret together, 'email' or 'secret'
+        for one step of a two-step sign-in, None for a page that asks for neither."""
+        email = await self.shown(page, EMAIL_SELECTOR).count() > 0
+        secret = await self.shown(page, self.settings.secret_selector).count() > 0
+        if email and secret:
+            return "form"
+        if not self.settings.two_step:
+            return None
+        if email:
+            return "email"
+        if secret:
+            return "secret"
+        return None
+
+    async def sign_in(self, page: Page, screen: str, walk: WalkState) -> None:
         log(self.scope, "sign-in", f"as {self.settings.login_email} on {page.url}")
-        await page.locator("input[name='email']").first.fill(self.settings.login_email)
-        await page.locator("input[name='password']").first.fill(self.settings.login_password)
-        refusing = self.module_name.endswith(REFUSING_MODULE_SUFFIX)
-        submit = page.locator("#deny" if refusing else "#sign-in")
-        if refusing:
-            if await submit.count() == 0:
-                raise ModuleFailure(f"the module expects the end user to refuse, and the login page at {page.url} "
-                                    f"offers no #deny")
-            log(self.scope, "click", f"deny on {page.url}")
-        if await submit.count() == 0:
-            submit = page.locator("form button[type='submit'], form input[type='submit']")
-        if await submit.count() == 0:
+        if screen != "secret":
+            await self.shown(page, EMAIL_SELECTOR).first.fill(self.settings.login_email)
+        if screen == "email":
+            await self.submit(page, EMAIL_SELECTOR)
+            try:
+                await self.shown(page, self.settings.secret_selector).first.wait_for(state="visible")
+            except PlaywrightTimeoutError:
+                raise ModuleFailure(f"the email was submitted on {page.url}, and no field "
+                                    f"{self.settings.secret_selector} followed") from None
+        await self.shown(page, self.settings.secret_selector).first.fill(self.settings.login_password)
+
+        if self.module_name.endswith(REFUSING_MODULE_SUFFIX):
+            deny = self.shown(page, "#deny")
+            if await deny.count() > 0:
+                log(self.scope, "click", f"deny on {page.url}")
+                await deny.first.click()
+                return
+            if self.settings.consent_refuse_selector is None:
+                raise ModuleFailure(f"the module expects the end user to refuse, the login page at {page.url} "
+                                    f"offers no #deny, and CONSENT_REFUSE_SELECTOR names no consent screen button")
+            walk.refusal_pending = True
+            log(self.scope, "plan", "signing in to refuse on the consent screen")
+        await self.submit(page, self.settings.secret_selector)
+        if self.settings.two_step:
+            # The page may change without navigating, so the next step waits for the secret field to go rather than
+            # for an address to change: a field still shown means the sign-in was not accepted
+            try:
+                await self.shown(page, self.settings.secret_selector).first.wait_for(state="detached")
+            except PlaywrightTimeoutError:
+                raise ModuleFailure(f"the secret field stays on {page.url} after the sign-in: the server under test "
+                                    f"does not accept LOGIN_EMAIL and LOGIN_PASSWORD") from None
+
+    async def submit(self, page: Page, field_selector: str) -> None:
+        """Presses LOGIN_SUBMIT_SELECTOR when the page shows it, or else the submit button of the form holding the
+        field just filled."""
+        button = self.shown(page, self.settings.submit_selector)
+        if await button.count() == 0:
+            form = self.shown(page, field_selector).first.locator("xpath=ancestor::form[1]")
+            button = form.locator(FORM_SUBMIT_SELECTOR).filter(visible=True)
+        if await button.count() == 0:
             raise ModuleFailure(f"the login page at {page.url} has no submit button")
-        await submit.first.click()
+        await button.first.click()
+
+    async def on_consent_screen(self, page: Page) -> bool:
+        grant, refuse = self.settings.consent_grant_selector, self.settings.consent_refuse_selector
+        if grant is None or refuse is None:
+            return False
+        return (await self.shown(page, grant).count() > 0
+                or await self.shown(page, refuse).count() > 0)
+
+    async def answer_consent(self, page: Page, walk: WalkState) -> None:
+        refusing = self.module_name.endswith(REFUSING_MODULE_SUFFIX)
+        selector = self.settings.consent_refuse_selector if refusing else self.settings.consent_grant_selector
+        log(self.scope, "click", f"{'refuse' if refusing else 'grant'} consent on {page.url}")
+        await self.shown(page, selector).first.click()
+        walk.refusal_pending = False
 
     async def finish_on_suite(self, page: Page) -> None:
         current = page.url
@@ -501,7 +593,7 @@ class ModuleDriver:
             {"full_page": False, "type": "jpeg", "quality": 40},
         ]
         facts = PageFacts(
-            login_form=await self.is_login_page(page),
+            login_form=await self.login_screen(page) is not None,
             client_logo=await self.attribute_of(page, "#client-logo", "src"),
             client_policy=await self.attribute_of(page, "#client-policy", "href"),
             client_terms=await self.attribute_of(page, "#client-tos", "href"),

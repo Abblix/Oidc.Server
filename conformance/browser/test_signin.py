@@ -1,6 +1,9 @@
-"""Checks the driver's settings without the suite or a server under test.
+"""Drives ModuleDriver.walk through sign-in pages served from fixtures, and checks the driver's settings, without the
+suite or a server under test.
 
-Runs inside the driver's image, which carries Playwright and the driver's other dependencies:
+Both origins are answered by Playwright route interception: the server's pages are the fixtures below, and the
+suite's callback page adds #submission_complete as the suite's implicitCallback.html does. Runs inside the driver's
+image, which carries Playwright and its Chromium:
 
     docker build -t abblix-oidf-browser conformance/browser
     docker run --rm -v "$PWD/conformance/browser:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 \
@@ -9,17 +12,112 @@ Runs inside the driver's image, which carries Playwright and the driver's other 
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import os
 import ssl
+import tempfile
 import unittest
 from unittest import mock
+from urllib.parse import parse_qsl, urlsplit
+
+from playwright.async_api import async_playwright
 
 import driver
 
 SERVER = "https://server.test"
 SUITE = "https://suite.test"
+CALLBACK = f"{SUITE}/test/a/fixture/callback"
 EMAIL = "user@example.test"
 PASSWORD = "fixture-secret-7f3a"
+TOKEN = "fixture-token-91c2"
+
+# The conformance test host's login page: email and password on one form, #sign-in and #deny posting it
+SINGLE_PAGE_LOGIN = """<!doctype html><title>Sign in</title>
+<form method="post" action="/login">
+  <input type="email" name="email"><input type="password" name="password">
+  <button type="submit" id="sign-in" name="action" value="allow">Sign in</button>
+  <button type="submit" id="deny" name="action" value="deny">Sign in and refuse</button>
+</form>"""
+
+# A single-page application: the address never changes, each screen renders after a delay, the first screen's form
+# stays in the document hidden, the secret is checked by a request the page sends itself, and consent is asked
+# outside any form. With ?known the page opens on the secret screen, as for a user it already knows; with
+# ?consent-recorded an accepted secret goes straight back to the client
+TWO_STEP_LOGIN = """<!doctype html><title>Sign in</title>
+<div id="app">
+  <form id="email-step"><input type="email" name="email"><button type="submit">Continue</button><p id="unknown"></p></form>
+</div>
+<script>
+const later = (action) => setTimeout(action, 300);
+const app = document.getElementById('app');
+const query = new URLSearchParams(location.search);
+const emailStep = document.getElementById('email-step');
+
+function showConsent() {
+  const consent = document.createElement('div');
+  consent.innerHTML = '<button data-consent="allow">Allow</button><button data-consent="deny">Deny</button>';
+  app.appendChild(consent);
+  consent.querySelector('[data-consent=allow]').onclick = () => location.href = '__CALLBACK__?code=granted';
+  consent.querySelector('[data-consent=deny]').onclick = () => location.href = '__CALLBACK__?error=access_denied';
+}
+
+function showSecretStep(address) {
+  emailStep.style.display = 'none';
+  const form = document.createElement('form');
+  form.innerHTML = '<input type="hidden" name="username"><input type="password" name="code">'
+    + '<button type="submit">Sign in</button><p id="error"></p>';
+  form.username.value = address;
+  app.appendChild(form);
+  form.onsubmit = async (submitted) => {
+    submitted.preventDefault();
+    const response = await fetch('/verify', {method: 'POST',
+      body: JSON.stringify({username: form.username.value, code: form.code.value})});
+    const accepted = (await response.json()).accepted;
+    later(() => {
+      if (!accepted) {
+        form.code.value = '';
+        form.querySelector('#error').textContent = 'Wrong code';
+        return;
+      }
+      form.style.display = 'none';
+      if (query.has('consent-recorded')) {
+        location.href = '__CALLBACK__?code=granted';
+        return;
+      }
+      showConsent();
+    });
+  };
+}
+
+emailStep.onsubmit = (event) => {
+  event.preventDefault();
+  const address = emailStep.email.value;
+  later(() => {
+    if (address !== '__EMAIL__') {
+      emailStep.querySelector('#unknown').textContent = 'Unknown address';
+      return;
+    }
+    showSecretStep(address);
+  });
+};
+
+if (query.has('known')) {
+  showSecretStep('__EMAIL__');
+}
+</script>"""
+
+SUITE_CALLBACK = """<!doctype html><title>Callback</title>
+<script>setTimeout(() => document.body.appendChild(Object.assign(document.createElement('span'),
+  {id: 'submission_complete'})), 100);</script>"""
+
+TWO_STEP_ENVIRONMENT = {
+    "LOGIN_TWO_STEP": "1",
+    "LOGIN_SECRET_SELECTOR": "input[name='code']",
+    "CONSENT_GRANT_SELECTOR": "[data-consent=allow]",
+    "CONSENT_REFUSE_SELECTOR": "[data-consent=deny]",
+}
 
 
 def environment(**extra: str) -> dict[str, str]:
@@ -38,6 +136,147 @@ def environment(**extra: str) -> dict[str, str]:
 def settings_from(variables: dict[str, str]) -> driver.Settings:
     with mock.patch.dict(os.environ, variables, clear=True):
         return driver.Settings.from_environment()
+
+
+class SignInTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.playwright = await async_playwright().start()
+        self.browser = await self.playwright.chromium.launch()
+
+    async def asyncTearDown(self) -> None:
+        await self.browser.close()
+        await self.playwright.stop()
+
+    async def walk(self, login_page: str, variables: dict[str, str], module: str = "oidcc-server", query: str = ""):
+        """Opens the server's authorization page in a fresh context and walks it as the module would; the page
+        the walk ended on and the result. self.verifications counts the secrets the two-step page sent for checking."""
+        self.verifications = 0
+        settings = settings_from(variables)
+        module_driver = driver.ModuleDriver("fixture", settings, api=None, browser=self.browser)
+        module_driver.module_name = module
+        context = await self.browser.new_context()
+        context.set_default_timeout(settings.page_timeout_ms)
+
+        async def serve_server(route) -> None:
+            request = route.request
+            if request.method == "POST" and urlsplit(request.url).path == "/login":
+                form = dict(parse_qsl(request.post_data or ""))
+                accepted = form.get("email") == EMAIL and form.get("password") == PASSWORD
+                if not accepted:
+                    await route.fulfill(content_type="text/html", body=SINGLE_PAGE_LOGIN)
+                    return
+                answer = "code=granted" if form.get("action") == "allow" else "error=access_denied"
+                await route.fulfill(content_type="text/html",
+                                    body=f"<script>location.replace('{CALLBACK}?{answer}')</script>")
+                return
+            if request.method == "POST" and urlsplit(request.url).path == "/verify":
+                self.verifications += 1
+                sent = json.loads(request.post_data or "{}")
+                accepted = sent.get("username") == EMAIL and sent.get("code") == PASSWORD
+                await route.fulfill(content_type="application/json", body=json.dumps({"accepted": accepted}))
+                return
+            body = login_page.replace("__EMAIL__", EMAIL).replace("__PASSWORD__", PASSWORD) \
+                .replace("__CALLBACK__", CALLBACK)
+            await route.fulfill(content_type="text/html", body=body)
+
+        async def serve_suite(route) -> None:
+            await route.fulfill(content_type="text/html", body=SUITE_CALLBACK)
+
+        await context.route(f"{SERVER}/**", serve_server)
+        await context.route(f"{SUITE}/**", serve_suite)
+        page = await context.new_page()
+        await page.goto(f"{SERVER}/authorize{query}", wait_until="load")
+        try:
+            result = await module_driver.walk(page)
+            return page.url, result
+        finally:
+            await context.close()
+
+    async def test_single_page_sign_in_grants(self) -> None:
+        url, _ = await self.walk(SINGLE_PAGE_LOGIN, environment())
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+
+    async def test_single_page_refusing_module_clicks_deny(self) -> None:
+        url, _ = await self.walk(SINGLE_PAGE_LOGIN, environment(),
+                                 module="fapi2-security-profile-final-user-rejects-authentication")
+        self.assertEqual(f"{CALLBACK}?error=access_denied", url)
+
+    async def test_single_page_login_is_a_login_form_in_its_capture(self) -> None:
+        _, result = await self.walk(SINGLE_PAGE_LOGIN, environment())
+        self.assertTrue(result.last_server_page.facts.login_form)
+
+    async def test_two_step_sign_in_grants_on_consent(self) -> None:
+        url, _ = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT))
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual(1, self.verifications)
+
+    async def test_two_step_sign_in_starting_on_the_secret_screen_grants(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?known")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual(1, self.verifications)
+        self.assertTrue(result.last_server_page.facts.login_form)
+
+    async def test_two_step_unknown_email_fails(self) -> None:
+        with self.assertRaises(driver.ModuleFailure):
+            await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, LOGIN_EMAIL="other@example.test"))
+        self.assertEqual(0, self.verifications)
+
+    async def test_refusing_module_fails_when_no_consent_screen_follows(self) -> None:
+        with self.assertRaises(driver.ModuleFailure):
+            await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?consent-recorded",
+                            module="fapi2-security-profile-final-user-rejects-authentication")
+
+    async def test_granting_module_returns_when_consent_is_recorded(self) -> None:
+        url, _ = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?consent-recorded")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+
+    async def test_two_step_email_screen_is_a_login_form_in_its_capture(self) -> None:
+        _, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT))
+        self.assertTrue(result.last_server_page.facts.login_form)
+
+    async def test_two_step_refusing_module_signs_in_then_refuses_on_consent(self) -> None:
+        url, _ = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT),
+                                 module="fapi2-security-profile-final-user-rejects-authentication")
+        self.assertEqual(f"{CALLBACK}?error=access_denied", url)
+
+    async def test_refusing_module_without_deny_or_refuse_selector_fails(self) -> None:
+        variables = {key: value for key, value in TWO_STEP_ENVIRONMENT.items() if not key.startswith("CONSENT_")}
+        with self.assertRaises(driver.ModuleFailure):
+            await self.walk(TWO_STEP_LOGIN, environment(**variables),
+                            module="fapi2-security-profile-final-user-rejects-authentication")
+
+    async def test_two_step_wrong_secret_fails_after_one_attempt(self) -> None:
+        with self.assertRaises(driver.ModuleFailure):
+            await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, LOGIN_PASSWORD="not-the-secret"))
+        self.assertEqual(1, self.verifications)
+
+    async def test_two_step_without_consent_selectors_stops_on_consent_screen(self) -> None:
+        # Without consent selectors the consent screen is a page of the server the visit stops on, as today
+        variables = {key: value for key, value in TWO_STEP_ENVIRONMENT.items() if not key.startswith("CONSENT_")}
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            url, result = await self.walk(TWO_STEP_LOGIN, environment(**variables))
+        self.assertEqual(f"{SERVER}/authorize", url)
+        self.assertEqual("server page", result.last_server_page.kind)
+        self.assertFalse(result.last_server_page.facts.login_form)
+        self.assertIn("sign-in", output.getvalue())
+
+    async def test_secrets_reach_neither_the_log_nor_the_screenshot_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as screenshots:
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, CONFORMANCE_TOKEN=TOKEN,
+                                                            DRIVER_SCREENSHOT_DIR=screenshots))
+            written = os.listdir(screenshots)
+            contents = b""
+            for name in written:
+                with open(os.path.join(screenshots, name), "rb") as file:
+                    contents += file.read()
+        self.assertTrue(written)
+        for secret in (PASSWORD, TOKEN):
+            self.assertNotIn(secret, output.getvalue())
+            self.assertNotIn(secret, " ".join(written))
+            self.assertNotIn(secret.encode(), contents)
 
 
 class SettingsTests(unittest.IsolatedAsyncioTestCase):
@@ -79,6 +318,12 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
         except Opened:
             pass
         return RecordingBrowser.options
+
+    def test_one_consent_selector_without_the_other_is_refused(self) -> None:
+        with self.assertRaises(SystemExit):
+            settings_from(environment(CONSENT_GRANT_SELECTOR="[data-consent=allow]"))
+        with self.assertRaises(SystemExit):
+            settings_from(environment(CONSENT_REFUSE_SELECTOR="[data-consent=deny]"))
 
 
 if __name__ == "__main__":
