@@ -50,7 +50,7 @@ With `CONSENT_GRANT_SELECTOR` and `CONSENT_REFUSE_SELECTOR`, a page showing eith
 A module whose name ends in `-user-rejects-authentication` expects the end user to refuse:
 
 - When the login page offers `#deny`, as the test host's does, the driver presses it in place of signing in.
-- Otherwise, with the consent selectors set, it signs in and presses the refuse button on the consent screen. If the visit after that sign-in shows no consent screen, because the server sends the browser back to the suite (the user already granted this client, for example) or stops on another page, the module fails.
+- Otherwise, with the consent selectors set, it signs in and presses the refuse button on the consent screen. If no consent screen follows that sign-in, because the server sends the browser back to the suite (the user already granted this client, for example) or stops on another page, the module fails.
 - With neither, the module fails.
 
 The driver writes no secret anywhere: the password and the token appear in no log line and in no file name, and a screenshot of a login page is taken before anything is typed into it.
