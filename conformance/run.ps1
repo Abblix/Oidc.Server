@@ -539,6 +539,7 @@ try {
         -e "LOGIN_EMAIL=$($hostSettings.UserEmail)" `
         -e LOGIN_PASSWORD `
         -e 'DRIVER_DEADLINE_SECONDS=14400' `
+        -e 'DRIVER_INSECURE_TLS=1' `
         -e "DRIVER_SCREENSHOT_DIR=$BrowserScreenshots" `
         $BrowserImage | Out-Null
     Assert-LastExit 'docker run (browser driver)'

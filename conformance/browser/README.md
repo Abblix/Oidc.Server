@@ -56,6 +56,7 @@ Against a suite outside dev mode, set `CONFORMANCE_TOKEN` to an API token create
 - `DRIVER_SETTLE_MS` (default 1500): how long an address has to hold still before the page counts as settled, so that auto-submitting forms move on first.
 - `CONFORMANCE_TOKEN` (optional): sent as a bearer token. Not needed in dev mode.
 - `DRIVER_SCREENSHOT_DIR` (optional): a directory that receives a copy of every screenshot, for inspection.
+- `DRIVER_INSECURE_TLS` (default 0): with 1, the driver accepts any certificate, both from the suite's API and in the browser. `run.ps1` sets it, because the local suite and the test host serve self-signed certificates. Leave it unset against the hosted suite and a real deployment, so the token and the password go only to the hosts their certificates name.
 
 ## Behavior
 

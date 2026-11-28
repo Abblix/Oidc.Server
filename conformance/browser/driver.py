@@ -92,6 +92,13 @@ def positive_number_env(name: str, default: float | None = None) -> float:
     return value
 
 
+def flag_env(name: str) -> bool:
+    raw = os.environ.get(name, "").strip()
+    if raw not in ("", "0", "1"):
+        raise SystemExit(f"driver: environment variable {name} must be 0 or 1, got '{raw}'")
+    return raw == "1"
+
+
 def origin_of(url: str) -> str:
     parts = urlsplit(url)
     return f"{parts.scheme}://{parts.netloc}".lower()
@@ -109,6 +116,7 @@ class Settings:
     page_timeout_ms: float
     settle_ms: float
     screenshot_dir: str | None
+    insecure_tls: bool
 
     @property
     def suite_origin(self) -> str:
@@ -131,6 +139,7 @@ class Settings:
             page_timeout_ms=positive_number_env("DRIVER_PAGE_TIMEOUT_SECONDS", 30) * 1000,
             settle_ms=positive_number_env("DRIVER_SETTLE_MS", 1500),
             screenshot_dir=os.environ.get("DRIVER_SCREENSHOT_DIR", "").strip() or None,
+            insecure_tls=flag_env("DRIVER_INSECURE_TLS"),
         )
 
 
@@ -193,8 +202,8 @@ class SuiteApi:
         headers = {}
         if settings.api_token:
             headers["Authorization"] = f"Bearer {settings.api_token}"
-        # The suite runs behind nginx with a self-signed certificate
-        self._client = httpx.AsyncClient(base_url=settings.suite_url, headers=headers, verify=False, timeout=30)
+        self._client = httpx.AsyncClient(base_url=settings.suite_url, headers=headers,
+                                         verify=not settings.insecure_tls, timeout=30)
 
     async def close(self) -> None:
         await self._client.aclose()
@@ -270,7 +279,8 @@ class ModuleDriver:
         self.missing_info_polls = 0
 
     async def run(self) -> None:
-        context = await self.browser.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 900})
+        context = await self.browser.new_context(ignore_https_errors=self.settings.insecure_tls,
+                                                 viewport={"width": 1280, "height": 900})
         context.set_default_timeout(self.settings.page_timeout_ms)
         try:
             running = True
