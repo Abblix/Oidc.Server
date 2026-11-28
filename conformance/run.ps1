@@ -42,6 +42,60 @@ Leaves the suite and the host running afterwards, so a failed module can be open
 The transport adapter the host serves the protocol endpoints through: MinimalApi, the default, or Mvc. Both hosts
 are the same server apart from it, so a module failing on one adapter only is that adapter's defect.
 
+.PARAMETER HostedSuiteUrl
+Runs the plans on a suite that is already running, such as the OpenID Foundation's hosted suite at
+https://www.certification.openid.net/, against a server that is already deployed. The script then starts neither the
+suite nor the test host: it runs the suite's runner and the browser driver against this URL, with certificates
+verified. The runner's scripts come from the newest release, as without this parameter, or from -SuitePath.
+
+In this mode every plan runs with the configuration -PlanConfiguration names, so a plan line ending in ' @ ' and an
+alias, whose configuration the test host writes, is refused. The key rotation module is left out, since nobody rotates
+the deployed server's keys. Run it from the suite's web interface after this run ends: until then the driver drives
+every module the token's account starts, and the run judges every such plan. The runner exports no results into
+-ResultsPath, because an export carries the plan's configuration; the suite keeps them. The pass criteria are the same as for a
+local run: any failure, warning or skip that expected-failures.json and expected-skips.json do not list fails it.
+
+The suite's API token is read from the CONFORMANCE_TOKEN environment variable and the end user's password from
+LOGIN_PASSWORD; either one missing is asked for without echo. Both reach the containers by name only, never on a
+command line, and the script puts back what the environment held before when it ends.
+
+.PARAMETER HostedSuiteMtlsUrl
+The hosted suite's mutual-TLS base URL, which the runner substitutes for {BASEURLMTLS} in a configuration. Defaults to
+-HostedSuiteUrl, which serves a configuration that does not use it.
+
+.PARAMETER PlanConfiguration
+With -HostedSuiteUrl, the plan configuration every plan runs with in place of oidcc.json: the deployed server's
+discovery URL, its clients or how to register them. The file is handed to the runner as it is and is not read, printed
+or copied by this script, so it may carry an initial access token.
+
+.PARAMETER SignInOrigin
+With -HostedSuiteUrl, the origin of the deployed server's pages, which the browser driver signs in on and captures.
+
+.PARAMETER LoginEmail
+With -HostedSuiteUrl, the email of the end user the driver signs in as; defaults to the LOGIN_EMAIL environment
+variable.
+
+.PARAMETER LoginTwoStep
+With -HostedSuiteUrl, tells the driver the email and the secret are asked on two screens (LOGIN_TWO_STEP=1).
+
+.PARAMETER LoginSecretSelector
+With -HostedSuiteUrl, the field the driver types the password into (LOGIN_SECRET_SELECTOR).
+
+.PARAMETER LoginSubmitSelector
+With -HostedSuiteUrl, the button that submits a sign-in screen (LOGIN_SUBMIT_SELECTOR).
+
+.PARAMETER ConsentGrantSelector
+With -HostedSuiteUrl, the consent screen's grant button (CONSENT_GRANT_SELECTOR); given together with
+-ConsentRefuseSelector. Each of these five driver settings not given as a parameter is taken from the environment
+variable of the same name when that is set.
+
+.PARAMETER ConsentRefuseSelector
+With -HostedSuiteUrl, the consent screen's refuse button (CONSENT_REFUSE_SELECTOR).
+
+.PARAMETER DryRun
+With -HostedSuiteUrl, prints the commands the run would start and stops before any network call. The secrets appear in
+them only as the names of the environment variables that carry them.
+
 .EXAMPLE
 ./conformance/run.ps1
 
@@ -53,6 +107,9 @@ are the same server apart from it, so a module failing on one adapter only is th
 
 .EXAMPLE
 ./conformance/run.ps1 -PlanFile conformance/fapi-plans.txt
+
+.EXAMPLE
+./conformance/run.ps1 -HostedSuiteUrl https://www.certification.openid.net/ -PlanConfiguration ./deployment.json -SignInOrigin https://id.example.com -LoginEmail tester@example.com -LoginTwoStep -LoginSecretSelector "input[name='code']" -ConsentGrantSelector "button[value='allow']" -ConsentRefuseSelector "button[value='deny']" -Plan 'oidcc-basic-certification-test-plan[server_metadata=discovery][client_registration=dynamic_client]' -DryRun
 #>
 [CmdletBinding()]
 param(
@@ -67,7 +124,29 @@ param(
     [switch] $KeepRunning,
 
     [ValidateSet('MinimalApi', 'Mvc')]
-    [string] $Adapter = 'MinimalApi'
+    [string] $Adapter = 'MinimalApi',
+
+    [string] $HostedSuiteUrl,
+
+    [string] $HostedSuiteMtlsUrl,
+
+    [string] $PlanConfiguration,
+
+    [string] $SignInOrigin,
+
+    [string] $LoginEmail,
+
+    [switch] $LoginTwoStep,
+
+    [string] $LoginSecretSelector,
+
+    [string] $LoginSubmitSelector,
+
+    [string] $ConsentGrantSelector,
+
+    [string] $ConsentRefuseSelector,
+
+    [switch] $DryRun
 )
 
 $ErrorActionPreference = 'Stop'
@@ -166,7 +245,7 @@ function Test-SuiteReady {
 
 function Test-HostReady {
     # The host is reachable only on the suite's network, so the probe runs there too
-    $status = docker run --rm --network $Network $ProbeImage -sk -o /dev/null -w '%{http_code}' $DiscoveryUrl 2>$null
+    $status = & $Docker run --rm --network $Network $ProbeImage -sk -o /dev/null -w '%{http_code}' $DiscoveryUrl 2>$null
     return ($status -join '') -eq '200'
 }
 
@@ -323,12 +402,41 @@ function Split-KeyRotation {
     return [pscustomobject]@{ Runner = "$($parts[0]):$($others -join ',')"; KeyRotation = $true; Modules = $others }
 }
 
+function Invoke-Suite {
+    # A call to the suite's API: the local suite's certificate is self-signed and it signs every request in itself
+    # (dev mode), while a hosted suite's certificate is verified and the token is sent from a SecureString, so it
+    # appears on no command line
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $Path,
+        [switch] $Web,
+        [int] $TimeoutSec = 0
+    )
+    $request = @{ Uri = "$SuiteUrl$Path"; TimeoutSec = $TimeoutSec }
+    if (-not $Hosted) {
+        $request.SkipCertificateCheck = $true
+        if ($Web) { return Invoke-WebRequest @request }
+        return Invoke-RestMethod @request
+    }
+    $request.Authentication = 'Bearer'
+    $request.Token = $SuiteToken
+    try {
+        if ($Web) { return Invoke-WebRequest @request }
+        return Invoke-RestMethod @request
+    }
+    catch {
+        # The failed request, its Authorization header included, is the error record's target; the error passed on
+        # carries the message alone, and the finally block clears the record
+        throw "The suite's API failed on ${Path}: $($_.Exception.Message)"
+    }
+}
+
 function Get-SuiteTime {
     # The suite's clock, read from the Date header of one of its answers; whole seconds, which is how the plan
     # listing compares a start time
     [CmdletBinding()]
     param()
-    $response = Invoke-WebRequest -Uri "${SuiteUrl}api/runner/available" -SkipCertificateCheck -TimeoutSec 30
+    $response = Invoke-Suite -Path 'api/runner/available' -Web -TimeoutSec 30
     $date = @($response.Headers['Date']) | Select-Object -First 1
     if (-not $date) {
         throw "The suite answered without a Date header, so the start of this run cannot be read off its clock"
@@ -355,7 +463,7 @@ function Get-UnfinishedModules {
     $from = [Uri]::EscapeDataString($stamp)
     $plans = @()
     for ($start = 0; ; $start += $pageSize) {
-        $page = Invoke-RestMethod -Uri "${SuiteUrl}api/plan?from=$from&start=$start&length=$pageSize" -SkipCertificateCheck
+        $page = Invoke-Suite -Path "api/plan?from=$from&start=$start&length=$pageSize"
         $plans += @($page.data | ForEach-Object { $_ } | Where-Object { $_._id })
         if (@($page.data).Count -lt $pageSize) {
             break
@@ -366,7 +474,7 @@ function Get-UnfinishedModules {
     }
 
     foreach ($plan in $plans) {
-        $detail = Invoke-RestMethod -Uri "${SuiteUrl}api/plan/$($plan._id)" -SkipCertificateCheck
+        $detail = Invoke-Suite -Path "api/plan/$($plan._id)"
         foreach ($module in @($detail.modules | ForEach-Object { $_ } | Where-Object { $_.status })) {
             if ($module.status -ne 'FINISHED' -or $module.result -notin 'PASSED', 'REVIEW', 'SKIPPED', 'WARNING', 'FAILED') {
                 [pscustomobject]@{ Plan = $detail.planName; Module = $module.testModule; Status = $module.status; Result = $module.result }
@@ -380,23 +488,114 @@ function Save-Evidence {
     if (-not $ResultsPath) {
         return
     }
-    docker logs $HostContainer *> (Join-Path $ResultsPath 'host.log')
-    docker logs $BrowserContainer *> (Join-Path $ResultsPath 'driver.log')
-    docker cp "${BrowserContainer}:$BrowserScreenshots" (Join-Path $ResultsPath 'screenshots') *> $null
+    if (-not $Hosted) {
+        & $Docker logs $HostContainer *> (Join-Path $ResultsPath 'host.log')
+    }
+    & $Docker logs $BrowserContainer *> (Join-Path $ResultsPath 'driver.log')
+    & $Docker cp "${BrowserContainer}:$BrowserScreenshots" (Join-Path $ResultsPath 'screenshots') *> $null
+}
+
+function Get-DriverCommand {
+    # The browser driver's container. The password, and on a hosted suite the token and the sign-in settings, go by
+    # name from this process's environment, so no secret is on a command line
+    [CmdletBinding()]
+    param()
+    $arguments = @('run', '-d', '--name', $BrowserContainer, '--shm-size', '1g', '-e', "CONFORMANCE_SERVER=$SuiteUrl")
+    if ($Hosted) {
+        $arguments += '-e', 'CONFORMANCE_TOKEN', '-e', "HOST_ORIGIN=$SignInOrigin", '-e', "LOGIN_EMAIL=$LoginEmail"
+        foreach ($name in $DriverSettings.Keys) {
+            if ($DriverSettings[$name] -or [Environment]::GetEnvironmentVariable($name)) {
+                $arguments += '-e', $name
+            }
+        }
+    }
+    else {
+        # The local suite and the host serve self-signed certificates
+        $arguments += '--network', $Network, '-e', "HOST_ORIGIN=$($hostSettings.Issuer)",
+            '-e', "LOGIN_EMAIL=$($hostSettings.UserEmail)", '-e', 'DRIVER_INSECURE_TLS=1'
+    }
+    $arguments + @('-e', 'LOGIN_PASSWORD', '-e', 'DRIVER_DEADLINE_SECONDS=14400',
+        '-e', "DRIVER_SCREENSHOT_DIR=$BrowserScreenshots", $BrowserImage)
+}
+
+function Get-RunnerCommand {
+    # The suite's runner, given its arguments in a file, one per line, which the container reads into its own argument
+    # list, so a plan specification's brackets and spaces are never re-parsed by a shell
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $SuiteScripts,
+        [Parameter(Mandatory)] [string] $ArgumentsDirectory,
+        [AllowEmptyCollection()] [string[]] $ExportMount = @()
+    )
+    $arguments = @('run', '--rm')
+    if (-not $Hosted) {
+        $arguments += '--network', $Network
+    }
+    $arguments += '-v', "${SuiteScripts}:/suite:ro", '-v', "${PSScriptRoot}:/config:ro", '-v', "${ArgumentsDirectory}:/arguments:ro"
+    if ($Hosted) {
+        # The operator's configuration alone, so nothing else of its directory reaches the container
+        $arguments += '-v', "${PlanConfiguration}:${HostedConfigurationPath}:ro"
+    }
+    else {
+        $arguments += '-v', "${PlanConfigurationsDirectory}:${PlanConfigurationsMount}:ro"
+    }
+    $arguments += $ExportMount
+    $arguments += '-w', '/suite/scripts', '-e', "CONFORMANCE_SERVER=$SuiteUrl", '-e', "CONFORMANCE_SERVER_MTLS=$SuiteMtlsUrl"
+    # Without dev mode the runner signs in with CONFORMANCE_TOKEN and verifies the suite's certificate
+    $arguments += if ($Hosted) { @('-e', 'CONFORMANCE_TOKEN') } else { @('-e', 'CONFORMANCE_DEV_MODE=1') }
+    $arguments + @(
+        # The runner gives up after a few modules in a row fail to finish, taking that for a dead server. Here the
+        # server is alive by construction, and one broken behavior fails every module that exercises it, one after
+        # another - the report on all of them is what the run is for
+        '-e', 'CONFORMANCE_MAX_CONSECUTIVE_FAILURES=1000',
+        $RunnerImage,
+        # Through run-plan.py, which reads a module's details only once the suite has recorded how it ended
+        'sh', '-c', "$RunnerInstall && $ReadArguments && exec python /config/run-plan.py `"`$@`""
+    )
+}
+
+function Format-Command {
+    # A command as it would be typed, for -DryRun; an argument with a space or a quote is shown quoted
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string[]] $Arguments
+    )
+    'docker ' + (@($Arguments | ForEach-Object {
+                if ($_ -match "[\s'`"]") { "'" + $_.Replace("'", "''") + "'" } else { $_ }
+            }) -join ' ')
+}
+
+function Read-SecretIntoEnvironment {
+    # A secret the environment does not already hold is asked for without echo and kept in this process's environment
+    # only, from which the containers take it by name
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $Name,
+        [Parameter(Mandatory)] [string] $Prompt
+    )
+    if ([Environment]::GetEnvironmentVariable($Name)) {
+        return
+    }
+    $secure = Read-Host -Prompt $Prompt -AsSecureString
+    $plain = ConvertFrom-SecureString -SecureString $secure -AsPlainText
+    if (-not $plain) {
+        throw "$Name is empty: set the environment variable or type it when asked"
+    }
+    [Environment]::SetEnvironmentVariable($Name, $plain)
 }
 
 function Remove-Everything {
-    docker rm -f $BrowserContainer 2>$null | Out-Null
-    docker rm -f $HostContainer 2>$null | Out-Null
+    & $Docker rm -f $BrowserContainer 2>$null | Out-Null
+    & $Docker rm -f $HostContainer 2>$null | Out-Null
     if ($ComposeFile) {
-        docker compose -f $ComposeFile -p $ProjectName down 2>$null | Out-Null
+        & $Docker compose -f $ComposeFile -p $ProjectName down 2>$null | Out-Null
     }
 }
 
 function Remove-SuiteClone([string] $Path) {
     # The suite's database writes its files into the clone as its own user, which the user running this script may not
     # be allowed to delete on Linux, so a container removes them first
-    docker run --rm -v "${Path}:/suite" $RunnerImage rm -rf /suite/mongo | Out-Null
+    & $Docker run --rm -v "${Path}:/suite" $RunnerImage rm -rf /suite/mongo | Out-Null
     Assert-LastExit 'docker run (removing the database files of the previous suite clone)'
     Remove-Item -LiteralPath $Path -Recurse -Force
 }
@@ -407,10 +606,61 @@ function Remove-PlanConfigurations {
     if (-not (Test-Path -LiteralPath $PlanConfigurationsDirectory)) {
         return
     }
-    docker run --rm -v "${PlanConfigurationsDirectory}:/configurations" $RunnerImage `
+    & $Docker run --rm -v "${PlanConfigurationsDirectory}:/configurations" $RunnerImage `
         sh -c 'rm -rf /configurations/* /configurations/.[!.]*' | Out-Null
     Assert-LastExit 'docker run (removing the plan configurations of the previous host)'
     Remove-Item -LiteralPath $PlanConfigurationsDirectory -Recurse -Force
+}
+
+# A run against a suite that is already running and a server already deployed, in place of the local suite and host
+$Hosted = [bool] $HostedSuiteUrl
+$SuiteToken = $null
+# The driver's sign-in settings a hosted run passes on; one not given here is taken from the environment variable
+$DriverSettings = [ordered]@{
+    LOGIN_TWO_STEP          = if ($LoginTwoStep) { '1' } else { $null }
+    LOGIN_SECRET_SELECTOR   = $LoginSecretSelector
+    LOGIN_SUBMIT_SELECTOR   = $LoginSubmitSelector
+    CONSENT_GRANT_SELECTOR  = $ConsentGrantSelector
+    CONSENT_REFUSE_SELECTOR = $ConsentRefuseSelector
+}
+if ($Hosted) {
+    if (-not $HostedSuiteUrl.StartsWith('https://', [StringComparison]::OrdinalIgnoreCase)) {
+        throw "-HostedSuiteUrl has to be an https URL, such as https://www.certification.openid.net/, not '$HostedSuiteUrl'"
+    }
+    $SuiteUrl = $HostedSuiteUrl.TrimEnd('/') + '/'
+    $SuiteMtlsUrl = if ($HostedSuiteMtlsUrl) { $HostedSuiteMtlsUrl.TrimEnd('/') + '/' } else { $SuiteUrl }
+    if (-not $PlanConfiguration -or -not (Test-Path -LiteralPath $PlanConfiguration -PathType Leaf)) {
+        throw "-PlanConfiguration has to name the plan configuration file the plans run with on the hosted suite"
+    }
+    $PlanConfiguration = (Resolve-Path -LiteralPath $PlanConfiguration).Path
+    $HostedConfigurationPath = "/plan-configuration/$(Split-Path -Leaf $PlanConfiguration)"
+    if (-not $SignInOrigin) {
+        throw '-SignInOrigin has to name the origin of the deployed server, where the browser driver signs in'
+    }
+    if (-not $LoginEmail) {
+        $LoginEmail = $env:LOGIN_EMAIL
+    }
+    if (-not $LoginEmail) {
+        throw '-LoginEmail, or the LOGIN_EMAIL environment variable, has to name the end user the driver signs in as'
+    }
+    if ($KeepRunning) {
+        throw '-KeepRunning keeps the local suite and host running, and -HostedSuiteUrl starts neither'
+    }
+    # An omitted string parameter is empty rather than null, so each value falls back on the environment by truth
+    $grant = $DriverSettings.CONSENT_GRANT_SELECTOR -or $env:CONSENT_GRANT_SELECTOR
+    $refuse = $DriverSettings.CONSENT_REFUSE_SELECTOR -or $env:CONSENT_REFUSE_SELECTOR
+    if ($grant -ne $refuse) {
+        throw 'The consent screen takes both selectors or neither: -ConsentGrantSelector and -ConsentRefuseSelector, ' +
+            'or CONSENT_GRANT_SELECTOR and CONSENT_REFUSE_SELECTOR'
+    }
+}
+else {
+    $hostedOnly = @('HostedSuiteMtlsUrl', 'PlanConfiguration', 'SignInOrigin', 'LoginEmail', 'LoginTwoStep',
+        'LoginSecretSelector', 'LoginSubmitSelector', 'ConsentGrantSelector', 'ConsentRefuseSelector', 'DryRun') |
+        Where-Object { $PSBoundParameters.ContainsKey($_) }
+    if ($hostedOnly) {
+        throw "-$($hostedOnly -join ', -') apply only with -HostedSuiteUrl"
+    }
 }
 
 if ($Plan) {
@@ -426,16 +676,43 @@ if (-not $Plan) {
     throw 'No test plan to run: -Plan is empty and so is the plan file'
 }
 $planLines = @($Plan | ForEach-Object { Split-PlanConfiguration -Line $_ })
-if (-not (Get-Command docker -CommandType Application -ErrorAction SilentlyContinue)) {
+$ReadArguments = 'set --; while IFS= read -r line; do set -- "$@" "$line"; done < /arguments/runner.txt'
+$ArgumentsDirectory = Join-Path ([IO.Path]::GetTempPath()) 'abblix-conformance-arguments'
+if ($Hosted) {
+    $static = @($planLines | Where-Object { $_.Configuration } | ForEach-Object { $_.Configuration })
+    if ($static) {
+        throw "A plan with static clients runs with the configuration the local test host writes, so it cannot run on " +
+            "a hosted suite: $($static -join ', '). Give these plans' clients in -PlanConfiguration instead"
+    }
+}
+
+if ($DryRun) {
+    $suiteScripts = if ($SuitePath) { $SuitePath } else { '<a clone of the newest suite release>' }
+    Write-Step 'Dry run: nothing is started and no network is called. The run would start the browser driver with'
+    Write-Output (Format-Command -Arguments (Get-DriverCommand))
+    Write-Step 'and the suite runner with'
+    Write-Output (Format-Command -Arguments (Get-RunnerCommand -SuiteScripts $suiteScripts -ArgumentsDirectory $ArgumentsDirectory))
+    Write-Step "the runner's arguments being, one per line, each plan with ${HostedConfigurationPath}:"
+    $planLines | ForEach-Object { Write-Output "  $($_.Plan)" }
+    foreach ($name in 'CONFORMANCE_TOKEN', 'LOGIN_PASSWORD') {
+        $source = if ([Environment]::GetEnvironmentVariable($name)) { 'taken from the environment' } else { 'asked for' }
+        Write-Output "$name would be $source and passed by name"
+    }
+    exit 0
+}
+# The executable itself, never a function or an alias of the same name: a profile may route docker through a wrapper
+# that hands the containers none of this process's environment, and the secrets go to them by name from it
+$Docker = Get-Command docker -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+if (-not $Docker) {
     throw 'docker was not found on PATH: the suite and the host both run in containers'
 }
 
 function Get-RunContainers {
     # The containers a run starts are found by their fixed names and by the compose project, so another run on this
     # machine, or one left running with -KeepRunning, is seen before this one touches anything of it
-    $named = @(docker ps -a --format '{{.Names}}' --filter "name=^${HostContainer}$" --filter "name=^${BrowserContainer}$")
+    $named = @(& $Docker ps -a --format '{{.Names}}' --filter "name=^${HostContainer}$" --filter "name=^${BrowserContainer}$")
     Assert-LastExit 'docker ps'
-    $composed = @(docker ps -a --format '{{.Names}}' --filter "label=com.docker.compose.project=$ProjectName")
+    $composed = @(& $Docker ps -a --format '{{.Names}}' --filter "label=com.docker.compose.project=$ProjectName")
     Assert-LastExit 'docker ps'
     @($named + $composed | Where-Object { $_ } | Sort-Object -Unique)
 }
@@ -456,9 +733,11 @@ if ($ResultsPath) {
     $ResultsPath = (New-Item -ItemType Directory -Force $ResultsPath).FullName
 }
 
-$imageTagBefore = $env:IMAGE_TAG
-$userPasswordBefore = $env:Conformance__UserPassword
-$loginPasswordBefore = $env:LOGIN_PASSWORD
+# Every variable this script sets in its own environment, put back as it was when the script ends
+$environmentBefore = @{}
+foreach ($name in @('IMAGE_TAG', 'Conformance__UserPassword', 'LOGIN_PASSWORD', 'CONFORMANCE_TOKEN') + @($DriverSettings.Keys)) {
+    $environmentBefore[$name] = [Environment]::GetEnvironmentVariable($name)
+}
 $ComposeFile = $null
 $exitCode = 1
 try {
@@ -475,87 +754,108 @@ try {
     }
 
     $SuitePath = (Resolve-Path -LiteralPath $SuitePath).Path
-    foreach ($required in 'docker-compose-prebuilt.yml', 'scripts/run-test-plan.py') {
+    $requiredFiles = if ($Hosted) { @('scripts/run-test-plan.py') } else { @('docker-compose-prebuilt.yml', 'scripts/run-test-plan.py') }
+    foreach ($required in $requiredFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $SuitePath $required) -PathType Leaf)) {
             throw "$required is missing from $SuitePath`: -SuitePath has to point at a checkout of the conformance suite"
         }
     }
-    $ComposeFile = Join-Path $SuitePath 'docker-compose-prebuilt.yml'
 
-    Write-Step "Starting the conformance suite, images $($env:IMAGE_TAG ?? 'latest'), scripts from $SuitePath"
-    docker compose -f $ComposeFile -p $ProjectName up -d
-    Assert-LastExit 'docker compose up'
-    Wait-Until -What 'The conformance suite' -Condition { Test-SuiteReady }
-
-    Write-Step "Publishing the conformance test host on the $Adapter adapter"
-    dotnet publish $HostProject -c Release -o $PublishDirectory --nologo -v quiet
-    Assert-LastExit 'dotnet publish'
-
-    Write-Step "Starting the host as $HostContainer on $Network"
-    docker rm -f $HostContainer 2>$null | Out-Null
-    # Emptied first, so a configuration the host no longer writes is not read from an earlier run
-    Remove-PlanConfigurations
-    New-Item -ItemType Directory $PlanConfigurationsDirectory | Out-Null
-    # The conformance user's password is fresh for every run and kept nowhere. The host and the browser driver take it
-    # from this process's environment by name, so it is on no command line, and the finally block puts back what the
-    # environment held before
-    $env:Conformance__UserPassword = New-UserPassword
-    $env:LOGIN_PASSWORD = $env:Conformance__UserPassword
-    docker run -d --name $HostContainer --network $Network --network-alias $HostMtlsAlias `
-        -v "${PublishDirectory}:/app:ro" -v "${PlanConfigurationsDirectory}:${PlanConfigurationsMount}" -w /app `
-        -e "Conformance__PlanConfigurations=$PlanConfigurationsMount" `
-        -e Conformance__UserPassword `
-        $RuntimeImage dotnet $HostAssembly | Out-Null
-    Assert-LastExit 'docker run (host)'
-    try {
-        Wait-Until -What 'The conformance test host' -TimeoutSeconds 60 -Condition { Test-HostReady }
+    if ($Hosted) {
+        Read-SecretIntoEnvironment -Name CONFORMANCE_TOKEN -Prompt "The API token of $SuiteUrl"
+        Read-SecretIntoEnvironment -Name LOGIN_PASSWORD -Prompt "The password of $LoginEmail at $SignInOrigin"
+        # Invoke-RestMethod takes a bearer token as a SecureString
+        $SuiteToken = [securestring]::new()
+        foreach ($character in $env:CONFORMANCE_TOKEN.ToCharArray()) {
+            $SuiteToken.AppendChar($character)
+        }
+        $SuiteToken.MakeReadOnly()
+        foreach ($name in @($DriverSettings.Keys)) {
+            if ($DriverSettings[$name]) {
+                [Environment]::SetEnvironmentVariable($name, $DriverSettings[$name])
+            }
+        }
     }
-    catch {
-        docker logs --tail 50 $HostContainer
-        throw
-    }
+    else {
+        $ComposeFile = Join-Path $SuitePath 'docker-compose-prebuilt.yml'
 
-    # The host writes every configuration before it serves its first request, so one missing now is one it never writes
-    $missing = @($planLines | Where-Object { $_.Configuration } | Where-Object {
-            -not (Test-Path -LiteralPath (Join-Path $PlanConfigurationsDirectory "$($_.Configuration).json") -PathType Leaf)
-        } | ForEach-Object { $_.Configuration } | Sort-Object -Unique)
-    if ($missing) {
-        $written = @(Get-ChildItem -LiteralPath $PlanConfigurationsDirectory -Filter '*.json' | ForEach-Object BaseName)
-        throw "The host wrote no configuration named $($missing -join ', '); it wrote: $($written -join ', ')"
+        Write-Step "Starting the conformance suite, images $($env:IMAGE_TAG ?? 'latest'), scripts from $SuitePath"
+        & $Docker compose -f $ComposeFile -p $ProjectName up -d
+        Assert-LastExit 'docker compose up'
+        Wait-Until -What 'The conformance suite' -Condition { Test-SuiteReady }
+
+        Write-Step "Publishing the conformance test host on the $Adapter adapter"
+        dotnet publish $HostProject -c Release -o $PublishDirectory --nologo -v quiet
+        Assert-LastExit 'dotnet publish'
+
+        Write-Step "Starting the host as $HostContainer on $Network"
+        & $Docker rm -f $HostContainer 2>$null | Out-Null
+        # Emptied first, so a configuration the host no longer writes is not read from an earlier run
+        Remove-PlanConfigurations
+        New-Item -ItemType Directory $PlanConfigurationsDirectory | Out-Null
+        # The conformance user's password is fresh for every run and kept nowhere. The host and the browser driver take it
+        # from this process's environment by name, so it is on no command line, and the finally block puts back what the
+        # environment held before
+        $env:Conformance__UserPassword = New-UserPassword
+        $env:LOGIN_PASSWORD = $env:Conformance__UserPassword
+        & $Docker run -d --name $HostContainer --network $Network --network-alias $HostMtlsAlias `
+            -v "${PublishDirectory}:/app:ro" -v "${PlanConfigurationsDirectory}:${PlanConfigurationsMount}" -w /app `
+            -e "Conformance__PlanConfigurations=$PlanConfigurationsMount" `
+            -e Conformance__UserPassword `
+            $RuntimeImage dotnet $HostAssembly | Out-Null
+        Assert-LastExit 'docker run (host)'
+        try {
+            Wait-Until -What 'The conformance test host' -TimeoutSeconds 60 -Condition { Test-HostReady }
+        }
+        catch {
+            & $Docker logs --tail 50 $HostContainer
+            throw
+        }
+
+        # The host writes every configuration before it serves its first request, so one missing now is one it never writes
+        $missing = @($planLines | Where-Object { $_.Configuration } | Where-Object {
+                -not (Test-Path -LiteralPath (Join-Path $PlanConfigurationsDirectory "$($_.Configuration).json") -PathType Leaf)
+            } | ForEach-Object { $_.Configuration } | Sort-Object -Unique)
+        if ($missing) {
+            $written = @(Get-ChildItem -LiteralPath $PlanConfigurationsDirectory -Filter '*.json' | ForEach-Object BaseName)
+            throw "The host wrote no configuration named $($missing -join ', '); it wrote: $($written -join ', ')"
+        }
+
+        $hostSettings = (Get-Content -Raw -LiteralPath $HostSettingsFile | ConvertFrom-Json).Conformance
     }
 
     # A real browser plays the end user for every page the suite publishes, in place of the suite's own headless
     # one, which can neither take the screenshots review modules wait for nor run the session check's hashing
     Write-Step 'Starting the browser driver'
-    docker build -q -t $BrowserImage (Join-Path $PSScriptRoot 'browser') | Out-Null
+    & $Docker build -q -t $BrowserImage (Join-Path $PSScriptRoot 'browser') | Out-Null
     Assert-LastExit 'docker build (browser driver)'
-    $hostSettings = (Get-Content -Raw -LiteralPath $HostSettingsFile | ConvertFrom-Json).Conformance
-    docker rm -f $BrowserContainer 2>$null | Out-Null
+    & $Docker rm -f $BrowserContainer 2>$null | Out-Null
     # The screenshots stay inside the container and are copied out at the end, so whoever owns the results
     # directory does not decide whether the driver can write them
-    docker run -d --name $BrowserContainer --network $Network --shm-size 1g `
-        -e "CONFORMANCE_SERVER=$SuiteUrl" `
-        -e "HOST_ORIGIN=$($hostSettings.Issuer)" `
-        -e "LOGIN_EMAIL=$($hostSettings.UserEmail)" `
-        -e LOGIN_PASSWORD `
-        -e 'DRIVER_DEADLINE_SECONDS=14400' `
-        -e "DRIVER_SCREENSHOT_DIR=$BrowserScreenshots" `
-        $BrowserImage | Out-Null
+    $driver = Get-DriverCommand
+    & $Docker @driver | Out-Null
     Assert-LastExit 'docker run (browser driver)'
 
     # Invoke-RestMethod hands a JSON array on as one object, so it is enumerated here into the plans it holds
-    $availablePlans = @(Invoke-RestMethod -Uri "${SuiteUrl}api/plan/available" -SkipCertificateCheck |
+    $availablePlans = @(Invoke-Suite -Path 'api/plan/available' |
         ForEach-Object { $_ })
     $split = @($planLines | ForEach-Object {
             $rotation = Split-KeyRotation -Specification $_.Plan -AvailablePlans $availablePlans
-            $configuration = if ($_.Configuration) { "$PlanConfigurationsMount/$($_.Configuration).json" } else { '/config/oidcc.json' }
+            $configuration = if ($Hosted) { $HostedConfigurationPath }
+            elseif ($_.Configuration) { "$PlanConfigurationsMount/$($_.Configuration).json" }
+            else { '/config/oidcc.json' }
             $rotation | Add-Member -NotePropertyName Configuration -NotePropertyValue $configuration -PassThru
         })
     $keyRotationPlans = @($split | Where-Object KeyRotation | ForEach-Object { ($_.Runner -split ':', 2)[0] })
+    if ($Hosted -and $keyRotationPlans) {
+        # Rotating the keys takes the test host's own endpoint, which a deployed server does not have
+        Write-Warning "$KeyRotationModule is left out of $($keyRotationPlans -join ', '); run it from the suite's web interface once this run has ended"
+        $keyRotationPlans = @()
+    }
 
     # A plan naming every module but one outgrows the command line Windows allows a process, so the runner's
     # arguments go in a file, one per line, which the container reads into its own argument list
-    $argumentsDirectory = Join-Path ([IO.Path]::GetTempPath()) 'abblix-conformance-arguments'
+    $argumentsDirectory = $ArgumentsDirectory
     New-Item -ItemType Directory -Force $argumentsDirectory | Out-Null
     foreach ($list in 'expected-failures.json', 'expected-skips.json') {
         $selected = Select-ExpectedEntries -Entries @(Get-Content -Raw (Join-Path $PSScriptRoot $list) |
@@ -566,7 +866,8 @@ try {
         '--expected-failures-file', '/arguments/expected-failures.json',
         '--expected-skips-file', '/arguments/expected-skips.json')
     $exportMount = @()
-    if ($ResultsPath) {
+    # A hosted suite keeps the results itself; its export would carry the plan's configuration into -ResultsPath
+    if ($ResultsPath -and -not $Hosted) {
         $exportDirectory = (New-Item -ItemType Directory -Force (Join-Path $ResultsPath 'export')).FullName
         $exportMount = @('-v', "${exportDirectory}:/export")
         $runnerArguments += '--export-dir', '/export'
@@ -581,29 +882,9 @@ try {
     # from this machine's
     $plansSince = Get-SuiteTime
     Write-Step "Running $($Plan.Count) test plan(s)"
-    # The runner's dependencies are installed in a throwaway container rather than on this machine, and each plan
-    # specification is one line of the arguments file, so its brackets and spaces are never re-parsed by a shell
-    $readArguments = 'set --; while IFS= read -r line; do set -- "$@" "$line"; done < /arguments/runner.txt'
-    $runner = @(
-        'run', '--rm', '--network', $Network,
-        '-v', "${SuitePath}:/suite:ro",
-        '-v', "${PSScriptRoot}:/config:ro",
-        '-v', "${argumentsDirectory}:/arguments:ro",
-        '-v', "${PlanConfigurationsDirectory}:${PlanConfigurationsMount}:ro"
-    ) + $exportMount + @(
-        '-w', '/suite/scripts',
-        '-e', "CONFORMANCE_SERVER=$SuiteUrl",
-        '-e', "CONFORMANCE_SERVER_MTLS=$SuiteMtlsUrl",
-        '-e', 'CONFORMANCE_DEV_MODE=1',
-        # The runner gives up after a few modules in a row fail to finish, taking that for a dead server. Here the
-        # host is alive by construction, and one broken behavior fails every module that exercises it, one after
-        # another - the report on all of them is what the run is for
-        '-e', 'CONFORMANCE_MAX_CONSECUTIVE_FAILURES=1000',
-        $RunnerImage,
-        # Through run-plan.py, which reads a module's details only once the suite has recorded how it ended
-        'sh', '-c', "$RunnerInstall && $readArguments && exec python /config/run-plan.py `"`$@`""
-    )
-    docker @runner
+    # The runner's dependencies are installed in a throwaway container rather than on this machine
+    $runner = Get-RunnerCommand -SuiteScripts $SuitePath -ArgumentsDirectory $argumentsDirectory -ExportMount $exportMount
+    & $Docker @runner
     $exitCode = $LASTEXITCODE
 
     # The key rotation module, kept out of the runner's plans, runs once in each of them with the host rotating its
@@ -622,7 +903,7 @@ try {
         '/config/oidcc.json'
     ) + $keyRotationPlans
     if ($keyRotationPlans.Count -gt 0) {
-        docker @rotation
+        & $Docker @rotation
         if ($LASTEXITCODE -ne 0 -and $exitCode -eq 0) {
             $exitCode = $LASTEXITCODE
         }
@@ -630,9 +911,9 @@ try {
 
     # The driver reports each module it could not drive once it is told to stop
     Write-Step 'Stopping the browser driver'
-    docker stop -t 30 $BrowserContainer | Out-Null
-    $driverExit = [int](docker wait $BrowserContainer)
-    docker logs $BrowserContainer 2>&1 | Select-Object -Last 40
+    & $Docker stop -t 30 $BrowserContainer | Out-Null
+    $driverExit = [int](& $Docker wait $BrowserContainer)
+    & $Docker logs $BrowserContainer 2>&1 | Select-Object -Last 40
     if ($driverExit -ne 0 -and $exitCode -eq 0) {
         $exitCode = $driverExit
     }
@@ -648,9 +929,12 @@ try {
     }
 }
 finally {
-    $env:IMAGE_TAG = $imageTagBefore
-    $env:Conformance__UserPassword = $userPasswordBefore
-    $env:LOGIN_PASSWORD = $loginPasswordBefore
+    foreach ($name in $environmentBefore.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $environmentBefore[$name])
+    }
+    $SuiteToken = $null
+    # PowerShell 7 keeps a failed request's headers inside its error record, the token's Authorization header among them
+    $Error.Clear()
     # Collecting the evidence must neither hide why the run failed nor stop the cleanup after it
     try {
         Save-Evidence
@@ -667,7 +951,7 @@ finally {
         Write-Host "  docker exec $HostContainer printenv Conformance__UserPassword"
     }
     else {
-        Write-Step 'Removing the host and the suite'
+        Write-Step ($Hosted ? 'Removing the browser driver' : 'Removing the host and the suite')
         Remove-Everything
         # The configurations hold the private keys of the static clients, which nothing needs once the host is gone;
         # a failure to remove them must not hide why the run failed
