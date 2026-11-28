@@ -50,9 +50,9 @@ verified. The runner's scripts come from the newest release, as without this par
 
 In this mode every plan runs with the configuration -PlanConfiguration names, so a plan line ending in ' @ ' and an
 alias, whose configuration the test host writes, is refused. The key rotation module is left out, since nobody rotates
-the deployed server's keys; run it from the suite's web interface once this run has ended, since the run judges every
-plan the token's account starts while it goes, and the driver drives their modules. The runner exports no results into -ResultsPath,
-because an export carries the plan's configuration; the suite keeps them. The pass criteria are the same as for a
+the deployed server's keys. Run it from the suite's web interface after this run ends: until then the driver drives
+every module the token's account starts, and the run judges every such plan. The runner exports no results into
+-ResultsPath, because an export carries the plan's configuration; the suite keeps them. The pass criteria are the same as for a
 local run: any failure, warning or skip that expected-failures.json and expected-skips.json do not list fails it.
 
 The suite's API token is read from the CONFORMANCE_TOKEN environment variable and the end user's password from
