@@ -50,7 +50,8 @@ verified. The runner's scripts come from the newest release, as without this par
 
 In this mode every plan runs with the configuration -PlanConfiguration names, so a plan line ending in ' @ ' and an
 alias, whose configuration the test host writes, is refused. The key rotation module is left out, since nobody rotates
-the deployed server's keys; run it from the suite's web interface. The runner exports no results into -ResultsPath,
+the deployed server's keys; run it from the suite's web interface once this run has ended, since the run judges every
+plan the token's account starts while it goes, and the driver drives their modules. The runner exports no results into -ResultsPath,
 because an export carries the plan's configuration; the suite keeps them. The pass criteria are the same as for a
 local run: any failure, warning or skip that expected-failures.json and expected-skips.json do not list fails it.
 
@@ -244,7 +245,7 @@ function Test-SuiteReady {
 
 function Test-HostReady {
     # The host is reachable only on the suite's network, so the probe runs there too
-    $status = docker run --rm --network $Network $ProbeImage -sk -o /dev/null -w '%{http_code}' $DiscoveryUrl 2>$null
+    $status = & $Docker run --rm --network $Network $ProbeImage -sk -o /dev/null -w '%{http_code}' $DiscoveryUrl 2>$null
     return ($status -join '') -eq '200'
 }
 
@@ -488,10 +489,10 @@ function Save-Evidence {
         return
     }
     if (-not $Hosted) {
-        docker logs $HostContainer *> (Join-Path $ResultsPath 'host.log')
+        & $Docker logs $HostContainer *> (Join-Path $ResultsPath 'host.log')
     }
-    docker logs $BrowserContainer *> (Join-Path $ResultsPath 'driver.log')
-    docker cp "${BrowserContainer}:$BrowserScreenshots" (Join-Path $ResultsPath 'screenshots') *> $null
+    & $Docker logs $BrowserContainer *> (Join-Path $ResultsPath 'driver.log')
+    & $Docker cp "${BrowserContainer}:$BrowserScreenshots" (Join-Path $ResultsPath 'screenshots') *> $null
 }
 
 function Get-DriverCommand {
@@ -584,17 +585,17 @@ function Read-SecretIntoEnvironment {
 }
 
 function Remove-Everything {
-    docker rm -f $BrowserContainer 2>$null | Out-Null
-    docker rm -f $HostContainer 2>$null | Out-Null
+    & $Docker rm -f $BrowserContainer 2>$null | Out-Null
+    & $Docker rm -f $HostContainer 2>$null | Out-Null
     if ($ComposeFile) {
-        docker compose -f $ComposeFile -p $ProjectName down 2>$null | Out-Null
+        & $Docker compose -f $ComposeFile -p $ProjectName down 2>$null | Out-Null
     }
 }
 
 function Remove-SuiteClone([string] $Path) {
     # The suite's database writes its files into the clone as its own user, which the user running this script may not
     # be allowed to delete on Linux, so a container removes them first
-    docker run --rm -v "${Path}:/suite" $RunnerImage rm -rf /suite/mongo | Out-Null
+    & $Docker run --rm -v "${Path}:/suite" $RunnerImage rm -rf /suite/mongo | Out-Null
     Assert-LastExit 'docker run (removing the database files of the previous suite clone)'
     Remove-Item -LiteralPath $Path -Recurse -Force
 }
@@ -605,7 +606,7 @@ function Remove-PlanConfigurations {
     if (-not (Test-Path -LiteralPath $PlanConfigurationsDirectory)) {
         return
     }
-    docker run --rm -v "${PlanConfigurationsDirectory}:/configurations" $RunnerImage `
+    & $Docker run --rm -v "${PlanConfigurationsDirectory}:/configurations" $RunnerImage `
         sh -c 'rm -rf /configurations/* /configurations/.[!.]*' | Out-Null
     Assert-LastExit 'docker run (removing the plan configurations of the previous host)'
     Remove-Item -LiteralPath $PlanConfigurationsDirectory -Recurse -Force
@@ -699,16 +700,19 @@ if ($DryRun) {
     }
     exit 0
 }
-if (-not (Get-Command docker -CommandType Application -ErrorAction SilentlyContinue)) {
+# The executable itself, never a function or an alias of the same name: a profile may route docker through a wrapper
+# that hands the containers none of this process's environment, and the secrets go to them by name from it
+$Docker = Get-Command docker -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+if (-not $Docker) {
     throw 'docker was not found on PATH: the suite and the host both run in containers'
 }
 
 function Get-RunContainers {
     # The containers a run starts are found by their fixed names and by the compose project, so another run on this
     # machine, or one left running with -KeepRunning, is seen before this one touches anything of it
-    $named = @(docker ps -a --format '{{.Names}}' --filter "name=^${HostContainer}$" --filter "name=^${BrowserContainer}$")
+    $named = @(& $Docker ps -a --format '{{.Names}}' --filter "name=^${HostContainer}$" --filter "name=^${BrowserContainer}$")
     Assert-LastExit 'docker ps'
-    $composed = @(docker ps -a --format '{{.Names}}' --filter "label=com.docker.compose.project=$ProjectName")
+    $composed = @(& $Docker ps -a --format '{{.Names}}' --filter "label=com.docker.compose.project=$ProjectName")
     Assert-LastExit 'docker ps'
     @($named + $composed | Where-Object { $_ } | Sort-Object -Unique)
 }
@@ -776,7 +780,7 @@ try {
         $ComposeFile = Join-Path $SuitePath 'docker-compose-prebuilt.yml'
 
         Write-Step "Starting the conformance suite, images $($env:IMAGE_TAG ?? 'latest'), scripts from $SuitePath"
-        docker compose -f $ComposeFile -p $ProjectName up -d
+        & $Docker compose -f $ComposeFile -p $ProjectName up -d
         Assert-LastExit 'docker compose up'
         Wait-Until -What 'The conformance suite' -Condition { Test-SuiteReady }
 
@@ -785,7 +789,7 @@ try {
         Assert-LastExit 'dotnet publish'
 
         Write-Step "Starting the host as $HostContainer on $Network"
-        docker rm -f $HostContainer 2>$null | Out-Null
+        & $Docker rm -f $HostContainer 2>$null | Out-Null
         # Emptied first, so a configuration the host no longer writes is not read from an earlier run
         Remove-PlanConfigurations
         New-Item -ItemType Directory $PlanConfigurationsDirectory | Out-Null
@@ -794,7 +798,7 @@ try {
         # environment held before
         $env:Conformance__UserPassword = New-UserPassword
         $env:LOGIN_PASSWORD = $env:Conformance__UserPassword
-        docker run -d --name $HostContainer --network $Network --network-alias $HostMtlsAlias `
+        & $Docker run -d --name $HostContainer --network $Network --network-alias $HostMtlsAlias `
             -v "${PublishDirectory}:/app:ro" -v "${PlanConfigurationsDirectory}:${PlanConfigurationsMount}" -w /app `
             -e "Conformance__PlanConfigurations=$PlanConfigurationsMount" `
             -e Conformance__UserPassword `
@@ -804,7 +808,7 @@ try {
             Wait-Until -What 'The conformance test host' -TimeoutSeconds 60 -Condition { Test-HostReady }
         }
         catch {
-            docker logs --tail 50 $HostContainer
+            & $Docker logs --tail 50 $HostContainer
             throw
         }
 
@@ -823,13 +827,13 @@ try {
     # A real browser plays the end user for every page the suite publishes, in place of the suite's own headless
     # one, which can neither take the screenshots review modules wait for nor run the session check's hashing
     Write-Step 'Starting the browser driver'
-    docker build -q -t $BrowserImage (Join-Path $PSScriptRoot 'browser') | Out-Null
+    & $Docker build -q -t $BrowserImage (Join-Path $PSScriptRoot 'browser') | Out-Null
     Assert-LastExit 'docker build (browser driver)'
-    docker rm -f $BrowserContainer 2>$null | Out-Null
+    & $Docker rm -f $BrowserContainer 2>$null | Out-Null
     # The screenshots stay inside the container and are copied out at the end, so whoever owns the results
     # directory does not decide whether the driver can write them
     $driver = Get-DriverCommand
-    docker @driver | Out-Null
+    & $Docker @driver | Out-Null
     Assert-LastExit 'docker run (browser driver)'
 
     # Invoke-RestMethod hands a JSON array on as one object, so it is enumerated here into the plans it holds
@@ -845,7 +849,7 @@ try {
     $keyRotationPlans = @($split | Where-Object KeyRotation | ForEach-Object { ($_.Runner -split ':', 2)[0] })
     if ($Hosted -and $keyRotationPlans) {
         # Rotating the keys takes the test host's own endpoint, which a deployed server does not have
-        Write-Warning "$KeyRotationModule is left out of $($keyRotationPlans -join ', '); run it from the suite's web interface"
+        Write-Warning "$KeyRotationModule is left out of $($keyRotationPlans -join ', '); run it from the suite's web interface once this run has ended"
         $keyRotationPlans = @()
     }
 
@@ -880,7 +884,7 @@ try {
     Write-Step "Running $($Plan.Count) test plan(s)"
     # The runner's dependencies are installed in a throwaway container rather than on this machine
     $runner = Get-RunnerCommand -SuiteScripts $SuitePath -ArgumentsDirectory $argumentsDirectory -ExportMount $exportMount
-    docker @runner
+    & $Docker @runner
     $exitCode = $LASTEXITCODE
 
     # The key rotation module, kept out of the runner's plans, runs once in each of them with the host rotating its
@@ -899,7 +903,7 @@ try {
         '/config/oidcc.json'
     ) + $keyRotationPlans
     if ($keyRotationPlans.Count -gt 0) {
-        docker @rotation
+        & $Docker @rotation
         if ($LASTEXITCODE -ne 0 -and $exitCode -eq 0) {
             $exitCode = $LASTEXITCODE
         }
@@ -907,9 +911,9 @@ try {
 
     # The driver reports each module it could not drive once it is told to stop
     Write-Step 'Stopping the browser driver'
-    docker stop -t 30 $BrowserContainer | Out-Null
-    $driverExit = [int](docker wait $BrowserContainer)
-    docker logs $BrowserContainer 2>&1 | Select-Object -Last 40
+    & $Docker stop -t 30 $BrowserContainer | Out-Null
+    $driverExit = [int](& $Docker wait $BrowserContainer)
+    & $Docker logs $BrowserContainer 2>&1 | Select-Object -Last 40
     if ($driverExit -ne 0 -and $exitCode -eq 0) {
         $exitCode = $driverExit
     }
