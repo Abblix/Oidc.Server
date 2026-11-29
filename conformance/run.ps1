@@ -747,7 +747,7 @@ try {
         if (Test-Path -LiteralPath $SuitePath) {
             Remove-SuiteClone $SuitePath
         }
-        git clone --quiet --depth 1 --branch $release $SuiteRepository $SuitePath
+        git -c advice.detachedHead=false clone --quiet --depth 1 --branch $release $SuiteRepository $SuitePath
         Assert-LastExit "git clone (conformance suite $release)"
         # Read by the suite's compose file, which names both of its images by it
         $env:IMAGE_TAG = $release
