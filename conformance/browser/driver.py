@@ -9,7 +9,7 @@ One browser context per test module: a module visits several URLs in one session
 logout after a sign-in, a session check), exactly as the suite's own HtmlUnit browser shares its cookies between
 the visits of one module.
 
-Every action prints one line. A state the driver does not recognise fails that module loudly and is counted; the
+Every action prints one line. A state the driver does not recognize fails that module loudly and is counted; the
 process exits non-zero when any module failed, and stops at the deadline whatever happens.
 """
 
@@ -424,7 +424,7 @@ class ModuleDriver:
             await page.evaluate("document.forms[0].submit()")
 
     async def walk(self, page: Page) -> VisitResult:
-        """Follows the page from the server under test back to the suite, acting on each page it recognises."""
+        """Follows the page from the server under test back to the suite, acting on each page it recognizes."""
         walk = WalkState()
         for _ in range(MAX_STEPS_PER_VISIT):
             await self.settle(page)

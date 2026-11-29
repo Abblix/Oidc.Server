@@ -95,7 +95,7 @@ function showSecretStep(address) {
         return;
       }
       form.style.display = 'none';
-      document.getElementById('user').remove();
+      document.getElementById('user')?.remove();
       // With ?screen-after-secret a screen the driver does not know follows the secret, the address in its header
       // as a button going back to the secret screen (terms to accept, say)
       if (query.has('screen-after-secret')) {
@@ -313,6 +313,13 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT),
                                       query="?screen-after-secret")
         self.assertEqual(f"{SERVER}/authorize?screen-after-secret", url)
+        self.assertEqual("server page", result.last_server_page.kind)
+        self.assertEqual(1, self.verifications)
+
+    async def test_two_step_chooser_then_a_screen_showing_the_email_signs_in_once_and_stops(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT),
+                                      query="?chooser&screen-after-secret")
+        self.assertEqual(f"{SERVER}/authorize?chooser&screen-after-secret", url)
         self.assertEqual("server page", result.last_server_page.kind)
         self.assertEqual(1, self.verifications)
 
