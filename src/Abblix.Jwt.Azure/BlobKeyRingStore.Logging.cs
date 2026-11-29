@@ -15,7 +15,7 @@ partial class BlobKeyRingStore
     [LoggerMessage(
         EventId = LogEvents.BlobKeyRingStore.PeriodMinted,
         Level = LogLevel.Information,
-        Message = "Wrote key '{KeyId}' into the ring: this pod won the period.")]
+        Message = "Wrote key '{KeyId}' into the ring.")]
     private partial void LogPeriodMinted(string keyId);
 
     [LoggerMessage(
