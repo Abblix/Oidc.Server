@@ -29,7 +29,7 @@ The image comes from the module's most recent visit, from the last page of the s
 
 - a login form is captured before it is filled
 - a logout confirmation is clicked, and the page that follows is captured
-- a screen asking to accept documents is captured before the box is ticked, unless the page captured before it already shows what the module asks for and this one does not
+- a screen asking to accept documents is captured before the box is ticked, unless the page captured before it already shows what the module asks for and this one does not. For the modules registering a policy or terms of service, the driver also opens the address of that document's link in a page of its own and uploads one image: the server's screen above, the page the link opens below, each captioned with its address (the one it ended on, after a redirect). When the document does not open, answers an error, or the combined image fits the upload limit only cut short, the server's screen goes alone
 - any other page that stays put, such as an error page or the signed-out page, is captured as is
 
 For the modules that register a logo, a policy or terms of service, the driver checks the captured page before uploading it: the logo is the first shown `CLIENT_LOGO_SELECTOR` element with a `src` or a CSS background image, and a document counts only as a shown `CLIENT_POLICY_SELECTOR` or `CLIENT_TERMS_SELECTOR` link leading off the server under test. A relative link is the server's own document, and an empty one names none.
