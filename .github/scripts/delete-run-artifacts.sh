@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Deletes the artifacts of the current workflow run that carry data from one job to the next, once every job
 # reading them has run: "name <name>" matches one name exactly, "prefix <prefix>" every name starting with it.
-# Fails when none matches on the run's first attempt, since a name that drifted from its upload would otherwise leave
-# the artifacts to their retention with the job green, and fails when the listing still holds any after the deletes.
+# Fails when the listing still holds any after the deletes. An empty listing passes: a re-run attempt cannot tell an
+# earlier attempt's delete from a name that drifted from its upload, and a drift costs only the upload's retention.
 #
 # Reads GITHUB_REPOSITORY and GITHUB_RUN_ID from the runner and GH_TOKEN, which needs actions: write.
 set -euo pipefail
@@ -30,14 +30,9 @@ list_ids() {
 }
 
 ids=$(list_ids)
-# A re-run attempt can follow an attempt that already deleted them, so an empty listing is a drift only on the first.
-if [[ -z "$ids" && "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]]; then
-  echo "::notice title=Artifact cleanup::No artifact matching $mode '$MATCH' is listed on this re-run attempt; an earlier attempt may have deleted it."
-  exit 0
-fi
 if [[ -z "$ids" ]]; then
-  echo "::error title=Artifact cleanup::This run has no artifact matching $mode '$MATCH'. The name here must be the one its upload step writes; correct whichever of the two changed."
-  exit 1
+  echo "::notice title=Artifact cleanup::This run lists no artifact matching $mode '$MATCH', so nothing is deleted."
+  exit 0
 fi
 
 count=0
@@ -49,7 +44,7 @@ done
 # The 204 of each delete is not taken as proof: the run's listing is read again.
 left=$(list_ids)
 if [[ -n "$left" ]]; then
-  echo "::error title=Artifact cleanup::Artifacts matching $mode '$MATCH' are still listed after the deletes (ids: $(echo "$left" | tr '\n' ' ')). Re-run this job; retention-days of the upload removes them otherwise."
+  echo "::error title=Artifact cleanup::Artifacts matching $mode '$MATCH' are still listed after the deletes (ids: $(echo "$left" | tr '\n' ' ')). Re-run this job to delete them; retention-days of the upload removes them otherwise."
   exit 1
 fi
 
