@@ -113,7 +113,7 @@ jobs:
           path: |
             tests/results/*.trx
             tests/results/**/*.cobertura.xml
-          retention-days: 3
+          retention-days: 1
         timeout-minutes: 3
       # Kept only when the caller asks (the release), for coverage-summary.yml: a pull request run would
       # add one artefact per shard to the storage the whole account shares, and nobody reads it there.
