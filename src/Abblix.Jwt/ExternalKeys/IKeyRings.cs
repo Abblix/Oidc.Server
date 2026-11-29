@@ -60,12 +60,12 @@ public interface IKeyRings
     /// Rotates the rings of <paramref name="partitions"/> now, off the schedule, each on its own: refreshes each,
     /// then mints one new key for each role it mints into the store.
     /// </summary>
-    /// <param name="partitions">The partitions to rotate, each named of letters, digits, '-', '_' and '~' only, and,
-    /// when the ring keeps a fixed set of partitions, among them.</param>
+    /// <param name="partitions">The partitions to rotate, each named of letters, digits, '-', '_' and '~' only.
+    /// </param>
     /// <param name="cancellationToken">Cancels the rotation of those not rotated yet.</param>
     /// <returns>Why the rotation of each partition named here did not complete: a name that cannot name a partition
-    /// or that the ring never keeps, or the store or the custodian failing, in which case a new key may already be
-    /// stored for it. The others are rotated.</returns>
+    /// or one no issuer is served from (EXTERNAL_KEYS.md, Rotation), or the store or the custodian failing, in which
+    /// case a new key may already be stored for it. The others are rotated.</returns>
     /// <exception cref="InvalidOperationException">Keys are adopted where no partition will take them, judged before
     /// any partition is rotated, so none of them is.</exception>
     /// <remarks>
