@@ -30,6 +30,8 @@ import driver
 SERVER = "https://server.test"
 SUITE = "https://suite.test"
 CALLBACK = f"{SUITE}/test/a/fixture/callback"
+CLIENT = "https://client.test"
+CLIENT_DOCUMENT = "<!doctype html><title>Client document</title><h1>The client's document</h1>"
 EMAIL = "user@example.test"
 PASSWORD = "fixture-secret-7f3a"
 TOKEN = "fixture-token-91c2"
@@ -76,8 +78,10 @@ if (query.has('logo-img')) {
 // by relative links, the client's by absolute ones, the one it did not register as an empty link. Accept stays
 // disabled until the box is ticked, and the answer takes a while to leave the screen
 function showTerms() {
-  const policy = query.get('terms') === 'policy' ? 'https://client.test/policy' : '';
-  const terms = query.get('terms') === 'tos' ? 'https://client.test/terms' : '';
+  // With ?doc-down the client's documents sit on a host that does not answer
+  const host = query.has('doc-down') ? 'https://down.test' : 'https://client.test';
+  const policy = query.get('terms') === 'policy' ? host + '/policy' : '';
+  const terms = query.get('terms') === 'tos' ? host + '/terms' : '';
   const screen = document.createElement('div');
   // A screen the page has left stays in the document hidden, its links included
   screen.innerHTML = '<p hidden><a href="https://other.test/policy">Privacy Policy</a>'
@@ -311,8 +315,12 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         async def serve_suite(route) -> None:
             await route.fulfill(content_type="text/html", body=SUITE_CALLBACK)
 
+        async def serve_client(route) -> None:
+            await route.fulfill(content_type="text/html", body=CLIENT_DOCUMENT)
+
         await context.route(f"{SERVER}/**", serve_server)
         await context.route(f"{SUITE}/**", serve_suite)
+        await context.route(f"{CLIENT}/**", serve_client)
         page = await context.new_page()
         await page.goto(f"{SERVER}/authorize{query}", wait_until="load")
         try:
@@ -401,7 +409,8 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
                                       module="oidcc-registration-policy-uri", query="?terms=policy")
         self.assertEqual(f"{CALLBACK}?code=granted", url)
-        self.assertEqual("terms page", result.last_server_page.kind)
+        # The terms screen goes to the reviewer with the page the client's policy link opens below it
+        self.assertEqual("terms page with document", result.last_server_page.kind)
         # The site's own relative links and the empty link of the document the client did not register do not count
         self.assertEqual("https://client.test/policy", result.last_server_page.facts.client_policy)
         self.assertIsNone(result.last_server_page.facts.client_terms)
@@ -410,8 +419,21 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
                                       module="oidcc-registration-tos-uri", query="?terms=tos")
         self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual("terms page with document", result.last_server_page.kind)
         self.assertEqual("https://client.test/terms", result.last_server_page.facts.client_terms)
         self.assertIsNone(result.last_server_page.facts.client_policy)
+
+    async def test_a_document_that_does_not_open_leaves_the_terms_page_alone(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
+                                      module="oidcc-registration-policy-uri", query="?terms=policy&doc-down")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual("terms page", result.last_server_page.kind)
+        self.assertEqual("https://down.test/policy", result.last_server_page.facts.client_policy)
+
+    async def test_a_module_not_asking_for_a_document_gets_the_terms_page_alone(self) -> None:
+        _, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
+                                    query="?terms=policy")
+        self.assertEqual("terms page", result.last_server_page.kind)
 
     async def test_terms_capture_without_the_document_keeps_the_earlier_capture_showing_it(self) -> None:
         url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),

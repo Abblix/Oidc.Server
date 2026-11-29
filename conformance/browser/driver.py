@@ -536,7 +536,7 @@ class ModuleDriver:
         expectation = expectation_for(self.module_name)
         earlier = walk.last_server_page
         if expectation is None or earlier is None or expectation[1](shot) or not expectation[1](earlier):
-            walk.last_server_page = shot
+            walk.last_server_page = await self.with_asked_document(page, shot)
         log(self.scope, "click", f"accept terms on {current}")
         await self.shown(page, self.settings.terms_agree_selector).first.check()
         accept = self.shown(page, self.settings.terms_accept_selector).first
@@ -547,6 +547,18 @@ class ModuleDriver:
             await accept.wait_for(state="hidden")
         except PlaywrightTimeoutError:
             raise ModuleFailure(f"the terms screen stays on {current} after it was accepted") from None
+
+    async def with_asked_document(self, page: Page, shot: Screenshot) -> Screenshot:
+        """The terms screen with the client's document the module asks about, when it is one of the two modules
+        registering a policy or terms of service and the screen links that document."""
+        asked = {
+            "oidcc-registration-policy-uri": ("policy_uri", shot.facts.client_policy),
+            "oidcc-registration-tos-uri": ("tos_uri", shot.facts.client_terms),
+        }.get(self.module_name)
+        if asked is None or asked[1] is None:
+            return shot
+        name, address = asked
+        return await self.with_document(page, shot, address, name)
 
     async def settle(self, page: Page) -> None:
         """Waits until the page stops loading and its address holds still: auto-submitting forms move on by then."""
@@ -681,6 +693,16 @@ class ModuleDriver:
         log(self.scope, "done", f"back on the suite at {current}")
 
     async def capture(self, page: Page, kind: str) -> Screenshot:
+        facts = PageFacts(
+            login_form=await self.login_screen(page) is not None,
+            client_logo=await self.logo_of(page),
+            client_policy=await self.client_link(page, self.settings.client_policy_selector),
+            client_terms=await self.client_link(page, self.settings.client_terms_selector),
+        )
+        return await self.screenshot_within_limit(page, page.url, kind, facts)
+
+    async def screenshot_within_limit(self, page: Page, page_url: str, kind: str, facts: PageFacts) -> Screenshot:
+        """A screenshot of the page in the first form that fits the suite's upload limit."""
         attempts = [
             {"full_page": True, "type": "png"},
             {"full_page": True, "type": "jpeg", "quality": 80},
@@ -688,22 +710,46 @@ class ModuleDriver:
             {"full_page": True, "type": "jpeg", "quality": 40},
             {"full_page": False, "type": "jpeg", "quality": 40},
         ]
-        facts = PageFacts(
-            login_form=await self.login_screen(page) is not None,
-            client_logo=await self.logo_of(page),
-            client_policy=await self.client_link(page, self.settings.client_policy_selector),
-            client_terms=await self.client_link(page, self.settings.client_terms_selector),
-        )
         for options in attempts:
             image = await page.screenshot(**options)
             if len(image) <= UPLOAD_SIZE_LIMIT:
                 mime = "image/png" if options["type"] == "png" else "image/jpeg"
                 shot = Screenshot(
-                    f"data:{mime};base64,{base64.b64encode(image).decode('ascii')}", len(image), page.url, kind, facts)
-                log(self.scope, "screenshot", f"{kind}, {len(image)} bytes {mime}, of {page.url}")
+                    f"data:{mime};base64,{base64.b64encode(image).decode('ascii')}", len(image), page_url, kind, facts)
+                log(self.scope, "screenshot", f"{kind}, {len(image)} bytes {mime}, of {page_url}")
                 self.save_copy(image, options["type"])
                 return shot
-        raise ModuleFailure(f"no screenshot of {page.url} fits the suite's {UPLOAD_SIZE_LIMIT} byte upload limit")
+        raise ModuleFailure(f"no screenshot of {page_url} fits the suite's {UPLOAD_SIZE_LIMIT} byte upload limit")
+
+    async def with_document(self, page: Page, shot: Screenshot, address: str, name: str) -> Screenshot:
+        """The terms screen with the page its link to the client's document opens below it, captioned with that
+        address, so a reviewer sees where the link leads as well as the link. The document is opened in a page of
+        its own, leaving the terms screen as it is; when it does not open, the terms screen goes alone."""
+        document = await page.context.new_page()
+        try:
+            await document.goto(address, wait_until="load")
+            picture = await document.screenshot(type="jpeg", quality=70)
+        except PlaywrightError as error:
+            log(self.scope, "document", f"{address} did not open ({error.message.splitlines()[0]}); the terms page "
+                                        f"goes alone")
+            return shot
+        finally:
+            await document.close()
+        sheet = await page.context.new_page()
+        try:
+            await sheet.set_content(
+                '<body style="margin:0;font:16px sans-serif;background:#fff">'
+                '<p style="margin:0;padding:12px;border-bottom:4px solid #888">The page of the server under test: '
+                f'{html.escape(shot.page_url)}</p>'
+                f'<img src="{shot.data_uri}" style="display:block;width:100%">'
+                f'<p style="margin:0;padding:12px;border-top:4px solid #888">The page its link to the client\'s '
+                f'{html.escape(name)} opens: {html.escape(address)}</p>'
+                f'<img src="data:image/jpeg;base64,{base64.b64encode(picture).decode("ascii")}" '
+                'style="display:block;width:100%"></body>',
+                wait_until="load")
+            return await self.screenshot_within_limit(sheet, shot.page_url, f"{shot.kind} with document", shot.facts)
+        finally:
+            await sheet.close()
 
     async def logo_of(self, page: Page) -> str | None:
         """The picture the first shown CLIENT_LOGO_SELECTOR element draws: its src, or a CSS background image,
