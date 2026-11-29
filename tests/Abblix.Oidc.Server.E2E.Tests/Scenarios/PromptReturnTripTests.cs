@@ -801,6 +801,30 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
     }
 
     /// <summary>
+    /// A max_age the live session is older than sends the end user to log in, a return without logging in is sent
+    /// there again, and the session authenticated on the page answers the request however long ago that was:
+    /// max_age=0, which OpenID Connect Core 1.0 section 3.1.2.1 calls equivalent to prompt=login, is older than any
+    /// session by the time the request comes back. The ID token carries the new authentication time.
+    /// </summary>
+    [Fact]
+    public async Task MaxAge_ReturningAfterSignIn_IssuesAnIdTokenWithTheNewAuthenticationTime()
+    {
+        var (client, endUser, host) = Start();
+        using var _ = host;
+        var discovery = await FetchDiscoveryAsync(client);
+        var parameters = AuthorizeParameters(Prompts.Login, out var verifier);
+        parameters.Remove(AuthorizationRequest.Parameters.Prompt);
+        parameters[AuthorizationRequest.Parameters.MaxAge] = "0";
+
+        var sentTo = await RedirectOf(client, QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters));
+        var code = await WalkPagesAsync(client, discovery, sentTo, (LoginPath, endUser.SignInAgain));
+
+        Assert.Equal(
+            endUser.AuthenticatedAt.ToUnixTimeSeconds(),
+            await AuthTimeOfCodeAsync(client, discovery, code, verifier));
+    }
+
+    /// <summary>
     /// Picking the live session answers account selection without a new authentication: the ID token carries the
     /// session's own authentication time.
     /// </summary>

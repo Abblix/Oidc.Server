@@ -144,25 +144,27 @@ internal sealed class AuthSessionSelector(
 		var now = clock.GetUtcNow();
 		var stamped = PromptPages.Stamped(model, Prompts.SelectAccount, now);
 
-		// An end user authenticating on the selection page answers a login the request also asks for, so they are not
-		// sent to authenticate twice; picking a session authenticated earlier still leaves the login page to come
-		if (PromptPages.Asks(model, Prompts.Login) && model.Prompted?.ContainsKey(Prompts.Login) is not true)
+		// An end user authenticating on the selection page answers a login the request also asks for, and the max_age
+		// it has, so they are not sent to authenticate twice; picking a session authenticated earlier still leaves the
+		// login page to come
+		if (model.Prompted?.ContainsKey(Prompts.Login) is not true)
 			stamped = PromptPages.Stamped(stamped, Prompts.Login, now);
 
 		return new AccountSelectionRequired(stamped, authSessions.ToArray());
 	}
 
 	/// <summary>
-	/// Sends the end user to log in, stamping the request for the login it asks, so the request coming back with a
-	/// session authenticated since is not sent there again.
+	/// Sends the end user to log in, stamping the request with the moment, so the request coming back with a session
+	/// authenticated since is not sent there again: neither for the login it asks nor by its max_age.
 	/// </summary>
 	/// <remarks>
-	/// An account selection the request also asks for is not stamped here: a login page may sign the end user in
-	/// without asking anything, as a request not asking for login lets it, and the account it signs in to is not one
-	/// the end user chose. The selection page follows.
+	/// The stamp is set whether or not the request asks for login, since a request sent here by its max_age or for
+	/// want of a session is answered by the authentication alike. An account selection the request also asks for is
+	/// not stamped here: a login page may sign the end user in without asking anything, as a request not asking for
+	/// login lets it, and the account it signs in to is not one the end user chose. The selection page follows.
 	/// </remarks>
 	private LoginRequired SendToLogin(Model.AuthorizationRequest model)
-		=> new(PromptPages.Asks(model, Prompts.Login) ? PromptPages.Stamped(model, Prompts.Login, clock.GetUtcNow()) : model);
+		=> new(PromptPages.Stamped(model, Prompts.Login, clock.GetUtcNow()));
 
 	/// <summary>
 	/// The prompt the request still asks this selection for, and the sessions that may answer the request.
@@ -212,6 +214,34 @@ internal sealed class AuthSessionSelector(
 	};
 
 	/// <summary>
+	/// The sessions that satisfy <paramref name="maxAge"/>, the request's max_age or the client's default_max_age.
+	/// </summary>
+	/// <remarks>
+	/// OpenID Connect Core 1.0 section 3.1.2.1: "If the elapsed time is greater than this value, the OP MUST attempt
+	/// to actively re-authenticate the End-User." A session authenticated after the server sent the end user to
+	/// authenticate for this request is that re-authentication, so it satisfies the request however long the end user
+	/// took; measured against the clock alone, a max_age shorter than the login would send them round the login page
+	/// for good.
+	/// </remarks>
+	private IEnumerable<AuthSession> WithinMaxAge(
+		Model.AuthorizationRequest model,
+		TimeSpan maxAge,
+		IEnumerable<AuthSession> authSessions)
+	{
+		var minAuthenticationTime = clock.GetUtcNow() - maxAge;
+		return authSessions.Where(
+			session => minAuthenticationTime < session.AuthenticationTime || AuthenticatedForThisRequest(model, session));
+	}
+
+	/// <summary>
+	/// Whether <paramref name="session"/> was authenticated after the server sent the end user to authenticate for
+	/// this request: to log in, or to create an account.
+	/// </summary>
+	private static bool AuthenticatedForThisRequest(Model.AuthorizationRequest model, AuthSession session)
+		=> PromptPages.AnsweredBy(model, Prompts.Login, AnswerOf(Prompts.Login, session)) ||
+		   PromptPages.AnsweredBy(model, Prompts.Create, AnswerOf(Prompts.Create, session));
+
+	/// <summary>
 	/// Retrieves the available authentication sessions based on the request's constraints (e.g., max age, ACR values).
 	/// This function ensures that only sessions meeting the request's criteria (e.g., recency, security level)
 	/// are used.
@@ -236,15 +266,11 @@ internal sealed class AuthSessionSelector(
 
 		IEnumerable<AuthSession> authSessions = heldByHost;
 
-		// Filter by maximum authentication age. When the request omits max_age, fall back to the
-		// client's registered default_max_age (OIDC Core section 2 / section 3.1.2.1).
-		var maxAge = model.MaxAge ?? clientInfo.DefaultMaxAge;
-		if (maxAge.HasValue)
-		{
-			// skip all sessions older than the effective max_age value
-			var minAuthenticationTime = clock.GetUtcNow() - maxAge;
-			authSessions = authSessions.Where(session => minAuthenticationTime < session.AuthenticationTime);
-		}
+		// Filter by maximum authentication age. When the request omits max_age, fall back to the client's registered
+		// default_max_age: OpenID Connect Dynamic Client Registration 1.0 section 2, "The max_age request parameter
+		// overrides this default value".
+		if ((model.MaxAge ?? clientInfo.DefaultMaxAge) is { } maxAge)
+			authSessions = WithinMaxAge(model, maxAge, authSessions);
 
 		// Filter by required ACR values. When the request omits acr_values, fall back to the client's
 		// registered default_acr_values (OIDC Core section 2).
