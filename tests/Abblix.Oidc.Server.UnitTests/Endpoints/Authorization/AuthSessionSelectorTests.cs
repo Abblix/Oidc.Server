@@ -324,6 +324,22 @@ public class AuthSessionSelectorTests
     }
 
     /// <summary>
+    /// A session authenticated on the login page answers max_age but not an authentication level the request
+    /// requires: one recorded at a lower level is still left out, and the end user is sent to log in again.
+    /// </summary>
+    [Fact]
+    public async Task ASessionAuthenticatedOnTheLoginPage_BelowTheRequiredLevel_IsStillLeftOut()
+    {
+        var tooOld = Session("old", Now.AddHours(-2), Now.AddHours(-2));
+        var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultAcrValues = ["strong"] };
+
+        var result = await ComeBackAfterTheLoginAsync([], TimeSpan.FromSeconds(1), client, tooOld);
+
+        Assert.True(result.TryGetFailure(out var response), $"the request was answered with {result}");
+        Assert.IsType<LoginRequired>(response);
+    }
+
+    /// <summary>
     /// A session authenticated before the server sent the end user to log in is no answer to the login, so max_age
     /// still leaves it out and the end user is sent to log in again.
     /// </summary>
