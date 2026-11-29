@@ -34,7 +34,7 @@ internal static class LogEvents
     {
         private const int Base = 12100;
 
-        /// <summary>This pod won a period and wrote its key into the ring.</summary>
+        /// <summary>This pod wrote a key into the ring: the period it won, or one a rotation minted.</summary>
         public const int PeriodMinted = Base + 1;
 
         /// <summary>Another pod won the period; the key generated here was dropped.</summary>
