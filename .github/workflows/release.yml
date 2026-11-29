@@ -111,6 +111,34 @@ jobs:
     with:
       projects: ${{ needs.tests.outputs.projects }}
 
+  # The shards' coverage reports are read by the summary alone, so they go once it has run, whatever it concluded:
+  # tied to its success, they would stay whenever the summary broke. A red shard keeps them, since re-running the
+  # failed jobs re-runs the summary and it needs the green shards' reports, which are not uploaded again.
+  delete-coverage-reports:
+    needs: [tests, coverage]
+    if: ${{ !cancelled() && needs.tests.result == 'success' && (needs.coverage.result == 'success' || needs.coverage.result == 'failure') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+        timeout-minutes: 3
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+        timeout-minutes: 3
+      - name: Delete the coverage reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/delete-run-artifacts.sh prefix coverage-
+        timeout-minutes: 3
+    timeout-minutes: 5
+
   # The OpenID Foundation conformance plans, the certified OpenID Connect ones and the FAPI and FAPI-CIBA ones, run
   # against the release commit's own conformance host on each transport adapter, four jobs at once. release-tag
   # needs this job, which succeeds only when all four do, before it checks the tag, and for a pre-release creates
@@ -234,9 +262,10 @@ jobs:
             nupkg/*.nupkg
             nupkg/*.snupkg
           # Read only by the later jobs of this same run, behind the release-approval gate of release-tag and the
-          # publish-packages gate of the two publishes, so it lives long enough for both approvals, a re-run of a
-          # failed publish and the GitHub release after them, and not the 90-day default that holds the
-          # organization's shared artifact storage
+          # publish-packages gate of the two publishes; delete-nuget-packages removes it once they all succeeded. The
+          # retention covers a run that stops short of that: long enough for both approvals, a re-run of a failed
+          # publish and the GitHub release after them, and not the 90-day default that holds the organization's
+          # shared artifact storage
           retention-days: 3
 
         timeout-minutes: 3
@@ -1184,5 +1213,33 @@ jobs:
               --title "Update Abblix packages to v$VERSION" \
               --body "Automated bump of every Abblix package reference of the samples to v$VERSION after the release. Requires code-owner review per branch protection."
           fi
+        timeout-minutes: 3
+    timeout-minutes: 5
+
+  # Once every job that downloads the packages succeeded, nothing in this run reads the artifact again. A failed
+  # reader keeps it, so re-running the failed jobs still finds it, and the upload's retention removes it if nobody
+  # does. Each reader is named rather than reached through create-release, so a reader that leaves that chain still
+  # holds the delete back.
+  delete-nuget-packages:
+    needs: [readme-quickstart, test-getting-started, getting-started-loop, templates, getting-started-guide, create-release, publish-github-packages, publish-nuget-org]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+        timeout-minutes: 3
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+        timeout-minutes: 3
+      - name: Delete the NuGet packages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/delete-run-artifacts.sh name nuget-packages
         timeout-minutes: 3
     timeout-minutes: 5
