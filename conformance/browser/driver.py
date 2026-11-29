@@ -134,6 +134,11 @@ class Settings:
     submit_selector: str
     consent_grant_selector: str | None
     consent_refuse_selector: str | None
+    terms_agree_selector: str | None
+    terms_accept_selector: str | None
+    client_logo_selector: str
+    client_policy_selector: str
+    client_terms_selector: str
 
     @property
     def suite_origin(self) -> str:
@@ -149,6 +154,10 @@ class Settings:
         consent_refuse_selector = optional_env("CONSENT_REFUSE_SELECTOR")
         if (consent_grant_selector is None) != (consent_refuse_selector is None):
             raise SystemExit("driver: CONSENT_GRANT_SELECTOR and CONSENT_REFUSE_SELECTOR are set together or not at all")
+        terms_agree_selector = optional_env("TERMS_AGREE_SELECTOR")
+        terms_accept_selector = optional_env("TERMS_ACCEPT_SELECTOR")
+        if (terms_agree_selector is None) != (terms_accept_selector is None):
+            raise SystemExit("driver: TERMS_AGREE_SELECTOR and TERMS_ACCEPT_SELECTOR are set together or not at all")
         return Settings(
             suite_url=suite_url,
             host_origin=host_origin,
@@ -166,6 +175,11 @@ class Settings:
             submit_selector=optional_env("LOGIN_SUBMIT_SELECTOR") or "#sign-in",
             consent_grant_selector=consent_grant_selector,
             consent_refuse_selector=consent_refuse_selector,
+            terms_agree_selector=terms_agree_selector,
+            terms_accept_selector=terms_accept_selector,
+            client_logo_selector=optional_env("CLIENT_LOGO_SELECTOR") or "#client-logo",
+            client_policy_selector=optional_env("CLIENT_POLICY_SELECTOR") or "#client-policy",
+            client_terms_selector=optional_env("CLIENT_TERMS_SELECTOR") or "#client-tos",
         )
 
 
@@ -472,6 +486,9 @@ class ModuleDriver:
             return True
         if await self.choose_account(page, current, walk):
             return True
+        if await self.on_terms_screen(page):
+            await self.accept_terms(page, current, walk)
+            return True
         if walk.refusal_pending:
             raise ModuleFailure(f"the driver signed in to refuse on the consent screen, but the visit stopped on "
                                 f"{current}, which shows neither CONSENT_GRANT_SELECTOR nor CONSENT_REFUSE_SELECTOR")
@@ -505,6 +522,30 @@ class ModuleDriver:
             raise ModuleFailure(f"{current} shows {self.settings.login_email} with no login field, and clicking it "
                                 f"led to none: a screen the driver does not recognize") from None
         return True
+
+    async def on_terms_screen(self, page: Page) -> bool:
+        accept = self.settings.terms_accept_selector
+        return accept is not None and await self.shown(page, accept).count() > 0
+
+    async def accept_terms(self, page: Page, current: str, walk: WalkState) -> None:
+        """Captures the screen asking to accept documents, where a server may show the client's policy and terms,
+        then ticks TERMS_AGREE_SELECTOR and presses TERMS_ACCEPT_SELECTOR once. The capture becomes the page for
+        review unless an earlier one of this visit already shows what the module asks and this one does not."""
+        shot = await self.capture(page, "terms page")
+        expectation = expectation_for(self.module_name)
+        earlier = walk.last_server_page
+        if expectation is None or earlier is None or expectation[1](shot) or not expectation[1](earlier):
+            walk.last_server_page = shot
+        log(self.scope, "click", f"accept terms on {current}")
+        await self.shown(page, self.settings.terms_agree_selector).first.check()
+        accept = self.shown(page, self.settings.terms_accept_selector).first
+        await accept.click()
+        # The answer may take a moment to leave the screen, as on the consent screen: a button still shown would be
+        # clicked again
+        try:
+            await accept.wait_for(state="hidden")
+        except PlaywrightTimeoutError:
+            raise ModuleFailure(f"the terms screen stays on {current} after it was accepted") from None
 
     async def settle(self, page: Page) -> None:
         """Waits until the page stops loading and its address holds still: auto-submitting forms move on by then."""
@@ -648,9 +689,9 @@ class ModuleDriver:
         ]
         facts = PageFacts(
             login_form=await self.login_screen(page) is not None,
-            client_logo=await self.attribute_of(page, "#client-logo", "src"),
-            client_policy=await self.attribute_of(page, "#client-policy", "href"),
-            client_terms=await self.attribute_of(page, "#client-tos", "href"),
+            client_logo=await self.logo_of(page),
+            client_policy=await self.client_link(page, self.settings.client_policy_selector),
+            client_terms=await self.client_link(page, self.settings.client_terms_selector),
         )
         for options in attempts:
             image = await page.screenshot(**options)
@@ -663,12 +704,30 @@ class ModuleDriver:
                 return shot
         raise ModuleFailure(f"no screenshot of {page.url} fits the suite's {UPLOAD_SIZE_LIMIT} byte upload limit")
 
-    @staticmethod
-    async def attribute_of(page: Page, selector: str, attribute: str) -> str | None:
-        element = page.locator(selector)
-        if await element.count() == 0:
-            return None
-        return await element.first.get_attribute(attribute)
+    async def logo_of(self, page: Page) -> str | None:
+        """The picture the first shown CLIENT_LOGO_SELECTOR element draws: its src, or a CSS background image,
+        which is how a page drawing the logo inside markup it sanitizes may show it."""
+        logos = self.shown(page, self.settings.client_logo_selector)
+        for index in range(await logos.count()):
+            picture = await logos.nth(index).evaluate(
+                "element => element.getAttribute('src') || "
+                "(getComputedStyle(element).backgroundImage.startsWith('url(') ? "
+                "getComputedStyle(element).backgroundImage : null)")
+            if picture:
+                return picture
+        return None
+
+    async def client_link(self, page: Page, selector: str) -> str | None:
+        """The address of the first shown link matching the selector that leads off the server under test: the
+        client's own document. A relative or same-origin link is the server's own document, and an empty one
+        names no document, so neither counts."""
+        links = self.shown(page, selector)
+        for index in range(await links.count()):
+            address = await links.nth(index).evaluate("link => link.href")
+            if address and urlsplit(address).scheme in ("http", "https") and origin_of(address) != \
+                    self.settings.host_origin:
+                return address
+        return None
 
     def save_copy(self, image: bytes, extension: str) -> None:
         if not self.settings.screenshot_dir:
