@@ -609,7 +609,14 @@ class ModuleDriver:
         refusing = self.module_name.endswith(REFUSING_MODULE_SUFFIX)
         selector = self.settings.consent_refuse_selector if refusing else self.settings.consent_grant_selector
         log(self.scope, "click", f"{'refuse' if refusing else 'grant'} consent on {page.url}")
-        await self.shown(page, selector).first.click()
+        button = self.shown(page, selector).first
+        await button.click()
+        # The answer may take a moment to leave the screen, and the walk goes on only once it has: a button still
+        # shown would be clicked again, and that click waits for a button the page then removes
+        try:
+            await button.wait_for(state="hidden")
+        except PlaywrightTimeoutError:
+            raise ModuleFailure(f"the consent screen stays on {page.url} after it was answered") from None
         walk.refusal_pending = False
 
     async def finish_on_suite(self, page: Page) -> None:

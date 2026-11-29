@@ -61,8 +61,17 @@ function showConsent() {
   const consent = document.createElement('div');
   consent.innerHTML = '<button data-consent="allow">Allow</button><button data-consent="deny">Deny</button>';
   app.appendChild(consent);
-  consent.querySelector('[data-consent=allow]').onclick = () => location.href = '__CALLBACK__?code=granted';
-  consent.querySelector('[data-consent=deny]').onclick = () => location.href = '__CALLBACK__?error=access_denied';
+  const answer = (button, target) => button.onclick = () => {
+    // With ?pending-consent the answer is sent and the page waits for it, its button disabled, before moving on
+    if (!query.has('pending-consent')) {
+      location.href = target;
+      return;
+    }
+    button.disabled = true;
+    setTimeout(() => location.href = target, 2000);
+  };
+  answer(consent.querySelector('[data-consent=allow]'), '__CALLBACK__?code=granted');
+  answer(consent.querySelector('[data-consent=deny]'), '__CALLBACK__?error=access_denied');
 }
 
 function showSecretStep(address) {
@@ -282,6 +291,10 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(f"{SERVER}/authorize?chooser", url)
         self.assertEqual("server page", result.last_server_page.kind)
         self.assertEqual(0, self.verifications)
+
+    async def test_consent_answered_once_while_the_page_waits_for_the_answer(self) -> None:
+        url, _ = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?pending-consent")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
 
     async def test_two_step_unknown_email_fails(self) -> None:
         with self.assertRaises(driver.ModuleFailure):
