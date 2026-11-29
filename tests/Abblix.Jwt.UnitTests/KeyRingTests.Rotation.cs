@@ -282,16 +282,36 @@ public sealed partial class KeyRingTests
     }
 
     /// <summary>
-    /// A partition this instance does not keep is rotated in the store, as a command run beside the service rotates
-    /// one, and this instance does not start serving it.
+    /// A partition a ring of fixed partitions never keeps is refused, the unnamed one of a server whose issuers have
+    /// partitions of their own included, and nothing is written: a rotation reported done there would leave every
+    /// issuer signing with the key it was meant to replace.
     /// </summary>
-    [Fact]
-    public async Task RotatingAPartitionNotKept_WritesItsKeys_AndLeavesItUnserved()
+    [Theory]
+    [InlineData("globex")]
+    [InlineData(KeyRingOptions.DefaultPartition)]
+    public async Task RotatingAPartitionAFixedRingNeverKeeps_IsRefused(string partition)
     {
         var (rings, _, store) = CreateRings(TimeSpan.FromHours(1), new FakeTimeProvider(Now), null, "acme");
 
+        var failure = Assert.Single(await Rotate(rings, partition));
+
+        Assert.Equal(partition, failure.Key);
+        Assert.IsType<ArgumentException>(failure.Value);
+        Assert.Empty(store.Entries);
+    }
+
+    /// <summary>
+    /// A partition of a ring whose partitions come and go is rotated in the store though this instance does not keep
+    /// it, as a command run beside the service rotates one, and this instance does not start serving it.
+    /// </summary>
+    [Fact]
+    public async Task RotatingAPartitionNotKept_OfARingWhosePartitionsComeAndGo_WritesItsKeys_AndLeavesItUnserved()
+    {
+        var (rings, store) = RingsKeeping(Keeping("acme"), StubCustodian(_keyEncryptionKey));
+
         Assert.Empty(await Rotate(rings, "globex"));
 
+        // The period's key and the rotated one
         Assert.Equal(2, store.Entries.Count(entry => entry.Id.StartsWith("globex.", StringComparison.Ordinal)));
         Assert.Throws<InvalidOperationException>(() => rings.For("globex"));
     }

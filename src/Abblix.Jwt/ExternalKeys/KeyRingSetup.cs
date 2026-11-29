@@ -19,4 +19,26 @@ namespace Abblix.Jwt.ExternalKeys;
 /// <param name="Policy">What every ring mints, and the key-encryption key sealing it.</param>
 /// <param name="PartitionsKept">The partitions to keep.</param>
 /// <param name="Store">The store every partition shares.</param>
-internal sealed record KeyRingSetup(MintedKeys Policy, IKeyRingPartitions PartitionsKept, IKeyRingStore Store);
+internal sealed record KeyRingSetup(MintedKeys Policy, IKeyRingPartitions PartitionsKept, IKeyRingStore Store)
+{
+    /// <summary>
+    /// <paramref name="partition"/>, unless the ring keeps a fixed set of partitions and it is not among them.
+    /// </summary>
+    /// <param name="partition">The partition to judge.</param>
+    /// <exception cref="ArgumentException">The ring keeps a fixed set of partitions without
+    /// <paramref name="partition"/>, so no issuer is served its keys.</exception>
+    /// <remarks>
+    /// Partitions that come and go cannot be judged so: a command run beside the service may not have read them.
+    /// </remarks>
+    public string Served(string partition)
+    {
+        if (PartitionsKept.Fixed is not { } fixedPartitions ||
+            fixedPartitions.Contains(partition, StringComparer.Ordinal))
+            return partition;
+
+        throw new ArgumentException(
+            $"The key ring never keeps the partition '{partition}', so no issuer is served its keys. Name the " +
+            "partition of the issuer whose keys are meant.",
+            nameof(partition));
+    }
+}
