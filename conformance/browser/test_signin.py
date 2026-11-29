@@ -80,6 +80,8 @@ function showSecretStep(address) {
   form.innerHTML = '<input type="hidden" name="username"><input type="password" name="code">'
     + '<button type="submit">Sign in</button><p id="error"></p>';
   form.username.value = address;
+  // The address the secret is asked for, shown as a button going back to the email screen
+  app.insertAdjacentHTML('beforeend', '<button type="button" id="user"><span>' + address + '</span></button>');
   app.appendChild(form);
   form.onsubmit = async (submitted) => {
     submitted.preventDefault();
@@ -93,6 +95,7 @@ function showSecretStep(address) {
         return;
       }
       form.style.display = 'none';
+      document.getElementById('user').remove();
       if (query.has('late-consent')) {
         setTimeout(showConsent, 3000);
         return;
@@ -124,6 +127,13 @@ if (query.has('known')) {
 
 // The account chooser a server shows a browser it already signed in, when the client asks for a new sign-in: the
 // remembered account leads to its secret screen, the other choice to the email screen
+// A screen with no login field that shows the address as a button leading nowhere new (a choice of sign-in method,
+// terms to accept)
+if (query.has('email-header')) {
+  emailStep.style.display = 'none';
+  app.insertAdjacentHTML('beforeend', '<button type="button" id="user"><span>__EMAIL__</span></button><p>Choose how to sign in</p>');
+}
+
 if (query.has('chooser')) {
   emailStep.style.display = 'none';
   const chooser = document.createElement('div');
@@ -284,6 +294,11 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
                                       query="?chooser=other@example.test")
         self.assertEqual(f"{SERVER}/authorize?chooser=other@example.test", url)
         self.assertEqual("server page", result.last_server_page.kind)
+        self.assertEqual(0, self.verifications)
+
+    async def test_two_step_email_on_a_screen_leading_to_no_login_field_fails_as_unrecognized(self) -> None:
+        with self.assertRaisesRegex(driver.ModuleFailure, "does not recognize"):
+            await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?email-header")
         self.assertEqual(0, self.verifications)
 
     async def test_without_two_step_an_account_chooser_is_not_a_login_page(self) -> None:
