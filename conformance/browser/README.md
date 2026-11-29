@@ -45,6 +45,8 @@ A page of the server under test is a login page when it shows the email field `i
 
 With `LOGIN_TWO_STEP=1`, a page showing only one of the two fields is a login page too. On the email screen the driver types the email, submits it and waits for the secret field to appear; on the secret screen it types the secret and submits. After the secret is submitted it waits for the secret field to go away, because such a page can move on without changing its address. A secret field still shown means the sign-in was not accepted, and the module fails.
 
+A two-step server may ask a browser it already signed in to choose an account before a new sign-in (`prompt=login`, `max_age`). A page of the server that shows the exact text of `LOGIN_EMAIL` (case included) and no login field, consent button or `#sign-out` is taken for that chooser: the driver clicks the account and waits for a login field. When none follows, the module fails, naming the page as a screen the driver does not recognize. The secret screen that follows is the login page the second-login modules hand to a reviewer.
+
 With `CONSENT_GRANT_SELECTOR` and `CONSENT_REFUSE_SELECTOR`, a page showing either button is a consent screen, and the driver presses the grant button. Without them, a consent screen is a page of the server that the visit stops on.
 
 A module whose name ends in `-user-rejects-authentication` expects the end user to refuse:

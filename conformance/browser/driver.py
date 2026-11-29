@@ -470,6 +470,8 @@ class ModuleDriver:
             log(self.scope, "click", f"sign-out on {current}")
             await page.locator("#sign-out").first.click()
             return True
+        if await self.choose_account(page, current, walk):
+            return True
         if walk.refusal_pending:
             raise ModuleFailure(f"the driver signed in to refuse on the consent screen, but the visit stopped on "
                                 f"{current}, which shows neither CONSENT_GRANT_SELECTOR nor CONSENT_REFUSE_SELECTOR")
@@ -478,6 +480,30 @@ class ModuleDriver:
         walk.last_server_page = await self.capture(page, "server page")
         log(self.scope, "stop", f"server page '{await page.title()}' at {current}")
         return False
+
+    async def choose_account(self, page: Page, current: str, walk: WalkState) -> bool:
+        """Picks LOGIN_EMAIL on an account chooser, the screen a two-step server may show a browser it already signed in
+        when the client asks for a new sign-in (prompt=login, max_age); its secret screen follows, and that is the
+        login page a second-login module hands to a reviewer. A page showing the exact text of LOGIN_EMAIL, with no
+        login field, consent button or #sign-out, is taken for the chooser; the visit fails when clicking the email
+        leads to no login field."""
+        if not self.settings.two_step:
+            return False
+        account = page.get_by_text(self.settings.login_email, exact=True).filter(visible=True)
+        if await account.count() == 0:
+            return False
+        log(self.scope, "click", f"account {self.settings.login_email} on {current}")
+        await account.first.click()
+        # The screen may change without navigating, and the next one may show the email too (the secret screen
+        # names the account it asks for), so the walk goes on only once a login field is shown: the page was a
+        # chooser only if choosing the account leads to signing in
+        try:
+            await self.shown(page, f"{EMAIL_SELECTOR}, {self.settings.secret_selector}").first.wait_for(
+                state="visible")
+        except PlaywrightTimeoutError:
+            raise ModuleFailure(f"{current} shows {self.settings.login_email} with no login field, and clicking it "
+                                f"led to none: a screen the driver does not recognize") from None
+        return True
 
     async def settle(self, page: Page) -> None:
         """Waits until the page stops loading and its address holds still: auto-submitting forms move on by then."""
@@ -580,7 +606,14 @@ class ModuleDriver:
         refusing = self.module_name.endswith(REFUSING_MODULE_SUFFIX)
         selector = self.settings.consent_refuse_selector if refusing else self.settings.consent_grant_selector
         log(self.scope, "click", f"{'refuse' if refusing else 'grant'} consent on {page.url}")
-        await self.shown(page, selector).first.click()
+        button = self.shown(page, selector).first
+        await button.click()
+        # The answer may take a moment to leave the screen, and the walk goes on only once it has: a button still
+        # shown would be clicked again, and that click waits for a button the page then removes
+        try:
+            await button.wait_for(state="hidden")
+        except PlaywrightTimeoutError:
+            raise ModuleFailure(f"the consent screen stays on {page.url} after it was answered") from None
         walk.refusal_pending = False
 
     async def finish_on_suite(self, page: Page) -> None:

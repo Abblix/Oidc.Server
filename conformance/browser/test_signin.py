@@ -61,8 +61,17 @@ function showConsent() {
   const consent = document.createElement('div');
   consent.innerHTML = '<button data-consent="allow">Allow</button><button data-consent="deny">Deny</button>';
   app.appendChild(consent);
-  consent.querySelector('[data-consent=allow]').onclick = () => location.href = '__CALLBACK__?code=granted';
-  consent.querySelector('[data-consent=deny]').onclick = () => location.href = '__CALLBACK__?error=access_denied';
+  const answer = (button, target) => button.onclick = () => {
+    // With ?pending-consent the answer is sent and the page waits for it, its button disabled, before moving on
+    if (!query.has('pending-consent')) {
+      location.href = target;
+      return;
+    }
+    button.disabled = true;
+    setTimeout(() => location.href = target, 2000);
+  };
+  answer(consent.querySelector('[data-consent=allow]'), '__CALLBACK__?code=granted');
+  answer(consent.querySelector('[data-consent=deny]'), '__CALLBACK__?error=access_denied');
 }
 
 function showSecretStep(address) {
@@ -71,6 +80,8 @@ function showSecretStep(address) {
   form.innerHTML = '<input type="hidden" name="username"><input type="password" name="code">'
     + '<button type="submit">Sign in</button><p id="error"></p>';
   form.username.value = address;
+  // The address the secret is asked for, shown as a button going back to the email screen
+  app.insertAdjacentHTML('beforeend', '<button type="button" id="user"><span>' + address + '</span></button>');
   app.appendChild(form);
   form.onsubmit = async (submitted) => {
     submitted.preventDefault();
@@ -84,6 +95,7 @@ function showSecretStep(address) {
         return;
       }
       form.style.display = 'none';
+      document.getElementById('user').remove();
       if (query.has('late-consent')) {
         setTimeout(showConsent, 3000);
         return;
@@ -111,6 +123,31 @@ emailStep.onsubmit = (event) => {
 
 if (query.has('known')) {
   showSecretStep('__EMAIL__');
+}
+
+// The account chooser a server shows a browser it already signed in, when the client asks for a new sign-in: the
+// remembered account leads to its secret screen, the other choice to the email screen
+// A screen with no login field that shows the address as a button leading nowhere new (a choice of sign-in method,
+// terms to accept)
+if (query.has('email-header')) {
+  emailStep.style.display = 'none';
+  app.insertAdjacentHTML('beforeend', '<button type="button" id="user"><span>__EMAIL__</span></button><p>Choose how to sign in</p>');
+}
+
+if (query.has('chooser')) {
+  emailStep.style.display = 'none';
+  const chooser = document.createElement('div');
+  chooser.innerHTML = '<button id="remembered"><span>' + (query.get('chooser') || '__EMAIL__') + '</span></button>'
+    + '<button id="another">Use another account</button>';
+  app.appendChild(chooser);
+  chooser.querySelector('#remembered').onclick = () => later(() => {
+    chooser.remove();
+    showSecretStep('__EMAIL__');
+  });
+  chooser.querySelector('#another').onclick = () => later(() => {
+    chooser.remove();
+    emailStep.style.display = '';
+  });
 }
 </script>"""
 
@@ -243,6 +280,36 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(f"{CALLBACK}?code=granted", url)
         self.assertEqual(1, self.verifications)
         self.assertTrue(result.last_server_page.facts.login_form)
+
+    async def test_two_step_account_chooser_picks_the_login_email_and_signs_in(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?chooser")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual(1, self.verifications)
+        # The page a second-login module hands to a reviewer is the secret screen the chosen account led to
+        self.assertEqual("login page", result.last_server_page.kind)
+        self.assertTrue(result.last_server_page.facts.login_form)
+
+    async def test_two_step_account_chooser_without_the_login_email_is_left_alone(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT),
+                                      query="?chooser=other@example.test")
+        self.assertEqual(f"{SERVER}/authorize?chooser=other@example.test", url)
+        self.assertEqual("server page", result.last_server_page.kind)
+        self.assertEqual(0, self.verifications)
+
+    async def test_two_step_email_on_a_screen_leading_to_no_login_field_fails_as_unrecognized(self) -> None:
+        with self.assertRaisesRegex(driver.ModuleFailure, "does not recognize"):
+            await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?email-header")
+        self.assertEqual(0, self.verifications)
+
+    async def test_without_two_step_an_account_chooser_is_not_a_login_page(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(), query="?chooser")
+        self.assertEqual(f"{SERVER}/authorize?chooser", url)
+        self.assertEqual("server page", result.last_server_page.kind)
+        self.assertEqual(0, self.verifications)
+
+    async def test_consent_answered_once_while_the_page_waits_for_the_answer(self) -> None:
+        url, _ = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?pending-consent")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
 
     async def test_two_step_unknown_email_fails(self) -> None:
         with self.assertRaises(driver.ModuleFailure):
