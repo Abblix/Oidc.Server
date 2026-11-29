@@ -113,10 +113,11 @@ jobs:
           path: |
             tests/results/*.trx
             tests/results/**/*.cobertura.xml
-          retention-days: 3
+          retention-days: 1
         timeout-minutes: 3
       # Kept only when the caller asks (the release), for coverage-summary.yml: a pull request run would
       # add one artefact per shard to the storage the whole account shares, and nobody reads it there.
+      # The caller deletes them once the summary has run; the retention covers a run that stops before.
       - name: Upload coverage report
         if: inputs.coverage && !cancelled()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
