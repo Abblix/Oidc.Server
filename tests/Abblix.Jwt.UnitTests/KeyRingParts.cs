@@ -7,6 +7,7 @@
 
 using Abblix.Jwt.ExternalKeys;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Abblix.Jwt.UnitTests;
@@ -34,7 +35,11 @@ internal sealed class KeyRingParts
             Registry,
             new KeyRingPartitionsOpening(opening, setup, Check),
             new KeyRingEntriesRemoval(setup),
-            new KeyRingPartitionsRotation(Registry, setup, Check));
+            new KeyRingPartitionsRotation(
+                new KeyRingPartitionRotation(
+                    provider.GetRequiredService<ILogger<KeyRingPartitionRotation>>(), Registry, setup),
+                setup,
+                Check));
         Rounds = new KeyRingRounds(Registry, setup, provider.GetRequiredService<IOptions<KeyRingOptions>>());
     }
 

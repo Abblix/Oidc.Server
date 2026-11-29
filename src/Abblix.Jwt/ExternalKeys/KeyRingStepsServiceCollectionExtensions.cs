@@ -26,7 +26,6 @@ internal static class KeyRingStepsServiceCollectionExtensions
         services.TryAddSingleton<KeyRingPartitionOpening>();
         services.TryAddSingleton<KeyRingPartitionsOpening>();
         services.TryAddSingleton<KeyRingEntriesRemoval>();
-        services.TryAddSingleton<KeyRingPartitionsRotation>();
         services.TryAddSingleton<KeyRingStartupCheck>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, KeyRingAdoptionCheck>());
         services.TryAddSingleton<KeyRingRounds>();

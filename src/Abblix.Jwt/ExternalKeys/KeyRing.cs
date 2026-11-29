@@ -70,8 +70,8 @@ internal sealed class KeyRing(
         => _held.Replace(await refresh.RunAsync(source, partition, cancellationToken));
 
     /// <summary>
-    /// Rotates the ring from <paramref name="source"/>: refreshes it, minting one more key for each role off the
-    /// grid, and holds what the store holds then.
+    /// Rotates the ring from <paramref name="source"/>: mints one more key for each role off the grid, holds what the
+    /// store holds then.
     /// </summary>
     /// <param name="source">Where the entries are read from and written to.</param>
     /// <param name="cancellationToken">Cancels the rotation.</param>

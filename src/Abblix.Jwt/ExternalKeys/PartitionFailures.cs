@@ -15,7 +15,7 @@ internal static class PartitionFailures
 {
     /// <summary>
     /// Takes <paramref name="step"/> over each of <paramref name="partitions"/>, so one failing leaves the others to
-    /// go on, and answers why it failed by partition.
+    /// go on, and answers why it failed by partition. A partition named twice is taken once.
     /// </summary>
     /// <param name="partitions">The partitions to take the step over.</param>
     /// <param name="step">The step over one partition.</param>
@@ -26,7 +26,8 @@ internal static class PartitionFailures
         CancellationToken cancellationToken)
     {
         var failures = new Dictionary<string, Exception>(StringComparer.Ordinal);
-        foreach (var partition in partitions)
+        // A partition named twice is taken once, so a rotation does not mint twice for it
+        foreach (var partition in partitions.Distinct(StringComparer.Ordinal))
         {
             try
             {

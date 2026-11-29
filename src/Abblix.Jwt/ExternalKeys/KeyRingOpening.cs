@@ -34,4 +34,31 @@ internal sealed class KeyRingOpening(KeyEncryptionKeys keyEncryptionKeys, KeyEnv
 
         return opened;
     }
+
+    /// <summary>
+    /// Throws unless the partition <paramref name="partition"/> holds entries and every one of them opens, which a
+    /// rotation proves before it writes anything.
+    /// </summary>
+    /// <remarks>
+    /// A rotation may be run by a command beside the service rather than by the service. Run with another
+    /// key-encryption key than the one sealing what the partition holds, it would store keys no instance opens, and
+    /// every refresh of the partition would fail from then on; run against another store, or a partition nothing
+    /// was ever served from, it would mint keys nobody reads. Either way the command is the one to fail.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The partition holds no entry, or one that does not open.
+    /// </exception>
+    public async Task ProveOpensAsync(
+        string partition,
+        IReadOnlyList<StoredKey> entries,
+        CancellationToken cancellationToken)
+    {
+        if (entries.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"The partition '{partition}' holds no key, so there is nothing to rotate: the store read is not the " +
+                "one the service keeps its keys in, or no issuer has been served from this partition yet.");
+        }
+
+        _ = await OpenAllAsync(entries, cancellationToken);
+    }
 }

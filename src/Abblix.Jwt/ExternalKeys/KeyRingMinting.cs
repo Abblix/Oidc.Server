@@ -42,20 +42,15 @@ internal sealed class KeyRingMinting(KeyRingSealing sealing, MintedKeys policy, 
     }
 
     /// <summary>
-    /// Mints one key for each role now, off the grid, each under an id no other call computes, and returns the ids.
+    /// Mints one key for each role now, off the grid, each under an id no other call computes.
     /// </summary>
-    public async Task<string[]> MintNowAsync(IKeyRingStore source, CancellationToken cancellationToken)
+    public async Task MintNowAsync(IKeyRingStore source, CancellationToken cancellationToken)
     {
-        var roles = KeyRole.Of(policy).ToArray();
-        var ids = new string[roles.Length];
-        for (var index = 0; index < roles.Length; index++)
+        foreach (var (usage, algorithm) in KeyRole.Of(policy))
         {
-            var (usage, algorithm) = roles[index];
-            ids[index] = MintedEntries.RotationId(usage, algorithm, schedule.Now);
-            _ = await MintAsync(ids[index], usage, algorithm, source, cancellationToken);
+            var id = MintedEntries.RotationId(usage, algorithm, schedule.Now);
+            _ = await MintAsync(id, usage, algorithm, source, cancellationToken);
         }
-
-        return ids;
     }
 
     /// <summary>
