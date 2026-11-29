@@ -280,6 +280,12 @@ class SuiteApi:
         if not response.content.strip() or response.json() is None:
             raise ModuleFailure(f"the suite stored nothing for placeholder {placeholder}: no unfilled placeholder by that id")
 
+    async def cancel_test(self, test_id: str) -> None:
+        # TestRunner.cancelTest: DELETE /api/runner/{id}; 404 once the module has already ended
+        response = await self._client.delete(f"api/runner/{test_id}")
+        if response.status_code != 404:
+            self._expect(response, 200, f"stop module {test_id}")
+
     @staticmethod
     def _expect(response: httpx.Response, status: int, what: str) -> None:
         if response.status_code != status:
@@ -724,9 +730,20 @@ class Driver:
         except ModuleFailure as failure:
             log(module.scope, "FAIL", str(failure))
             self.failures.append(f"{module.scope}: {failure}")
+            await self.stop_on_suite(module)
         except httpx.HTTPError as error:
             log(module.scope, "FAIL", f"suite API unreachable: {error}")
             self.failures.append(f"{module.scope}: suite API unreachable: {error}")
+
+    @staticmethod
+    async def stop_on_suite(module: ModuleDriver) -> None:
+        """A module the driver gave up on waits for a browser that never comes, until the suite's own timeout; it is
+        stopped right away, so the suite marks it INTERRUPTED and the plan moves on."""
+        try:
+            await module.api.cancel_test(module.test_id)
+            log(module.scope, "stopped", "on the suite")
+        except (ModuleFailure, httpx.HTTPError) as error:
+            log(module.scope, "stop-failed", str(error))
 
     async def cancel_unfinished(self) -> None:
         for test_id, task in self.tasks.items():

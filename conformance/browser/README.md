@@ -109,5 +109,6 @@ docker run --rm -v "$PWD/conformance/browser:/src:ro" -w /src -e PYTHONDONTWRITE
 - Modules run concurrently, because the suite runs several modules of a plan at once.
 - A URL the suite publishes with method `POST` is opened as a form posted to the URL without its query, with the query parameters as the body.
 - On a suite page under `/test/.../callback`, the driver waits for `#submission_complete`. On a `session_verify` page it waits for the address to carry `session_result`.
-- A page on any other origin, a login form that returns after two sign-ins, or a page that keeps navigating fails the module in the driver's log. The module then times out in the suite, which reports it.
+- A page on any other origin, a login form that returns after two sign-ins, or a page that keeps navigating fails the module in the driver's log.
+- A module the driver fails is stopped on the suite right away (`DELETE /api/runner/{id}`), so the suite marks it `INTERRUPTED` and the plan moves on instead of waiting for a browser that never comes back. A refused stop is logged and leaves the module to the suite's own timeout.
 - On `SIGTERM` the driver stops, prints one summary line per failed module, and exits with 1 if any module failed or 0 otherwise.

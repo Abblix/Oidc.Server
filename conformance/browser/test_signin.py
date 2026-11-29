@@ -22,6 +22,7 @@ import unittest
 from unittest import mock
 from urllib.parse import parse_qsl, urlsplit
 
+import httpx
 from playwright.async_api import async_playwright
 
 import driver
@@ -338,6 +339,73 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
             settings_from(environment(CONSENT_GRANT_SELECTOR="[data-consent=allow]"))
         with self.assertRaises(SystemExit):
             settings_from(environment(CONSENT_REFUSE_SELECTOR="[data-consent=deny]"))
+
+
+class FailingBrowser:
+    """A browser whose every context fails the module as soon as it is opened."""
+
+    async def new_context(self, **options):
+        raise driver.ModuleFailure("fixture failure")
+
+
+class RecordingApi:
+    def __init__(self, error: Exception | None = None):
+        self.cancelled: list[str] = []
+        self.error = error
+
+    async def cancel_test(self, test_id: str) -> None:
+        self.cancelled.append(test_id)
+        if self.error:
+            raise self.error
+
+
+class FailedModuleTests(unittest.IsolatedAsyncioTestCase):
+    async def drive(self, api) -> driver.Driver:
+        settings = settings_from(environment())
+        runner = driver.Driver(settings)
+        await runner.drive(driver.ModuleDriver("fixture", settings, api=api, browser=FailingBrowser()))
+        return runner
+
+    async def test_failed_module_is_stopped_on_the_suite(self) -> None:
+        api = RecordingApi()
+        runner = await self.drive(api)
+        self.assertEqual(["fixture"], api.cancelled)
+        self.assertEqual(["fixture: fixture failure"], runner.failures)
+
+    async def test_a_refused_stop_keeps_the_module_failure(self) -> None:
+        api = RecordingApi(driver.ModuleFailure("suite API could not stop module fixture"))
+        runner = await self.drive(api)
+        self.assertEqual(["fixture"], api.cancelled)
+        self.assertEqual(["fixture: fixture failure"], runner.failures)
+
+
+class CancelTestTests(unittest.IsolatedAsyncioTestCase):
+    async def cancel(self, status: int) -> list[httpx.Request]:
+        requests: list[httpx.Request] = []
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(status, json={})
+
+        api = driver.SuiteApi(settings_from(environment()))
+        await api.close()
+        api._client = httpx.AsyncClient(base_url=SUITE, transport=httpx.MockTransport(answer))
+        try:
+            await api.cancel_test("fixture")
+        finally:
+            await api.close()
+        return requests
+
+    async def test_cancel_deletes_the_runner_entry(self) -> None:
+        requests = await self.cancel(200)
+        self.assertEqual([("DELETE", "/api/runner/fixture")], [(r.method, r.url.path) for r in requests])
+
+    async def test_cancel_of_an_ended_module_is_not_an_error(self) -> None:
+        await self.cancel(404)
+
+    async def test_cancel_refused_by_the_suite_fails(self) -> None:
+        with self.assertRaises(driver.ModuleFailure):
+            await self.cancel(500)
 
 
 if __name__ == "__main__":
