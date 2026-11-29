@@ -5,6 +5,7 @@
 // Licensed under the Apache License, Version 2.0. You may obtain a copy at
 // http://www.apache.org/licenses/LICENSE-2.0
 
+using System.Globalization;
 using Abblix.Jwt.ExternalKeys;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -136,6 +137,34 @@ public sealed partial class KeyRingTests
         time.Advance(RotationPropagation + TimeSpan.FromSeconds(1));
         await other.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
         Assert.Equal(published[1].KeyId, Signing(other).KeyId);
+    }
+
+    /// <summary>
+    /// The ids are written on the Gregorian calendar whatever the culture a host runs under, so a pod in a culture
+    /// counting years otherwise finds the period key the others minted rather than minting a second one.
+    /// </summary>
+    [Fact]
+    public async Task EntryIds_AreTheSame_UnderACultureCountingYearsOtherwise()
+    {
+        var store = new FakeStore();
+        var time = new FakeTimeProvider(Now);
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("th-TH");
+            var rings = Instance(store, time);
+            await rings.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(TestContext.Current.CancellationToken);
+            Assert.Empty(await Rotate(rings));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+
+        var signing = IdsOf(store, PublicKeyUsages.Signature);
+        Assert.Contains($"{PublicKeyUsages.Signature}-{SigningAlgorithms.RS256}-20260704T000000Z", signing);
+        Assert.Single(signing, id => id.StartsWith(
+            $"{PublicKeyUsages.Signature}-{SigningAlgorithms.RS256}-20260717T120000Z-", StringComparison.Ordinal));
     }
 
     /// <summary>
