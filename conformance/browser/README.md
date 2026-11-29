@@ -29,7 +29,10 @@ The image comes from the module's most recent visit, from the last page of the s
 
 - a login form is captured before it is filled
 - a logout confirmation is clicked, and the page that follows is captured
+- a screen asking to accept documents is captured before the box is ticked, unless the page captured before it already shows what the module asks for and this one does not
 - any other page that stays put, such as an error page or the signed-out page, is captured as is
+
+For the modules that register a logo, a policy or terms of service, the driver checks the captured page before uploading it: the logo is the first shown `CLIENT_LOGO_SELECTOR` element with a `src` or a CSS background image, and a document counts only as a shown `CLIENT_POLICY_SELECTOR` or `CLIENT_TERMS_SELECTOR` link leading off the server under test. A relative link is the server's own document, and an empty one names none.
 
 If that visit showed no page of the server under test, the module fails in the driver's log rather than receiving an unrelated picture. A module with more than one open placeholder fails the same way.
 
@@ -48,6 +51,8 @@ With `LOGIN_TWO_STEP=1`, a page showing only one of the two fields is a login pa
 A two-step server may ask a browser it already signed in to choose an account before a new sign-in (`prompt=login`, `max_age`). A page of the server that shows the exact text of `LOGIN_EMAIL` (case included) and no login field, consent button or `#sign-out`, before the visit's first sign-in, is taken for that chooser. After a sign-in such a page is another screen (terms to accept, a choice of method), and the visit stops on it with a capture. On the chooser the driver clicks the account and waits for a login field, and the secret screen that follows is the login page the second-login modules hand to a reviewer. When no login field follows, the module fails, naming the page as a screen the driver does not recognize.
 
 With `CONSENT_GRANT_SELECTOR` and `CONSENT_REFUSE_SELECTOR`, a page showing either button is a consent screen, and the driver presses the grant button. Without them, a consent screen is a page of the server that the visit stops on.
+
+With `TERMS_AGREE_SELECTOR` and `TERMS_ACCEPT_SELECTOR`, a page showing the accept button is a screen asking to accept documents, where a server may show the client's policy and terms. The driver captures it, ticks the box, presses the button once and waits for the button to go. Without them, such a screen is a page the visit stops on.
 
 A module whose name ends in `-user-rejects-authentication` expects the end user to refuse:
 
@@ -97,6 +102,9 @@ docker run --rm -v "$PWD/conformance/browser:/src:ro" -w /src -e PYTHONDONTWRITE
 - `LOGIN_SECRET_SELECTOR` (default `input[name='password']`): the field the secret is typed into.
 - `LOGIN_SUBMIT_SELECTOR` (default `#sign-in`): the button that submits a sign-in screen.
 - `CONSENT_GRANT_SELECTOR`, `CONSENT_REFUSE_SELECTOR` (optional, both or neither): the buttons of the consent screen that grant and refuse the request.
+- `TERMS_AGREE_SELECTOR`, `TERMS_ACCEPT_SELECTOR` (optional, both or neither): the box and the button of a screen asking to accept documents.
+- `CLIENT_LOGO_SELECTOR` (default `#client-logo`): the element showing the client's logo.
+- `CLIENT_POLICY_SELECTOR` (default `#client-policy`), `CLIENT_TERMS_SELECTOR` (default `#client-tos`): the links that may lead to the client's policy and terms of service.
 - `DRIVER_DEADLINE_SECONDS` (required): the driver exits with code 1 when this runs out, whatever is in progress.
 - `DRIVER_POLL_SECONDS` (default 2): the pause between two reads of the suite's state.
 - `DRIVER_PAGE_TIMEOUT_SECONDS` (default 30): the longest wait for a page to load, an element to appear or a page to stop navigating.

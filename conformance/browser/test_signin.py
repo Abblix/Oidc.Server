@@ -57,6 +57,53 @@ const app = document.getElementById('app');
 const query = new URLSearchParams(location.search);
 const emailStep = document.getElementById('email-step');
 
+// With ?logo-bg the page draws the client's logo as a CSS background of an svg, with ?logo-img as an image
+if (query.has('logo-bg')) {
+  // An icon without a background comes first, as the account button's icons do in a page header
+  app.insertAdjacentHTML('beforebegin', '<header><svg id="icon" viewBox="0 0 24 24" style="width:16px;height:16px">'
+    + '<circle cx="12" cy="12" r="10"/></svg><svg id="bg-logo" viewBox="0 0 24 24" style="width:40px;height:40px;'
+    + 'background:url(data:image/png;base64,iVBORw0KGgo=) center/contain no-repeat"></svg></header>');
+}
+// With ?policy-on-login the email screen links the client's policy, and the screens after it do not
+if (query.has('policy-on-login')) {
+  emailStep.insertAdjacentHTML('beforeend', '<a href="https://client.test/policy">Privacy Policy</a>');
+}
+if (query.has('logo-img')) {
+  app.insertAdjacentHTML('beforebegin', '<img id="client-logo" src="https://client.test/logo.png" width="40" height="40">');
+}
+
+// With ?terms=policy or ?terms=tos a screen asking to accept documents follows the secret: the site's own documents
+// by relative links, the client's by absolute ones, the one it did not register as an empty link. Accept stays
+// disabled until the box is ticked, and the answer takes a while to leave the screen
+function showTerms() {
+  const policy = query.get('terms') === 'policy' ? 'https://client.test/policy' : '';
+  const terms = query.get('terms') === 'tos' ? 'https://client.test/terms' : '';
+  const screen = document.createElement('div');
+  // A screen the page has left stays in the document hidden, its links included
+  screen.innerHTML = '<p hidden><a href="https://other.test/policy">Privacy Policy</a>'
+    + '<a href="https://other.test/terms">Terms of Use</a></p>'
+    + '<p>Site: <a href="/terms">Terms of Use</a>, <a href="/privacy">Privacy Policy</a></p>'
+    + '<p>Client: <a href="' + terms + '">Terms of Use</a>, <a href="' + policy + '">Privacy Policy</a></p>'
+    + '<form id="terms-form"><span id="agree" role="checkbox" aria-checked="false" tabindex="0">I agree</span></form>'
+    + '<button type="submit" form="terms-form" id="accept" disabled>Accept</button>';
+  app.appendChild(screen);
+  const agree = screen.querySelector('#agree');
+  const accept = screen.querySelector('#accept');
+  agree.onclick = () => {
+    const ticked = agree.getAttribute('aria-checked') !== 'true';
+    agree.setAttribute('aria-checked', String(ticked));
+    accept.disabled = !ticked;
+  };
+  screen.querySelector('#terms-form').onsubmit = (event) => {
+    event.preventDefault();
+    accept.disabled = true;
+    setTimeout(() => {
+      screen.remove();
+      showConsent();
+    }, 2000);
+  };
+}
+
 function showConsent() {
   const consent = document.createElement('div');
   consent.innerHTML = '<button data-consent="allow">Allow</button><button data-consent="deny">Deny</button>';
@@ -107,6 +154,10 @@ function showSecretStep(address) {
           form.code.value = '';
           form.style.display = '';
         });
+        return;
+      }
+      if (query.has('terms')) {
+        showTerms();
         return;
       }
       if (query.has('late-consent')) {
@@ -187,6 +238,14 @@ TWO_STEP_ENVIRONMENT = {
     "LOGIN_SECRET_SELECTOR": "input[name='code']",
     "CONSENT_GRANT_SELECTOR": "[data-consent=allow]",
     "CONSENT_REFUSE_SELECTOR": "[data-consent=deny]",
+}
+
+
+TERMS_ENVIRONMENT = {
+    "TERMS_AGREE_SELECTOR": "#agree",
+    "TERMS_ACCEPT_SELECTOR": "#accept",
+    "CLIENT_POLICY_SELECTOR": "a:has-text('Privacy Policy')",
+    "CLIENT_TERMS_SELECTOR": "a:has-text('Terms of Use')",
 }
 
 
@@ -283,7 +342,7 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
     async def test_two_step_sign_in_presses_buttons_joined_to_their_forms_by_attribute(self) -> None:
         # The fixture's replacements all applied: no button left inside a form, both joined by the attribute
         self.assertNotIn('<button type="submit">', DETACHED_BUTTONS_LOGIN)
-        self.assertEqual(2, DETACHED_BUTTONS_LOGIN.count(" form="))
+        self.assertEqual(TWO_STEP_LOGIN.count(" form=") + 2, DETACHED_BUTTONS_LOGIN.count(" form="))
         url, _ = await self.walk(DETACHED_BUTTONS_LOGIN, environment(**TWO_STEP_ENVIRONMENT))
         self.assertEqual(f"{CALLBACK}?code=granted", url)
         self.assertEqual(1, self.verifications)
@@ -337,6 +396,43 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
     async def test_consent_answered_once_while_the_page_waits_for_the_answer(self) -> None:
         url, _ = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?pending-consent")
         self.assertEqual(f"{CALLBACK}?code=granted", url)
+
+    async def test_terms_screen_is_captured_with_the_clients_policy_then_accepted(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
+                                      module="oidcc-registration-policy-uri", query="?terms=policy")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual("terms page", result.last_server_page.kind)
+        # The site's own relative links and the empty link of the document the client did not register do not count
+        self.assertEqual("https://client.test/policy", result.last_server_page.facts.client_policy)
+        self.assertIsNone(result.last_server_page.facts.client_terms)
+
+    async def test_terms_screen_is_captured_with_the_clients_terms_then_accepted(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
+                                      module="oidcc-registration-tos-uri", query="?terms=tos")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual("https://client.test/terms", result.last_server_page.facts.client_terms)
+        self.assertIsNone(result.last_server_page.facts.client_policy)
+
+    async def test_terms_capture_without_the_document_keeps_the_earlier_capture_showing_it(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
+                                      module="oidcc-registration-policy-uri", query="?policy-on-login&terms=tos")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual("login page", result.last_server_page.kind)
+        self.assertEqual("https://client.test/policy", result.last_server_page.facts.client_policy)
+
+    async def test_without_terms_selectors_the_terms_screen_is_a_page_the_visit_stops_on(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?terms=policy")
+        self.assertEqual(f"{SERVER}/authorize?terms=policy", url)
+        self.assertEqual("server page", result.last_server_page.kind)
+
+    async def test_logo_drawn_as_a_css_background_is_the_clients_logo(self) -> None:
+        _, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, CLIENT_LOGO_SELECTOR="header svg"),
+                                    query="?logo-bg")
+        self.assertTrue(result.last_server_page.facts.client_logo.startswith('url("data:image/png'))
+
+    async def test_logo_image_is_the_clients_logo(self) -> None:
+        _, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?logo-img")
+        self.assertEqual("https://client.test/logo.png", result.last_server_page.facts.client_logo)
 
     async def test_two_step_unknown_email_fails(self) -> None:
         with self.assertRaises(driver.ModuleFailure):
@@ -449,6 +545,12 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
         except Opened:
             pass
         return RecordingBrowser.options
+
+    def test_one_terms_selector_without_the_other_is_refused(self) -> None:
+        with self.assertRaises(SystemExit):
+            settings_from(environment(TERMS_AGREE_SELECTOR="#agree"))
+        with self.assertRaises(SystemExit):
+            settings_from(environment(TERMS_ACCEPT_SELECTOR="#accept"))
 
     def test_one_consent_selector_without_the_other_is_refused(self) -> None:
         with self.assertRaises(SystemExit):

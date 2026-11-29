@@ -86,11 +86,30 @@ With -HostedSuiteUrl, the button that submits a sign-in screen (LOGIN_SUBMIT_SEL
 
 .PARAMETER ConsentGrantSelector
 With -HostedSuiteUrl, the consent screen's grant button (CONSENT_GRANT_SELECTOR); given together with
--ConsentRefuseSelector. Each of these five driver settings not given as a parameter is taken from the environment
-variable of the same name when that is set.
+-ConsentRefuseSelector. Each driver setting from -LoginTwoStep to -ClientTermsSelector not given as a parameter is
+taken from the environment variable of the same name when that is set.
 
 .PARAMETER ConsentRefuseSelector
 With -HostedSuiteUrl, the consent screen's refuse button (CONSENT_REFUSE_SELECTOR).
+
+.PARAMETER TermsAgreeSelector
+With -HostedSuiteUrl, the box to tick on a screen asking to accept documents (TERMS_AGREE_SELECTOR); given together
+with -TermsAcceptSelector. Without them such a screen is a page the module stops on.
+
+.PARAMETER TermsAcceptSelector
+With -HostedSuiteUrl, the button accepting those documents (TERMS_ACCEPT_SELECTOR).
+
+.PARAMETER ClientLogoSelector
+With -HostedSuiteUrl, the element showing the client's registered logo (CLIENT_LOGO_SELECTOR, default #client-logo),
+by its src or a CSS background image.
+
+.PARAMETER ClientPolicySelector
+With -HostedSuiteUrl, the links that may lead to the client's policy (CLIENT_POLICY_SELECTOR, default #client-policy);
+only one leading off the server under test counts.
+
+.PARAMETER ClientTermsSelector
+With -HostedSuiteUrl, the links that may lead to the client's terms of service (CLIENT_TERMS_SELECTOR, default
+#client-tos), counted the same way.
 
 .PARAMETER DryRun
 With -HostedSuiteUrl, prints the commands the run would start and stops before any network call. The secrets appear in
@@ -145,6 +164,16 @@ param(
     [string] $ConsentGrantSelector,
 
     [string] $ConsentRefuseSelector,
+
+    [string] $TermsAgreeSelector,
+
+    [string] $TermsAcceptSelector,
+
+    [string] $ClientLogoSelector,
+
+    [string] $ClientPolicySelector,
+
+    [string] $ClientTermsSelector,
 
     [switch] $DryRun
 )
@@ -622,6 +651,11 @@ $DriverSettings = [ordered]@{
     LOGIN_SUBMIT_SELECTOR   = $LoginSubmitSelector
     CONSENT_GRANT_SELECTOR  = $ConsentGrantSelector
     CONSENT_REFUSE_SELECTOR = $ConsentRefuseSelector
+    TERMS_AGREE_SELECTOR    = $TermsAgreeSelector
+    TERMS_ACCEPT_SELECTOR   = $TermsAcceptSelector
+    CLIENT_LOGO_SELECTOR    = $ClientLogoSelector
+    CLIENT_POLICY_SELECTOR  = $ClientPolicySelector
+    CLIENT_TERMS_SELECTOR   = $ClientTermsSelector
 }
 if ($Hosted) {
     if (-not $HostedSuiteUrl.StartsWith('https://', [StringComparison]::OrdinalIgnoreCase)) {
@@ -653,10 +687,18 @@ if ($Hosted) {
         throw 'The consent screen takes both selectors or neither: -ConsentGrantSelector and -ConsentRefuseSelector, ' +
             'or CONSENT_GRANT_SELECTOR and CONSENT_REFUSE_SELECTOR'
     }
+    $agree = $DriverSettings.TERMS_AGREE_SELECTOR -or $env:TERMS_AGREE_SELECTOR
+    $accept = $DriverSettings.TERMS_ACCEPT_SELECTOR -or $env:TERMS_ACCEPT_SELECTOR
+    if ($agree -ne $accept) {
+        throw 'The terms screen takes both selectors or neither: -TermsAgreeSelector and -TermsAcceptSelector, ' +
+            'or TERMS_AGREE_SELECTOR and TERMS_ACCEPT_SELECTOR'
+    }
 }
 else {
     $hostedOnly = @('HostedSuiteMtlsUrl', 'PlanConfiguration', 'SignInOrigin', 'LoginEmail', 'LoginTwoStep',
-        'LoginSecretSelector', 'LoginSubmitSelector', 'ConsentGrantSelector', 'ConsentRefuseSelector', 'DryRun') |
+        'LoginSecretSelector', 'LoginSubmitSelector', 'ConsentGrantSelector', 'ConsentRefuseSelector',
+        'TermsAgreeSelector', 'TermsAcceptSelector', 'ClientLogoSelector', 'ClientPolicySelector', 'ClientTermsSelector',
+        'DryRun') |
         Where-Object { $PSBoundParameters.ContainsKey($_) }
     if ($hostedOnly) {
         throw "-$($hostedOnly -join ', -') apply only with -HostedSuiteUrl"
