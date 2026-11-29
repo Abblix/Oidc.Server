@@ -34,6 +34,8 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 # ImageAPI.UPLOAD_SIZE_LIMIT: the decoded image may not exceed this many bytes
 UPLOAD_SIZE_LIMIT = 500 * 1024
+# How long a document opened beside the terms screen may keep loading after its content is in place
+DOCUMENT_LOAD_MS = 5000
 
 # TestModule.Status values that end a module
 FINAL_STATES = {"FINISHED", "INTERRUPTED"}
@@ -701,15 +703,18 @@ class ModuleDriver:
         )
         return await self.screenshot_within_limit(page, page.url, kind, facts)
 
-    async def screenshot_within_limit(self, page: Page, page_url: str, kind: str, facts: PageFacts) -> Screenshot:
-        """A screenshot of the page in the first form that fits the suite's upload limit."""
+    async def screenshot_within_limit(self, page: Page, page_url: str, kind: str, facts: PageFacts,
+                                      whole_page: bool = False) -> Screenshot:
+        """A screenshot of the page in the first form that fits the suite's upload limit; with whole_page, only the
+        forms showing the whole page, for a page whose lower part matters."""
         attempts = [
             {"full_page": True, "type": "png"},
             {"full_page": True, "type": "jpeg", "quality": 80},
             {"full_page": True, "type": "jpeg", "quality": 60},
             {"full_page": True, "type": "jpeg", "quality": 40},
-            {"full_page": False, "type": "jpeg", "quality": 40},
         ]
+        if not whole_page:
+            attempts.append({"full_page": False, "type": "jpeg", "quality": 40})
         for options in attempts:
             image = await page.screenshot(**options)
             if len(image) <= UPLOAD_SIZE_LIMIT:
@@ -724,17 +729,37 @@ class ModuleDriver:
     async def with_document(self, page: Page, shot: Screenshot, address: str, name: str) -> Screenshot:
         """The terms screen with the page its link to the client's document opens below it, captioned with that
         address, so a reviewer sees where the link leads as well as the link. The document is opened in a page of
-        its own, leaving the terms screen as it is; when it does not open, the terms screen goes alone."""
+        its own, leaving the terms screen as it is. The extra image costs the module nothing: when the document does
+        not open or answers an error, or the composite fits the upload limit only cut short, the terms screen goes
+        alone."""
+        try:
+            picture, opened = await self.document_picture(page, address)
+            return await self.compose(page, shot, picture, address, opened, name)
+        except (PlaywrightError, ModuleFailure) as error:
+            reason = (getattr(error, "message", None) or str(error)).split("\n", 1)[0]
+            log(self.scope, "document", f"{address} not shown beside the terms page ({reason}); it goes alone")
+            return shot
+
+    async def document_picture(self, page: Page, address: str) -> tuple[bytes, str]:
+        """A picture of the page the address opens, and the address it ended on after any redirect."""
         document = await page.context.new_page()
         try:
-            await document.goto(address, wait_until="load")
-            picture = await document.screenshot(type="jpeg", quality=70)
-        except PlaywrightError as error:
-            log(self.scope, "document", f"{address} did not open ({error.message.splitlines()[0]}); the terms page "
-                                        f"goes alone")
-            return shot
+            response = await document.goto(address, wait_until="domcontentloaded")
+            if response is None or not response.ok:
+                raise ModuleFailure(f"answered {response.status if response else 'nothing'}")
+            # A request the page keeps waiting on (a font, a counter) must not cost the whole page timeout
+            try:
+                await document.wait_for_load_state("load", timeout=DOCUMENT_LOAD_MS)
+            except PlaywrightTimeoutError:
+                pass
+            return await document.screenshot(type="jpeg", quality=70), document.url
         finally:
             await document.close()
+
+    async def compose(self, page: Page, shot: Screenshot, picture: bytes, address: str, opened: str,
+                      name: str) -> Screenshot:
+        """One image: the server's screen, then the page its link opened, each captioned with its address."""
+        landed = address if opened == address else f"{address}, which led to {opened}"
         sheet = await page.context.new_page()
         try:
             await sheet.set_content(
@@ -743,11 +768,12 @@ class ModuleDriver:
                 f'{html.escape(shot.page_url)}</p>'
                 f'<img src="{shot.data_uri}" style="display:block;width:100%">'
                 f'<p style="margin:0;padding:12px;border-top:4px solid #888">The page its link to the client\'s '
-                f'{html.escape(name)} opens: {html.escape(address)}</p>'
+                f'{html.escape(name)} opens: {html.escape(landed)}</p>'
                 f'<img src="data:image/jpeg;base64,{base64.b64encode(picture).decode("ascii")}" '
                 'style="display:block;width:100%"></body>',
                 wait_until="load")
-            return await self.screenshot_within_limit(sheet, shot.page_url, f"{shot.kind} with document", shot.facts)
+            return await self.screenshot_within_limit(sheet, shot.page_url, f"{shot.kind} with document", shot.facts,
+                                                      whole_page=True)
         finally:
             await sheet.close()
 

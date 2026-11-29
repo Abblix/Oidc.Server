@@ -78,9 +78,9 @@ if (query.has('logo-img')) {
 // by relative links, the client's by absolute ones, the one it did not register as an empty link. Accept stays
 // disabled until the box is ticked, and the answer takes a while to leave the screen
 function showTerms() {
-  // With ?doc-down the client's documents sit on a host that does not answer
+  // With ?doc-down the client's documents sit on a host that does not answer, with ?doc-missing they answer 404
   const host = query.has('doc-down') ? 'https://down.test' : 'https://client.test';
-  const policy = query.get('terms') === 'policy' ? host + '/policy' : '';
+  const policy = query.get('terms') === 'policy' ? host + (query.has('doc-missing') ? '/missing-policy' : '/policy') : '';
   const terms = query.get('terms') === 'tos' ? host + '/terms' : '';
   const screen = document.createElement('div');
   // A screen the page has left stays in the document hidden, its links included
@@ -284,6 +284,7 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         """Opens the server's authorization page in a fresh context and walks it as the module would; the page
         the walk ended on and the result. self.verifications counts the secrets the two-step page sent for checking."""
         self.verifications = 0
+        self.documents_opened = 0
         settings = settings_from(variables)
         module_driver = driver.ModuleDriver("fixture", settings, api=None, browser=self.browser)
         module_driver.module_name = module
@@ -316,11 +317,14 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
             await route.fulfill(content_type="text/html", body=SUITE_CALLBACK)
 
         async def serve_client(route) -> None:
-            await route.fulfill(content_type="text/html", body=CLIENT_DOCUMENT)
+            self.documents_opened += 1
+            missing = "missing" in urlsplit(route.request.url).path
+            await route.fulfill(status=404 if missing else 200, content_type="text/html", body=CLIENT_DOCUMENT)
 
         await context.route(f"{SERVER}/**", serve_server)
         await context.route(f"{SUITE}/**", serve_suite)
         await context.route(f"{CLIENT}/**", serve_client)
+        await context.route("https://down.test/**", lambda route: route.abort())
         page = await context.new_page()
         await page.goto(f"{SERVER}/authorize{query}", wait_until="load")
         try:
@@ -411,6 +415,7 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(f"{CALLBACK}?code=granted", url)
         # The terms screen goes to the reviewer with the page the client's policy link opens below it
         self.assertEqual("terms page with document", result.last_server_page.kind)
+        self.assertEqual(1, self.documents_opened)
         # The site's own relative links and the empty link of the document the client did not register do not count
         self.assertEqual("https://client.test/policy", result.last_server_page.facts.client_policy)
         self.assertIsNone(result.last_server_page.facts.client_terms)
@@ -420,6 +425,7 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
                                       module="oidcc-registration-tos-uri", query="?terms=tos")
         self.assertEqual(f"{CALLBACK}?code=granted", url)
         self.assertEqual("terms page with document", result.last_server_page.kind)
+        self.assertEqual(1, self.documents_opened)
         self.assertEqual("https://client.test/terms", result.last_server_page.facts.client_terms)
         self.assertIsNone(result.last_server_page.facts.client_policy)
 
@@ -430,10 +436,33 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("terms page", result.last_server_page.kind)
         self.assertEqual("https://down.test/policy", result.last_server_page.facts.client_policy)
 
+    async def test_a_document_answering_an_error_leaves_the_terms_page_alone(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
+                                      module="oidcc-registration-policy-uri", query="?terms=policy&doc-missing")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual("terms page", result.last_server_page.kind)
+        self.assertEqual(1, self.documents_opened)
+
+    async def test_a_composite_too_large_as_a_full_page_leaves_the_terms_page_alone(self) -> None:
+        # No form showing the whole composite fits the upload limit; a viewport-only one would cut the document off
+        original = driver.ModuleDriver.screenshot_within_limit
+
+        async def no_whole_page_fits(module_driver, page, page_url, kind, facts, whole_page=False):
+            if whole_page:
+                raise driver.ModuleFailure("no form showing the whole page fits")
+            return await original(module_driver, page, page_url, kind, facts, whole_page)
+
+        with mock.patch.object(driver.ModuleDriver, "screenshot_within_limit", no_whole_page_fits):
+            _, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
+                                        module="oidcc-registration-policy-uri", query="?terms=policy")
+        self.assertEqual("terms page", result.last_server_page.kind)
+        self.assertEqual(1, self.documents_opened)
+
     async def test_a_module_not_asking_for_a_document_gets_the_terms_page_alone(self) -> None:
         _, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
                                     query="?terms=policy")
         self.assertEqual("terms page", result.last_server_page.kind)
+        self.assertEqual(0, self.documents_opened)
 
     async def test_terms_capture_without_the_document_keeps_the_earlier_capture_showing_it(self) -> None:
         url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
