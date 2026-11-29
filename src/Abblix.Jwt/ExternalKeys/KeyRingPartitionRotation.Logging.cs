@@ -15,7 +15,6 @@ partial class KeyRingPartitionRotation
     [LoggerMessage(
         EventId = LogEvents.KeyRing.Rotated,
         Level = LogLevel.Information,
-        Message = "Rotated the key ring partition '{Partition}' off the schedule: its new keys are published at once " +
-                  "and produce once the propagation window has passed.")]
+        Message = "Rotated the key ring partition '{Partition}' off the schedule.")]
     private partial void LogRotated(string partition);
 }

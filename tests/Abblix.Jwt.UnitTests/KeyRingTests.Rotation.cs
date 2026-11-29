@@ -297,6 +297,32 @@ public sealed partial class KeyRingTests
     }
 
     /// <summary>
+    /// A rotation with another key-encryption key than the one sealing what the partition holds writes nothing even
+    /// where adoption has keys still to take: the proof that the partition opens comes before every write.
+    /// </summary>
+    [Fact]
+    public async Task ARotationWhoseKeyEncryptionKeyOpensNothingStored_TakesNoPendingAdoptedKey()
+    {
+        var first = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)
+            with { KeyId = "first" };
+        var second = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)
+            with { KeyId = "second" };
+        var store = new FakeStore { WritesBeforeFailure = 1 };
+        var time = new FakeTimeProvider(Now);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Instance(store, time, [first, second])
+            .Ring(KeyRingOptions.DefaultPartition).RefreshAsync(TestContext.Current.CancellationToken));
+        var before = store.Entries.ToArray();
+        var another = JsonWebKeyFactory
+            .CreateRsa(PublicKeyUsages.Encryption, EncryptionAlgorithms.KeyManagement.RsaOaep256)
+            with { KeyId = $"{KeyEncryptionKeyName}:2" };
+
+        var failure = Assert.Single(await Rotate(Instance(store, time, [first, second], another)));
+
+        Assert.IsType<InvalidOperationException>(failure.Value);
+        Assert.Equal(before, store.Entries);
+    }
+
+    /// <summary>
     /// An adopted set whose writing stopped partway is completed by a rotation before its key, which would otherwise
     /// end adoption with the rest of the set never taken.
     /// </summary>
