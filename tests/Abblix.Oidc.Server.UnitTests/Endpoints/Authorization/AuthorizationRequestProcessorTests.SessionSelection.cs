@@ -274,7 +274,8 @@ public partial class AuthorizationRequestProcessorTests
 
     /// <summary>
     /// Verifies LoginRequired response when no sessions exist.
-    /// Per OIDC, user must authenticate when no valid session exists.
+    /// Per OIDC, user must authenticate when no valid session exists. The request is the one sent, stamped with the
+    /// moment the server sent the end user to log in, though it asks for no login.
     /// </summary>
     [Fact]
     public async Task ProcessAsync_WithNoSessions_ShouldReturnLoginRequired()
@@ -291,7 +292,8 @@ public partial class AuthorizationRequestProcessorTests
 
         // Assert
         var loginRequired = Assert.IsType<LoginRequired>(result);
-        Assert.Same(request.Model, loginRequired.Model);
+        Assert.Equal(request.Model with { Prompted = loginRequired.Model.Prompted }, loginRequired.Model);
+        Assert.Equal(_timeProvider.GetUtcNow(), loginRequired.Model.Prompted![Prompts.Login]);
     }
 
     /// <summary>

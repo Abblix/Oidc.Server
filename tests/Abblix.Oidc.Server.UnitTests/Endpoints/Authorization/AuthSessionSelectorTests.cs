@@ -43,6 +43,14 @@ public class AuthSessionSelectorTests
         IReadOnlyDictionary<string, DateTimeOffset>? prompted,
         TimeSpan? maxAge,
         params AuthSession[] sessions)
+        => SelectAsync(prompt, prompted, maxAge, new ClientInfo(TestConstants.DefaultClientId), sessions);
+
+    private Task<Abblix.Utils.Result<AuthSession, Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse>> SelectAsync(
+        string[] prompt,
+        IReadOnlyDictionary<string, DateTimeOffset>? prompted,
+        TimeSpan? maxAge,
+        ClientInfo clientInfo,
+        params AuthSession[] sessions)
     {
         var service = new Mock<IAuthSessionService>();
         service.Setup(s => s.GetAvailableAuthSessions()).Returns(() => sessions.ToAsyncEnumerable());
@@ -61,7 +69,7 @@ public class AuthSessionSelectorTests
         })
         {
             Clients = Mock.Of<IClientInfoProvider>(),
-            ClientInfo = new ClientInfo(TestConstants.DefaultClientId),
+            ClientInfo = clientInfo,
         });
 
         return new AuthSessionSelector(service.Object, cutoff.Object, new FixedSubjectTypeConverter(new SubjectTypeConverter()), _clock)
@@ -210,6 +218,141 @@ public class AuthSessionSelectorTests
         Assert.True(result.TryGetFailure(out var response));
         var selection = Assert.IsType<AccountSelectionRequired>(response);
         Assert.Equal([signedIn.SessionId], selection.Users.Select(user => user.SessionId));
+    }
+
+    /// <summary>
+    /// How long after the server sent the end user to a page the request comes back with the session authenticated
+    /// there: longer than any max_age the rows below set.
+    /// </summary>
+    private static readonly TimeSpan LoginTook = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The page the request is sent to first, the session the end user authenticates there, and the answer to the
+    /// request coming back <see cref="LoginTook"/> later, past its max_age.
+    /// </summary>
+    private async Task<Abblix.Utils.Result<AuthSession, Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse>> ComeBackAfterTheLoginAsync(
+        string[] prompt,
+        TimeSpan? maxAge,
+        ClientInfo clientInfo,
+        params AuthSession[] sessions)
+    {
+        var first = await SelectAsync(prompt, null, maxAge, clientInfo, sessions);
+        Assert.True(first.TryGetFailure(out var sentToPage));
+        _clock.Advance(LoginTook);
+        var authenticatedThere = Session("fresh", Now.AddSeconds(10), Now.AddSeconds(10));
+
+        return await SelectAsync(prompt, sentToPage.Model.Prompted, maxAge, clientInfo, authenticatedThere);
+    }
+
+    /// <summary>
+    /// OpenID Connect Core 1.0 section 3.1.2.1 has the server attempt to re-authenticate an end user authenticated
+    /// longer ago than max_age; a session authenticated on the login page the request was sent to is that
+    /// re-authentication, so it answers the request however long the login took. max_age=0, which the same section
+    /// calls equivalent to prompt=login, leaves no other session to answer it.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public async Task ASessionAuthenticatedOnTheLoginPage_AnswersMaxAge_HoweverLongTheLoginTook(int maxAgeSeconds)
+    {
+        var tooOld = Session("old", Now.AddHours(-2), Now.AddHours(-2));
+
+        var result = await ComeBackAfterTheLoginAsync(
+            [], TimeSpan.FromSeconds(maxAgeSeconds), new ClientInfo(TestConstants.DefaultClientId), tooOld);
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal("fresh", session.SessionId);
+    }
+
+    /// <summary>
+    /// The client's registered default_max_age (OpenID Connect Dynamic Client Registration 1.0 section 2) stands for
+    /// an absent max_age, so a session authenticated on the login page answers it alike.
+    /// </summary>
+    [Fact]
+    public async Task ASessionAuthenticatedOnTheLoginPage_AnswersDefaultMaxAge_HoweverLongTheLoginTook()
+    {
+        var tooOld = Session("old", Now.AddHours(-2), Now.AddHours(-2));
+        var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultMaxAge = TimeSpan.FromSeconds(1) };
+
+        var result = await ComeBackAfterTheLoginAsync([], null, client, tooOld);
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal("fresh", session.SessionId);
+    }
+
+    /// <summary>
+    /// prompt=login beside max_age is answered by the one login both ask for.
+    /// </summary>
+    [Fact]
+    public async Task PromptLoginBesideMaxAge_IsAnsweredByOneLogin()
+    {
+        var tooOld = Session("old", Now.AddHours(-2), Now.AddHours(-2));
+
+        var result = await ComeBackAfterTheLoginAsync(
+            [Prompts.Login], TimeSpan.FromSeconds(1), new ClientInfo(TestConstants.DefaultClientId), tooOld);
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal("fresh", session.SessionId);
+    }
+
+    /// <summary>
+    /// The account created on the registration page answers max_age as a login does: the end user authenticated
+    /// there for this request.
+    /// </summary>
+    [Fact]
+    public async Task AnAccountCreatedOnTheRegistrationPage_AnswersMaxAge_HoweverLongTheCreationTook()
+    {
+        var result = await ComeBackAfterTheLoginAsync(
+            [Prompts.Create], TimeSpan.FromSeconds(1), new ClientInfo(TestConstants.DefaultClientId));
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal("fresh", session.SessionId);
+    }
+
+    /// <summary>
+    /// With nobody signed in the account selection page is where the end user signs in, and a session authenticated
+    /// there answers max_age without a second login.
+    /// </summary>
+    [Fact]
+    public async Task ASessionAuthenticatedOnTheSelectionPage_AnswersMaxAge_HoweverLongTheSignInTook()
+    {
+        var result = await ComeBackAfterTheLoginAsync(
+            [Prompts.SelectAccount], TimeSpan.FromSeconds(1), new ClientInfo(TestConstants.DefaultClientId));
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal("fresh", session.SessionId);
+    }
+
+    /// <summary>
+    /// A session authenticated before the server sent the end user to log in is no answer to the login, so max_age
+    /// still leaves it out and the end user is sent to log in again.
+    /// </summary>
+    [Fact]
+    public async Task ASessionAuthenticatedBeforeTheLoginPage_IsStillLeftOutByMaxAge()
+    {
+        var beforeThePage = Session("before", PageShownAt.AddSeconds(-2), PageShownAt.AddSeconds(-2));
+
+        var result = await SelectAsync(
+            [], new Dictionary<string, DateTimeOffset> { [Prompts.Login] = PageShownAt },
+            TimeSpan.FromSeconds(1), beforeThePage);
+
+        Assert.True(result.TryGetFailure(out var response));
+        Assert.IsType<LoginRequired>(response);
+    }
+
+    /// <summary>
+    /// A silent request whose only session max_age leaves out cannot show a login page, so it is answered with
+    /// login_required.
+    /// </summary>
+    [Fact]
+    public async Task ASilentRequest_WithAnExpiredSession_IsAnsweredLoginRequired()
+    {
+        var tooOld = Session("old", Now.AddHours(-2), Now.AddHours(-2));
+
+        var result = await SelectAsync([Prompts.None], null, TimeSpan.FromSeconds(1), tooOld);
+
+        Assert.True(result.TryGetFailure(out var response));
+        Assert.Equal(ErrorCodes.LoginRequired, Assert.IsType<AuthorizationError>(response).Error);
     }
 
     /// <summary>
