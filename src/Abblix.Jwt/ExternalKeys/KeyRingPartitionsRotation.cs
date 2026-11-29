@@ -27,8 +27,8 @@ internal sealed class KeyRingPartitionsRotation(
         check.CheckAdoption();
 
         // The ring this instance holds, so it serves the new keys at once; a ring it does not hold is built for this
-        // rotation alone and left to whoever keeps the partition. A partition no issuer is served from is refused:
-        // a rotation answered as done there leaves every issuer signing with the key it was meant to replace.
+        // rotation alone and left to whoever keeps the partition. A partition KeyRingSetup.MayServe rules out is
+        // refused: a rotation answered as done there leaves every issuer signing with the key it was meant to replace.
         var round = new KeyRingStoreRound(setup.Store);
         return await PartitionFailures.CollectAsync(
             partitions,

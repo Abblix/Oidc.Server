@@ -301,6 +301,21 @@ public sealed partial class KeyRingTests
     }
 
     /// <summary>
+    /// The unnamed partition of a ring whose partitions come and go is refused, as adoption into it is: no issuer is
+    /// served from it, and nothing is written.
+    /// </summary>
+    [Fact]
+    public async Task RotatingTheUnnamedPartition_OfARingWhosePartitionsComeAndGo_IsRefused()
+    {
+        var (rings, store) = RingsKeeping(Keeping("acme"), StubCustodian(_keyEncryptionKey));
+
+        var failure = Assert.Single(await Rotate(rings, KeyRingOptions.DefaultPartition));
+
+        Assert.IsType<ArgumentException>(failure.Value);
+        Assert.Empty(store.Entries);
+    }
+
+    /// <summary>
     /// A partition of a ring whose partitions come and go is rotated in the store though this instance does not keep
     /// it, as a command run beside the service rotates one, and this instance does not start serving it.
     /// </summary>

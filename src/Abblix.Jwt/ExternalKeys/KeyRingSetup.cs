@@ -22,23 +22,33 @@ namespace Abblix.Jwt.ExternalKeys;
 internal sealed record KeyRingSetup(MintedKeys Policy, IKeyRingPartitions PartitionsKept, IKeyRingStore Store)
 {
     /// <summary>
-    /// <paramref name="partition"/>, unless the ring keeps a fixed set of partitions and it is not among them.
+    /// Whether an issuer may be served from <paramref name="partition"/>: one of the fixed set of partitions the ring
+    /// keeps, or, while its partitions come and go, any but the unnamed one, which no issuer is then served from.
     /// </summary>
     /// <param name="partition">The partition to judge.</param>
-    /// <exception cref="ArgumentException">The ring keeps a fixed set of partitions without
-    /// <paramref name="partition"/>, so no issuer is served its keys.</exception>
     /// <remarks>
-    /// Partitions that come and go cannot be judged so: a command run beside the service may not have read them.
+    /// Partitions that come and go cannot be judged by name otherwise: a command run beside the service may not have
+    /// read them.
     /// </remarks>
+    public bool MayServe(string partition)
+        => PartitionsKept.Fixed is { } fixedPartitions
+            ? fixedPartitions.Contains(partition, StringComparer.Ordinal)
+            : partition != KeyRingOptions.DefaultPartition;
+
+    /// <summary>
+    /// <paramref name="partition"/>, when an issuer may be served from it.
+    /// </summary>
+    /// <param name="partition">The partition to judge.</param>
+    /// <exception cref="ArgumentException">No issuer is served from <paramref name="partition"/>, as
+    /// <see cref="MayServe"/> judges.</exception>
     public string Served(string partition)
     {
-        if (PartitionsKept.Fixed is not { } fixedPartitions ||
-            fixedPartitions.Contains(partition, StringComparer.Ordinal))
+        if (MayServe(partition))
             return partition;
 
         throw new ArgumentException(
-            $"The key ring never keeps the partition '{partition}', so no issuer is served its keys. Name the " +
-            "partition of the issuer whose keys are meant.",
+            $"No issuer is served from the partition '{partition}' of the key ring, so its keys are nobody's. Name " +
+            "the partition of the issuer whose keys are meant.",
             nameof(partition));
     }
 }
