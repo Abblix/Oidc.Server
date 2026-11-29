@@ -597,6 +597,19 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
             pass
         return RecordingBrowser.options
 
+    async def test_a_whole_page_screenshot_never_falls_back_to_the_viewport(self) -> None:
+        class TallPage:
+            """Every full-page form is over the upload limit, the viewport form well under it."""
+            async def screenshot(self, **options) -> bytes:
+                return b"x" * (driver.UPLOAD_SIZE_LIMIT + 1 if options["full_page"] else 10)
+
+        module_driver = driver.ModuleDriver("fixture", settings_from(environment()), api=None, browser=None)
+        facts = driver.PageFacts(login_form=False, client_logo=None, client_policy=None, client_terms=None)
+        with self.assertRaises(driver.ModuleFailure):
+            await module_driver.screenshot_within_limit(TallPage(), SERVER, "sheet", facts, whole_page=True)
+        shot = await module_driver.screenshot_within_limit(TallPage(), SERVER, "sheet", facts)
+        self.assertTrue(shot.data_uri.startswith("data:image/jpeg;base64,"))
+
     def test_one_terms_selector_without_the_other_is_refused(self) -> None:
         with self.assertRaises(SystemExit):
             settings_from(environment(TERMS_AGREE_SELECTOR="#agree"))
