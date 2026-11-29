@@ -86,7 +86,7 @@ With -HostedSuiteUrl, the button that submits a sign-in screen (LOGIN_SUBMIT_SEL
 
 .PARAMETER ConsentGrantSelector
 With -HostedSuiteUrl, the consent screen's grant button (CONSENT_GRANT_SELECTOR); given together with
--ConsentRefuseSelector. Each driver setting from -LoginTwoStep to -ClientTermsSelector not given as a parameter is
+-ConsentRefuseSelector. Each driver setting from -LoginTwoStep to -LogoutConfirmSelector not given as a parameter is
 taken from the environment variable of the same name when that is set.
 
 .PARAMETER ConsentRefuseSelector
@@ -110,6 +110,10 @@ only one leading off the server under test counts.
 .PARAMETER ClientTermsSelector
 With -HostedSuiteUrl, the links that may lead to the client's terms of service (CLIENT_TERMS_SELECTOR, default
 #client-tos), counted the same way.
+
+.PARAMETER LogoutConfirmSelector
+With -HostedSuiteUrl, the button that confirms a logout (LOGOUT_CONFIRM_SELECTOR, default #sign-out); the page it
+leads to is captured for the logout modules' review.
 
 .PARAMETER DryRun
 With -HostedSuiteUrl, prints the commands the run would start and stops before any network call. The secrets appear in
@@ -174,6 +178,8 @@ param(
     [string] $ClientPolicySelector,
 
     [string] $ClientTermsSelector,
+
+    [string] $LogoutConfirmSelector,
 
     [switch] $DryRun
 )
@@ -656,6 +662,7 @@ $DriverSettings = [ordered]@{
     CLIENT_LOGO_SELECTOR    = $ClientLogoSelector
     CLIENT_POLICY_SELECTOR  = $ClientPolicySelector
     CLIENT_TERMS_SELECTOR   = $ClientTermsSelector
+    LOGOUT_CONFIRM_SELECTOR = $LogoutConfirmSelector
 }
 if ($Hosted) {
     if (-not $HostedSuiteUrl.StartsWith('https://', [StringComparison]::OrdinalIgnoreCase)) {
@@ -698,6 +705,7 @@ else {
     $hostedOnly = @('HostedSuiteMtlsUrl', 'PlanConfiguration', 'SignInOrigin', 'LoginEmail', 'LoginTwoStep',
         'LoginSecretSelector', 'LoginSubmitSelector', 'ConsentGrantSelector', 'ConsentRefuseSelector',
         'TermsAgreeSelector', 'TermsAcceptSelector', 'ClientLogoSelector', 'ClientPolicySelector', 'ClientTermsSelector',
+        'LogoutConfirmSelector',
         'DryRun') |
         Where-Object { $PSBoundParameters.ContainsKey($_) }
     if ($hostedOnly) {
