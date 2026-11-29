@@ -96,6 +96,19 @@ function showSecretStep(address) {
       }
       form.style.display = 'none';
       document.getElementById('user').remove();
+      // With ?screen-after-secret a screen the driver does not know follows the secret, the address in its header
+      // as a button going back to the secret screen (terms to accept, say)
+      if (query.has('screen-after-secret')) {
+        const screen = document.createElement('div');
+        screen.innerHTML = '<button type="button" id="back"><span>' + address + '</span></button><p>Accept the terms</p>';
+        app.appendChild(screen);
+        screen.querySelector('#back').onclick = () => later(() => {
+          screen.remove();
+          form.code.value = '';
+          form.style.display = '';
+        });
+        return;
+      }
       if (query.has('late-consent')) {
         setTimeout(showConsent, 3000);
         return;
@@ -295,6 +308,13 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(f"{SERVER}/authorize?chooser=other@example.test", url)
         self.assertEqual("server page", result.last_server_page.kind)
         self.assertEqual(0, self.verifications)
+
+    async def test_two_step_screen_showing_the_email_after_the_sign_in_is_captured_not_chosen(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT),
+                                      query="?screen-after-secret")
+        self.assertEqual(f"{SERVER}/authorize?screen-after-secret", url)
+        self.assertEqual("server page", result.last_server_page.kind)
+        self.assertEqual(1, self.verifications)
 
     async def test_two_step_email_on_a_screen_leading_to_no_login_field_fails_as_unrecognized(self) -> None:
         with self.assertRaisesRegex(driver.ModuleFailure, "does not recognize"):

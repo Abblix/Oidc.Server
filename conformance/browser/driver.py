@@ -485,9 +485,10 @@ class ModuleDriver:
         """Picks LOGIN_EMAIL on an account chooser, the screen a two-step server may show a browser it already signed in
         when the client asks for a new sign-in (prompt=login, max_age); its secret screen follows, and that is the
         login page a second-login module hands to a reviewer. A page showing the exact text of LOGIN_EMAIL, with no
-        login field, consent button or #sign-out, is taken for the chooser; the visit fails when clicking the email
-        leads to no login field."""
-        if not self.settings.two_step:
+        login field, consent button or #sign-out, is taken for the chooser, but only before the visit's first sign-in:
+        a screen naming the account after it (terms to accept, a choice of method) is another screen, and its email
+        typically leads back to signing in. The visit fails when clicking the email leads to no login field."""
+        if not self.settings.two_step or walk.sign_ins > 0:
             return False
         account = page.get_by_text(self.settings.login_email, exact=True).filter(visible=True)
         if await account.count() == 0:
