@@ -41,7 +41,7 @@ A suite left running keeps its waiting modules indefinitely. The driver notes th
 
 ## Signing in
 
-A page of the server under test is a login page when it shows the email field `input[name='email']` and the secret field, `input[name='password']` unless `LOGIN_SECRET_SELECTOR` names another. Only visible fields count, since a single-page application keeps a screen it has left in the page, hidden. The driver types `LOGIN_EMAIL` and `LOGIN_PASSWORD` and presses the button `LOGIN_SUBMIT_SELECTOR` names, `#sign-in` by default, or else the submit button of the form holding the field.
+A page of the server under test is a login page when it shows the email field `input[name='email']` and the secret field, `input[name='password']` unless `LOGIN_SECRET_SELECTOR` names another. Only visible fields count, since a single-page application keeps a screen it has left in the page, hidden. The driver types `LOGIN_EMAIL` and `LOGIN_PASSWORD` and presses the button `LOGIN_SUBMIT_SELECTOR` names, `#sign-in` by default, or else a visible submit button of the form holding the field, inside it or outside it and joined to it by the `form` attribute.
 
 With `LOGIN_TWO_STEP=1`, a page showing only one of the two fields is a login page too. On the email screen the driver types the email, submits it and waits for the secret field to appear; on the secret screen it types the secret and submits. After the secret is submitted it waits for the secret field to go away, because such a page can move on without changing its address. A secret field still shown means the sign-in was not accepted, and the module fails.
 

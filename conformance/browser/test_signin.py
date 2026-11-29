@@ -114,6 +114,20 @@ if (query.has('known')) {
 }
 </script>"""
 
+# The same application with each screen's button outside its form, joined to it by the form attribute; the email
+# screen's button stays shown after that screen goes, so only the form attribute tells the two buttons apart
+DETACHED_BUTTONS_LOGIN = TWO_STEP_LOGIN.replace(
+    '<button type="submit">Continue</button><p id="unknown"></p></form>',
+    '<p id="unknown"></p></form><button type="submit" form="email-step">Continue</button>',
+).replace(
+    "+ '<button type=\"submit\">Sign in</button><p id=\"error\"></p>';",
+    "+ '<p id=\"error\"></p>';",
+).replace(
+    "  app.appendChild(form);",
+    "  form.id = 'secret-step';\n  app.appendChild(form);\n"
+    "  app.insertAdjacentHTML('beforeend', '<button type=\"submit\" form=\"secret-step\">Sign in</button>');",
+)
+
 SUITE_CALLBACK = """<!doctype html><title>Callback</title>
 <script>setTimeout(() => document.body.appendChild(Object.assign(document.createElement('span'),
   {id: 'submission_complete'})), 100);</script>"""
@@ -213,6 +227,14 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_two_step_sign_in_grants_on_consent(self) -> None:
         url, _ = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT))
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual(1, self.verifications)
+
+    async def test_two_step_sign_in_presses_buttons_joined_to_their_forms_by_attribute(self) -> None:
+        # The fixture's replacements all applied: no button left inside a form, both joined by the attribute
+        self.assertNotIn('<button type="submit">', DETACHED_BUTTONS_LOGIN)
+        self.assertEqual(2, DETACHED_BUTTONS_LOGIN.count(" form="))
+        url, _ = await self.walk(DETACHED_BUTTONS_LOGIN, environment(**TWO_STEP_ENVIRONMENT))
         self.assertEqual(f"{CALLBACK}?code=granted", url)
         self.assertEqual(1, self.verifications)
 

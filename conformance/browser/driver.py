@@ -56,7 +56,8 @@ REFUSING_MODULE_SUFFIX = "-user-rejects-authentication"
 # The field the end user's email is typed into, on the login form or on the first screen of a two-step sign-in
 EMAIL_SELECTOR = "input[name='email']"
 
-# The submit buttons of a form, the one the driver presses when the page has no button LOGIN_SUBMIT_SELECTOR names
+# The buttons that can submit a form; with no button LOGIN_SUBMIT_SELECTOR names, the driver presses the one the
+# browser associates with the form of the field just filled
 FORM_SUBMIT_SELECTOR = "button:not([type]), button[type='submit'], input[type='submit']"
 
 # Modules that open the authorization endpoint twice with one request_uri and want no sign-in on the first visit
@@ -549,14 +550,21 @@ class ModuleDriver:
 
     async def submit(self, page: Page, field_selector: str) -> None:
         """Presses LOGIN_SUBMIT_SELECTOR when the page shows it, or else the submit button of the form holding the
-        field just filled."""
+        field just filled. The browser decides which form a button submits, so a button outside the form that the form
+        attribute joins to it counts as well."""
         button = self.shown(page, self.settings.submit_selector)
-        if await button.count() == 0:
-            form = self.shown(page, field_selector).first.locator("xpath=ancestor::form[1]")
-            button = form.locator(FORM_SUBMIT_SELECTOR).filter(visible=True)
-        if await button.count() == 0:
-            raise ModuleFailure(f"the login page at {page.url} has no submit button")
-        await button.first.click()
+        if await button.count() > 0:
+            await button.first.click()
+            return
+        field = await self.shown(page, field_selector).first.element_handle()
+        candidates = self.shown(page, FORM_SUBMIT_SELECTOR)
+        for index in range(await candidates.count()):
+            candidate = candidates.nth(index)
+            if await candidate.evaluate("(button, field) => button.form !== null && button.form === field.form",
+                                        field):
+                await candidate.click()
+                return
+        raise ModuleFailure(f"the login page at {page.url} has no submit button")
 
     async def on_consent_screen(self, page: Page) -> bool:
         grant, refuse = self.settings.consent_grant_selector, self.settings.consent_refuse_selector
