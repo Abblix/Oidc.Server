@@ -141,6 +141,7 @@ class Settings:
     client_logo_selector: str
     client_policy_selector: str
     client_terms_selector: str
+    logout_confirm_selector: str
 
     @property
     def suite_origin(self) -> str:
@@ -182,6 +183,7 @@ class Settings:
             client_logo_selector=optional_env("CLIENT_LOGO_SELECTOR") or "#client-logo",
             client_policy_selector=optional_env("CLIENT_POLICY_SELECTOR") or "#client-policy",
             client_terms_selector=optional_env("CLIENT_TERMS_SELECTOR") or "#client-tos",
+            logout_confirm_selector=optional_env("LOGOUT_CONFIRM_SELECTOR") or "#sign-out",
         )
 
 
@@ -482,9 +484,10 @@ class ModuleDriver:
         if await self.on_consent_screen(page):
             await self.answer_consent(page, walk)
             return True
-        if await page.locator("#sign-out").count() > 0:
+        confirm = self.shown(page, self.settings.logout_confirm_selector)
+        if await confirm.count() > 0:
             log(self.scope, "click", f"sign-out on {current}")
-            await page.locator("#sign-out").first.click()
+            await confirm.first.click()
             return True
         # Before the chooser: a terms screen names the account too, as a button going back
         if await self.on_terms_screen(page):
@@ -505,8 +508,8 @@ class ModuleDriver:
         """Picks LOGIN_EMAIL on an account chooser, the screen a two-step server may show a browser it already signed in
         when the client asks for a new sign-in (prompt=login, max_age); its secret screen follows, and that is the
         login page a second-login module hands to a reviewer. A page showing the exact text of LOGIN_EMAIL, with no
-        login field, consent button or #sign-out, is taken for the chooser, but only before the visit's first sign-in:
-        a screen naming the account after it (terms to accept, a choice of method) is another screen, and its email
+        login field, consent button or logout confirmation, is taken for the chooser, but only before the visit's first
+        sign-in: a screen naming the account after it (terms to accept, a choice of method) is another screen, and its email
         typically leads back to signing in. The visit fails when clicking the email leads to no login field."""
         if not self.settings.two_step or walk.sign_ins > 0:
             return False

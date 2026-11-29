@@ -233,6 +233,14 @@ DETACHED_BUTTONS_LOGIN = TWO_STEP_LOGIN.replace(
     "  app.insertAdjacentHTML('beforeend', '<button type=\"submit\" form=\"secret-step\">Sign in</button>');",
 )
 
+# A logout confirmation whose button sits outside its form, joined to it by the form attribute; confirming posts the
+# form and the server answers with the signed-out page
+LOGOUT_CONFIRMATION = """<!doctype html><title>Sign out?</title>
+<form id="end-session-form" method="post" action="/end-session"></form>
+<button type="submit" form="end-session-form">Sign out</button>"""
+
+SIGNED_OUT = "<!doctype html><title>Signed out</title><p>You are signed out.</p>"
+
 SUITE_CALLBACK = """<!doctype html><title>Callback</title>
 <script>setTimeout(() => document.body.appendChild(Object.assign(document.createElement('span'),
   {id: 'submission_complete'})), 100);</script>"""
@@ -302,6 +310,13 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
                 answer = "code=granted" if form.get("action") == "allow" else "error=access_denied"
                 await route.fulfill(content_type="text/html",
                                     body=f"<script>location.replace('{CALLBACK}?{answer}')</script>")
+                return
+            if request.method == "POST" and urlsplit(request.url).path == "/end-session":
+                await route.fulfill(content_type="text/html",
+                                    body=f"<script>location.replace('{SERVER}/signed-out')</script>")
+                return
+            if urlsplit(request.url).path == "/signed-out":
+                await route.fulfill(content_type="text/html", body=SIGNED_OUT)
                 return
             if request.method == "POST" and urlsplit(request.url).path == "/verify":
                 self.verifications += 1
@@ -484,6 +499,19 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
     async def test_logo_image_is_the_clients_logo(self) -> None:
         _, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?logo-img")
         self.assertEqual("https://client.test/logo.png", result.last_server_page.facts.client_logo)
+
+    async def test_logout_confirmed_by_its_selector_captures_the_signed_out_page(self) -> None:
+        url, result = await self.walk(LOGOUT_CONFIRMATION,
+                                      environment(LOGOUT_CONFIRM_SELECTOR="button[form='end-session-form']"),
+                                      module="oidcc-rp-initiated-logout-no-params")
+        self.assertEqual(f"{SERVER}/signed-out", url)
+        self.assertEqual("server page", result.last_server_page.kind)
+        self.assertEqual(f"{SERVER}/signed-out", result.last_server_page.page_url)
+
+    async def test_logout_confirmation_not_matched_stops_on_the_confirmation(self) -> None:
+        url, result = await self.walk(LOGOUT_CONFIRMATION, environment(), module="oidcc-rp-initiated-logout-no-params")
+        self.assertEqual(f"{SERVER}/authorize", url)
+        self.assertEqual("server page", result.last_server_page.kind)
 
     async def test_two_step_unknown_email_fails(self) -> None:
         with self.assertRaises(driver.ModuleFailure):
