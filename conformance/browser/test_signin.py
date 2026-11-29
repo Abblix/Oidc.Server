@@ -59,8 +59,14 @@ const emailStep = document.getElementById('email-step');
 
 // With ?logo-bg the page draws the client's logo as a CSS background of an svg, with ?logo-img as an image
 if (query.has('logo-bg')) {
-  app.insertAdjacentHTML('beforebegin', '<header><svg id="bg-logo" viewBox="0 0 24 24" style="width:40px;height:40px;'
+  // An icon without a background comes first, as the account button's icons do in a page header
+  app.insertAdjacentHTML('beforebegin', '<header><svg id="icon" viewBox="0 0 24 24" style="width:16px;height:16px">'
+    + '<circle cx="12" cy="12" r="10"/></svg><svg id="bg-logo" viewBox="0 0 24 24" style="width:40px;height:40px;'
     + 'background:url(data:image/png;base64,iVBORw0KGgo=) center/contain no-repeat"></svg></header>');
+}
+// With ?policy-on-login the email screen links the client's policy, and the screens after it do not
+if (query.has('policy-on-login')) {
+  emailStep.insertAdjacentHTML('beforeend', '<a href="https://client.test/policy">Privacy Policy</a>');
 }
 if (query.has('logo-img')) {
   app.insertAdjacentHTML('beforebegin', '<img id="client-logo" src="https://client.test/logo.png" width="40" height="40">');
@@ -73,7 +79,10 @@ function showTerms() {
   const policy = query.get('terms') === 'policy' ? 'https://client.test/policy' : '';
   const terms = query.get('terms') === 'tos' ? 'https://client.test/terms' : '';
   const screen = document.createElement('div');
-  screen.innerHTML = '<p>Site: <a href="/terms">Terms of Use</a>, <a href="/privacy">Privacy Policy</a></p>'
+  // A screen the page has left stays in the document hidden, its links included
+  screen.innerHTML = '<p hidden><a href="https://other.test/policy">Privacy Policy</a>'
+    + '<a href="https://other.test/terms">Terms of Use</a></p>'
+    + '<p>Site: <a href="/terms">Terms of Use</a>, <a href="/privacy">Privacy Policy</a></p>'
     + '<p>Client: <a href="' + terms + '">Terms of Use</a>, <a href="' + policy + '">Privacy Policy</a></p>'
     + '<form id="terms-form"><span id="agree" role="checkbox" aria-checked="false" tabindex="0">I agree</span></form>'
     + '<button type="submit" form="terms-form" id="accept" disabled>Accept</button>';
@@ -404,13 +413,20 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("https://client.test/terms", result.last_server_page.facts.client_terms)
         self.assertIsNone(result.last_server_page.facts.client_policy)
 
+    async def test_terms_capture_without_the_document_keeps_the_earlier_capture_showing_it(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, **TERMS_ENVIRONMENT),
+                                      module="oidcc-registration-policy-uri", query="?policy-on-login&terms=tos")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual("login page", result.last_server_page.kind)
+        self.assertEqual("https://client.test/policy", result.last_server_page.facts.client_policy)
+
     async def test_without_terms_selectors_the_terms_screen_is_a_page_the_visit_stops_on(self) -> None:
         url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?terms=policy")
         self.assertEqual(f"{SERVER}/authorize?terms=policy", url)
         self.assertEqual("server page", result.last_server_page.kind)
 
     async def test_logo_drawn_as_a_css_background_is_the_clients_logo(self) -> None:
-        _, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, CLIENT_LOGO_SELECTOR="#bg-logo"),
+        _, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, CLIENT_LOGO_SELECTOR="header svg"),
                                     query="?logo-bg")
         self.assertTrue(result.last_server_page.facts.client_logo.startswith('url("data:image/png'))
 

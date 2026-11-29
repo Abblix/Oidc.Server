@@ -29,7 +29,7 @@ The image comes from the module's most recent visit, from the last page of the s
 
 - a login form is captured before it is filled
 - a logout confirmation is clicked, and the page that follows is captured
-- a screen asking to accept documents is captured before the box is ticked, unless an earlier page of the visit already shows what the module asks for and this one does not
+- a screen asking to accept documents is captured before the box is ticked, unless the page captured before it already shows what the module asks for and this one does not
 - any other page that stays put, such as an error page or the signed-out page, is captured as is
 
 For the modules that register a logo, a policy or terms of service, the driver checks the captured page before uploading it: the logo is the first shown `CLIENT_LOGO_SELECTOR` element with a `src` or a CSS background image, and a document counts only as a shown `CLIENT_POLICY_SELECTOR` or `CLIENT_TERMS_SELECTOR` link leading off the server under test. A relative link is the server's own document, and an empty one names none.

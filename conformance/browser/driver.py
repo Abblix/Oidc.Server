@@ -484,10 +484,11 @@ class ModuleDriver:
             log(self.scope, "click", f"sign-out on {current}")
             await page.locator("#sign-out").first.click()
             return True
-        if await self.choose_account(page, current, walk):
-            return True
+        # Before the chooser: a terms screen names the account too, as a button going back
         if await self.on_terms_screen(page):
             await self.accept_terms(page, current, walk)
+            return True
+        if await self.choose_account(page, current, walk):
             return True
         if walk.refusal_pending:
             raise ModuleFailure(f"the driver signed in to refuse on the consent screen, but the visit stopped on "
@@ -530,7 +531,7 @@ class ModuleDriver:
     async def accept_terms(self, page: Page, current: str, walk: WalkState) -> None:
         """Captures the screen asking to accept documents, where a server may show the client's policy and terms,
         then ticks TERMS_AGREE_SELECTOR and presses TERMS_ACCEPT_SELECTOR once. The capture becomes the page for
-        review unless an earlier one of this visit already shows what the module asks and this one does not."""
+        review unless the page captured before it already shows what the module asks and this one does not."""
         shot = await self.capture(page, "terms page")
         expectation = expectation_for(self.module_name)
         earlier = walk.last_server_page
