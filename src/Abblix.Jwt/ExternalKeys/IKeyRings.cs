@@ -55,4 +55,31 @@ public interface IKeyRings
     Task<IReadOnlyDictionary<string, Exception>> DeleteAsync(
         IReadOnlyCollection<string> partitions,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Rotates the rings of <paramref name="partitions"/> now, off the schedule, each on its own: proves that what
+    /// each holds opens, then mints one new key for each role it mints into the store.
+    /// </summary>
+    /// <param name="partitions">The partitions to rotate, each named of letters, digits, '-', '_' and '~' only; a
+    /// partition named twice is rotated once.</param>
+    /// <param name="cancellationToken">Cancels the rotation of those not rotated yet.</param>
+    /// <returns>Why the rotation of each partition named here did not complete: a name that cannot name a partition
+    /// or one no issuer is served from (EXTERNAL_KEYS.md, Rotation), a partition holding no key or one that does not
+    /// open, with nothing written, or the store or the custodian failing later, in which case a new key may already
+    /// be stored for it. The others are rotated.</returns>
+    /// <exception cref="InvalidOperationException">Keys are adopted where no partition will take them, judged before
+    /// any partition is rotated, so none of them is.</exception>
+    /// <remarks>
+    /// A rotated key is a minted key like any other: published at once and producing once the propagation window
+    /// has passed, so a consumer caching the key set holds it before it meets a token it signed, while the key it
+    /// replaces retires measured from it, as from any successor. So a rotation does not withdraw a compromised key:
+    /// it keeps verifying until it retires. A rotation writes its keys and any adopted key still to be taken, and
+    /// nothing more: the period's key and retirement are left to the refresh of the instances serving the
+    /// partition, so the schedule does not change. Every call mints its own keys, a second one within a period and
+    /// calls on two instances at one instant included. The instance rotating serves the keys at once when it holds
+    /// the ring; every other instance sharing the store takes them on its next refresh.
+    /// </remarks>
+    Task<IReadOnlyDictionary<string, Exception>> RotateAsync(
+        IReadOnlyCollection<string> partitions,
+        CancellationToken cancellationToken);
 }

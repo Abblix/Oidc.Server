@@ -24,5 +24,6 @@ internal static class KeyRingServiceCollectionExtensions
         => services
             .AddKeyRingSetup(builder)
             .AddKeyRingSteps()
+            .AddKeyRingRotation()
             .AddKeyRingContracts();
 }

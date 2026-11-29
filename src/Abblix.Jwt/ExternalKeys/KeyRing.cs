@@ -68,4 +68,13 @@ internal sealed class KeyRing(
     /// <param name="cancellationToken">Cancels the refresh.</param>
     internal async Task RefreshAsync(IKeyRingStore source, CancellationToken cancellationToken)
         => _held.Replace(await refresh.RunAsync(source, partition, cancellationToken));
+
+    /// <summary>
+    /// Rotates the ring from <paramref name="source"/>: mints one more key for each role off the grid, holds what the
+    /// store holds then.
+    /// </summary>
+    /// <param name="source">Where the entries are read from and written to.</param>
+    /// <param name="cancellationToken">Cancels the rotation.</param>
+    internal async Task RotateAsync(IKeyRingStore source, CancellationToken cancellationToken)
+        => _held.Replace(await refresh.RotateAsync(source, partition, cancellationToken));
 }

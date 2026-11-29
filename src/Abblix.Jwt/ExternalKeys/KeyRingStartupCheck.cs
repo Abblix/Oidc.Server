@@ -31,27 +31,19 @@ internal sealed class KeyRingStartupCheck(KeyRingSetup setup, IKeyCustodian cust
     {
         var policy = setup.Policy;
 
-        // A fixed set names every partition the ring will meet; partitions added while it runs are not known yet
-        if (setup.PartitionsKept.Fixed is { } fixedPartitions)
-        {
-            var unkept = policy.AdoptedKeys
-                .Where(adopted => adopted.Value.Count > 0 && !fixedPartitions.Contains(adopted.Key, StringComparer.Ordinal))
-                .Select(adopted => adopted.Key)
-                .FirstOrDefault();
+        var unserved = policy.AdoptedKeys
+            .Where(adopted => adopted.Value.Count > 0 && !setup.MayServe(adopted.Key))
+            .Select(adopted => adopted.Key)
+            .FirstOrDefault();
 
-            if (unkept is not null)
-            {
-                throw new InvalidOperationException(
-                    $"Existing keys are adopted into the partition '{unkept}', which the key ring never keeps, so no " +
-                    "issuer is served them. Adopt them into the partition of the issuer that signs with them.");
-            }
-        }
-        else if (policy.AdoptedKeys.GetValueOrDefault(KeyRingOptions.DefaultPartition) is { Count: > 0 })
+        if (unserved is not null)
         {
-            throw new InvalidOperationException(
-                "Existing keys are adopted into the unnamed partition of a key ring whose partitions come and go " +
-                "while it runs, and no issuer is served from that partition. Adopt them into the partition of the " +
-                "issuer that signs with them.");
+            throw new InvalidOperationException(setup.PartitionsKept.Fixed is null
+                ? "Existing keys are adopted into the unnamed partition of a key ring whose partitions come and go " +
+                  "while it runs, and no issuer is served from that partition. Adopt them into the partition of the " +
+                  "issuer that signs with them."
+                : $"Existing keys are adopted into the partition '{unserved}', which the key ring never keeps, so no " +
+                  "issuer is served them. Adopt them into the partition of the issuer that signs with them.");
         }
 
         // A key adopted into two partitions signs for both, so a party trusting one issuer's keys would verify the

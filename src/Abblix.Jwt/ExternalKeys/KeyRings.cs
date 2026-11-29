@@ -8,16 +8,18 @@
 namespace Abblix.Jwt.ExternalKeys;
 
 /// <summary>
-/// The rings of every partition (Facade): hands out the ring of each, opens partitions, closes them and removes
-/// their entries from the store.
+/// The rings of every partition (Facade): hands out the ring of each, opens partitions, closes them, removes
+/// their entries from the store and rotates them.
 /// </summary>
 /// <param name="rings">The ring of each partition.</param>
 /// <param name="opening">Readies the rings of partitions to serve.</param>
 /// <param name="removal">Removes the entries of partitions from the store.</param>
+/// <param name="rotation">Rotates the rings of partitions off the schedule.</param>
 internal sealed class KeyRings(
     KeyRingRegistry rings,
     KeyRingPartitionsOpening opening,
-    KeyRingEntriesRemoval removal) : IKeyRings
+    KeyRingEntriesRemoval removal,
+    KeyRingPartitionsRotation rotation) : IKeyRings
 {
     /// <inheritdoc />
     public IKeyRing For(string partition) => rings.Ring(partition);
@@ -36,4 +38,10 @@ internal sealed class KeyRings(
         IReadOnlyCollection<string> partitions,
         CancellationToken cancellationToken)
         => removal.DeleteAsync(partitions, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, Exception>> RotateAsync(
+        IReadOnlyCollection<string> partitions,
+        CancellationToken cancellationToken)
+        => rotation.RotateAsync(partitions, cancellationToken);
 }
