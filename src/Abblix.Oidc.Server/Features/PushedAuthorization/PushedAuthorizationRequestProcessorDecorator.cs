@@ -21,11 +21,11 @@ namespace Abblix.Oidc.Server.Features.PushedAuthorization;
 /// token has been minted - the <c>request_uri</c> is removed from storage so it cannot be replayed within
 /// its remaining time-to-live. Interactive continuations (login, consent, account selection) leave it in
 /// place so the user agent can re-enter the authorization endpoint with the same <c>request_uri</c>. Once the server
-/// has stamped the request for a page (<c>AuthorizationRequest.Prompted</c>) - every login or account-creation page,
-/// and an account selection or consent page the request asks for - each <c>request_uri</c> it comes back with is
-/// consumed on its first return, from that page and from every page after it, consent and interaction pages
-/// included. A success
-/// also ends the flow, under the <c>request_uri</c> it began with, for as long as a page stored then can be
+/// has stamped the request for a page (<c>AuthorizationRequest.Prompted</c>) - every login or account-creation page
+/// the session selection sends it to, and an account selection or consent page the request asks for - each
+/// <c>request_uri</c> it comes back with is consumed on its first return, from that page and from every page after
+/// it, consent and interaction pages included. A success also ends the flow,
+/// under the <c>request_uri</c> it began with, for as long as a page stored then can be
 /// presented, so the other pages of the flow are refused, and a page whose flow another page ended first is answered
 /// with an error.
 /// </summary>

@@ -7,12 +7,11 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
-using System.Linq;
 using System.Threading.Tasks;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
-using Abblix.Oidc.Server.Features.Consents;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Features.Consents;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Moq;
 using Xunit;
@@ -41,10 +40,10 @@ public partial class AuthorizationRequestProcessorTests
     public async Task ProcessAsync_LoginForMaxAge_StillAnswersItAfterTheConsentPage()
     {
         var pending = true;
-        var (request, consentsGiven) = await LogInForShortMaxAgeAsync(() => pending);
+        var (request, backFromLogin) = await LogInForShortMaxAgeAsync(() => pending);
 
         var toConsent = Assert.IsType<ConsentRequired>(
-            await _processor.ProcessAsync(SingleIssuer.Tenant, consentsGiven));
+            await _processor.ProcessAsync(SingleIssuer.Tenant, backFromLogin));
         _timeProvider.Advance(PageAfterTheLoginTook);
         pending = false;
 
@@ -60,14 +59,17 @@ public partial class AuthorizationRequestProcessorTests
     [Fact]
     public async Task ProcessAsync_LoginForMaxAge_StillAnswersItAfterTheInteractionPage()
     {
-        var (request, loggedInRequest) = await LogInForShortMaxAgeAsync(() => false);
+        var (request, backFromLogin) = await LogInForShortMaxAgeAsync(() => false);
         var stepOwed = true;
         _interactionRequirement
-            .Setup(r => r.IsRequiredAsync(TestTenant.Matched, It.IsAny<ValidAuthorizationRequest>(), It.IsAny<AuthSession>()))
+            .Setup(r => r.IsRequiredAsync(
+                TestTenant.Matched,
+                It.IsAny<ValidAuthorizationRequest>(),
+                It.IsAny<AuthSession>()))
             .ReturnsAsync(() => stepOwed);
 
         var toInteraction = Assert.IsType<InteractionRequired>(
-            await _processor.ProcessAsync(SingleIssuer.Tenant, loggedInRequest));
+            await _processor.ProcessAsync(SingleIssuer.Tenant, backFromLogin));
         _timeProvider.Advance(PageAfterTheLoginTook);
         stepOwed = false;
 
