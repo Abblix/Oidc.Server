@@ -112,6 +112,24 @@ emailStep.onsubmit = (event) => {
 if (query.has('known')) {
   showSecretStep('__EMAIL__');
 }
+
+// The account chooser a server shows a browser it already signed in, when the client asks for a new sign-in: the
+// remembered account leads to its secret screen, the other choice to the email screen
+if (query.has('chooser')) {
+  emailStep.style.display = 'none';
+  const chooser = document.createElement('div');
+  chooser.innerHTML = '<button id="remembered"><span>' + (query.get('chooser') || '__EMAIL__') + '</span></button>'
+    + '<button id="another">Use another account</button>';
+  app.appendChild(chooser);
+  chooser.querySelector('#remembered').onclick = () => later(() => {
+    chooser.remove();
+    showSecretStep('__EMAIL__');
+  });
+  chooser.querySelector('#another').onclick = () => later(() => {
+    chooser.remove();
+    emailStep.style.display = '';
+  });
+}
 </script>"""
 
 # The same application with each screen's button outside its form, joined to it by the form attribute; the email
@@ -243,6 +261,27 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(f"{CALLBACK}?code=granted", url)
         self.assertEqual(1, self.verifications)
         self.assertTrue(result.last_server_page.facts.login_form)
+
+    async def test_two_step_account_chooser_picks_the_login_email_and_signs_in(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?chooser")
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual(1, self.verifications)
+        # The page a second-login module hands to a reviewer is the secret screen the chosen account led to
+        self.assertEqual("login page", result.last_server_page.kind)
+        self.assertTrue(result.last_server_page.facts.login_form)
+
+    async def test_two_step_account_chooser_without_the_login_email_is_left_alone(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT),
+                                      query="?chooser=other@example.test")
+        self.assertEqual(f"{SERVER}/authorize?chooser=other@example.test", url)
+        self.assertEqual("server page", result.last_server_page.kind)
+        self.assertEqual(0, self.verifications)
+
+    async def test_without_two_step_an_account_chooser_is_not_a_login_page(self) -> None:
+        url, result = await self.walk(TWO_STEP_LOGIN, environment(), query="?chooser")
+        self.assertEqual(f"{SERVER}/authorize?chooser", url)
+        self.assertEqual("server page", result.last_server_page.kind)
+        self.assertEqual(0, self.verifications)
 
     async def test_two_step_unknown_email_fails(self) -> None:
         with self.assertRaises(driver.ModuleFailure):

@@ -216,9 +216,10 @@ class VisitResult:
 
 @dataclass
 class WalkState:
-    """What one visit has seen so far: how often it signed in, the last page of the server under test, and whether
-    a refusal is still due on a consent screen."""
+    """What one visit has seen so far: how often it signed in and picked an account, the last page of the server under
+    test, and whether a refusal is still due on a consent screen."""
     sign_ins: int = 0
+    accounts_chosen: int = 0
     last_server_page: Screenshot | None = None
     refusal_pending: bool = False
 
@@ -470,6 +471,8 @@ class ModuleDriver:
             log(self.scope, "click", f"sign-out on {current}")
             await page.locator("#sign-out").first.click()
             return True
+        if await self.choose_account(page, current, walk):
+            return True
         if walk.refusal_pending:
             raise ModuleFailure(f"the driver signed in to refuse on the consent screen, but the visit stopped on "
                                 f"{current}, which shows neither CONSENT_GRANT_SELECTOR nor CONSENT_REFUSE_SELECTOR")
@@ -478,6 +481,32 @@ class ModuleDriver:
         walk.last_server_page = await self.capture(page, "server page")
         log(self.scope, "stop", f"server page '{await page.title()}' at {current}")
         return False
+
+    async def choose_account(self, page: Page, current: str, walk: WalkState) -> bool:
+        """Picks LOGIN_EMAIL on an account chooser, the screen a two-step server may show a browser it already signed in
+        when the client asks for a new sign-in (prompt=login, max_age); its secret screen follows, and that is the
+        login page a second-login module hands to a reviewer. A page naming LOGIN_EMAIL with neither a login form nor
+        a consent screen on it is taken for the chooser."""
+        if not self.settings.two_step:
+            return False
+        account = page.get_by_text(self.settings.login_email, exact=True).filter(visible=True)
+        if await account.count() == 0:
+            return False
+        walk.accounts_chosen += 1
+        if walk.accounts_chosen > MAX_SIGN_INS_PER_VISIT:
+            raise ModuleFailure(f"the account chooser came back after {MAX_SIGN_INS_PER_VISIT} choices of "
+                                f"{self.settings.login_email} at {current}")
+        log(self.scope, "click", f"account {self.settings.login_email} on {current}")
+        chosen = account.first
+        await chosen.click()
+        # The screen may change without navigating, so the walk goes on only once the account has gone: one still
+        # shown would be clicked again
+        try:
+            await chosen.wait_for(state="hidden")
+        except PlaywrightTimeoutError:
+            raise ModuleFailure(f"the account {self.settings.login_email} stays on {current} after it was "
+                                f"chosen") from None
+        return True
 
     async def settle(self, page: Page) -> None:
         """Waits until the page stops loading and its address holds still: auto-submitting forms move on by then."""
