@@ -508,6 +508,14 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("server page", result.last_server_page.kind)
         self.assertEqual(f"{SERVER}/signed-out", result.last_server_page.page_url)
 
+    async def test_a_hidden_logout_confirmation_is_not_clicked(self) -> None:
+        hidden = LOGOUT_CONFIRMATION.replace('<button type="submit"', '<button hidden type="submit"')
+        self.assertNotEqual(LOGOUT_CONFIRMATION, hidden)
+        url, result = await self.walk(hidden, environment(LOGOUT_CONFIRM_SELECTOR="button[form='end-session-form']"),
+                                      module="oidcc-rp-initiated-logout-no-params")
+        self.assertEqual(f"{SERVER}/authorize", url)
+        self.assertEqual("server page", result.last_server_page.kind)
+
     async def test_logout_confirmation_not_matched_stops_on_the_confirmation(self) -> None:
         url, result = await self.walk(LOGOUT_CONFIRMATION, environment(), module="oidcc-rp-initiated-logout-no-params")
         self.assertEqual(f"{SERVER}/authorize", url)

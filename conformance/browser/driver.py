@@ -487,7 +487,14 @@ class ModuleDriver:
         confirm = self.shown(page, self.settings.logout_confirm_selector)
         if await confirm.count() > 0:
             log(self.scope, "click", f"sign-out on {current}")
-            await confirm.first.click()
+            button = confirm.first
+            await button.click()
+            # The confirmation may take a moment to leave, as on the consent screen: a button still shown would be
+            # clicked again, sending the logout twice
+            try:
+                await button.wait_for(state="hidden")
+            except PlaywrightTimeoutError:
+                raise ModuleFailure(f"the logout confirmation stays on {current} after it was confirmed") from None
             return True
         # Before the chooser: a terms screen names the account too, as a button going back
         if await self.on_terms_screen(page):
