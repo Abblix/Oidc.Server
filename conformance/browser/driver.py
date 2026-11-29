@@ -281,11 +281,14 @@ class SuiteApi:
         if not response.content.strip() or response.json() is None:
             raise ModuleFailure(f"the suite stored nothing for placeholder {placeholder}: no unfilled placeholder by that id")
 
-    async def cancel_test(self, test_id: str) -> None:
+    async def cancel_test(self, test_id: str) -> bool:
+        """Whether the module was still running and is now being stopped; False when it had already ended."""
         # TestRunner.cancelTest: DELETE /api/runner/{id}; 404 once the module has already ended
         response = await self._client.delete(f"api/runner/{test_id}")
-        if response.status_code != 404:
-            self._expect(response, 200, f"stop module {test_id}")
+        if response.status_code == 404:
+            return False
+        self._expect(response, 200, f"stop module {test_id}")
+        return True
 
     @staticmethod
     def _expect(response: httpx.Response, status: int, what: str) -> None:
@@ -742,14 +745,16 @@ class Driver:
         except httpx.HTTPError as error:
             log(module.scope, "FAIL", f"suite API unreachable: {error}")
             self.failures.append(f"{module.scope}: suite API unreachable: {error}")
+            # One request that timed out does not mean the next one will
+            await self.stop_on_suite(module)
 
     @staticmethod
     async def stop_on_suite(module: ModuleDriver) -> None:
-        """A module the driver gave up on waits for a browser that never comes, until the suite's own timeout; it is
-        stopped right away, so the suite marks it INTERRUPTED and the plan moves on."""
+        """A module the driver gave up on waits for a browser that never comes, until the runner stops waiting for it;
+        it is stopped right away, so the suite marks it INTERRUPTED and the plan moves on."""
         try:
-            await module.api.cancel_test(module.test_id)
-            log(module.scope, "stopped", "on the suite")
+            stopped = await module.api.cancel_test(module.test_id)
+            log(module.scope, "stopped" if stopped else "already-ended", "on the suite")
         except (ModuleFailure, httpx.HTTPError) as error:
             log(module.scope, "stop-failed", str(error))
 
