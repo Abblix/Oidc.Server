@@ -33,7 +33,8 @@ internal sealed class KeyRingParts
         Rings = new KeyRings(
             Registry,
             new KeyRingPartitionsOpening(opening, setup, Check),
-            new KeyRingEntriesRemoval(setup));
+            new KeyRingEntriesRemoval(setup),
+            new KeyRingPartitionsRotation(Registry, setup, Check));
         Rounds = new KeyRingRounds(Registry, setup, provider.GetRequiredService<IOptions<KeyRingOptions>>());
     }
 

@@ -70,4 +70,23 @@ public sealed class KeyRingOptions
     /// <param name="partition">The name to judge.</param>
     public static bool IsPartitionName(string partition)
         => partition.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '~');
+
+    /// <summary>
+    /// <paramref name="partition"/>, when it can name a partition.
+    /// </summary>
+    /// <param name="partition">The name to judge.</param>
+    /// <exception cref="ArgumentException"><paramref name="partition"/> cannot name a partition, so a ring over it
+    /// would read and write the entries of another.</exception>
+    internal static string PartitionNamed(string partition)
+    {
+        if (!IsPartitionName(partition))
+        {
+            throw new ArgumentException(
+                $"'{partition}' cannot name a partition: its name goes in front of its entries' ids in the store, " +
+                "so it holds only letters, digits, '-', '_' and '~'.",
+                nameof(partition));
+        }
+
+        return partition;
+    }
 }

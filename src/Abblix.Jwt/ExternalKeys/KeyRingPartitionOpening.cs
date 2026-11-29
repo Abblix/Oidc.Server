@@ -39,14 +39,6 @@ internal sealed class KeyRingPartitionOpening(
     /// </summary>
     public async Task OpenAsync(string partition, KeyRingStoreRound round, CancellationToken cancellationToken)
     {
-        if (!KeyRingOptions.IsPartitionName(partition))
-        {
-            throw new ArgumentException(
-                $"'{partition}' cannot name a partition: its name goes in front of its entries' ids in the store, " +
-                "so it holds only letters, digits, '-', '_' and '~'.",
-                nameof(partition));
-        }
-
         // Kept only once refreshed, so a ring whose first key could not be minted is built again on the next try
         // rather than served empty
         var ring = rings.Built(partition);

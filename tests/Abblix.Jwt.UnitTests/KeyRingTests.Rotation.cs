@@ -1,0 +1,339 @@
+// Abblix OIDC Server Library
+// SPDX-FileCopyrightText: Copyright (c) Abblix LLP
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0. You may obtain a copy at
+// http://www.apache.org/licenses/LICENSE-2.0
+
+using Abblix.Jwt.ExternalKeys;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using Xunit;
+
+namespace Abblix.Jwt.UnitTests;
+
+public sealed partial class KeyRingTests
+{
+    private static readonly TimeSpan RotationPropagation = TimeSpan.FromHours(1);
+    private static readonly TimeSpan RotationKeepRetiredFor = TimeSpan.FromHours(2);
+
+    /// <summary>
+    /// One instance of a deployment: the rings of the unnamed partition over <paramref name="store"/>, which every
+    /// instance shares, read at <paramref name="time"/>.
+    /// </summary>
+    private KeyRingParts Instance(
+        FakeStore store,
+        TimeProvider time,
+        IReadOnlyList<JsonWebKey>? adoptedKeys = null)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddJsonWebTokens();
+        services.AddSingleton(StubCustodian(_keyEncryptionKey));
+        services.ComposeExternalKeyBackends();
+        services.AddSingleton<KeyEnvelope>();
+        services.AddSingleton(time);
+        var options = Options.Create(new KeyRingOptions { KeyRolloverPropagation = RotationPropagation });
+        services.AddSingleton(options);
+        var provider = services.BuildServiceProvider();
+        _providers.Add(provider);
+
+        return new KeyRingParts(
+            provider,
+            new MintedKeys
+            {
+                KeyEncryptionKeyName = KeyEncryptionKeyName,
+                RotateEvery = TimeSpan.FromDays(30),
+                KeepRetiredFor = RotationKeepRetiredFor,
+                EncryptionAlgorithm = EncryptionAlgorithms.KeyManagement.RsaOaep256,
+                AdoptedKeys = Adopted(KeyRingOptions.DefaultPartition, adoptedKeys),
+            },
+            store,
+            new OptionsKeyRingPartitions(options));
+    }
+
+    private static Task<IReadOnlyDictionary<string, Exception>> Rotate(KeyRingParts rings, params string[] partitions)
+        => rings.Rings.RotateAsync(
+            partitions.Length == 0 ? [KeyRingOptions.DefaultPartition] : partitions,
+            TestContext.Current.CancellationToken);
+
+    private static string[] IdsOf(FakeStore store, string usage)
+        => store.Entries
+            .Where(entry => entry.Id.StartsWith(usage + "-", StringComparison.Ordinal))
+            .Select(entry => entry.Id)
+            .ToArray();
+
+    private static JsonWebKey Signing(KeyRingParts rings)
+        => rings.For(KeyRingOptions.DefaultPartition).Get(PublicKeyUsages.Signature, includePrivateKeys: false).First();
+
+    /// <summary>
+    /// A rotation adds one entry for each role the ring mints, under an id no period of the grid is named by.
+    /// </summary>
+    [Fact]
+    public async Task ARotation_AddsOneEntryPerRole_UnderAnIdNoPeriodIsNamedBy()
+    {
+        var store = new FakeStore();
+        var time = new FakeTimeProvider(Now);
+        var rings = Instance(store, time);
+        await rings.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(TestContext.Current.CancellationToken);
+        var scheduled = store.Entries.Select(entry => entry.Id).ToArray();
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Empty(await Rotate(rings));
+
+        var added = store.Entries.Where(entry => !scheduled.Contains(entry.Id)).ToArray();
+        Assert.Equal(2, added.Length);
+        Assert.Single(added, entry => entry.Id.StartsWith(
+            $"{PublicKeyUsages.Signature}-{SigningAlgorithms.RS256}-", StringComparison.Ordinal));
+        Assert.Single(added, entry => entry.Id.StartsWith(
+            $"{PublicKeyUsages.Encryption}-{EncryptionAlgorithms.KeyManagement.RsaOaep256}-", StringComparison.Ordinal));
+
+        // Sealed like every minted entry, dated when it was minted, and named with nothing a partition or adoption reads
+        Assert.All(added, entry =>
+        {
+            Assert.Equal(5, entry.Jwe.Split('.').Length);
+            Assert.Equal(time.GetUtcNow(), entry.CreatedAt);
+            Assert.DoesNotContain('.', entry.Id);
+            Assert.False(AdoptedEntries.IsAdopted(entry.Id));
+        });
+    }
+
+    /// <summary>
+    /// The rotated key is published at once and signs only after the propagation window, on the instance that
+    /// rotated and on every other one sharing the store from its next refresh.
+    /// </summary>
+    [Fact]
+    public async Task ARotatedKey_IsPublishedAtOnce_AndSignsOnlyAfterThePropagationWindow()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new FakeStore();
+        var time = new FakeTimeProvider(Now);
+        var rotating = Instance(store, time);
+        var other = Instance(store, time);
+        await rotating.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        await other.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+
+        // Past the first key's own window, so it is the one signing when the rotation comes
+        time.Advance(RotationPropagation + TimeSpan.FromMinutes(1));
+        var before = Signing(rotating);
+
+        Assert.Empty(await Rotate(rotating));
+
+        var published = rotating.For(KeyRingOptions.DefaultPartition)
+            .Get(PublicKeyUsages.Signature, includePrivateKeys: false).ToArray();
+        Assert.Equal(2, published.Length);
+        Assert.Equal(before.KeyId, published[0].KeyId);
+
+        // Another instance takes the key on its next refresh, with no restart
+        await other.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        Assert.Equal(
+            published.Select(key => key.KeyId).Order(StringComparer.Ordinal),
+            other.For(KeyRingOptions.DefaultPartition).Get(PublicKeyUsages.Signature, includePrivateKeys: false)
+                .Select(key => key.KeyId).Order(StringComparer.Ordinal));
+        Assert.Equal(before.KeyId, Signing(other).KeyId);
+
+        time.Advance(RotationPropagation + TimeSpan.FromSeconds(1));
+        await other.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        Assert.Equal(published[1].KeyId, Signing(other).KeyId);
+    }
+
+    /// <summary>
+    /// A second rotation within one period mints another key, named apart from the first.
+    /// </summary>
+    [Fact]
+    public async Task ASecondRotationInOnePeriod_MintsAnotherKey()
+    {
+        var store = new FakeStore();
+        var rings = Instance(store, new FakeTimeProvider(Now));
+
+        Assert.Empty(await Rotate(rings));
+        Assert.Empty(await Rotate(rings));
+
+        // The period's own key, and one for each rotation, though the clock never moved
+        var signing = IdsOf(store, PublicKeyUsages.Signature);
+        Assert.Equal(3, signing.Length);
+        Assert.Equal(3, signing.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    /// <summary>
+    /// Two instances rotating at one instant each add one key for each role per call, neither losing its key to
+    /// the other nor adding more.
+    /// </summary>
+    [Fact]
+    public async Task TwoInstancesRotatingAtOneInstant_AddOneKeyPerRoleEach()
+    {
+        var store = new FakeStore();
+        var time = new FakeTimeProvider(Now);
+        var first = Instance(store, time);
+        var second = Instance(store, time);
+        await first.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(TestContext.Current.CancellationToken);
+
+        var failures = await Task.WhenAll(Rotate(first), Rotate(second));
+
+        Assert.All(failures, Assert.Empty);
+        Assert.Equal(3, IdsOf(store, PublicKeyUsages.Signature).Length);
+        Assert.Equal(3, IdsOf(store, PublicKeyUsages.Encryption).Length);
+    }
+
+    /// <summary>
+    /// A rotation leaves the schedule as it was: an instance starting after it mints nothing, and the next period
+    /// of the grid still mints its key.
+    /// </summary>
+    [Fact]
+    public async Task ARotation_LeavesTheScheduleAsItWas()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new FakeStore();
+        var time = new FakeTimeProvider(Now);
+        await Instance(store, time).Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Empty(await Rotate(Instance(store, time)));
+        var afterRotation = store.Entries.Select(entry => entry.Id).Order(StringComparer.Ordinal).ToArray();
+
+        await Instance(store, time).Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        Assert.Equal(afterRotation, store.Entries.Select(entry => entry.Id).Order(StringComparer.Ordinal));
+
+        // The test clock's period began 2026-07-04T00:00Z on a thirty-day grid, so the next one 2026-08-03T00:00Z
+        time.SetUtcNow(new DateTimeOffset(2026, 8, 3, 0, 0, 0, TimeSpan.Zero));
+        await Instance(store, time).Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        Assert.Contains(
+            $"{PublicKeyUsages.Signature}-{SigningAlgorithms.RS256}-20260803T000000Z",
+            IdsOf(store, PublicKeyUsages.Signature));
+    }
+
+    /// <summary>
+    /// The key a rotation replaces retires as any key does, once its successor, the rotated key, has signed for
+    /// as long as a retired key is kept.
+    /// </summary>
+    [Fact]
+    public async Task TheKeyARotationReplaces_RetiresMeasuredFromTheRotatedKey()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new FakeStore();
+        var time = new FakeTimeProvider(Now);
+        await Instance(store, time).Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        var replaced = Assert.Single(IdsOf(store, PublicKeyUsages.Signature));
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Empty(await Rotate(Instance(store, time)));
+        var rotated = Assert.Single(IdsOf(store, PublicKeyUsages.Signature), id => id != replaced);
+
+        time.Advance(RotationPropagation + RotationKeepRetiredFor);
+        await Instance(store, time).Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        Assert.Contains(replaced, IdsOf(store, PublicKeyUsages.Signature));
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        await Instance(store, time).Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        Assert.Equal([rotated], IdsOf(store, PublicKeyUsages.Signature));
+    }
+
+    /// <summary>
+    /// A rotation is a refresh first: a ring never refreshed takes its adopted keys and its period's key before
+    /// the rotated one, so the rotated key does not end adoption before the adopted keys were taken.
+    /// </summary>
+    [Fact]
+    public async Task ARotationOfARingNeverRefreshed_TakesItsAdoptedKeysAndItsPeriodKeyFirst()
+    {
+        var existing = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)
+            with { KeyId = "from-certificate" };
+        var store = new FakeStore();
+
+        Assert.Empty(await Rotate(Instance(store, new FakeTimeProvider(Now), [existing])));
+
+        Assert.Single(store.Entries, entry => AdoptedEntries.IsAdopted(entry.Id));
+        Assert.Contains(
+            $"{PublicKeyUsages.Signature}-{SigningAlgorithms.RS256}-20260704T000000Z",
+            IdsOf(store, PublicKeyUsages.Signature));
+    }
+
+    /// <summary>
+    /// A rotation is refused for a name that cannot name a partition, which would otherwise write into another
+    /// partition's entries, and nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData("tenants/acme")]
+    [InlineData("acme.eu")]
+    public async Task RotatingAPartitionNamedWithCharactersAStoreMayRefuse_IsRefused(string partition)
+    {
+        var store = new FakeStore();
+
+        var failure = Assert.Single(await Rotate(Instance(store, new FakeTimeProvider(Now)), partition));
+
+        Assert.Equal(partition, failure.Key);
+        Assert.IsType<ArgumentException>(failure.Value);
+        Assert.Empty(store.Entries);
+    }
+
+    /// <summary>
+    /// Keys adopted where no partition takes them refuse a rotation before anything is minted, as they refuse the
+    /// start: the rotated key would end adoption in the partitions rotated.
+    /// </summary>
+    [Fact]
+    public async Task KeysAdoptedIntoAPartitionNeverKept_RefuseTheRotation_WithNothingMinted()
+    {
+        var adopted = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
+        var (rings, _, store) = CreateRings(
+            TimeSpan.FromHours(1), new FakeTimeProvider(Now), Adopted("initech", [adopted]), "acme");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Rotate(rings, "acme"));
+
+        Assert.Empty(store.Entries);
+    }
+
+    /// <summary>
+    /// A partition this instance does not keep is rotated in the store, as a command run beside the service rotates
+    /// one, and this instance does not start serving it.
+    /// </summary>
+    [Fact]
+    public async Task RotatingAPartitionNotKept_WritesItsKeys_AndLeavesItUnserved()
+    {
+        var (rings, _, store) = CreateRings(TimeSpan.FromHours(1), new FakeTimeProvider(Now), null, "acme");
+
+        Assert.Empty(await Rotate(rings, "globex"));
+
+        Assert.Equal(2, store.Entries.Count(entry => entry.Id.StartsWith("globex.", StringComparison.Ordinal)));
+        Assert.Throws<InvalidOperationException>(() => rings.For("globex"));
+    }
+
+    /// <summary>
+    /// A rotation stopped before it starts mints nothing and reports every partition it was asked for as canceled.
+    /// </summary>
+    [Fact]
+    public async Task ACanceledRotation_MintsNothing_AndReportsEveryPartition()
+    {
+        var store = new FakeStore();
+        var rings = Instance(store, new FakeTimeProvider(Now));
+
+        var failures = await rings.Rings.RotateAsync(["acme", "globex"], new CancellationToken(canceled: true));
+
+        Assert.Equal(["acme", "globex"], failures.Keys.Order(StringComparer.Ordinal));
+        Assert.All(failures.Values, failure => Assert.IsAssignableFrom<OperationCanceledException>(failure));
+        Assert.Empty(store.Entries);
+    }
+
+    /// <summary>
+    /// A host's command reaches the rotation through the container it builds beside the service, with no refresh
+    /// service started.
+    /// </summary>
+    [Fact]
+    public async Task ARotation_ReachesTheStore_ThroughTheContainer_WithNoRefreshServiceStarted()
+    {
+        var store = new FakeStore();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddJsonWebTokens();
+        services.AddSingleton(StubCustodian(_keyEncryptionKey));
+        services.AddSingleton<IKeyRingStore>(store);
+        services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
+        services.ComposeExternalKeyBackends();
+        services.AddKeyRing(new MintedKeys { KeyEncryptionKeyName = KeyEncryptionKeyName });
+        await using var provider = services.BuildServiceProvider();
+
+        var failures = await provider.GetRequiredService<IKeyRings>()
+            .RotateAsync([KeyRingOptions.DefaultPartition], TestContext.Current.CancellationToken);
+
+        Assert.Empty(failures);
+        Assert.Equal(2, IdsOf(store, PublicKeyUsages.Signature).Length);
+    }
+}

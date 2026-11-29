@@ -8,7 +8,7 @@
 namespace Abblix.Jwt.ExternalKeys;
 
 /// <summary>
-/// Writes the keys due on the rotation grid that the store does not hold yet.
+/// Writes the keys due on the rotation grid that the store does not hold yet, and the keys a rotation asks for.
 /// </summary>
 /// <param name="sealing">Seals a key before it is stored.</param>
 /// <param name="policy">The roles a key is minted for.</param>
@@ -32,20 +32,42 @@ internal sealed class KeyRingMinting(KeyRingSealing sealing, MintedKeys policy, 
             if (entries.Any(entry => entry.Id == id))
                 continue;
 
-            var jwe = await sealing.SealNewKeyAsync(usage, algorithm, cancellationToken);
-
-            // Minted now, not at the start of the period. The period is a coordinate on the rotation grid and can
-            // lie weeks in the past; dating the key by it would make it born already old, so the propagation
-            // window would be long spent and it would start signing before any client could have fetched it.
-            var entry = new StoredKey { Id = id, Jwe = jwe, CreatedAt = schedule.Now };
-
             // False means another pod claimed this period first. Its key is as good as ours, and the ring must
             // hold exactly one, so the loser simply drops what it generated. Nothing is retried.
-            _ = await source.TryAddAsync(entry, cancellationToken);
+            _ = await MintAsync(id, usage, algorithm, source, cancellationToken);
             claimed = true;
         }
 
         return claimed;
+    }
+
+    /// <summary>
+    /// Mints one key for each role now, off the grid, each under an id no other call computes.
+    /// </summary>
+    public async Task MintNowAsync(IKeyRingStore source, CancellationToken cancellationToken)
+    {
+        foreach (var (usage, algorithm) in KeyRole.Of(policy))
+            _ = await MintAsync(RotationId(usage, algorithm), usage, algorithm, source, cancellationToken);
+    }
+
+    /// <summary>
+    /// Generates a key for the role, seals it and offers it to the store under <paramref name="id"/>, reporting
+    /// whether this caller took the id.
+    /// </summary>
+    private async Task<bool> MintAsync(
+        string id,
+        string usage,
+        string algorithm,
+        IKeyRingStore source,
+        CancellationToken cancellationToken)
+    {
+        var jwe = await sealing.SealNewKeyAsync(usage, algorithm, cancellationToken);
+
+        // Minted now, not at the start of the period. The period is a coordinate on the rotation grid and can
+        // lie weeks in the past; dating the key by it would make it born already old, so the propagation
+        // window would be long spent and it would start signing before any client could have fetched it.
+        var entry = new StoredKey { Id = id, Jwe = jwe, CreatedAt = schedule.Now };
+        return await source.TryAddAsync(entry, cancellationToken);
     }
 
     /// <summary>
@@ -58,4 +80,17 @@ internal sealed class KeyRingMinting(KeyRingSealing sealing, MintedKeys policy, 
     /// </remarks>
     private string PeriodId(string usage, string algorithm)
         => $"{usage}-{algorithm}-{schedule.CurrentPeriodStart:yyyyMMddTHHmmssZ}";
+
+    /// <summary>
+    /// The id of a key a rotation mints: one no other call computes, so every rotation adds its own key rather than
+    /// racing another for one.
+    /// </summary>
+    /// <remarks>
+    /// The random part is what keeps two calls apart, since two instances, or one stopped clock, can read one
+    /// instant; the instant only tells an operator reading the store when the rotation was asked for. Ending in the
+    /// random part rather than in the 'Z' every period id ends in, the id is never the id of a period, and it holds
+    /// neither the dot a partition is separated by nor the prefix of an adopted entry.
+    /// </remarks>
+    private string RotationId(string usage, string algorithm)
+        => $"{usage}-{algorithm}-{schedule.Now:yyyyMMddTHHmmssZ}-{Guid.NewGuid():N}";
 }
