@@ -325,10 +325,11 @@ public class AuthSessionSelectorTests
 
     /// <summary>
     /// A session authenticated on the login page answers max_age but not an authentication level the request
-    /// requires: one recorded at a lower level is still left out, and the end user is sent to log in again.
+    /// requires: one recording no level, or none of those required, is still left out, and the end user is sent to log
+    /// in again.
     /// </summary>
     [Fact]
-    public async Task ASessionAuthenticatedOnTheLoginPage_BelowTheRequiredLevel_IsStillLeftOut()
+    public async Task ASessionAuthenticatedOnTheLoginPage_WithoutTheRequiredLevel_IsStillLeftOut()
     {
         var tooOld = Session("old", Now.AddHours(-2), Now.AddHours(-2));
         var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultAcrValues = ["strong"] };
