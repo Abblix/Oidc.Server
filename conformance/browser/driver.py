@@ -56,7 +56,8 @@ REFUSING_MODULE_SUFFIX = "-user-rejects-authentication"
 # The field the end user's email is typed into, on the login form or on the first screen of a two-step sign-in
 EMAIL_SELECTOR = "input[name='email']"
 
-# The submit buttons of a form, the one the driver presses when the page has no button LOGIN_SUBMIT_SELECTOR names
+# The buttons that can submit a form; with no button LOGIN_SUBMIT_SELECTOR names, the driver presses the one the
+# browser associates with the form of the field just filled
 FORM_SUBMIT_SELECTOR = "button:not([type]), button[type='submit'], input[type='submit']"
 
 # Modules that open the authorization endpoint twice with one request_uri and want no sign-in on the first visit
@@ -279,6 +280,15 @@ class SuiteApi:
         # A 200 with an empty body means no unfilled placeholder by that id existed, so nothing was stored
         if not response.content.strip() or response.json() is None:
             raise ModuleFailure(f"the suite stored nothing for placeholder {placeholder}: no unfilled placeholder by that id")
+
+    async def cancel_test(self, test_id: str) -> bool:
+        """Whether the module was still running and is now being stopped; False when it had already ended."""
+        # TestRunner.cancelTest: DELETE /api/runner/{id}; 404 once the module has already ended
+        response = await self._client.delete(f"api/runner/{test_id}")
+        if response.status_code == 404:
+            return False
+        self._expect(response, 200, f"stop module {test_id}")
+        return True
 
     @staticmethod
     def _expect(response: httpx.Response, status: int, what: str) -> None:
@@ -543,14 +553,21 @@ class ModuleDriver:
 
     async def submit(self, page: Page, field_selector: str) -> None:
         """Presses LOGIN_SUBMIT_SELECTOR when the page shows it, or else the submit button of the form holding the
-        field just filled."""
+        field just filled. The browser decides which form a button submits, so a button outside the form that the form
+        attribute joins to it counts as well."""
         button = self.shown(page, self.settings.submit_selector)
-        if await button.count() == 0:
-            form = self.shown(page, field_selector).first.locator("xpath=ancestor::form[1]")
-            button = form.locator(FORM_SUBMIT_SELECTOR).filter(visible=True)
-        if await button.count() == 0:
-            raise ModuleFailure(f"the login page at {page.url} has no submit button")
-        await button.first.click()
+        if await button.count() > 0:
+            await button.first.click()
+            return
+        field = await self.shown(page, field_selector).first.element_handle()
+        candidates = self.shown(page, FORM_SUBMIT_SELECTOR)
+        for index in range(await candidates.count()):
+            candidate = candidates.nth(index)
+            if await candidate.evaluate("(button, field) => button.form !== null && button.form === field.form",
+                                        field):
+                await candidate.click()
+                return
+        raise ModuleFailure(f"the login page at {page.url} has no submit button")
 
     async def on_consent_screen(self, page: Page) -> bool:
         grant, refuse = self.settings.consent_grant_selector, self.settings.consent_refuse_selector
@@ -724,9 +741,22 @@ class Driver:
         except ModuleFailure as failure:
             log(module.scope, "FAIL", str(failure))
             self.failures.append(f"{module.scope}: {failure}")
+            await self.stop_on_suite(module)
         except httpx.HTTPError as error:
             log(module.scope, "FAIL", f"suite API unreachable: {error}")
             self.failures.append(f"{module.scope}: suite API unreachable: {error}")
+            # One request that timed out does not mean the next one will
+            await self.stop_on_suite(module)
+
+    @staticmethod
+    async def stop_on_suite(module: ModuleDriver) -> None:
+        """A module the driver gave up on waits for a browser that never comes, until the runner stops waiting for it;
+        it is stopped right away, so the suite marks it INTERRUPTED and the plan moves on."""
+        try:
+            stopped = await module.api.cancel_test(module.test_id)
+            log(module.scope, "stopped" if stopped else "already-ended", "on the suite")
+        except (ModuleFailure, httpx.HTTPError) as error:
+            log(module.scope, "stop-failed", str(error))
 
     async def cancel_unfinished(self) -> None:
         for test_id, task in self.tasks.items():

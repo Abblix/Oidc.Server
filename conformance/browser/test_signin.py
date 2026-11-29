@@ -22,6 +22,7 @@ import unittest
 from unittest import mock
 from urllib.parse import parse_qsl, urlsplit
 
+import httpx
 from playwright.async_api import async_playwright
 
 import driver
@@ -112,6 +113,20 @@ if (query.has('known')) {
   showSecretStep('__EMAIL__');
 }
 </script>"""
+
+# The same application with each screen's button outside its form, joined to it by the form attribute; the email
+# screen's button stays shown after that screen goes, so only the form attribute tells the two buttons apart
+DETACHED_BUTTONS_LOGIN = TWO_STEP_LOGIN.replace(
+    '<button type="submit">Continue</button><p id="unknown"></p></form>',
+    '<p id="unknown"></p></form><button type="submit" form="email-step">Continue</button>',
+).replace(
+    "+ '<button type=\"submit\">Sign in</button><p id=\"error\"></p>';",
+    "+ '<p id=\"error\"></p>';",
+).replace(
+    "  app.appendChild(form);",
+    "  form.id = 'secret-step';\n  app.appendChild(form);\n"
+    "  app.insertAdjacentHTML('beforeend', '<button type=\"submit\" form=\"secret-step\">Sign in</button>');",
+)
 
 SUITE_CALLBACK = """<!doctype html><title>Callback</title>
 <script>setTimeout(() => document.body.appendChild(Object.assign(document.createElement('span'),
@@ -212,6 +227,14 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_two_step_sign_in_grants_on_consent(self) -> None:
         url, _ = await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT))
+        self.assertEqual(f"{CALLBACK}?code=granted", url)
+        self.assertEqual(1, self.verifications)
+
+    async def test_two_step_sign_in_presses_buttons_joined_to_their_forms_by_attribute(self) -> None:
+        # The fixture's replacements all applied: no button left inside a form, both joined by the attribute
+        self.assertNotIn('<button type="submit">', DETACHED_BUTTONS_LOGIN)
+        self.assertEqual(2, DETACHED_BUTTONS_LOGIN.count(" form="))
+        url, _ = await self.walk(DETACHED_BUTTONS_LOGIN, environment(**TWO_STEP_ENVIRONMENT))
         self.assertEqual(f"{CALLBACK}?code=granted", url)
         self.assertEqual(1, self.verifications)
 
@@ -338,6 +361,90 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
             settings_from(environment(CONSENT_GRANT_SELECTOR="[data-consent=allow]"))
         with self.assertRaises(SystemExit):
             settings_from(environment(CONSENT_REFUSE_SELECTOR="[data-consent=deny]"))
+
+
+class FailingBrowser:
+    """A browser whose every context fails the module as soon as it is opened, with the given error."""
+
+    def __init__(self, error: Exception | None = None):
+        self.error = error or driver.ModuleFailure("fixture failure")
+
+    async def new_context(self, **options):
+        raise self.error
+
+
+class RecordingApi:
+    def __init__(self, error: Exception | None = None):
+        self.cancelled: list[str] = []
+        self.error = error
+
+    async def cancel_test(self, test_id: str) -> None:
+        self.cancelled.append(test_id)
+        if self.error:
+            raise self.error
+
+
+class FailedModuleTests(unittest.IsolatedAsyncioTestCase):
+    async def drive(self, api, error: Exception | None = None) -> driver.Driver:
+        settings = settings_from(environment())
+        runner = driver.Driver(settings)
+        await runner.drive(driver.ModuleDriver("fixture", settings, api=api, browser=FailingBrowser(error)))
+        return runner
+
+    async def test_module_failed_by_an_unreachable_suite_is_stopped_on_the_suite(self) -> None:
+        api = RecordingApi()
+        runner = await self.drive(api, httpx.ReadTimeout("fixture timeout"))
+        self.assertEqual(["fixture"], api.cancelled)
+        self.assertEqual(["fixture: suite API unreachable: fixture timeout"], runner.failures)
+
+    async def test_a_stop_the_suite_cannot_take_keeps_the_module_failure(self) -> None:
+        api = RecordingApi(httpx.ConnectError("fixture down"))
+        runner = await self.drive(api)
+        self.assertEqual(["fixture"], api.cancelled)
+        self.assertEqual(["fixture: fixture failure"], runner.failures)
+
+    async def test_failed_module_is_stopped_on_the_suite(self) -> None:
+        api = RecordingApi()
+        runner = await self.drive(api)
+        self.assertEqual(["fixture"], api.cancelled)
+        self.assertEqual(["fixture: fixture failure"], runner.failures)
+
+    async def test_a_refused_stop_keeps_the_module_failure(self) -> None:
+        api = RecordingApi(driver.ModuleFailure("suite API could not stop module fixture"))
+        runner = await self.drive(api)
+        self.assertEqual(["fixture"], api.cancelled)
+        self.assertEqual(["fixture: fixture failure"], runner.failures)
+
+
+class CancelTestTests(unittest.IsolatedAsyncioTestCase):
+    async def cancel(self, status: int) -> tuple[bool, list[httpx.Request]]:
+        requests: list[httpx.Request] = []
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(status, json={})
+
+        api = driver.SuiteApi(settings_from(environment()))
+        await api.close()
+        api._client = httpx.AsyncClient(base_url=SUITE, transport=httpx.MockTransport(answer))
+        try:
+            stopped = await api.cancel_test("fixture")
+        finally:
+            await api.close()
+        return stopped, requests
+
+    async def test_cancel_deletes_the_runner_entry(self) -> None:
+        stopped, requests = await self.cancel(200)
+        self.assertTrue(stopped)
+        self.assertEqual([("DELETE", "/api/runner/fixture")], [(r.method, r.url.path) for r in requests])
+
+    async def test_cancel_of_an_ended_module_is_not_an_error(self) -> None:
+        stopped, _ = await self.cancel(404)
+        self.assertFalse(stopped)
+
+    async def test_cancel_refused_by_the_suite_fails(self) -> None:
+        with self.assertRaises(driver.ModuleFailure):
+            await self.cancel(500)
 
 
 if __name__ == "__main__":

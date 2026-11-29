@@ -41,7 +41,7 @@ A suite left running keeps its waiting modules indefinitely. The driver notes th
 
 ## Signing in
 
-A page of the server under test is a login page when it shows the email field `input[name='email']` and the secret field, `input[name='password']` unless `LOGIN_SECRET_SELECTOR` names another. Only visible fields count, since a single-page application keeps a screen it has left in the page, hidden. The driver types `LOGIN_EMAIL` and `LOGIN_PASSWORD` and presses the button `LOGIN_SUBMIT_SELECTOR` names, `#sign-in` by default, or else the submit button of the form holding the field.
+A page of the server under test is a login page when it shows the email field `input[name='email']` and the secret field, `input[name='password']` unless `LOGIN_SECRET_SELECTOR` names another. Only visible fields count, since a single-page application keeps a screen it has left in the page, hidden. The driver types `LOGIN_EMAIL` and `LOGIN_PASSWORD` and presses the button `LOGIN_SUBMIT_SELECTOR` names, `#sign-in` by default, or else a visible submit button of the form holding the field, inside it or outside it and joined to it by the `form` attribute.
 
 With `LOGIN_TWO_STEP=1`, a page showing only one of the two fields is a login page too. On the email screen the driver types the email, submits it and waits for the secret field to appear; on the secret screen it types the secret and submits. After the secret is submitted it waits for the secret field to go away, because such a page can move on without changing its address. A secret field still shown means the sign-in was not accepted, and the module fails.
 
@@ -109,5 +109,6 @@ docker run --rm -v "$PWD/conformance/browser:/src:ro" -w /src -e PYTHONDONTWRITE
 - Modules run concurrently, because the suite runs several modules of a plan at once.
 - A URL the suite publishes with method `POST` is opened as a form posted to the URL without its query, with the query parameters as the body.
 - On a suite page under `/test/.../callback`, the driver waits for `#submission_complete`. On a `session_verify` page it waits for the address to carry `session_result`.
-- A page on any other origin, a login form that returns after two sign-ins, or a page that keeps navigating fails the module in the driver's log. The module then times out in the suite, which reports it.
+- A page on any other origin, a login form that returns after two sign-ins, or a page that keeps navigating fails the module in the driver's log.
+- A module the driver fails, on a page, on a check or because the suite stopped answering, is stopped on the suite right away (`DELETE /api/runner/{id}`), so the suite marks it `INTERRUPTED` and the plan moves on instead of waiting for a browser that never comes back. A refused stop is logged and leaves the module waiting until the suite's runner gives up on it. The runner counts an `INTERRUPTED` module as ended, so the run is failed by the driver's exit code and by `run.ps1`, which accepts only a module that `FINISHED`.
 - On `SIGTERM` the driver stops, prints one summary line per failed module, and exits with 1 if any module failed or 0 otherwise.
