@@ -32,8 +32,8 @@ public static class ProduceFirstOrdering
     /// <returns>The versions, produce-first.</returns>
     /// <remarks>
     /// The active version is the newest one already past <paramref name="propagation"/>. If none has cleared it
-    /// yet (bootstrap: the very first version is still fresh), the newest overall leads, since there is no older
-    /// version a client could be holding instead.
+    /// yet, the oldest leads: a client may hold a key set published before the newer ones appeared, and the oldest
+    /// is the first to clear it. So the very first version produces at once, and one created soon after it waits.
     /// </remarks>
     public static IEnumerable<T> ProduceFirst<T>(
         this IReadOnlyList<T> versions,
@@ -50,7 +50,11 @@ public static class ProduceFirstOrdering
         var byNewest = versions.OrderByDescending(createdAt).ToList();
         var activeIndex = byNewest.FindIndex(version => propagation <= now - createdAt(version));
         if (activeIndex < 0)
-            activeIndex = 0;
+        {
+            // Of several oldest versions created at one instant, the one that leads once they clear the window
+            var oldest = createdAt(byNewest[^1]);
+            activeIndex = byNewest.FindIndex(version => createdAt(version) == oldest);
+        }
 
         return byNewest
             .Skip(activeIndex)

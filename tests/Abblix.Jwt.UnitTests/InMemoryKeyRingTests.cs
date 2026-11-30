@@ -133,6 +133,28 @@ public class InMemoryKeyRingTests
     }
 
     /// <summary>
+    /// A key minted while the first one is still being announced, as under a rotation period shorter than the
+    /// window, does not sign while a consumer may hold the key set published before it.
+    /// </summary>
+    [Fact]
+    public void AKeyMintedWhileTheFirstIsAnnounced_DoesNotSignAheadOfAKeySetConsumersHold()
+    {
+        var time = new FakeTimeProvider();
+        var policy = Policy with { RotateEvery = TimeSpan.FromMinutes(40) };
+        var ring = new InMemoryKeyRing(
+            policy,
+            Options.Create(new KeyRingOptions { KeyRolloverPropagation = TimeSpan.FromHours(1) }),
+            time);
+
+        var held = Assert.Single(ring.Get(PublicKeyUsages.Signature, includePrivateKeys: false));
+        time.Advance(policy.RotateEvery);
+
+        var keys = ring.Get(PublicKeyUsages.Signature, includePrivateKeys: false).ToArray();
+        Assert.Equal(2, keys.Length);
+        Assert.Equal(held.ComputeJwkThumbprintBase64Url(), keys[0].ComputeJwkThumbprintBase64Url());
+    }
+
+    /// <summary>
     /// Asking twice within the rotation period returns the same key rather than minting a fresh one each time.
     /// </summary>
     [Fact]
