@@ -184,6 +184,34 @@ public sealed partial class KeyRingTests
     }
 
     /// <summary>
+    /// A key minted while the first one is still being announced does not sign ahead of it: the first key signs
+    /// until the new one has been announced for its whole period.
+    /// </summary>
+    /// <param name="firstKeyAgeMinutes">How old the first key is when the second is minted.</param>
+    [Theory]
+    [InlineData(30)]
+    [InlineData(90)]
+    public async Task AKeyMintedWhileTheFirstIsAnnounced_SignsOnlyAfterItsOwnAnnouncement(int firstKeyAgeMinutes)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new FakeStore();
+        var time = new FakeTimeProvider(Now);
+        var rings = Instance(store, time);
+        await rings.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        var first = Signing(rings).ComputeJwkThumbprintBase64Url();
+
+        time.Advance(TimeSpan.FromMinutes(firstKeyAgeMinutes));
+        Assert.Empty(await Rotate(rings));
+        Assert.Equal(first, Signing(rings).ComputeJwkThumbprintBase64Url());
+
+        time.Advance(RotationAnnouncement - TimeSpan.FromSeconds(1));
+        Assert.Equal(first, Signing(rings).ComputeJwkThumbprintBase64Url());
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.NotEqual(first, Signing(rings).ComputeJwkThumbprintBase64Url());
+    }
+
+    /// <summary>
     /// The ids are written on the Gregorian calendar whatever the culture a host runs under, so a pod in a culture
     /// counting years otherwise finds the period key the others minted rather than minting a second one.
     /// </summary>

@@ -35,7 +35,7 @@ internal static class AdoptedEntries
             {
                 throw new InvalidOperationException(
                     $"The key '{key.KeyId}' has no private half, so it cannot be adopted: an adopted key is the " +
-                    "one that produces until the minted key's propagation window has passed, and producing needs " +
+                    "one that produces until the minted key takes over, and producing needs " +
                     "the private half. Pass the key as it is loaded from its certificate or store.");
             }
 
