@@ -50,8 +50,8 @@ internal sealed class KeyRingSchedule(MintedKeys policy, IOptions<KeyRingOptions
         }
     }
 
-    /// <summary>How long a new key takes to reach every consumer before it produces.</summary>
-    public TimeSpan Propagation => options.Value.KeyRolloverPropagation;
+    /// <summary>How long a new key takes to reach every pod, and then every consumer, before it produces.</summary>
+    public TimeSpan Announcement => options.Value.AnnouncementPeriod;
 
     /// <summary>How long a key is kept once its successor has taken over, a rotation period unless set.</summary>
     public TimeSpan KeepRetiredFor => policy.KeepRetiredFor ?? policy.RotateEvery;

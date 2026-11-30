@@ -70,10 +70,11 @@ public interface IKeyRings
     /// <exception cref="InvalidOperationException">Keys are adopted where no partition will take them, judged before
     /// any partition is rotated, so none of them is.</exception>
     /// <remarks>
-    /// A rotated key is a minted key like any other: published at once and producing once the propagation window
-    /// has passed, so a consumer caching the key set holds it before it meets a token it signed, while the key it
-    /// replaces retires measured from it, as from any successor. So a rotation does not withdraw a compromised key:
-    /// it keeps verifying until it retires. A rotation writes its keys and any adopted key still to be taken, and
+    /// A rotated key is a minted key like any other: published at once and producing once every instance has had
+    /// two refreshes to load it and the propagation window has passed after that, so a consumer caching the key set
+    /// for no longer than that window holds it before it meets a token it signed, while the key it replaces retires
+    /// measured from it, as from any successor. So a rotation does not withdraw a compromised key: it keeps
+    /// verifying until it retires. A rotation writes its keys and any adopted key still to be taken, and
     /// nothing more: the period's key and retirement are left to the refresh of the instances serving the
     /// partition, so the schedule does not change. Every call mints its own keys, a second one within a period and
     /// calls on two instances at one instant included. The instance rotating serves the keys at once when it holds

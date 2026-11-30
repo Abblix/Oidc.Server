@@ -23,7 +23,7 @@ internal sealed class KeyRingRetirement(KeyRingSchedule schedule)
     /// round-trip apiece.
     /// <para>
     /// A key retires when its successor starts signing, not when the successor appears, so the moment is derived
-    /// rather than stored: the successor is active at its own creation plus the propagation window, and from then
+    /// rather than stored: the successor is active at its own creation plus the announcement period, and from then
     /// the retired key only has to outlive the tokens it already signed. Every pod computes the same instant from
     /// the same entries, so they need no agreement about it, and a removal race is harmless - two pods dropping
     /// the same expired key is the outcome either wanted.
@@ -35,7 +35,7 @@ internal sealed class KeyRingRetirement(KeyRingSchedule schedule)
         CancellationToken cancellationToken)
     {
         var now = schedule.Now;
-        var propagation = schedule.Propagation;
+        var announcement = schedule.Announcement;
         var keepRetiredFor = schedule.KeepRetiredFor;
 
         // Retirement is decided per ROLE, and a key is kept if any role it serves still needs it. That is what
@@ -62,7 +62,7 @@ internal sealed class KeyRingRetirement(KeyRingSchedule schedule)
                 var key = byOldest[index];
                 var successor = byOldest.Skip(index + 1).FirstOrDefault(later => !later.IsAdopted);
 
-                if (successor is null || IsStillNeeded(now - successor.CreatedAt, propagation, keepRetiredFor))
+                if (successor is null || IsStillNeeded(now - successor.CreatedAt, announcement, keepRetiredFor))
                     expired.Remove(key.Id);
             }
         }
@@ -91,6 +91,6 @@ internal sealed class KeyRingRetirement(KeyRingSchedule schedule)
     /// there is does not overflow. The first comparison also keeps a negative interval, from a clock that moved back,
     /// away from the subtraction.
     /// </remarks>
-    private static bool IsStillNeeded(TimeSpan sinceSuccessor, TimeSpan propagation, TimeSpan keepRetiredFor)
-        => sinceSuccessor <= propagation || sinceSuccessor - propagation <= keepRetiredFor;
+    private static bool IsStillNeeded(TimeSpan sinceSuccessor, TimeSpan announcement, TimeSpan keepRetiredFor)
+        => sinceSuccessor <= announcement || sinceSuccessor - announcement <= keepRetiredFor;
 }

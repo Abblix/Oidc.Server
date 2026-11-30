@@ -17,6 +17,7 @@ namespace Abblix.Jwt.UnitTests;
 public sealed partial class KeyRingTests
 {
     private static readonly TimeSpan RotationPropagation = TimeSpan.FromHours(1);
+    private static readonly TimeSpan RotationAnnouncement = AnnouncementOf(RotationPropagation);
     private static readonly TimeSpan RotationKeepRetiredFor = TimeSpan.FromHours(2);
 
     /// <summary>
@@ -102,11 +103,11 @@ public sealed partial class KeyRingTests
     }
 
     /// <summary>
-    /// The rotated key is published at once and signs only after the propagation window, on the instance that
+    /// The rotated key is published at once and signs only after its announcement, on the instance that
     /// rotated and on every other one sharing the store from its next refresh.
     /// </summary>
     [Fact]
-    public async Task ARotatedKey_IsPublishedAtOnce_AndSignsOnlyAfterThePropagationWindow()
+    public async Task ARotatedKey_IsPublishedAtOnce_AndSignsOnlyAfterItsAnnouncement()
     {
         var ct = TestContext.Current.CancellationToken;
         var store = new FakeStore();
@@ -116,8 +117,8 @@ public sealed partial class KeyRingTests
         await rotating.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
         await other.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
 
-        // Past the first key's own window, so it is the one signing when the rotation comes
-        time.Advance(RotationPropagation + TimeSpan.FromMinutes(1));
+        // Past the first key's own announcement, so it is the one signing when the rotation comes
+        time.Advance(RotationAnnouncement + TimeSpan.FromMinutes(1));
         var before = Signing(rotating);
 
         Assert.Empty(await Rotate(rotating));
@@ -135,9 +136,79 @@ public sealed partial class KeyRingTests
                 .Select(key => key.KeyId).Order(StringComparer.Ordinal));
         Assert.Equal(before.KeyId, Signing(other).KeyId);
 
-        time.Advance(RotationPropagation + TimeSpan.FromSeconds(1));
+        time.Advance(RotationAnnouncement - TimeSpan.FromSeconds(1));
+        Assert.Equal(before.KeyId, Signing(other).KeyId);
+
+        time.Advance(TimeSpan.FromSeconds(1));
         await other.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
         Assert.Equal(published[1].KeyId, Signing(other).KeyId);
+    }
+
+    /// <summary>
+    /// A key set another instance published just before it loaded the rotated key, held for the whole propagation
+    /// window, still names the key every instance signs with.
+    /// </summary>
+    /// <param name="refreshPeriods">How long the other instance goes without loading the ring: a period between two
+    /// rounds, one and a half for a partition opened before it is kept, two when a round fails.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.5)]
+    [InlineData(2)]
+    public async Task AKeySetHeldForThePropagationWindow_NamesTheKeyThatSigns(double refreshPeriods)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new FakeStore();
+        var time = new FakeTimeProvider(Now);
+        var rotating = Instance(store, time);
+        var other = Instance(store, time);
+        await rotating.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+
+        // Far past the first key's own announcement, so it is the one signing when the rotation comes
+        time.Advance(TimeSpan.FromDays(1));
+        await other.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        Assert.Empty(await Rotate(rotating));
+
+        var untilLoaded = new KeyRingOptions { KeyRolloverPropagation = RotationPropagation }.RefreshPeriod * refreshPeriods;
+        time.Advance(untilLoaded - TimeSpan.FromSeconds(1));
+        var held = other.For(KeyRingOptions.DefaultPartition)
+            .Get(PublicKeyUsages.Signature, includePrivateKeys: false)
+            .Select(key => key.ComputeJwkThumbprintBase64Url())
+            .ToArray();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await other.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+
+        // The last second the held set is fresh
+        time.Advance(RotationPropagation - TimeSpan.FromSeconds(2));
+        Assert.Contains(Signing(rotating).ComputeJwkThumbprintBase64Url(), held);
+        Assert.Contains(Signing(other).ComputeJwkThumbprintBase64Url(), held);
+    }
+
+    /// <summary>
+    /// A key minted while the first one is still being announced does not sign ahead of it: the first key signs
+    /// until the new one has been announced for its whole period.
+    /// </summary>
+    /// <param name="firstKeyAgeMinutes">How old the first key is when the second is minted.</param>
+    [Theory]
+    [InlineData(30)]
+    [InlineData(90)]
+    public async Task AKeyMintedWhileTheFirstIsAnnounced_SignsOnlyAfterItsOwnAnnouncement(int firstKeyAgeMinutes)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new FakeStore();
+        var time = new FakeTimeProvider(Now);
+        var rings = Instance(store, time);
+        await rings.Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
+        var first = Signing(rings).ComputeJwkThumbprintBase64Url();
+
+        time.Advance(TimeSpan.FromMinutes(firstKeyAgeMinutes));
+        Assert.Empty(await Rotate(rings));
+        Assert.Equal(first, Signing(rings).ComputeJwkThumbprintBase64Url());
+
+        time.Advance(RotationAnnouncement - TimeSpan.FromSeconds(1));
+        Assert.Equal(first, Signing(rings).ComputeJwkThumbprintBase64Url());
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.NotEqual(first, Signing(rings).ComputeJwkThumbprintBase64Url());
     }
 
     /// <summary>
@@ -250,7 +321,7 @@ public sealed partial class KeyRingTests
         Assert.Empty(await Rotate(Instance(store, time)));
         var rotated = Assert.Single(IdsOf(store, PublicKeyUsages.Signature), id => id != replaced);
 
-        time.Advance(RotationPropagation + RotationKeepRetiredFor);
+        time.Advance(RotationAnnouncement + RotationKeepRetiredFor);
         await Instance(store, time).Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
         Assert.Contains(replaced, IdsOf(store, PublicKeyUsages.Signature));
 
@@ -360,7 +431,7 @@ public sealed partial class KeyRingTests
         // The next period's key, then past its own window and the retention of the key it replaced
         time.SetUtcNow(new DateTimeOffset(2026, 8, 3, 0, 0, 0, TimeSpan.Zero));
         await Instance(store, time).Ring(KeyRingOptions.DefaultPartition).RefreshAsync(ct);
-        time.SetUtcNow(new DateTimeOffset(2026, 9, 2, 0, 0, 0, TimeSpan.Zero) + RotationPropagation);
+        time.SetUtcNow(new DateTimeOffset(2026, 9, 2, 0, 0, 0, TimeSpan.Zero) + RotationAnnouncement);
         var before = IdsOf(store, PublicKeyUsages.Signature);
 
         Assert.Empty(await Rotate(Instance(store, time)));

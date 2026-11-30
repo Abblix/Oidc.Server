@@ -27,7 +27,7 @@ namespace Abblix.Jwt.ExternalKeys;
 /// </remarks>
 /// <param name="store">The ring's partition of the store.</param>
 /// <param name="refresh">The steps of a refresh.</param>
-/// <param name="schedule">The clock and the propagation window that decide which held key produces.</param>
+/// <param name="schedule">The clock and the announcement period that decide which held key produces.</param>
 /// <param name="partition">The name of the ring's partition, which the keys a host hands over are addressed to.</param>
 /// <param name="check">Judges where the host adopted its keys before a refresh called by host code mints.</param>
 internal sealed class KeyRing(

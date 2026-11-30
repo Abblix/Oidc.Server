@@ -10,7 +10,7 @@ namespace Abblix.Jwt.ExternalKeys;
 /// <summary>
 /// The keys a ring has opened, held in memory for signing and decryption, and the answers read off them.
 /// </summary>
-/// <param name="schedule">The clock and the propagation window that decide which key produces.</param>
+/// <param name="schedule">The clock and the announcement period that decide which key produces.</param>
 internal sealed class HeldKeys(KeyRingSchedule schedule)
 {
     private volatile IReadOnlyList<OpenedKey> _keys = [];
@@ -22,12 +22,24 @@ internal sealed class HeldKeys(KeyRingSchedule schedule)
     /// <param name="usage">Which role to serve, signature or encryption.</param>
     /// <param name="includePrivateKeys">Whether the caller needs the private half, which only signing and
     /// decryption do. Publication must not.</param>
+    /// <remarks>
+    /// While every key is still being announced, the oldest leads: it is the one the other pods sign with, and the
+    /// first whose announcement ends.
+    /// </remarks>
     public IEnumerable<JsonWebKey> Get(string usage, bool includePrivateKeys)
-        => _keys
-            .Where(opened => OpenedKey.Serves(opened.Key, usage))
-            .ToArray()
-            .ProduceFirst(opened => opened.CreatedAt, schedule.Now, schedule.Propagation)
+    {
+        var keys = _keys.Where(opened => OpenedKey.Serves(opened.Key, usage)).ToArray();
+        if (keys.Length == 0)
+            return [];
+
+        var now = schedule.Now;
+        var oldestAge = now - keys.Min(opened => opened.CreatedAt);
+        var announcement = oldestAge < schedule.Announcement ? oldestAge : schedule.Announcement;
+
+        return keys
+            .ProduceFirst(opened => opened.CreatedAt, now, announcement)
             .Select(opened => opened.Key.Sanitize(includePrivateKeys));
+    }
 
     /// <inheritdoc cref="IKeyRing.NewestKeyCreatedAt" />
     /// <remarks>

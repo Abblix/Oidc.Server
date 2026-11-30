@@ -28,7 +28,7 @@ internal sealed class KeyRingPartitionOpening(
     /// <remarks>
     /// Half a period, because a ring opened but not yet kept waits for the loop's next round once it is kept: opened
     /// within the window and kept at its end, it is refreshed again within one and a half periods, short of the
-    /// propagation window a pod must not miss a new key for.
+    /// two that a new key's announcement gives every pod to load it.
     /// </remarks>
     public bool IsCurrent(string partition, IReadOnlyCollection<string> kept)
         => rings.IsCurrent(partition, kept, options.Value.RefreshPeriod / 2, timeProvider.GetUtcNow());

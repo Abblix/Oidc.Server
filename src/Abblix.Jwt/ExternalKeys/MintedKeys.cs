@@ -52,9 +52,9 @@ public sealed record MintedKeys
     /// one of them wins the insert for it.
     /// </summary>
     /// <remarks>
-    /// A new key does not sign the moment it appears. It is published and verifiable for
-    /// <c>KeyRingOptions.KeyRolloverPropagation</c> first, so a client whose JWKS cache is stale never meets a token
-    /// signed by a key it lacks. Keep this comfortably larger than that window. Must be positive.
+    /// A new key does not sign the moment it appears. It is published and verifiable first, for
+    /// <c>KeyRingOptions.KeyRolloverPropagation</c> and the two refreshes every pod is given to load it: two hours
+    /// with the default window. Keep this comfortably larger than that wait. Must be positive.
     /// </remarks>
     public TimeSpan RotateEvery { get; init; } = TimeSpan.FromDays(30);
 
@@ -86,7 +86,7 @@ public sealed record MintedKeys
     /// Without this the ring starts empty, and a ring of one key has nothing to trail behind: the freshly minted
     /// key produces from its first second, so every client whose JWKS copy predates that second meets a token it
     /// cannot verify. An adopted key is dated one rotation period back, which is what makes it the active one
-    /// while the minted key serves out its propagation window - the old key keeps signing, the new one is
+    /// while the minted key serves out its announcement - the old key keeps signing, the new one is
     /// published, and the changeover happens once clients have had the window to fetch it.
     /// <para>
     /// Adoption happens only until the ring holds its first minted key. That is what makes leaving the call in place

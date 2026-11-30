@@ -48,6 +48,10 @@ public sealed partial class KeyRingTests : IDisposable
     }
     private static readonly DateTimeOffset Now = new(2026, 7, 17, 12, 0, 0, TimeSpan.Zero);
 
+    /// <summary>How long a minted key waits before it produces, for a window of <paramref name="propagation"/>.</summary>
+    private static TimeSpan AnnouncementOf(TimeSpan propagation)
+        => new KeyRingOptions { KeyRolloverPropagation = propagation }.AnnouncementPeriod;
+
     /// <summary>How long a wait on the refresh loop's thread sleeps between looks.</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
@@ -803,7 +807,7 @@ public sealed partial class KeyRingTests : IDisposable
         await second.RefreshAsync(TestContext.Current.CancellationToken);
         Assert.Equal(2, shared.Entries.Count);
 
-        var (third, _) = CreateRing(shared, now: Now.AddDays(31).AddHours(3), keepRetiredFor: keepRetiredFor);
+        var (third, _) = CreateRing(shared, now: Now.AddDays(31).AddHours(4), keepRetiredFor: keepRetiredFor);
         await third.RefreshAsync(TestContext.Current.CancellationToken);
 
         // Gone from the store, not merely hidden: leaving it would grow the ring forever, and every entry costs a
@@ -963,7 +967,7 @@ public sealed partial class KeyRingTests : IDisposable
     }
 
     /// <summary>
-    /// An adopted key keeps producing while the key minted alongside it serves out its propagation window. That
+    /// An adopted key keeps producing while the key minted alongside it serves out its announcement. That
     /// is the whole reason adoption exists: into an empty ring a minted key would produce from its first second,
     /// and every client holding a JWKS copy from the second before would meet a token it cannot verify.
     /// </summary>
@@ -989,11 +993,11 @@ public sealed partial class KeyRingTests : IDisposable
 
     /// <summary>
     /// The control for <see cref="AnAdoptedKeyProduces_WhileTheKeyMintedBesideItIsStillAnnounced"/>, and the
-    /// reason adoption dates the key backwards: once the propagation
-    /// window has passed, the minted key takes over and the adopted one merely stays published.
+    /// reason adoption dates the key backwards: once the announcement
+    /// has passed, the minted key takes over and the adopted one merely stays published.
     /// </summary>
     [Fact]
-    public async Task TheMintedKeyTakesOver_OnceThePropagationWindowHasPassed()
+    public async Task TheMintedKeyTakesOver_OnceItsAnnouncementHasPassed()
     {
         var existing = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)
             with { KeyId = "from-certificate" };
@@ -1004,7 +1008,7 @@ public sealed partial class KeyRingTests : IDisposable
         await ring.RefreshAsync(TestContext.Current.CancellationToken);
 
         var (later, _) = CreateRing(
-            store, propagation: propagation, now: Now + propagation + TimeSpan.FromMinutes(1));
+            store, propagation: propagation, now: Now + AnnouncementOf(propagation) + TimeSpan.FromMinutes(1));
         await later.RefreshAsync(TestContext.Current.CancellationToken);
 
         var published = later.Get(PublicKeyUsages.Signature, includePrivateKeys: false).ToList();
