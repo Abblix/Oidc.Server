@@ -14,7 +14,8 @@ namespace Abblix.Jwt.ExternalKeys;
 public sealed class KeyRingOptions
 {
     /// <summary>
-    /// How long a newly minted key is published before the ring starts producing with it.
+    /// How long consumers may cache the published key set: a newly minted key waits at least this long before the
+    /// ring starts producing with it.
     /// </summary>
     /// <remarks>
     /// A consumer caches the published key set, so a key that starts signing the moment it appears will sign
@@ -25,22 +26,43 @@ public sealed class KeyRingOptions
     /// The value is therefore a property of how long consumers cache, not of how often keys rotate. An hour
     /// covers the caching most providers and clients default to. The OIDC server sets it from its own propagation
     /// window, the one its key set endpoint is cached for, over the value configured here.
+    ///
+    /// A ring shared through a store waits two refresh periods longer, because another pod publishes the key only
+    /// once it has loaded it: with the default hour, refreshed every half hour, a key starts producing two hours
+    /// after it is minted. A ring kept in memory publishes a key as it mints it and waits for the window alone.
     /// </remarks>
     public TimeSpan KeyRolloverPropagation { get; set; } = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// How often the ring is refreshed: half the propagation window, kept between a second and a day. A freshly
-    /// minted key is announced for that window before it signs, so refreshing twice per window means no pod meets a
-    /// token signed by a key it has not loaded.
+    /// How often the ring is refreshed: half the propagation window, kept between a second and a day.
     /// </summary>
     /// <remarks>
     /// Kept between a second and a day, so that every window a host may choose gives a period the refresh timer
     /// accepts: no window at all, for consumers that do not cache, still refreshes, and a window of months still
-    /// picks up keys the other pods minted. A window under two seconds is shorter than two refreshes, so another
-    /// pod may meet a token signed by a key it loads only at its next refresh.
+    /// picks up keys the other pods minted.
     /// </remarks>
     internal TimeSpan RefreshPeriod => TimeSpan.FromTicks(
         Math.Clamp((KeyRolloverPropagation / 2).Ticks, ShortestRefreshPeriod.Ticks, LongestRefreshPeriod.Ticks));
+
+    /// <summary>
+    /// How long a key minted into a shared store waits before it produces: two refresh periods for every pod to load
+    /// and publish it, then the propagation window for the key sets published before that to leave consumers' caches.
+    /// </summary>
+    /// <remarks>
+    /// Two periods, because a partition opened before it is kept goes up to one and a half without a refresh, and a
+    /// round that fails leaves two between loads. Kept at the longest span there is rather than past it, so the
+    /// longest window a host may choose does not overflow.
+    /// </remarks>
+    internal TimeSpan AnnouncementPeriod
+    {
+        get
+        {
+            var untilPublished = RefreshPeriod * 2;
+            return KeyRolloverPropagation < TimeSpan.MaxValue - untilPublished
+                ? KeyRolloverPropagation + untilPublished
+                : TimeSpan.MaxValue;
+        }
+    }
 
     private static readonly TimeSpan ShortestRefreshPeriod = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LongestRefreshPeriod = TimeSpan.FromDays(1);

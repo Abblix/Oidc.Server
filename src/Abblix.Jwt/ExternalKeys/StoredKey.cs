@@ -35,7 +35,7 @@ public sealed record StoredKey
 
     /// <summary>
     /// When the key was minted, which decides when it starts signing: the active key is the newest one past
-    /// <c>KeyRingOptions.KeyRolloverPropagation</c>.
+    /// <c>KeyRingOptions.KeyRolloverPropagation</c> and the two refreshes every pod is given to load it.
     /// </summary>
     /// <remarks>
     /// Stored rather than derived from <see cref="Id"/>, though the period in the id implies it. The id is a

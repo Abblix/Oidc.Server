@@ -35,13 +35,13 @@ public sealed partial class KeyRingTests
         await adopting.RefreshAsync(TestContext.Current.CancellationToken);
 
         // The minted key has taken over; every adopted key is still within the retention window
-        var (afterTakeover, _) = CreateRing(store, propagation: propagation, now: Now + propagation + TimeSpan.FromMinutes(1));
+        var (afterTakeover, _) = CreateRing(store, propagation: propagation, now: Now + AnnouncementOf(propagation) + TimeSpan.FromMinutes(1));
         await afterTakeover.RefreshAsync(TestContext.Current.CancellationToken);
         Assert.Equal(["first", "second", "third"], Published(afterTakeover, PublicKeyUsages.Signature).Skip(1).Order());
 
-        // The minted key has signed for one rotation period, the default retention, past its propagation window
+        // The minted key has signed for one rotation period, the default retention, past its announcement
         var (afterRetention, _) = CreateRing(
-            store, propagation: propagation, now: Now + propagation + TimeSpan.FromDays(30) + TimeSpan.FromMinutes(1));
+            store, propagation: propagation, now: Now + AnnouncementOf(propagation) + TimeSpan.FromDays(30) + TimeSpan.FromMinutes(1));
         await afterRetention.RefreshAsync(TestContext.Current.CancellationToken);
         Assert.DoesNotContain(Published(afterRetention, PublicKeyUsages.Signature), id => id is "first" or "second" or "third");
     }
@@ -156,14 +156,14 @@ public sealed partial class KeyRingTests
         await adopting.RefreshAsync(TestContext.Current.CancellationToken);
 
         var (afterTakeover, _) = CreateRing(
-            store, propagation: propagation, now: Now + propagation + TimeSpan.FromMinutes(1),
+            store, propagation: propagation, now: Now + AnnouncementOf(propagation) + TimeSpan.FromMinutes(1),
             encryptionAlgorithm: EncryptionAlgorithms.KeyManagement.RsaOaep256);
         await afterTakeover.RefreshAsync(TestContext.Current.CancellationToken);
         Assert.Contains("both", Published(afterTakeover, PublicKeyUsages.Encryption));
         Assert.Contains("enc", Published(afterTakeover, PublicKeyUsages.Encryption));
 
         var (afterRetention, _) = CreateRing(
-            store, propagation: propagation, now: Now + propagation + TimeSpan.FromDays(30) + TimeSpan.FromMinutes(1),
+            store, propagation: propagation, now: Now + AnnouncementOf(propagation) + TimeSpan.FromDays(30) + TimeSpan.FromMinutes(1),
             encryptionAlgorithm: EncryptionAlgorithms.KeyManagement.RsaOaep256);
         await afterRetention.RefreshAsync(TestContext.Current.CancellationToken);
         Assert.DoesNotContain(Published(afterRetention, PublicKeyUsages.Encryption), id => id is "both" or "enc");

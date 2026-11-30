@@ -35,6 +35,29 @@ public class KeyRingRefreshPeriodTests
         Assert.Equal(TimeSpan.FromSeconds(periodSeconds), options.RefreshPeriod);
     }
 
+    /// <summary>
+    /// A minted key waits two refresh periods on top of the window, at either end of the period's range too.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 2 * Second)]
+    [InlineData(Second, 3 * Second)]
+    [InlineData(2 * Hour, 4 * Hour)]
+    [InlineData(365 * Day, 367 * Day)]
+    public void TheAnnouncement_IsTheWindowAndTwoRefreshPeriods(long windowSeconds, long announcementSeconds)
+    {
+        var options = new KeyRingOptions { KeyRolloverPropagation = TimeSpan.FromSeconds(windowSeconds) };
+
+        Assert.Equal(TimeSpan.FromSeconds(announcementSeconds), options.AnnouncementPeriod);
+    }
+
+    [Fact]
+    public void TheLongestWindow_IsTheLongestAnnouncement()
+    {
+        var options = new KeyRingOptions { KeyRolloverPropagation = TimeSpan.MaxValue };
+
+        Assert.Equal(TimeSpan.MaxValue, options.AnnouncementPeriod);
+    }
+
     [Fact]
     public void TheLongestWindow_GivesAPeriodTheTimerAccepts()
     {

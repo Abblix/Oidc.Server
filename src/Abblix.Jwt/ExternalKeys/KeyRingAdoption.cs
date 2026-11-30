@@ -48,10 +48,10 @@ internal sealed class KeyRingAdoption(KeyRingSealing sealing, MintedKeys policy,
         var ids = AdoptedEntries.IdsFor(adoptedKeys);
 
         // Dated a rotation period before the current one, or at the earliest instant there is for a ring that
-        // never rotates, which is what makes the first of them the active key:
-        // the key minted in this same refresh is younger than the propagation window, so it is published and
-        // verifiable while this one keeps producing, and it takes over once the window has passed. The date is
-        // read off the rotation grid rather than the clock, so every pod adopting in one period dates the set alike.
+        // never rotates, which is what makes the first of them the active key: the key minted in this same refresh
+        // is still being announced, so it is published and verifiable while this one keeps producing, and it takes
+        // over once its announcement has passed. The date is read off the rotation grid rather than the clock, so
+        // every pod adopting in one period dates the set alike.
         var dates = AdoptedEntries.DatesFor(entries, ids, schedule.PreviousPeriodStart);
 
         var sealedKeys = await sealing.SealAllAsync(adoptedKeys, cancellationToken);

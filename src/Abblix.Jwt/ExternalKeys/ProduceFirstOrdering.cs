@@ -26,9 +26,9 @@ public static class ProduceFirstOrdering
     /// <param name="versions">The versions to order.</param>
     /// <param name="createdAt">Reads a version's creation time.</param>
     /// <param name="now">The current time.</param>
-    /// <param name="propagation">How long a version stays announced before it starts producing, which is also the
-    /// max-age the server puts on its JWKS response, so a client that honours it holds the key before it meets a
-    /// token signed with it.</param>
+    /// <param name="propagation">How long a version stays announced before it starts producing: the longest a
+    /// consumer caches the published key set and, where publishers hold the versions between reads, the time each
+    /// of them takes to read a new one.</param>
     /// <returns>The versions, produce-first.</returns>
     /// <remarks>
     /// The active version is the newest one already past <paramref name="propagation"/>. If none has cleared it
