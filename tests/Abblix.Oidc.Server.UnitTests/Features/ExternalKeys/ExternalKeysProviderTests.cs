@@ -140,24 +140,54 @@ public class ExternalKeysProviderTests
         Assert.Contains(keys, k => k.KeyId == "v3"); // the still-propagating version is announced, never leads
     }
 
+    /// <summary>
+    /// Versions created at one instant lead in one order before and after they clear the window, so the signing
+    /// version does not change when they do.
+    /// </summary>
     [Fact]
-    public async Task GetSigningKeys_AllVersionsWithinPropagation_NewestLeads_Bootstrap()
+    public async Task GetSigningKeys_VersionsCreatedAtOneInstant_LeadWithTheSameOneBeforeAndAfterTheWindow()
     {
-        var now = new DateTimeOffset(2026, 7, 16, 12, 0, 0, TimeSpan.Zero);
+        var ct = TestContext.Current.CancellationToken;
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 7, 16, 12, 0, 0, TimeSpan.Zero));
         var propagation = TimeSpan.FromHours(1);
+        var custodian = CustodianWith(
+            "sign-key", VersionAt("v1", time.GetUtcNow()), VersionAt("v2", time.GetUtcNow()));
+        var (provider, tenant) = Provider(custodian, time, propagation);
 
-        var newer = VersionAt("v1", now - TimeSpan.FromMinutes(20));
-        var newest = VersionAt("v2", now - TimeSpan.FromMinutes(2));
+        var before = (await ToListAsync(provider.GetSigningKeys(tenant), ct))[0].KeyId;
+        time.Advance(propagation);
 
-        // Both are still inside the window; with no version past propagation the newest overall must lead, so the
-        // very first rollover still has something to sign with. There is no older version a client could hold.
-        var custodian = CustodianWith("sign-key", newer, newest);
-        var (provider, tenant) = Provider(custodian, TimeAt(now), propagation, signingKeyName: "sign-key");
+        Assert.Equal(before, (await ToListAsync(provider.GetSigningKeys(tenant), ct))[0].KeyId);
+    }
 
-        var keys = await ToListAsync(provider.GetSigningKeys(tenant), TestContext.Current.CancellationToken);
+    /// <summary>
+    /// A version created while the first one is still within the window does not sign while a client may hold the
+    /// key set published before it: the first version signs until the new one has been published for the window.
+    /// </summary>
+    [Fact]
+    public async Task GetSigningKeys_SecondVersionWithinTheFirstOnesWindow_SignsOnlyAfterItsOwn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 7, 16, 12, 0, 0, TimeSpan.Zero));
+        var propagation = TimeSpan.FromHours(1);
+        var versions = new List<KeyVersion> { VersionAt("v1", time.GetUtcNow()) };
+        var custodian = new Mock<IKeyCustodian>();
+        custodian.Setup(c => c.GetKeyVersionsAsync("sign-key", It.IsAny<CancellationToken>()))
+            .Returns(() => versions.ToAsyncEnumerable());
+        var (provider, tenant) = Provider(custodian.Object, time, propagation);
 
-        Assert.Equal(2, keys.Count);
-        Assert.Equal("v2", keys[0].KeyId);
+        // A client fetches the key set just before the second version is created, and may hold it for the window
+        time.Advance(TimeSpan.FromMinutes(5));
+        var held = (await ToListAsync(provider.GetSigningKeys(tenant), ct)).Select(key => key.KeyId).ToArray();
+        versions.Add(VersionAt("v2", time.GetUtcNow()));
+
+        Assert.Contains((await ToListAsync(provider.GetSigningKeys(tenant), ct))[0].KeyId, held);
+
+        time.Advance(propagation - TimeSpan.FromSeconds(1));
+        Assert.Contains((await ToListAsync(provider.GetSigningKeys(tenant), ct))[0].KeyId, held);
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("v2", (await ToListAsync(provider.GetSigningKeys(tenant), ct))[0].KeyId);
     }
 
     private static (ExternalKeysProvider Provider, TenantDefinition Tenant) Provider(
