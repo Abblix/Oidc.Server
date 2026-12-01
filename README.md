@@ -147,6 +147,9 @@ The [Getting Started Guide](https://www.abblix.com/en/docs/getting-started-guide
 ### Shared Signals
 [A working Shared Signals transmitter and receiver for ASP.NET Core](https://www.abblix.com/en/docs/shared-signals-guide) shows two hosts exchanging a signed Security Event Token over HTTPS, each verifying the other.
 
+### Client ID Metadata Documents
+A client can use the HTTPS URL of its metadata document as its `client_id` instead of registering first. To accept such clients, call `AddClientIdMetadataDocuments()` on the result of `AddOidcServices`; the server metadata then advertises `client_id_metadata_document_supported`. The feature is based on [draft-ietf-oauth-client-id-metadata-document-03](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03) and is experimental, so using it in code raises the `ABX9001` diagnostic until you suppress it. The [package README](src/Abblix.Oidc.Server/README.md#client-id-metadata-documents) has a code sample and the options, and [Securing an MCP Server](https://www.abblix.com/en/docs/securing-an-mcp-server#admit-mcp-clients-with-cimd) shows how to admit MCP clients this way.
+
 The [Documentation](https://www.abblix.com/en/docs/introduction-to-abblix-oidc-server) site covers configuration, deployment, the API reference and the OpenID Connect standard itself.
 
 ## 💎 Abblix Account
