@@ -127,7 +127,7 @@ The first four packages below come with the server. The rest are optional: add e
 
 [![OpenID Foundation Certification](https://resources.abblix.com/imgs/svg/abblix-oidc-server-openid-foundation-certification-mark.svg)](https://oidc.abblix.com/certified-profiles)
 
-Versions 1.x and 2.x are certified by the OpenID Foundation in every OpenID Connect provider profile and every logout profile, and 3.x is being prepared for certification; every 3.x release runs the same conformance plans. The [certified profiles](https://oidc.abblix.com/certified-profiles) page links each official test result.
+The OpenID Foundation has certified versions 1.x, 2.x and 3.x for all seven OpenID Provider profiles and all four logout profiles. Every 3.x release runs the same conformance plans. The [certified profiles](https://oidc.abblix.com/certified-profiles) page links each official test result.
 
 ## ⬆️ Upgrading
 
