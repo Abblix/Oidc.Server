@@ -62,6 +62,7 @@ public sealed class ConfigurationHandler(
 	public async Task<ConfigurationResponse> HandleAsync(TenantDefinition tenant)
 	{
 		var requestObjectEncryption = await RequestObjectEncryptionAsync(tenant);
+		var canIssue = await IssuanceFilterAsync(tenant);
 
 		// The token, revocation and introspection endpoints authenticate their callers with this one authenticator,
 		// so each lists the methods the token endpoint does, the introspection endpoint's narrowed by the same rule
@@ -111,7 +112,8 @@ public sealed class ConfigurationHandler(
 
 			// JARM (JWT Secured Authorization Response Mode) is always available - a client opts in per request
 			// by selecting a *.jwt response mode - so the supported algorithms are advertised unconditionally.
-			AuthorizationSigningAlgValuesSupported = Signing(tenant, jwtAlgorithms.AuthorizationSigningAlgValuesSupported),
+			AuthorizationSigningAlgValuesSupported =
+				Signing(tenant, jwtAlgorithms.AuthorizationSigningAlgValuesSupported.Where(canIssue)),
 			AuthorizationEncryptionAlgValuesSupported =
 				KeyManagement(tenant, jwtAlgorithms.AuthorizationEncryptionAlgValuesSupported),
 			AuthorizationEncryptionEncValuesSupported = jwtAlgorithms.AuthorizationEncryptionEncValuesSupported,
@@ -119,7 +121,7 @@ public sealed class ConfigurationHandler(
 			// RFC 9701 JWT introspection responses are always available - a client opts in per request via Accept and
 			// its registered introspection_signed_response_alg - so the supported algorithms are advertised unconditionally.
 			IntrospectionSigningAlgValuesSupported =
-				SigningOrPlain(tenant, jwtAlgorithms.IntrospectionSigningAlgValuesSupported),
+				SigningOrPlain(tenant, jwtAlgorithms.IntrospectionSigningAlgValuesSupported.Where(canIssue)),
 			IntrospectionEncryptionAlgValuesSupported =
 				KeyManagement(tenant, jwtAlgorithms.IntrospectionEncryptionAlgValuesSupported),
 			IntrospectionEncryptionEncValuesSupported = jwtAlgorithms.IntrospectionEncryptionEncValuesSupported,
@@ -144,8 +146,8 @@ public sealed class ConfigurationHandler(
 				: null,
 
 			TokenEndpointAuthSigningAlgValuesSupported = WhereAssertionMethod(authenticationMethods, assertionAlgorithms),
-			IdTokenSigningAlgValuesSupported = Signing(tenant, jwtAlgorithms.SignedResponseAlgorithmsSupported),
-			UserInfoSigningAlgValuesSupported = SigningOrPlain(tenant, jwtAlgorithms.SignedResponseAlgorithmsSupported),
+			IdTokenSigningAlgValuesSupported = Signing(tenant, jwtAlgorithms.SignedResponseAlgorithmsSupported.Where(canIssue)),
+			UserInfoSigningAlgValuesSupported = SigningOrPlain(tenant, jwtAlgorithms.SignedResponseAlgorithmsSupported.Where(canIssue)),
 			// RFC 9449 section 5.1: the metadata is there "to signal support for DPoP in general", so a tenant whose
 			// profile refuses DPoP (FAPI 1.0 Part 2 section 8.2) does not carry it
 			DpopSigningAlgValuesSupported = SecurityProfileRequirements.For(tenant, client: null).RequireCertificateBoundTokens
@@ -200,6 +202,12 @@ public sealed class ConfigurationHandler(
 	/// </summary>
 	private string[] WhereEnabled(OidcEndpoints endpoint, string[] methods)
 		=> options.Value.EnabledEndpoints.HasFlag(endpoint) ? methods : [];
+
+	private Task<Func<string?, bool>> IssuanceFilterAsync(TenantDefinition tenant)
+		=> serviceKeys.MlDsaIssuanceFilterAsync(tenant, Signing(tenant,
+			jwtAlgorithms.SignedResponseAlgorithmsSupported
+				.Concat(jwtAlgorithms.AuthorizationSigningAlgValuesSupported)
+				.Concat(jwtAlgorithms.IntrospectionSigningAlgValuesSupported)));
 
 	/// <summary>
 	/// The key management algorithms a client can encrypt a request object to <paramref name="tenant"/> under: those

@@ -49,4 +49,11 @@ internal sealed class MeasuredJsonWebTokenSigner(IJsonWebTokenSigner inner, Oidc
         IAsyncEnumerable<JsonWebKey> signingKeys,
         CancellationToken cancellationToken = default)
         => inner.ValidateAsync(jwt, header, signingKeys, cancellationToken);
+
+    Task<JwtValidationError?> IJsonWebTokenSigner.ValidateWithPolicyAsync(
+        string[] jwt,
+        JsonWebTokenHeader header,
+        IAsyncEnumerable<JsonWebKey> signingKeys,
+        bool allowPlatformMlDsa)
+        => inner.ValidateWithPolicyAsync(jwt, header, signingKeys, allowPlatformMlDsa);
 }

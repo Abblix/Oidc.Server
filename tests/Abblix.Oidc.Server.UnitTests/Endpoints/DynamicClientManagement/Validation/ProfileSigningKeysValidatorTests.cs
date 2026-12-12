@@ -28,6 +28,20 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validat
 /// </summary>
 public class ProfileSigningKeysValidatorTests
 {
+    [Fact]
+    public async Task MlDsaRegistrationRequiresAUsableKeyOfTheRequestedLevel()
+    {
+        Assert.SkipUnless(System.Security.Cryptography.MLDsa.IsSupported, "The operating system does not provide ML-DSA.");
+        var key = JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa65);
+        var mismatched = key with { PublicKey = JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa65).PublicKey };
+        var tenant = Tenant(ClientSecurityProfile.None);
+        var context = Context(SigningAlgorithms.MLDsa65);
+        Assert.Null(await Validator(key).ValidateAsync(tenant, context));
+        JsonWebKey[] unusableKeys = [Rsa(), key.Sanitize(false), mismatched, JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa44)];
+        foreach (var unusable in unusableKeys)
+            Assert.Equal(ErrorCodes.InvalidClientMetadata, (await Validator(unusable).ValidateAsync(tenant, context))?.Error);
+    }
+
     private static TenantDefinition Tenant(ClientSecurityProfile profile)
         => new TestIssuer { DefaultSecurityProfile = profile }.ToTenant();
 

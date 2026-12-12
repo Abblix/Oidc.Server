@@ -87,6 +87,9 @@ public class AuthServiceJwtValidator(
 			{
 				Options = options,
 				TokenTypes = tokenTypes,
+				// This reader accepts the server's own signatures, including tokens issued before a key rotation.
+				// The requested token type, the client's profile and this issuer's signing keys still apply.
+				TrustIssuerMlDsaKeys = true,
 				ValidateIssuer = issuer => ValidateIssuerAsync(tenant, issuer),
 				ValidateAudience = audiences => ValidateAudienceAsync(tenant, audiences),
 				ResolveIssuerSigningKeys = _ => serviceKeysProvider.GetSigningKeys(tenant),
