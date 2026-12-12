@@ -19,9 +19,9 @@ internal static class MlDsaParameters
         : [];
 
     /// <summary>Whether the host explicitly allows this algorithm for an incoming signature.</summary>
-    public static bool CanVerify(string? algorithm, IReadOnlySet<string>? allowed)
-        => algorithm != null && IsSupported(algorithm) && allowed != null
-            && allowed.Contains(algorithm, StringComparer.Ordinal);
+    public static bool CanVerify(string? algorithm, IReadOnlySet<string>? allowed, bool trustIssuerKey)
+        => algorithm != null && IsSupported(algorithm)
+            && (allowed is { Count: > 0 } ? allowed.Contains(algorithm, StringComparer.Ordinal) : trustIssuerKey);
 
     private static bool IsSupported(string algorithm) => For(algorithm) != null && MLDsa.IsSupported;
 

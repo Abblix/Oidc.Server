@@ -19,7 +19,9 @@ internal sealed class JwsAlgorithmValidator(SigningAlgorithmsProvider signingAlg
         signingAlgorithms.Algorithms.ToHashSet(StringComparer.Ordinal);
 
     internal static bool AllowsPlatformMlDsa(JsonWebToken token, ValidationParameters parameters)
-        => MlDsaParameters.CanVerify(token.Header.Algorithm, parameters.AllowedSigningAlgorithms);
+        => MlDsaParameters.CanVerify(token.Header.Algorithm, parameters.AllowedSigningAlgorithms,
+            parameters.TrustIssuerMlDsaKeys && parameters.ResolveIssuerSigningKeys != null
+            && !parameters.Options.HasFlag(ValidationOptions.UseEmbeddedVerificationKey));
 
     /// <summary>
     /// Refuses an <c>alg</c> that is missing, outside the registered taxonomy, unsigned where signatures are

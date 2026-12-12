@@ -155,6 +155,55 @@ public class MlDsaSignatureTests
         return services.BuildServiceProvider();
     }
 
+    [Fact]
+    public async Task ServerPolicy_TrustsOnlyIssuerKeysWithinTheAllowedAlgorithms()
+    {
+        Assert.SkipUnless(MLDsa.IsSupported, "The operating system does not provide ML-DSA.");
+        using var provider = DefaultProvider();
+        var key = JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa65);
+        var publicKey = key.Sanitize(false);
+        var token = new JsonWebToken { Payload = { Issuer = "https://issuer.example" } };
+        token.Header.SetVerificationKey(publicKey);
+        var jwt = await provider.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(token, key);
+        var validator = provider.GetRequiredService<IJsonWebTokenValidator>();
+        var lookups = 0;
+        var own = new ValidationParameters
+        {
+            TokenTypes = TokenTypePolicy.CheckedByCaller,
+            Options = ValidationOptions.RequireValidSignedTokens,
+            TrustIssuerMlDsaKeys = true,
+            ResolveIssuerSigningKeys = _ => { ++lookups; return publicKey.ToAsync(); },
+        };
+        foreach (var refused in new[]
+                 {
+                     own with { TrustIssuerMlDsaKeys = false },
+                     own with { AllowedSigningAlgorithms = new HashSet<string> { SigningAlgorithms.RS256 } },
+                     own with { ResolveIssuerSigningKeys = null },
+                     own with { Options = own.Options | ValidationOptions.UseEmbeddedVerificationKey },
+                 })
+        {
+            Assert.True((await validator.ValidateAsync(jwt, refused)).TryGetFailure(out var error));
+            Assert.Equal(JwtError.InvalidAlgorithm, error.Error);
+        }
+        Assert.Equal(0, lookups);
+        Assert.True((await validator.ValidateAsync(jwt, own)).TryGetSuccess(out _));
+        Assert.Equal(1, lookups);
+    }
+
+    [Fact]
+    public async Task RegisteredSigner_SelectsPrivateKeyAfterPublicVerificationKey()
+    {
+        Assert.SkipUnless(MLDsa.IsSupported, "The operating system does not provide ML-DSA.");
+        var services = new ServiceCollection();
+        services.AddJsonWebTokens();
+        services.AddMlDsaSignatures();
+        using var provider = services.BuildServiceProvider();
+        var key = JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa44);
+        var candidates = new[] { key.Sanitize(false), key }.ToAsyncEnumerable();
+        var signing = provider.GetRequiredService<SigningAlgorithmsProvider>();
+        Assert.Same(key, await candidates.FirstByAlgorithmAsync(key.Algorithm, null, signing.CanSign));
+    }
+
     [Theory]
     [InlineData(SigningAlgorithms.MLDsa44)]
     [InlineData(SigningAlgorithms.MLDsa65)]

@@ -21,10 +21,8 @@ internal sealed class MlDsaSigner(string algorithm) : ISignatureAlgorithm<Algori
     /// <inheritdoc/>
     public bool Accepts(AlgorithmKeyPair key)
     {
-        if (!HasValidParameters(key))
+        if (key.PrivateSeed == null || !HasValidParameters(key))
             return false;
-        if (key.PrivateSeed == null)
-            return true;
 
         using var signer = MLDsa.ImportMLDsaPrivateSeed(_parameters, key.PrivateSeed);
         return MatchesPublicKey(signer, key);
