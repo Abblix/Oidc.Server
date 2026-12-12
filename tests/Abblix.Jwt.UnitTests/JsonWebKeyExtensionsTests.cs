@@ -166,12 +166,11 @@ public class JsonWebKeyExtensionsTests
         => Assert.True(RegisteredAlgorithms.Signing.CanSign(new OctetJsonWebKey { KeyId = "held" }, SigningAlgorithms.HS512));
 
     /// <summary>
-    /// Every signing algorithm this library recognizes, except "none", is registered and accepted by some key, so an
-    /// algorithm added to the catalog fails this test until its signer is registered for a key type.
+    /// Every signature algorithm enabled by default accepts at least one key without a declared algorithm.
     /// </summary>
     [Theory]
-    [MemberData(nameof(RecognizedAlgorithms))]
-    public void EveryRecognizedAlgorithm_IsMetBySomeKey(string algorithm)
+    [MemberData(nameof(DefaultAlgorithms))]
+    public void EveryDefaultAlgorithm_IsMetBySomeKey(string algorithm)
     {
         JsonWebKey[] keys =
         [
@@ -185,11 +184,6 @@ public class JsonWebKeyExtensionsTests
         Assert.Contains(keys, key => RegisteredAlgorithms.Signing.CanSign(key with { Algorithm = null }, algorithm));
     }
 
-    public static TheoryData<string> RecognizedAlgorithms
-    {
-        get
-        {
-            return new TheoryData<string>(SigningAlgorithms.Known.Where(algorithm => algorithm != SigningAlgorithms.None));
-        }
-    }
+    public static TheoryData<string> DefaultAlgorithms
+        => new(RegisteredAlgorithms.Signing.Algorithms.Where(algorithm => algorithm != SigningAlgorithms.None));
 }

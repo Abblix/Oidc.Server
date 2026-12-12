@@ -96,6 +96,15 @@ public static class SigningAlgorithms
 	/// </summary>
 	public const string HS512 = "HS512";
 
+	/// <summary>ML-DSA with parameter set 44 (RFC 9964).</summary>
+	public const string MLDsa44 = "ML-DSA-44";
+
+	/// <summary>ML-DSA with parameter set 65 (RFC 9964).</summary>
+	public const string MLDsa65 = "ML-DSA-65";
+
+	/// <summary>ML-DSA with parameter set 87 (RFC 9964).</summary>
+	public const string MLDsa87 = "ML-DSA-87";
+
 	/// <summary>
 	/// The set of every <c>alg</c> identifier this library recognizes. Per RFC 7515 section 5.3 and
 	/// section 10.13 the comparison is byte-exact, so case-variants like <c>None</c>/<c>NONE</c> are
@@ -110,5 +119,6 @@ public static class SigningAlgorithms
 		PS256, PS384, PS512,
 		ES256, ES384, ES512,
 		HS256, HS384, HS512,
+		MLDsa44, MLDsa65, MLDsa87,
 	};
 }

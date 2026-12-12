@@ -48,7 +48,14 @@ public static class HashCalculator
             [SigningAlgorithms.PS512] = SHA512.HashData,
             [SigningAlgorithms.ES512] = SHA512.HashData,
             [SigningAlgorithms.HS512] = SHA512.HashData,
+
+            // OpenID Connect Token Hash Algorithm Implementer's Guide, draft 00, section 2.
+            [SigningAlgorithms.MLDsa44] = MlDsaDigest,
+            [SigningAlgorithms.MLDsa65] = MlDsaDigest,
+            [SigningAlgorithms.MLDsa87] = MlDsaDigest,
         }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static byte[] MlDsaDigest(byte[] input) => Shake256.HashData(input, 64);
 
     /// <summary>
     /// Returns the base64url-encoded left-most half of <paramref name="value"/>'s digest, or
@@ -57,8 +64,7 @@ public static class HashCalculator
     /// <param name="signingAlgorithm">The <c>alg</c> from the ID Token's JOSE header.</param>
     /// <param name="value">The access token, authorization code or state to bind.</param>
     /// <remarks>
-    /// The pairing is by digest size rather than by signature family, because every JWS algorithm name
-    /// ends in the size of the hash it uses: RS256, PS256, ES256 and HS256 all pair with SHA-256, and
+    /// The RFC 7518 algorithms name their digest size: RS256, PS256, ES256 and HS256 all pair with SHA-256, and
     /// so on up. ES512 is the one that looks irregular and is not - it signs with SHA-512, matching its
     /// name rather than its P-521 curve.
     /// A null result is a real answer, not a failure to compute: <c>none</c> has no digest, and neither

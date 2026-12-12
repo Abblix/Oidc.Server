@@ -123,16 +123,31 @@ public class HashCalculatorTests
     }
 
     /// <summary>
-    /// Every signing algorithm this library recognizes, except "none", has a digest paired with it, so an
-    /// algorithm added to <see cref="SigningAlgorithms.Known"/> fails here until its pairing is written down.
+    /// The OpenID Connect Token Hash Algorithm Implementer's Guide, draft 00, section 3
+    /// gives this at_hash for each of the ML-DSA parameter sets.
+    /// </summary>
+    [Theory]
+    [InlineData(SigningAlgorithms.MLDsa44)]
+    [InlineData(SigningAlgorithms.MLDsa65)]
+    [InlineData(SigningAlgorithms.MLDsa87)]
+    public void MlDsaHash_MatchesPublishedExample(string algorithm)
+    {
+        Assert.SkipUnless(Shake256.IsSupported, "The operating system does not provide SHAKE256.");
+        const string accessToken = "YmJiZTAwYmYtMzgyOC00NzhkLTkyOTItNjJjNDM3MGYzOWIy9sFhvH8K_x8UIHj1osisS57f5DduL";
+        Assert.Equal("sB_U72jyb0WgtX8TsVoqJnm6CD295W9gfSDRxkilB3I", HashCalculator.Compute(algorithm, accessToken));
+    }
+
+    /// <summary>
+    /// Every signed algorithm has a paired digest on a platform that supports it.
     /// </summary>
     [Theory]
     [MemberData(nameof(SigningAlgorithmsWithDigest))]
-    public void EveryRecognizedSigningAlgorithm_HasPairedDigest(string algorithm)
+    public void AlgorithmWithPairedDigest_YieldsValue(string algorithm)
     {
         Assert.NotNull(HashCalculator.Compute(algorithm, "any-value"));
     }
 
     public static TheoryData<string> SigningAlgorithmsWithDigest
-        => new(SigningAlgorithms.Known.Where(algorithm => algorithm != SigningAlgorithms.None));
+        => new(SigningAlgorithms.Known.Where(algorithm => algorithm != SigningAlgorithms.None
+            && (MlDsaParameters.For(algorithm) is null || Shake256.IsSupported)));
 }

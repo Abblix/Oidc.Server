@@ -13,13 +13,16 @@ namespace Abblix.Jwt;
 /// The link of the JWS validation chain that decides whether the token's <c>alg</c> may be used at all, before any
 /// signature is checked under it.
 /// </summary>
-internal static class JwsAlgorithmValidator
+internal sealed class JwsAlgorithmValidator(SigningAlgorithmsProvider signingAlgorithms)
 {
+    private readonly IReadOnlySet<string> _registeredAlgorithms =
+        signingAlgorithms.Algorithms.ToHashSet(StringComparer.Ordinal);
+
     /// <summary>
     /// Refuses an <c>alg</c> that is missing, outside the registered taxonomy, unsigned where signatures are
     /// required, or outside the caller's allowlist. Returns the token unchanged otherwise.
     /// </summary>
-    public static Result<JsonWebToken, JwtValidationError> Validate(
+    public Result<JsonWebToken, JwtValidationError> Validate(
         JsonWebToken token,
         ValidationParameters parameters)
     {
@@ -50,6 +53,9 @@ internal static class JwsAlgorithmValidator
         {
             return new JwtValidationError(JwtError.InvalidAlgorithm, "Unsigned tokens are not allowed");
         }
+
+        if (!_registeredAlgorithms.Contains(algorithm))
+            return new JwtValidationError(JwtError.InvalidAlgorithm, $"Signing algorithm '{algorithm}' is disabled.");
 
         // Optional caller-supplied algorithm whitelist, checked before the signer is resolved so a
         // policy violation gets its own error rather than the looser signer-resolution failure.

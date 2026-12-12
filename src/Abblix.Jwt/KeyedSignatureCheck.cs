@@ -51,6 +51,7 @@ internal sealed partial class KeyedSignatureCheck(ILogger<KeyedSignatureCheck> l
                     => Unimportable($"the curve {ecKey.Curve} is not supported"),
                 EllipticCurveJsonWebKey ecKey => ValidateBy(ecKey),
                 OctetJsonWebKey octetKey => ValidateBy(octetKey),
+                AlgorithmKeyPair akp => ValidateBy(akp),
                 _ => false,
             };
         }

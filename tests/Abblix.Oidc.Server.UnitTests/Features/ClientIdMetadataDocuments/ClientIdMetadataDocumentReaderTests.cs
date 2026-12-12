@@ -182,6 +182,22 @@ public class ClientIdMetadataDocumentReaderTests
     [InlineData("""{"jwks":{"keys":[{"kty":"oct","k":"c2VjcmV0"}]}}""")]
     public void ADocumentCarryingASecret_IsRefused(string json) => AssertRefused(Document(json));
 
+    [Fact]
+    public void AnAkpInClientMetadata_MustContainOnlyPublicMaterial()
+    {
+        var key = new JsonObject
+        {
+            ["kty"] = "AKP",
+            ["alg"] = "ML-DSA-44",
+            ["pub"] = System.Buffers.Text.Base64Url.EncodeToString(new byte[1312]),
+        };
+        var document = Document();
+        document["jwks"] = new JsonObject { ["keys"] = new JsonArray(key) };
+        Read(document);
+        key["priv"] = System.Buffers.Text.Base64Url.EncodeToString(new byte[32]);
+        AssertRefused(document);
+    }
+
     /// <summary>
     /// Section 5: with neither member the server "MUST assume the token endpoint authentication method of none", and it
     /// "MUST NOT apply the default value of token_endpoint_auth_method defined in Section 2 of [RFC7591]".
