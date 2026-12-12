@@ -66,7 +66,7 @@ internal sealed class JwsAlgorithmValidator(SigningAlgorithmsProvider signingAlg
         // required - so a caller branching on the category cannot tell which it met. One that
         // guesses advises widening an allowlist over a token that names no algorithm at all.
         if (parameters.AllowedSigningAlgorithms is { Count: > 0 } whitelist
-            && !whitelist.Contains(algorithm))
+            && !whitelist.Contains(algorithm, StringComparer.Ordinal))
         {
             return new JwtValidationError(
                 JwtError.InvalidAlgorithm,

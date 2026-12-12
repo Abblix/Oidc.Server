@@ -11,15 +11,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Jwt;
 
-/// <summary>Registers RFC 9964 signature algorithms.</summary>
-public static class MlDsaServiceCollectionExtensions
+internal static class MlDsaServiceCollectionExtensions
 {
-    /// <summary>Enables the three RFC 9964 ML-DSA signature algorithms for local signing and verification.</summary>
-    /// <exception cref="PlatformNotSupportedException">The runtime cannot provide ML-DSA.</exception>
-    public static IServiceCollection AddMlDsaSignatures(this IServiceCollection services)
+    internal static IServiceCollection AddPlatformSignatureAlgorithms(this IServiceCollection services)
     {
         if (!MLDsa.IsSupported)
-            throw new PlatformNotSupportedException("ML-DSA signing and verification require operating system support for ML-DSA.");
+            return services;
 
         return services
             .AddSignatureAlgorithm<AlgorithmKeyPair, MlDsaSigner>(SigningAlgorithms.MLDsa44)

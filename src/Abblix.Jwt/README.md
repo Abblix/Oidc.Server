@@ -69,9 +69,7 @@ On a platform with ML-DSA support, generate a signing key with
 
 `services.AddJsonWebTokens()` registers all three ML-DSA algorithms when the operating system supports them.
 To verify a token, supply the trusted issuer's public keys. Set `ValidationParameters.AllowedSigningAlgorithms`
-to restrict which signature algorithms your application accepts. Hosts that require ML-DSA can still call
-`services.AddMlDsaSignatures()` to fail at startup with
-`PlatformNotSupportedException` when the operating system lacks ML-DSA. [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)
+to restrict which signature algorithms your application accepts. [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)
 
 Two further key-management families ship and stay off until a host asks for them, each because of a
 cost the default should not impose. `AddRsaPkcs1KeyManagement()` enables RSA1_5. `AddPbes2KeyManagement()`
