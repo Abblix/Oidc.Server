@@ -120,13 +120,13 @@ jobs:
       pull-requests: read
     steps:
       - name: Harden runner (audit egress)
-        uses: step-security/harden-runner@8d3c67de8e2fe68ef647c8db1e6a09f647780f40 # v2.19.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
           disable-telemetry: true
 
         timeout-minutes: 3
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # MinVer needs the full commit history and tag refs to derive
           # the version. fetch-depth: 0 disables shallow clone.
@@ -135,7 +135,7 @@ jobs:
 
         timeout-minutes: 3
       - name: Setup .NET
-        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           # No version here on purpose: with dotnet-version absent the action installs what
           # global.json names, which is the same file the local build resolves against. Naming a
@@ -150,7 +150,7 @@ jobs:
       # cache any job on the branch can write. The lookup only tells whether develop's entry exists already
       - name: Look up the NuGet packages cache
         id: nuget-cache
-        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.sln', '**/*.slnx', '**/Directory.Packages.props', '**/packages.lock.json') }}
@@ -164,7 +164,7 @@ jobs:
       # while an entry saved by a pull request is visible to that pull request alone
       - name: Save NuGet packages cache
         if: github.ref == 'refs/heads/develop' && steps.nuget-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ steps.nuget-cache.outputs.cache-primary-key }}

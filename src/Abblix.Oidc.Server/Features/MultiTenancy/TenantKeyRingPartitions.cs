@@ -6,7 +6,6 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using System.Diagnostics.CodeAnalysis;
 using Abblix.Jwt.ExternalKeys;
 using Abblix.Oidc.Server.Common.Configuration;
 using Microsoft.Extensions.Options;
@@ -26,7 +25,7 @@ public sealed class TenantKeyRingPartitions(
     IOptions<OidcOptions> options) : IKeyRingPartitions
 {
     /// <inheritdoc />
-    public IReadOnlyCollection<string> Kept => [..catalog.ServedTenants.Select(TenantKey.PartitionOf)];
+    public IReadOnlyCollection<string> Kept => GetPartitions(catalog.ServedTenants);
 
     /// <inheritdoc />
     /// <remarks>
@@ -34,5 +33,8 @@ public sealed class TenantKeyRingPartitions(
     /// add a tenant while the server runs.
     /// </remarks>
     public IReadOnlyCollection<string>? Fixed
-        => store is OptionsTenantStore ? [..options.Value.Tenants.Select(TenantKey.PartitionOf)] : null;
+        => store is OptionsTenantStore ? GetPartitions(options.Value.Tenants) : null;
+
+    private static string[] GetPartitions(IEnumerable<TenantDefinition> tenants)
+        => [..tenants.Select(TenantKey.PartitionOf)];
 }

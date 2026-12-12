@@ -205,8 +205,8 @@ $SuiteProjectApi = 'https://gitlab.com/api/v4/projects/openid%2Fconformance-suit
 $SuiteImages = @('openid/conformance-suite', 'openid/conformance-suite/nginx')
 
 $RuntimeImage = 'mcr.microsoft.com/dotnet/aspnet:11.0'
-$ProbeImage = 'curlimages/curl:8.10.1'
-$RunnerImage = 'python:3.12-slim'
+$ProbeImage = 'curlimages/curl:8.24.0'
+$RunnerImage = 'python:3.15-slim'
 
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
 $HostName = switch ($Adapter) {

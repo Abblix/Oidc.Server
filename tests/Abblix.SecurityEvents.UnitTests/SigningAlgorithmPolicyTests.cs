@@ -320,13 +320,13 @@ public class SigningAlgorithmPolicyTests
 
         caller[0] = SigningAlgorithms.None;
 
-        Assert.DoesNotContain(SigningAlgorithms.None, options.EffectiveSigningAlgorithms);
+        Assert.DoesNotContain(SigningAlgorithms.None, options.GetEffectiveSigningAlgorithms());
 
         // And the way out, which the inbound copy alone leaves open: what the getter hands back is a copy
         // too, so writing into it does not reach the signer.
         options.AllowedSigningAlgorithms[0] = SigningAlgorithms.None;
 
-        Assert.DoesNotContain(SigningAlgorithms.None, options.EffectiveSigningAlgorithms);
+        Assert.DoesNotContain(SigningAlgorithms.None, options.GetEffectiveSigningAlgorithms());
     }
 
     /// <summary>
@@ -352,7 +352,7 @@ public class SigningAlgorithmPolicyTests
         configuration.Bind(options);
 
         Assert.Equal([SigningAlgorithms.ES256], options.AllowedSigningAlgorithms!);
-        Assert.Equal([SigningAlgorithms.ES256], options.EffectiveSigningAlgorithms);
+        Assert.Equal([SigningAlgorithms.ES256], options.GetEffectiveSigningAlgorithms());
     }
 
     /// <summary>

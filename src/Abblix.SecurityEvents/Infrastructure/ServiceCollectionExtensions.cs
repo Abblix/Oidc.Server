@@ -83,7 +83,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ISecurityEventTokenVerifier>(provider => new DefaultSecurityEventTokenVerifier(
             provider.GetRequiredService<IJsonWebTokenValidator>(),
             provider.GetRequiredService<IIssuerKeyResolver>(),
-            provider.GetRequiredService<IOptions<SecurityEventsOptions>>().Value.EffectiveSigningAlgorithms));
+            provider.GetRequiredService<IOptions<SecurityEventsOptions>>().Value.GetEffectiveSigningAlgorithms()));
 
         services.TryAddSingleton<ISecurityEventTokenSigner>(provider =>
         {
@@ -93,7 +93,7 @@ public static class ServiceCollectionExtensions
                 ? new DefaultSecurityEventTokenSigner(
                     provider.GetRequiredService<IJsonWebTokenCreator>(),
                     signingKeySource,
-                    options.EffectiveSigningAlgorithms)
+                    options.GetEffectiveSigningAlgorithms())
                 : throw new InvalidOperationException(
                     $"Signing needs a key: set {nameof(SecurityEventsOptions)}."
                     + $"{nameof(SecurityEventsOptions.SigningKeySource)} in {nameof(AddSecurityEvents)}, or "
