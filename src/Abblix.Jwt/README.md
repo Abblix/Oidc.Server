@@ -62,10 +62,15 @@ The payload is a `JsonObject` underneath, so claims keep their JSON types - numb
 - Key management: RSA-OAEP, RSA-OAEP-256, AES-GCM key wrapping (A128GCMKW/A192GCMKW/A256GCMKW), direct encryption (dir).
 - Content encryption: A128CBC-HS256, A192CBC-HS384, A256CBC-HS512, A128GCM, A192GCM, A256GCM.
 
-Call `services.AddMlDsaSignatures()` to enable ML-DSA-44, ML-DSA-65 and ML-DSA-87. Registration throws
-`PlatformNotSupportedException` if the operating system cannot provide ML-DSA. Read an AKP signing key
-with `JsonSerializer.Deserialize<JsonWebKey>(json)`. When publishing a JWKS, use `key.Sanitize(false)`
-to include the public key and omit the private seed. [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)
+On a platform with ML-DSA support, generate a signing key with
+`JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa65)` or import an AKP with
+`JsonSerializer.Deserialize<JsonWebKey>(json)`. Pass the private key to `IssueAsync` and publish
+`key.Sanitize(false)` in your JWKS. The factory also accepts ML-DSA-44 and ML-DSA-87.
+
+To accept one of these algorithms from a trusted issuer, include its name in
+`ValidationParameters.AllowedSigningAlgorithms` and supply the issuer's public keys.
+`services.AddMlDsaSignatures()` registers all three as ordinary signature algorithms and throws
+`PlatformNotSupportedException` when the operating system lacks ML-DSA. [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)
 
 Two further key-management families ship and stay off until a host asks for them, each because of a
 cost the default should not impose. `AddRsaPkcs1KeyManagement()` enables RSA1_5. `AddPbes2KeyManagement()`

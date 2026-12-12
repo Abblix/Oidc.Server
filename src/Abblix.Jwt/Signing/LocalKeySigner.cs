@@ -42,7 +42,7 @@ internal sealed class LocalKeySigner(IServiceProvider serviceProvider) : IDataSi
             RsaJsonWebKey rsaKey => SignBy(rsaKey, algorithm, data),
             EllipticCurveJsonWebKey ecKey => SignBy(ecKey, algorithm, data),
             OctetJsonWebKey octetKey => SignBy(octetKey, algorithm, data),
-            AlgorithmKeyPair akp => SignBy(akp, algorithm, data),
+            AlgorithmKeyPair akp => serviceProvider.SignWithAkp(akp, algorithm, data),
             _ => throw new InvalidOperationException($"No signer registered for key type: {key.GetType().Name}"),
         };
 
@@ -51,8 +51,5 @@ internal sealed class LocalKeySigner(IServiceProvider serviceProvider) : IDataSi
 
     private byte[] SignBy<TJsonWebKey>(TJsonWebKey jwk, string algorithm, byte[] data)
         where TJsonWebKey : JsonWebKey
-    {
-        var signer = serviceProvider.GetRequiredKeyedService<ISignatureAlgorithm<TJsonWebKey>>(algorithm);
-        return signer.Sign(jwk, data);
-    }
+        => serviceProvider.SignRegistered(jwk, algorithm, data);
 }

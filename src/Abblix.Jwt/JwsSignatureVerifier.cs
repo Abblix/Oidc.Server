@@ -30,7 +30,8 @@ internal sealed partial class JwsSignatureVerifier(
         string[] jwt,
         JsonWebTokenHeader header,
         IAsyncEnumerable<JsonWebKey> signingKeys,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool allowPlatformMlDsa = false)
     {
         // Per RFC 7515 Section 4.1.1, 'alg' parameter in JWT header is REQUIRED
         var algorithm = header.Algorithm;
@@ -88,7 +89,7 @@ internal sealed partial class JwsSignatureVerifier(
         if (!JwsSigningInput.TryRead(jwt, out var signingInput, out var signature))
             return new JwtValidationError(JwtError.MalformedToken, "Invalid signature encoding");
 
-        if (!candidates.Any(key => signatureCheck.Verify(key, algorithm, signingInput, signature)))
+        if (!candidates.Any(key => signatureCheck.Verify(key, algorithm, signingInput, signature, allowPlatformMlDsa)))
         {
             // Said here because this is the last place holding the keys. A key below the floor is refused
             // by its signer without verifying - which is right, and indistinguishable downstream from a
