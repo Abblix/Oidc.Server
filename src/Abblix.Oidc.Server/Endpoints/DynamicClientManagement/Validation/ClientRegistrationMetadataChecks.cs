@@ -20,7 +20,7 @@ internal static class ClientRegistrationMetadataChecks
     /// step first, since the metadata a trusted statement carries replaces the request's (RFC 7591 section 3.1.1) and
     /// every check after it judges the values the client is registered with, then <see cref="MetadataDocument"/>.
     /// </summary>
-    public static ServiceDescriptor[] Registration =>
+    public static ServiceDescriptor[] CreateRegistrationChecks() =>
     [
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, SoftwareStatementValidator>(),
         ..MetadataDocument,
