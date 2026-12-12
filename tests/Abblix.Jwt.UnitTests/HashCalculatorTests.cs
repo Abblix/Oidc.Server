@@ -115,9 +115,6 @@ public class HashCalculatorTests
     /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.None)]
-    [InlineData(SigningAlgorithms.MLDsa44)]
-    [InlineData(SigningAlgorithms.MLDsa65)]
-    [InlineData(SigningAlgorithms.MLDsa87)]
     [InlineData("EdDSA")]
     [InlineData("")]
     public void AlgorithmWithNoPairedDigest_YieldsNull(string algorithm)
@@ -126,8 +123,22 @@ public class HashCalculatorTests
     }
 
     /// <summary>
-    /// Each known signing algorithm has an explicit digest policy. RFC 9964 does not assign
-    /// an OpenID Connect hash claim digest to any of its ML-DSA algorithms.
+    /// The OpenID Connect Token Hash Algorithm Implementer's Guide, draft 00, section 3
+    /// gives this at_hash for each of the ML-DSA parameter sets.
+    /// </summary>
+    [Theory]
+    [InlineData(SigningAlgorithms.MLDsa44)]
+    [InlineData(SigningAlgorithms.MLDsa65)]
+    [InlineData(SigningAlgorithms.MLDsa87)]
+    public void MlDsaHash_MatchesPublishedExample(string algorithm)
+    {
+        Assert.SkipUnless(Shake256.IsSupported, "The operating system does not provide SHAKE256.");
+        const string accessToken = "YmJiZTAwYmYtMzgyOC00NzhkLTkyOTItNjJjNDM3MGYzOWIy9sFhvH8K_x8UIHj1osisS57f5DduL";
+        Assert.Equal("sB_U72jyb0WgtX8TsVoqJnm6CD295W9gfSDRxkilB3I", HashCalculator.Compute(algorithm, accessToken));
+    }
+
+    /// <summary>
+    /// Every signed algorithm has a paired digest on a platform that supports it.
     /// </summary>
     [Theory]
     [MemberData(nameof(SigningAlgorithmsWithDigest))]
@@ -137,6 +148,6 @@ public class HashCalculatorTests
     }
 
     public static TheoryData<string> SigningAlgorithmsWithDigest
-        => new(SigningAlgorithms.Known.Except([SigningAlgorithms.None, SigningAlgorithms.MLDsa44,
-            SigningAlgorithms.MLDsa65, SigningAlgorithms.MLDsa87]));
+        => new(SigningAlgorithms.Known.Where(algorithm => algorithm != SigningAlgorithms.None
+            && (MlDsaParameters.For(algorithm) is null || Shake256.IsSupported)));
 }

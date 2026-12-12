@@ -133,6 +133,9 @@ public class TenantShapeTests
     /// </summary>
     private static readonly string[] NotWalked =
     [
+        "AlgorithmKeyPair.HasPrivateKey",
+        "AlgorithmKeyPair.HasPublicKey",
+        "AlgorithmKeyPair.KeyType",
         "ClientInfo.ClientType",
         "ClientInfo.EffectiveGrantTypes",
         "ClientInfo.EffectivePkceRequired",

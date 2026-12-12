@@ -24,6 +24,9 @@ public class KeyVaultAlgorithmsTests
         SigningAlgorithms.HS256,
         SigningAlgorithms.HS384,
         SigningAlgorithms.HS512,
+        SigningAlgorithms.MLDsa44,
+        SigningAlgorithms.MLDsa65,
+        SigningAlgorithms.MLDsa87,
     ];
 
     private static readonly string[] AlgorithmsVaultUnwraps =

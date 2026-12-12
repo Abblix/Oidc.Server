@@ -26,6 +26,9 @@ public class TransitSignRequestsTests
         SigningAlgorithms.HS256,
         SigningAlgorithms.HS384,
         SigningAlgorithms.HS512,
+        SigningAlgorithms.MLDsa44,
+        SigningAlgorithms.MLDsa65,
+        SigningAlgorithms.MLDsa87,
     ];
 
     public static TheoryData<string> RecognizedAlgorithms => new(SigningAlgorithms.Known);

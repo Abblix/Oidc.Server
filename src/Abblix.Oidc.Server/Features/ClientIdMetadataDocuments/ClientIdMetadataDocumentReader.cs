@@ -60,6 +60,7 @@ internal sealed class ClientIdMetadataDocumentReader(
     private static readonly string[] PrivateKeyMembers =
     [
         JsonWebKeyPropertyNames.PrivateExponent,
+        JsonWebKeyPropertyNames.PrivateSeed,
         JsonWebKeyPropertyNames.FirstPrimeFactor,
         JsonWebKeyPropertyNames.SecondPrimeFactor,
         JsonWebKeyPropertyNames.FirstFactorCrtExponent,
