@@ -44,7 +44,6 @@ internal sealed class JwsHeaderChain(
 		ValidationParameters parameters)
 		=> JwsCompactParser.Parse(jwtParts)
 			.Bind(token => algorithmValidator.Validate(token, parameters))
-			.BindAsync(token => _signatureValidator.ValidateSignatureAsync(token, jwtParts, parameters,
-                JwsAlgorithmValidator.AllowsPlatformMlDsa(token, parameters)))
+			.BindAsync(token => _signatureValidator.ValidateSignatureAsync(token, jwtParts, parameters))
 			.BindAsync(token => _criticalHeaderValidator.ValidateAsync(token, parameters));
 }

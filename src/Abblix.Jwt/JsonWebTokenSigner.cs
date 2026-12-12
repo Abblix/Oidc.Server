@@ -32,11 +32,4 @@ internal sealed class JsonWebTokenSigner(JwsTokenSigner tokenSigner, JwsSignatur
         IAsyncEnumerable<JsonWebKey> signingKeys,
         CancellationToken cancellationToken = default)
         => signatureVerifier.ValidateAsync(jwt, header, signingKeys, cancellationToken);
-
-    Task<JwtValidationError?> IJsonWebTokenSigner.ValidateWithPolicyAsync(
-        string[] jwt,
-        JsonWebTokenHeader header,
-        IAsyncEnumerable<JsonWebKey> signingKeys,
-        bool allowPlatformMlDsa)
-        => signatureVerifier.ValidateAsync(jwt, header, signingKeys, allowPlatformMlDsa: allowPlatformMlDsa);
 }

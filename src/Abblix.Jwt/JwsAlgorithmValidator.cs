@@ -18,11 +18,6 @@ internal sealed class JwsAlgorithmValidator(SigningAlgorithmsProvider signingAlg
     private readonly IReadOnlySet<string> _registeredAlgorithms =
         signingAlgorithms.Algorithms.ToHashSet(StringComparer.Ordinal);
 
-    internal static bool AllowsPlatformMlDsa(JsonWebToken token, ValidationParameters parameters)
-        => MlDsaParameters.CanVerify(token.Header.Algorithm, parameters.AllowedSigningAlgorithms,
-            parameters.TrustIssuerMlDsaKeys && parameters.ResolveIssuerSigningKeys != null
-            && !parameters.Options.HasFlag(ValidationOptions.UseEmbeddedVerificationKey));
-
     /// <summary>
     /// Refuses an <c>alg</c> that is missing, outside the registered taxonomy, unsigned where signatures are
     /// required, or outside the caller's allowlist. Returns the token unchanged otherwise.
@@ -59,8 +54,7 @@ internal sealed class JwsAlgorithmValidator(SigningAlgorithmsProvider signingAlg
             return new JwtValidationError(JwtError.InvalidAlgorithm, "Unsigned tokens are not allowed");
         }
 
-        if (!_registeredAlgorithms.Contains(algorithm)
-            && !AllowsPlatformMlDsa(token, parameters))
+        if (!_registeredAlgorithms.Contains(algorithm))
             return new JwtValidationError(JwtError.InvalidAlgorithm, $"Signing algorithm '{algorithm}' is disabled.");
 
         // Optional caller-supplied algorithm whitelist, checked before the signer is resolved so a
@@ -72,7 +66,7 @@ internal sealed class JwsAlgorithmValidator(SigningAlgorithmsProvider signingAlg
         // required - so a caller branching on the category cannot tell which it met. One that
         // guesses advises widening an allowlist over a token that names no algorithm at all.
         if (parameters.AllowedSigningAlgorithms is { Count: > 0 } whitelist
-            && !whitelist.Contains(algorithm))
+            && !whitelist.Contains(algorithm, StringComparer.Ordinal))
         {
             return new JwtValidationError(
                 JwtError.InvalidAlgorithm,

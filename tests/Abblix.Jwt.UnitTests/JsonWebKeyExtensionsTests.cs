@@ -166,12 +166,20 @@ public class JsonWebKeyExtensionsTests
         => Assert.True(RegisteredAlgorithms.Signing.CanSign(new OctetJsonWebKey { KeyId = "held" }, SigningAlgorithms.HS512));
 
     /// <summary>
-    /// Every signature algorithm enabled by default accepts at least one key without a declared algorithm.
+    /// Every default signature algorithm accepts a suitable key. An AKP must declare its algorithm.
     /// </summary>
     [Theory]
     [MemberData(nameof(DefaultAlgorithms))]
     public void EveryDefaultAlgorithm_IsMetBySomeKey(string algorithm)
     {
+        if (MlDsaParameters.For(algorithm) != null)
+        {
+            var akp = JsonWebKeyFactory.CreateMlDsa(algorithm);
+            Assert.True(RegisteredAlgorithms.Signing.CanSign(akp, algorithm));
+            Assert.False(RegisteredAlgorithms.Signing.CanSign(akp with { Algorithm = null }, algorithm));
+            return;
+        }
+
         JsonWebKey[] keys =
         [
             JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature),

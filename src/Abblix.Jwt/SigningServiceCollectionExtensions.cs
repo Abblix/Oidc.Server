@@ -22,6 +22,7 @@ internal static class SigningServiceCollectionExtensions
     internal static IServiceCollection AddDefaultSignatureAlgorithms(this IServiceCollection services)
     {
         return services
+            .AddPlatformSignatureAlgorithms()
             .AddNoneSignatureAlgorithm()
             .AddSignatureAlgorithm<RsaJsonWebKey, RsaSigner>(SigningAlgorithms.RS256)
             .AddSignatureAlgorithm<RsaJsonWebKey, RsaSigner>(SigningAlgorithms.RS384)

@@ -59,37 +59,32 @@ public class MlDsaSignatureTests
         }
     }
 
-    [Fact]
-    public async Task DefaultValidation_RequiresAnExplicitMlDsaPolicy()
+    [Theory]
+    [InlineData(SigningAlgorithms.MLDsa44)]
+    [InlineData(SigningAlgorithms.MLDsa65)]
+    [InlineData(SigningAlgorithms.MLDsa87)]
+    public async Task DefaultRegistration_FollowsPlatformSupport(string algorithm)
     {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton(TimeProvider.System);
-        services.AddJsonWebTokens();
-        using var provider = services.BuildServiceProvider();
-        var algorithms = provider.GetRequiredService<SigningAlgorithmsProvider>().Algorithms.ToArray();
-        Assert.Contains(SigningAlgorithms.RS256, algorithms);
-        Assert.DoesNotContain(SigningAlgorithms.MLDsa44, algorithms);
-        Assert.DoesNotContain(SigningAlgorithms.MLDsa65, algorithms);
-        Assert.DoesNotContain(SigningAlgorithms.MLDsa87, algorithms);
-        var (key, jws) = ReadVector(SigningAlgorithms.MLDsa44);
+        using var provider = DefaultProvider();
+        var validator = provider.GetRequiredService<IJsonWebTokenValidator>();
+        Assert.Contains(SigningAlgorithms.RS256, validator.SigningAlgorithmsSupported);
+        Assert.Equal(MLDsa.IsSupported, validator.SigningAlgorithmsSupported.Contains(algorithm));
+        if (MLDsa.IsSupported)
+            return;
+
+        var (key, jws) = ReadVector(algorithm);
         jws[1] = Base64Url.EncodeToString("""{"iss":"https://issuer.example"}"""u8);
         var lookups = 0;
-        var result = await provider.GetRequiredService<IJsonWebTokenValidator>().ValidateAsync(
-            string.Join('.', jws), new ValidationParameters
-            {
-                TokenTypes = TokenTypePolicy.CheckedByCaller,
-                Options = ValidationOptions.RequireValidSignedTokens,
-                ResolveIssuerSigningKeys = _ => { ++lookups; return key.ToAsync<JsonWebKey>(); },
-            });
+        var result = await validator.ValidateAsync(string.Join('.', jws), new ValidationParameters
+        {
+            TokenTypes = TokenTypePolicy.CheckedByCaller,
+            Options = ValidationOptions.RequireValidSignedTokens,
+            ResolveIssuerSigningKeys = _ => { ++lookups; return key.ToAsync<JsonWebKey>(); },
+        });
         Assert.Equal(0, lookups);
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(JwtError.InvalidAlgorithm, error.Error);
-        if (!MLDsa.IsSupported)
-        {
-            Assert.Throws<PlatformNotSupportedException>(() => services.AddMlDsaSignatures());
-            Assert.Throws<PlatformNotSupportedException>(() => JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa44));
-        }
+        Assert.Throws<PlatformNotSupportedException>(() => JsonWebKeyFactory.CreateMlDsa(algorithm));
     }
 
     [Fact]
@@ -100,7 +95,7 @@ public class MlDsaSignatureTests
     [InlineData(SigningAlgorithms.MLDsa44)]
     [InlineData(SigningAlgorithms.MLDsa65)]
     [InlineData(SigningAlgorithms.MLDsa87)]
-    public async Task PlatformKey_SignsAndVerifiesOnlyUnderExplicitPolicy(string algorithm)
+    public async Task PlatformKey_VerifiesByDefaultAndHonorsExplicitPolicy(string algorithm)
     {
         Assert.SkipUnless(MLDsa.IsSupported, "The operating system does not provide ML-DSA.");
         using var provider = DefaultProvider();
@@ -113,7 +108,7 @@ public class MlDsaSignatureTests
         Assert.True(key.HasPrivateKey);
         Assert.False(publicKey.HasPrivateKey);
         Assert.Contains(algorithm, creator.SignedResponseAlgorithmsSupported);
-        Assert.DoesNotContain(algorithm, validator.SigningAlgorithmsSupported);
+        Assert.Contains(algorithm, validator.SigningAlgorithmsSupported);
         var token = new JsonWebToken { Payload = { Issuer = "https://issuer.example" } };
         var jwt = await creator.IssueAsync(token, key);
         await Assert.ThrowsAsync<InvalidOperationException>(() => creator.IssueAsync(token, publicKey));
@@ -135,9 +130,18 @@ public class MlDsaSignatureTests
         Assert.True(refused.TryGetFailure(out var error));
         Assert.Equal(JwtError.InvalidAlgorithm, error.Error);
         Assert.Equal(0, lookups);
+        var caseVariant = parameters with
+        {
+            AllowedSigningAlgorithms = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { algorithm.ToLowerInvariant() },
+        };
+        Assert.True((await validator.ValidateAsync(jwt, caseVariant)).TryGetFailure(out var wrongCase));
+        Assert.Equal(JwtError.InvalidAlgorithm, wrongCase.Error);
+        Assert.Equal(0, lookups);
         var allowed = parameters with { AllowedSigningAlgorithms = new HashSet<string> { algorithm } };
         Assert.True((await validator.ValidateAsync(jwt, allowed)).TryGetSuccess(out _));
         Assert.Equal(1, lookups);
+        Assert.True((await validator.ValidateAsync(jwt, parameters with { AllowedSigningAlgorithms = null })).TryGetSuccess(out _));
+        Assert.Equal(2, lookups);
         var parts = jwt.Split('.');
         var signature = Base64Url.DecodeFromChars(parts[2]);
         signature[0] ^= 1;
@@ -156,47 +160,11 @@ public class MlDsaSignatureTests
     }
 
     [Fact]
-    public async Task ServerPolicy_TrustsOnlyIssuerKeysWithinTheAllowedAlgorithms()
-    {
-        Assert.SkipUnless(MLDsa.IsSupported, "The operating system does not provide ML-DSA.");
-        using var provider = DefaultProvider();
-        var key = JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa65);
-        var publicKey = key.Sanitize(false);
-        var token = new JsonWebToken { Payload = { Issuer = "https://issuer.example" } };
-        token.Header.SetVerificationKey(publicKey);
-        var jwt = await provider.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(token, key);
-        var validator = provider.GetRequiredService<IJsonWebTokenValidator>();
-        var lookups = 0;
-        var own = new ValidationParameters
-        {
-            TokenTypes = TokenTypePolicy.CheckedByCaller,
-            Options = ValidationOptions.RequireValidSignedTokens,
-            TrustIssuerMlDsaKeys = true,
-            ResolveIssuerSigningKeys = _ => { ++lookups; return publicKey.ToAsync(); },
-        };
-        foreach (var refused in new[]
-                 {
-                     own with { TrustIssuerMlDsaKeys = false },
-                     own with { AllowedSigningAlgorithms = new HashSet<string> { SigningAlgorithms.RS256 } },
-                     own with { ResolveIssuerSigningKeys = null },
-                     own with { Options = own.Options | ValidationOptions.UseEmbeddedVerificationKey },
-                 })
-        {
-            Assert.True((await validator.ValidateAsync(jwt, refused)).TryGetFailure(out var error));
-            Assert.Equal(JwtError.InvalidAlgorithm, error.Error);
-        }
-        Assert.Equal(0, lookups);
-        Assert.True((await validator.ValidateAsync(jwt, own)).TryGetSuccess(out _));
-        Assert.Equal(1, lookups);
-    }
-
-    [Fact]
     public async Task RegisteredSigner_SelectsPrivateKeyAfterPublicVerificationKey()
     {
         Assert.SkipUnless(MLDsa.IsSupported, "The operating system does not provide ML-DSA.");
         var services = new ServiceCollection();
         services.AddJsonWebTokens();
-        services.AddMlDsaSignatures();
         using var provider = services.BuildServiceProvider();
         var key = JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa44);
         var candidates = new[] { key.Sanitize(false), key }.ToAsyncEnumerable();
@@ -215,7 +183,6 @@ public class MlDsaSignatureTests
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
         services.AddJsonWebTokens();
-        services.AddMlDsaSignatures();
         using var provider = services.BuildServiceProvider();
         var signer = provider.GetRequiredService<IJsonWebTokenSigner>();
         var (key, jws) = ReadVector(algorithm);

@@ -25,8 +25,7 @@ internal sealed class JwsSignatureValidator(IJsonWebTokenSigner signer)
     public async Task<Result<JsonWebToken, JwtValidationError>> ValidateSignatureAsync(
         JsonWebToken token,
         string[] jwtParts,
-        ValidationParameters parameters,
-        bool allowPlatformMlDsa)
+        ValidationParameters parameters)
     {
         // 'alg' is byte-exact per RFC 7515 section 5.3 / section 10.13: switching on the const string ensures
         // case-variants like "None"/"NONE" never match the unsecured-JWS branch.
@@ -43,9 +42,9 @@ internal sealed class JwsSignatureValidator(IJsonWebTokenSigner signer)
             // payload's 'iss' selects keys via the resolver delegate (id_token-style flows).
             // The selection is binary; mixing leads to attacker-controlled trust escalation.
             _ when parameters.Options.HasFlag(ValidationOptions.UseEmbeddedVerificationKey)
-                => await ValidateEmbeddedKeyAsync(token, jwtParts, allowPlatformMlDsa),
+                => await ValidateEmbeddedKeyAsync(token, jwtParts),
 
-            _ => await ValidateIssuerSignatureAsync(token, jwtParts, parameters, allowPlatformMlDsa)
+            _ => await ValidateIssuerSignatureAsync(token, jwtParts, parameters)
         };
     }
 
@@ -62,19 +61,16 @@ internal sealed class JwsSignatureValidator(IJsonWebTokenSigner signer)
     /// supplies the candidate key.</param>
     /// <param name="jwtParts">The three compact-serialization segments
     /// (<c>header.payload.signature</c>) needed to recompute and compare the signature.</param>
-    /// <param name="allowPlatformMlDsa">Whether the host explicitly allows platform ML-DSA verification.</param>
     /// <returns>The token unchanged on success; a <see cref="JwtValidationError"/> with
     /// <see cref="JwtError.InvalidHeader"/> when the <c>jwk</c> header is malformed, absent, a symmetric key or
     /// carries private members; or whatever category <see cref="IJsonWebTokenSigner.ValidateAsync"/> raises
     /// when the cryptographic check fails.</returns>
     private async Task<Result<JsonWebToken, JwtValidationError>> ValidateEmbeddedKeyAsync(
-        JsonWebToken token, string[] jwtParts, bool allowPlatformMlDsa)
+        JsonWebToken token, string[] jwtParts)
     {
         return await EmbeddedVerificationKey.Read(token.Header).BindAsync<JsonWebToken>(async embeddedJwk =>
         {
-            var error = await signer.ValidateWithPolicyAsync(
-                jwtParts, token.Header, embeddedJwk.ToAsync(),
-                allowPlatformMlDsa);
+            var error = await signer.ValidateAsync(jwtParts, token.Header, embeddedJwk.ToAsync());
             return error is null ? token : error;
         });
     }
@@ -95,7 +91,6 @@ internal sealed class JwsSignatureValidator(IJsonWebTokenSigner signer)
     /// must be configured for this branch and is dereferenced via
     /// <see cref="ObjectExtensions.NotNull{T}(T?, string)"/> so a missing resolver fails
     /// loud rather than silently accepting an unverifiable token.</param>
-    /// <param name="allowPlatformMlDsa">Whether the host explicitly allows platform ML-DSA verification.</param>
     /// <returns>The token unchanged on success; a <see cref="JwtValidationError"/> with
     /// <see cref="JwtError.InvalidToken"/> when <c>iss</c> is missing; or whatever category
     /// <see cref="IJsonWebTokenSigner.ValidateAsync"/> raises (typically
@@ -103,8 +98,7 @@ internal sealed class JwsSignatureValidator(IJsonWebTokenSigner signer)
     private async Task<Result<JsonWebToken, JwtValidationError>> ValidateIssuerSignatureAsync(
         JsonWebToken token,
         string[] jwtParts,
-        ValidationParameters parameters,
-        bool allowPlatformMlDsa)
+        ValidationParameters parameters)
     {
         var issuer = token.Payload.Issuer;
         if (issuer == null)
@@ -133,9 +127,7 @@ internal sealed class JwsSignatureValidator(IJsonWebTokenSigner signer)
             signingKeys = await refetch(issuer).ToArrayAsync();
         }
 
-        var error = await signer.ValidateWithPolicyAsync(
-            jwtParts, token.Header, signingKeys.ToAsyncEnumerable(),
-            allowPlatformMlDsa);
+        var error = await signer.ValidateAsync(jwtParts, token.Header, signingKeys.ToAsyncEnumerable());
         return error is null ? token : error;
     }
 
