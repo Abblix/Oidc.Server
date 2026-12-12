@@ -27,7 +27,7 @@ internal sealed class JsonWebTokenCreator(
     /// Gets the collection of signing algorithms supported for JWT creation.
     /// Dynamically determined from registered signers in the dependency injection container.
     /// </summary>
-    public IEnumerable<string> SignedResponseAlgorithmsSupported => signingAlgorithmsProvider.IssuanceAlgorithms;
+    public IEnumerable<string> SignedResponseAlgorithmsSupported => signingAlgorithmsProvider.Algorithms;
 
     /// <summary>
     /// Gets the collection of JWE key-management algorithms supported for encrypting a JWT on creation.

@@ -48,8 +48,7 @@ public sealed class SigningAlgorithmsProvider(IServiceProvider serviceProvider)
             RsaJsonWebKey rsaKey => Accepts(rsaKey, algorithm),
             EllipticCurveJsonWebKey ellipticCurveKey => Accepts(ellipticCurveKey, algorithm),
             OctetJsonWebKey octetKey => Accepts(octetKey, algorithm),
-            AlgorithmKeyPair akp => MlDsaParameters.Resolve(serviceProvider, algorithm, akp.HasPrivateKey)
-                is { } signer && signer.Accepts(akp),
+            AlgorithmKeyPair akp => Accepts(akp, algorithm),
             _ => false,
         };
 
@@ -78,8 +77,6 @@ public sealed class SigningAlgorithmsProvider(IServiceProvider serviceProvider)
             .Concat(AlgorithmsFor<OctetJsonWebKey>())
             .Concat(AlgorithmsFor<AlgorithmKeyPair>())
             .Distinct();
-
-    internal IEnumerable<string> IssuanceAlgorithms => Algorithms.Union(MlDsaParameters.SupportedAlgorithms);
 
     private IEnumerable<string> AlgorithmsFor<TJsonWebKey>() where TJsonWebKey : JsonWebKey
         => serviceProvider

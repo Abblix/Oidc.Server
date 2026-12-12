@@ -5,6 +5,7 @@
 // Licensed under the Apache License, Version 2.0. You may obtain a copy at
 // http://www.apache.org/licenses/LICENSE-2.0
 
+using System.Security.Cryptography;
 using Abblix.Jwt.Signing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,6 +22,9 @@ internal static class SigningServiceCollectionExtensions
     /// </summary>
     internal static IServiceCollection AddDefaultSignatureAlgorithms(this IServiceCollection services)
     {
+        if (MLDsa.IsSupported)
+            services.AddMlDsaSignatures();
+
         return services
             .AddNoneSignatureAlgorithm()
             .AddSignatureAlgorithm<RsaJsonWebKey, RsaSigner>(SigningAlgorithms.RS256)

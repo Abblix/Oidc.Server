@@ -78,10 +78,6 @@ public record ValidationParameters
 	/// </remarks>
 	public IReadOnlySet<string>? AllowedSigningAlgorithms { get; init; }
 
-    /// <summary>Allows the server to verify its own ML-DSA tokens against the current issuer's key ring,
-    /// including public keys retained for rotation. An explicit algorithm policy still applies.</summary>
-    internal bool TrustIssuerMlDsaKeys { get; init; }
-
 	/// <summary>
 	/// Judges the key management algorithm (the <c>alg</c> of the protected header) of each JWE layer before the layer
 	/// is decrypted, a JWE carried inside another included; a layer it answers <c>false</c> for is refused. When

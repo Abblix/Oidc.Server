@@ -43,13 +43,4 @@ public interface IJsonWebTokenSigner
         JsonWebTokenHeader header,
         IAsyncEnumerable<JsonWebKey> signingKeys,
         CancellationToken cancellationToken = default);
-
-    /// <summary>Checks an incoming signature under an explicit per-token algorithm policy.
-    /// A host-provided signer keeps its own verification implementation.</summary>
-    internal Task<JwtValidationError?> ValidateWithPolicyAsync(
-        string[] jwt,
-        JsonWebTokenHeader header,
-        IAsyncEnumerable<JsonWebKey> signingKeys,
-        bool allowPlatformMlDsa)
-        => ValidateAsync(jwt, header, signingKeys);
 }

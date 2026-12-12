@@ -67,9 +67,10 @@ On a platform with ML-DSA support, generate a signing key with
 `JsonSerializer.Deserialize<JsonWebKey>(json)`. Pass the private key to `IssueAsync` and publish
 `key.Sanitize(false)` in your JWKS. The factory also accepts ML-DSA-44 and ML-DSA-87.
 
-To accept one of these algorithms from a trusted issuer, include its name in
-`ValidationParameters.AllowedSigningAlgorithms` and supply the issuer's public keys.
-`services.AddMlDsaSignatures()` registers all three as ordinary signature algorithms and throws
+`services.AddJsonWebTokens()` registers all three ML-DSA algorithms when the operating system supports them.
+To verify a token, supply the trusted issuer's public keys. Set `ValidationParameters.AllowedSigningAlgorithms`
+to restrict which signature algorithms your application accepts. Hosts that require ML-DSA can still call
+`services.AddMlDsaSignatures()` to fail at startup with
 `PlatformNotSupportedException` when the operating system lacks ML-DSA. [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)
 
 Two further key-management families ship and stay off until a host asks for them, each because of a
