@@ -761,9 +761,7 @@ public class ServiceCollectionOverrideTests
     [Fact]
     public void AddJsonWebTokens_DefaultAlgorithms_AdvertisedInRegistrationOrder()
     {
-        // Parity guard for the discovery lists: the advertised defaults keep the exact content and
-        // order the accumulate-at-registration providers produced, so published discovery documents
-        // do not churn.
+        // The creator includes platform algorithms available to an issuer that provides a matching key.
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
@@ -772,6 +770,9 @@ public class ServiceCollectionOverrideTests
 
         using var provider = services.BuildServiceProvider();
 
+        string[] platformAlgorithms = System.Security.Cryptography.MLDsa.IsSupported
+            ? [SigningAlgorithms.MLDsa44, SigningAlgorithms.MLDsa65, SigningAlgorithms.MLDsa87]
+            : [];
         Assert.Equal(
             [
                 SigningAlgorithms.None,
@@ -779,6 +780,7 @@ public class ServiceCollectionOverrideTests
                 SigningAlgorithms.PS256, SigningAlgorithms.PS384, SigningAlgorithms.PS512,
                 SigningAlgorithms.ES256, SigningAlgorithms.ES384, SigningAlgorithms.ES512,
                 SigningAlgorithms.HS256, SigningAlgorithms.HS384, SigningAlgorithms.HS512,
+                ..platformAlgorithms,
             ],
             provider.GetRequiredService<IJsonWebTokenCreator>().SignedResponseAlgorithmsSupported);
 

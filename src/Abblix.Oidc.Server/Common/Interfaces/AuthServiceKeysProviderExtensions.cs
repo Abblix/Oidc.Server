@@ -7,6 +7,8 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Jwt;
+using Abblix.Jwt.Signing;
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 
@@ -17,6 +19,28 @@ namespace Abblix.Oidc.Server.Common.Interfaces;
 /// </summary>
 public static partial class AuthServiceKeysProviderExtensions
 {
+    /// <summary>ML-DSA issuance requires a matching signing key in the issuer's key source.</summary>
+    internal static async Task<Func<string?, bool>> MlDsaIssuanceFilterAsync(
+        this IAuthServiceKeysProvider provider,
+        TenantDefinition tenant,
+        IEnumerable<string?> candidates)
+    {
+        var requested = candidates.Where(algorithm => MlDsaParameters.For(algorithm) is not null)
+            .ToHashSet(StringComparer.Ordinal);
+        if (requested.Count == 0)
+            return _ => true;
+        if (!MLDsa.IsSupported || provider.SigningKeysArePublicOnly)
+            return algorithm => !requested.Contains(algorithm);
+
+        var issued = await provider.GetSigningKeys(tenant, includePrivateKeys: true)
+            .OfType<AlgorithmKeyPair>()
+            .Where(key => key.HasPrivateKey && key.Algorithm is { } algorithm
+                && requested.Contains(algorithm) && new MlDsaSigner(algorithm).Accepts(key))
+            .Select(key => key.Algorithm!)
+            .ToHashSetAsync(StringComparer.Ordinal);
+        return algorithm => !requested.Contains(algorithm) || issued.Contains(algorithm!);
+    }
+
     /// <summary>
     /// Builds the public key set published at the JWKS endpoint: the signing public keys marked <c>use=sig</c>
     /// and the server's asymmetric encryption public keys marked <c>use=enc</c> so a client can encrypt a

@@ -41,6 +41,9 @@ namespace Abblix.Oidc.Server.Common.Interfaces;
 /// </remarks>
 public interface IAuthServiceKeysProvider
 {
+	/// <summary>Whether this provider returns only public signing keys even when private keys are requested.</summary>
+	bool SigningKeysArePublicOnly => false;
+
 	/// <summary>
 	/// Gets the encryption keys used by the service. The first key per algorithm is the one it encrypts outbound
 	/// tokens with; the rest are published so inbound JWE can be decrypted and to overlap a rotation. See the

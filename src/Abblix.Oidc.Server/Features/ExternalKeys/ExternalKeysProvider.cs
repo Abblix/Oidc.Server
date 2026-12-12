@@ -50,6 +50,9 @@ public sealed partial class ExternalKeysProvider(
         => tenant.CustodianKeys ?? throw new InvalidOperationException(NoKeyNamed);
 
     /// <inheritdoc />
+    public bool SigningKeysArePublicOnly => true;
+
+    /// <inheritdoc />
     public IAsyncEnumerable<JsonWebKey> GetSigningKeys(TenantDefinition tenant, bool includePrivateKeys = false)
     {
         var keys = KeysOf(tenant);
