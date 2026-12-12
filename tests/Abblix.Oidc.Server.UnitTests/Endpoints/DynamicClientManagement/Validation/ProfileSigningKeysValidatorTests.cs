@@ -48,6 +48,7 @@ public class ProfileSigningKeysValidatorTests
     private static ProfileSigningKeysValidator Validator(params JsonWebKey[] signingKeys)
     {
         var keys = new Mock<IAuthServiceKeysProvider>(MockBehavior.Strict);
+        keys.SetupGet(provider => provider.SigningKeysArePublicOnly).Returns(false);
         keys.Setup(k => k.GetSigningKeys(TestTenant.Matched, It.IsAny<bool>()))
             .Returns(() => signingKeys.ToAsyncEnumerable());
         return new ProfileSigningKeysValidator(keys.Object, Abblix.Oidc.Server.UnitTests.TestInfrastructure.TestSigningAlgorithms.Registered);

@@ -87,6 +87,26 @@ public sealed class CustodianFailureShapeTests
     private static readonly Uri Keys = new("/.well-known/jwks", UriKind.Relative);
 
     [Fact]
+    public async Task UnsignedDiscoveryDoesNotReadTheCustodiansSigningKey()
+    {
+        using var factory = new TestFactory();
+        var calls = 0;
+        using var client = ClientWhoseKeysFail(factory, role =>
+        {
+            Interlocked.Increment(ref calls);
+            return new KeyCustodianUnavailableException(role, "sealed", TimeSpan.FromSeconds(30));
+        });
+
+        using var discovery = await client.GetAsync("/.well-known/openid-configuration", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, discovery.StatusCode);
+        Assert.Equal(0, calls);
+
+        using var jwks = await client.GetAsync(Keys, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, jwks.StatusCode);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public async Task AnUnavailableCustodianAnswers503WithRetryAfter()
     {
         using var factory = new TestFactory();

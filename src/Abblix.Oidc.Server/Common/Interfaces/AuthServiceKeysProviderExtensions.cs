@@ -29,7 +29,7 @@ public static partial class AuthServiceKeysProviderExtensions
             .ToHashSet(StringComparer.Ordinal);
         if (requested.Count == 0)
             return _ => true;
-        if (!MLDsa.IsSupported)
+        if (!MLDsa.IsSupported || provider.SigningKeysArePublicOnly)
             return algorithm => !requested.Contains(algorithm);
 
         var issued = await provider.GetSigningKeys(tenant, includePrivateKeys: true)
