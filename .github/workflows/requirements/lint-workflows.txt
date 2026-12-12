@@ -1,11 +1,11 @@
 # Pinned dependency for the lint-workflows GitHub Actions job.
 # Hashes are for the exact wheels resolved on the runner (ubuntu-latest +
-# Python 3.12). x86_64 is the canonical runner image; aarch64 included so a
+# Python 3.15). x86_64 is the canonical runner image; aarch64 included so a
 # future runner-class switch does not break CI silently.
 #
 # Bumping: rerun `pip download --only-binary :all: --no-deps pyyaml==<v> -d /tmp/`,
 # read sha256 of each .whl, replace below.
 
-pyyaml==6.0.2 \
-    --hash=sha256:80bab7bfc629882493af4aa31a4cfa43a4c57c83813253626916b8c7ada83476 \
-    --hash=sha256:1f71ea527786de97d1a0cc0eacd1defc0985dcf6b3f17bb77dcfc8c34bec4dc5
+pyyaml==6.0.4 \
+    --hash=sha256:c57e40928738c4a202852759f9e1ee2c7063429a9469ee1ac15651bbf7d69963 \
+    --hash=sha256:872d2a592289061c1b987e335b3568a2616b474be02bd0608d8f551a385441cd

@@ -1,5 +1,5 @@
 # The Playwright image carries Chromium built for this exact Playwright version, so the two pins move together
-FROM mcr.microsoft.com/playwright/python:v1.64.1-noble
+FROM mcr.microsoft.com/playwright/python:v1.66.0-noble
 
 WORKDIR /driver
 COPY requirements.txt .
