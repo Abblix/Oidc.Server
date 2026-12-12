@@ -10,28 +10,21 @@ using System.Text.Json;
 namespace Abblix.Jwt;
 
 /// <summary>
-/// Reads and writes a key as its concrete subtype, so the subtype's own attributes decide its members and
-/// <c>kty</c> is written once, by the subtype.
+/// Reads a JWK as the subtype identified by its key type.
 /// </summary>
 internal static class JsonWebKeySubtypes
 {
     /// <summary>
-    /// Reads <paramref name="json"/> as the subtype <paramref name="keyType"/> names: <see cref="RsaJsonWebKey"/>,
-    /// <see cref="EllipticCurveJsonWebKey"/> or <see cref="OctetJsonWebKey"/>.
+    /// Reads <paramref name="json"/> as the subtype identified by <paramref name="keyType"/>.
     /// </summary>
-    /// <exception cref="JsonException">The key type is not one of the three.</exception>
+    /// <exception cref="JsonException">The key type is unknown.</exception>
     public static JsonWebKey? Deserialize(string keyType, JsonElement json, JsonSerializerOptions options)
         => keyType switch
         {
             JsonWebKeyTypes.Rsa => json.Deserialize<RsaJsonWebKey>(options),
             JsonWebKeyTypes.EllipticCurve => json.Deserialize<EllipticCurveJsonWebKey>(options),
             JsonWebKeyTypes.Octet => json.Deserialize<OctetJsonWebKey>(options),
+            JsonWebKeyTypes.AlgorithmKeyPair => json.Deserialize<AlgorithmKeyPair>(options),
             _ => throw new JsonException($"Unknown key type: {keyType}"),
         };
-
-    /// <summary>Writes <paramref name="value"/> in its concrete subtype's shape.</summary>
-    public static void Serialize(Utf8JsonWriter writer, JsonWebKey value, JsonSerializerOptions options)
-        // Straight into the caller's writer: going through a JsonElement would re-escape every string on the way
-        // out, so the base64 of 'x5c' would publish each of its plus signs as a Unicode escape
-        => JsonSerializer.Serialize(writer, value, value.GetType(), options);
 }

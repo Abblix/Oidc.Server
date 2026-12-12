@@ -14,6 +14,12 @@ namespace Abblix.Jwt;
 /// </summary>
 public static class JsonWebKeyPropertyNames
 {
+	/// <summary>RFC 9964 public key.</summary>
+	public const string PublicKey = "pub";
+
+	/// <summary>RFC 9964 private seed.</summary>
+	public const string PrivateSeed = "priv";
+
     /// <summary>
     /// "kty" - Key Type. Identifies the cryptographic family (e.g., "RSA", "EC", "oct").
     /// REQUIRED on every JWK (RFC 7517 Section 4.1).

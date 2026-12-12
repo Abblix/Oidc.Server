@@ -115,6 +115,9 @@ public class HashCalculatorTests
     /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.None)]
+    [InlineData(SigningAlgorithms.MLDsa44)]
+    [InlineData(SigningAlgorithms.MLDsa65)]
+    [InlineData(SigningAlgorithms.MLDsa87)]
     [InlineData("EdDSA")]
     [InlineData("")]
     public void AlgorithmWithNoPairedDigest_YieldsNull(string algorithm)
@@ -123,16 +126,17 @@ public class HashCalculatorTests
     }
 
     /// <summary>
-    /// Every signing algorithm this library recognizes, except "none", has a digest paired with it, so an
-    /// algorithm added to <see cref="SigningAlgorithms.Known"/> fails here until its pairing is written down.
+    /// Each known signing algorithm has an explicit digest policy. RFC 9964 does not assign
+    /// an OpenID Connect hash claim digest to any of its ML-DSA algorithms.
     /// </summary>
     [Theory]
     [MemberData(nameof(SigningAlgorithmsWithDigest))]
-    public void EveryRecognizedSigningAlgorithm_HasPairedDigest(string algorithm)
+    public void AlgorithmWithPairedDigest_YieldsValue(string algorithm)
     {
         Assert.NotNull(HashCalculator.Compute(algorithm, "any-value"));
     }
 
     public static TheoryData<string> SigningAlgorithmsWithDigest
-        => new(SigningAlgorithms.Known.Where(algorithm => algorithm != SigningAlgorithms.None));
+        => new(SigningAlgorithms.Known.Except([SigningAlgorithms.None, SigningAlgorithms.MLDsa44,
+            SigningAlgorithms.MLDsa65, SigningAlgorithms.MLDsa87]));
 }

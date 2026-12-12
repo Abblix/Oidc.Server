@@ -24,6 +24,7 @@ namespace Abblix.Jwt;
 /// <item><see cref="RsaJsonWebKey"/> for RSA keys</item>
 /// <item><see cref="EllipticCurveJsonWebKey"/> for Elliptic Curve keys</item>
 /// <item><see cref="OctetJsonWebKey"/> for symmetric keys (oct)</item>
+/// <item><see cref="AlgorithmKeyPair"/> for ML-DSA keys (AKP)</item>
 /// </list>
 /// </remarks>
 [JsonConverter(typeof(JsonWebKeyConverter))]
@@ -115,7 +116,7 @@ public abstract record JsonWebKey
 
     /// <summary>
     /// Writes the members of the canonical-JSON form of this key per RFC 7638 section 3.2: the required members
-    /// for this <c>kty</c>, in lexicographic order. Optional members (<c>use</c>, <c>alg</c>, <c>kid</c>, certificate
+    /// for this <c>kty</c>, in lexicographic order. Optional members (<c>use</c>, <c>kid</c>, certificate
     /// metadata) must NOT enter the form. The writer adds no whitespace and opens and closes the object itself.
     /// </summary>
     /// <param name="writer">The writer of the form fed into the SHA-256 hash by
