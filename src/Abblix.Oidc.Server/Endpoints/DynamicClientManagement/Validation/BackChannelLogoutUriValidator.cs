@@ -39,6 +39,11 @@ public class BackChannelLogoutUriValidator(ISecureUriValidator uriValidator)
             return ErrorFactory.InvalidClientMetadata(
                 $"The {Parameters.BackChannelLogoutUri} is not an absolute URI");
 
+        // Back-Channel Logout 1.0 section 2.2: the URI MUST NOT include a fragment.
+        if (uri.OriginalString.Contains('#'))
+            return ErrorFactory.InvalidClientMetadata(
+                $"The {Parameters.BackChannelLogoutUri} must not include a fragment");
+
         var rejection = uriValidator.Validate(uri);
         if (rejection != null)
             return ErrorFactory.InvalidClientMetadata(
