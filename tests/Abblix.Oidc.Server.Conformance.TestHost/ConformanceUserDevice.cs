@@ -17,18 +17,12 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// The conformance user's device for the FAPI-CIBA plans: a request naming the user is left pending, and the suite
-/// answers it in the user's place through the approval endpoint, approving or denying as the module needs.
-/// </summary>
+// A request naming the user stays pending until the suite answers it in the user's place
 public sealed class ConformanceUserDevice(
     ConformanceUser user,
     ISessionIdGenerator sessionIdGenerator,
     TimeProvider clock) : IUserDeviceAuthenticationHandler
 {
-    /// <summary>
-    /// The identity provider recorded on a session the device authenticates.
-    /// </summary>
     private const string DeviceIdentityProvider = "conformance-device";
 
     public Task<Result<AuthSession, OidcError>> InitiateAuthenticationAsync(
@@ -49,11 +43,6 @@ public sealed class ConformanceUserDevice(
             DeviceIdentityProvider));
     }
 
-    /// <summary>
-    /// Records the user's answer to the pending request <paramref name="authReqId"/>: tokens for it once the client
-    /// asks, after <c>allow</c>, or <c>access_denied</c>, after <c>deny</c>.
-    /// </summary>
-    /// <returns>Whether a pending request was found and the action was one of the two.</returns>
     public static async Task<bool> AnswerAsync(
         TenantDefinition tenant,
         string authReqId,

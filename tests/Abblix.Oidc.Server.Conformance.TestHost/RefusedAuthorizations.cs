@@ -14,22 +14,12 @@ using Abblix.Oidc.Server.Features.UserAuthentication;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// The end user's refusal on the login page: every authorization request of a session the user signed in to by
-/// refusing is answered with a consent that grants nothing, which the server tells the client as access_denied (OpenID
-/// Connect Core 1.0 section 3.1.2.6, "If the End-User denies the request").
-/// </summary>
-/// <remarks>
-/// The suite's modules where the user rejects the request expect that error back for each of their clients, the later
-/// ones reaching the server in the same browser session without a login page; every other session is granted as before.
-/// </remarks>
+// Refusing grants nothing to every request of that session, which the client is told as access_denied (OpenID
+// Connect Core 1.0 section 3.1.2.6): the suite's later requests arrive with no login page
 public sealed class RefusedAuthorizations(IUserConsentsProvider inner, TimeProvider clock) : IUserConsentsProvider
 {
     private static readonly ConcurrentDictionary<string, bool> RefusingSessions = new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// Records that the end user refuses every request of the session <paramref name="sessionId"/>.
-    /// </summary>
     public static void RefuseIn(string sessionId) => RefusingSessions[sessionId] = true;
 
     public Task<UserConsents> GetUserConsentsAsync(

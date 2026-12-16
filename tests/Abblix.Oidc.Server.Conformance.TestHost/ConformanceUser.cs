@@ -13,12 +13,7 @@ using Abblix.Oidc.Server.Features.UserInfo;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// The one end user the conformance suite signs in as, carrying every standard claim, since the suite's
-/// scope and claims tests ask for each of the profile, email, address and phone groups and fail on a missing one.
-/// </summary>
-/// <param name="email">The address the suite's browser types into the sign-in form.</param>
-/// <param name="secret">The value it types into the password field.</param>
+// Carries every standard claim: the suite's scope and claims tests fail on a missing one
 public sealed class ConformanceUser(string email, string secret) : IUserInfoProvider
 {
     public const string Subject = "conformance-user";
@@ -57,10 +52,7 @@ public sealed class ConformanceUser(string email, string secret) : IUserInfoProv
     public bool Matches(string typedEmail, string typedSecret)
         => string.Equals(typedEmail, email, StringComparison.OrdinalIgnoreCase) && typedSecret == secret;
 
-    /// <summary>
-    /// Whether a CIBA request's login hint names this user, as the suite's FAPI-CIBA configuration has it name them:
-    /// by the address they sign in with.
-    /// </summary>
+    // The suite's FAPI-CIBA configuration names the user by the address they sign in with
     public bool IsNamedBy(string? loginHint) => string.Equals(loginHint, email, StringComparison.OrdinalIgnoreCase);
 
     public Task<JsonObject?> GetUserInfoAsync(

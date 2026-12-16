@@ -15,12 +15,7 @@ using Abblix.Oidc.Server.Model;
 
 namespace Abblix.Oidc.Server.E2E.TestHost.TestStubs;
 
-/// <summary>
-/// Test-host user-info claims provider: returns a fixed identity
-/// (<c>sub = e2e-subject</c>, plus name / email) for every authenticated
-/// session. Mirrors the subject set by <see cref="AutoAuthSessionService"/>
-/// so id_token / userinfo / access-token claims line up.
-/// </summary>
+// Returns the subject AutoAuthSessionService signs in, so id_token, userinfo and access token claims agree
 public sealed class StaticUserClaimsProvider : IUserClaimsProvider
 {
     public Task<JsonObject?> GetUserClaimsAsync(

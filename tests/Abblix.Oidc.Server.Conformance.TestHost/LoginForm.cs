@@ -10,13 +10,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// The fields the login page posts back.
-/// </summary>
-/// <param name="Email">The email the user typed.</param>
-/// <param name="Password">The password the user typed.</param>
-/// <param name="RequestUri">The pending authorization request the form carries back.</param>
-/// <param name="Action">Which button was pressed: <c>allow</c> or <c>deny</c>.</param>
 public sealed record LoginForm(
     [FromForm(Name = "email")] string Email,
     [FromForm(Name = "password")] string Password,

@@ -14,15 +14,8 @@ using Microsoft.AspNetCore.Server.Kestrel.Https;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// The host's two listeners: the issuer's, and the mutual-TLS endpoint aliases', each with its own certificate.
-/// </summary>
 public static class ConformanceTls
 {
-    /// <summary>Listens on the issuer's port and on the mutual-TLS aliases' port.</summary>
-    /// <param name="webHost">The host's web host builder.</param>
-    /// <param name="issuer">The issuer, whose host name the first certificate names.</param>
-    /// <param name="mtlsBase">The base of the mutual-TLS endpoint aliases, whose host name the second names.</param>
     public static void ListenForSuite(this IWebHostBuilder webHost, Uri issuer, Uri mtlsBase)
     {
         // The suite does not check this server's certificate, so a fresh self-signed one for each name will do
@@ -44,9 +37,8 @@ public static class ConformanceTls
         });
     }
 
-    // FAPI 2.0 Security Profile section 5.2.2 and FAPI 1.0 Part 2 section 8.5 hold TLS 1.2 to the cipher suites BCP 195
-    // recommends, which the FAPI plans check by offering others. The platform takes a cipher suite policy on Linux
-    // only, where the host runs in the suite's network; elsewhere its defaults stay
+    // FAPI 2.0 section 5.2.2 and FAPI 1.0 Part 2 section 8.5 hold TLS 1.2 to the BCP 195 cipher suites, which the
+    // plans check. Only Linux takes a cipher suite policy, where the host runs; elsewhere defaults stay
     private static HttpsConnectionAdapterOptions FapiTls(HttpsConnectionAdapterOptions options)
     {
         if (!OperatingSystem.IsLinux())

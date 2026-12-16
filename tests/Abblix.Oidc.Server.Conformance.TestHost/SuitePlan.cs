@@ -8,18 +8,8 @@
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// One configuration the suite runs a FAPI or CIBA plan with: the pair of static clients it names, and how they
-/// authenticate and hold their tokens, which the plan's variants have to match.
-/// </summary>
-/// <param name="Alias">The suite's alias for the configuration, which is also the path of the clients' redirect URI on
-/// the suite and the name of the configuration file written for it.</param>
-/// <param name="AuthenticatesByMutualTls">The clients authenticate by a self-signed certificate rather than a private
-/// key JWT: the plan's <c>client_auth_type=mtls</c>.</param>
-/// <param name="BindsTokensByMutualTls">Access tokens are bound to the client certificate rather than to a DPoP key:
-/// the plan's <c>sender_constrain=mtls</c>, and every FAPI 1.0 and FAPI-CIBA plan.</param>
-/// <param name="CibaDeliveryMode">The CIBA token delivery mode of the clients, or null for clients of the
-/// authorization code flow.</param>
+// The mutual-TLS flags mirror the plan variants client_auth_type=mtls and sender_constrain=mtls, the latter
+// set for every FAPI 1.0 and FAPI-CIBA plan
 public sealed record SuitePlan(
     string Alias,
     bool AuthenticatesByMutualTls,

@@ -12,19 +12,9 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// The sign-in page the server sends the end user to, with the client the pending authorization request is for.
-/// </summary>
-/// <remarks>
-/// The suite's registration modules ask the reviewer to confirm the page shows the logo, policy and terms the client
-/// registered, and the browser driver checks for them by id.
-/// </remarks>
+// The suite's registration modules check the page for the client's logo, policy and terms by element id
 public static class LoginPage
 {
-    /// <summary>The page, as HTML.</summary>
-    /// <param name="requestUri">The pending authorization request the form carries back.</param>
-    /// <param name="error">Why the previous attempt was refused, or null.</param>
-    /// <param name="client">The client the pending request is for, or null when it is not known.</param>
     public static string Render(string requestUri, string? error, ClientInfo? client)
     {
         var errorBlock = error == null ? "" : $"<p id=\"error\">{WebUtility.HtmlEncode(error)}</p>";

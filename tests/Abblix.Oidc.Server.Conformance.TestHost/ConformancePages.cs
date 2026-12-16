@@ -25,17 +25,8 @@ using UriBuilder = Abblix.Utils.UriBuilder;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// The pages the server leaves to its host, for the one tenant the host serves.
-/// </summary>
-/// <param name="tenant">The tenant the pending requests and sign-ins belong to.</param>
 public sealed class ConformancePages(TenantDefinition tenant)
 {
-    /// <summary>
-    /// Maps the pages the host serves itself beside the protocol endpoints: sign-in, the end user's answer to a CIBA
-    /// request, and the operator's key rotation.
-    /// </summary>
-    /// <param name="endpoints">The application's endpoints.</param>
     public void MapTo(IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/login", async (
@@ -74,9 +65,8 @@ public sealed class ConformancePages(TenantDefinition tenant)
                         LoginPage.Render(form.RequestUri, "Invalid email or password", client), "text/html");
                 }
 
-                // The server keeps only the sessions at a level the request asked for, so a sign-in recording none
-                // would be sent straight back here. A password is the one factor this host has, and it is taken as
-                // whichever level the client named first.
+                // The server keeps only sessions at a requested level, so a sign-in recording none would be sent
+                // straight back here. The one factor, a password, is taken as the first level the client named
                 var pending = await services.PendingRequests.TryGetAsync(tenant, new Uri(form.RequestUri));
                 var sessionId = services.SessionIdGenerator.GenerateSessionId();
 

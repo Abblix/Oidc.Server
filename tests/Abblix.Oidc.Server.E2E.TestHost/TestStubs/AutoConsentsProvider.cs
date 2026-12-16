@@ -14,28 +14,8 @@ using Abblix.Oidc.Server.Features.UserAuthentication;
 
 namespace Abblix.Oidc.Server.E2E.TestHost.TestStubs;
 
-/// <summary>
-/// Test-host consent provider: marks every requested scope / resource as already granted,
-/// leaving nothing pending. With <c>Pending</c> empty,
-/// <see cref="Abblix.Oidc.Server.Endpoints.Authorization.AuthorizationRequestProcessor"/>
-/// skips the consent prompt and proceeds straight to issuing the authorization code.
-/// </summary>
-/// <remarks>
-/// By default this leaves <see cref="ConsentDefinition.AuthorizationDetails"/> as <c>null</c>
-/// on <see cref="UserConsents.Granted"/>, which the processor interprets as "legacy provider /
-/// passthrough" and emits the post-validator <c>authorization_details</c> from the request
-/// (preserving PR #135 byte-exact behavior the existing E2E tests exercise).
-/// <para>
-/// Per-test, scenarios opt in to consent-side narrow / deny by sending the
-/// <see cref="TestConsentOverrideMiddleware.HeaderName"/> header on their HTTP requests; the
-/// middleware stuffs the parsed override into <see cref="HttpContext.Items"/>, and this
-/// provider reads it back via <see cref="IHttpContextAccessor"/>. The override travels with
-/// each individual request, so there is no static state, no <see cref="AsyncLocal{T}"/> in
-/// the test thread (which WebApplicationFactory's TestServer was observed to drop between
-/// the test thread and the request handler thread), and no clean-up burden on the test:
-/// the override exists exactly for the requests that carry the header.
-/// </para>
-/// </remarks>
+// With no override, AuthorizationDetails stays null, so the request's validated ones are emitted. Overrides
+// travel in a request header: AsyncLocal set on the test thread does not reliably reach the handler thread
 public sealed class AutoConsentsProvider(IHttpContextAccessor httpContextAccessor) : IUserConsentsProvider
 {
     public Task<UserConsents> GetUserConsentsAsync(

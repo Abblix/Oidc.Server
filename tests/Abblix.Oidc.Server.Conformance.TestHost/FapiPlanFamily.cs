@@ -14,44 +14,24 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// One family of FAPI or CIBA plans: the security profile its clients are held to, and the static clients of each
-/// configuration its plans are run with.
-/// </summary>
-/// <remarks>
-/// Each client names its profile for itself, since every family is served by the host's one tenant: the server
-/// without a license serves a single issuer, and a tenant per family, each with the profile as its floor, would need
-/// one naming them all.
-/// </remarks>
-/// <param name="Profile">The security profile the family's clients are held to.</param>
-/// <param name="Scope">The scope the suite requests for the family's clients.</param>
-/// <param name="Plans">The configurations the family's plans are run with, two clients each.</param>
-/// <param name="Configure">What the profile asks of a client beyond its credentials and token binding.</param>
+// Each client names its own profile: one tenant serves every family, since a server without a license serves a
+// single issuer
 public sealed record FapiPlanFamily(
     ClientSecurityProfile Profile,
     string Scope,
     SuitePlan[] Plans,
     Action<ClientInfo, SuitePlan, Uri> Configure)
 {
-    /// <summary>
-    /// The scope the suite requests in every FAPI and CIBA plan.
-    /// </summary>
     private const string SuiteScope = "openid profile offline_access";
 
-    /// <summary>
-    /// The FAPI 2.0 Security Profile, with every combination of client authentication and token binding its plan
-    /// variants name. The suite writes the issuer as the client assertion audience under FAPI 2.0, which is all
-    /// section 5.3.2.1 lets the server accept, so the clients keep the default.
-    /// </summary>
+    // Under FAPI 2.0 the suite writes the issuer as the client assertion audience, all that section 5.3.2.1
+    // lets the server accept, so the clients keep the default
     public static FapiPlanFamily Fapi2SecurityProfile { get; } = new(
         ClientSecurityProfile.Fapi2,
         SuiteScope,
         EveryClientAuthenticationAndBinding("abblix-fapi2"),
         (client, _, _) => client.AllowedResponseTypes = [[ResponseTypes.Code]]);
 
-    /// <summary>
-    /// FAPI 2.0 Message Signing: the Security Profile with signed request objects and signed authorization responses.
-    /// </summary>
     public static FapiPlanFamily Fapi2MessageSigning { get; } = new(
         ClientSecurityProfile.Fapi2MessageSigning,
         SuiteScope,
@@ -62,17 +42,8 @@ public sealed record FapiPlanFamily(
             client.RequestObjectSigningAlgorithm = SigningAlgorithms.PS256;
         });
 
-    /// <summary>
-    /// FAPI 1.0 Advanced, whose tokens are always bound to the client certificate (Part 2 section 5.2.2).
-    /// </summary>
-    /// <remarks>
-    /// The plan's client assertions name the token endpoint, one of its modules names the pushed authorization request
-    /// endpoint at that endpoint, as RFC 9126 section 2 had the server accept before RFC 10070 section 5 replaced it,
-    /// and another sends an array holding the issuer beside another value, which RFC 7523 section 3 allowed before RFC
-    /// 10070 section 4 closed it. The server refuses all three by default; as a host grants a client written to the
-    /// replaced texts that cannot change yet, every client of the family is granted the token and pushed authorization
-    /// request endpoint URLs, and the private key JWT clients the array as well.
-    /// </remarks>
+    // The plan names the token or PAR endpoint, or an array, as assertion audience (RFC 9126 section 2, RFC 7523
+    // section 3), which RFC 10070 sections 4 and 5 refuse by default, so the family's clients are granted them
     public static FapiPlanFamily Fapi1Advanced { get; } = new(
         ClientSecurityProfile.Fapi1Advanced,
         SuiteScope,
@@ -95,15 +66,8 @@ public sealed record FapiPlanFamily(
             client.PkceRequired = false;
         });
 
-    /// <summary>
-    /// FAPI-CIBA, which builds on FAPI 1.0 Advanced, in both delivery modes its plan runs.
-    /// </summary>
-    /// <remarks>
-    /// The suite's client assertion at the backchannel authentication endpoint names that endpoint, and at the token
-    /// endpoint the token endpoint, as CIBA Core 1.0 section 7.1 has the server accept: "the OP MUST accept its Issuer
-    /// Identifier, Token Endpoint URL, or Backchannel Authentication Endpoint URL as values that identify it as an
-    /// intended audience". RFC 10070 section 4 refuses both for every other client, so the host grants them to these.
-    /// </remarks>
+    // CIBA Core 1.0 section 7.1 has the server accept the issuer, token or backchannel endpoint URL as audience,
+    // while RFC 10070 section 4 refuses the endpoints for every other client, so these are granted them
     public static FapiPlanFamily Ciba { get; } = new(
         ClientSecurityProfile.Fapi1Advanced,
         SuiteScope,
@@ -128,25 +92,11 @@ public sealed record FapiPlanFamily(
             client.PkceRequired = false;
         });
 
-    /// <summary>
-    /// Every family of FAPI and CIBA plans the host serves.
-    /// </summary>
     public static FapiPlanFamily[] All { get; } = [Fapi2SecurityProfile, Fapi2MessageSigning, Fapi1Advanced, Ciba];
 
-    /// <summary>
-    /// The path a CIBA request is approved or denied at, standing in for the end user's device: the suite calls it
-    /// with the request and the end user's answer (<c>automated_ciba_approval_url</c>).
-    /// </summary>
+    // Stands in for the end user's device: the suite calls it with its answer (automated_ciba_approval_url)
     public const string CibaApprovalPath = "/conformance/ciba-approval";
 
-    /// <summary>
-    /// Mints the credentials of every client of the family, and returns the clients beside the configuration file the
-    /// suite runs each plan with, keyed by the plan's alias.
-    /// </summary>
-    /// <param name="issuer">The issuer the clients are registered with.</param>
-    /// <param name="mtlsBase">The address the issuer's mutual-TLS endpoint aliases are served at.</param>
-    /// <param name="suite">The suite's base URL, which the clients' redirect and notification endpoints are on.</param>
-    /// <param name="loginHint">The end user a CIBA request names.</param>
     public (IReadOnlyList<ClientInfo> Clients, IReadOnlyDictionary<string, JsonObject> PlanConfigurations) Declare(
         Uri issuer, Uri mtlsBase, Uri suite, string loginHint)
     {
