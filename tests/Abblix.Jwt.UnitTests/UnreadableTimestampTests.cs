@@ -71,7 +71,7 @@ public class UnreadableTimestampTests
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(JwtError.InvalidToken, error.Error);
-        Assert.Contains(claim, error.ErrorDescription, StringComparison.Ordinal);
+        Assert.Contains($"'{claim}'", error.ErrorDescription, StringComparison.Ordinal);
     }
 
     // RFC 7519 section 2 allows non-integer NumericDate values, and an exponent is a legal spelling of one.
