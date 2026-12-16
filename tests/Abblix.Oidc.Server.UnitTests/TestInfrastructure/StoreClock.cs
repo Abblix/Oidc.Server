@@ -11,13 +11,7 @@ using Microsoft.Extensions.Internal;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// Lets an in-memory cache expire its entries on the same clock a test advances.
-/// </summary>
-/// <remarks>
-/// Without it the cache ages entries on the real clock while the code under test reads a fake one, so
-/// advancing the fake clock expires nothing and every lifetime passed to the store goes unexercised.
-/// </remarks>
+// The cache must age entries on the clock the test advances, or no lifetime passed to the store is ever exercised
 internal sealed class StoreClock(TimeProvider time) : ISystemClock
 {
     public DateTimeOffset UtcNow => time.GetUtcNow();

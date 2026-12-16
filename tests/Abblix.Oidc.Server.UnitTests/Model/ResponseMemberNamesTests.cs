@@ -15,12 +15,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Model;
 
-/// <summary>
-/// Every other test reads these responses through the same constants the server writes them with, so a changed
-/// constant would pass the whole suite while every client stopped finding the member. These tests hold the names
-/// as the specifications and the end-session request spell them, which is why, for these responses, they are
-/// literals here and nowhere else.
-/// </summary>
+// Literals on purpose: read through the constants the server writes with, a changed constant would pass every test
+// while clients stopped finding the member
 public class ResponseMemberNamesTests
 {
     [Fact]

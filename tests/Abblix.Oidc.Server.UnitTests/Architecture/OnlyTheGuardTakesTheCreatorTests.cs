@@ -17,17 +17,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Architecture;
 
-/// <summary>
-/// Everything this server signs or encrypts crosses <see cref="ProfiledJwtIssuer"/>, which judges the algorithm handed
-/// to the creator against the profile in force (FAPI 1.0 Part 2 sections 8.6 and 8.6.1, FAPI 2.0 section 5.4.1). Held as
-/// a property of the assembly: no other type takes the creator in a constructor, so a new signing path cannot go round
-/// the guard without failing here.
-/// </summary>
+// Every signing and encryption goes through ProfiledJwtIssuer, which judges the algorithm against the
+// profile (FAPI 1.0 Part 2 sections 8.6 and 8.6.1, FAPI 2.0 section 5.4.1).
 public class OnlyTheGuardTakesTheCreatorTests
 {
-    /// <summary>
-    /// The types allowed the creator besides the guard: two read only which algorithms the creator supports.
-    /// </summary>
+    // Besides the guard, the exempt types only read which algorithms the creator supports.
     private static readonly Type[] Exempt =
     [
         typeof(ProfiledJwtIssuer),
@@ -50,10 +44,7 @@ public class OnlyTheGuardTakesTheCreatorTests
         Assert.True(others.Length == 0, $"These take IJsonWebTokenCreator past the guard: {string.Join(", ", others)}");
     }
 
-    /// <summary>
-    /// Every exemption is a type the walk finds, the guard among them, so an empty result cannot be what passes the
-    /// test above and no exemption stands for a type that no longer takes the creator.
-    /// </summary>
+    // Guards against an empty walk passing the test above and against a stale exemption.
     [Fact]
     public void EachExemption_IsATypeTheWalkFinds()
     {

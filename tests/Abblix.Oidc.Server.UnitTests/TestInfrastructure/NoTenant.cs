@@ -11,9 +11,6 @@ using Moq;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// The tenant of a call made outside any request: none.
-/// </summary>
 internal static class NoTenant
 {
     public static ITenantAccessor Accessor => Mock.Of<ITenantAccessor>();

@@ -19,11 +19,8 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// A grant handler answered as the token endpoint ends up answering it: a grant the handler authorizes has what it
-/// is redeemed with spent, as it is once tokens are issued for it, and a refusal of the spend is the answer.
-/// </summary>
-/// <param name="inner">The handler under test.</param>
+// Answers as the token endpoint ends up doing: an authorized grant is spent, as once tokens are issued for it, and a
+// refusal of the spend is the answer
 internal sealed class SpendingGrantHandler(IAuthorizationGrantHandler inner) : IAuthorizationGrantHandler
 {
     public IEnumerable<string> GrantTypesSupported => inner.GrantTypesSupported;

@@ -27,15 +27,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Mvc.Formatters;
 
-/// <summary>
-/// Unit tests for <see cref="RegisterClientResponseFormatter"/>. Locks the bridge from the
-/// internal <see cref="ClientRegistrationSuccessResponse"/> business-shape into the
-/// public-API <see cref="ClientRegistrationResponse"/> wire-shape, with emphasis on the
-/// RFC 7591 section 3.2.1 «echo registered metadata» surface and the RFC 9449 section 5.2
-/// <c>dpop_bound_access_tokens</c> field. Without these tests, fields added on
-/// <see cref="ClientRegistrationSuccessResponse"/> stay unsurfaced on the JSON payload -
-/// the failure mode that prompted writing this suite (slice #108).
-/// </summary>
+// RFC 7591 section 3.2.1 has the response echo all registered metadata, so a member the formatter does not map is
+// lost from the wire
 public class RegisterClientResponseFormatterTests
 {
     private static readonly Uri ConfigurationEndpoint = new("https://auth.example.com/register/abc");
@@ -60,7 +53,7 @@ public class RegisterClientResponseFormatterTests
             new FixedLinkGenerator(ConfigurationEndpoint)),
         SingleIssuer.Accessor);
 
-    /// <summary>Answers every address with one URL, so the configuration endpoint is known without routing.</summary>
+    // Answers every address with one URL, so the configuration endpoint is known without routing
     private sealed class FixedLinkGenerator(Uri uri) : LinkGenerator
     {
         public override string GetPathByAddress<TAddress>(
@@ -158,12 +151,7 @@ public class RegisterClientResponseFormatterTests
         Assert.Single(wire.TlsClientAuthSanDns);
     }
 
-    /// <summary>
-    /// #29 regression: RFC 9701 section 6 introspection response algorithms set by the register processor
-    /// must survive the core→wire bridge. Before the wire DTO gained these members (and the formatter
-    /// mapped them) a client registering signed/encrypted introspection got a 201 that dropped them,
-    /// violating RFC 7591 section 3.2.1's "echo all registered metadata".
-    /// </summary>
+    // RFC 9701 section 6 introspection response algorithms are registered metadata too, so they are echoed
     [Fact]
     public async Task FormatResponseAsync_IntrospectionResponseAlgorithms_EchoedOnWireShape()
     {

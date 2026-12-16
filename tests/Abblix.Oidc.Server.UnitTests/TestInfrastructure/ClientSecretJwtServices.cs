@@ -16,20 +16,8 @@ using Moq;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// The services a <see cref="Abblix.Oidc.Server.Features.ClientAuthentication.ClientSecretJwtAuthenticator"/> resolves per request: the
-/// client JWT validator it validates the assertion through, over the JWT validator a test gives it.
-/// </summary>
 public static class ClientSecretJwtServices
 {
-    /// <summary>
-    /// <paramref name="services"/>, or none, with a <see cref="ClientJwtValidator"/> over <paramref name="validator"/>
-    /// reading the time from <paramref name="clock"/> and decrypting secrets with <paramref name="encryptor"/>.
-    /// </summary>
-    /// <param name="validator">The JWT validator the assertion is validated with.</param>
-    /// <param name="clock">The time a secret's expiry and the token's timestamps are judged against.</param>
-    /// <param name="services">The services the test registers itself, or null.</param>
-    /// <param name="encryptor">Decrypts a secret kept encrypted, or null for one decrypting nothing.</param>
     public static IServiceProvider With(
         ProfiledJwtValidator validator,
         TimeProvider clock,

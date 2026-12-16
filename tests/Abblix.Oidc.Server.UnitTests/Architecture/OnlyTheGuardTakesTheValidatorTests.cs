@@ -17,16 +17,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Architecture;
 
-/// <summary>
-/// Everything this server accepts crosses <see cref="ProfiledJwtValidator"/>, which stamps the validation with the
-/// algorithms the profile in force admits (FAPI 1.0 Part 2 sections 8.6 and 8.6.1, FAPI 2.0 section 5.4.1). Held as a
-/// property of the assembly: no other type takes the validator in a constructor.
-/// </summary>
+// Everything accepted goes through ProfiledJwtValidator, which stamps the algorithms the profile
+// admits (FAPI 1.0 Part 2 sections 8.6 and 8.6.1, FAPI 2.0 section 5.4.1).
 public class OnlyTheGuardTakesTheValidatorTests
 {
-    /// <summary>
-    /// The types allowed the validator besides the guard, each reading only which algorithms the validator supports.
-    /// </summary>
+    // Besides the guard, the exempt types only read which algorithms the validator supports.
     private static readonly Type[] Exempt =
     [
         typeof(ProfiledJwtValidator),
@@ -50,10 +45,7 @@ public class OnlyTheGuardTakesTheValidatorTests
         Assert.True(others.Length == 0, $"These take IJsonWebTokenValidator past the guard: {string.Join(", ", others)}");
     }
 
-    /// <summary>
-    /// Every exemption is a type the walk finds, the guard among them, so an empty result cannot be what passes the
-    /// test above and no exemption stands for a type that no longer takes the validator.
-    /// </summary>
+    // Guards against an empty walk passing the test above and against a stale exemption.
     [Fact]
     public void EachExemption_IsATypeTheWalkFinds()
     {
