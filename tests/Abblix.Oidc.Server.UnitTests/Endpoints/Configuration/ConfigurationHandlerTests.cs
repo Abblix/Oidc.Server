@@ -40,18 +40,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Configuration;
 
-/// <summary>
-/// Covers <see cref="ConfigurationHandler"/>: the discovery document describes the tenant it is built for.
-/// </summary>
 public class ConfigurationHandlerTests
 {
-    /// <summary>The client store the class under test is given; the authenticator it calls is a double.</summary>
     private static readonly IClientInfoProvider Clients = new Mock<IClientInfoProvider>().Object;
 
-    /// <summary>
-    /// The scopes, claims and subject types the document lists are those of the tenant the request is served at:
-    /// the provider answers them for that tenant alone.
-    /// </summary>
     [Fact]
     public async Task TheDocument_ListsTheScopesClaimsAndSubjectTypesOfTheTenantItIsBuiltFor()
     {
@@ -91,12 +83,8 @@ public class ConfigurationHandlerTests
         Assert.Equal(["urn:example:acr:strong"], document.AcrValuesSupported);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 sections 8.6 and 8.6.1: a tenant held to FAPI 1.0 Advanced advertises only PS256 and ES256 in
-    /// every signing list, DPoP's included, and no RSA1_5 among the key management algorithms; a userinfo or
-    /// introspection response may still be plain JSON. A tenant held to no profile advertises what the server
-    /// supports.
-    /// </summary>
+    // FAPI 1.0 Part 2 sections 8.6 and 8.6.1: Advanced allows only PS256 and ES256 signing and no RSA1_5 key
+    // management, while userinfo and introspection responses may still be plain JSON.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, true)]
     [InlineData(ClientSecurityProfile.None, false)]
@@ -155,12 +143,8 @@ public class ConfigurationHandlerTests
         Assert.Equal(encryption, document.IntrospectionEncryptionAlgValuesSupported);
     }
 
-    /// <summary>
-    /// The revocation and introspection endpoints authenticate with the authenticator the token endpoint does, so
-    /// each publishes its methods from it: the revocation endpoint every one, the introspection endpoint those it
-    /// admits a caller by, and each the assertion algorithms beside them, which RFC 8414 section 2 requires once a
-    /// JWT-based method is listed. An endpoint that is not enabled has nothing published about it.
-    /// </summary>
+    // Revocation and introspection authenticate like the token endpoint, and RFC 8414 section 2 requires the
+    // assertion algorithms beside their methods once a JWT-based method is listed.
     [Theory]
     [InlineData(OidcEndpoints.Revocation | OidcEndpoints.Introspection)]
     [InlineData(OidcEndpoints.Revocation)]
@@ -210,10 +194,7 @@ public class ConfigurationHandlerTests
         Assert.DoesNotContain(ClientAuthenticationMethods.None, document.IntrospectionEndpointAuthMethodsSupported ?? []);
     }
 
-    /// <summary>
-    /// Every response type the registered builders make up, implicit, hybrid and none included, in the order the
-    /// authorization endpoint metadata lists them.
-    /// </summary>
+    // In the order the authorization endpoint metadata lists them.
     private static readonly string[] EveryResponseType =
     [
         ResponseTypes.Code,
@@ -226,13 +207,8 @@ public class ConfigurationHandlerTests
         $"{ResponseTypes.Code} {ResponseTypes.Token} {ResponseTypes.IdToken}",
     ];
 
-    /// <summary>
-    /// FAPI 2.0 Security Profile section 5.3.2.2: "authorization servers shall require the value of response_type
-    /// described in [RFC6749] to be code", and the tenant's profile binds every client it serves, so the document of a
-    /// tenant held to any profile of the FAPI 2.0 family lists code alone (OpenID Connect Discovery 1.0 section 3, RFC
-    /// 8414 section 2: the values "that this authorization server supports"). A tenant held to no profile lists every
-    /// response type the server makes up.
-    /// </summary>
+    // FAPI 2.0 Security Profile section 5.3.2.2 requires response_type code, and the tenant's profile binds every
+    // client, so the document of a FAPI 2.0 tenant lists code alone.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, true)]
     [InlineData(ClientSecurityProfile.Fapi2SignedAuthorizationRequests, true)]
@@ -252,11 +228,7 @@ public class ConfigurationHandlerTests
         Assert.Equal(codeOnly ? [ResponseTypes.Code] : EveryResponseType, document.ResponseTypesSupported);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2 has the server "require the response_type value code id_token, or the
-    /// response_type value code in conjunction with the response_mode value jwt", so the document of a tenant held to
-    /// FAPI 1.0 Advanced lists those two response types alone.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2 requires response_type "code id_token", or "code" with response_mode jwt.
     [Fact]
     public async Task TheDocument_ListsTheSignedResponseTypes_WhereTheTenantsProfileRequiresASignedResponse()
     {
@@ -272,13 +244,8 @@ public class ConfigurationHandlerTests
             document.ResponseTypesSupported);
     }
 
-    /// <summary>
-    /// The implicit grant type is what a client registers for a response type returning a token or an ID token from
-    /// the authorization endpoint (RFC 7591 section 2.1), which FAPI 2.0 Security Profile section 5.3.2.2 refuses, so
-    /// the document of a tenant held to any profile of the FAPI 2.0 family does not list it (OpenID Connect Discovery
-    /// 1.0 section 3, RFC 8414 section 2: the grant types "that this authorization server supports"). FAPI 1.0 Advanced
-    /// admits code id_token, a hybrid response type, and so keeps it, as does a tenant held to no profile.
-    /// </summary>
+    // The implicit grant serves front-channel tokens (RFC 7591 section 2.1), which FAPI 2.0 section 5.3.2.2
+    // refuses. FAPI 1.0 Advanced admits code id_token, a hybrid response type, and so keeps it.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, false)]
     [InlineData(ClientSecurityProfile.Fapi2SignedAuthorizationRequests, false)]
@@ -311,14 +278,8 @@ public class ConfigurationHandlerTests
             document.GrantTypesSupported);
     }
 
-    /// <summary>
-    /// The response types the document lists are exactly those the authorization endpoint accepts from some client of
-    /// the tenant: a value listed and refused tells a client the server supports a flow it will not run, and a value
-    /// accepted and not listed hides one it does. The server makes up every response type, the none flow included, as
-    /// a host enabling the implicit and none flows does; the client is registered for all of them and states no
-    /// profile, so only the tenant's profile decides. A value counts as accepted where it passes with the response
-    /// mode the request leaves to the server or with jwt, which a profile requiring a signed response asks for.
-    /// </summary>
+    // A response type counts as accepted where it passes with the default response mode or with jwt, which a
+    // profile requiring a signed response asks for.
     [Theory]
     [InlineData(ClientSecurityProfile.None)]
     [InlineData(ClientSecurityProfile.Fapi2)]
@@ -375,14 +336,8 @@ public class ConfigurationHandlerTests
         Assert.Equal(accepted, document.ResponseTypesSupported);
     }
 
-    /// <summary>
-    /// The grant types the document lists are exactly those the token endpoint lets some client of the tenant use: a
-    /// client configured for a grant and refused where it authenticates is issued nothing by it, so a listed grant
-    /// that refuses every client tells a client the server supports a grant it will not run. FAPI 2.0 Security Profile
-    /// section 5.3.2.1 has the server "reject requests using the resource owner password credentials grant", and a
-    /// client configured for that grant does not authenticate at a tenant held to the FAPI 2.0 family. The client
-    /// authenticates by mutual TLS and its ID tokens are signed PS256, so every profile admits it but for its grant.
-    /// </summary>
+    // FAPI 2.0 Security Profile section 5.3.2.1 refuses the password grant. The client uses mutual TLS and PS256
+    // ID tokens, so every profile admits it but for its grant.
     [Theory]
     [InlineData(ClientSecurityProfile.None)]
     [InlineData(ClientSecurityProfile.Fapi2)]
@@ -429,13 +384,8 @@ public class ConfigurationHandlerTests
         Assert.Equal(accepted, document.GrantTypesSupported);
     }
 
-    /// <summary>
-    /// The token delivery modes the document lists are exactly those a CIBA client of the tenant can be registered for
-    /// and still authenticate: FAPI 2.0 Security Profile section 5.3.2.1 and FAPI 1.0 Part 2 section 5.2.2 have the
-    /// server "only issue sender-constrained access tokens", the FAPI CIBA profile section 5.2.2 has it "not support
-    /// CIBA push mode", and a client in that mode does not authenticate at a tenant held to a FAPI profile. CIBA Core
-    /// 1.0 section 4 lists "one or more of" the modes, so the document lists the others alone.
-    /// </summary>
+    // FAPI 2.0 section 5.3.2.1 and FAPI 1.0 Part 2 section 5.2.2 require sender-constrained tokens, and FAPI CIBA
+    // section 5.2.2 bars push mode. CIBA Core 1.0 section 4 lets a server list only some modes.
     [Theory]
     [InlineData(ClientSecurityProfile.None)]
     [InlineData(ClientSecurityProfile.Fapi2)]
@@ -482,16 +432,8 @@ public class ConfigurationHandlerTests
         Assert.Equal(accepted, document.BackChannelTokenDeliveryModesSupported);
     }
 
-    /// <summary>
-    /// The methods each endpoint lists are exactly those a client of the tenant registered for can still authenticate
-    /// with: FAPI 2.0 Security Profile section 5.3.2.1 and FAPI 1.0 Part 2 section 5.2.2 admit mutual TLS and the
-    /// private key JWT alone, and a client registered for any other method does not authenticate at a tenant held to
-    /// either. The token, revocation and introspection endpoints authenticate with that one check, the introspection
-    /// endpoint admitting fewer callers by its own rule. RFC 8414 section 2 has the assertion algorithms present once a
-    /// JWT-based method is listed, and an endpoint listing none has no use for them. The client registers certificate
-    /// bound access tokens and its ID tokens are signed PS256, so every profile admits it but for its method; a profile
-    /// this server does not define holds it to every control.
-    /// </summary>
+    // FAPI 2.0 section 5.3.2.1 and FAPI 1.0 Part 2 section 5.2.2 admit only mutual TLS and private_key_jwt. The
+    // client is otherwise admissible, so its method alone decides, and an undefined profile gets every control.
     [Theory]
     [InlineData(ClientSecurityProfile.None)]
     [InlineData(ClientSecurityProfile.Fapi2)]
@@ -582,11 +524,8 @@ public class ConfigurationHandlerTests
         Assert.Equal(AlgorithmsFor(introspection), document.IntrospectionEndpointAuthSigningAlgValuesSupported);
     }
 
-    /// <summary>
-    /// Each endpoint lists the assertion algorithms beside either JWT-based method and nowhere else: RFC 8414 section 2
-    /// asks for them where such a method is listed. A server whose algorithms the profile admits none of lists none,
-    /// since an empty list says nothing (OpenID Connect Discovery 1.0 section 4.2).
-    /// </summary>
+    // RFC 8414 section 2 requires the algorithms beside a JWT-based method, and an empty list is omitted
+    // (OpenID Connect Discovery 1.0 section 4.2).
     [Theory]
     [InlineData(ClientSecurityProfile.None, ClientAuthenticationMethods.ClientSecretBasic, false)]
     [InlineData(ClientSecurityProfile.None, ClientAuthenticationMethods.ClientSecretJwt, true)]
@@ -629,10 +568,7 @@ public class ConfigurationHandlerTests
         Assert.Equal(expected, document.IntrospectionEndpointAuthSigningAlgValuesSupported);
     }
 
-    /// <summary>
-    /// A server none of whose methods the tenant's profile admits lists no methods for any endpoint: OpenID Connect
-    /// Discovery 1.0 section 4.2, "Claims with zero elements MUST be omitted from the response".
-    /// </summary>
+    // OpenID Connect Discovery 1.0 section 4.2: "Claims with zero elements MUST be omitted from the response".
     [Fact]
     public async Task TheDocument_ListsNoMethods_WhereTheProfileAdmitsNone()
     {
@@ -666,11 +602,7 @@ public class ConfigurationHandlerTests
         Assert.Null(document.IntrospectionEndpointAuthMethodsSupported);
     }
 
-    /// <summary>
-    /// The profile check every client meets where it authenticates at the token endpoint, over an authenticator whose
-    /// credential check <paramref name="client"/> passes. The service tokens are signed PS256, which every profile
-    /// admits.
-    /// </summary>
+    // The credential check passes, and service tokens are signed PS256, which every profile admits.
     private static SecurityProfileClientAuthenticator AuthenticatorOver(ClientInfo client)
     {
         var inner = new Mock<IClientAuthenticator>();
@@ -713,13 +645,8 @@ public class ConfigurationHandlerTests
         [NoKey] = () => [],
     };
 
-    /// <summary>
-    /// The key management algorithms listed for request objects are those the tenant's own published encryption keys
-    /// open: a key declaring its algorithm opens only that one (RFC 8725 section 3.1), a key declaring none what its
-    /// material performs, and a symmetric key, which the JWK set may not carry (OpenID Connect Discovery 1.0 section 3,
-    /// jwks_uri), none a client could use. With no such key both lists are omitted, as section 4.2 requires of a claim
-    /// with zero elements.
-    /// </summary>
+    // A key declaring an algorithm opens only it (RFC 8725 section 3.1), one declaring none what its material
+    // performs, and a symmetric key may not be in the JWK set (OpenID Connect Discovery 1.0 section 3).
     [Theory]
     [InlineData(RsaDeclaringOaep256, new[] { EncryptionAlgorithms.KeyManagement.RsaOaep256 })]
     [InlineData(
@@ -745,9 +672,6 @@ public class ConfigurationHandlerTests
             document.RequestObjectEncryptionEncValuesSupported);
     }
 
-    /// <summary>
-    /// A server that accepts no request object lists no algorithm to encrypt one with, and asks for no key.
-    /// </summary>
     [Fact]
     public async Task TheDocument_ListsNoRequestObjectEncryption_WhenRequestObjectsAreNotAccepted()
     {
@@ -761,10 +685,6 @@ public class ConfigurationHandlerTests
         Assert.Null(document.RequestObjectEncryptionEncValuesSupported);
     }
 
-    /// <summary>
-    /// The document lists plain among the code challenge methods exactly where the authorization endpoint accepts a
-    /// plain challenge from some client of the tenant: one allowed plain and not held to S256 by its security profile.
-    /// </summary>
     [Theory]
     [InlineData(false, null, false)]
     [InlineData(true, null, true)]
@@ -809,10 +729,7 @@ public class ConfigurationHandlerTests
         };
     }
 
-    /// <summary>
-    /// A key provider answering <paramref name="keys"/> for the test's tenant alone, so a handler asking for another
-    /// tenant's keys fails its test.
-    /// </summary>
+    // Answers for the test's tenant alone, so asking for another tenant's keys fails the test.
     private static IAuthServiceKeysProvider KeysProviderOf(params JsonWebKey[] keys)
     {
         var provider = new Mock<IAuthServiceKeysProvider>(MockBehavior.Strict);
@@ -822,9 +739,6 @@ public class ConfigurationHandlerTests
         return provider.Object;
     }
 
-    /// <summary>
-    /// A handler over a server registering a fixed set of request object encryption algorithms.
-    /// </summary>
     private static ConfigurationHandler HandlerFor(IAuthServiceKeysProvider keys, bool requestParameterSupported = true)
     {
         var metadata = new Mock<IAuthorizationMetadataProvider>();
@@ -832,10 +746,6 @@ public class ConfigurationHandlerTests
         return HandlerFor(keys, metadata.Object);
     }
 
-    /// <summary>
-    /// A handler over <paramref name="metadata"/> and a server registering a fixed set of request object encryption
-    /// algorithms.
-    /// </summary>
     private static ConfigurationHandler HandlerFor(
         IAuthServiceKeysProvider keys,
         IAuthorizationMetadataProvider metadata,

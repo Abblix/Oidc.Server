@@ -18,15 +18,9 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DeviceAuthorization.Validation;
 
-/// <summary>
-/// The resources a device authorization request is settled with.
-/// </summary>
 public class ResourceValidatorTests
 {
-    /// <summary>
-    /// An offline_access the client may not receive a refresh token for is ignored before the resources are settled,
-    /// so a resource declaring it does not keep it among the scopes the request is served with.
-    /// </summary>
+    // An ignored offline_access is dropped before the resources are settled, so a resource cannot keep it.
     [Fact]
     public async Task AnIgnoredOfflineAccess_IsNotKeptOnAResourceDeclaringIt()
     {

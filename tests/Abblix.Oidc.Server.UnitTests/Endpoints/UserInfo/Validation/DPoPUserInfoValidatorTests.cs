@@ -36,15 +36,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.UserInfo.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="DPoPUserInfoValidator"/> covering the RFC 9449 section 7.1
-/// resource-server enforcement matrix: scheme/binding alignment, proof presence,
-/// proof-key thumbprint match against <c>cnf.jkt</c>, and the optional section 8 nonce
-/// challenge-response loop. Mirrors the structure of
-/// <see cref="DPoPTokenEndpointValidatorTests"/> - proof JWT structural / signature
-/// checks belong to <c>ProofValidatorTests</c>, this suite mocks
-/// <see cref="IProofValidator"/> to focus on the binding-decision wiring.
-/// </summary>
 public class DPoPUserInfoValidatorTests
 {
     private const string ProofJwt = "eyJ.dummy.proof";
@@ -83,10 +74,7 @@ public class DPoPUserInfoValidatorTests
         Assert.Null(error);
     }
 
-    /// <remarks>
-    /// RFC 9110 section 11.1 identifies the scheme by a case-insensitive token, so the DPoP scheme in another case is
-    /// still the DPoP scheme and an unbound token under it is refused the same way.
-    /// </remarks>
+    // RFC 9110 section 11.1 identifies the scheme by a case-insensitive token
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -140,8 +128,6 @@ public class DPoPUserInfoValidatorTests
     [Fact]
     public async Task ValidateAsync_ProofKeyMismatch_ReturnsInvalidDPoPProof()
     {
-        // Proof validates structurally but its key thumbprint does not match the cnf.jkt
-        // committed on the access token - replay with a different key.
         SetupProofValidatorSuccess(BuildProof(thumbprint: OtherThumbprint));
         var token = BuildAccessToken(jwkThumbprint: ProofKeyThumbprint);
         var clientRequest = BuildClientRequest(scheme: TokenTypes.DPoP, dpopProof: ProofJwt);
@@ -151,12 +137,8 @@ public class DPoPUserInfoValidatorTests
         Assert.IsType<InvalidDPoPProofError>(error);
     }
 
-    /// <summary>
-    /// FAPI 2.0 Security Profile section 5.4.1 has the server use only the profile's algorithms "when creating or
-    /// processing JWTs", and a DPoP proof is one it processes. The proof is judged by the bundle of the client the token
-    /// was issued to, so a client naming FAPI 2.0 under a deployment that names no profile still has its proof held to
-    /// the FAPI algorithms.
-    /// </summary>
+    // FAPI 2.0 section 5.4.1 limits the algorithms "when creating or processing JWTs", so the proof is judged by the
+    // bundle of the client the token was issued to, whatever profile the deployment names
     [Fact]
     public async Task ValidateAsync_JudgesTheProofByTheClientsProfile()
     {

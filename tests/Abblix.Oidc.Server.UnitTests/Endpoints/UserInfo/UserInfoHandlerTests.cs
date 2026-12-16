@@ -23,10 +23,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.UserInfo;
 
-/// <summary>
-/// Unit tests for <see cref="UserInfoHandler"/> verifying request orchestration
-/// (validate → process) per OIDC Core UserInfo Endpoint specification.
-/// </summary>
 public class UserInfoHandlerTests
 {
     private readonly Mock<IUserInfoRequestValidator> _validator;
@@ -40,11 +36,8 @@ public class UserInfoHandlerTests
         _handler = new UserInfoHandler(_validator.Object, _processor.Object);
     }
 
-    /// <summary>
-    /// RFC 9449 section 7.1: the challenge answering a refusal names the algorithms a new proof may use, which once the
-    /// token's client is known are its profile's. A refusal of the processor's - the end user's claims not found - names
-    /// them as a refusal of the validator's does: only PS256 and ES256 for a client held to FAPI 2.0.
-    /// </summary>
+    // RFC 9449 section 7.1: the challenge names the algorithms a new proof may use, those of the profile of the token's
+    // client, on a processor's refusal as on a validator's
     [Fact]
     public async Task HandleAsync_AProcessorRefusal_NamesTheClientsDPoPAlgorithms()
     {
@@ -64,10 +57,7 @@ public class UserInfoHandlerTests
         Assert.Equal(["ES256", "PS256"], error.DPoPAlgorithmsAdmitted!.Order(StringComparer.Ordinal));
     }
 
-    /// <summary>
-    /// RFC 9449 section 7.2: the challenge of the scheme the token was presented with carries the error. A refusal of
-    /// the validator's, made before any token is trusted, is stamped with that scheme as the processor's is.
-    /// </summary>
+    // RFC 9449 section 7.2: the challenge of the scheme the token was presented with carries the error
     [Fact]
     public async Task HandleAsync_AValidatorRefusal_CarriesTheSchemeTheTokenWasPresentedWith()
     {
@@ -129,14 +119,9 @@ public class UserInfoHandlerTests
             "https://issuer.example.com");
     }
 
-    /// <summary>
-    /// Verifies successful UserInfo flow: validate → process.
-    /// Tests happy path where validation and processing both succeed.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_SuccessfulFlow_ShouldReturnUserInfo()
     {
-        // Arrange
         var userInfoRequest = CreateUserInfoRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidUserInfoRequest(userInfoRequest);
@@ -150,24 +135,17 @@ public class UserInfoHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, validRequest))
             .ReturnsAsync((Result<UserInfoFoundResponse, OidcError>)(userInfoFound));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, userInfoRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var response));
         Assert.Equal(userInfoFound with { PresentedScheme = AccessTokenScheme.Bearer }, response);
         _validator.Verify(v => v.ValidateAsync(TestTenant.Matched, userInfoRequest, clientRequest), Times.Once);
         _processor.Verify(p => p.ProcessAsync(TestTenant.Matched, validRequest), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies validation error handling.
-    /// Per OIDC Core, validation errors should return error response without processing.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ValidationError_ShouldReturnError()
     {
-        // Arrange
         var userInfoRequest = CreateUserInfoRequest();
         var clientRequest = CreateClientRequest();
         var error = new OidcError(
@@ -178,24 +156,17 @@ public class UserInfoHandlerTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, userInfoRequest, clientRequest))
             .ReturnsAsync((Result<ValidUserInfoRequest, OidcError>)(error));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, userInfoRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var failure));
         Assert.Equal(error with { PresentedScheme = AccessTokenScheme.Bearer }, failure);
         _validator.Verify(v => v.ValidateAsync(TestTenant.Matched, userInfoRequest, clientRequest), Times.Once);
         _processor.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies processing error handling.
-    /// Tests error propagation from processor after successful validation.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ProcessingError_ShouldReturnError()
     {
-        // Arrange
         var userInfoRequest = CreateUserInfoRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidUserInfoRequest(userInfoRequest);
@@ -211,25 +182,17 @@ public class UserInfoHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, validRequest))
             .ReturnsAsync((Result<UserInfoFoundResponse, OidcError>)(error));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, userInfoRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var failure));
         Assert.Equal(error with { PresentedScheme = AccessTokenScheme.Bearer }, failure with { DPoPAlgorithmsAdmitted = null, SecurityProfile = null });
         _validator.Verify(v => v.ValidateAsync(TestTenant.Matched, userInfoRequest, clientRequest), Times.Once);
         _processor.Verify(p => p.ProcessAsync(TestTenant.Matched, validRequest), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that validated request is passed to processor.
-    /// Tests data flow from validator to processor.
-    /// Critical for correct user info retrieval.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ShouldPassValidatedRequestToProcessor()
     {
-        // Arrange
         var userInfoRequest = CreateUserInfoRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidUserInfoRequest(userInfoRequest);
@@ -243,21 +206,14 @@ public class UserInfoHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, It.Is<ValidUserInfoRequest>(r => r == validRequest)))
             .ReturnsAsync((Result<UserInfoFoundResponse, OidcError>)(userInfoFound));
 
-        // Act
         await _handler.HandleAsync(SingleIssuer.Tenant, userInfoRequest, clientRequest);
 
-        // Assert
         _processor.Verify(p => p.ProcessAsync(TestTenant.Matched, validRequest), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies sequential execution: validate before process.
-    /// Tests that components are called in correct order.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ShouldCallValidatorBeforeProcessor()
     {
-        // Arrange
         var userInfoRequest = CreateUserInfoRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidUserInfoRequest(userInfoRequest);
@@ -281,23 +237,16 @@ public class UserInfoHandlerTests
                 return (Result<UserInfoFoundResponse, OidcError>)(userInfoFound);
             });
 
-        // Act
         await _handler.HandleAsync(SingleIssuer.Tenant, userInfoRequest, clientRequest);
 
-        // Assert
         Assert.Equal(2, callOrder.Count);
         Assert.Equal("validate", callOrder[0]);
         Assert.Equal("process", callOrder[1]);
     }
 
-    /// <summary>
-    /// Verifies error response includes error code.
-    /// Per OAuth 2.0, error responses MUST include error parameter.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_OnError_ShouldIncludeErrorCode()
     {
-        // Arrange
         var userInfoRequest = CreateUserInfoRequest();
         var clientRequest = CreateClientRequest();
         var error = new OidcError(
@@ -308,24 +257,17 @@ public class UserInfoHandlerTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, userInfoRequest, clientRequest))
             .ReturnsAsync((Result<ValidUserInfoRequest, OidcError>)(error));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, userInfoRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var failure));
         Assert.NotNull(failure.Error);
         Assert.NotEmpty(failure.Error);
         Assert.Equal(ErrorCodes.InvalidToken, failure.Error);
     }
 
-    /// <summary>
-    /// Verifies that validator is called with correct parameters.
-    /// Tests that both userInfoRequest and clientRequest are passed to validator.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ShouldCallValidatorWithBothRequests()
     {
-        // Arrange
         var userInfoRequest = CreateUserInfoRequest();
         var clientRequest = CreateClientRequest();
         var error = new OidcError(ErrorCodes.InvalidRequest, "Invalid request");
@@ -334,10 +276,8 @@ public class UserInfoHandlerTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, userInfoRequest, clientRequest))
             .ReturnsAsync((Result<ValidUserInfoRequest, OidcError>)(error));
 
-        // Act
         await _handler.HandleAsync(SingleIssuer.Tenant, userInfoRequest, clientRequest);
 
-        // Assert
         _validator.Verify(
             v => v.ValidateAsync(
                 TestTenant.Matched,
@@ -346,15 +286,9 @@ public class UserInfoHandlerTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that processor is not called when validation fails.
-    /// Per design: only validated requests should be processed.
-    /// Important for security and correctness.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_WhenValidationFails_ShouldNotCallProcessor()
     {
-        // Arrange
         var userInfoRequest = CreateUserInfoRequest();
         var clientRequest = CreateClientRequest();
         var error = new OidcError(ErrorCodes.InvalidToken, "Token not authorized");
@@ -363,21 +297,14 @@ public class UserInfoHandlerTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, userInfoRequest, clientRequest))
             .ReturnsAsync((Result<ValidUserInfoRequest, OidcError>)(error));
 
-        // Act
         await _handler.HandleAsync(SingleIssuer.Tenant, userInfoRequest, clientRequest);
 
-        // Assert
         _processor.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies UserInfo response includes user claims.
-    /// Per OIDC Core, successful response contains user claims.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_OnSuccess_ShouldReturnUserClaims()
     {
-        // Arrange
         var userInfoRequest = CreateUserInfoRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidUserInfoRequest(userInfoRequest);
@@ -391,23 +318,16 @@ public class UserInfoHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, validRequest))
             .ReturnsAsync((Result<UserInfoFoundResponse, OidcError>)(userInfoFound));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, userInfoRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var response));
         Assert.NotNull(response.User);
         Assert.Equal("user_123", response.User["sub"]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// Verifies UserInfo response includes issuer.
-    /// Per OIDC Core, response should include issuer identifier.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_OnSuccess_ShouldReturnIssuer()
     {
-        // Arrange
         var userInfoRequest = CreateUserInfoRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidUserInfoRequest(userInfoRequest);
@@ -421,10 +341,8 @@ public class UserInfoHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, validRequest))
             .ReturnsAsync((Result<UserInfoFoundResponse, OidcError>)(userInfoFound));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, userInfoRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var response));
         Assert.NotNull(response.Issuer);
         Assert.Equal("https://issuer.example.com", response.Issuer);

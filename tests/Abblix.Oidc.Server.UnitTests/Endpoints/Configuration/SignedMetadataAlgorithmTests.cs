@@ -20,11 +20,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Configuration;
 
-/// <summary>
-/// The signed discovery document is a JWS this server creates, so at a tenant held to FAPI 1.0 Advanced it is signed
-/// with an algorithm Part 2 section 8.6 names: PS256 with an RSA key declaring no algorithm, where a tenant held to no
-/// profile keeps RS256; a key declaring RS256 alone leaves nothing the profile admits, and the document is not signed.
-/// </summary>
+// A signed discovery document is a JWS the server creates, so a FAPI 1.0 Advanced tenant signs it with an
+// algorithm Part 2 section 8.6 names.
 public class SignedMetadataAlgorithmTests
 {
     private static Task<string?> SignedWith(ClientSecurityProfile profile, JsonWebKey key)
@@ -73,10 +70,6 @@ public class SignedMetadataAlgorithmTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => SignedWith(ClientSecurityProfile.Fapi1Advanced, key));
     }
 
-    /// <summary>
-    /// A key whose algorithm cannot be named - a curve this server has no algorithm for, and no alg declared - is
-    /// passed over at a FAPI tenant rather than ending the walk, so a later key the profile admits signs.
-    /// </summary>
     [Fact]
     public async Task AKeyWithoutANameableAlgorithm_IsPassedOverUnderFapi1Advanced()
     {
@@ -89,10 +82,6 @@ public class SignedMetadataAlgorithmTests
             await SignedWith(ClientSecurityProfile.Fapi1Advanced, ps256, rs256, unnamed, ps256));
     }
 
-    /// <summary>
-    /// A key declaring an algorithm its material does not perform - an elliptic-curve key declaring PS256 - is passed
-    /// over at a FAPI tenant like a key declaring nothing it can sign with, rather than handed to the signer to fail.
-    /// </summary>
     [Fact]
     public async Task AKeyDeclaringAnAlgorithmItsMaterialDoesNotPerform_IsPassedOverUnderFapi1Advanced()
     {
@@ -105,10 +94,7 @@ public class SignedMetadataAlgorithmTests
             await SignedWith(ClientSecurityProfile.Fapi1Advanced, ps256, misdeclared, ps256));
     }
 
-    /// <summary>
-    /// Without a profile the first key signs, so one declaring an algorithm its material does not perform is refused
-    /// before anything is signed with it.
-    /// </summary>
+    // Without a profile the first key signs, so an unusable one is refused rather than skipped.
     [Fact]
     public async Task AKeyDeclaringAnAlgorithmItsMaterialDoesNotPerform_IsRefusedWithoutAProfile()
     {
@@ -118,10 +104,7 @@ public class SignedMetadataAlgorithmTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => SignedWith(ClientSecurityProfile.None, misdeclared));
     }
 
-    /// <summary>
-    /// An RSA key below the 2048 bits RFC 7518 sections 3.3 and 3.5 require signs nothing, declared or not, so the
-    /// document is not signed with it.
-    /// </summary>
+    // RFC 7518 sections 3.3 and 3.5 require RSA keys of at least 2048 bits.
     [Theory]
     [InlineData(null)]
     [InlineData(SigningAlgorithms.RS256)]
@@ -134,9 +117,7 @@ public class SignedMetadataAlgorithmTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => SignedWith(ClientSecurityProfile.None, shortKey));
     }
 
-    /// <summary>
-    /// An elliptic-curve key declaring no algorithm signs with the ECDSA algorithm of its curve (RFC 7518 section 3.4).
-    /// </summary>
+    // RFC 7518 section 3.4: each curve has its own ECDSA algorithm.
     [Theory]
     [InlineData(EllipticCurveTypes.P256, SigningAlgorithms.ES256)]
     [InlineData(EllipticCurveTypes.P384, SigningAlgorithms.ES384)]

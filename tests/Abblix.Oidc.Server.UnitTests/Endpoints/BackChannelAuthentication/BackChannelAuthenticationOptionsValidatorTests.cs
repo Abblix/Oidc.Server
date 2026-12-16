@@ -23,21 +23,12 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication;
 
-/// <summary>
-/// Backchannel authentication lifetimes the server cannot serve a request with are refused when the settings are
-/// first read, naming the setting, rather than answered with a server error on every backchannel request.
-/// </summary>
-/// <remarks>
-/// Driven through the container a host builds with backchannel authentication turned on, so the check is held both
-/// to its rules and to being registered by that opt-in.
-/// </remarks>
+// Driven through a host's container with backchannel authentication on, so the check is held to its rules
+// and to being registered by that opt-in.
 public class BackChannelAuthenticationOptionsValidatorTests
 {
     private static readonly TimeSpan OneSecond = TimeSpan.FromSeconds(1);
 
-    /// <summary>
-    /// A default of no length or below it, or longer than the maximum a client may ask for.
-    /// </summary>
     public static TheoryData<TimeSpan, TimeSpan> RefusedDefaults => new()
     {
         { TimeSpan.Zero, TimeSpan.FromMinutes(30) },
@@ -45,10 +36,7 @@ public class BackChannelAuthenticationOptionsValidatorTests
         { TimeSpan.FromMinutes(31), TimeSpan.FromMinutes(30) },
     };
 
-    /// <summary>
-    /// A maximum of no length or below it, or so long that a pending request's retention, its lifetime plus the
-    /// maximum, cannot be computed or stored. The default is valid in every case.
-    /// </summary>
+    // A pending request is retained for its lifetime plus the maximum, which an oversized one cannot compute.
     public static TheoryData<TimeSpan> RefusedMaximums => new()
     {
         TimeSpan.Zero,
@@ -66,10 +54,7 @@ public class BackChannelAuthenticationOptionsValidatorTests
         Assert.Contains(nameof(BackChannelAuthenticationOptions.DefaultExpiry), failure.Message);
     }
 
-    /// <remarks>
-    /// The refusal of a default names the maximum too, so the message is also held to NOT naming the default: a
-    /// maximum let through to the default's rule would otherwise still pass as named.
-    /// </remarks>
+    // The refusal of a default names the maximum too, so the message must also not name the default.
     [Theory]
     [MemberData(nameof(RefusedMaximums))]
     public void AMaximumTheServerCannotServeIsRefusedNamingIt(TimeSpan maximumExpiry)
@@ -88,9 +73,6 @@ public class BackChannelAuthenticationOptionsValidatorTests
             () => provider.GetRequiredService<IOptions<OidcOptions>>().Value);
     }
 
-    /// <summary>
-    /// The control: the defaults, and a default equal to the maximum, are served.
-    /// </summary>
     [Theory]
     [InlineData(5, 30)]
     [InlineData(30, 30)]
@@ -102,9 +84,6 @@ public class BackChannelAuthenticationOptionsValidatorTests
         Assert.Equal(TimeSpan.FromMinutes(maximumMinutes), settings.MaximumExpiry);
     }
 
-    /// <summary>
-    /// The longest maximum accepted is served: its retention is a duration the clock and the store hold.
-    /// </summary>
     [Fact]
     public void TheLongestMaximumIsAccepted()
     {
@@ -116,10 +95,7 @@ public class BackChannelAuthenticationOptionsValidatorTests
             provider.GetRequiredService<IOptions<OidcOptions>>().Value.BackChannelAuthentication.MaximumExpiry);
     }
 
-    /// <summary>
-    /// A longest binding message of no length or below it refuses every request carrying one, so it is refused when
-    /// the settings are read, naming it.
-    /// </summary>
+    // A longest binding message of no length would refuse every request carrying one.
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -132,9 +108,6 @@ public class BackChannelAuthenticationOptionsValidatorTests
         Assert.Contains(nameof(BackChannelAuthenticationOptions.MaximumBindingMessageLength), failure.Message);
     }
 
-    /// <summary>
-    /// The control: the shortest positive longest binding message is served.
-    /// </summary>
     [Fact]
     public void TheShortestPositiveLongestBindingMessageIsAccepted()
     {

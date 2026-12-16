@@ -21,19 +21,12 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication.RequestFetching;
 
-/// <summary>
-/// Pins what the backchannel authentication endpoint hands the request object fetcher: the tenant the request is
-/// served at, the request's own request parameter, and the client's signing algorithm for backchannel requests.
-/// </summary>
 public class RequestObjectFetchAdapterTests
 {
     private const string RequestJwt = "header.payload.signature";
 
-    /// <summary>
-    /// The request object is validated and merged at the tenant the request is served at, under the client that
-    /// authenticated the request, so that client's security profile bounds every layer of the object before it is read,
-    /// and a client of that tenant is the one whose keys and signing algorithm judge it.
-    /// </summary>
+    // The client's security profile bounds every layer of the request object before it is read,
+    // and that client's keys and signing algorithm judge it.
     [Fact]
     public async Task FetchAsync_HandsTheServingTenantTheAuthenticatedClientAndTheBackChannelSigningAlgorithm()
     {
@@ -61,10 +54,7 @@ public class RequestObjectFetchAdapterTests
         Assert.Same(merged, value);
     }
 
-    /// <summary>
-    /// CIBA Core 1.0 section 13 answers with "A single ASCII error code from one present in the list below", so a
-    /// request object the fetcher refuses is answered invalid_request.
-    /// </summary>
+    // CIBA Core 1.0 section 13: a refused request object is answered invalid_request.
     [Fact]
     public async Task FetchAsync_ARefusedRequestObject_IsAnsweredInvalidRequest()
     {
@@ -84,12 +74,8 @@ public class RequestObjectFetchAdapterTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// FAPI-CIBA section 5.2.2 has the server "require Backchannel Authentication Endpoint requests to be signed as
-    /// described in [CIBA] 7.1.1", and that profile builds on FAPI 1.0 Advanced. A request of a client held to it sent
-    /// as plain parameters is missing the request parameter, which CIBA Core 1.0 section 13 answers invalid_request,
-    /// "The request is missing a required parameter", and nothing of it is fetched.
-    /// </summary>
+    // FAPI-CIBA section 5.2.2 requires signed backchannel requests (CIBA 7.1.1); plain parameters lack the
+    // request parameter, which CIBA Core 1.0 section 13 answers invalid_request.
     [Fact]
     public async Task FetchAsync_PlainParametersOfAClientHeldToFapi1Advanced_AreInvalidRequest()
     {
@@ -106,10 +92,7 @@ public class RequestObjectFetchAdapterTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// The profile a tenant holds every client to is a floor, so a client naming none is held to signed backchannel
-    /// requests when its tenant's default profile requires them.
-    /// </summary>
+    // The tenant's default profile is a floor, so a client naming none is still held to it.
     [Fact]
     public async Task FetchAsync_PlainParametersAtATenantRequiringSignedRequests_AreInvalidRequest()
     {
@@ -126,12 +109,8 @@ public class RequestObjectFetchAdapterTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// A client held to no profile, or to a FAPI 2.0 profile, may send its authentication request as plain
-    /// parameters: CIBA Core 1.0 section 7.2 validates the JWT only "If the authentication request is signed", and
-    /// FAPI 2.0 has no CIBA clause. That includes the FAPI 2.0 profiles requiring signed authorization requests, whose
-    /// requirement is about the request object at the PAR endpoint.
-    /// </summary>
+    // CIBA Core 1.0 section 7.2 validates a JWT only "If the authentication request is signed", and FAPI 2.0 has
+    // no CIBA clause: its signed-request profiles concern the PAR request object, so plain parameters pass.
     [Theory]
     [InlineData(null)]
     [InlineData(ClientSecurityProfile.Fapi2)]
