@@ -32,18 +32,11 @@ using TokenInfo = Abblix.Oidc.Server.Endpoints.Token.Interfaces.TokenInfo;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Storages;
 
-/// <summary>
-/// Unit tests for <see cref="ProtobufSerializer"/> verifying protobuf serialization
-/// round-trip for all OIDC storage types.
-/// </summary>
 public class ProtobufSerializerTests
 {
     private readonly ProtobufSerializer _serializer = new();
 
-    /// <summary>
-    /// Text is stored as its bare UTF-8 bytes, which is what every record of text written before reads back from, so a
-    /// codec writing it any other way would leave those records unreadable.
-    /// </summary>
+    // Records of text already in a store read back only from bare UTF-8 bytes.
     [Fact]
     public void Serialize_Text_IsItsUtf8Bytes()
     {
@@ -55,9 +48,6 @@ public class ProtobufSerializerTests
         Assert.Equal(text, _serializer.Deserialize<string>(System.Text.Encoding.UTF8.GetBytes(text)));
     }
 
-    /// <summary>
-    /// The next-poll instant survives a round trip.
-    /// </summary>
     [Fact]
     public void Serialize_PollSchedule_RoundTrip()
     {
@@ -70,10 +60,6 @@ public class ProtobufSerializerTests
         Assert.Equal(instant, result.NextPollAt.ToDateTimeOffset());
     }
 
-    /// <summary>
-    /// The secret a rotation bucket's nonces are signed with survives a round trip byte for byte; a secret read
-    /// back different would refuse every nonce issued before it.
-    /// </summary>
     [Fact]
     public void Serialize_NonceSecret_RoundTrip()
     {
@@ -86,10 +72,6 @@ public class ProtobufSerializerTests
         Assert.Equal(secret, result.Value);
     }
 
-    /// <summary>
-    /// The value a session's outstanding logout question was asked with survives a round trip; without it no
-    /// answer would ever match and no logout could be confirmed.
-    /// </summary>
     [Fact]
     public void Serialize_LogoutConfirmation_RoundTrip()
     {
@@ -100,9 +82,6 @@ public class ProtobufSerializerTests
         Assert.Equal("the-value-that-asks", result.Confirmation);
     }
 
-    /// <summary>
-    /// One recorded verification attempt survives a round trip.
-    /// </summary>
     [Fact]
     public void Serialize_RateLimitAttempt_RoundTrip()
     {
@@ -115,9 +94,6 @@ public class ProtobufSerializerTests
         Assert.Equal(instant, result.At.ToDateTimeOffset());
     }
 
-    /// <summary>
-    /// The name of a user code's current life survives a round trip.
-    /// </summary>
     [Fact]
     public void Serialize_RateLimitGeneration_RoundTrip()
     {
@@ -128,16 +104,8 @@ public class ProtobufSerializerTests
         Assert.Equal("a-life", result.Id);
     }
 
-    /// <summary>
-    /// A record left by the build that stored a count in this message reads as a record naming no life, which
-    /// is the answer a code no verification has cleared gives - so nothing in a store has to be cleared before
-    /// deploying.
-    /// </summary>
-    /// <remarks>
-    /// The bytes are what that build wrote for a count of two, rather than a message this build could produce:
-    /// a message of this build's own with nothing set is empty, and an empty payload never reaches the parser
-    /// at all, so a row built on one would be about the reader's shortcut instead of about the upgrade.
-    /// </remarks>
+    // The bytes an earlier build wrote for a count of two. A message of this build with nothing set is empty
+    // and never reaches the parser.
     [Fact]
     public void ARecordFromTheBuildThatCounted_ReadsAsNamingNoLife()
     {
@@ -149,16 +117,6 @@ public class ProtobufSerializerTests
         Assert.Empty(result.Id);
     }
 
-    /// <summary>
-    /// And a record naming no life is written as nothing at all and read back as no record, which is the same
-    /// answer an absent one gives.
-    /// </summary>
-    /// <remarks>
-    /// The empty payload is the wire format: a field at its default value is not written, and the field this
-    /// message used to carry is reserved rather than reused. Reading an empty payload back as absent is this
-    /// serializer's own decision, taken for every shape at once, so a deployment that supplies its own storage
-    /// need not share it.
-    /// </remarks>
     [Fact]
     public void ARateLimitGenerationNamingNoLife_IsWrittenAsNothingAndReadBackAsNoRecord()
     {
@@ -168,9 +126,6 @@ public class ProtobufSerializerTests
         Assert.Null(_serializer.Deserialize<RateLimitGeneration>(bytes));
     }
 
-    /// <summary>
-    /// A recorded client of a session and the generation it belongs to survive a round trip.
-    /// </summary>
     [Fact]
     public void Serialize_SessionClientRecords_RoundTrip()
     {
@@ -186,9 +141,6 @@ public class ProtobufSerializerTests
         Assert.Equal(end, generation?.ExpiresAt.ToDateTimeOffset());
     }
 
-    /// <summary>
-    /// The record that a flow ended survives a round trip.
-    /// </summary>
     [Fact]
     public void Serialize_ConsumedRequestUri_RoundTrip()
     {
@@ -200,26 +152,8 @@ public class ProtobufSerializerTests
         Assert.Equal(instant, record?.ConsumedAt.ToDateTimeOffset());
     }
 
-    /// <summary>
-    /// The shapes named here do not reach the JSON fallback, which is the reason they have definitions at all.
-    /// </summary>
-    /// <remarks>
-    /// The fallback works and would carry them, so a round trip alone says nothing here - it passes either
-    /// way. What it costs is a warning carrying an exception on every write, and one of these is written on
-    /// every poll of every device and every decoupled authentication. A warning an operator sees that often
-    /// is a warning they stop reading.
-    /// <para>
-    /// Every value here is a non-default one, because a message at its defaults is written as nothing and read
-    /// back without the reader ever being consulted - so a row built on defaults would say nothing about the
-    /// half it looks like it covers.
-    /// </para>
-    /// <para>
-    /// What it does not say is that the list is complete: a shape added to the serializer without a line here
-    /// leaves this green and reaches the fallback in a deployment. Deriving the list from the serializer's own
-    /// registry does not answer that either - it was tried, and an entry deleted from the registry took its own
-    /// expectation with it. Answering it needs a population neither side owns, which is its own piece of work.
-    /// </para>
-    /// </remarks>
+    // The JSON fallback would round-trip them too, but warns on every write. Values are non-default, since
+    // a message at its defaults is written as nothing.
     [Fact]
     public void TheShapesNamedHere_DoNotReachTheJsonFallback()
     {
@@ -259,25 +193,20 @@ public class ProtobufSerializerTests
     [InlineData(JsonWebTokenStatus.Revoked)]
     public void Serialize_JsonWebTokenStatus_RoundTrip(JsonWebTokenStatus status)
     {
-        // Act
         var bytes = _serializer.Serialize(status);
         var result = _serializer.Deserialize<JsonWebTokenStatus>(bytes);
 
-        // Assert
         Assert.Equal(status, result);
     }
 
     [Fact]
     public void Serialize_TokenInfo_RoundTrip()
     {
-        // Arrange
         var tokenInfo = new TokenInfo("jwt-123", DateTimeOffset.Parse("2025-12-31T23:59:59Z", CultureInfo.InvariantCulture));
 
-        // Act
         var bytes = _serializer.Serialize(tokenInfo);
         var result = _serializer.Deserialize<TokenInfo>(bytes);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(tokenInfo.JwtId, result.JwtId);
         Assert.Equal(tokenInfo.ExpiresAt, result.ExpiresAt);
@@ -286,7 +215,6 @@ public class ProtobufSerializerTests
     [Fact]
     public void Serialize_RequestedClaims_RoundTrip()
     {
-        // Arrange
         var claims = new RequestedClaims
         {
             UserInfo = new()
@@ -301,11 +229,9 @@ public class ProtobufSerializerTests
             },
         };
 
-        // Act
         var bytes = _serializer.Serialize(claims);
         var result = _serializer.Deserialize<RequestedClaims>(bytes);
 
-        // Assert
         Assert.NotNull(result);
         Assert.NotNull(result.UserInfo);
         Assert.NotNull(result.IdToken);
@@ -318,7 +244,6 @@ public class ProtobufSerializerTests
     [Fact]
     public void Serialize_AuthSession_RoundTrip()
     {
-        // Arrange
         var session = new AuthSession(
             "user-123",
             "session-456",
@@ -336,11 +261,9 @@ public class ProtobufSerializerTests
             },
         };
 
-        // Act
         var bytes = _serializer.Serialize(session);
         var result = _serializer.Deserialize<AuthSession>(bytes);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(session.Subject, result.Subject);
         Assert.Equal(session.SessionId, result.SessionId);
@@ -357,7 +280,6 @@ public class ProtobufSerializerTests
     [Fact]
     public void Serialize_AuthorizationContext_RoundTrip()
     {
-        // Arrange
         var context = new AuthorizationContext(
             "client-123",
             [TestConstants.DefaultScope, Scopes.Profile, Scopes.Email],
@@ -375,11 +297,9 @@ public class ProtobufSerializerTests
             ClientNamedNoRedirectUri = true,
         };
 
-        // Act
         var bytes = _serializer.Serialize(context);
         var result = _serializer.Deserialize<AuthorizationContext>(bytes);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(context.ClientId, result.ClientId);
         Assert.Equal(context.Scope, result.Scope);
@@ -397,7 +317,6 @@ public class ProtobufSerializerTests
     [Fact]
     public void Serialize_AuthorizedGrant_RoundTrip()
     {
-        // Arrange
         var session = new AuthSession("user-123", "session-456", TimeProvider.System.GetUtcNow(), "local");
         var context = new AuthorizationContext("client-123", [TestConstants.DefaultScope], null);
         var grant = new AuthorizedGrant(session, context)
@@ -409,11 +328,9 @@ public class ProtobufSerializerTests
             ],
         };
 
-        // Act
         var bytes = _serializer.Serialize(grant);
         var result = _serializer.Deserialize<AuthorizedGrant>(bytes);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(grant.AuthSession.Subject, result.AuthSession.Subject);
         Assert.Equal(grant.Context.ClientId, result.Context.ClientId);
@@ -425,7 +342,6 @@ public class ProtobufSerializerTests
     [Fact]
     public void Serialize_AuthorizationRequest_RoundTrip()
     {
-        // Arrange
         var request = new AuthorizationRequest
         {
             Scope = [TestConstants.DefaultScope, Scopes.Profile, Scopes.Email],
@@ -455,11 +371,9 @@ public class ProtobufSerializerTests
             ClientNamedNoRedirectUri = true,
         };
 
-        // Act
         var bytes = _serializer.Serialize(request);
         var result = _serializer.Deserialize<AuthorizationRequest>(bytes);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(request.Scope, result.Scope);
         Assert.Equal(request.ResponseType, result.ResponseType);
@@ -488,7 +402,6 @@ public class ProtobufSerializerTests
         Assert.True(result.ClientNamedNoRedirectUri);
     }
 
-    /// <summary>Absent, empty and carrying values: the three answers the field gives.</summary>
     public static TheoryData<string[]?> RequiredLevelShapes => new()
     {
         (string[]?)null,
@@ -496,10 +409,6 @@ public class ProtobufSerializerTests
         new[] { "urn:example:acr:strong", "urn:example:acr:stronger" },
     };
 
-    /// <summary>
-    /// The levels a decoupled request required travel through the protobuf serializer in all three states,
-    /// and the composite serializer a deployment registers never falls back to JSON for them.
-    /// </summary>
     [Theory]
     [MemberData(nameof(RequiredLevelShapes))]
     public void Serialize_BackChannelAuthenticationRequest_KeepsTheRequiredLevels(string[]? levels)
@@ -531,7 +440,6 @@ public class ProtobufSerializerTests
     [InlineData(BackChannelAuthenticationStatus.Authenticated)]
     public void Serialize_BackChannelAuthenticationRequest_RoundTrip(BackChannelAuthenticationStatus status)
     {
-        // Arrange
         var session = new AuthSession("user-123", "session-456", TimeProvider.System.GetUtcNow(), "local");
         var context = new AuthorizationContext("client-123", [TestConstants.DefaultScope], null);
         var grant = new AuthorizedGrant(session, context);
@@ -540,11 +448,9 @@ public class ProtobufSerializerTests
             Status = status,
         };
 
-        // Act
         var bytes = _serializer.Serialize(bcRequest);
         var result = _serializer.Deserialize<BackChannelAuthenticationRequest>(bytes);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(bcRequest.Status, result.Status);
         Assert.Equal(bcRequest.AuthorizedGrant.AuthSession.Subject, result.AuthorizedGrant.AuthSession.Subject);
@@ -553,7 +459,6 @@ public class ProtobufSerializerTests
     [Fact]
     public void Serialize_RequestedClaims_WithOneEmptyCollection_RoundTrip()
     {
-        // Arrange - RequestedClaims with minimal content
         var claims = new RequestedClaims
         {
             UserInfo = new Dictionary<string, RequestedClaimDetails>
@@ -563,11 +468,9 @@ public class ProtobufSerializerTests
             IdToken = null,
         };
 
-        // Act
         var bytes = _serializer.Serialize(claims);
         var result = _serializer.Deserialize<RequestedClaims>(bytes);
 
-        // Assert
         Assert.NotNull(result);
         Assert.NotNull(result.UserInfo);
         Assert.Single(result.UserInfo);
@@ -577,20 +480,16 @@ public class ProtobufSerializerTests
     [Fact]
     public void Deserialize_EmptyBytes_ReturnsDefault()
     {
-        // Act
         var result = _serializer.Deserialize<TokenInfo>([]);
 
-        // Assert
         Assert.Null(result);
     }
 
     [Fact]
     public void Serialize_UnsupportedType_ThrowsException()
     {
-        // Arrange
         var unsupported = new { Value = "test" };
 
-        // Act & Assert
         var ex = Assert.Throws<InvalidOperationException>(() => _serializer.Serialize(unsupported));
         Assert.Contains("not supported for protobuf serialization", ex.Message);
     }
@@ -598,10 +497,8 @@ public class ProtobufSerializerTests
     [Fact]
     public void Deserialize_UnsupportedType_ThrowsException()
     {
-        // Arrange
         var bytes = new byte[] { 1, 2, 3 };
 
-        // Act & Assert
         var ex = Assert.Throws<InvalidOperationException>(() => _serializer.Deserialize<int>(bytes));
         Assert.Contains("not supported for protobuf deserialization", ex.Message);
     }
@@ -609,14 +506,11 @@ public class ProtobufSerializerTests
     [Fact]
     public void Serialize_AuthSession_MinimalFields_RoundTrip()
     {
-        // Arrange - only required fields
         var session = new AuthSession("user-123", "session-456", TimeProvider.System.GetUtcNow(), "local");
 
-        // Act
         var bytes = _serializer.Serialize(session);
         var result = _serializer.Deserialize<AuthSession>(bytes);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(session.Subject, result.Subject);
         Assert.Equal(session.SessionId, result.SessionId);
@@ -626,12 +520,7 @@ public class ProtobufSerializerTests
         Assert.Null(result.AdditionalClaims);
     }
 
-    /// <summary>
-    /// A session stored by a release that kept the session's clients inside it, as field 6, still reads back.
-    /// </summary>
-    /// <remarks>
-    /// Such a session sits inside every authorization code issued before an upgrade.
-    /// </remarks>
+    // Such a session sits inside authorization codes issued before an upgrade.
     [Fact]
     public void Deserialize_AuthSessionStoredWithAClientList_StillReads()
     {
@@ -650,7 +539,6 @@ public class ProtobufSerializerTests
     [Fact]
     public void Serialize_CompareWithJsonSerializer_ProducesSmaller()
     {
-        // Arrange
         var session = new AuthSession("user-123", "session-456", TimeProvider.System.GetUtcNow(), "local")
         {
             AuthenticationMethodReferences = ["pwd", "mfa", "otp"],
@@ -659,11 +547,9 @@ public class ProtobufSerializerTests
 
         var jsonSerializer = new JsonBinarySerializer();
 
-        // Act
         var protobufBytes = _serializer.Serialize(session);
         var jsonBytes = jsonSerializer.Serialize(session);
 
-        // Assert - Protobuf should be smaller
         Assert.True(protobufBytes.Length < jsonBytes.Length,
             $"Protobuf ({protobufBytes.Length} bytes) should be smaller than JSON ({jsonBytes.Length} bytes)");
     }

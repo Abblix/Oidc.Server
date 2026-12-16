@@ -24,13 +24,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Formatters;
 
-/// <summary>
-/// Unit tests for <see cref="AuthServiceJwtFormatter"/> verifying JWT formatting, signing and encryption
-/// for tokens the authorization server issues for itself, per RFC 7519 (JWT), RFC 7515 (JWS) and RFC 7516
-/// (JWE). The tests exercise the explicit <see cref="ServiceJwtEncryption"/> policy overload - signed only,
-/// encrypt with a key-derived or explicit key-management algorithm, signing- and encryption-key pinning by
-/// <c>kid</c>, and the missing-key error - plus the retained implicit legacy path.
-/// </summary>
 public class AuthServiceJwtFormatterTests
 {
     private const string EncodedJwt = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature";
@@ -68,10 +61,6 @@ public class AuthServiceJwtFormatterTests
     private static ServiceJwtEncryption Encrypt(string? keyManagementAlgorithm = null, string? keyId = null) => new(
         Encrypt: true, keyManagementAlgorithm, keyId, ContentEnc);
 
-    /// <summary>
-    /// The policy of a host that never stated whether this token type should be encrypted: encrypt when a key
-    /// is available, sign only when none is.
-    /// </summary>
     private static ServiceJwtEncryption Unstated => new(
         Encrypt: null, KeyManagementAlgorithm: null, KeyId: null, ContentEnc);
 
@@ -87,11 +76,6 @@ public class AuthServiceJwtFormatterTests
         Payload = { Subject = "user123" },
     };
 
-    /// <summary>
-    /// A refresh token is named, as it is signed, for the tenant and creation whose keys sign it, whatever spelling
-    /// of its type the issuing service wrote, so a service of the host's own that signs through this formatter
-    /// issues refresh tokens the server accepts; any other token is left as it is.
-    /// </summary>
     [Theory]
     [InlineData(JwtTypes.RefreshToken, TestIssuer.TenantId + "~g2")]
     [InlineData("application/" + JwtTypes.RefreshToken, TestIssuer.TenantId + "~g2")]
@@ -113,12 +97,6 @@ public class AuthServiceJwtFormatterTests
         Assert.Equal(named, token.Payload.Json.GetProperty<string>(RefreshTokenTenant.ClaimType));
     }
 
-    // Signing key selection
-
-    /// <summary>
-    /// Verifies that the signing key is chosen by the token header algorithm (RFC 7515 Section 4.1.1), so
-    /// each service-token type is signed with the algorithm its issuing service placed in the header.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_SelectsSigningKeyByHeaderAlgorithm()
     {
@@ -136,10 +114,6 @@ public class AuthServiceJwtFormatterTests
         Assert.Same(_signingKeyRS384, capturedSigningKey);
     }
 
-    /// <summary>
-    /// Verifies that a pinned signing <c>kid</c> selects that exact key among several sharing the algorithm,
-    /// letting a host rotate or pin the signing key deterministically (RFC 7517 Section 4.4, RFC 7515 Section 4.1.4).
-    /// </summary>
     [Fact]
     public async Task FormatAsync_WithPinnedSigningKeyId_SelectsThatKey()
     {
@@ -157,13 +131,7 @@ public class AuthServiceJwtFormatterTests
         Assert.Same(_signingKeyRS256Alt, capturedSigningKey);
     }
 
-    // Signed only
-
-    /// <summary>
-    /// Verifies that a signed-only policy issues a JWS with no encryption key, and - mirroring the client
-    /// formatter's JARM signed-only branch - does not even resolve the server's encryption keys. The strict
-    /// mock has no <c>GetEncryptionKeys</c> setup, so any attempt to resolve them would fail the test.
-    /// </summary>
+    // The strict mock has no GetEncryptionKeys setup, so resolving encryption keys fails the test.
     [Fact]
     public async Task FormatAsync_SignedOnly_IssuesJwsWithoutResolvingEncryptionKeys()
     {
@@ -183,11 +151,6 @@ public class AuthServiceJwtFormatterTests
         _keysProvider.Verify(p => p.GetEncryptionKeys(It.IsAny<TenantDefinition>(), It.IsAny<bool>()), Times.Never);
     }
 
-    /// <summary>
-    /// Verifies that turning encryption off (<c>Encrypt = false</c>) while the encryption algorithm and key id
-    /// remain configured still yields a signed-only JWS and does not resolve the encryption keys: the flag alone
-    /// disables encryption, so a host can flip it back on later without re-entering the settings.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_EncryptDisabledWithSettingsRetained_SignsOnly()
     {
@@ -212,12 +175,6 @@ public class AuthServiceJwtFormatterTests
         _keysProvider.Verify(p => p.GetEncryptionKeys(It.IsAny<TenantDefinition>(), It.IsAny<bool>()), Times.Never);
     }
 
-    // Encryption
-
-    /// <summary>
-    /// Verifies that when the policy leaves the key-management algorithm unset, it is derived from the
-    /// selected encryption key's declared <c>alg</c> (RFC 7517 Section 4.4).
-    /// </summary>
     [Fact]
     public async Task FormatAsync_Encrypt_DerivesKeyManagementAlgorithmFromKey()
     {
@@ -242,10 +199,6 @@ public class AuthServiceJwtFormatterTests
         Assert.Equal(EncryptionAlgorithms.KeyManagement.RsaOaep, capturedAlg);
     }
 
-    /// <summary>
-    /// Verifies that when neither the policy nor the key declares a key-management algorithm, it falls back
-    /// to RSA-OAEP-256, the library's default JWE <c>alg</c>.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_Encrypt_FallsBackToRsaOaep256_WhenKeyDeclaresNoAlgorithm()
     {
@@ -265,12 +218,6 @@ public class AuthServiceJwtFormatterTests
         Assert.Equal(EncryptionAlgorithms.KeyManagement.RsaOaep256, capturedAlg);
     }
 
-    /// <summary>
-    /// Verifies that an explicit policy key-management algorithm selects an algorithm-agnostic encryption key
-    /// (no declared <c>alg</c>, which matches any algorithm per RFC 7517 Section 4.4) and is set as the JWE
-    /// <c>alg</c>. Under the symmetric selection model the policy algorithm drives key selection, so an agnostic
-    /// key is the one a policy algorithm binds to.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_Encrypt_ExplicitPolicyAlgorithmSelectsAgnosticKeyAndSetsHeaderAlgorithm()
     {
@@ -296,11 +243,6 @@ public class AuthServiceJwtFormatterTests
         Assert.Equal(EncryptionAlgorithms.KeyManagement.RsaOaep256, capturedAlg);
     }
 
-    /// <summary>
-    /// Verifies that a policy key-management algorithm matching no configured encryption key fails loudly
-    /// rather than silently downgrading to a different key or algorithm: a required algorithm is an explicit
-    /// intent, mirroring the pinned-key-id case and the signing side.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_Encrypt_WithUnmatchedPolicyAlgorithm_Throws()
     {
@@ -312,11 +254,6 @@ public class AuthServiceJwtFormatterTests
             async () => await _formatter.FormatAsync(SingleIssuer.Tenant, token, client: null, Encrypt(EncryptionAlgorithms.KeyManagement.RsaOaep256)));
     }
 
-    /// <summary>
-    /// Verifies the produce-side symmetry with signing: among several encryption keys declaring different
-    /// key-management algorithms, the policy's key-management algorithm SELECTS the matching key, not merely
-    /// the first one (RFC 7517 Section 4.4). Mirrors signing-key selection by the token 'alg'.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_Encrypt_SelectsEncryptionKeyByPolicyAlgorithm()
     {
@@ -345,9 +282,6 @@ public class AuthServiceJwtFormatterTests
         Assert.Same(rsaOaep256Key, capturedEncryptionKey);
     }
 
-    /// <summary>
-    /// Verifies that a pinned encryption <c>kid</c> selects that exact encryption key among several.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_Encrypt_WithPinnedEncryptionKeyId_SelectsThatKey()
     {
@@ -371,9 +305,6 @@ public class AuthServiceJwtFormatterTests
         Assert.Same(otherEncryptionKey, capturedEncryptionKey);
     }
 
-    /// <summary>
-    /// Verifies that the policy's content-encryption algorithm flows through to the JWE <c>enc</c>.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_Encrypt_PassesPolicyContentEncryptionAlgorithm()
     {
@@ -398,12 +329,6 @@ public class AuthServiceJwtFormatterTests
         Assert.Equal(EncryptionAlgorithms.ContentEncryption.Aes128Gcm, capturedEnc);
     }
 
-    /// <summary>
-    /// Verifies that a policy naming its own key encrypts to that key and does not consult the server's key
-    /// set at all. This is how an access token minted for a resource is encrypted to the party that reads it:
-    /// the strict mock has no <c>GetEncryptionKeys</c> setup, so any attempt to fall back to the server's own
-    /// keys would fail the test.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_PolicyCarriesKey_EncryptsToItWithoutResolvingServerKeys()
     {
@@ -425,11 +350,7 @@ public class AuthServiceJwtFormatterTests
         Assert.Same(audienceKey, capturedEncryptionKey);
     }
 
-    /// <summary>
-    /// A key the policy carries for another party is used under the algorithm that party declares for it, whatever
-    /// the server's own policy names: RFC 8725 section 3.1 binds each key to one algorithm, and the key is that
-    /// party's.
-    /// </summary>
+    // RFC 8725 section 3.1 binds a key to one algorithm, and this key is the other party's.
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep, EncryptionAlgorithms.KeyManagement.RsaOaep256)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256, EncryptionAlgorithms.KeyManagement.RsaOaep)]
@@ -454,12 +375,6 @@ public class AuthServiceJwtFormatterTests
         Assert.Equal(declaredAlgorithm, capturedAlgorithm);
     }
 
-    /// <summary>
-    /// Verifies that a policy requiring encryption refuses to issue the token when no encryption key is
-    /// available, rather than downgrading to a signed JWS. A host that asked for confidentiality and silently
-    /// did not get it has no way to learn that, and the token would travel readable while the configuration
-    /// says otherwise.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_EncryptRequired_WithNoEncryptionKey_Throws()
     {
@@ -471,11 +386,6 @@ public class AuthServiceJwtFormatterTests
             async () => await _formatter.FormatAsync(SingleIssuer.Tenant, token, client: null, Encrypt()));
     }
 
-    /// <summary>
-    /// Verifies that a host which never stated an encryption decision keeps the behavior of prior versions:
-    /// with no encryption key available the token is issued as a signed JWS, without failing. This is what
-    /// separates "asked to encrypt" from "did not object", and it is why the decision is nullable.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_EncryptUnstated_WithNoEncryptionKey_SignsOnly()
     {
@@ -495,10 +405,6 @@ public class AuthServiceJwtFormatterTests
         Assert.Null(capturedEncryptionKey);
     }
 
-    /// <summary>
-    /// Verifies that an unstated decision still encrypts when a key is available, which is the other half of
-    /// the prior-version behavior and the reason a host that configured a key sees no change.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_EncryptUnstated_WithEncryptionKey_Encrypts()
     {
@@ -518,10 +424,6 @@ public class AuthServiceJwtFormatterTests
         Assert.Same(_encryptionKey, capturedEncryptionKey);
     }
 
-    /// <summary>
-    /// Verifies that a pinned encryption <c>kid</c> that matches no configured key fails loudly rather than
-    /// silently downgrading: pinning a key is an explicit intent, so a missing pinned key is a misconfiguration.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_Encrypt_WithUnknownPinnedEncryptionKeyId_Throws()
     {
@@ -533,11 +435,7 @@ public class AuthServiceJwtFormatterTests
             async () => await _formatter.FormatAsync(SingleIssuer.Tenant, token, client: null, Encrypt(keyId: "missing-kid")));
     }
 
-    /// <summary>
-    /// The same clause where the key is chosen, for keys the startup check cannot see: at a tenant held to FAPI 1.0
-    /// Advanced a service token is never encrypted with RSA1_5, a server key declaring it passed over for another; a
-    /// tenant held to no profile is encrypted with the first key as it always was.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6.1 forbids RSA1_5 for JWE.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, "oaep")]
     [InlineData(ClientSecurityProfile.None, "pkcs1")]

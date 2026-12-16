@@ -25,10 +25,6 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Storages.Proto;
 
-/// <summary>
-/// Unit tests for protobuf mapper extension methods verifying correct conversion
-/// between C# types and protobuf messages.
-/// </summary>
 public class MappersTests
 {
     [Theory]
@@ -37,10 +33,8 @@ public class MappersTests
     [InlineData(JsonWebTokenStatus.Revoked)]
     public void JsonWebTokenStatusMapper_ToProto_CorrectMapping(JsonWebTokenStatus status)
     {
-        // Act
         var proto = status.ToProto();
 
-        // Assert
         Assert.NotNull(proto);
         var result = proto.FromProto();
         Assert.Equal(status, result);
@@ -49,26 +43,21 @@ public class MappersTests
     [Fact]
     public void TokenInfoMapper_ToProto_PreservesAllFields()
     {
-        // Arrange
         var tokenInfo = new TokenInfo("jwt-abc123", DateTimeOffset.Parse("2025-12-31T23:59:59.123Z", CultureInfo.InvariantCulture));
 
-        // Act
         var proto = tokenInfo.ToProto();
 
-        // Assert
         Assert.Equal(tokenInfo.JwtId, proto.JwtId);
         Assert.NotNull(proto.ExpiresAt);
 
         var result = proto.FromProto();
         Assert.Equal(tokenInfo.JwtId, result.JwtId);
-        // Protobuf Timestamp has microsecond precision, so we check within 1ms
         Assert.Equal(tokenInfo.ExpiresAt.ToUnixTimeMilliseconds(), result.ExpiresAt.ToUnixTimeMilliseconds());
     }
 
     [Fact]
     public void RequestedClaimsMapper_ToProto_HandlesComplexClaims()
     {
-        // Arrange
         var claims = new RequestedClaims
         {
             UserInfo = new()
@@ -89,10 +78,8 @@ public class MappersTests
             },
         };
 
-        // Act
         var proto = claims.ToProto();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.Equal(2, proto.UserInfo.Count);
         Assert.Single(proto.IdToken);
@@ -109,17 +96,14 @@ public class MappersTests
     [Fact]
     public void RequestedClaimsMapper_ToProto_HandlesEmptyClaims()
     {
-        // Arrange
         var claims = new RequestedClaims
         {
             UserInfo = null,
             IdToken = null,
         };
 
-        // Act
         var proto = claims.ToProto();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.Empty(proto.UserInfo);
         Assert.Empty(proto.IdToken);
@@ -129,17 +113,13 @@ public class MappersTests
     public void RequestedClaimsMapper_ToProto_HandlesNullClaimDetail()
     {
         // OIDC Core 5.5: a claim requested with a null value is a voluntary claim with no constraints.
-        // Mapping that null detail to proto must not dereference it (regressed once as an NRE on
-        // ToProtoDetails, surfaced by a Minimal API authorize E2E test that requested a null claim).
         var claims = new RequestedClaims
         {
             UserInfo = new() { ["email"] = null! },
         };
 
-        // Act
         var proto = claims.ToProto();
 
-        // Assert: no throw, the entry survives, and it round-trips to a non-null empty detail.
         Assert.Single(proto.UserInfo);
         var result = RequestedClaimsMapper.FromProto(proto);
         Assert.NotNull(result);
@@ -150,7 +130,6 @@ public class MappersTests
     [Fact]
     public void AuthSessionMapper_ToProto_PreservesAllOptionalFields()
     {
-        // Arrange
         var session = new AuthSession("user-123", "session-456", TimeProvider.System.GetUtcNow(), "google")
         {
             AuthContextClassRef = "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport",
@@ -166,10 +145,8 @@ public class MappersTests
             },
         };
 
-        // Act
         var proto = session.ToProto();
 
-        // Assert
         Assert.Equal(session.Subject, proto.Subject);
         Assert.Equal(session.SessionId, proto.SessionId);
         Assert.Equal(session.IdentityProvider, proto.IdentityProvider);
@@ -191,15 +168,12 @@ public class MappersTests
     [Fact]
     public void AuthSessionMapper_ToProto_HandlesMinimalFields()
     {
-        // Arrange - only required fields
         var session = new AuthSession("user-123", "session-456", TimeProvider.System.GetUtcNow(), null!);
 
-        // Act
         var proto = session.ToProto();
 
-        // Assert
         Assert.Equal(session.Subject, proto.Subject);
-        Assert.Equal(string.Empty, proto.IdentityProvider); // null becomes empty string
+        Assert.Equal(string.Empty, proto.IdentityProvider);
 
         var result = proto.FromProto();
         Assert.Equal(session.Subject, result.Subject);
@@ -210,7 +184,6 @@ public class MappersTests
     [Fact]
     public void AuthorizationContextMapper_ToProto_HandlesUriConversion()
     {
-        // Arrange
         var context = new AuthorizationContext(
             "client-123",
             [TestConstants.DefaultScope, Scopes.Profile],
@@ -224,10 +197,8 @@ public class MappersTests
             ],
         };
 
-        // Act
         var proto = context.ToProto();
 
-        // Assert
         Assert.Equal("https://example.com/callback?state=xyz", proto.RedirectUri);
         Assert.Equal(2, proto.Resources.Count);
 
@@ -238,10 +209,6 @@ public class MappersTests
         Assert.Equal(context.Resources[0], result.Resources[0]);
     }
 
-    /// <summary>
-    /// A device request keeps each resource as it was written, so a token issued for it names the resource
-    /// exactly as registered rather than in a form with a path added.
-    /// </summary>
     [Fact]
     public void DeviceAuthorizationRequestMapper_RoundTrips_AResourceAsWritten()
     {
@@ -256,11 +223,7 @@ public class MappersTests
     [Fact]
     public void AuthorizationContextMapper_RoundTrips_AuthorizationDetails_ByteExact()
     {
-        // The wire shape we want preserved through protobuf storage - member order, a
-        // type-specific extension payload (PSD2-style instructedAmount object), and
-        // mixed-type values. After ToProto -> FromProto the JsonArray must serialise
-        // back to the SAME wire JSON byte-for-byte (no key reordering, no whitespace
-        // drift from a typed deserialise / re-serialise cycle).
+        // The wire shape to preserve: member order, extension payload and mixed values, byte for byte.
         const string wireJson =
             """[{"type":"payment_initiation","actions":["initiate","status"],"locations":["https://api.bank.example/payments"],"instructedAmount":{"currency":"EUR","amount":"500.00"},"creditorAccount":{"iban":"DE02100100109307118603"}},{"type":"account_information","identifier":"acct-001"}]""";
 
@@ -270,11 +233,9 @@ public class MappersTests
             AuthorizationDetails = rawArray,
         };
 
-        // Act
         var proto = context.ToProto();
         var result = AuthorizationContextMapper.FromProto(proto);
 
-        // Assert - byte-exact preservation through the proto string field.
         Assert.NotNull(result.AuthorizationDetails);
         Assert.Equal(wireJson, result.AuthorizationDetails.ToJsonString());
         Assert.Equal(wireJson, proto.AuthorizationDetailsJson);
@@ -283,9 +244,7 @@ public class MappersTests
     [Fact]
     public void AuthorizationRequestMapper_RoundTrips_AuthorizationDetails_ByteExact()
     {
-        // PAR storage path: the request body submitted at /par persists into protobuf
-        // and is re-materialised when the client redirects to /authorize with the
-        // request_uri. Byte-exact preservation is required all the way through.
+        // PAR persists the request until /authorize redeems request_uri, so it must stay byte-exact.
         const string wireJson =
             """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}}]""";
         var rawArray = (System.Text.Json.Nodes.JsonArray)System.Text.Json.Nodes.JsonNode.Parse(wireJson)!;
@@ -345,9 +304,7 @@ public class MappersTests
     [Fact]
     public void AuthorizationContextMapper_RoundTrips_Actor_ByteExact()
     {
-        // RFC 8693 section 4.1 act claim. The simplest delegation shape: { sub: actor-id } with no
-        // nested act member. After ToProto -> FromProto the JsonObject must serialise back
-        // to the same wire JSON byte-for-byte.
+        // RFC 8693 section 4.1 act claim.
         const string actorJson = """{"sub":"svc-worker-7","client_id":"svc-fleet"}""";
         var actor = (JsonObject)System.Text.Json.Nodes.JsonNode.Parse(actorJson)!;
 
@@ -367,9 +324,6 @@ public class MappersTests
     [Fact]
     public void AuthorizationContextMapper_RoundTrips_ChainedActor_PreservesNestedAct()
     {
-        // Two-hop delegation: outer actor is svc-frontline, inner actor (act.act) is the
-        // earlier svc-backend. Verifies the nested chain survives the storage round-trip
-        // unchanged -- byte-for-byte, including member order at every depth.
         const string chainedActorJson =
             """{"sub":"svc-frontline","act":{"sub":"svc-backend"}}""";
         var actor = (JsonObject)System.Text.Json.Nodes.JsonNode.Parse(chainedActorJson)!;
@@ -384,7 +338,6 @@ public class MappersTests
 
         Assert.NotNull(result.Actor);
         Assert.Equal(chainedActorJson, result.Actor.ToJsonString());
-        // The nested act member must remain a JsonObject (not coerced into a string).
         Assert.IsType<JsonObject>(result.Actor["act"]);
     }
 
@@ -403,12 +356,8 @@ public class MappersTests
     [Fact]
     public void AuthorizationContextMapper_PreUpgradeWireBytes_DeserializeWithNullNewFields()
     {
-        // BACKWARD COMPAT: simulates storage records written before tags 11 (authorization_details_json)
-        // and 12 (actor_json) existed. We construct a proto with only the original first-10 fields set
-        // and serialise to the wire bytes that pre-upgrade code would have produced. A current reader
-        // must deserialise those bytes cleanly, with the new fields surfacing as null on the C# record.
-        // Proto3 optional fields are designed to behave this way, but a regression test pins the
-        // observable behavior so future schema additions can't accidentally break old storage.
+        // Stored records may carry no tags 11 (authorization_details_json) or 12 (actor_json);
+        // they must read back with nulls.
         var preUpgradeProto = new Abblix.Oidc.Server.Features.Storages.Proto.AuthorizationContext
         {
             ClientId = "client-123",
@@ -430,14 +379,12 @@ public class MappersTests
 
         var result = AuthorizationContextMapper.FromProto(rehydratedProto);
 
-        // Original fields preserved byte-for-byte through the wire round-trip.
         Assert.Equal("client-123", result.ClientId);
         Assert.Equal("x5tValue", result.CertificateSha256Thumbprint);
         Assert.Equal("jktValue", result.ProofKeyThumbprint);
         Assert.Equal(new Uri("https://example.com/cb"), result.RedirectUri);
         Assert.Equal("n-0S6_WzA2Mj", result.Nonce);
 
-        // New fields tolerate the absence of their tags -- this is the backward-compat invariant.
         Assert.False(rehydratedProto.HasAuthorizationDetailsJson);
         Assert.False(rehydratedProto.HasActorJson);
         Assert.Null(result.AuthorizationDetails);
@@ -447,10 +394,6 @@ public class MappersTests
     [Fact]
     public void AuthorizationContextMapper_NewWireBytes_PreserveBothAuthorizationDetailsAndActor()
     {
-        // FORWARD COMPAT proof: a context populated with both new fields serialises and
-        // re-parses byte-exactly. Together with
-        // AuthorizationContextMapper_PreUpgradeWireBytes_DeserializeWithNullNewFields, this pins the wire shape
-        // both with the new fields present and absent.
         const string adWire = """[{"type":"payment_initiation","actions":["initiate"]}]""";
         const string actorWire = """{"sub":"svc-actor"}""";
 
@@ -474,7 +417,6 @@ public class MappersTests
     [Fact]
     public void AuthorizationContextMapper_ToProto_HandlesPkce()
     {
-        // Arrange
         var context = new AuthorizationContext("client-123", [TestConstants.DefaultScope], null)
         {
             CodeChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
@@ -482,10 +424,8 @@ public class MappersTests
             Nonce = "n-0S6_WzA2Mj",
         };
 
-        // Act
         var proto = context.ToProto();
 
-        // Assert
         Assert.Equal(context.CodeChallenge, proto.CodeChallenge);
         Assert.Equal(context.CodeChallengeMethod, proto.CodeChallengeMethod);
         Assert.Equal(context.Nonce, proto.Nonce);
@@ -499,7 +439,6 @@ public class MappersTests
     [Fact]
     public void AuthorizedGrantMapper_ToProto_HandlesIssuedTokens()
     {
-        // Arrange
         var session = new AuthSession("user-123", "session-456", TimeProvider.System.GetUtcNow(), "local");
         var context = new AuthorizationContext("client-123", [TestConstants.DefaultScope], null);
         var grant = new AuthorizedGrant(session, context)
@@ -512,10 +451,8 @@ public class MappersTests
             ],
         };
 
-        // Act
         var proto = grant.ToProto();
 
-        // Assert
         Assert.Equal(3, proto.IssuedTokens.Count);
         Assert.Equal("access-123", proto.IssuedTokens[0].JwtId);
 
@@ -528,25 +465,18 @@ public class MappersTests
     [Fact]
     public void AuthorizedGrantMapper_ToProto_HandlesNullTokens()
     {
-        // Arrange
         var session = new AuthSession("user-123", "session-456", TimeProvider.System.GetUtcNow(), "local");
         var context = new AuthorizationContext("client-123", [TestConstants.DefaultScope], null);
-        var grant = new AuthorizedGrant(session, context); // No IssuedTokens
+        var grant = new AuthorizedGrant(session, context);
 
-        // Act
         var proto = grant.ToProto();
 
-        // Assert
         Assert.Empty(proto.IssuedTokens);
 
         var result = proto.FromProto();
         Assert.Null(result.IssuedTokens);
     }
 
-    /// <summary>
-    /// The family a grant exercises survives storage, and a grant exercising none reads back as none rather than
-    /// as an empty name. A stored grant that lost the family would mint tokens no revocation reaches.
-    /// </summary>
     [Theory]
     [InlineData("grant_of_this_lineage")]
     [InlineData(null)]
@@ -564,11 +494,6 @@ public class MappersTests
         Assert.Equal(grantId, result.GrantId);
     }
 
-    /// <summary>
-    /// When the end user authorized a grant survives storage, and a grant carrying none reads back as none. A stored
-    /// code that lost the moment would be measured against its session at redemption, refusing a consent given
-    /// again in that session after a revocation at its client.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -590,7 +515,6 @@ public class MappersTests
     [Fact]
     public void AuthorizationRequestMapper_ToProto_HandlesCultureInfo()
     {
-        // Arrange
         var request = new AuthorizationRequest
         {
             Scope = [TestConstants.DefaultScope],
@@ -603,10 +527,8 @@ public class MappersTests
             ClaimsLocales = [new CultureInfo("en-GB")],
         };
 
-        // Act
         var proto = request.ToProto();
 
-        // Assert
         Assert.Equal(3, proto.UiLocales.Count);
         Assert.Equal("en-US", proto.UiLocales[0]);
         Assert.Equal("fr-FR", proto.UiLocales[1]);
@@ -621,10 +543,6 @@ public class MappersTests
         Assert.Equal("en-GB", result.ClaimsLocales[0].Name);
     }
 
-    /// <summary>
-    /// The moment the server sent the end user to log in survives storage, or the request coming back from the
-    /// login page would be sent there again.
-    /// </summary>
     [Fact]
     public void AuthorizationRequestMapper_RoundTrips_Prompted()
     {
@@ -639,9 +557,6 @@ public class MappersTests
         Assert.Equal(prompted, request.ToProto().FromProto().Prompted);
     }
 
-    /// <summary>
-    /// The URN the client pushed the request under survives storage, or it would outlive the code the flow led to.
-    /// </summary>
     [Fact]
     public void AuthorizationRequestMapper_RoundTrips_OriginRequestUri()
     {
@@ -654,17 +569,14 @@ public class MappersTests
     [Fact]
     public void AuthorizationRequestMapper_ToProto_HandlesMaxAge()
     {
-        // Arrange
         var request = new AuthorizationRequest
         {
             Scope = [TestConstants.DefaultScope],
             MaxAge = TimeSpan.FromMinutes(30),
         };
 
-        // Act
         var proto = request.ToProto();
 
-        // Assert
         Assert.NotNull(proto.MaxAge);
 
         var result = proto.FromProto();
@@ -675,7 +587,6 @@ public class MappersTests
     [Fact]
     public void AuthorizationRequestMapper_ToProto_HandlesAllOptionalFields()
     {
-        // Arrange
         var request = new AuthorizationRequest
         {
             Scope = [TestConstants.DefaultScope, Scopes.Profile, Scopes.Email],
@@ -702,10 +613,8 @@ public class MappersTests
             Resources = [new Uri("https://api.example.com")],
         };
 
-        // Act
         var proto = request.ToProto();
 
-        // Assert - verify all fields are serialized
         Assert.Equal(3, proto.Scope.Count);
         Assert.NotNull(proto.Claims);
         Assert.Equal(2, proto.ResponseType.Count);
@@ -733,9 +642,6 @@ public class MappersTests
         Assert.Equal(request.Prompt, result.Prompt);
     }
 
-    /// <summary>
-    /// A request that carries an empty prompt is stored as one, apart from a request that carries none.
-    /// </summary>
     [Fact]
     public void AuthorizationRequestMapper_KeepsAnEmptyPromptApartFromAnAbsentOne()
     {
@@ -753,30 +659,19 @@ public class MappersTests
     public void BackChannelAuthenticationRequestMapper_ToProto_HandlesStatus(
         BackChannelAuthenticationStatus status)
     {
-        // Arrange
         var session = new AuthSession("user-123", "session-456", TimeProvider.System.GetUtcNow(), "local");
         var context = new AuthorizationContext("client-123", [TestConstants.DefaultScope], null);
         var grant = new AuthorizedGrant(session, context);
         var request = new BackChannelAuthenticationRequest(grant, TimeProvider.System.GetUtcNow().AddMinutes(5)) { Status = status };
 
-        // Act
         var proto = request.ToProto();
 
-        // Assert
         var result = proto.FromProto();
         Assert.Equal(status, result.Status);
     }
 
-    /// <summary>
-    /// The end users a request will accept survive the store with absence and emptiness kept apart.
-    /// </summary>
-    /// <remarks>
-    /// The two mean opposite things - null is "no constraint", empty is "accepts nobody", which a request
-    /// reaches by naming a value outside its own list of values - and a bare repeated protobuf field cannot
-    /// tell them apart, which is why the field is a message. Collapsing it back to a repeated field keeps
-    /// every consumer-side test green while the guaranteed mismatch of OpenID Connect Core 1.0 Section 5.5.1
-    /// comes back as "no constraint" on exactly the distributed-store path; this is what would catch it.
-    /// </remarks>
+    // Null means no constraint, empty accepts nobody; a bare repeated
+    // protobuf field cannot tell them apart.
     public static TheoryData<string[]?> RequestedSubjectShapes => new()
     {
         (string[]?)null,
@@ -801,14 +696,7 @@ public class MappersTests
         Assert.Equal(subjects, result.RequestedSubjects);
     }
 
-    /// <summary>
-    /// The levels a decoupled request requires survive the store in all three states: absent (written by a
-    /// build that did not record them), empty (nothing required) and carrying values.
-    /// </summary>
-    /// <remarks>
-    /// Absent and empty answer differently at completion - the first reads the requirement from the grant,
-    /// the second requires nothing - so a round trip folding one into the other changes what is refused.
-    /// </remarks>
+    // At completion an absent list reads the requirement from the grant; an empty one requires nothing.
     [Theory]
     [MemberData(nameof(RequestedSubjectShapes))]
     public void BackChannelAuthenticationRequestMapper_RoundTrip_KeepsRequiredAuthenticationLevels(string[]? levels)
@@ -826,11 +714,6 @@ public class MappersTests
         Assert.Equal(levels, result.RequiredAuthContextClassRefs);
     }
 
-    /// <summary>
-    /// What the client asked for has to survive the store, because the answer it is compared against arrives
-    /// after a round trip: the end user authenticates out of band, and by then the grant's own copy is the one
-    /// the host replaced with the narrowed set.
-    /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData("""[]""")]
@@ -855,10 +738,7 @@ public class MappersTests
     [Fact]
     public void BackChannelAuthenticationRequestMapper_RoundTrips_ClientNotificationFields()
     {
-        // Ping/push delivery depends on these two fields surviving storage: the client
-        // notification endpoint that receives the callback, and the bearer token the
-        // callback authenticates with. Dropping either through the protobuf round-trip
-        // silently breaks ping/push (the notification goes nowhere or carries no secret).
+        // Ping and push delivery depend on the notification endpoint and its bearer token surviving storage.
         var fixedTime = DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture);
         var session = new AuthSession("user-123", "session-456", fixedTime, "local");
         var context = new AuthorizationContext("client-123", [TestConstants.DefaultScope], null);
@@ -869,11 +749,9 @@ public class MappersTests
             ClientNotificationToken = "notif-token-abc123",
         };
 
-        // Act
         var proto = request.ToProto();
         var result = proto.FromProto();
 
-        // Assert
         Assert.Equal(request.ClientNotificationEndpoint, result.ClientNotificationEndpoint);
         Assert.Equal(request.ClientNotificationToken, result.ClientNotificationToken);
     }
@@ -889,11 +767,9 @@ public class MappersTests
         var grant = new AuthorizedGrant(session, context);
         var request = new BackChannelAuthenticationRequest(grant, fixedTime.AddMinutes(5));
 
-        // Act
         var proto = request.ToProto();
         var result = proto.FromProto();
 
-        // Assert
         Assert.Null(result.ClientNotificationEndpoint);
         Assert.Null(result.ClientNotificationToken);
     }
