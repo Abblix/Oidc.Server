@@ -268,7 +268,8 @@ jobs:
           retention-days: 1
 
         timeout-minutes: 3
-    timeout-minutes: 5
+    # The Build step's ceiling, the seconds Pack takes after it and the steps around them
+    timeout-minutes: 13
   # The consumer path: what a reader builds from our documentation, built from the packages THIS run packed (the
   # nuget-packages artifact, restored through a source mapping that lets no Abblix package come from a feed) and
   # started. release-tag and both publishes need every job below, so a release whose quickstart, samples, guide or
