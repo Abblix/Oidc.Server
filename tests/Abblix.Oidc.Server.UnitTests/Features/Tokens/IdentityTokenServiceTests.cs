@@ -470,7 +470,6 @@ public class IdentityTokenServiceTests
 
     // OpenID Connect Core 1.0 section 3.1.3.6: the hash is the one matching the signing algorithm, left half.
     [Theory]
-    // The left half of the digest: 32, 48 and 64 bytes for SHA-256, SHA-384 and SHA-512.
     [InlineData(SigningAlgorithms.ES256, 16)]
     [InlineData(SigningAlgorithms.PS384, 24)]
     [InlineData(SigningAlgorithms.ES512, 32)]
@@ -867,6 +866,7 @@ public class IdentityTokenServiceTests
         Assert.Null(token);
     }
 
+    // The session holds the listed level, so a reader skipping what it cannot parse would issue a token.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
