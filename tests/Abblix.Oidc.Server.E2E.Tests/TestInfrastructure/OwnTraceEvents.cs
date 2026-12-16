@@ -15,32 +15,18 @@ using OpenTelemetry.Logs;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// Keeps the records logged under one trace with their event id, level and attributes, copied as each ends, since the
-/// logging bridge reuses a record once its processors have seen it.
-/// </summary>
-/// <param name="trace">The trace whose records are kept.</param>
+// Records are copied as each ends, since the logging bridge reuses a record once its processors have seen it
 public sealed class OwnTraceEvents(ActivityTraceId trace) : BaseProcessor<LogRecord>
 {
     private readonly ConcurrentQueue<Event> _events = new();
 
-    /// <summary>
-    /// A record as a sink receives it: its event id, its level, and each attribute as the text it is written as, the
-    /// items of a list joined by a space; an attribute written as absent is null.
-    /// </summary>
+    // Each attribute as the text a sink writes: list items joined by a space, an absent one null
     public sealed record Event(int EventId, LogLevel Level, IReadOnlyDictionary<string, string?> Attributes);
 
-    /// <summary>
-    /// The records kept, in the order they ended.
-    /// </summary>
     public IReadOnlyList<Event> Events => _events.ToArray();
 
-    /// <summary>
-    /// The records kept under <paramref name="eventId"/>.
-    /// </summary>
     public Event[] Of(int eventId) => Events.Where(record => record.EventId == eventId).ToArray();
 
-    /// <inheritdoc />
     public override void OnEnd(LogRecord data)
     {
         if (data.TraceId != trace)

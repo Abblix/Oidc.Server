@@ -13,21 +13,13 @@ using OpenTelemetry.Logs;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// Keeps the records logged under one trace, each copied as it ends, since the logging bridge reuses a record once
-/// its processors have seen it.
-/// </summary>
-/// <param name="trace">The trace whose records are kept.</param>
+// Records are copied as each ends, since the logging bridge reuses a record once its processors have seen it
 public sealed class OwnTraceLogs(ActivityTraceId trace) : BaseProcessor<LogRecord>
 {
     private readonly ConcurrentQueue<(ActivitySpanId SpanId, KeyValuePair<string, object?>[] Attributes)> _records = new();
 
-    /// <summary>
-    /// The span each record was logged under, and its attributes.
-    /// </summary>
     public IReadOnlyList<(ActivitySpanId SpanId, KeyValuePair<string, object?>[] Attributes)> Records => _records.ToArray();
 
-    /// <inheritdoc />
     public override void OnEnd(LogRecord data)
     {
         if (data.TraceId == trace)

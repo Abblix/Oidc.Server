@@ -17,34 +17,17 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// The tenant the test host serves, for a test that calls the server's services itself rather than through a
-/// request, as a host does from its own code: outside a request nothing resolves the tenant, so the call runs
-/// within it.
-/// </summary>
+// For a test calling the server's services itself: outside a request nothing resolves the tenant
 public static class TestTenant
 {
-    /// <summary>
-    /// Runs what follows within the test host's tenant, until the scope is disposed.
-    /// </summary>
-    /// <remarks>
-    /// Synchronous on purpose: a scope entered inside an async method ends for its caller when the method returns.
-    /// </remarks>
+    // Synchronous on purpose: a scope entered inside an async method ends for its caller when the method returns
     public static TenantScope Enter(IServiceProvider services) => TenantScope.Enter(Of(services));
 
-    /// <summary>
-    /// The test host's tenant, as its settings declare it.
-    /// </summary>
     public static TenantDefinition Of(IServiceProvider services)
         => services.GetRequiredService<IOptions<OidcOptions>>().Value.Tenants.Single(
             tenant => tenant.Id == TestTenantSettings.TenantId);
 
-    /// <summary>
-    /// Serves the suite's tenant from a host a test builds itself, signing with <paramref name="signingKeys"/>.
-    /// </summary>
-    /// <remarks>
-    /// The issuer and id of the shared test host's tenant: the license counts tenants across the process.
-    /// </remarks>
+    // Uses the shared host's issuer and id, because the license counts tenants across the process
     public static void ServeOn(OidcOptions options, params JsonWebKey[] signingKeys)
         => options.Tenants.Add(new TenantDefinition
         {

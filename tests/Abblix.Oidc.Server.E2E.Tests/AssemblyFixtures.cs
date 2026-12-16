@@ -10,21 +10,9 @@ using Abblix.Oidc.Server.E2E.Tests;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Xunit;
 
-// Assembly-level fixtures. Each fixture boots one shared in-memory host and is
-// injected into the constructor of every test class that asks for it, regardless
-// of which collection the class belongs to. With the per-collection [Collection]
-// attributes removed, each test class runs as its own parallel collection, so the
-// suite parallelises across classes while still sharing a single host per host
-// configuration.
-//
-// TestFactory drives the default-flow host. Its embedded test license carries no
-// client_limit and names only TestConstants.Issuer and its http form, so the
-// static LicenseChecker never tracks client growth and sees at most two issuers:
-// its ConcurrentDictionary state stays trivial and thread-safe under concurrent
-// tests, and the license cannot be lifted into a production host.
-//
-// NonceEnabledTestFactory is a separate host with RFC 9449 section 8 nonce enforcement
-// flipped on at the token and UserInfo endpoints; it stays distinct so its
-// per-host options never cascade the default-flow tests into the nonce loop.
+// Test classes share these hosts in parallel, and LicenseChecker state is static:
+// a client_limit in the test license would count clients across all of them
 [assembly: AssemblyFixture(typeof(TestFactory))]
+// A separate host with RFC 9449 section 8 nonces, so its options
+// do not send the default-flow tests into the nonce loop
 [assembly: AssemblyFixture(typeof(NonceEnabledTestFactory))]

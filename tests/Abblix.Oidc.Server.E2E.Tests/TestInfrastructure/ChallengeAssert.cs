@@ -11,17 +11,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// Holds a challenge, read by the challenge grammar, to its whole set of parameters, so a parameter added where none
-/// belongs fails the test as a missing one does.
-/// </summary>
+// The whole set of parameters is compared, so an added one fails as a missing one does
 internal static class ChallengeAssert
 {
-    /// <summary>
-    /// The challenge advertises <paramref name="scheme"/> and carries exactly the parameters of
-    /// <paramref name="expected"/>. A null value stands for a parameter whose wording is not compared, such as
-    /// error_description, which must still be present and not empty.
-    /// </summary>
+    // A null value means the wording is not compared, though the parameter must be present and not empty
     public static void Carries(
         ChallengeReader.Challenge challenge,
         string scheme,

@@ -12,16 +12,9 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// Reads the error code an error response carries in its JSON body (RFC 6749 section 5.2), so a test compares the
-/// code itself rather than looking for it as text, which the description could also contain.
-/// </summary>
+// Reads the code itself (RFC 6749 section 5.2), since the description could also contain it as text
 public static class ErrorResponseReader
 {
-    /// <summary>
-    /// The <c>error</c> member of the response's JSON body.
-    /// </summary>
-    /// <param name="response">The response to read.</param>
     public static async Task<string?> ErrorCodeOf(HttpResponseMessage response)
     {
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);

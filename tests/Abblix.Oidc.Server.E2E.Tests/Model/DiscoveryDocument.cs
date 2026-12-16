@@ -10,14 +10,7 @@ using System.Text.Json.Serialization;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Model;
 
-/// <summary>
-/// Typed projection of the /.well-known/openid-configuration document.
-/// Only the members E2E tests actually read are declared; the rest of
-/// the response is ignored by the deserialiser. Every URL-bearing field
-/// surfaces as <see cref="Uri"/> so a malformed wire value fails at JSON
-/// parse time, not at the first <c>HttpClient.SendAsync</c> call, and so
-/// callers do not sprinkle <c>new Uri(...)</c> wraps over discovery reads.
-/// </summary>
+// Only the members the E2E tests read are declared
 public sealed record DiscoveryDocument
 {
     [JsonPropertyName("issuer")]
@@ -65,11 +58,11 @@ public sealed record DiscoveryDocument
     [JsonPropertyName("grant_types_supported")]
     public string[]? GrantTypesSupported { get; init; }
 
-    /// <summary>RFC 9449 section 5.1: JWS algorithms the AS accepts for DPoP proofs.</summary>
+    // RFC 9449 section 5.1: JWS algorithms the AS accepts for DPoP proofs
     [JsonPropertyName("dpop_signing_alg_values_supported")]
     public string[]? DPoPSigningAlgValuesSupported { get; init; }
 
-    /// <summary>RFC 9701 section 7: JWS algorithms the AS uses to sign JWT introspection responses.</summary>
+    // RFC 9701 section 7: JWS algorithms the AS uses to sign JWT introspection responses
     [JsonPropertyName("introspection_signing_alg_values_supported")]
     public string[]? IntrospectionSigningAlgValuesSupported { get; init; }
 }

@@ -15,14 +15,10 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// Test double for the integrator-supplied device interaction. It reports that the user was reached and
-/// identifies them, which is what puts the stored request into the Pending state the tests poll against.
-/// It never reports the user as having answered, because that is precisely the state under test.
-/// </summary>
+// Reports the user reached and never as having answered: the pending request is the state under test
 internal sealed class ReachableUserDeviceHandler(TimeProvider clock) : IUserDeviceAuthenticationHandler
 {
-    /// <summary>The end-user every request is answered for, whom a client names in its login_hint.</summary>
+    // The end user a client names in its login_hint
     public const string Subject = "e2e-subject";
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S1172",
