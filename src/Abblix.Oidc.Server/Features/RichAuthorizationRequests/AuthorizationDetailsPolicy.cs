@@ -90,12 +90,8 @@ internal sealed class AuthorizationDetailsPolicy(
         if (raw is not { Count: > 0 })
             return new JsonArray();
 
-        // An entry that is not a JSON object is dropped by the conversion, so a count that shrank means the
-        // client sent authorization_details this server cannot read - ["payment"] or [1,2] rather than the
-        // objects RFC 9396 section 2 defines. Refused rather than quietly reduced: the null the conversion
-        // would otherwise produce is indistinguishable from the client having sent none, so the request
-        // would be authorized with its authorization_details silently discarded, which is the one outcome
-        // neither the client nor the resource server can detect.
+        // A shrunken count means a non-object entry (RFC 9396 section 2). Refused, or the request would be authorized
+        // with its authorization_details silently discarded, which nobody could detect.
         if (raw.ToTypedArray() is not { } authorizationDetails || authorizationDetails.Length != raw.Count)
             return Reject("Every authorization_details entry must be a JSON object.");
 
@@ -119,13 +115,8 @@ internal sealed class AuthorizationDetailsPolicy(
 
         var result = await ValidateAsync(tenant, authorizationDetails, requested, client, ask, token);
 
-        // Rebuild the raw array from the validated typed list (RFC 9396 section 7.1 narrow / extend).
-        // When per-type validators left their input untouched the result is byte-equivalent
-        // to the original - DeepClone in ToRawJsonArray preserves member order and any
-        // type-specific payload. When a validator returned a modified AuthorizationDetail,
-        // that mutation surfaces here and the pipeline forwards the post-validation shape
-        // (not the original request) into AuthorizationContext, so token emission reflects
-        // what was actually granted.
+        // Rebuilt from the validated list (RFC 9396 section 7.1), so a validator's modification, not the original
+        // request, reaches token issuance.
         return result.MapSuccess(success => success.ToRawJsonArray());
     }
 

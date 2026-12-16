@@ -124,7 +124,7 @@ public partial class TlsMetadataClientAuthenticator(
     private static bool MatchSubjectDn(string? requiredDn, X509Certificate2 cert)
     {
         if (string.IsNullOrWhiteSpace(requiredDn))
-            return true; // no requirement
+            return true;
 
         // The required DN is validated at registration time (TlsClientAuthValidator), so a parse
         // failure here can only mean a misconfigured client; authentication fails closed.

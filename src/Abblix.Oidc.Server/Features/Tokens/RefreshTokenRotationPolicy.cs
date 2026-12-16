@@ -118,10 +118,8 @@ public static class RefreshTokenRotationPolicy
 		=> clientInfo.BackChannelTokenDeliveryMode is BackchannelTokenDeliveryModes.Push ||
 		   clientInfo.EffectiveResponseTypes.Any(responseType => responseType.Contains(ResponseTypes.Token));
 
-	// The set of authentication methods is open, since a host registers its own authenticators, so the catch-all arm
-	// is the rule rather than a fallback: a method this library cannot name is not known to bind its tokens, and
-	// keeps rotating. A certificate authenticates every request of a mutual-TLS client, but binds its token only when
-	// the client is bound to certificate-bound tokens; otherwise a required DPoP proof binds it
+	// Unknown host methods keep rotating, so the catch-all is the rule. A mutual-TLS certificate binds only with
+	// certificate-bound tokens; otherwise a required DPoP proof does.
 	private static bool BindsEveryTokenRequest(string tokenEndpointAuthMethod, bool requireDPoP, bool certificateBound)
 		=> tokenEndpointAuthMethod switch
 		{

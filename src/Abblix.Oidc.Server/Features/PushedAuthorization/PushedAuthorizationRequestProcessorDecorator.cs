@@ -55,12 +55,8 @@ public class PushedAuthorizationRequestProcessorDecorator(
     {
         var response = await EndFlowAsync(tenant, request, await inner.ProcessAsync(tenant, request));
 
-        // PushedRequestFetcher carries the URN forward onto the resolved request (surfaced as
-        // ValidAuthorizationRequest.RequestUri) and deliberately does not consume on fetch, so multi-step UI re-reads
-        // the same URN until a code or token is issued here. A request coming back from a page the server stamped it
-        // for (Prompted) is done with the request_uri it came back with whatever it is answered: a next page
-        // gets a request_uri of its own, and this one would let the end user's browser come back past signing in
-        // until it expires.
+        // The URN is not consumed on fetch, so UI steps can re-read it. A request back from a stamped page spends it:
+        // the next page gets its own, and this one would let a browser skip signing in.
         if ((response is SuccessfullyAuthenticated || request.Model.Prompted is { Count: > 0 }) &&
             request.RequestUri is { } requestUri &&
             requestUri.OriginalString.StartsWith(RequestUrn.Prefix))
@@ -68,10 +64,8 @@ public class PushedAuthorizationRequestProcessorDecorator(
             await authorizationRequestStorage.TryGetAsync(tenant, requestUri, shouldRemove: true);
         }
 
-        // The URN the request was first fetched under - usually the one the client pushed - outlives the pages the
-        // request went through, and is done with once a code or token is issued. So are the pages it led to that the
-        // code did not come by, as a refresh of one made: each carries this URN, and PushedRequestFetcher refuses
-        // them by the record of the ended flow.
+        // The originally pushed URN is spent once a code or token is issued; other pages it led to carry it too and are
+        // refused by the ended flow's record.
         if (response is SuccessfullyAuthenticated &&
             request.Model.OriginRequestUri is { } originRequestUri &&
             originRequestUri != request.RequestUri)

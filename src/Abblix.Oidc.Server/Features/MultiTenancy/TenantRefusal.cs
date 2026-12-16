@@ -48,9 +48,8 @@ public sealed record TenantRefusal(IReadOnlyCollection<string> TenantIds, string
     {
         var shapes = tenants.Select(tenant => (Tenant: tenant, Nulls: TenantShape.NullsOf(tenant).ToArray())).ToArray();
 
-        // A tenant holding a null where a value is declared is refused for it, and the checks, which read the
-        // definition as declared, see it mended (TenantShape.Readable): it still claims its address and keys, so a
-        // tenant claiming the same is refused for the conflict
+        // A tenant with a null member is refused for it but checked mended (TenantShape.Readable), so another claiming
+        // its address or keys is still refused.
         var refusedForNull = shapes
             .Where(shape => shape.Nulls.Length > 0)
             .Select(shape => shape.Tenant.Id)
@@ -61,9 +60,8 @@ public sealed record TenantRefusal(IReadOnlyCollection<string> TenantIds, string
             ..shapes.Select(shape => shape.Nulls.Length == 0 ? shape.Tenant : TenantShape.Readable(shape.Tenant)),
         ];
 
-        // What the checks find wrong with such a tenant alone is not told: the mending causes some of it - signing
-        // keys left empty once a null key is dropped, a client left with no secret - and nothing tells those from its
-        // other faults, which therefore show once the null is mended in the definition itself
+        // Its other faults are not told: the mending causes some, and nothing tells those apart; they show once the
+        // null is fixed.
         return TenantKey.Unnamed(tenants)
             .Concat(
                 from shape in shapes

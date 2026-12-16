@@ -193,9 +193,8 @@ public abstract partial class JwtAssertionAuthenticatorBase(
             return ClientAuthenticationFailures.InvalidCredential;
         }
 
-        // Read once for both consumers below, and refused rather than thrown where the payload
-        // cannot read them: the validator an override chose may not have looked at these claims,
-        // and a malformed date is the assertion's fault, not a fault in this server.
+        // Read once and refused rather than thrown: an override's validator may not have looked at these claims, and a
+        // malformed date is the assertion's fault.
         if (!token.Payload.TryReadTimestamps(out var notBefore, out var expiresAt, out var issuedAt, out var whyUnreadable))
         {
             LogTimestampUnreadable(clientInfo.ClientId, whyUnreadable);
@@ -292,10 +291,8 @@ public abstract partial class JwtAssertionAuthenticatorBase(
     /// </summary>
     private bool SigningAlgorithmMatchesRegistration(JsonWebToken token, ClientInfo clientInfo)
     {
-        // OIDC Core section 9 / RFC 7591: when the client registered token_endpoint_auth_signing_alg, the
-        // assertion MUST use exactly that algorithm. The signature is already verified by here; this
-        // pins the registered algorithm so a client cannot authenticate with a different (e.g. weaker)
-        // algorithm its key happens to support.
+        // OpenID Connect Core 1.0 section 9: a registered token_endpoint_auth_signing_alg pins the algorithm, or a
+        // weaker one the client's key supports would pass.
         var requiredSigningAlgorithm = clientInfo.TokenEndpointAuthSigningAlgorithm;
         if (!requiredSigningAlgorithm.HasValue() ||
             string.Equals(token.Header.Algorithm, requiredSigningAlgorithm, StringComparison.Ordinal))
@@ -338,13 +335,8 @@ public abstract partial class JwtAssertionAuthenticatorBase(
     /// </summary>
     private bool TypeIsClientAuthentication(JsonWebToken token, ClientInfo clientInfo)
     {
-        // An assertion authenticates the client; it is not a token this server issued. RFC 10070 section 4 says
-        // client authentication JWTs "SHOULD be explicitly typed by using the "typ" header parameter value
-        // "client-authentication+jwt" or another more specific explicit type value defined by a specification
-        // profiling this specification", and calls it "NOT RECOMMENDED for servers to reject JWTs that do not have
-        // explicit types", so the exact value cannot be demanded. What can be refused is a JWT declaring itself some
-        // other type this class names, which is the replay RFC 8725 section 3.11 describes. The client signs this
-        // one itself, so the types within its reach are not only the ones this server issued.
+        // RFC 10070 section 4 rules out rejecting untyped assertions, so only one declaring another type this server
+        // names is refused (the replay of RFC 8725 section 3.11); the client signs it, so any type is within reach.
         var tokenType = token.Header.Type;
         if (JwtTypes.IsPermitted(tokenType, JsonWebTokenTypes.ClientAuthentication))
         {
@@ -380,21 +372,16 @@ public abstract partial class JwtAssertionAuthenticatorBase(
     private async Task<bool> ReserveTheAssertionAsync(
         TenantDefinition tenant, JsonWebToken token, AssertionTimestamps timestamps, ClientInfo clientInfo)
     {
-        // OIDC Core section 9: the client-authentication assertion's jti is REQUIRED - "A unique
-        // identifier for the token, which can be used to prevent reuse of the token". Reject an
-        // assertion without it: single-use replay protection is impossible without a unique id,
-        // and accepting it would leave the assertion replayable within its expiry window (the
-        // replay cache below keys off jti).
+        // OpenID Connect Core 1.0 section 9: jti is REQUIRED; without it the assertion could be replayed until it
+        // expires.
         if (token is not { Payload.JwtId: { } jwtId })
         {
             LogMissingJti(clientInfo.ClientId);
             return false;
         }
 
-        // RFC 7523 section 3: the assertion MUST contain an 'exp' claim that limits the window during
-        // which it can be used; the generic lifetime check treats a token with neither 'nbf' nor
-        // 'exp' as valid, so this enforces the assertion-specific MUST and is also what bounds
-        // the replay-cache entry's TTL.
+        // RFC 7523 section 3 requires exp, which the generic lifetime check does not; it also bounds the replay
+        // entry's TTL.
         if (timestamps.ExpiresAt is not { } expiry)
         {
             LogMissingExpiration(clientInfo.ClientId);

@@ -43,9 +43,8 @@ public static class TenantServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, TenantCatalogRefreshService>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, TrustedTenantIssuersWarning>());
 
-        // A server minting its keys keeps a part of its key ring for each creation of each tenant served, named as
-        // TenantKey.PartitionOf names it, so no two tenants share a key and a tenant gained at runtime has one; the
-        // part of a released tenant is deleted from the store
+        // Each creation of each tenant keeps its own key-ring part (TenantKey.PartitionOf), so none share a key; a
+        // released tenant's part is deleted.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantOpening, TenantKeyRingOpening>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantClosing, TenantKeyRingClosing>());
         services.TryAddSingleton<IKeyRingPartitions, TenantKeyRingPartitions>();

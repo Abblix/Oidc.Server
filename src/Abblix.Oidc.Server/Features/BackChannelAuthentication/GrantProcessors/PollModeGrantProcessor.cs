@@ -45,19 +45,13 @@ public class PollModeGrantProcessor(IBackChannelRequestStorage storage)
         [Credential] string authenticationRequestId,
         BackChannelAuthenticationRequest request)
     {
-        // Removed through the store's claim protocol, which is what keeps two polls from both coming back
-        // with the grant - the duplicate token issuance this exists to stop, and it holds however many
-        // processes are polling. The per-key gate around it buys something else: a contended key that
-        // would otherwise end with NEITHER poll told it took the request. Neither closes the window in
-        // which a write lands between the read and the removal. Null does not say WHY - see the storage
-        // contract.
+        // The claim protocol keeps two polls from both getting the grant; the per-key gate only avoids both losing.
+        // Neither closes the window for a write between read and removal.
         var removedRequest = await storage.TryRemoveAsync(tenant, authenticationRequestId);
 
         if (removedRequest == null)
         {
-            // Not necessarily a competitor: the claim can expire mid-protocol on a single caller with
-            // nobody to lose to, and the receiver is told the same thing either way. A store fault after
-            // the removal never reaches here - it raises, and the receiver gets no result at all.
+            // Not necessarily a competitor: a claim can expire mid-protocol with nobody to lose to.
             return new OidcError(
                 ErrorCodes.InvalidGrant,
                 "The authentication request has already been used");

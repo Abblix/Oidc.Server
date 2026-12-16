@@ -79,14 +79,8 @@ internal class LicenseLoadingService(
             }
         }
 
-        // The loop is where the list stops growing, so this is the first moment anything can be said about
-        // the licenses without the answer depending on the order they arrived in. For a deployment holding
-        // ONE valid license it is also the only moment: every other route into the reporting is a request
-        // path, and the request path returns the cached license without evaluating it while that license
-        // is still valid, so nothing would ever say it expires next week.
-        //
-        // The clock is the host's, while the enforcement in LicenseChecker reads the system clock. They
-        // agree wherever TimeProvider.System is registered, which is what the registration extensions do.
+        // Reported once the list is complete: requests return a still-valid license without evaluating it, so nothing
+        // else would warn it expires soon.
         LicenseChecker.ReportLoadedLicenses(clock.GetUtcNow());
     }
 

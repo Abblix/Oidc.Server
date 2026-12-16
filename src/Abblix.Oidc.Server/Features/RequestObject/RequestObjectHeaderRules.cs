@@ -27,21 +27,14 @@ internal static class RequestObjectHeaderRules
     /// <param name="profile">The controls that client is held to.</param>
     public static string? WhyRefused(JsonWebToken token, ClientInfo client, SecurityProfileRequirements profile)
     {
-        // A request object carries authorization request parameters; it is not a token. RFC 9101 section 4
-        // names its media type as "application/oauth-authz-req+jwt" while noting that "some existing
-        // deployments may alternatively be using the type application/jwt", so the exact value cannot
-        // be demanded of a conformant client. What can be refused is a JWT declaring itself some
-        // other type this class names, which is one being replayed where request parameters belong -
-        // the confusion RFC 8725 section 3.11 describes. The client signs this one, so the kinds within its
-        // reach are not only the ones this server issued.
+        // RFC 9101 section 4 lets clients send application/jwt, so only a type named for another purpose is refused
+        // (RFC 8725 section 3.11); the client signs it, so any type is within its reach.
         var tokenType = token.Header.Type;
         if (!JwtTypes.IsPermitted(tokenType, JsonWebTokenTypes.RequestObject))
             return $"A token of type '{tokenType}' cannot be used as a request object";
 
-        // RFC 9101 section 10.5: a client registered with require_signed_request_object committed
-        // to SIGNED request objects - an unsigned (alg=none) object satisfies the
-        // structural check but not the commitment. A profile requiring signed request objects
-        // (FAPI 1.0 Part 2 section 5.2.2) commits the client the same way.
+        // RFC 9101 section 10.5: an unsigned object passes the structural check but breaks the client's commitment to
+        // sign, which a profile requiring signed objects makes too (FAPI 1.0 Part 2 section 5.2.2).
         if ((client.RequireSignedRequestObject || profile.RequireSignedRequestObject) && UnsecuredToken.Is(token))
             return "The client is required to sign its request objects";
 

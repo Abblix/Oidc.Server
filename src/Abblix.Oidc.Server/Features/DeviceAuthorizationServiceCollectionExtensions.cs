@@ -45,13 +45,10 @@ public static class DeviceAuthorizationServiceCollectionExtensions
         services.TryAddSingleton<IUserCodeRateLimiter, UserCodeRateLimiter>();
         services.TryAddSingleton<IUserCodeVerificationService, UserCodeVerificationService>();
 
-        // Register Device Authorization grant handler (dual: IAuthorizationGrantHandler + IGrantTypeInformer).
         services.AddAuthorizationGrant<DeviceCodeGrantHandler>();
 
-        // Single opt-in: registering the feature also brings in the endpoint services (handler, validators,
-        // the DeviceAuthorization options validator) and turns the endpoint on. EnabledEndpoints defaults to
-        // OidcEndpoints.Base, which excludes DeviceAuthorization, so a server that never calls this method
-        // neither registers the device types nor advertises/validates the endpoint.
+        // The single opt-in: EnabledEndpoints defaults to Base, which excludes device authorization, so without this
+        // call nothing is registered or advertised.
         services.AddDeviceAuthorizationEndpoint();
         services.PostConfigure<OidcOptions>(options => options.EnabledEndpoints |= OidcEndpoints.DeviceAuthorization);
         services.Configure<EndpointRegistrationMarker>(m => m.Registered |= OidcEndpoints.DeviceAuthorization);

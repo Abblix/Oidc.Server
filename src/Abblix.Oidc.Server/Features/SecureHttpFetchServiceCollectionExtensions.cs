@@ -65,9 +65,8 @@ public static class SecureHttpFetchServiceCollectionExtensions
             optionsBuilder.Configure(configure);
         }
 
-        // A host calling this again to configure the options gets only that: decorating the fetchers a second time
-        // would wrap each in another cached fetcher sharing the loader under the same key, and the inner one would ask
-        // the loader for the very load it is running
+        // A repeat call only configures options: decorating twice would nest cached fetchers sharing a loader key, the
+        // inner one awaiting its own load.
         if (services.Any(descriptor =>
                 descriptor is { IsKeyedService: true, ServiceKey: FetchesKey, ServiceType: var serviceType }
                 && serviceType == typeof(CoalescingLoader<string, object>)))
@@ -81,10 +80,8 @@ public static class SecureHttpFetchServiceCollectionExtensions
             ServiceDescriptor.Singleton<IValidateOptions<SecureHttpFetchOptions>, SecureHttpFetchOptionsValidator>());
 
         services.TryAddSingleton<ISecureUriValidator, SecureUriValidator>();
-        // Built here rather than by the container's own constructor selection, which would fill the handler's
-        // optional resolution parameter from any registration of that delegate - a registration a host may well
-        // have made for something else entirely, silently deciding what every outbound address of this server
-        // resolves to. A host that means to replace the resolution registers this handler itself.
+        // Built here, not by constructor selection, which would fill the optional resolution delegate from any host
+        // registration of that type and decide what every outbound address resolves to.
         services.TryAddTransient(serviceProvider => new SsrfValidatingHttpMessageHandler(
             serviceProvider.GetRequiredService<IOptions<SecureHttpFetchOptions>>(),
             serviceProvider.GetRequiredService<ISecureUriValidator>()));
@@ -106,12 +103,8 @@ public static class SecureHttpFetchServiceCollectionExtensions
             FetchesKey,
             (serviceProvider, _) => new CoalescingLoader<string, object>(serviceProvider.GetRequiredService<TimeProvider>()));
 
-        // One cached fetcher per consumer, each keyed by who asks and carrying its own lifetime. Caching used
-        // to hang off a single service key that only the JWT bearer grant read, so client, software-statement
-        // and resource key sets were fetched over the network on every use. Giving each consumer its own
-        // instance keeps the lifetime a property of the caller without putting it into the transport contract:
-        // how stale a document may be depends on what it is used for, and a resource key set backing every
-        // token issued is not the same case as a client key set read on the occasional request object.
+        // One cached fetcher per consumer with its own lifetime, as staleness matters by use: a resource key set backs
+        // every token, a client's is read only now and then.
         services.AddCachedSecureHttpFetcher(
             KeySetOwners.Client,
             fetch => fetch.ClientKeysCacheDuration);
@@ -124,8 +117,7 @@ public static class SecureHttpFetchServiceCollectionExtensions
             KeySetOwners.SoftwareStatementIssuer,
             fetch => fetch.SoftwareStatementKeysCacheDuration);
 
-        // The JWT bearer grant keeps its own long-standing setting, which lives with the rest of that
-        // feature's options rather than here.
+        // The JWT bearer grant's setting lives with the rest of that feature's options.
         services.DecorateKeyed<ISecureHttpFetcher, CachingSecureHttpFetcherDecorator>(
             KeySetOwners.Issuer,
             Dependency.Override(serviceProvider => serviceProvider

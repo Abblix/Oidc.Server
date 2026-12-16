@@ -555,9 +555,8 @@ public sealed record SecurityProfileRequirements
         // server's issuer identifier URL"
         RequireIssuerAudienceInRequestObject = true,
 
-        // "shall require the request object to contain an nbf claim that is no longer than 60 minutes in the past"
-        // and "shall require the request object to contain an exp claim that has a lifetime of no longer than 60
-        // minutes after the nbf claim"
+        // The same section requires nbf and exp in the request object, bounding how far back nbf may lie and how long
+        // after nbf exp may be.
         MaxRequestObjectLifetime = FapiRequestObjectLifetime,
     };
 

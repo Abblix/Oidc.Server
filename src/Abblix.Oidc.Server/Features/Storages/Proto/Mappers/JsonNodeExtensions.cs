@@ -107,7 +107,6 @@ internal static class JsonNodeExtensions
         if (jsonValue.TryGetValue<bool>(out var boolValue))
             return Value.ForBool(boolValue);
 
-        // Try all integer types
         if (jsonValue.TryGetValue<int>(out var intValue))
             return Value.ForNumber(intValue);
 
@@ -120,7 +119,6 @@ internal static class JsonNodeExtensions
         if (jsonValue.TryGetValue<ulong>(out var ulongValue))
             return Value.ForNumber(ulongValue);
 
-        // Then try floating point types
         if (jsonValue.TryGetValue<double>(out var doubleValue))
             return Value.ForNumber(doubleValue);
 
@@ -130,7 +128,6 @@ internal static class JsonNodeExtensions
         if (jsonValue.TryGetValue<decimal>(out var decimalValue))
             return Value.ForNumber((double)decimalValue);
 
-        // Finally try string
         if (jsonValue.TryGetValue<string>(out var stringValue))
             return Value.ForString(stringValue);
 
@@ -165,15 +162,12 @@ internal static class JsonNodeExtensions
     {
         const double tolerance = 0.001;
 
-        // Check if the value is a whole number within int range
         if (value is >= int.MinValue and <= int.MaxValue && Math.Abs(value - Math.Round(value)) < tolerance)
             return JsonValue.Create((int)value);
 
-        // Check if the value is a whole number within long range
         if (value is >= long.MinValue and <= long.MaxValue && Math.Abs(value - Math.Round(value)) < tolerance)
             return JsonValue.Create((long)value);
 
-        // Otherwise, keep it as a double
         return JsonValue.Create(value);
     }
 
@@ -194,7 +188,7 @@ internal static class JsonNodeExtensions
             string s => Value.ForString(s),
             JsonNode node => node.ToValue(),
             object[] array => Value.ForList(array.Select(ToValue).Where(v => v != null).ToArray()),
-            _ => NumberToValue(obj) ?? JsonSerializer.SerializeToNode(obj).ToValue()  // Fallback for complex types only
+            _ => NumberToValue(obj) ?? JsonSerializer.SerializeToNode(obj).ToValue()
         };
     }
 
@@ -244,15 +238,12 @@ internal static class JsonNodeExtensions
     {
         const double tolerance = 0.001;
 
-        // Check if whole number within int range
         if (value is >= int.MinValue and <= int.MaxValue && Math.Abs(value - Math.Round(value)) < tolerance)
             return (int)Math.Round(value);
 
-        // Check if whole number within long range
         if (value is >= long.MinValue and <= long.MaxValue && Math.Abs(value - Math.Round(value)) < tolerance)
             return (long)Math.Round(value);
 
-        // Return as double for fractional values
         return value;
     }
 

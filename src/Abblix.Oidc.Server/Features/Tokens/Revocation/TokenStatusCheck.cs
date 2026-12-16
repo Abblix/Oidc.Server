@@ -52,9 +52,8 @@ public sealed class TokenStatusCheck(
 		JsonWebToken token,
 		ValidationOptions options)
 	{
-		// Chain of Responsibility: what is recorded about the principal, then about the token's grant family,
-		// then about the token itself, then about the registration a registration access token manages; the first
-		// refusal answers
+		// Chain of Responsibility: the principal, the grant family, the token, then the registration a registration
+		// access token manages; the first refusal answers.
 		var refusal = await CutoffRefusalAsync(tenant, clients, token, options)
 		              ?? await GrantFamilyRefusalAsync(tenant, token)
 		              ?? await TokenStatusRefusalAsync(tenant, clients, token)
@@ -72,17 +71,8 @@ public sealed class TokenStatusCheck(
 		JsonWebToken token,
 		ValidationOptions options)
 	{
-		// Checked before the per-token links, and outside them: a cutoff is a fact about the principal
-		// rather than about one token, so it must also refuse a token that carries no identifier of its
-		// own. Those links are all guarded by jti, which RFC 7519 Section 4.1.7 makes OPTIONAL. Access
-		// tokens do carry one - RFC 9068 Section 2.2 makes it REQUIRED for the at+jwt profile they use -
-		// so the tokens this placement actually protects are the rest of what this server mints.
-		//
-		// Only where the caller validates lifetime, which is the same discriminator and not a coincidence: a
-		// cutoff says a token is too old to act on, so a caller that has switched lifetime off is saying it
-		// reads this token as a reference to something past rather than as authority. The logout endpoint is
-		// exactly that - an id_token_hint names the session that just ended, and refusing it because that
-		// session was revoked would break the second logout of a session the first one revoked.
+		// Before the jti-guarded links, as a cutoff is about the principal and jti is optional (RFC 7519 section
+		// 4.1.7). Only with lifetime validation: an id_token_hint names an ended session and must not be refused.
 		if (!options.HasFlag(ValidationOptions.ValidateLifetime))
 			return null;
 
@@ -94,11 +84,8 @@ public sealed class TokenStatusCheck(
 	/// </summary>
 	private async Task<JwtValidationError?> GrantFamilyRefusalAsync(TenantDefinition tenant, JsonWebToken token)
 	{
-		// A token exercising a family's authority carries its grant id (Payload.GrantId); the rest leave it
-		// null, so the family logic is inert for them. A revoked grant is a kill switch that outlives any single
-		// token: once one member's replay trips it, every member of the family - including the currently active
-		// refresh token and the access tokens minted beside them - is rejected here on its next use
-		// (RFC 9700 section 4.14.2).
+		// A revoked grant outlives any token: once one member's replay trips it, every member, active ones included,
+		// is rejected on next use (RFC 9700 section 4.14.2).
 		if (token.Payload is not { JwtId: not null, GrantId: { } grantId })
 			return null;
 
@@ -165,11 +152,7 @@ public sealed class TokenStatusCheck(
 				return new JwtValidationError(JwtError.TokenRevoked, "Token was revoked");
 
 			case JsonWebTokenStatus.Unknown:
-				// Nothing is recorded about this token, which is what an ordinary one looks like: the
-				// registry holds an entry only once a token has been rotated or revoked. Spelled out
-				// rather than left to fall through, because acceptance is the outcome here and a status
-				// added later must not inherit it silently. TokenStatusCoverageTests walks the enum and
-				// fails when one does.
+				// Accepted, as an ordinary token has no record. Spelled out so a status added later is not accepted silently.
 				break;
 		}
 

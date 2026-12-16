@@ -38,23 +38,16 @@ public static class JwtServiceCollectionExtensions
     /// <returns>The <see cref="IServiceCollection"/> for chaining further service registrations.</returns>
     public static IServiceCollection AddAuthServiceJwt(this IServiceCollection services)
     {
-        // Which provider serves this server's keys follows from where the host put the private halves, and that
-        // choice is made by a call in Abblix.Jwt which may run either side of this one. So it is read at resolve
-        // rather than acted on at registration: nothing here has to be ordered against the placement call, and a
-        // host that never wires a custodian simply lands on the static-configuration provider.
-        //
-        // TryAdd, so a host that registered its own key provider keeps it whichever placement it then chooses -
-        // which is how the custodian's key listing gets cached in production, since the provider below does not
-        // cache. The placement decides what the LIBRARY would install, never that one must be installed.
+        // The key placement call may run either side of this one, so it is read at resolve. TryAdd keeps a host's own
+        // provider, which is how a custodian's key listing gets cached.
         services.TryAddSingleton(serviceProvider => new KeyProviderRegistration(
             services,
             serviceProvider.GetRequiredService<IOptions<KeyPlacementChoice>>()));
         services.TryAdd(
             ServiceDescriptor.Singleton(typeof(IAuthServiceKeysProvider), KeyProviderRegistration.LibraryProvider));
 
-        // The JWKS endpoint is cached for OidcOptions.KeyRolloverPropagation, so a key the ring mints waits at
-        // least that window before it signs. Set after the ring's own configuration, the host's included: a ring
-        // window of its own would let a client with a warm cache meet a key it has never seen.
+        // The JWKS endpoint is cached for KeyRolloverPropagation, so the ring takes that window over any the host set:
+        // otherwise a client with a warm cache meets a key it has never seen.
         services.AddOptions<KeyRingOptions>().PostConfigure<IOptions<OidcOptions>>(
             (ring, oidc) => ring.KeyRolloverPropagation = oidc.Value.KeyRolloverPropagation);
 
@@ -89,9 +82,7 @@ public static class JwtServiceCollectionExtensions
     {
         services.TryAddSingleton<IClientJwtValidator, ClientJwtValidator>();
 
-        // The validator judges a client JWT's timestamps against this clock. Registered here rather
-        // than relied upon from elsewhere: this method is public and a host may call it on a
-        // collection that has nothing else of ours in it.
+        // Registered here, not relied upon: this public method may be called on a collection with nothing else of ours.
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IClientJwtFormatter, ClientJwtFormatter>();
         services.TryAddSingleton<IResponseJwtBuilder, ResponseJwtBuilder>();

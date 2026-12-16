@@ -39,14 +39,8 @@ public class ResponseJwtBuilder(
     {
         var now = timeProvider.GetUtcNow();
 
-        // No 'typ' header is set on purpose. The JARM specification defines none for the authorization
-        // response, and RFC 7519 Section 5.1 makes 'typ' OPTIONAL. The explicit-typing benefit of
-        // RFC 8725 Section 3.11 comes from a DISTINCT media type that disambiguates one token type from
-        // another (as RFC 9101 Section 10.8 registers 'oauth-authz-req+jwt' for request objects); a
-        // generic 'JWT' distinguishes nothing. And there is no confusion vector to close here: the
-        // response is consumed by the client, never re-validated by this server against other token
-        // classes, unlike the id_token_hint path where token-type pinning matters. Do not add a generic
-        // 'typ' back without a registered JARM media type and a concrete threat it addresses.
+        // No 'typ': JARM defines none, RFC 7519 section 5.1 makes it OPTIONAL, and only the client reads this response,
+        // so there is no confusion to close. Do not add one without a registered JARM type and a threat.
         var token = new JsonWebToken
         {
             Header = { Algorithm = client.AuthorizationSignedResponseAlgorithm },
@@ -65,9 +59,8 @@ public class ResponseJwtBuilder(
                 token.Payload[name] = value;
         }
 
-        // JARM section 2.2 / section 3: encrypt only when the client registered authorization_encrypted_response_alg, defaulting
-        // the content-encryption to A128CBC-HS256 when authorization_encrypted_response_enc is omitted. A client with no
-        // key that algorithm can encrypt to is the formatter's refusal, which the caller answers
+        // JARM sections 2.2 and 3: encrypted only when authorization_encrypted_response_alg is registered, the content
+        // encryption defaulting to A128CBC-HS256.
         return await clientJwtFormatter.FormatAsync(
             tenant,
             token,

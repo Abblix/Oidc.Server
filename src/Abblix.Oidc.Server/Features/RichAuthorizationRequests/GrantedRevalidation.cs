@@ -83,10 +83,7 @@ internal static class GrantedRevalidation
         if (grant.Context.AuthorizationDetails is not { Count: > 0 } granted)
             return null;
 
-        // A COPY, because a normalising validator says what it wants by editing the entry it was handed,
-        // which every narrowing fixture in this repository does. Passing the live array would let the
-        // question rewrite its own subject: the grant would leave here altered, silently, by a call whose
-        // whole purpose is to decide rather than to change.
+        // A COPY, as a normalising validator edits the entry it is handed, and this call is to decide, not to change.
         var asStored = (JsonArray)granted.DeepClone();
         var probe = (JsonArray)granted.DeepClone();
 
@@ -94,27 +91,8 @@ internal static class GrantedRevalidation
         if (result.TryGetFailure(out var error))
             return Refusal(error.ErrorDescription);
 
-        // A validator that CHANGES the grant is refusing it. Discarding the change would be the same hole
-        // inverted: a validator expressing its ceiling by capping an amount rather than by saying no
-        // answers success, and the deployment would then issue more than its own validator permits - while
-        // the authorization endpoint, which consumes the answer, issues the capped value for the same
-        // client. Both ways of writing a validator are honoured here, and at this point both mean one
-        // thing: what is stored is not what may be issued.
-        //
-        // Both shapes are compared, because the two ways of answering are equally common: an edit IN PLACE
-        // shows on the probe, a rewritten entry shows in what comes back. An answer with every entry
-        // removed is a refusal like any other change, and it is the one the probe cannot show: a policy
-        // that deleted everything without touching what it was handed leaves the probe identical.
-        //
-        // Compared STRUCTURALLY rather than as text. Deserialise, validate, return a fresh entry is the
-        // natural way to write a validator in C#, and the interface invites it, so a validator that changed
-        // nothing but the order its members came out in would be accused of changing the grant - refused,
-        // and told so in a log naming a change that does not exist.
-        //
-        // One residual, accepted knowingly: DeepEquals compares a JSON number by its text on .NET 8 and by
-        // its value from .NET 10, so a validator that reads a member as a double and writes it back turns
-        // 1.0 into 1 and is refused on the older runtime alone. Fail-closed, and the same deployment on two
-        // runtimes will disagree about the same validator, which is worth knowing when one does.
+        // A validator that changes the grant refuses it: edits in place and returned entries are both compared, by
+        // structure. .NET 8 compares numbers as text, so a rewritten 1.0 is refused there only (fail-closed).
         var revalidated = result.GetSuccess();
         var changed = !JsonNode.DeepEquals(probe, asStored) ||
                       !JsonNode.DeepEquals(revalidated, asStored);

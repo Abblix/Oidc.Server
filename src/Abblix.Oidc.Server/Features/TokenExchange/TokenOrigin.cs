@@ -43,10 +43,8 @@ internal static class TokenOrigin
 				return OwnerCheck(ownerId, presenter);
 
 			case CrossClientSubjectTokenExchange.AddressedToClient:
-				// A token addressed to one of the presenting client's own locations was issued for it as a resource
-				// server, whichever client asked for it, so its origin need not be known; any other is held to its owner.
-				// The issuer is the audience of every token whose request named no resource, so it is no location of a
-				// client (CrossClientSubjectTokenExchangeCheck refuses one at startup) and admits nothing here
+				// A token addressed to the presenter's own location was issued for it, whoever asked; the issuer is the
+				// audience of every resource-less request, so it admits nothing.
 				return audiences is not null &&
 				       audiences.Any(audience => !tenant.IssuerIsNamedBy(audience) && presenter.IsResourceServerFor(audience))
 					? null
@@ -94,9 +92,8 @@ internal static class TokenOrigin
 	/// </summary>
 	private static OidcError? OwnerCheck(string? ownerId, ClientInfo presenter)
 	{
-		// An absent origin is the case the guard cannot decide: a token whose issuing client is undeterminable may or
-		// may not belong to the presenting client, and skipping on absence would let a token shaped to hide its
-		// origin pass the guard that a token naming another client fails
+		// An undeterminable origin is refused, or a token shaped to hide its client would pass where one naming
+		// another fails.
 		if (ownerId is not { Length: > 0 })
 		{
 			return new OidcError(

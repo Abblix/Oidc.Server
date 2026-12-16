@@ -62,33 +62,15 @@ public sealed partial class ExternalKeysProvider(
     /// <inheritdoc />
     public IAsyncEnumerable<JsonWebKey> GetEncryptionKeys(TenantDefinition tenant, bool includePrivateKeys = false)
     {
-        // A provider that issues no encrypted token names no encryption key, and then there is nothing to publish.
-        // Asking the custodian for a guessed name instead would fail against a custodian that holds only a signing
-        // key, which is the common high-assurance setup.
+        // No encrypted token means no encryption key; guessing a name would fail on a signing-only custodian.
         var keys = KeysOf(tenant);
         return keys.EncryptionKeyName is { } encryptionKeyName
             ? PublishAsync(tenant, encryptionKeyName, PublicKeyUsages.Encryption, keys.EncryptionAlgorithm)
             : AsyncEnumerable.Empty<JsonWebKey>();
     }
 
-    // The last enumeration that succeeded, per key name. It is not an optimization: the published set is what
-    // relying parties verify already-issued tokens against, so letting a custodian outage empty it stops them
-    // validating tokens that are perfectly good, which is a wider outage than the one that caused it. Serving
-    // the previous set costs freshness, and OpenID Connect Core 10.1.1 asks the document to keep recently
-    // retired keys for a while anyway.
-    //
-    // Only a TEMPORARY failure is served from here, and the distinction is not bookkeeping. A permanent one is
-    // an operator disabling a key or revoking this identity's read on it, so falling back would keep publishing
-    // a key that was deliberately retired, keep offering it to sign with, and keep advertising an encryption
-    // key nothing can unwrap with - for the life of the process, since only a later success replaces the entry.
-    //
-    // The staleness runs both ways, and this instance cannot tell which it is in: the failure caught here is
-    // ITS failure, not the custodian's, so another instance may have rotated meanwhile and this set would miss
-    // the new version. KeyRingRefreshService says the same of the minted-key path. That is why the fallback is
-    // reported rather than silent.
-    //
-    // Kept per tenant and key name, so a tenant created again under a key name another creation used keeps a set of
-    // its own, and each creation's sets go with it
+    // The last good set per tenant and key is served during a TEMPORARY outage, or verifiers reject good tokens; a
+    // permanent failure means revocation. It may miss another instance's rotation, so it is reported.
     private readonly ConcurrentDictionary<(string Partition, string KeyName), IReadOnlyList<KeyVersion>>
         _lastPublished = new();
 
@@ -120,10 +102,8 @@ public sealed partial class ExternalKeysProvider(
             versions = lastKnown;
         }
 
-        // Stamp the use and the configured algorithm on each version's bare public key (RSA or EC); keep the
-        // version-specific kid the custodian set, falling back to the configured key name for a single-version
-        // custodian that leaves the kid unset. record `with` keeps the runtime key type, so this is correct for
-        // both RsaJsonWebKey and EllipticCurveJsonWebKey.
+        // The custodian's version-specific kid is kept; the configured key name is the fallback for a single-version
+        // custodian that sets none.
         var published = versions
             .ProduceFirst(version => version.CreatedAt, timeProvider.GetUtcNow(), options.Value.KeyRolloverPropagation)
             .Select(version => version.PublicKey with

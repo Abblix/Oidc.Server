@@ -248,9 +248,8 @@ public static partial class LicenseChecker
         if (VouchedId(issuer, tenant, own) is { } id)
             return (id, released);
 
-        // An issuer the server does not vouch for is let go with its tenant, but one the tenant was never served at and
-        // first seen after its release would be let go before it was ever counted, so it counts for the life of the
-        // process
+        // An unvouched issuer goes with its tenant, but one first seen after that release would go before being counted,
+        // so it counts for the process's life.
         return (issuer, released.IsCancellationRequested ? CancellationToken.None : released);
     }
 
@@ -360,12 +359,9 @@ public static partial class LicenseChecker
 
         if (!Names(currentLicense, issuer))
         {
-            // Throttled like every other license log site. A misconfigured issuer is reported on every single
-            // request, so an unthrottled Critical record here floods the log - and on Windows the Event Log -
-            // with one entry per request, drowning the very message an operator needs to find.
+            // Throttled like every license log: a misconfigured issuer is reported on every request and would bury itself.
             if (LicenseLogger.Instance.IsAllowed(new { issuer }, utcNow, TimeSpan.FromMinutes(15)))
             {
-                // Log error: the allowed list of issuers does not contain current value.
                 LogIssuerNotAllowed(LicenseLogger.Instance, issuer, currentLicense.ValidIssuers);
             }
 
@@ -380,13 +376,9 @@ public static partial class LicenseChecker
                 () => new ConcurrentDictionary<string, Counted>(StringComparer.Ordinal));
             if (!TryAdmitIssuer(knownIssuers, issuer, counted, issuerLimit))
             {
-                // The decision is taken first and stands on its own; only the record of it is throttled. This
-                // mirrors the client-limit block above, where the refusal sits outside the logging guard and
-                // just the message inside it. Conditioning the decision on the logger would make the limit
-                // hold only while the logger felt like speaking, and lapse silently in between.
+                // The refusal is decided on its own and only its record throttled, or the limit would lapse between records.
                 if (LicenseLogger.Instance.IsAllowed(new { issuer }, utcNow, TimeSpan.FromMinutes(15)))
                 {
-                    // Log error: Exceeded the licensed limit of issuers.
                     LogIssuerLimitExceeded(
                         LicenseLogger.Instance,
                         issuerLimit,

@@ -99,9 +99,8 @@ internal static class UriSchemes
             if (uri is not null && SecureUriValidator.IsAllowedDestination(uri, allowedDestinations))
                 return $"its {member} is a destination the host allows for its own services";
 
-            // Section 10.7 holds "any URLs contained within a Client ID Metadata Document" to the registry as written,
-            // so an address it lists is refused here, the NAT64 prefix whatever it carries. A name is resolved when it
-            // is fetched, by the shared validation of that fetch
+            // Section 10.7 holds every URL in the document to the special-purpose registry as written; a name is judged
+            // when it is fetched.
             if (uri is not null && IPAddress.TryParse(uri.Host, out var literal) && PrivateNetworks.IsSpecialPurposeAddress(literal))
                 return $"its {member} names the special-purpose address {literal}";
         }

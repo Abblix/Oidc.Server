@@ -68,9 +68,8 @@ public class IntrospectionResponseJwtBuilder(
             client,
             ClientJwtEncryption.ForIntrospection(client));
 
-        // A JWT no signing key of the tenant produces is refused and logged by the formatter as the tenant's missing
-        // key, and is a representation this server cannot supply (RFC 9110 section 15.5.7), which the adapter answers
-        // with the JSON document where the caller accepts it too
+        // With no tenant signing key this is a representation the server cannot supply (RFC 9110 section 15.5.7), so
+        // the adapter answers with JSON where the caller accepts it.
         if (formatted.TryGetFailure(out var refusal) &&
             refusal is ClientJwtRefusal { Cause: ClientJwtRefusalCause.NoTenantSigningKey })
         {

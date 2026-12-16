@@ -32,17 +32,15 @@ public static class ServiceCollectionExtensions
     /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
     public static IServiceCollection AddClientInformation(this IServiceCollection services)
     {
-        // The registrations go to the host's ITenantClientRegistrationStore when it registers one, in any order, and
-        // to memory otherwise. The in-memory store is not registered under that contract, so a host asking for one
-        // learns whether it registered its own.
+        // Registrations go to the host's ITenantClientRegistrationStore if any, in any order, else to memory, which is
+        // not registered under it, so a host can tell whether it registered its own.
         services.TryAddSingleton(ReloadableClientInfoStorage.Create);
         services.TryAddSingleton<IClientKeysProvider, ClientKeysProvider>();
 
         services.AddOidcOptionsValidators();
 
-        // A tenant's definition changes while the server runs, read again from the store of tenants, so the clients
-        // it declares follow it, or one it dropped would still authenticate. TryAdd: a host that pre-registers its
-        // own client store wins over the default (issue #226).
+        // Reloadable, so declared clients follow their tenant's definition and a dropped one stops authenticating.
+        // TryAdd: a host's own client store wins.
         services.TryAddSingleton<IClientInfoProvider>(
             provider => provider.GetRequiredService<ReloadableClientInfoStorage>());
         services.TryAddSingleton<IClientInfoManager>(

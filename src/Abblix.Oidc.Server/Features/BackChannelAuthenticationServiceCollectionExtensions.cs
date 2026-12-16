@@ -51,7 +51,6 @@ public static class BackChannelAuthenticationServiceCollectionExtensions
         services.TryAddSingleton<IBackChannelRequestStorage, BackChannelRequestStorage>();
         services.TryAddSingleton<INotificationDeliveryService, HttpNotificationDeliveryService>();
 
-        // Register mode-specific completion handlers as keyed services
         services.TryAddKeyedScoped<AuthenticationCompletionHandler, PollModeCompletionHandler>(
             BackchannelTokenDeliveryModes.Poll);
         services.TryAddKeyedScoped<AuthenticationCompletionHandler, PingModeCompletionHandler>(
@@ -59,10 +58,8 @@ public static class BackChannelAuthenticationServiceCollectionExtensions
         services.TryAddKeyedScoped<AuthenticationCompletionHandler, PushModeCompletionHandler>(
             BackchannelTokenDeliveryModes.Push);
 
-        // Register router that automatically selects the appropriate mode-specific handler
         services.TryAddScoped<IAuthenticationCompletionHandler, AuthenticationCompletionRouter>();
 
-        // Register mode-specific grant processors as keyed services
         services.TryAddKeyedSingleton<IBackChannelGrantProcessor, PollModeGrantProcessor>(
             BackchannelTokenDeliveryModes.Poll);
         services.TryAddKeyedSingleton<IBackChannelGrantProcessor, PingModeGrantProcessor>(
@@ -73,16 +70,11 @@ public static class BackChannelAuthenticationServiceCollectionExtensions
         // The long-polling status notifier, which the poll and ping completion handlers require
         services.TryAddSingleton<IBackChannelLongPollingService>(sp =>
         {
-            // Registered whatever the long-polling setting says. A factory that answers null publishes a
-            // false non-null through the container: a consumer resolving it normally receives the null it
-            // was promised was absent, an enumeration yields a null element, and GetRequiredService reports
-            // the service as unregistered while a descriptor for it plainly exists. Constructing it when it
-            // will not be used costs one object; the alternative costs a diagnosis.
+            // Registered even with long polling off: a factory returning null would break the container's non-null
+            // contract for every consumer.
             return ActivatorUtilities.CreateInstance<InMemoryLongPollingService>(sp);
         });
 
-        // Register HTTP client for backchannel notifications (ping and push modes) with configurable handler lifetime
-        // Use configuration callback to get handler lifetime from OidcOptions
         services.AddOptions<HttpClientFactoryOptions>(BackChannelNotificationTransport.HttpClientName)
             .Configure<IOptions<OidcOptions>>((httpOptions, oidcOptions) =>
             {
@@ -90,22 +82,18 @@ public static class BackChannelAuthenticationServiceCollectionExtensions
                     oidcOptions.Value.BackChannelAuthentication.NotificationHttpClientHandlerLifetime;
             });
 
-        // The notification endpoint is a client-supplied URL, so server-initiated POSTs to it must
-        // run through the SSRF-validating handler (blocks internal hosts, private IPs, DNS rebinding)
-        // and carry a bounded timeout, exactly like every other outbound fetch in this library.
+        // A client-supplied URL, so it goes through the SSRF-validating handler with a bounded timeout.
         services.AddSsrfHttpClient(BackChannelNotificationTransport.HttpClientName, (serviceProvider, client) =>
         {
             client.Timeout = serviceProvider.GetRequiredService<IOptions<OidcOptions>>()
                 .Value.BackChannelAuthentication.NotificationHttpClientTimeout;
         });
 
-        // Register CIBA grant handler (dual: IAuthorizationGrantHandler + IGrantTypeInformer).
         services.TryAddSingleton<BackChannelGrantRedeemer>();
         services.AddAuthorizationGrant<BackChannelAuthenticationGrantHandler>();
 
-        // Single opt-in: registering the feature also brings in the backchannel endpoint services and turns the
-        // endpoint on. EnabledEndpoints defaults to OidcEndpoints.Base (CIBA off), so a server that never calls this
-        // method neither registers the CIBA types nor advertises/validates the endpoint.
+        // The single opt-in: EnabledEndpoints defaults to Base (CIBA off), so without this call nothing CIBA is
+        // registered or advertised.
         services.AddBackChannelAuthenticationEndpoint();
         services.PostConfigure<OidcOptions>(
             options => options.EnabledEndpoints |= OidcEndpoints.BackChannelAuthentication);

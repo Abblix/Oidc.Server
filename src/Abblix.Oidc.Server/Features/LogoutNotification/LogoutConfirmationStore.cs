@@ -37,13 +37,8 @@ public sealed class LogoutConfirmationStore(
 
         var key = keyFactory.LogoutConfirmationKey(tenant, sessionId);
 
-        // Asking again is the same question. Anyone can make a browser reach the logout address, so issuing a
-        // fresh value here would let a request arriving while the end user reads the page void the answer they
-        // are about to give. A value is written only where the session has none, and the storage decides that
-        // between concurrent callers: of two first requests that overlap, one writes and the other reads back what
-        // it wrote. The default storage decides within one process only; across nodes that takes a storage built on
-        // the store's own set-if-absent. A value answered or expired between that losing write and the read leaves the session with no
-        // question, and the next pass asks afresh.
+        // Written only where the session has none, or anyone reaching the logout address could void the pending answer.
+        // Across nodes only a storage with set-if-absent decides.
         for (var attempt = 0; attempt < IssuingAttempts; attempt++)
         {
             if (await storage.GetAsync<LogoutConfirmation>(key, removeOnRetrieval: false) is { } outstanding)
@@ -92,10 +87,8 @@ public sealed class LogoutConfirmationStore(
         if (outstanding == null || !Matches(outstanding.Confirmation, confirmation))
             return false;
 
-        // Removed only once the answer is the one this session was asked with, so a wrong value somebody else
-        // sends cannot spend the question the end user is looking at. Read and removal are two calls rather than
-        // one, so two identical answers arriving together can both be told they took it; they end the same
-        // session, which is what each of them asked for.
+        // Removed only on a right answer, so a wrong one cannot spend the question. Not atomic: two identical answers
+        // may both pass, ending the same session as asked.
         await storage.RemoveAsync(key);
         return true;
     }

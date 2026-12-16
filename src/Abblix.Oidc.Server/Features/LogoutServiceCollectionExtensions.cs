@@ -44,21 +44,12 @@ public static class LogoutServiceCollectionExtensions
         services.TryAddScoped<IAuthSessionTerminator, AuthSessionTerminator>();
         services.TryAddSingleton<ILogoutConfirmationStore, LogoutConfirmationStore>();
 
-        // The end-session response formatter renders whatever front-channel URIs the response carries, so it is
-        // a constructor dependency of that formatter whether or not this host serves the channel. Leaving it to
-        // AddFrontChannelLogout would make a host that serves no front channel unable to answer ANY logout
-        // request. It advertises nothing and reaches nobody: with no front-channel notifier there are no URIs
-        // to render, and it renders none.
+        // Registered here, not with front channel: the end-session formatter depends on it on every host, and with no
+        // front-channel notifier it renders nothing.
         services.TryAddSingleton<IFrontChannelLogoutService, FrontChannelLogoutService>();
 
-        // The family has to hold a member even when the host serves no channel: an empty family composes to
-        // nothing, so everything that resolves the notifier singly would fail to resolve rather than read
-        // "neither". A member that supports no channel answers that question and changes no answer for a host
-        // that did choose a channel, which is cheaper than teaching each such consumer to resolve the family
-        // as a collection and decide what its absence means.
-        // Scoped is not an idle choice for a class holding nothing: a composite adopts the shortest lifetime
-        // among its members and refuses a member shorter-lived than itself, so a singleton here would compose
-        // a singleton for a host serving no channel, and its later opt-in into a scoped channel would throw.
+        // The family keeps a member, or an empty one fails to resolve. Scoped, as a composite takes its shortest member
+        // lifetime and would refuse a scoped channel added later.
         services.Decompose<ILogoutNotifier>()
             .AddLast(ServiceDescriptor.Scoped<ILogoutNotifier, NoLogoutNotifier>());
 
@@ -70,16 +61,12 @@ public static class LogoutServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddBackChannelLogout(this IServiceCollection services)
     {
-        // This method is public and AddLogoutNotification composes the family, so a host calling it directly
-        // may well arrive after the composition. Through TryAddEnumerable the notifier would land beside the
-        // composite and win the singular resolve, leaving the other channel unnotified while the discovery
-        // document still advertised it.
+        // The family may already be composed: TryAddEnumerable would land beside the composite and win the singular
+        // resolve, silently dropping the other channel.
         services.Decompose<ILogoutNotifier>()
             .AddLast(ServiceDescriptor.Scoped<ILogoutNotifier, BackChannelLogoutNotifier>());
         services.TryAddSingleton<ILogoutTokenService, LogoutTokenService>();
-        // The back-channel logout URI is a client-supplied URL, so POSTing logout tokens to it must
-        // run through the SSRF-validating handler and carry a bounded timeout, like every other
-        // server-initiated outbound request in this library.
+        // A client-supplied URL, so it goes through the SSRF-validating handler with a bounded timeout.
         return services
             .AddSsrfHttpClient<ILogoutTokenSender, BackChannelLogoutTokenSender>((serviceProvider, client) =>
             {

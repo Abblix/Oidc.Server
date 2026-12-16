@@ -44,7 +44,6 @@ public partial class TlsClientAuthenticator(
     {
         get
         {
-            // Only advertise self-signed variant which we fully support here.
             yield return ClientAuthenticationMethods.SelfSignedTlsClientAuth;
         }
     }
@@ -144,7 +143,6 @@ public partial class TlsClientAuthenticator(
                     Modulus: { } certModulus,
                     Exponent: { } certExponent,
                 } =>
-                // RSA key matching
                 jwk => jwk is RsaJsonWebKey
                        {
                            Modulus: { } jwkModulus,
@@ -159,7 +157,6 @@ public partial class TlsClientAuthenticator(
                     X: { } certX,
                     Y: { } certY,
                 } =>
-                // ECDSA key matching
                 jwk => jwk is EllipticCurveJsonWebKey
                        {
                            Curve: { } jwkCurve,
