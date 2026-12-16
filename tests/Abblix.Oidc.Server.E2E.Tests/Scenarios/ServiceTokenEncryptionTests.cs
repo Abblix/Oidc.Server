@@ -93,7 +93,6 @@ public class ServiceTokenEncryptionTests(TestFactory factory) : TestBase(factory
 
     private static int SegmentCount(string jwt) => jwt.Split('.').Length;
 
-    // Does not observe ValidateOnStart: the composition reads IOptions<OidcOptions>.Value at startup anyway
     [Fact]
     public void StartupIsRefusedWhenEncryptionIsRequiredWithoutAnyKey()
     {
