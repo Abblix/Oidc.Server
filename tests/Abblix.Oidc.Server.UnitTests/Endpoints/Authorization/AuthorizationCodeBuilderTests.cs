@@ -26,10 +26,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
-/// <summary>
-/// The code builder reserves the request's code_challenge and nonce before it issues a code, and a value the client
-/// already used refuses the code rather than following it.
-/// </summary>
 public class AuthorizationCodeBuilderTests
 {
     private const string ClientId = TestConstants.DefaultClientId;
@@ -80,10 +76,7 @@ public class AuthorizationCodeBuilderTests
             Times.Once);
     }
 
-    /// <summary>
-    /// An empty nonce is no nonce, as the nonce validator reads it, so it is never reserved and a client sending one
-    /// on every request is not refused for repeating it.
-    /// </summary>
+    // An empty nonce is no nonce, so a client sending one on every request is not refused as a repeat.
     [Fact]
     public async Task AnEmptyNonce_IsNotReserved()
     {

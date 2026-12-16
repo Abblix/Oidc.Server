@@ -25,10 +25,6 @@ using Abblix.Oidc.Server.Mvc;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A server serving its one tenant at an http issuer, without <c>UseMultiTenancy()</c>, answers a request over http
-/// that arrives while the tenant is still being loaded at startup as it answers one arriving afterwards.
-/// </summary>
 public sealed class HttpIssuerFirstLoadTests
 {
     // An issuer the suite's license names, so the server serves it
@@ -40,10 +36,8 @@ public sealed class HttpIssuerFirstLoadTests
     // Long beyond any start, short of a run that hangs
     private static readonly TimeSpan StartBound = TimeSpan.FromSeconds(30);
 
-    /// <summary>
-    /// The HTTPS requirement reads the tenant to let an http issuer through, so a request judged before the tenant is
-    /// loaded would be sent to https; it waits for the load instead and is served over http.
-    /// </summary>
+    // The HTTPS requirement reads the tenant to let an http issuer through, so a request judged before the
+    // load would be redirected to https.
     [Fact]
     public async Task ARequestOverHttpDuringTheFirstLoad_IsServedOverHttp()
     {
@@ -112,9 +106,6 @@ public sealed class HttpIssuerFirstLoadTests
         return app;
     }
 
-    /// <summary>
-    /// A preparation of the tenants that holds the load open until the test releases it.
-    /// </summary>
     private sealed class HeldPreparation : ITenantOpening
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

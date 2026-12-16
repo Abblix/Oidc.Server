@@ -15,10 +15,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.MultiTenancy;
 
-/// <summary>
-/// An issuer is found to be a tenant this server serves the way a request to the tenant finds it: at the address the
-/// catalog keeps the tenant under, its path decoded.
-/// </summary>
 public class TenantIssuersTests
 {
     private static readonly TenantDefinition Cafe = new()
@@ -27,9 +23,6 @@ public class TenantIssuersTests
         Issuer = new Uri("https://auth.example.com/tenants/café"),
     };
 
-    /// <summary>
-    /// A catalog that, as the server's own does, answers for the decoded path of the tenant's issuer alone.
-    /// </summary>
     private static ITenantCatalog Catalog()
     {
         var catalog = new Mock<ITenantCatalog>();
@@ -40,11 +33,7 @@ public class TenantIssuersTests
         return catalog.Object;
     }
 
-    /// <summary>
-    /// The issuer of a tenant whose path holds a character a URI escapes is found, written either way; an issuer the
-    /// catalog does not serve is not, nor one at the tenant's address whose scheme or port is another, which the
-    /// catalog's lookup ignores and the issuer does not.
-    /// </summary>
+    // The catalog's lookup ignores scheme and port, the issuer does not
     [Theory]
     [InlineData("https://auth.example.com/tenants/café", true)]
     [InlineData("https://auth.example.com/tenants/caf%C3%A9", true)]

@@ -24,10 +24,6 @@ using Moq;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// The services a client's metadata document is fetched and read with, over a document origin the test controls and
-/// a clock it moves.
-/// </summary>
 internal sealed class MetadataDocumentServices : IDisposable
 {
     private readonly ServiceProvider _provider;

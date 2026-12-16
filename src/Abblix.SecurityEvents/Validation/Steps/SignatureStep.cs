@@ -29,10 +29,8 @@ public sealed class SignatureStep(ISecurityEventTokenVerifier verifier) : ISecur
         SecurityEventTokenValidationContext context,
         CancellationToken cancellationToken)
     {
-        // The issuer decides which key set is fetched, so it must have been accepted before that
-        // fetch is made. Ordering this by the state rather than by where the step sits in a list is
-        // what makes a profile that lists them the wrong way round fail loudly instead of resolving
-        // keys for an issuer nobody vouched for.
+        // The issuer picks the key set fetched, so it must be accepted first; required by state, so a profile listing
+        // the steps the wrong way round fails loudly.
         context.Require(
             SecurityEventTokenValidationStates.Parsed | SecurityEventTokenValidationStates.IssuerAccepted);
 

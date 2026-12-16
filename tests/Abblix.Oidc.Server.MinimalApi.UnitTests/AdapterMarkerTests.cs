@@ -11,10 +11,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// The Minimal API adapter's registration leaves its own mark for the MVC adapter's conflict check, so the check
-/// does not depend on which of the contracts this adapter serves happen to be declared in its assembly.
-/// </summary>
+// The adapter leaves its own mark for the MVC adapter's conflict check, so the check does not depend on which
+// of the contracts it serves are declared in its assembly.
 public class AdapterMarkerTests
 {
     [Fact]

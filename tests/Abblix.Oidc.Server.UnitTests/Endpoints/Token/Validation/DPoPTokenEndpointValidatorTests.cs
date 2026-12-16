@@ -38,14 +38,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="DPoPTokenEndpointValidator"/> covering the proof it validates without the grant: mandatory
-/// vs opportunistic DPoP for a missing proof, the sender constraint a security profile demands, the proof-validation
-/// failure path, and the RFC 9449 section 8 nonce challenge-response loop. The comparison with what the grant was bound
-/// to is <see cref="DPoPBindingValidatorTests"/>'s, and the proof's own JWT structural / signature / claim-binding
-/// checks are <see cref="ProofValidatorTests"/>'; this test mocks <see cref="IProofValidator"/> to focus on the wiring
-/// between proof, nonce, and confirmation-stash decisions.
-/// </summary>
 public class DPoPTokenEndpointValidatorTests
 {
     private const string ProofJwt = "eyJ.dummy.proof";
@@ -93,10 +85,8 @@ public class DPoPTokenEndpointValidatorTests
         Assert.Null(context.ProofKeyThumbprint);
     }
 
-    /// <summary>
-    /// The per-client dpop_bound_access_tokens flag mandates DPoP specifically: an mTLS
-    /// certificate-bound token does NOT satisfy it, so a missing proof is still rejected.
-    /// </summary>
+    // The per-client dpop_bound_access_tokens flag mandates DPoP itself, so a certificate-bound token does not satisfy
+    // it
     [Fact]
     public async Task ValidateAsync_MissingHeaderClientRequiresDPoPWithCertificate_ReturnsInvalidDPoPProof()
     {
@@ -112,11 +102,7 @@ public class DPoPTokenEndpointValidatorTests
         AssertProofRejected(error, context);
     }
 
-    /// <summary>
-    /// A FAPI 2.0 client requires a sender-constrained token even when its per-client RequireDPoP flag
-    /// is unset: the profile mandates DPoP and the granular toggle cannot weaken it. A missing proof
-    /// is therefore rejected, and before the grant is resolved.
-    /// </summary>
+    // FAPI 2.0 requires a sender-constrained token even when the client's RequireDPoP flag is unset
     [Fact]
     public async Task ValidateAsync_MissingHeaderFapi2Client_ReturnsInvalidDPoPProof()
     {
@@ -128,11 +114,7 @@ public class DPoPTokenEndpointValidatorTests
         AssertProofRejected(error, context);
     }
 
-    /// <summary>
-    /// A FAPI 2.0 client that sender-constrains via mutual TLS (a certificate-bound token, RFC 8705
-    /// section 3) satisfies the profile without a DPoP proof: the missing proof is accepted because the
-    /// issued token will be certificate-bound. FAPI 2.0 permits either mechanism.
-    /// </summary>
+    // FAPI 2.0 permits either sender constraint, so a certificate-bound token (RFC 8705 section 3) needs no DPoP proof
     [Fact]
     public async Task ValidateAsync_MissingHeaderFapi2ClientWithCertificateBoundToken_ReturnsNull()
     {
@@ -150,12 +132,8 @@ public class DPoPTokenEndpointValidatorTests
         Assert.Null(context.ProofKeyThumbprint);
     }
 
-    /// <summary>
-    /// Authenticating with mutual TLS binds no token by itself: RFC 8705 section 3.4 has the client state its
-    /// "intention to use mutual-TLS client certificate-bound access tokens", false when omitted. So a FAPI 2.0 client
-    /// authenticating so without that registration would get a Bearer token without a proof, and the profile refuses
-    /// it; with the registration its token is certificate-bound and the profile is met without a proof.
-    /// </summary>
+    // RFC 8705 section 3.4 has a client state its "intention to use mutual-TLS client certificate-bound access tokens",
+    // false when omitted, so mutual TLS authentication alone binds no token and FAPI 2.0 refuses it without a proof
     [Theory]
     [InlineData(ClientAuthenticationMethods.TlsClientAuth, false, false)]
     [InlineData(ClientAuthenticationMethods.SelfSignedTlsClientAuth, false, false)]
@@ -181,11 +159,8 @@ public class DPoPTokenEndpointValidatorTests
             AssertProofRejected(error, context);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2: the server "shall only issue sender-constrained access tokens", MTLS being the
-    /// mechanism, so the profile binds the token of a client authenticating with mutual TLS whether or not it
-    /// registered tls_client_certificate_bound_access_tokens, and such a client is served without a proof.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2: the server "shall only issue sender-constrained access tokens", MTLS being the
+    // mechanism, so a mutual TLS client is bound whether or not it registered certificate-bound tokens
     [Fact]
     public async Task ValidateAsync_Fapi1AdvancedMutualTlsClientNotRegisteredForBinding_ReturnsNull()
     {
@@ -202,12 +177,8 @@ public class DPoPTokenEndpointValidatorTests
         Assert.Null(error);
     }
 
-    /// <summary>
-    /// A registration for certificate-bound tokens binds a token only to a certificate this request presents,
-    /// so without one the token would go out as Bearer and the profile is not met. What the request lacks is the
-    /// certificate, as when such a client calls the token endpoint outside mtls_endpoint_aliases (RFC 8705 section 5),
-    /// so it is refused with invalid_client, the code FAPI 1.0 Advanced gives the same request.
-    /// </summary>
+    // A binding registration binds only a certificate this request presents. Without one, as outside
+    // mtls_endpoint_aliases (RFC 8705 section 5), it is invalid_client, the code FAPI 1.0 Advanced gives
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced)]
@@ -226,11 +197,7 @@ public class DPoPTokenEndpointValidatorTests
         Assert.Null(context.ProofKeyThumbprint);
     }
 
-    /// <summary>
-    /// A certificate alone is not a sender constraint: a client registered neither for mutual-TLS
-    /// authentication nor for certificate-bound tokens gets a Bearer token whatever it presents, so the
-    /// profile refuses it the same as a client presenting nothing.
-    /// </summary>
+    // A certificate alone is no sender constraint: with no mutual TLS or bound-token registration the token is Bearer
     [Fact]
     public async Task ValidateAsync_MissingHeaderFapi2ClientWithUnboundCertificate_ReturnsInvalidDPoPProof()
     {
@@ -246,10 +213,6 @@ public class DPoPTokenEndpointValidatorTests
         AssertProofRejected(error, context);
     }
 
-    /// <summary>
-    /// A client that states no profile inherits the server-wide DefaultSecurityProfile=FAPI 2.0, which
-    /// requires sender-constraining, so a missing proof is rejected.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_MissingHeaderGlobalDefaultFapi2_ReturnsInvalidDPoPProof()
     {
@@ -261,12 +224,7 @@ public class DPoPTokenEndpointValidatorTests
         AssertProofRejected(error, context);
     }
 
-    /// <summary>
-    /// A client selecting None under a server-wide FAPI 2.0 default is still held to it, so a missing
-    /// proof is refused rather than treated as opportunistic. The profile demands a
-    /// sender-constrained token of every client the deployment serves, and a registration naming a
-    /// profile that demands nothing adds nothing to that.
-    /// </summary>
+    // The server-wide profile is a floor: a client selecting None is still held to FAPI 2.0
     [Fact]
     public async Task ValidateAsync_MissingHeaderExplicitNoneUnderGlobalDefaultFapi2_StillRefuses()
     {
@@ -355,9 +313,7 @@ public class DPoPTokenEndpointValidatorTests
     [Fact]
     public async Task ValidateAsync_NonceNotRequired_DoesNotInvokeNonceService()
     {
-        // Default _opts.DPoP.Nonce.RequireAtTokenEndpoint == false. Strict mock: any call to
-        // INonceService that wasn't set up would throw, so the absence of failure here is
-        // proof that the validator did not consult the nonce-service.
+        // RequireAtTokenEndpoint is false by default, so the strict nonce service must not be consulted
         SetupProofValidatorSuccess(BuildProof(nonceClaim: "some-nonce"));
         var context = CreateContext(proofJwt: ProofJwt, clientRequiresDPoP: false);
 
@@ -367,10 +323,7 @@ public class DPoPTokenEndpointValidatorTests
         _nonceService.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// A context with no grant resolved, which is the state this step runs in: any read of the grant here
-    /// faults, so each row also shows the step can run before a device code or backchannel request is spent.
-    /// </summary>
+    // No grant is resolved here, as when this step runs, so any read of the grant faults
     private static TokenValidationContext CreateContext(
         string? proofJwt,
         bool clientRequiresDPoP,
@@ -459,12 +412,8 @@ public class DPoPTokenEndpointValidatorTests
         Assert.Null(context.ProofKeyThumbprint);
     }
 
-    /// <summary>
-    /// FAPI 2.0 section 5.4.1 has the server, "when creating or processing JWTs", "use PS256, ES256, or EdDSA": the
-    /// proof is judged under the profile of the client presenting it, which for FAPI 2.0 refuses a proof signed RS256
-    /// and admits ES256, while a client held to no profile keeps RS256. A client held to FAPI 1.0 Advanced sends no
-    /// proof at all.
-    /// </summary>
+    // FAPI 2.0 section 5.4.1 has the server "use PS256, ES256, or EdDSA" for the JWTs it processes, so a proof is held
+    // to the algorithms of the client's profile. A client held to no profile keeps RS256
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, SigningAlgorithms.RS256, false)]
     [InlineData(ClientSecurityProfile.Fapi2, SigningAlgorithms.ES256, true)]
@@ -485,12 +434,8 @@ public class DPoPTokenEndpointValidatorTests
         Assert.Equal(accepted, judgedUnder!.PermitsSigningAlgorithm(algorithm));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.2: protected resources "shall only support sender-constrained access tokens via MTLS".
-    /// A client held to FAPI 1.0 Advanced is issued certificate-bound tokens only: a request carrying a DPoP proof is
-    /// refused with invalid_request, signed ES256 or not, and one without a certificate the token could be bound to with
-    /// invalid_client, the mutual TLS authentication being what is missing; a FAPI 2.0 client keeps DPoP.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.2: resources "shall only support sender-constrained access tokens via MTLS", so a
+    // FAPI 1.0 Advanced client is refused a DPoP proof and needs a certificate
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, true, true, ErrorCodes.InvalidRequest)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, true, false, ErrorCodes.InvalidRequest)]

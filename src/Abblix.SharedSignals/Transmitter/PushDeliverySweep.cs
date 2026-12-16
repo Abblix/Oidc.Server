@@ -97,10 +97,8 @@ public sealed partial class PushDeliverySweep(
             return;
         }
 
-        // The claim runs out whether or not the pass has finished, and past that moment another
-        // instance is entitled to this stream. So the pass is cut at the same deadline: one that
-        // kept POSTing beyond it would be the duplicate delivery the claim exists to prevent,
-        // and what it drops is redelivered on the next pass, which the queue is built for.
+        // Past the claim another instance may take the stream, so the pass is cut at the same deadline; what it drops
+        // is redelivered.
         using var deadline = new CancellationTokenSource(duration, timeProvider);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
 

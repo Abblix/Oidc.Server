@@ -43,12 +43,8 @@ public partial class SecureHttpFetcher(
         T? content;
         try
         {
-            // SSRF protection layers:
-            // 1. SsrfValidatingHttpMessageHandler: Refuses internal hostnames and private/reserved IP literals,
-            //    resolves the host once per send, refuses it when any address is private or reserved, and connects
-            //    only to addresses a send judged (prevents DNS rebinding)
-            // 2. Its transport: Redirects disabled (prevents redirect-based SSRF bypass)
-            // 3. Response validation: Size limits, content-type checks (below)
+            // SSRF layers: the handler refuses internal and private addresses and connects only to ones it judged (no DNS
+            // rebinding), redirects are off, and size and content type are checked below.
 
             // Use ResponseHeadersRead to validate Content-Length before downloading body
             using var response = await httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead); // NOSONAR S5144
@@ -59,7 +55,6 @@ public partial class SecureHttpFetcher(
                 return ErrorFactory.InvalidClientMetadata("Content is empty or null");
             }
 
-            // Validate Content-Length header if present
             if (response.Content.Headers.ContentLength.HasValue)
             {
                 var contentLength = response.Content.Headers.ContentLength.Value;

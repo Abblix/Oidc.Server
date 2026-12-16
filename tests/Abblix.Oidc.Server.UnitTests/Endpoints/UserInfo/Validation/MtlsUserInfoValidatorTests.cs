@@ -19,12 +19,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.UserInfo.Validation;
 
-/// <summary>
-/// Verifies RFC 8705 section 3 resource-side enforcement of certificate-bound access tokens in
-/// <see cref="MtlsUserInfoValidator"/>: a token carrying <c>cnf.x5t#S256</c> is accepted only
-/// when the certificate presented on the mutual-TLS connection hashes to the bound value, and
-/// rejected with <c>invalid_token</c> otherwise. Tokens without the binding pass through.
-/// </summary>
+// RFC 8705 section 3: a token carrying cnf.x5t#S256 is accepted only with the certificate that hashes to it
 public class MtlsUserInfoValidatorTests
 {
     private readonly MtlsUserInfoValidator _validator = new();

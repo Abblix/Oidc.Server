@@ -22,11 +22,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.SecureHttpFetch;
 
-/// <summary>
-/// Verifies that the caching decorator actually spares the network, and that its lifetime is the one it was
-/// constructed with. Asserting the type of the registered decorator is not enough: an instance built with a
-/// zero lifetime is the same type and caches nothing.
-/// </summary>
 public class CachingSecureHttpFetcherDecoratorTests
 {
     private static readonly Uri KeySetUri = new("https://issuer.example.com/.well-known/jwks.json");
@@ -47,10 +42,6 @@ public class CachingSecureHttpFetcherDecoratorTests
         return (new CachingSecureHttpFetcherDecorator(inner.Object, cache, cacheDuration, options.Object, fetches), inner);
     }
 
-    /// <summary>
-    /// A second fetch of the same document is served from the cache: the inner fetcher is called once. This is
-    /// the property the registration exists for, and the one a type assertion cannot see.
-    /// </summary>
     [Fact]
     public async Task SecondFetchOfTheSameUri_DoesNotReachTheInnerFetcher()
     {
@@ -65,11 +56,6 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Once);
     }
 
-    /// <summary>
-    /// The lifetime comes from the instance, so a decorator built with a zero duration holds nothing and every
-    /// fetch reaches the network. This is what separates one consumer's cached fetcher from another's, and it
-    /// is why the duration is a constructor argument rather than a parameter of the transport contract.
-    /// </summary>
     [Fact]
     public async Task ZeroCacheDuration_ReachesTheInnerFetcherEveryTime()
     {
@@ -84,11 +70,6 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Exactly(2));
     }
 
-    /// <summary>
-    /// A failed fetch answers the fetches after it for the refetch interval, so a URI that is down is not reached
-    /// by every request meanwhile, and is not held for the document's lifetime: once the interval has passed, the
-    /// next fetch tries again.
-    /// </summary>
     [Fact]
     public async Task FailedFetch_IsHeldForTheRefetchInterval_AndTriedAgainAfterIt()
     {
@@ -108,10 +89,6 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Exactly(2));
     }
 
-    /// <summary>
-    /// Requests arriving together for a document that is not held share one fetch, so the URI is reached once
-    /// however many of them a sender fires at the same moment.
-    /// </summary>
     [Fact]
     public async Task ConcurrentFetches_OfADocumentNotHeld_AwaitTheSameFetch()
     {
@@ -130,10 +107,6 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Once);
     }
 
-    /// <summary>
-    /// The loader is shared by every consumer, and a consumer caching for less, or not at all, is not answered with a
-    /// failure another consumer holds for its own interval: it reaches the URI itself.
-    /// </summary>
     [Fact]
     public async Task AFailureHeldForOneConsumer_DoesNotAnswerAConsumerThatHoldsNothing()
     {
@@ -155,10 +128,6 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Exactly(2));
     }
 
-    /// <summary>
-    /// A refetch reaches the network past the copy held and replaces it, so the fetches after it serve the
-    /// document as it is now, a signer's rotated key set among them.
-    /// </summary>
     [Fact]
     public async Task Refetch_ReplacesTheCopyHeld()
     {
@@ -177,10 +146,7 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Exactly(2));
     }
 
-    /// <summary>
-    /// Anyone able to send a token can ask for a refetch with a kid of their choosing, so within the interval the
-    /// document fetched last is served and the URI is reached once, whoever asks and however often.
-    /// </summary>
+    // Anyone able to send a token can force a refetch with a made-up kid, hence the limit.
     [Fact]
     public async Task RefetchesWithinTheInterval_ReachTheUriOnce()
     {
@@ -195,10 +161,6 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Once);
     }
 
-    /// <summary>
-    /// Requests arriving together after a rotation share one refetch, so each of them sees the new set rather than
-    /// the one that held when it asked.
-    /// </summary>
     [Fact]
     public async Task ConcurrentRefetches_AwaitTheSameFetch()
     {
@@ -216,10 +178,6 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Once);
     }
 
-    /// <summary>
-    /// The limit lasts its interval and no longer: once it has passed, the next refetch reaches the URI again, so a
-    /// signer rotating its key a second time is accepted without waiting for the copy to expire.
-    /// </summary>
     [Fact]
     public async Task ARefetchAfterTheInterval_ReachesTheUriAgain()
     {
@@ -236,10 +194,7 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Exactly(2));
     }
 
-    /// <summary>
-    /// A refetch answers the next ones no longer than the copy itself is held, so it never serves a set older than
-    /// the copy, in which a key its signer removed would verify again.
-    /// </summary>
+    // Held longer, a refetch would serve a set older than the copy, where a removed key would verify again.
     [Fact]
     public async Task ARefetch_IsHeldNoLongerThanTheCopy()
     {
@@ -257,9 +212,6 @@ public class CachingSecureHttpFetcherDecoratorTests
         Assert.Equal("new-set", refetched.GetSuccess());
     }
 
-    /// <summary>
-    /// With caching off every fetch is already fresh, so nothing is held and each refetch reaches the URI.
-    /// </summary>
     [Fact]
     public async Task ZeroCacheDuration_HoldsNoRefetch()
     {
@@ -274,9 +226,6 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Exactly(2));
     }
 
-    /// <summary>
-    /// A refetch that fails with no copy held has nothing to serve in its place, so the failure is returned.
-    /// </summary>
     [Fact]
     public async Task FailedRefetchWithNoCopy_ReturnsTheFailure()
     {
@@ -290,10 +239,7 @@ public class CachingSecureHttpFetcherDecoratorTests
         Assert.True(refetched.TryGetFailure(out _));
     }
 
-    /// <summary>
-    /// A refetch that fails serves the copy that worked and leaves it held, so a caller cannot cost a signer its keys
-    /// by asking for a refetch while the signer's URI is briefly unreachable.
-    /// </summary>
+    // Otherwise asking for a refetch while the URI is briefly down would cost the signer its keys.
     [Fact]
     public async Task FailedRefetch_KeepsTheCopyThatWorked()
     {
@@ -312,9 +258,6 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Exactly(2));
     }
 
-    /// <summary>
-    /// A host setting the interval to zero turns the limit off, so every refetch reaches the URI.
-    /// </summary>
     [Fact]
     public async Task ZeroRefetchInterval_ReachesTheUriOnEveryRefetch()
     {

@@ -22,19 +22,11 @@ using Parameters = Abblix.Oidc.Server.Model.AuthorizationRequest.Parameters;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Binders;
 
-/// <summary>
-/// Which parameters the refusal of a repetition and the naming of a value that cannot be read reach, read off the
-/// model binder each property of this package's models names, and what the refusal counts.
-/// </summary>
 public class RequestParameterBindingTests
 {
     private static readonly IServiceProvider Services =
         new ServiceCollection().AddLogging().AddOidcMvc().BuildServiceProvider();
 
-    /// <summary>
-    /// A query or form parameter of this package's models, whether it binds by default or through a binder of its own,
-    /// names the binder that counts it and names an unreadable value.
-    /// </summary>
     [Theory]
     [InlineData(nameof(AuthorizationRequest.State))]
     [InlineData(nameof(AuthorizationRequest.RedirectUri))]
@@ -45,19 +37,13 @@ public class RequestParameterBindingTests
     public void SingleValuedParameterOfThePackageNamesTheParameterBinder(string property)
         => Assert.True(IsParameterBinder(BinderTypeOf(typeof(AuthorizationRequest), property)));
 
-    /// <summary>
-    /// A parameter defined as repeatable names the same binder, which leaves it uncounted, and a value of it that
-    /// cannot be read is still named.
-    /// </summary>
+    // A repeatable parameter goes uncounted, yet a value of it that cannot be read is still named.
     [Fact]
     public void RepeatableParameterNamesTheParameterBinder()
         => Assert.Equal(
             typeof(RequestParameterBinder),
             BinderTypeOf(typeof(AuthorizationRequest), nameof(AuthorizationRequest.Resources)));
 
-    /// <summary>
-    /// A parameter defined as repeatable is bound from every copy rather than refused for being sent twice.
-    /// </summary>
     [Fact]
     public async Task RepeatableParameterSentTwiceIsBound()
     {
@@ -67,10 +53,6 @@ public class RequestParameterBindingTests
         Assert.Equal(0, modelState.Values.Sum(entry => entry.Errors.Count));
     }
 
-    /// <summary>
-    /// A header, the client certificate and a route value bind as they would without this package: only a query or
-    /// form parameter is counted.
-    /// </summary>
     [Theory]
     [InlineData(typeof(ClientRequest), nameof(ClientRequest.DPoPProof))]
     [InlineData(typeof(ClientRequest), nameof(ClientRequest.AuthorizationHeaderLines))]
@@ -80,10 +62,7 @@ public class RequestParameterBindingTests
     public void ParameterOutsideTheQueryAndTheFormIsNotWrapped(Type container, string property)
         => Assert.False(IsParameterBinder(BinderTypeOf(container, property)));
 
-    /// <summary>
-    /// A value sent twice is refused whether both copies travel in the query, or one in the query and one in the
-    /// form, which the value providers would have read as one.
-    /// </summary>
+    // The value providers would read one copy in the query and one in the form as one value.
     [Theory]
     [InlineData("?state=a&state=b", null)]
     [InlineData("?state=a", "b")]
@@ -106,10 +85,7 @@ public class RequestParameterBindingTests
         Assert.Equal(0, outcome.ModelState.ErrorCount);
     }
 
-    /// <summary>
-    /// A value of a repeatable parameter that cannot be read is refused under the parameter's own name, whether it is
-    /// sent plainly or under an index, and no failure is left under the indexed key to carry the value.
-    /// </summary>
+    // A failure left under the indexed key would carry the value.
     [Theory]
     [InlineData("?resource=https://[%09")]
     [InlineData("?resource[0]=https://[%09")]
@@ -121,10 +97,7 @@ public class RequestParameterBindingTests
         Assert.Single(modelState[Parameters.Resource]!.Errors);
     }
 
-    /// <summary>
-    /// A request carrying as many unreadable values as the model state takes errors still gets the parameter named,
-    /// sent with an index or repeated as RFC 8707 clients send it.
-    /// </summary>
+    // As many unreadable values as the model state takes errors, by index or repeated as RFC 8707 clients do.
     [Theory]
     [InlineData("?resource[0]=https://[%09&resource[1]=https://[%09", 2)]
     [InlineData("?resource=https://[%09&resource=https://[%09&resource=https://[%09", 3)]

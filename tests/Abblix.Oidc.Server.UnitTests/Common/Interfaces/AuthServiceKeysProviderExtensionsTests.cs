@@ -20,12 +20,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Interfaces;
 
-/// <summary>
-/// Verifies the JWKS publication set: signing public keys are marked <c>use=sig</c>, the server's asymmetric
-/// encryption public keys are marked <c>use=enc</c>, a symmetric encryption key (no public half)
-/// is omitted, and, as a last-resort backstop, any key that still carries private material is stripped to
-/// its public half and logged before it can leave the publication boundary.
-/// </summary>
 public class AuthServiceKeysProviderExtensionsTests
 {
     [Fact]
@@ -34,12 +28,14 @@ public class AuthServiceKeysProviderExtensionsTests
         var signingKey = JsonWebKeyFactory
             .CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)
             .Sanitize(includePrivateKeys: false);
-        signingKey.Usage = null; // prove the publication marks it use=sig rather than relying on config
+        // Proves the publication marks it use=sig rather than relying on config
+        signingKey.Usage = null;
 
         var encryptionKey = JsonWebKeyFactory
             .CreateRsa(PublicKeyUsages.Encryption, EncryptionAlgorithms.KeyManagement.RsaOaep256)
             .Sanitize(includePrivateKeys: false);
-        encryptionKey.Usage = null; // prove the publication marks it use=enc rather than relying on config
+        // Proves the publication marks it use=enc rather than relying on config
+        encryptionKey.Usage = null;
 
         // A symmetric key published public-only has no key bytes and no public half, so it cannot be shared.
         var symmetricKey = new OctetJsonWebKey { KeyId = "sym-enc" };
@@ -51,13 +47,10 @@ public class AuthServiceKeysProviderExtensionsTests
 
         var published = await provider.Object.GetPublishedKeysAsync(SingleIssuer.Tenant, NullLogger<IAuthServiceKeysProvider>.Instance);
 
-        // The signing key is published and marked use=sig.
         Assert.Contains(published, k => k.KeyId == signingKey.KeyId && k.Usage == PublicKeyUsages.Signature);
 
-        // The asymmetric encryption key is published and marked use=enc.
         Assert.Contains(published, k => k.KeyId == encryptionKey.KeyId && k.Usage == PublicKeyUsages.Encryption);
 
-        // The symmetric key has no public half and is omitted; no private or secret material is published.
         Assert.DoesNotContain(published, k => k.KeyId == "sym-enc");
         Assert.All(published, k => Assert.False(k.HasPrivateKey));
     }
@@ -65,15 +58,14 @@ public class AuthServiceKeysProviderExtensionsTests
     [Fact]
     public async Task GetPublishedKeysAsync_NeverPublishesSymmetricKey_EvenWhenProviderReturnsItsSecret()
     {
-        // The dangerous case: a misbehaving provider hands the publication path a symmetric encryption key that
-        // still carries its secret bytes. A symmetric key has no public half, so it must never reach the public
-        // JWKS - not even as an empty shell, and never carrying its secret.
+        // A provider handing over a symmetric key with its secret: the key must not reach the public JWKS,
+        // not even as an empty shell.
         var secretBearingSymmetricKey = new OctetJsonWebKey
         {
             KeyId = "sym-enc",
             KeyValue = [1, 2, 3, 4, 5, 6, 7, 8],
         };
-        Assert.True(secretBearingSymmetricKey.HasPrivateKey); // precondition: the secret is present on the way in
+        Assert.True(secretBearingSymmetricKey.HasPrivateKey);
 
         var provider = new Mock<IAuthServiceKeysProvider>();
         provider.Setup(p => p.GetSigningKeys(TestTenant.Matched, It.IsAny<bool>())).Returns(Array.Empty<JsonWebKey>().ToAsyncEnumerable());
@@ -84,23 +76,18 @@ public class AuthServiceKeysProviderExtensionsTests
 
         var published = await provider.Object.GetPublishedKeysAsync(SingleIssuer.Tenant, logger);
 
-        // The symmetric key is fully omitted: nothing reaches the set, by kid or by type.
         Assert.DoesNotContain(published, k => k.KeyId == "sym-enc");
         Assert.DoesNotContain(published, k => k is OctetJsonWebKey);
 
-        // Nothing carrying private or secret material is ever published.
         Assert.All(published, k => Assert.False(k.HasPrivateKey));
 
-        // Handing secret material to the publication boundary is surfaced as a warning for the operator.
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning);
     }
 
     [Fact]
     public async Task GetPublishedKeysAsync_PublishesBothRoles_WhenOneKeyServesSigningAndEncryption()
     {
-        // A host returns the SAME key from both roles (distinct kids per use is the best practice, but nothing
-        // forbids reuse). The publication must stay faithful and safe: the key appears in each role, public-only,
-        // and the two entries are told apart by use (a shared kid carrying different use).
+        // A host may serve one key in both roles; the two entries share a kid and are told apart by use.
         var dualUseKey = JsonWebKeyFactory
             .CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)
             .Sanitize(includePrivateKeys: false);
@@ -111,7 +98,6 @@ public class AuthServiceKeysProviderExtensionsTests
 
         var published = await provider.Object.GetPublishedKeysAsync(SingleIssuer.Tenant, NullLogger<IAuthServiceKeysProvider>.Instance);
 
-        // Both roles are represented, each public-only, sharing the kid and distinguished by use.
         var entries = published.Where(k => k.KeyId == dualUseKey.KeyId).ToArray();
         Assert.Equal(2, entries.Length);
         Assert.Contains(entries, k => k.Usage == PublicKeyUsages.Signature);
@@ -122,9 +108,8 @@ public class AuthServiceKeysProviderExtensionsTests
     [Fact]
     public async Task GetPublishedKeysAsync_StripsPrivateMaterialAndWarns_WhenProviderLeaksPrivateKey()
     {
-        // A misbehaving provider hands the publication path a signing key that still carries its private half.
         var privateBearingKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
-        Assert.True(privateBearingKey.HasPrivateKey); // precondition: private material is present on the way in
+        Assert.True(privateBearingKey.HasPrivateKey);
 
         var provider = new Mock<IAuthServiceKeysProvider>();
         provider.Setup(p => p.GetSigningKeys(TestTenant.Matched, It.IsAny<bool>())).Returns(new[] { privateBearingKey }.ToAsyncEnumerable());
@@ -134,19 +119,14 @@ public class AuthServiceKeysProviderExtensionsTests
 
         var published = await provider.Object.GetPublishedKeysAsync(SingleIssuer.Tenant, logger);
 
-        // The key keeps its identity but is stripped to its public half before publication.
         var publishedKey = Assert.Single(published);
         Assert.Equal(privateBearingKey.KeyId, publishedKey.KeyId);
         Assert.False(publishedKey.HasPrivateKey);
 
-        // The near-leak is surfaced as a warning so an operator can fix the offending provider.
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning);
     }
 
-    /// <summary>
-    /// Minimal <see cref="ILogger{TCategoryName}"/> that records the level of each entry, so a test can
-    /// assert a warning was emitted without coupling to the <c>[LoggerMessage]</c> call shape.
-    /// </summary>
+    // Records levels without coupling to the [LoggerMessage] call shape.
     private sealed class CapturingLogger<T> : ILogger<T>
     {
         public List<(LogLevel Level, EventId EventId)> Entries { get; } = [];

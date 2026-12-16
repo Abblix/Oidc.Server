@@ -23,17 +23,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// RFC 6749 section 2.3.1: "The client identifier is encoded using the "application/x-www-form-urlencoded" encoding
-/// algorithm per Appendix B, and the encoded value is used as the username; the client password is encoded using the
-/// same algorithm and used as the password", so each half is decoded after the split at the first colon.
-/// </summary>
+// RFC 6749 section 2.3.1 form-urlencodes each half of the Basic credentials, so each half is decoded after the
+// split at the first colon
 public class ClientSecretBasicEncodingTests
 {
-    /// <summary>
-    /// A client authenticating with <paramref name="clientId"/> and <paramref name="secret"/>, written into the Basic
-    /// credentials as <paramref name="userId"/> and <paramref name="password"/>.
-    /// </summary>
     private static async Task<bool> AuthenticatesAsync(
         string clientId, string secret, string userId, string password, string? namedInTheBody = null)
     {
@@ -62,10 +55,7 @@ public class ClientSecretBasicEncodingTests
         return result.TryGetSuccess(out _);
     }
 
-    /// <summary>
-    /// The worked example of RFC 6749 Appendix B: the six code points space, percent, ampersand, plus, pound and euro
-    /// are "represented in the payload as: +%25%26%2B%C2%A3%E2%82%AC".
-    /// </summary>
+    // The worked example of RFC 6749 Appendix B
     [Fact]
     public void TheAppendixBExampleDecodesToItsSixCodePoints()
     {
@@ -73,10 +63,7 @@ public class ClientSecretBasicEncodingTests
         Assert.Equal(" %&+£€", decoded);
     }
 
-    /// <summary>
-    /// A non-ASCII secret is hashed as its UTF-8 octets, as a standard digest tool computes the hash a host declares, so
-    /// it authenticates against that hash.
-    /// </summary>
+    // Hashed as UTF-8 octets, the way a standard digest tool computes the hash a host declares
     [Theory]
     [InlineData("pass£", "pass%C2%A3", true)]
     [InlineData(" %&+£€", "+%25%26%2B%C2%A3%E2%82%AC", true)]
@@ -85,10 +72,6 @@ public class ClientSecretBasicEncodingTests
         Assert.Equal(authenticates, await AuthenticatesAsync("client", secret, "client", password));
     }
 
-    /// <summary>
-    /// A secret holding a plus sign or a percent sign is sent encoded; sent raw it names another secret: a plus sign
-    /// stands for a space, and a percent sign begins an escape.
-    /// </summary>
     [Theory]
     [InlineData("a+b", "a%2Bb", true)]
     [InlineData("a+b", "a+b", false)]
@@ -99,20 +82,14 @@ public class ClientSecretBasicEncodingTests
         Assert.Equal(authenticates, await AuthenticatesAsync("client", secret, "client", password));
     }
 
-    /// <summary>
-    /// A client identifier holding a colon, such as a URN, is sent with the colon encoded, so the first colon in the
-    /// credentials still parts the identifier from the secret (RFC 7617 section 2).
-    /// </summary>
     [Fact]
     public async Task AClientIdentifierHoldingAColonAuthenticates()
     {
         Assert.True(await AuthenticatesAsync("urn:example:client", "secret", "urn%3Aexample%3Aclient", "secret"));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 1 section 5.2.2, which this server holds every client to: a client_id in the body naming another
-    /// client than the Basic credentials identify is refused, whatever the credentials prove.
-    /// </summary>
+    // FAPI 1.0 Part 1 section 5.2.2 answers mismatched client identifiers with invalid_client, and this server
+    // applies that to every client
     [Theory]
     [InlineData("someone-else", false)]
     [InlineData("client", true)]
@@ -122,10 +99,6 @@ public class ClientSecretBasicEncodingTests
         Assert.Equal(accepted, await AuthenticatesAsync("client", "secret", "client", "secret", named));
     }
 
-    /// <summary>
-    /// A percent sign without two hexadecimal digits, or escapes that are not UTF-8, decode to nothing: the credential
-    /// is refused rather than read as some other secret.
-    /// </summary>
     [Theory]
     [InlineData("%zz")]
     [InlineData("abc%")]

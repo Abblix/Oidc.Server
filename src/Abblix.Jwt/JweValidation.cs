@@ -43,13 +43,8 @@ internal sealed class JweValidation(
 				$"The key management algorithm '{envelope.Algorithm}' is not accepted on this validation path");
 		}
 
-		// The token may be a perfectly well-formed JWE - the failure mode here is that
-		// this validation path was not wired with a decryption-key resolver. Most callsites
-		// validate JWS only (DPoP proofs per RFC 9449 section 4.2, client_assertion per RFC 7521,
-		// etc.) and intentionally pass ResolveTokenDecryptionKeys = null. Throwing
-		// InvalidOperationException from .NotNull turns a category mismatch into a 500
-		// and a noisy server log; return a typed validation error instead so the caller
-		// can map it onto the right HTTP error.
+		// Most callers validate JWS only and pass no decryption-key resolver, so a JWE here is a typed validation
+		// error, not an InvalidOperationException that becomes a 500.
 		var resolveTokenDecryptionKeys = parameters.ResolveTokenDecryptionKeys;
 		if (resolveTokenDecryptionKeys is null)
 		{

@@ -11,10 +11,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Revocation;
 
-/// <summary>
-/// No pair of a client and an end user shares a principal with another pair, whatever characters the two hold:
-/// a shared principal would let withdrawing consent from one client revoke another pair's tokens.
-/// </summary>
 public class RevocationPrincipalTests
 {
     [Theory]

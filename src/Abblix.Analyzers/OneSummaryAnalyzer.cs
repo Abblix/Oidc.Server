@@ -42,9 +42,8 @@ public sealed class OneSummaryAnalyzer : DiagnosticAnalyzer
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
     {
-        // A declaration a generator writes alone is left to it, since nobody edits that output. A symbol declared by
-        // hand too still carries its generated parts, whose summaries the compiler joins to the others, so they count,
-        // and the finding lands on the parts somebody edits
+        // Declarations only a generator writes are skipped; the generated parts of a hand-written symbol still count,
+        // since the compiler joins their summaries, and the finding lands on the parts somebody edits.
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
         context.RegisterSymbolAction(
@@ -74,9 +73,8 @@ public sealed class OneSummaryAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    // A field or an event field shares its declaration, and the documentation on it, with the other variables it
-    // declares, so the declaration is read for the first of them alone; a primary constructor is declared by its type,
-    // whose own symbol reads that documentation already
+    // Variables declared together share documentation, so only the first is read; a primary constructor's
+    // documentation is already read through its type's symbol.
     private static SyntaxNode? DocumentedDeclarationOf(ISymbol symbol, SyntaxNode node) => node switch
     {
         VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: BaseFieldDeclarationSyntax field } } declarator

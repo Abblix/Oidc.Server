@@ -18,12 +18,7 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the transmitter's delivery halves: the push pass (RFC 8935 - order, acknowledgement on
-/// 202, terminal drop on 400, stop on transient failure) and the poll exchange (RFC 8936 -
-/// release on ack and on error report, the ack-only poll, pagination), plus the one rule both
-/// share: a stream that is not enabled carries nothing except status announcements.
-/// </summary>
+// Push delivery of RFC 8935 and polling of RFC 8936.
 public class TransmitterDeliveryTests
 {
     private static StreamState PushStream(string status = StreamStatuses.Enabled) => new()
@@ -44,14 +39,7 @@ public class TransmitterDeliveryTests
         },
     };
 
-    /// <summary>
-    /// Permits the receiver these tests deliver to, so the address policy is not what they are measuring.
-    /// </summary>
-    /// <remarks>
-    /// Named as an operator permission rather than a relaxation: without it the policy would resolve
-    /// "receiver.example.com" over the network, which is neither this suite's subject nor its business.
-    /// The policy's own rules are covered in <see cref="ReceiverAddressPolicyTests"/>.
-    /// </remarks>
+    // An operator permission, not a relaxation: otherwise the policy would resolve the name over the network.
     private static ReceiverAddressPolicy ReachingTheTestReceiver => new(new SharedSignalsTransmitterOptions
     {
         Issuer = "https://tr.example.com",
@@ -88,9 +76,8 @@ public class TransmitterDeliveryTests
     [Fact]
     public async Task Push_BadRequest_IsTerminal_AndTransientFailureStopsThePass()
     {
-        // The 400 is the receiver's judgment of THAT SET - retrying the same bytes cannot
-        // succeed, so it is dropped and the pass continues; the 503 is the world's weather, so
-        // the pass stops and the rest waits in order for the next one.
+        // The 400 is the receiver's judgment of THAT SET, so it is dropped and the pass goes on; the 503 is the
+        // world's weather, so the pass stops and the rest waits in order.
         var handler = new StubHttpHandler()
             .Enqueue(HttpStatusCode.BadRequest, """{"err": "invalid_audience", "description": "-"}""")
             .Enqueue(HttpStatusCode.ServiceUnavailable);
@@ -109,25 +96,8 @@ public class TransmitterDeliveryTests
             .Select(item => item.JwtId));
     }
 
-    /// <summary>The receiver's own reason for refusing SETs reaches this deployment's log, once for the pass.</summary>
-    /// <remarks>
-    /// <para>
-    /// RFC 8935 Section 2.3 makes the receiver owe an error body with a 400, and it is read here to decide
-    /// whether a retransmission could ever succeed. Nothing else carries it onward: this side holds a status
-    /// code, the receiver's log is not ours to read, and a stream refusing everything is indistinguishable
-    /// from one refusing nothing.
-    /// </para>
-    /// <para>
-    /// Three queued events and ONE line, because the queue is read whole: a line per SET would write
-    /// thousands in a pass for a receiver refusing a backlog, differing only in an identifier. The count
-    /// carries what the repetition would have.
-    /// </para>
-    /// <para>
-    /// The level and the event id are asserted because they are what a log pipeline filters on. A level
-    /// below the host's floor makes the line invisible and an id nobody publishes makes a runbook miss it,
-    /// and the rendered text is identical in both cases.
-    /// </para>
-    /// </remarks>
+    // The receiver's reason reaches nobody else. One line per pass, not per SET; the level and event id are
+    // asserted because a log pipeline filters on them.
     [Fact]
     public async Task Push_BadRequest_CarriesTheReceiversReasonIntoTheLog_OncePerPass()
     {
@@ -160,10 +130,7 @@ public class TransmitterDeliveryTests
         Assert.Contains("on stream s-1", written.Text, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A SET that cannot be signed is a fault on this side: nothing reaches the receiver, the queue is kept, and
-    /// the log names it as an error rather than as the warning a receiver's refusal is.
-    /// </summary>
+    // A signing fault is this side's, so it is logged as an error, not the warning a receiver's refusal is.
     [Fact]
     public async Task Push_ASetThatCannotBeSigned_IsAnErrorAndHoldsTheQueue()
     {
@@ -189,10 +156,7 @@ public class TransmitterDeliveryTests
         Assert.Equal(LogEvents.Transmitter.SetSigningFailed, written.Event.Id);
     }
 
-    /// <summary>
-    /// A key custodian that does not answer in time fails the signing with a cancellation nobody asked for, and that
-    /// is still a signing failure rather than the pass being stopped.
-    /// </summary>
+    // A custodian that does not answer throws a cancellation nobody asked for: a signing failure, not a stop.
     [Fact]
     public async Task Push_ASigningTimeout_IsASigningFailureToo()
     {
@@ -213,11 +177,7 @@ public class TransmitterDeliveryTests
         Assert.Single(await outbox.PendingAsync("receiver-a", "s-1", null, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// An item holding neither a token nor an unsigned form - its unsigned member dropped by an earlier version
-    /// rewriting the outbox - would fail every pass and hold every event behind it, so it is dropped as an error and
-    /// the pass goes on.
-    /// </summary>
+    // An item with neither form would fail every pass and hold every event behind it, so it is dropped.
     [Fact]
     public async Task Push_AnItemWithNothingToSend_IsDropped_AndThePassGoesOn()
     {
@@ -278,10 +238,7 @@ public class TransmitterDeliveryTests
         Assert.Single(await outbox.PendingAsync("receiver-a", "s-1", null, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A SET queued under an issuer the transmitter no longer issues under is pushed carrying the one it issues under
-    /// when the SET is sent (SSF 1.0 Section 4.1.6).
-    /// </summary>
+    // A queued SET is pushed under the issuer in force when it is sent (SSF 1.0 Section 4.1.6).
     [Fact]
     public async Task Push_ASetQueuedBeforeTheIssuerChanged_CarriesTheIssuerOfThatMoment()
     {
@@ -302,9 +259,7 @@ public class TransmitterDeliveryTests
         Assert.Equal(["https://second.example.com"], handler.Requests.Select(request => request.Body));
     }
 
-    /// <summary>
-    /// Signs a SET as the issuer it carries, so a test reads what was sent from the request body.
-    /// </summary>
+    // Signs as the issuer the SET carries, so the request body shows what was sent.
     private sealed class IssuerNamingSigner : Abblix.SecurityEvents.Abstractions.ISecurityEventTokenSigner
     {
         public Task<string> SignAsync(
@@ -329,13 +284,8 @@ public class TransmitterDeliveryTests
             => throw new TaskCanceledException("The key custodian did not answer in time.");
     }
 
-    /// <summary>An objection to the transmitter is its own event, and it holds the queue.</summary>
-    /// <remarks>
-    /// The queue disposition is what an operator acts on, and it is the opposite of
-    /// <see cref="Push_BadRequest_CarriesTheReceiversReasonIntoTheLog_OncePerPass"/>: nothing
-    /// is lost, and the events go out once the credential or the grant is put right. Told apart by event id
-    /// rather than by reading the sentence, because that is what a runbook keys on.
-    /// </remarks>
+    // Nothing is lost: the events go out once the credential or grant is put right. Told apart from a refused
+    // SET by event id, which a runbook keys on.
     [Fact]
     public async Task Push_BadRequestAboutTheTransmitter_SaysSoAndHoldsTheQueue()
     {
@@ -357,12 +307,8 @@ public class TransmitterDeliveryTests
         Assert.Single(await outbox.PendingAsync("receiver-a", "s-1", null, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>The receiver's words are bounded and cannot forge a line of their own.</summary>
-    /// <remarks>
-    /// The field is the receiver's to fill and RFC 8935 Section 2.3 puts no bound on it, so it arrives as
-    /// text of any length from a party this deployment does not control. A plain-text sink writes a newline
-    /// as a newline, which is a whole fabricated entry in somebody else's gift.
-    /// </remarks>
+    // RFC 8935 Section 2.3 puts no bound on the receiver's text, and a plain-text sink would write a newline
+    // in it as a forged log entry.
     [Fact]
     public async Task Push_BadRequest_NeitherLetsTheReceiverWriteALineNorRunAway()
     {
@@ -387,14 +333,7 @@ public class TransmitterDeliveryTests
         Assert.Contains("bad", written, StringComparison.Ordinal);
     }
 
-    /// <summary>The control: a delivery the receiver accepts writes nothing.</summary>
-    /// <remarks>
-    /// Without it the assertions of <see cref="Push_BadRequest_CarriesTheReceiversReasonIntoTheLog_OncePerPass"/>,
-    /// <see cref="Push_BadRequestAboutTheTransmitter_SaysSoAndHoldsTheQueue"/> and
-    /// <see cref="Push_BadRequest_NeitherLetsTheReceiverWriteALineNorRunAway"/> are satisfied by a sender that
-    /// logs on every pass, which would bury
-    /// the refusals it exists to surface.
-    /// </remarks>
+    // Control: a sender logging on every pass would satisfy the refusal tests while burying the refusals.
     [Fact]
     public async Task Push_Accepted_WritesNothing()
     {
@@ -408,11 +347,7 @@ public class TransmitterDeliveryTests
         Assert.Empty(logger.Written);
     }
 
-    /// <summary>Keeps what was written, with the two properties a log pipeline filters on.</summary>
-    /// <remarks>
-    /// The level and the id are kept rather than discarded, because a level below the host's floor and an id
-    /// nobody publishes both render the identical sentence while the line reaches nobody.
-    /// </remarks>
+    // Keeps level and id too: a wrong one renders the same sentence while the line reaches nobody.
     private sealed class CapturingLogger<T> : ILogger<T>
     {
         public List<(LogLevel Level, EventId Event, string Text)> Written { get; } = [];
@@ -430,11 +365,8 @@ public class TransmitterDeliveryTests
             => Written.Add((logLevel, eventId, formatter(state, exception)));
     }
 
-    /// <summary>
-    /// A 400 about the transmitter rather than about the event keeps the event queued: RFC 8935 Section 4 names
-    /// exactly this case as one a retransmission can succeed at, "if the SET Transmitter refreshes expired
-    /// credentials prior to retransmission".
-    /// </summary>
+    // RFC 8935 Section 4: a retransmission can succeed "if the SET Transmitter refreshes expired credentials
+    // prior to retransmission", so the event stays queued.
     [Theory]
     [InlineData(DeliveryErrorCodes.AuthenticationFailed)]
     [InlineData(DeliveryErrorCodes.AccessDenied)]
@@ -458,10 +390,7 @@ public class TransmitterDeliveryTests
             .Select(item => item.JwtId));
     }
 
-    /// <summary>
-    /// A 400 whose body cannot be read as a verdict is treated as final, because the alternative lets a receiver
-    /// answering with an error page hold the head of the queue indefinitely.
-    /// </summary>
+    // An unreadable 400 is final, or a receiver answering with an error page would hold the queue head forever.
     [Theory]
     [InlineData("not json at all", MediaTypeNames.Text.Html)]
     [InlineData("""{"err": "something_the_registry_does_not_have", "description": "-"}""",
@@ -560,10 +489,6 @@ public class TransmitterDeliveryTests
         Assert.Null(response.MoreAvailable);
     }
 
-    /// <summary>
-    /// A SET waits in the outbox unsigned and is signed as it is served, so a receiver collects the signed token
-    /// rather than the form it was queued in.
-    /// </summary>
     [Fact]
     public async Task Poll_ServesAQueuedEvent_Signed()
     {
@@ -598,9 +523,8 @@ public class TransmitterDeliveryTests
     [Fact]
     public async Task TransmitterInitiatedDisable_DropsTheQueue_ButTheAnnouncementSurvives()
     {
-        // The Section 8.1.5 orchestration end to end: held events die with the disable, the
-        // stream-updated announcement is enqueued after the drop and marked to travel over the
-        // stopped stream.
+        // Section 8.1.5: held events die with the disable; the stream-updated announcement is queued after the
+        // drop and marked to travel over the stopped stream.
         var store = new InMemoryStreamStore();
         var stream = PushStream();
         Assert.True(await store.TryCreateAsync(stream, TestContext.Current.CancellationToken));
@@ -625,19 +549,10 @@ public class TransmitterDeliveryTests
             (await store.FindAsync("receiver-a", "s-1", TestContext.Current.CancellationToken))!.Status);
     }
 
-    /// <summary>
-    /// The address policy these tests hand to the service, with a resolver of their own: the one branch
-    /// of the policy that is not a string comparison would otherwise reach a live DNS for a name nobody
-    /// owns, and the test would measure the network.
-    /// </summary>
+    // A fake resolver: a live DNS lookup for a name nobody owns would make the tests measure the network.
     private static ReceiverAddressPolicy PolicyFor(SharedSignalsTransmitterOptions options)
         => new(options, (_, _) => Task.FromResult<System.Net.IPAddress[]>(
             [System.Net.IPAddress.Parse("93.184.216.34")]));
-    /// <summary>
-    /// The poll address, taken from the options the way the container would. This fixture names none, so
-    /// the service it builds offers no poll delivery - which is what these rows are about, since they
-    /// exercise push.
-    /// </summary>
     private static PollEndpointLocator PollEndpointsOf(SharedSignalsTransmitterOptions options)
         => new(options, new TransmitterRoutes(), new OptionsTransmitterIdentity(options));
 }

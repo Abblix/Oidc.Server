@@ -11,11 +11,6 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Documents that RFC 9493 Section 3 conditions actually reject rather than pass silently. Each
-/// input here violates a specific normative sentence, so a green run is evidence that the MUSTs
-/// are enforced and not merely quoted in documentation.
-/// </summary>
 public class SubjectIdentifierNegativeTests
 {
     [Theory]
@@ -60,18 +55,14 @@ public class SubjectIdentifierNegativeTests
     [InlineData("""{"format":"ip-addresses","ip-addresses":[null]}""")]
     public void MissingOrEmptyRequiredMember_IsRejected(string json)
     {
-        // The rejection originates in the subtype's own constructor - the same code path that
-        // stops the value being built in memory - and the converter re-labels it as JsonException
-        // at the wire boundary, so a caller guarding untrusted input catches one exception type
-        // however the document is invalid.
+        // The subtype's constructor rejects and the converter re-labels it as JsonException, so a caller guarding
+        // untrusted input catches one exception type however the document is invalid.
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<SubjectIdentifier>(json));
     }
 
     [Theory]
-    // A member the Identifier Format does not describe: "A Subject Identifier MUST NOT contain
-    // any members prohibited or not described by its Identifier Format" (RFC 9493 Section 3).
-    // Accepting these would be worse than leniency - the next serialization would silently drop
-    // the member and emit a different document than the one received.
+    // "MUST NOT contain any members prohibited or not described by its Identifier Format" (RFC 9493 Section 3):
+    // an accepted extra member would be silently dropped by the next serialization.
     [InlineData("""{"format":"email","email":"user@example.com","id":"123"}""")]
     [InlineData("""{"format":"opaque","id":"123","email":"user@example.com"}""")]
     [InlineData("""{"format":"iss_sub","iss":"https://issuer.example.com/","sub":"1","uri":"x"}""")]
@@ -83,19 +74,14 @@ public class SubjectIdentifierNegativeTests
     [Fact]
     public void JsonNull_DeserializesToNull_NotToAnError()
     {
-        // A JSON null is not a malformed Subject Identifier but the absence of one: the serializer
-        // returns a null reference without consulting the converter, per its contract for
-        // reference types. Where presence is required, the requirer enforces it - a null here
-        // becoming an error is the business of the validation step that needed a subject.
+        // A JSON null is the absence of a Subject Identifier: the serializer returns null without consulting the
+        // converter, and whatever requires a subject enforces its presence.
         Assert.Null(JsonSerializer.Deserialize<SubjectIdentifier>("null"));
     }
 
     [Fact]
     public void EmptyRequiredMember_IsRejected_OnConstructionToo()
     {
-        // The wire tests in this class originate in the same constructors these calls hit directly; the
-        // difference is only the label at the boundary - ArgumentException in code, JsonException
-        // once the converter translates it for a deserializing caller.
         Assert.Throws<ArgumentException>(() => new EmailSubject(""));
         Assert.Throws<ArgumentException>(() => new IssSubSubject("https://issuer.example.com/", ""));
         Assert.Throws<ArgumentException>(() => new OpaqueSubject(""));
@@ -104,11 +90,8 @@ public class SubjectIdentifierNegativeTests
     [Fact]
     public void ConcreteDeclaredRead_TakesTheCallerAtItsWord()
     {
-        // Deserializing into a CONCRETE declared type bypasses the polymorphic converter, so the
-        // "format" member is not consulted there: the caller already named the type, and the wire
-        // value binds to nothing (the Format property is read-only). This pins that door's
-        // behavior so it reads as a decision, not an accident - the polymorphic door is the wire
-        // door, and code that reads untrusted input must declare the base type.
+        // Deserializing into a CONCRETE type bypasses the polymorphic converter, so "format" is not consulted, on
+        // purpose: code reading untrusted input must declare the base type.
         var parsed = JsonSerializer.Deserialize<EmailSubject>(
             """{"format":"phone_number","email":"user@example.com"}""");
 

@@ -21,24 +21,12 @@ using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 9396 / RFC 8693 server-metadata surface for Rich Authorization Requests:
-/// discovery advertisement (grant types, authorization_details_types_supported),
-/// DCR round-trip of authorization_details_types, the embedded-license issuer
-/// whitelist, and introspection echo of authorization_details (section 9.2). Core round-trip
-/// lives in <see cref="RichAuthorizationRequestsTests"/> and consent in
-/// <see cref="RarConsentTests"/>; the three share <see cref="RarTestBase"/>.
-/// </summary>
 public class RarMetadataTests(TestFactory factory) : RarTestBase(factory)
 {
     [Fact]
     public async Task Discovery_exposes_token_exchange_grant_type()
     {
-        // RFC 8693 section 5: AS that supports Token Exchange MUST advertise it in grant_types_supported.
-        // Exposure follows the host opting in: AddTokenExchangeGrant() -> AddAuthorizationGrant
-        // <TokenExchangeGrantHandler>, CompositeAuthorizationGrantHandler aggregates GrantTypesSupported
-        // across all registered handlers and the discovery pipeline reads from it. A host that never calls
-        // AddTokenExchangeGrant() therefore does not advertise the grant, which is the point of the opt-in.
+        // Advertised because the host opts in with AddTokenExchangeGrant().
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -81,12 +69,8 @@ public class RarMetadataTests(TestFactory factory) : RarTestBase(factory)
     [Fact]
     public async Task Embedded_test_license_rejects_an_issuer_it_does_not_name()
     {
-        // The embedded test license names only TestConstants.Issuer and its http form.
-        // Loading it at TestHost startup registers a permissive license, but
-        // LicenseChecker.CheckIssuer throws on any issuer that is not on that whitelist -
-        // physically preventing the license from being lifted into a production host with
-        // a different issuer URL. Touch a client first so the WebApplicationFactory bootstraps
-        // the host (which is what triggers LicenseLoader.LoadAsync on the embedded JWT).
+        // The embedded test license names only TestConstants.Issuer and its http form, so it cannot be lifted into
+        // another host. Fetching discovery first boots the host, which is what loads the license.
         var client = CreateClient();
         _ = await FetchDiscoveryAsync(client);
         using var tenant = TestTenant.Enter(Factory.Services);
@@ -100,8 +84,9 @@ public class RarMetadataTests(TestFactory factory) : RarTestBase(factory)
         Assert.Contains("license", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    // RFC 9396 section 9.2
     [Fact]
-    public async Task Introspection_response_echoes_authorization_details_from_access_token(/* RFC 9396 section 9.2 */)
+    public async Task Introspection_response_echoes_authorization_details_from_access_token()
     {
         var tokenResponse = await PerformParFlowAsync(
             TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret,

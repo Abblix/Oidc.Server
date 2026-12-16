@@ -52,9 +52,8 @@ public sealed partial class PushDeliveryScheduler(
         if (options.PushDeliveryInterval is not { } interval)
             return;
 
-        // Named rather than described, because the name of the implementation is the fact an
-        // operator needs: a sweep coordinated by ProcessLocalDeliveryLease is one instance's,
-        // whatever the deployment believes it is running.
+        // Names the implementation: a sweep leased by ProcessLocalDeliveryLease is one instance's, whatever is
+        // believed.
         LogSweepingStarted(interval, lease.GetType().Name);
 
         using var timer = new PeriodicTimer(interval, timeProvider);

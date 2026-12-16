@@ -12,9 +12,6 @@ using Abblix.Oidc.Server.Model;
 
 namespace Abblix.DocSamples.Samples;
 
-// The compiled copy of the sample documenting how a host adds attributes of its own to the span of each endpoint
-// request; the sample is a whole class, so it stands here as one.
-
 // <sample>
 public sealed class ScopeCountEnricher : IEndpointSpanEnricher
 {

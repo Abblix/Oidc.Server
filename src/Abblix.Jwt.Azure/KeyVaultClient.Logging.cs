@@ -13,10 +13,8 @@ namespace Abblix.Jwt.Azure;
 
 partial class KeyVaultClient
 {
-    // Static with an explicit logger parameter, unlike the instance log methods elsewhere: this type has two
-    // constructors and so holds the logger in a field rather than a primary-constructor parameter, and passing
-    // that field here is the one place the field is read in source, which an instance method would leave only to
-    // generated code.
+    // Static with an explicit logger: passing the field here is its one read in source, which instance log
+    // methods would leave to generated code alone.
     [LoggerMessage(
         EventId = LogEvents.KeyVaultClient.UnwrapRejected,
         Level = LogLevel.Warning,

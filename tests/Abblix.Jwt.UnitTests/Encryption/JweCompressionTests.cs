@@ -18,13 +18,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests.Encryption;
 
-/// <summary>
-/// RFC 7516 section 4.1.3 says of "zip" that "This Header Parameter MUST be understood and processed by
-/// implementations", and section 5.2 step 17: "If a "zip" parameter was included, uncompress the decrypted plaintext
-/// using the specified compression algorithm." A JWE compressed with "DEF" (RFC 1951 DEFLATE) opens; any other value
-/// is refused before a key is tried; the plaintext is inflated only once its authentication tag has verified, and
-/// never past a bound.
-/// </summary>
+// RFC 7516 sections 4.1.3 and 5.2 step 17 require zip to be processed; only DEF (RFC 1951) is supported.
 public class JweCompressionTests
 {
 	private static readonly JsonWebKey SigningKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
@@ -84,10 +78,7 @@ public class JweCompressionTests
 		Assert.Equal(plaintext, opened);
 	}
 
-	/// <summary>
-	/// A small compressed plaintext can stand for a huge one, so inflation stops at the bound: the token is refused
-	/// and far less than its inflated size is ever allocated.
-	/// </summary>
+	// A small compressed plaintext can stand for a huge one, so inflation has to stop at a bound.
 	[Fact]
 	public async Task APlaintextInflatingPastTheBound_IsRefusedWithoutInflatingIt()
 	{
@@ -112,10 +103,6 @@ public class JweCompressionTests
 		Assert.Equal(JwtError.InvalidToken, error.Error);
 	}
 
-	/// <summary>
-	/// Inflation follows the tag: a token whose tag does not verify is refused as one no key opened, before its
-	/// plaintext is looked at.
-	/// </summary>
 	[Fact]
 	public async Task ATokenWhoseTagFails_IsRefusedBeforeInflation()
 	{
@@ -153,10 +140,7 @@ public class JweCompressionTests
 		Assert.Equal(0, keysRead);
 	}
 
-	/// <summary>
-	/// RFC 8725 section 3.6: "Compression of data SHOULD NOT be done before encryption". What the library issues is
-	/// never compressed.
-	/// </summary>
+	// RFC 8725 section 3.6: compression SHOULD NOT precede encryption, so issued tokens are not compressed.
 	[Fact]
 	public async Task AnIssuedJwe_IsNotCompressed()
 	{
@@ -188,7 +172,6 @@ public class JweCompressionTests
 		return output.ToArray();
 	}
 
-	/// <summary>A dir + A128GCM JWE whose protected header names <paramref name="compression"/> as its zip.</summary>
 	private static string Encrypted(byte[] plaintext, JsonNode? compression)
 	{
 		var header = new JsonObject

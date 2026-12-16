@@ -10,7 +10,6 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios.HostIsolation;
 
-/// <summary>A model the host declares itself.</summary>
 public sealed class HostItem
 {
     [Required]

@@ -21,14 +21,9 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication;
 
-/// <summary>
-/// CIBA Core 1.0 section 7.2 has the server authenticate the client before it validates the signed authentication
-/// request, so the handler authenticates once, before the request object is read, and hands that client to both
-/// the fetcher and the validator.
-/// </summary>
+// CIBA Core 1.0 section 7.2: the client is authenticated before its signed request is validated.
 public class BackChannelAuthenticationHandlerTests
 {
-    /// <summary>The client store the class under test is given; the authenticator it calls is a double.</summary>
     private static readonly IClientInfoProvider Clients = new Mock<IClientInfoProvider>().Object;
 
     private readonly Mock<IClientAuthenticator> _clientAuthenticator = new(MockBehavior.Strict);
@@ -39,9 +34,6 @@ public class BackChannelAuthenticationHandlerTests
     private readonly BackChannelAuthenticationRequest _request = new() { Request = "header.payload.signature" };
     private readonly ClientRequest _clientRequest = new() { ClientId = "client-1" };
 
-    /// <summary>
-    /// A confidential client registered for the flow with a delivery mode, which the flow is open to.
-    /// </summary>
     private static ClientInfo CibaClient() => new("client-1")
     {
         AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.Ciba],
@@ -53,10 +45,8 @@ public class BackChannelAuthenticationHandlerTests
         _clientAuthenticator.Object,
         Clients, _fetcher.Object, _validator.Object, _processor.Object);
 
-    /// <summary>
-    /// A caller that does not authenticate is answered invalid_client (CIBA Core 1.0 section 13) and nothing it sent is
-    /// read: the strict fetcher, validator and processor fail the test if called.
-    /// </summary>
+    // CIBA Core 1.0 section 13 answers invalid_client. The strict fetcher, validator and processor
+    // fail the test if called.
     [Fact]
     public async Task AnUnauthenticatedCaller_IsInvalidClient_BeforeTheRequestIsRead()
     {
@@ -70,11 +60,8 @@ public class BackChannelAuthenticationHandlerTests
         Assert.Equal(ErrorCodes.InvalidClient, error.Error);
     }
 
-    /// <summary>
-    /// A client the flow is not open to is answered unauthorized_client (CIBA Core 1.0 section 13) before its request
-    /// object is read: one without the CIBA grant, with the grant in the wrong case, registered with the method "none"
-    /// (section 7.1, "The Client MUST authenticate"), or with no token delivery mode.
-    /// </summary>
+    // CIBA Core 1.0 section 13 answers unauthorized_client, and section 7.1, "The Client MUST authenticate",
+    // rules out the method "none".
     [Theory]
     [InlineData(new[] { GrantTypes.AuthorizationCode, GrantTypes.RefreshToken }, ClientAuthenticationMethods.ClientSecretBasic, BackchannelTokenDeliveryModes.Poll)]
     [InlineData(new string[0], ClientAuthenticationMethods.ClientSecretBasic, BackchannelTokenDeliveryModes.Poll)]
@@ -99,10 +86,6 @@ public class BackChannelAuthenticationHandlerTests
         Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
     }
 
-    /// <summary>
-    /// The client that authenticated is the one the request object is fetched for and the one the request is validated
-    /// for, and it authenticates once.
-    /// </summary>
     [Fact]
     public async Task TheAuthenticatedClient_IsHandedToTheFetcherAndTheValidator_AuthenticatingOnce()
     {
@@ -128,10 +111,6 @@ public class BackChannelAuthenticationHandlerTests
             a => a.TryAuthenticateClientAsync(TestTenant.Matched, _clientRequest, It.IsAny<IClientInfoProvider>()), Times.Once);
     }
 
-    /// <summary>
-    /// A request object the fetcher refuses for the authenticated client is answered with the fetcher's error and is
-    /// not validated.
-    /// </summary>
     [Fact]
     public async Task ARefusedRequestObject_IsAnsweredWithTheFetchersError()
     {

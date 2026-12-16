@@ -28,10 +28,8 @@ internal sealed class RouteTemplateResolver(string prefix, IConfigurationSection
     // backstop against a hang, generous enough that a loaded machine compiling the pattern does not trip it.
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(10);
 
-    // The fallback ends at the bracket closing its own token: brackets inside it pair up, so a nested token stays
-    // part of it while "[route:ApiPrefix?v1]/[controller]" keeps "/[controller]" as the rest of the template. Outside
-    // a nested token, a doubled bracket is MVC's escaped literal and stays in the fallback, so "[route:a?a]]b]" falls
-    // back to "a]]b", which MVC reads as "a]b"
+    // Brackets inside a fallback pair up, so nested tokens stay in it; a doubled bracket outside one is MVC's
+    // escape and stays too, so "[route:a?a]]b]" falls back to "a]]b".
     private readonly Regex _token = new(
         $@"\[{Regex.Escape(prefix)}:(?<{TokenGroup}>\w+)(\?(?<{FallbackGroup}>(?>[^\[\]]+|(?({DepthGroup})(?!))(\[\[|\]\])|\[(?<{DepthGroup}>)|\](?<-{DepthGroup}>))*(?({DepthGroup})(?!))))?\]",
         RegexOptions.None,

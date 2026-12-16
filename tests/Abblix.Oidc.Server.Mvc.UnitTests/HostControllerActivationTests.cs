@@ -15,10 +15,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-/// <summary>
-/// The package does not change how the host's own controllers are created: a controller the host brings in after
-/// registering the package, which no service registration names, is created as plain MVC creates it.
-/// </summary>
+// A controller brought in after registering the package, named by no service registration, is created as plain
+// MVC creates it.
 public class HostControllerActivationTests
 {
     [Fact]
@@ -35,6 +33,5 @@ public class HostControllerActivationTests
         Assert.IsType<HostController>(controller);
     }
 
-    /// <summary>A controller a host declares itself.</summary>
     public sealed class HostController : ControllerBase;
 }

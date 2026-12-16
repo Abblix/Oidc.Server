@@ -11,11 +11,9 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 // A namespace of a host's own, outside the server's
 namespace HostApplication.Clients;
 
-/// <summary>A client type of a host's own, as a host keeping more about each client declares.</summary>
 public sealed record HostClient(string ClientId) : ClientInfo(ClientId)
 {
     public string? Department { get; set; }
 
-    /// <summary>The client this one acts for, which may be the client itself.</summary>
     public HostClient? ActsFor { get; set; }
 }

@@ -11,15 +11,8 @@ using Xunit;
 
 namespace Abblix.SharedSignals.Redis.UnitTests;
 
-/// <summary>
-/// Pins the delivery claim against a REAL Redis server - the container the fixture starts - because the property being claimed is server-side: one conditional write decides
-/// between askers that share nothing else. A mock of the client API would agree with whatever this
-/// implementation asked it, which is the one thing that must not decide the answer.
-/// </summary>
-/// <remarks>
-/// Each test names its own claim, since the fixture is one shared server and a collision between
-/// tests would read as a product defect.
-/// </remarks>
+// A REAL Redis server, because one server-side conditional write decides between askers. The server is
+// shared, so each test names its own claim to keep a collision from reading as a product defect.
 public sealed class RedisDeliveryLeaseTests(RedisFixture redis)
 {
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
@@ -65,16 +58,8 @@ public sealed class RedisDeliveryLeaseTests(RedisFixture redis)
         Assert.NotNull(taken);
     }
 
-    /// <summary>
-    /// The reason the release compares before deleting, tested through the case it exists for: a
-    /// pass that ran past its deadline finishes and lets go, by which time the name belongs to
-    /// somebody else.
-    /// </summary>
-    /// <remarks>
-    /// Releasing by name alone would pass every other test in this class and fail only here - and
-    /// in production only as a receiver occasionally getting one stream's events twice, from two
-    /// instances, with nothing in either one's log looking wrong.
-    /// </remarks>
+    // A pass that overran its deadline releases a name that now belongs to another, so release must compare
+    // before deleting.
     [Fact]
     public async Task AClaimReleasedAfterItExpired_LeavesTheSuccessorsStanding()
     {
@@ -83,9 +68,7 @@ public sealed class RedisDeliveryLeaseTests(RedisFixture redis)
         var first = NewLease();
         var second = NewLease();
 
-        // Short because the server's own clock is what expires it - there is no fake clock behind
-        // a real Redis - and the wait below is several times the claim to keep the test honest
-        // rather than fast.
+        // The server's own clock expires it, so there is no fake clock; the wait is several times the claim.
         var brief = TimeSpan.FromMilliseconds(200);
 
         var expiring = await first.TryAcquireAsync(name, brief, cancellationToken);

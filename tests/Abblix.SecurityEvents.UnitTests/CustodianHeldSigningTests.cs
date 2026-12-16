@@ -20,18 +20,8 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// A transmitter that signs Security Event Tokens with a key it does not hold. This project references
-/// Abblix.SecurityEvents and, through it, Abblix.Jwt - and nothing else, which is exactly the dependency graph of
-/// a transmitter that is not an OpenID Provider. If the placement wiring needed the OIDC server, none of this
-/// would compile.
-/// </summary>
-/// <remarks>
-/// The signature is the assertion. The host is handed only the PUBLIC half, and the composed signing seam reads
-/// that absence of private material as the instruction to route the signature to the custodian by <c>kid</c>. So a
-/// token that validates against the public key can only have been produced by the custodian's private half, which
-/// never entered the container.
-/// </remarks>
+// Only the public half reaches the host, so a token that verifies was signed by the custodian. This project must
+// not reference the OIDC server: a transmitter that is not an OpenID Provider must not need it for this wiring.
 public class CustodianHeldSigningTests
 {
     private const string Issuer = "https://transmitter.example.com";
@@ -52,17 +42,14 @@ public class CustodianHeldSigningTests
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
         services.AddSingleton<IKeyCustodian>(custodian);
 
-        // Deferred so the key source reads the container rather than this method's locals. That is not a
-        // formality: reading CustodianHeldKeys back is the only thing that proves the placement REGISTERED the
-        // selection, and a lambda closing over the literals would pass with that registration deleted.
+        // Deferred so the key source reads CustodianHeldKeys back from the container, proving the placement
+        // registered it: a lambda closing over the literals would pass with that registration deleted.
         IServiceProvider? resolved = null;
 
         services.AddSecurityEvents(options => options.SigningKeySource = async cancellationToken =>
         {
             var provider = resolved!;
 
-            // What a transmitter does with the placement: ask which keys it named, then ask the custodian for that
-            // key's versions and hand on the public half. Everything used here is public in Abblix.Jwt.
             var chosen = provider.GetRequiredService<CustodianHeldKeys>();
             var keyCustodian = provider.GetRequiredService<IKeyCustodian>();
 
@@ -76,7 +63,6 @@ public class CustodianHeldSigningTests
                 .First();
         });
 
-        // The placement, chosen with nothing but this package's own calls.
         services.RequireKeyPlacement().UseKeysInCustodian(
             new CustodianHeldKeys { SigningKeyName = SigningKeyName });
 
@@ -114,10 +100,7 @@ public class CustodianHeldSigningTests
         Assert.False(result.TryGetFailure(out var error), error?.Description);
     }
 
-    /// <summary>
-    /// A custodian holding one RSA key: it signs, and it publishes the public half. The private parameters are
-    /// never exported, so nothing the container can reach carries them.
-    /// </summary>
+    // The private parameters are never exported, so nothing the container can reach carries them.
     private sealed class RsaCustodian(RSA rsa, string signingKeyName) : IKeyCustodian
     {
         public bool ServesKeyManagement(string algorithm) => true;

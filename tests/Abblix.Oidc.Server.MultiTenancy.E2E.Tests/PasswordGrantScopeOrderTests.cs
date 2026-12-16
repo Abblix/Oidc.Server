@@ -32,11 +32,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A grant the token request itself authorizes has its scope judged before the grant is built, so a scope the client
-/// may not have is refused without asking the host to check the end user's password: a host counting failed sign-ins
-/// is not charged one by a request a corrected scope would let through.
-/// </summary>
+// The scope is judged before the grant is built, so a host counting failed sign-ins is not charged one by a request
+// that a corrected scope would let through.
 public sealed class PasswordGrantScopeOrderTests
 {
     private const string Host = "https://auth.example.com";
@@ -45,10 +42,6 @@ public sealed class PasswordGrantScopeOrderTests
     private const string ClientId = "password-client";
     private const string ClientSecret = "password-client-secret";
 
-    /// <summary>
-    /// A scope the tenant does not declare is refused as an invalid scope before the end user's credentials are
-    /// checked, and the request naming a declared one has them checked once.
-    /// </summary>
     [Fact]
     public async Task AScopeTheClientMayNotHave_IsRefusedBeforeTheCredentialsAreChecked()
     {
@@ -123,9 +116,6 @@ public sealed class PasswordGrantScopeOrderTests
         return await http.PostAsync(Acme + TokenPath, content, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// Takes every user name and password, counting the checks it is asked to make.
-    /// </summary>
     private sealed class CountingAuthenticator : IUserCredentialsAuthenticator
     {
         private int _checks;

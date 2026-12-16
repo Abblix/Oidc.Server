@@ -17,16 +17,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Covers the placement where the server mints its own keys and the custodian only protects them: a key is sealed to
-/// the KEK and opened back through the real JWE seam, a period is minted exactly once across pods, and the set is
-/// served produce-first with the private half gated.
-/// </summary>
-/// <remarks>
-/// The custodian here is a stub that unwraps with the KEK's private half in memory, standing in for the remote
-/// call a real one makes. That keeps the envelope, the ring projection and the minting race under test without a
-/// live Vault, while the crypto itself is the library's own shipped JWE path rather than a test double.
-/// </remarks>
+// The custodian is a stub unwrapping in memory, while the crypto is the library's own JWE path.
 public sealed partial class KeyRingTests : IDisposable
 {
     private const string KeyEncryptionKeyName = "oidc-kek";
@@ -48,48 +39,36 @@ public sealed partial class KeyRingTests : IDisposable
     }
     private static readonly DateTimeOffset Now = new(2026, 7, 17, 12, 0, 0, TimeSpan.Zero);
 
-    /// <summary>How long a minted key waits before it produces, for a window of <paramref name="propagation"/>.</summary>
     private static TimeSpan AnnouncementOf(TimeSpan propagation)
         => new KeyRingOptions { KeyRolloverPropagation = propagation }.AnnouncementPeriod;
 
-    /// <summary>How long a wait on the refresh loop's thread sleeps between looks.</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
-    /// <summary>An in-memory ring store, standing in for the shared one a deployment uses.</summary>
-    /// <remarks>
-    /// It can also refuse to answer, which is how the refresh loop's behavior under an outage is exercised:
-    /// <see cref="FailWith"/> is the store being down, <see cref="BlockUntilCancelled"/> is a call still in flight
-    /// when the host shuts down. <see cref="Loads"/> counts through both, because the point of those tests is that
-    /// the loop asks again.
-    /// </remarks>
+    // Loads counts failing and hanging loads too, since those tests assert that the loop asks again.
     private sealed class FakeStore : IKeyRingStore
     {
         public List<StoredKey> Entries { get; } = [];
 
-        /// <summary>What every subsequent load throws, or <c>null</c> while the store is healthy.</summary>
         public Exception? FailWith { get; set; }
 
-        /// <summary>How many of the next loads fail, before the store answers again.</summary>
         public int FailingLoads { get; set; }
 
-        /// <summary>Entries another pod adds between this pod's load and its next write.</summary>
+        // Added between this pod's load and its next write.
         public List<StoredKey> AddedByAnotherPod { get; } = [];
 
-        /// <summary>Whether a load hangs until its token is canceled, instead of answering.</summary>
         public bool BlockUntilCancelled { get; set; }
 
-        /// <summary>How many more writes succeed before the next one fails, or <c>null</c> while writes succeed.</summary>
         public int? WritesBeforeFailure { get; set; }
 
-        /// <summary>Whether a load lists the entries newest-written first, as a store with its own order may.</summary>
+        // A store may list its entries in an order of its own.
         public bool ListsInReverse { get; set; }
 
-        /// <summary>Whether a write keeps the creation time only to the nearest millisecond, as some databases do.</summary>
+        // Some databases keep a creation time only to the nearest millisecond.
         public bool KeepsMilliseconds { get; set; }
 
         private int _loads;
 
-        /// <summary>How many loads have been attempted. Written on the timer's thread, read on the test's.</summary>
+        // Written on the timer's thread and read on the test's.
         public int Loads => Volatile.Read(ref _loads);
 
         public async Task<IReadOnlyList<StoredKey>> LoadAsync(CancellationToken cancellationToken)
@@ -198,10 +177,6 @@ public sealed partial class KeyRingTests : IDisposable
         return (ring, store);
     }
 
-    /// <summary>
-    /// The rings of <paramref name="partitions"/> over one store, built as the container builds them, with the first
-    /// partition's ring.
-    /// </summary>
     private (KeyRingParts Rings, KeyRing Ring, FakeStore Store) CreateRings(
         TimeSpan propagation,
         TimeProvider time,
@@ -239,10 +214,6 @@ public sealed partial class KeyRingTests : IDisposable
         return (rings, rings.Ring(options.Value.Partitions.First()), store);
     }
 
-    /// <summary>
-    /// Two partitions over one store each mint a key of their own, stored under their own names, so neither serves
-    /// the other's.
-    /// </summary>
     [Fact]
     public async Task TwoPartitions_MintKeysOfTheirOwn_IntoOneStore()
     {
@@ -258,10 +229,6 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Contains(store.Entries, entry => entry.Id.StartsWith("globex.", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// The refresh service brings up every partition before the server serves anything, so no issuer starts
-    /// without keys.
-    /// </summary>
     [Fact]
     public async Task TheRefreshService_BringsUpEveryPartition_AtStartup()
     {
@@ -281,10 +248,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.NotEmpty(rings.For("globex").Get(PublicKeyUsages.Signature, includePrivateKeys: false));
     }
 
-    /// <summary>
-    /// A partition reads only its entries, under the ids the ring knows them by, and writes and removes them under
-    /// its name; the default one reads only entries no partition names.
-    /// </summary>
+    // The default partition reads only the entries no partition names.
     [Fact]
     public async Task APartitionsView_OfTheSharedStore_HoldsItsEntriesAlone()
     {
@@ -313,10 +277,6 @@ public sealed partial class KeyRingTests : IDisposable
     // The clock of the rings RingsKeeping builds, which a test moves on
     private readonly FakeTimeProvider _ringsTime = new(Now);
 
-    /// <summary>
-    /// Rings keeping the partitions <paramref name="kept"/> names, as a host registering its own does, over a fresh
-    /// store, with keys from <paramref name="custodian"/>.
-    /// </summary>
     private (KeyRingParts Rings, FakeStore Store) RingsKeeping(
         IKeyRingPartitions kept,
         IKeyCustodian custodian,
@@ -349,10 +309,7 @@ public sealed partial class KeyRingTests : IDisposable
         return kept.Object;
     }
 
-    /// <summary>
-    /// Keys adopted into one partition are taken into that partition alone: another partition beside it serves none
-    /// of them, so a party trusting one partition's keys cannot verify the other's tokens.
-    /// </summary>
+    // A party trusting one partition's keys must not be able to verify another partition's tokens.
     [Fact]
     public async Task AdoptedKeys_AreTakenOnlyIntoThePartitionTheyAreAddressedTo()
     {
@@ -380,10 +337,7 @@ public sealed partial class KeyRingTests : IDisposable
             ? new Dictionary<string, IReadOnlyList<JsonWebKey>> { [partition] = keys }
             : new Dictionary<string, IReadOnlyList<JsonWebKey>>();
 
-    /// <summary>
-    /// A ring keeping no partition yet meets its key-encryption key only when the first one is opened, so it asks
-    /// the custodian for it at the start and refuses to start without it.
-    /// </summary>
+    // A ring keeping no partition would not meet the key-encryption key until one opens, so the start asks.
     [Fact]
     public async Task AKeyEncryptionKeyTheCustodianDoesNotHold_RefusesTheStart()
     {
@@ -398,10 +352,6 @@ public sealed partial class KeyRingTests : IDisposable
             () => rings.CheckKeyEncryptionKeyAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A partition opened while the ring runs mints its first key at once and is served, though the ring was not
-    /// started keeping it.
-    /// </summary>
     [Fact]
     public async Task OpeningAPartition_MintsItsFirstKey_AndServesIt()
     {
@@ -413,10 +363,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Contains(store.Entries, stored => stored.Id.StartsWith("globex.", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// The partitions opened together share one read of the store, the keys they mint included, so a server
-    /// starting with many tenants reads the store once rather than twice for each.
-    /// </summary>
+    // A server starting with many tenants must read the store once, not twice for each.
     [Fact]
     public async Task PartitionsOpenedTogether_ReadTheStoreOnce()
     {
@@ -428,10 +375,6 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Equal(before + 1, store.Loads);
     }
 
-    /// <summary>
-    /// A partition whose first refresh failed is not kept half-built: it is not served, the others opened with it
-    /// are, and the next opening tries it again.
-    /// </summary>
     [Fact]
     public async Task AFailedOpening_IsNotServed_AndIsTriedAgain()
     {
@@ -446,11 +389,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.NotEmpty(rings.For("globex").Get(PublicKeyUsages.Signature, false));
     }
 
-    /// <summary>
-    /// A ring kept now, or opened within half a refresh period, is current and is not refreshed again when opened,
-    /// while one built but neither kept nor opened since, as a tenant dropped and served again, has missed its
-    /// refreshes and is refreshed before it is served.
-    /// </summary>
+    // A tenant dropped and served again has a ring that missed its refreshes, so opening it refreshes it first.
     [Fact]
     public async Task OpeningARingNoLongerCurrent_RefreshesIt_AndACurrentOneIsLeftAsItIs()
     {
@@ -468,10 +407,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Equal(before + 1, store.Loads);
     }
 
-    /// <summary>
-    /// An opening stopped part way keeps what it opened and reports only what it did not reach, so openings that
-    /// never fit in the time they are given still bring partitions up, some each time.
-    /// </summary>
+    // Openings that never fit in their time still have to bring some partitions up each time.
     [Fact]
     public async Task AnOpeningStoppedPartWay_KeepsWhatItOpened()
     {
@@ -511,10 +447,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Equal(3, listings);
     }
 
-    /// <summary>
-    /// The round the ring starts with leaves out the partitions refreshed when opened, so a server opening its
-    /// tenants before the ring starts does not open every key twice.
-    /// </summary>
+    // A server opening its tenants before the ring starts must not open every key twice.
     [Fact]
     public async Task TheFirstRound_LeavesOutThePartitionsAlreadyOpened()
     {
@@ -525,10 +458,6 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Equal(["acme", "globex"], rings.BeginRound().Select(entry => entry.Partition));
     }
 
-    /// <summary>
-    /// The partitions a host registers are the ones refreshed, whichever side of the ring's registration it
-    /// registered them, rather than those the settings declare.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -553,10 +482,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Equal(["globex"], round.Select(entry => entry.Partition));
     }
 
-    /// <summary>
-    /// A partition names its entries in every store the ring may use, so opening one under a name only some stores
-    /// accept is refused.
-    /// </summary>
+    // A partition names its entries in every store, so a name only some stores accept is refused.
     [Theory]
     [InlineData("tenants/acme")]
     [InlineData("acme.eu")]
@@ -576,10 +502,6 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Contains("keeps no partition 'globex'", exception.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A partition names its entries in every store the ring may use, so a name only some stores accept is refused
-    /// at startup.
-    /// </summary>
     [Theory]
     [InlineData("tenants/acme")]
     [InlineData("acme.eu")]
@@ -598,7 +520,6 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<KeyRingOptions>>().Value);
     }
 
-    /// <summary>A custodian that holds the KEK: it publishes the public half and unwraps with the private one.</summary>
     private static IKeyCustodian StubCustodian(JsonWebKey keyEncryptionKey)
     {
         var custodian = new Mock<IKeyCustodian>();
@@ -660,11 +581,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.False(published.HasPrivateKey);
     }
 
-    /// <summary>
-    /// The ring reports when its newest key appeared, which is the one observation separating a ring whose
-    /// rotation has stopped from one that is working: a stopped ring keeps serving what it holds, every
-    /// signature it produced still verifies, and nothing else goes red.
-    /// </summary>
+    // A stopped ring keeps serving valid keys and nothing else goes red; the newest key's age shows it.
     [Fact]
     public async Task ReportsWhenItsNewestKeyAppeared()
     {
@@ -679,14 +596,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Equal(Now, ring.NewestKeyCreatedAt(PublicKeyUsages.Signature));
     }
 
-    /// <summary>
-    /// It reports the newest key of the role asked about, not the oldest and not one of another role.
-    /// </summary>
-    /// <remarks>
-    /// One key and one role cannot say either: with a single key the newest and the oldest are the same one, and
-    /// with a single role a reader that ignored the role would still answer correctly. Measured - a body reading
-    /// the oldest key of any role passed every row in this repository until this one existed.
-    /// </remarks>
+    // Needs two keys and two roles: one key makes newest equal oldest, one role hides a role-blind reader.
     [Fact]
     public async Task ReportsTheNewestKeyOfTheRoleAsked()
     {
@@ -711,10 +621,6 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Null(signingOnly.NewestKeyCreatedAt(PublicKeyUsages.Encryption));
     }
 
-    /// <summary>
-    /// A custodian that cannot be reached leaves the answer as it was, rather than turning into a ring with no
-    /// keys - which is the coupling the refresh loop avoids by logging and carrying on.
-    /// </summary>
     [Fact]
     public async Task AnUnreachableStore_DoesNotChangeWhatTheRingReports()
     {
@@ -767,9 +673,8 @@ public sealed partial class KeyRingTests : IDisposable
         var (first, _) = CreateRing(shared);
         await first.RefreshAsync(TestContext.Current.CancellationToken);
 
-        // Mint the next period late, well after that period began. The key must still be announced for the full
-        // propagation window: dating it by the period start would make it born already old, so it would start
-        // signing at once, before any client could have fetched it from /jwks.
+        // Minted late: dated by its period start it would be born already announced, and sign before any client
+        // had fetched it.
         var lateInThePeriod = Now.AddDays(31);
         var (second, _) = CreateRing(shared, now: lateInThePeriod);
         await second.RefreshAsync(TestContext.Current.CancellationToken);
@@ -796,9 +701,8 @@ public sealed partial class KeyRingTests : IDisposable
         var shared = new FakeStore();
         var keepRetiredFor = TimeSpan.FromHours(1);
 
-        // The clock has to move three times, because retirement is not about a key's own age. The first key is
-        // minted, a rotation later the second is minted, and only after that one has been SIGNING for the
-        // retention window is the first one safe to drop.
+        // A key is safe to drop only once its successor has signed for the retention window, so the clock moves
+        // three times.
         var (first, _) = CreateRing(shared, keepRetiredFor: keepRetiredFor);
         await first.RefreshAsync(TestContext.Current.CancellationToken);
         var original = Assert.Single(shared.Entries).Id;
@@ -860,12 +764,8 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Single(with.Get(PublicKeyUsages.Encryption, includePrivateKeys: false));
     }
 
-    /// <summary>
-    /// A key naming no role serves BOTH, because RFC 7517 section 4.2 makes <c>use</c> optional and
-    /// single-valued: a key permitted to sign and to encrypt is expressed by omitting the member, never by a
-    /// multi-valued one. Reading its absence as "no role" would drop exactly those keys from the published set,
-    /// and silently. A certificate permitting both signing and encipherment produces precisely such a key.
-    /// </summary>
+    // RFC 7517 section 4.2 makes use optional and single-valued, so a key that signs and encrypts omits it.
+    // Reading its absence as no role would drop such keys from the published set.
     [Fact]
     public async Task AKeyNamingNoRole_ServesBoth()
     {
@@ -884,11 +784,7 @@ public sealed partial class KeyRingTests : IDisposable
             key => key.KeyId == "unrestricted");
     }
 
-    /// <summary>
-    /// Retirement is decided per role, and a key is kept while ANY role it serves still needs it. So an
-    /// unrestricted key outlives its signing successor: the encryption role has not moved on, and dropping the
-    /// key would leave that role with nothing at all.
-    /// </summary>
+    // A key is kept while any role it serves still needs it.
     [Fact]
     public async Task AKeyNamingNoRole_OutlivesASuccessorInOneRoleOnly()
     {
@@ -908,11 +804,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Contains(store.Entries, entry => entry.Id == "adopted");
     }
 
-    /// <summary>
-    /// The control for <see cref="AKeyNamingNoRole_OutlivesASuccessorInOneRoleOnly"/>: once BOTH roles have a
-    /// successor past the window, the unrestricted key does leave. Without this that test would hold equally for
-    /// a ring that never retires anything.
-    /// </summary>
+    // The control: once both roles have a successor past the window, the key leaves, so the ring does retire.
     [Fact]
     public async Task AKeyNamingNoRole_RetiresOnceBothRolesMovedOn()
     {
@@ -937,7 +829,6 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.DoesNotContain(store.Entries, entry => entry.Id == "adopted");
     }
 
-    /// <summary>Seals a key carrying no role and stores it, the way an existing certificate would arrive.</summary>
     private async Task AddUnrestrictedKey(FakeStore store, string entryId, DateTimeOffset createdAt)
     {
         var unrestricted = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)
@@ -966,11 +857,8 @@ public sealed partial class KeyRingTests : IDisposable
         });
     }
 
-    /// <summary>
-    /// An adopted key keeps producing while the key minted alongside it serves out its announcement. That
-    /// is the whole reason adoption exists: into an empty ring a minted key would produce from its first second,
-    /// and every client holding a JWKS copy from the second before would meet a token it cannot verify.
-    /// </summary>
+    // Why adoption exists: a key minted into an empty ring signs at once, before clients holding an older
+    // JWKS have fetched it.
     [Fact]
     public async Task AnAdoptedKeyProduces_WhileTheKeyMintedBesideItIsStillAnnounced()
     {
@@ -991,11 +879,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Equal(5, adopted.Jwe.Split('.').Length);
     }
 
-    /// <summary>
-    /// The control for <see cref="AnAdoptedKeyProduces_WhileTheKeyMintedBesideItIsStillAnnounced"/>, and the
-    /// reason adoption dates the key backwards: once the announcement
-    /// has passed, the minted key takes over and the adopted one merely stays published.
-    /// </summary>
+    // The control, and why adoption dates the key backwards: after the announcement the minted key takes over.
     [Fact]
     public async Task TheMintedKeyTakesOver_OnceItsAnnouncementHasPassed()
     {
@@ -1017,10 +901,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Contains(published, key => key.KeyId == "from-certificate");
     }
 
-    /// <summary>
-    /// Adoption happens only until the ring holds a minted key, which is what makes leaving the call in a host's
-    /// registration harmless: a key the ring has since retired is not brought back by the next refresh.
-    /// </summary>
+    // Leaving the adoption call in a host's registration is harmless: a retired key does not come back.
     [Fact]
     public async Task AnAdoptedKeyIsNotTakenAgain_OnceTheRingHoldsAMintedKey()
     {
@@ -1040,10 +921,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.DoesNotContain(store.Entries, entry => entry.Id.StartsWith("adopted-"));
     }
 
-    /// <summary>
-    /// A key with no private half is refused where it is named, not where it fails. Adopted dated backwards, it
-    /// would be the ACTIVE key, so accepting it would mean a server that publishes a full ring and cannot sign.
-    /// </summary>
+    // Dated backwards it would be the active key, leaving a server that publishes a full ring and cannot sign.
     [Fact]
     public async Task AKeyWithNoPrivateHalfIsRefused()
     {
@@ -1058,11 +936,8 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Contains("public-only", refusal.Message);
     }
 
-    /// <summary>
-    /// A refused key refuses the whole set before anything is stored. Were the keys listed before it stored, the
-    /// next refresh would find the ring not empty, adopt nothing and refuse nothing, and the server would run on
-    /// without the refused key and with no error left to say so.
-    /// </summary>
+    // Anything stored first would leave the ring non-empty, so the next refresh adopts nothing and reports
+    // no error.
     [Fact]
     public async Task AKeyWithNoPrivateHalf_LeavesNothingAdopted()
     {
@@ -1079,11 +954,8 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Empty(store.Entries);
     }
 
-    /// <summary>
-    /// A key that cannot be named refuses the set before anything is stored, as a key without its private half
-    /// does: an RSA key carrying its private exponent but no modulus passes the private-half check, and its
-    /// thumbprint, which names the entry, needs the modulus.
-    /// </summary>
+    // An RSA key with a private exponent and no modulus passes the private-half check, yet the thumbprint
+    // that names its entry needs the modulus.
     [Fact]
     public async Task AKeyThatCannotBeNamed_LeavesNothingAdopted()
     {
@@ -1100,11 +972,8 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Empty(store.Entries);
     }
 
-    /// <summary>
-    /// A set whose writing stopped partway is completed by the next refresh. The ring then holds an adopted key
-    /// and nothing minted, and taking that for the end of adoption would leave the rest of the set out for good,
-    /// with nothing reporting the loss.
-    /// </summary>
+    // A ring holding adopted keys and nothing minted must not take that for the end of adoption: the rest of
+    // the set would be lost silently.
     [Fact]
     public async Task AnAdoptedSetWrittenPartway_IsCompletedByTheNextRefresh()
     {
@@ -1127,11 +996,8 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Contains("second", published);
     }
 
-    /// <summary>
-    /// The id of a minted entry is what every pod, of this release and of the next, computes for the same period,
-    /// so it is held exactly: a release naming the period differently would find no key for the current one and
-    /// mint a second, or find the previous period's key and skip a rotation.
-    /// </summary>
+    // Pods of this and the next release compute the same id: a change would mint a second key or skip a
+    // rotation.
     [Fact]
     public async Task AMintedEntry_IsNamedAfterItsRoleAndThePeriodItsClockIsIn()
     {
@@ -1145,11 +1011,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Equal($"{PublicKeyUsages.Signature}-{SigningAlgorithms.RS256}-20260704T000000Z", minted.Id);
     }
 
-    /// <summary>
-    /// The builder call reaches the ring. The other adoption tests construct the ring directly, which proves the
-    /// behavior and nothing about the wiring - and a registration method that quietly reaches nobody reads
-    /// exactly like one that works.
-    /// </summary>
+    // Through the builder: a registration that reaches nobody reads exactly like one that works.
     [Fact]
     public async Task AdoptExistingKeys_ReachesTheRing_ThroughTheHostedService()
     {
@@ -1192,11 +1054,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Equal("from-certificate", published[0].KeyId);
     }
 
-    /// <summary>
-    /// The refresh service resolves, and over the same ring every consumer reads. Registering the contract with
-    /// its own factory would build a second ring, and nothing at runtime would say so: the loop would keep one
-    /// current while the JWKS endpoint served the other, which surfaces as keys that never rotate.
-    /// </summary>
+    // A second ring from its own factory would be kept current while the JWKS endpoint served the other one.
     [Fact]
     public void TheRefreshServiceResolves_OverTheRingEveryoneElseReads()
     {
@@ -1217,10 +1075,6 @@ public sealed partial class KeyRingTests : IDisposable
             provider.GetRequiredService<IKeyRing>());
     }
 
-    /// <summary>
-    /// A ring keeping a partition for each issuer has no one ring to serve as <see cref="IKeyRing"/>, and says to
-    /// take an issuer's ring instead of naming a partition nobody declared.
-    /// </summary>
     [Fact]
     public void TheSingleRing_OfARingKeepingAPartitionForEachIssuer_PointsToTheRingsOfTheIssuers()
     {
@@ -1240,10 +1094,6 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Contains($"{nameof(IKeyRings)}.{nameof(IKeyRings.For)}", refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The partitions refreshed in one round share one read of the store, so a tick costs the same read however
-    /// many issuers the ring keeps partitions for.
-    /// </summary>
     [Fact]
     public async Task ARound_ReadsTheStoreOnce_ForEveryPartition()
     {
@@ -1259,10 +1109,7 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Equal(loadsBefore + 1, store.Loads);
     }
 
-    /// <summary>
-    /// A refresh asked of a ring outside the refresh service reads the store itself, so it sees what other pods
-    /// minted since the last round rather than that round's read.
-    /// </summary>
+    // Such a refresh must see what other pods minted since the last round.
     [Fact]
     public async Task ARefreshAskedOutsideARound_ReadsTheStoreAfresh()
     {
@@ -1278,10 +1125,6 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Equal(loadsBefore + 2, store.Loads);
     }
 
-    /// <summary>
-    /// A read that failed is not kept for the round: the partition after it reads the store for itself and is
-    /// refreshed.
-    /// </summary>
     [Fact]
     public async Task AFailedRead_IsNotKeptForTheRestOfTheRound()
     {
@@ -1296,10 +1139,6 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.NotEmpty(rings.For("globex").Get(PublicKeyUsages.Signature, includePrivateKeys: false));
     }
 
-    /// <summary>
-    /// A pod that loses the race to mint a period's key reads the store again in the same refresh, so it holds the
-    /// winner's key at once rather than nothing until the next round.
-    /// </summary>
     [Fact]
     public async Task APodLosingTheMintRace_HoldsTheWinnersKey_InTheSameRefresh()
     {
@@ -1316,10 +1155,6 @@ public sealed partial class KeyRingTests : IDisposable
             Assert.Single(loser.Get(PublicKeyUsages.Signature, includePrivateKeys: false)).KeyId);
     }
 
-    /// <summary>
-    /// A partition whose keys cannot be opened is reported by name, and the partitions after it in the round are
-    /// refreshed all the same.
-    /// </summary>
     [Fact]
     public async Task RefreshLoop_RefreshesTheOtherPartitions_WhenOneCannotBeOpened()
     {
@@ -1358,11 +1193,8 @@ public sealed partial class KeyRingTests : IDisposable
             entry => entry.Id.StartsWith("globex.", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// The refresh loop keeps ticking after the store refuses to answer. A failure there costs freshness and
-    /// nothing else - the keys are already open in memory and signing needs no custodian - so letting it escape
-    /// would trade a store outage for the loss of every pod, since a faulted background service stops the host.
-    /// </summary>
+    // A store outage costs only freshness, while a faulted background service stops the host, so the loop
+    // must not let the failure escape.
     [Fact]
     public async Task RefreshLoop_KeepsTicking_AfterTheStoreRefuses()
     {
@@ -1402,11 +1234,7 @@ public sealed partial class KeyRingTests : IDisposable
         await service.StopAsync(TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// Shutting the host down while a refresh is in flight is not a failure and must not be reported as one. A
-    /// canceled call would otherwise write an Error on every ordinary pod restart, which is how a log nobody
-    /// reads is made.
-    /// </summary>
+    // A canceled call on shutdown must not be logged as an error, or every pod restart writes one.
     [Fact]
     public async Task RefreshLoop_ReportsNothing_WhenShutdownCancelsARefreshInFlight()
     {
@@ -1435,11 +1263,8 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.Empty(logger.Snapshot);
     }
 
-    /// <summary>
-    /// Waits for the loop to have attempted a given number of loads. The clock the timer runs on is the test's to
-    /// advance, but the loop body runs on its own thread, so real elapsed time is what bounds the wait - and a
-    /// loop that stopped fails here by timeout rather than hanging the suite.
-    /// </summary>
+    // The loop body runs on its own thread, so real elapsed time bounds the wait and a stopped loop fails
+    // instead of hanging the suite.
     private static async Task WaitForLoads(FakeStore store, int expected)
     {
         var waited = Stopwatch.StartNew();
@@ -1449,7 +1274,6 @@ public sealed partial class KeyRingTests : IDisposable
         Assert.True(store.Loads >= expected, $"Expected at least {expected} loads, the store saw {store.Loads}.");
     }
 
-    /// <summary>Waits for the loop to have reported a given number of failures, bounded the same way.</summary>
     private static async Task WaitForErrors<T>(RecordingLogger<T> logger, int expected)
     {
         var waited = Stopwatch.StartNew();
@@ -1457,17 +1281,8 @@ public sealed partial class KeyRingTests : IDisposable
             await Task.Delay(10, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// Brings the refresh loop to its await with its timer armed and no tick pending, before a case begins.
-    /// </summary>
-    /// <remarks>
-    /// Starting the service returns as soon as the loop is scheduled, not when it reaches its first await, so an
-    /// advance made straight away can land before the timer exists, and a tick no timer holds is simply lost. A
-    /// load arriving proves the timer exists; waiting until the count stops moving for 200 ms lets a tick held
-    /// while that load ran fire now rather than inside the case, so every later advance is one load for as long as
-    /// no refresh outlasts that wait. The advances are capped by count, not only by time: each one moves the ring's
-    /// clock too, and enough of them would carry it across a rotation boundary and mint a second key.
-    /// </remarks>
+    // StartAsync returns before the timer exists, so an early advance is lost: a load proves it exists, a quiet
+    // pause drains a held tick, and capped advances keep the ring's clock short of a rotation.
     private static async Task ArmTheLoop(FakeTimeProvider time, TimeSpan period, FakeStore store)
     {
         const int MaxAdvances = 100;
@@ -1490,15 +1305,11 @@ public sealed partial class KeyRingTests : IDisposable
         while (store.Loads != seen);
     }
 
-    /// <summary>
-    /// Keeps what was logged, so a test can assert both that a failure was reported and that a normal shutdown
-    /// was not.
-    /// </summary>
     private sealed class RecordingLogger<T> : ILogger<T>
     {
         private readonly List<(LogLevel Level, string Message)> _entries = [];
 
-        /// <summary>What was written so far, copied under the same lock the loop's thread writes under.</summary>
+        // Copied under the lock the loop's thread writes under.
         public IReadOnlyList<(LogLevel Level, string Message)> Snapshot
         {
             get

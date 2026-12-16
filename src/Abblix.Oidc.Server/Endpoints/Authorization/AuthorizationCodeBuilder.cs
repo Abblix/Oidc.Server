@@ -46,9 +46,8 @@ public class AuthorizationCodeBuilder(
         AuthorizedGrant authorizedGrant,
         SuccessfullyAuthenticated result)
     {
-        // A code_challenge and a nonce must be transaction-specific (RFC 9700 section 2.1.1), so each is reserved for
-        // this client before the code is issued, and a value it already used refuses the code. Here, once per code,
-        // so the same request processed again across a login or consent redirect is not refused.
+        // RFC 9700 section 2.1.1: code_challenge and nonce are transaction-specific, so each is reserved once per code,
+        // not per request, or a login or consent redirect would be refused.
         var context = authorizedGrant.Context;
         if (context.CodeChallenge is { } codeChallenge &&
             !await reuseDetector.TryReserveAsync(

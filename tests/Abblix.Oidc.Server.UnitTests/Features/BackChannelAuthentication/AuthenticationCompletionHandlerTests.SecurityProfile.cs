@@ -25,14 +25,8 @@ namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 
 public partial class AuthenticationCompletionHandlerTests
 {
-    /// <summary>
-    /// FAPI 2.0 Security Profile section 5.3.2.1 and FAPI 1.0 Part 2 section 5.2.2 have the server "only issue
-    /// sender-constrained access tokens", and the FAPI CIBA profile section 5.2.2 has it "not support CIBA push mode".
-    /// A push request started while its client was held to no profile, and completed after the tenant's default or the
-    /// client's own profile was raised to FAPI, is answered with transaction_failed and no tokens are minted: a push
-    /// client never redeems at the token endpoint, where a poll or ping client would meet its profile again. Not
-    /// access_denied, which CIBA Core 1.0 section 12 keeps for "The end-user denied the authorization request".
-    /// </summary>
+    // FAPI CIBA section 5.2.2 forbids push, and a push client never redeems where its profile is checked again.
+    // Not access_denied: CIBA Core 1.0 section 12 keeps that for the end user's own denial.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, null)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, null)]
@@ -75,10 +69,6 @@ public partial class AuthenticationCompletionHandlerTests
         Assert.Equal(LogLevel.Warning, entry.Level);
     }
 
-    /// <summary>
-    /// The same request of the same client held to no profile goes on to be issued its tokens, so the refusal above is
-    /// the profile's and not the request's.
-    /// </summary>
     [Fact]
     public async Task CompleteAuthenticationAsync_PushMode_UnderNoProfile_IssuesTheTokens()
     {

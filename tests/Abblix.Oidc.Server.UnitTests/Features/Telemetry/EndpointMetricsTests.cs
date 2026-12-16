@@ -34,14 +34,8 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
 
-// The tenant a measurement names comes from the multi-tenancy feature
-
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// Each request of an endpoint, each token handed out, each signing and each refusal for a spent budget or by the
-/// license is recorded once into the server's meter, with attributes from their closed sets.
-/// </summary>
 public sealed class EndpointMetricsTests : IDisposable
 {
     private readonly ServiceProvider _services = new ServiceCollection().AddMetrics().BuildServiceProvider();
@@ -175,10 +169,6 @@ public sealed class EndpointMetricsTests : IDisposable
         Assert.Equal(counted, refusal[TelemetryTags.RateLimitBudget]);
     }
 
-    /// <summary>
-    /// A request refused because a client metadata document could not be had for now is counted apart from one
-    /// refused for a spent budget, though neither answer carries an error code on the wire.
-    /// </summary>
     [Fact]
     public async Task AClientNotToBeHadForNow_IsCountedApartFromASpentBudget()
     {

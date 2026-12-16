@@ -62,15 +62,8 @@ internal static class ScopeRequirement
         var options = http.RequestServices.GetService<SharedSignalsEndpointOptions>()
                       ?? SharedSignalsEndpointRouteBuilderExtensions.DefaultEndpointOptions;
 
-        // An unidentified caller is NOT a scope problem, and this filter runs before the handler that
-        // would say so. Left to itself it answers "insufficient_scope, scope=ssf.manage" to a request
-        // that carried no token at all - which RFC 6750 Section 3.1 forbids, and which sends a receiver
-        // whose token merely expired to fetch a scope it already has. Pass it through and let the
-        // handler emit the bare 401.
-        // A route carrying no RequiredScope is let through. That is fail-OPEN, and it is stated rather
-        // than relied on: every route this class maps declares one, and a future route that forgets is
-        // exempt with nothing to notice it. The alternative - refusing an endpoint whose metadata is
-        // absent - would break any route a host adds to this group itself.
+        // An unidentified caller goes on to a bare 401, as RFC 6750 section 3.1 forbids insufficient_scope without a
+        // token. A route with no RequiredScope is let through, fail-open.
         if (options.GrantedScopesSelector is not { } selector ||
             options.ReceiverIdSelector(http) is null ||
             http.GetEndpoint()?.Metadata.GetMetadata<RequiredScope>() is not { } required ||

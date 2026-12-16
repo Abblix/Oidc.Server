@@ -77,9 +77,7 @@ public class RevokedSessionValidator(IRevocationCutoffChecker cutoffChecker)
         if (!await cutoffChecker.IsGrantRefusedAsync(tenant, context.AuthorizedGrant, grantType))
             return null;
 
-        // RFC 6749 Section 5.2 names this case in the definition of the code: the grant is "invalid,
-        // expired, revoked, does not match the redirection URI used in the authorization request, or was
-        // issued to another client".
+        // RFC 6749 section 5.2 defines invalid_grant for a revoked grant.
         return new OidcError(
             ErrorCodes.InvalidGrant,
             "The session this grant was authorized from has been revoked.");

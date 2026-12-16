@@ -56,9 +56,8 @@ internal static class EndpointObservation
         }
         catch (TooManyAuthenticationFailuresException exception)
         {
-            // A refusal rather than a failure: the client authenticator can answer only with a client or with
-            // nothing, so a spent budget leaves it as an exception, which the host turns into the same answer a
-            // returned refusal gets.
+            // A refusal, not a failure: the authenticator can only return a client or nothing, so a spent budget throws
+            // and the host answers it as a returned refusal.
             ended = Close(span, endpoint, instruments, exception.Refusal);
             throw;
         }

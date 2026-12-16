@@ -10,10 +10,8 @@ using Abblix.DependencyInjection.UnitTests.Model;
 
 namespace Abblix.DependencyInjection.UnitTests;
 
-/// <summary>
-/// A second composite over the same interface, so a test can compose a family twice under two different
-/// composite types - the shape a guard asking about the composite rather than about the family lets past.
-/// </summary>
+// A second composite over the same interface, to compose one family twice under two composite types:
+// a guard asking about the composite rather than about the family lets that past.
 internal sealed class SecondPrimaryServiceComposite : IPrimaryService
 {
     private readonly IPrimaryService[] _inner;

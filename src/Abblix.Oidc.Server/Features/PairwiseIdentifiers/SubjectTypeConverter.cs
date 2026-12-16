@@ -88,9 +88,8 @@ public class SubjectTypeConverter
 
     private string? ConvertBackPairwise(string pseudonym, ClientInfo clientInfo)
     {
-        // The pseudonym is client-supplied (it rides in the token's 'sub'), so a value that is not valid base64url or
-        // does not open is a rejected input, not a server fault: return null and let the caller surface the protocol
-        // error. A missing pairwise configuration is a server misconfiguration and still throws (via Encryptor).
+        // The pseudonym is client-supplied, so one that does not open is rejected input (null), unlike a missing
+        // pairwise configuration, which throws.
         var encryptor = Encryptor(clientInfo);
 
         byte[] sealedData;

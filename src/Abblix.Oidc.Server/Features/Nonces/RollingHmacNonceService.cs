@@ -80,18 +80,13 @@ public partial class RollingHmacNonceService(
         string nonce,
         CancellationToken cancellationToken = default)
     {
-        // The 24-byte allocation is dwarfed by the cache round-trip; using
-        // byte[] (rather than stackalloc Span<byte>) sidesteps two issues at
-        // once - Span cannot cross the await on GetOrCreateSecretAsync, and
-        // ref structs are not allowed inside async method bodies pre-C# 13
-        // (the .NET 8 target's language version).
+        // byte[] rather than a stackalloc span: a span cannot cross the await, and the allocation is nothing beside the
+        // cache round-trip.
         var decoded = new byte[NonceBytes];
         int written;
         try
         {
-            // TryDecodeFromChars returns false only on insufficient destination
-            // size; invalid characters and length-mod-4-of-1 surface as
-            // FormatException from the BCL implementation.
+            // False only for a short destination; invalid characters throw FormatException instead.
             if (!Base64Url.TryDecodeFromChars(nonce.AsSpan(), decoded, out written))
             {
                 LogValidationFailed(NonceValidationFailure.Malformed);

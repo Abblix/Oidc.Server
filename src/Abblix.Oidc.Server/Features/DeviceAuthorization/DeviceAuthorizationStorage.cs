@@ -37,9 +37,8 @@ public partial class DeviceAuthorizationStorage(
     /// <inheritdoc />
     public async Task StoreAsync(TenantDefinition tenant, [Credential] string deviceCode, DeviceAuthorizationRequest request, TimeSpan expiresIn)
     {
-        // Persist the absolute expiry so a regularly-polling client cannot extend the code: the token
-        // endpoint derives the remaining cache TTL from this fixed instant instead of resetting the full
-        // lifetime on every poll (RFC 8628 section 3.2)
+        // The expiry is persisted so a polling client cannot extend the code: each later write's TTL derives from this
+        // instant (RFC 8628 section 3.2).
         request.ExpiresAt = timeProvider.GetUtcNow() + expiresIn;
 
         var options = new StorageOptions { AbsoluteExpirationRelativeToNow = expiresIn };
@@ -47,7 +46,6 @@ public partial class DeviceAuthorizationStorage(
         // Built before anything is written, so a tenant the reference cannot name is refused with nothing stored
         var reference = ReferenceTo(tenant, deviceCode);
 
-        // Store the request by device code (primary key for client polling)
         await storage.SetAsync(reference.Key, request, options);
 
         // The user code leads to the record by its storage key, never by the device code: the device code
@@ -93,9 +91,8 @@ public partial class DeviceAuthorizationStorage(
         if (!IsOf(tenant, reference))
             return Task.CompletedTask;
 
-        // Apply the caller-computed remaining lifetime as the cache TTL. The caller derives it once from the
-        // record's fixed ExpiresAt (RFC 8628 section 3.2) and gates on expiry first, so polling cannot extend the
-        // code and the TTL here is always positive - no second clock read that could race the expiry boundary
+        // The TTL is the caller's, derived from the fixed ExpiresAt (RFC 8628 section 3.2), so polling cannot extend
+        // the code and no second clock read races the expiry.
         return storage.SetAsync(
             reference.Key,
             request,
@@ -116,16 +113,8 @@ public partial class DeviceAuthorizationStorage(
     /// <inheritdoc />
     public async Task RemoveAsync(TenantDefinition tenant, [Credential] string deviceCode)
     {
-        // The secondary index is best-effort here for the same reason it is in TryRemoveAsync: it is not
-        // what the caller asked for. The token endpoint calls this from its expired and denied arms and
-        // then returns a grant error, so a store that refuses this write would turn that error into a
-        // server fault - the client gets a 500 where it should be told the code expired or was denied.
-        //
-        // The two arms are NOT the same shape, and the difference is the order. There the claim has
-        // already removed the request, so the index is all that is left; here the request is removed
-        // AFTER this, so a refusal at this line leaves both keys in place and the removal still runs.
-        // What they share is the reason for guarding: the index is never the caller's question, and its
-        // store deciding otherwise must not become the caller's answer.
+        // The secondary index is best effort: a store refusing it must not turn the token endpoint's expired or denied
+        // grant error into a server fault. The request is still removed after this.
         var request = await TryGetByDeviceCodeAsync(tenant, deviceCode);
         if (request != null)
         {
@@ -140,11 +129,8 @@ public partial class DeviceAuthorizationStorage(
             }
         }
 
-        // Not guarded, and the reason is not symmetry with the arm above. Removing the request is the
-        // whole of what this method is for, so a store that refuses it has not done the thing asked;
-        // reporting otherwise would leave a live record behind a call that looked like it worked. The
-        // caller does see a fault where it expected a grant error, which is the cost, and it is a cost
-        // over a record that is expired or denied rather than one carrying an approval.
+        // Not guarded: removing the request is the point of this method, and reporting success would leave a live
+        // record behind.
         await storage.RemoveAsync(keyFactory.DeviceAuthorizationRequestKey(tenant, deviceCode));
     }
 
@@ -212,32 +198,15 @@ public partial class DeviceAuthorizationStorage(
         if (!removed)
             return false;
 
-        // The device code is consumed at this point, and that is the fact the caller asked about. Tidying
-        // the secondary index is a different question, so a store that refuses it does not get to take the
-        // answer away: the token endpoint calls this once the tokens are issued (DeviceCodeRedemption), where an
-        // exception becomes a server fault rather than a grant error - no tokens for a code that can never be
-        // presented again, and the end user's approval lost with it.
-        //
-        // The entry left behind carries its own expiry, so it goes away unattended. Removing the index
-        // FIRST instead would make the fault retryable, at the cost of a window in which the user code
-        // resolves to nothing while the device code is still live - a worse trade, because that window is
-        // on the path that succeeds.
-        //
-        // Swallowed, not hidden. Nothing else in the system reports a dangling index, so without this line
-        // an operator has no way to learn the store refused a write at all.
+        // The device code is already consumed, so a failure to tidy the index must not turn issued tokens into a server
+        // fault; the entry expires on its own. Logged, as nothing else would report it.
         try
         {
             await storage.RemoveAsync(keyFactory.DeviceAuthorizationUserCodeKey(tenant, userCode));
         }
         catch (Exception exception)
         {
-            // The DEVICE code, not the user code. Nothing checks that the user code the caller
-            // handed over belongs to the request just claimed, and on the public interface a host may
-            // hand it a live one, so the key that was tried is not known to name this request. The device
-            // code carries no such doubt: this line is reached only because the claim removed it.
-            //
-            // The claimed record carries the right user code and would settle that, which is a change to
-            // what this method does with its argument rather than to how it reports a refusal.
+            // Logs the DEVICE code: the user code passed in may not belong to the request just claimed.
             LogUserCodeIndexNotRemovedAfterClaim(exception, fingerprints.Of(deviceCode));
         }
 

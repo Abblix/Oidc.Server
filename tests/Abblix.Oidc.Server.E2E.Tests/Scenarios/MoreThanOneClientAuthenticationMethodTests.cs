@@ -22,27 +22,16 @@ using HttpRequestHeaders = Abblix.Oidc.Server.Common.Constants.HttpRequestHeader
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 6749 section 2.3: "The client MUST NOT use more than one authentication method in each request", and section
-/// 5.2 names a request that "includes multiple credentials, utilizes more than one mechanism for authenticating the
-/// client" an invalid_request, answered with 400. Every endpoint authenticating the client (RFC 7662 section 2.1,
-/// RFC 7009 section 2.1, RFC 9126 section 2.1, RFC 8628 section 3.2, OpenID CIBA Core section 7.1) answers each pair of
-/// methods so, whichever client the credentials name.
-/// </summary>
+// RFC 6749 section 2.3 forbids more than one client authentication method, and section 5.2 answers it 400
+// invalid_request, at every endpoint authenticating the client and whichever client the credentials name.
 public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// Two client authentication methods used in one request.
-    /// </summary>
     public enum MethodPair
     {
-        /// <summary>client_secret_basic and client_secret_post.</summary>
         BasicHeaderAndBodySecret,
 
-        /// <summary>A client assertion and client_secret_post.</summary>
         AssertionAndBodySecret,
 
-        /// <summary>client_secret_basic and a client assertion.</summary>
         BasicHeaderAndAssertion,
     }
 
@@ -85,11 +74,7 @@ public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : T
         await AssertInvalidRequestAsync(response);
     }
 
-    /// <summary>
-    /// The refusal comes before any credential is checked, so an assertion sent beside a secret is not spent: the same
-    /// assertion sent alone afterwards still authenticates the client, where a spent one would be refused as a replay
-    /// (RFC 7523 section 3 item 7).
-    /// </summary>
+    // Refused before any credential is checked, so the assertion is not spent as a replay (RFC 7523 section 3 item 7).
     [Fact]
     public async Task Assertion_refused_beside_a_secret_is_not_spent()
     {
@@ -110,12 +95,7 @@ public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : T
         Assert.True(served.StatusCode == HttpStatusCode.OK, $"{(int)served.StatusCode}: {raw}");
     }
 
-    /// <summary>
-    /// RFC 8705 section 4 has mutual-TLS client authentication and certificate-bound tokens "used independently of each
-    /// other", and section 2 leaves which clients authenticate by mutual TLS to their configuration: a certificate on
-    /// the connection of a client registered for client_secret_basic binds its tokens and is not a second method beside
-    /// the Basic header, client_id in the body included.
-    /// </summary>
+    // RFC 8705 sections 2 and 4: for a client_secret_basic client a certificate binds tokens and is not a second method.
     [Fact]
     public async Task Certificate_of_a_client_authenticating_otherwise_is_not_a_second_method()
     {
@@ -135,11 +115,7 @@ public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : T
         Assert.True(status == StatusCodes.Status200OK, $"{status}: {raw}");
     }
 
-    /// <summary>
-    /// A certificate beside a client_id naming no client is not a credential (RFC 8705 section 2 binds the certificate
-    /// to the client the client_id names), so the introspection request authenticates no caller and is refused with
-    /// 400 as RFC 9701 section 5 has it, not with the 401 of a credential presented and refused.
-    /// </summary>
+    // A certificate beside an unknown client_id is no credential (RFC 8705 section 2): 400 (RFC 9701 section 5).
     [Fact]
     public async Task Introspection_with_only_a_certificate_of_an_unknown_client_authenticates_no_caller()
     {
@@ -157,10 +133,7 @@ public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : T
         Assert.True(status == StatusCodes.Status400BadRequest, $"{status}: {raw}");
     }
 
-    /// <summary>
-    /// Posts <paramref name="form"/> over a connection carrying a fresh self-signed TLS client certificate, which an
-    /// HTTP client of the test server cannot present.
-    /// </summary>
+    // The test server's HTTP client cannot present a TLS client certificate.
     private async Task<(int Status, string Body)> SendWithCertificateAsync(
         Uri endpoint, Dictionary<string, string> form, string? authorization = null)
     {
@@ -191,9 +164,8 @@ public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : T
 
     private static async Task<HttpRequestMessage> RequestAsync(Uri endpoint, DiscoveryDocument discovery, MethodPair pair)
     {
-        // Every endpoint's own parameters in one form, chosen so that what a server reading only one of the two
-        // credentials answers here is never invalid_request: introspection, revocation and PAR serve it, the others
-        // refuse it as unauthorized_client or invalid_grant. An endpoint or pair added here is checked the same way
+        // Chosen so that a server reading only one of the two credentials never answers invalid_request on its own.
+        // Check that again for any endpoint or pair added here.
         var form = ClientCredentialsGrant();
         form[IntrospectionRequest.Parameters.Token] = "any";
         form[AuthorizationRequest.Parameters.Scope] = Scopes.OpenId;

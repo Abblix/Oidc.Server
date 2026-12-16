@@ -14,30 +14,11 @@ using Xunit;
 
 namespace Abblix.Tests.Shared;
 
-/// <summary>
-/// A real Redis server in a container, one per test process, so the stores are measured against the server a
-/// deployment runs rather than against a protocol-compatible stand-in whose scripting, WATCH and transaction
-/// behaviour are its own.
-/// </summary>
-/// <remarks>
-/// The image is the version the cluster runs, pinned by digest so a retagged image cannot change what the tests
-/// measure. Starting it needs a Docker daemon, which the GitHub-hosted runners and a developer machine with Docker
-/// running both have.
-/// <para>
-/// Every test in the process shares this one server, since each container started is one more for Docker
-/// Desktop's VM to keep answering while every test project loads the CPU at once. Sharing holds only while each
-/// test writes under keys no other test uses - its own receiver, stream or tenant partition - and never empties
-/// the server, since classes run in parallel.
-/// </para>
-/// <para>
-/// The container starts when a test first asks for a connection, not with the process: xunit creates an assembly
-/// fixture before any test runs, and most tests of a project linking this file need no Redis at all. A start or a
-/// connection that fails is not kept, so the next test asks Docker again: one stall of Docker Desktop's VM then
-/// costs the test it hit, not every Redis test left in the process.
-/// </para>
-/// </remarks>
+// A real server: stand-ins differ in scripting, WATCH and transactions. Every test in the process shares it, so
+// each writes under keys of its own and never empties the server, since classes run in parallel.
 public sealed class RedisFixture : IDisposable
 {
+    // The Redis version deployments run, pinned by digest so a retagged image cannot change what is measured.
     private const string Image =
         "redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483";
 
@@ -54,17 +35,8 @@ public sealed class RedisFixture : IDisposable
         }
     }
 
-    /// <summary>
-    /// Opens ANOTHER connection to the same server, for the tests that need two replicas rather than
-    /// two objects.
-    /// </summary>
-    /// <remarks>
-    /// Two instances sharing one multiplexer are indistinguishable from one instance: the client holds
-    /// the physical connection for the duration of a transaction, so their commands never actually
-    /// interleave at the server. A test built that way measures concurrency it has excluded - which is
-    /// exactly the blind spot that let a stream-store defect through, invisible from one multiplexer
-    /// and present in the majority of operations from two.
-    /// </remarks>
+    // Commands sharing one multiplexer do not interleave with its transactions, so a two-replica test opens
+    // a connection of its own.
     public ConnectionMultiplexer CreateConnection()
     {
         RedisContainer container;
@@ -80,10 +52,7 @@ public sealed class RedisFixture : IDisposable
         _container?.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 
-    /// <summary>
-    /// The running container, started on the first call. Called under <see cref="_gate"/>, so tests asking at once
-    /// wait for one start rather than each starting a container of its own.
-    /// </summary>
+    // Started on first use, under the gate: most tests of a project linking this file need no Redis at all.
     private RedisContainer StartedContainer()
     {
         if (_container is not null)

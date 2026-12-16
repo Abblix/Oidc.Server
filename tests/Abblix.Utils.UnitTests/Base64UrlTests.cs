@@ -11,30 +11,10 @@ using System.Text;
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// What this library relies on <see cref="Base64Url"/> to enforce. They were written as a parity
-/// contract between the base libraries and two in-tree decoders of our own, and both of those are
-/// gone - what is left is the half that was never about our code.
-/// </summary>
-/// <remarks>
-/// <see cref="Base64Url.DecodeFromChars(System.ReadOnlySpan{char})"/> is strict on the alphabet,
-/// rejecting the standard-base64 <c>+</c> and <c>/</c>, and on inputs whose length leaves a
-/// remainder of one. That strictness is the property this library depends on: a decoder accepting
-/// two spellings of one payload breaks every check that compares BYTES rather than meaning - a
-/// replay cache keyed by the whole token, a jti hash, an at_hash binding.
-/// <para>
-/// It is permissive about <c>=</c> padding and about whitespace inside the input, which is wider
-/// than RFC 7515 section 3 mandates. That leniency is pinned here rather than argued with, because
-/// what these rows are for is noticing if it ever CHANGES.
-/// </para>
-/// </remarks>
+// The decoder's leniency on "=" padding and inner whitespace is wider than RFC 7515 section 3 allows. It is
+// pinned so that a change in it is noticed.
 public class Base64UrlTests
 {
-    /// <summary>
-    /// RFC 7515 Appendix A.1.1 vector: encoding the JOSE header
-    /// <c>{"typ":"JWT",\r\n "alg":"HS256"}</c> yields the canonical
-    /// <c>"eyJ0eXAiOiJKV1QiLA0KICJhbGciOiJIUzI1NiJ9"</c>. Locks the encoder against any drift.
-    /// </summary>
     [Fact]
     public void EncodeToString_RfcAppendixA1Vector_ProducesCanonicalForm()
     {
@@ -45,9 +25,6 @@ public class Base64UrlTests
         Assert.Equal("eyJ0eXAiOiJKV1QiLA0KICJhbGciOiJIUzI1NiJ9", encoded);
     }
 
-    /// <summary>
-    /// RFC 7515 Appendix A.1.1 vector decoded back to the original bytes.
-    /// </summary>
     [Fact]
     public void DecodeFromChars_RfcAppendixA1Vector_RoundTripsCleanly()
     {
@@ -58,28 +35,19 @@ public class Base64UrlTests
         Assert.Equal("{\"typ\":\"JWT\",\r\n \"alg\":\"HS256\"}", Encoding.UTF8.GetString(decoded));
     }
 
-    /// <summary>
-    /// Empty input round-trips to itself in both directions.
-    /// </summary>
     [Fact]
     public void EncodeToString_EmptyInput_ReturnsEmptyString()
     {
         Assert.Equal(string.Empty, Base64Url.EncodeToString(ReadOnlySpan<byte>.Empty));
     }
 
-    /// <summary>
-    /// Empty input round-trips to itself in both directions.
-    /// </summary>
     [Fact]
     public void DecodeFromChars_EmptyInput_ReturnsEmptyArray()
     {
         Assert.Empty(Base64Url.DecodeFromChars(ReadOnlySpan<char>.Empty));
     }
 
-    /// <summary>
-    /// Random byte sequences round-trip cleanly: encode → decode reproduces the original.
-    /// Locks against off-by-one bugs at the 1, 2, 3-byte tail boundaries.
-    /// </summary>
+    // The sizes cover the 1, 2 and 3 byte tail boundaries.
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -100,12 +68,8 @@ public class Base64UrlTests
         Assert.Equal(original, decoded);
     }
 
-    /// <summary>
-    /// The base64url alphabet is exactly <c>A-Z a-z 0-9 - _</c> (RFC 4648 section 5). Standard-base64
-    /// characters <c>+</c> and <c>/</c> MUST be rejected - accepting them would let two
-    /// cosmetically different encodings of the same payload decode to the same bytes, breaking
-    /// identity-of-bytes checks (replay caches, jti hashes, at_hash binding).
-    /// </summary>
+    // RFC 4648 section 5 excludes "+" and "/". Accepting them would give one payload two spellings, breaking checks
+    // that compare bytes: a replay cache keyed by the token, a jti hash, an at_hash binding.
     [Theory]
     [InlineData("ab+d")]
     [InlineData("ab/d")]
@@ -115,10 +79,7 @@ public class Base64UrlTests
         Assert.Throws<FormatException>(() => Base64Url.DecodeFromChars(input));
     }
 
-    /// <summary>
-    /// Inputs whose length leaves a 1-character remainder modulo 4 are not valid base64url:
-    /// 6 bits cannot encode any whole number of bytes.
-    /// </summary>
+    // A length of 1 modulo 4 leaves six bits, which cannot encode a whole byte.
     [Theory]
     [InlineData("a")]
     [InlineData("abcde")]
@@ -128,9 +89,6 @@ public class Base64UrlTests
         Assert.Throws<FormatException>(() => Base64Url.DecodeFromChars(input));
     }
 
-    /// <summary>
-    /// Encoder MUST produce only alphabet characters - no <c>+</c>, <c>/</c>, or <c>=</c>.
-    /// </summary>
     [Fact]
     public void EncodeToString_NeverEmitsStandardBase64Characters()
     {

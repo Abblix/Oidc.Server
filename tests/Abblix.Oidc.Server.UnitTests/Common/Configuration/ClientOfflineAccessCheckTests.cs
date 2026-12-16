@@ -17,10 +17,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A tenant's client's offline access is bound by its name, and a number configuration binds whatever its value is
-/// refused at startup unless the enumeration names it.
-/// </summary>
+// Configuration binds any number to an enum, so a value the enumeration does not name is refused.
 public class ClientOfflineAccessCheckTests
 {
     [Theory]

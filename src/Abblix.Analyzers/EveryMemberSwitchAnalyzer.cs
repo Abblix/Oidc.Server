@@ -83,7 +83,6 @@ public sealed class EveryMemberSwitchAnalyzer : DiagnosticAnalyzer
             context.ReportDiagnostic(Diagnostic.Create(Rule, context.Operation.Syntax.GetLocation(), enumType.Name, string.Join(", ", missing)));
     }
 
-    // The member values a pattern names outright; a pattern that matches by anything else names none.
     private static IEnumerable<decimal> NamedBy(IPatternOperation pattern) => pattern switch
     {
         IConstantPatternOperation constant => Constant(constant.Value),

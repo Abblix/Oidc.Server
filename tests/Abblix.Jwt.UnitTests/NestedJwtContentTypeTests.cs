@@ -13,11 +13,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// RFC 7519 section 5.2: "In the case that nested signing or encryption is employed, this Header Parameter MUST be
-/// present; in this case, the value MUST be "JWT", to indicate that a Nested JWT is carried in this JWT." In the
-/// normal case its use is "NOT RECOMMENDED", so a token that is only signed carries none.
-/// </summary>
+// RFC 7519 section 5.2: a Nested JWT MUST carry cty "JWT", and a token only signed carries none.
 public class NestedJwtContentTypeTests
 {
 	private static readonly IServiceProvider ServiceProvider = CreateServiceProvider();

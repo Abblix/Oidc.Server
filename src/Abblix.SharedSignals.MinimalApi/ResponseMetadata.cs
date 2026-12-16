@@ -47,11 +47,7 @@ internal static class ResponseMetadata
     {
         foreach (var statusCode in statusCodes)
         {
-            // typeof(void), not the parameterless form. A response type whose Type is null is
-            // DISCARDED by the API description pipeline every OpenAPI generator reads, and the
-            // operation then falls back to an inferred 200 - so the declaration reaches the endpoint,
-            // reads correct at the call site, and publishes nothing. void is how the framework's own
-            // Produces(int) says "this status carries no body".
+            // typeof(void): the API description pipeline drops a null response type and publishes an inferred 200.
             builder.WithMetadata(new ProducesResponseTypeMetadata(statusCode, typeof(void)));
         }
     }

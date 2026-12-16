@@ -37,9 +37,7 @@ public class ScopeManager(IIssuerLocal<Dictionary<string, ScopeDefinition>> scop
 
         void Add(ScopeDefinition scope)
         {
-            // Merging rather than replacing keeps both parties whole: the host cannot strip a claim
-            // OIDC Core assigns to a standard scope, and the library cannot silently discard the
-            // claims the host attached to it - which is what a plain TryAdd used to do.
+            // Merged, not replaced: the host cannot strip a standard scope's claims, nor the library discard the host's.
             scopes[scope.Scope] = scopes.TryGetValue(scope.Scope, out var existing)
                 ? existing with { ClaimTypes = [.. existing.ClaimTypes.Union(scope.ClaimTypes, StringComparer.Ordinal)] }
                 : scope;

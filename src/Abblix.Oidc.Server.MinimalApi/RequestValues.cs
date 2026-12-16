@@ -24,9 +24,8 @@ internal readonly struct RequestValues(IQueryCollection query, IFormCollection? 
     {
         get
         {
-            // A parameter that takes one value and arrives in both is refused through Count. For one that may
-            // repeat, the form precedes the query, as the MVC composite value provider orders them
-            // (FormValueProviderFactory before QueryStringValueProviderFactory), so both hosts read the same entries
+            // A repeating parameter reads the form before the query, the order of the MVC composite value provider, so
+            // both hosts read the same entries.
             if (form is not null && form.TryGetValue(name, out var fromForm) && fromForm.Count > 0)
                 return fromForm;
 

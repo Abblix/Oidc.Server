@@ -18,19 +18,11 @@ using System.Threading.Tasks;
 
 namespace Abblix.Tests.Shared;
 
-/// <summary>
-/// Stands in for the web servers clients publish their metadata documents on: each URL answers what the test set for
-/// it, and every request is recorded.
-/// </summary>
 public sealed class MetadataDocumentOrigin : HttpMessageHandler
 {
     private readonly ConcurrentDictionary<string, Func<Task<HttpResponseMessage>>> _answers = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<HttpRequestMessage> _requests = new();
 
-    /// <summary>
-    /// Serves <paramref name="json"/> at <paramref name="url"/> as <c>application/json</c>, with
-    /// <paramref name="cacheControl"/> as its Cache-Control header when given.
-    /// </summary>
     public void Serve(string url, string json, string? cacheControl = null)
         => Answer(url, () =>
         {
@@ -44,31 +36,19 @@ public sealed class MetadataDocumentOrigin : HttpMessageHandler
             return response;
         });
 
-    /// <summary>
-    /// Answers <paramref name="url"/> with whatever <paramref name="answer"/> builds, once per request.
-    /// </summary>
     public void Answer(string url, Func<HttpResponseMessage> answer)
         => _answers[url] = () => Task.FromResult(answer());
 
-    /// <summary>
-    /// Answers <paramref name="url"/> with whatever <paramref name="answer"/> completes with, once per request, so a test
-    /// can hold a request open without holding a thread.
-    /// </summary>
+    // Asynchronous, so a test can hold a request open without holding a thread.
     public void AnswerAsync(string url, Func<Task<HttpResponseMessage>> answer) => _answers[url] = answer;
 
-    /// <summary>
-    /// Fails every request to <paramref name="url"/> as an unreachable host does.
-    /// </summary>
     public void Unreachable(string url) => Answer(url, () => throw new HttpRequestException("unreachable"));
 
-    /// <summary>The requests that reached the origin, in order.</summary>
     public IReadOnlyCollection<HttpRequestMessage> Requests => _requests;
 
-    /// <summary>How many requests reached <paramref name="url"/>.</summary>
     public int RequestsTo(string url)
         => _requests.Count(request => string.Equals(request.RequestUri?.AbsoluteUri, url, StringComparison.Ordinal));
 
-    /// <inheritdoc />
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         _requests.Enqueue(request);

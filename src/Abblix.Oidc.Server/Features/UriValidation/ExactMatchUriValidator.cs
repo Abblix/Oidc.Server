@@ -34,9 +34,8 @@ public sealed class ExactMatchUriValidator : IUriValidator
 		_ignoreQueryAndFragment = ignoreQueryAndFragment;
 		_validUri = validUri;
 
-		// A registered request URI may carry the hash of the file it names as its fragment, which changes with the
-		// file (OpenID Connect Dynamic Client Registration 1.0 section 2, request_uris), so in the ignoring mode the
-		// fragment is left out on the registered side as well
+		// A registered request_uri may carry the file's hash as a fragment (OpenID Connect Dynamic Client Registration
+		// 1.0 section 2), so ignoring mode drops it on the registered side too.
 		_components = ignoreQueryAndFragment switch
 		{
 			true => UriComponents.AbsoluteUri & ~UriComponents.Fragment,

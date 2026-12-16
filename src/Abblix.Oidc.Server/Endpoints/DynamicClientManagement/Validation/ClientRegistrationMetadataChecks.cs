@@ -34,24 +34,17 @@ internal static class ClientRegistrationMetadataChecks
     /// </summary>
     public static readonly ServiceDescriptor[] MetadataDocument =
     [
-        // On the values the client is registered with, a trusted statement's included, and before every check that
-        // fetches what the request names, so a client asking for a grant or a resource the host does not list costs
-        // no fetch
+        // On the registered values, a trusted statement's included, and before any check that fetches, so an unlisted
+        // grant or resource costs no fetch.
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, HostGrantedMetadataValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, RedirectUrisValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, PostLogoutRedirectUrisValidator>(),
-        // Server-level support gates run before the consistency check so the rejection message
-        // surfaces "this server doesn't support that" rather than the more confusing
-        // "your response_types/grant_types are inconsistent" from GrantTypeValidator.
-        // Scoped: these gates consume IEnumerable<IAuthorizationResponseBuilder> /
-        // IEnumerable<IGrantTypeInformer>, which include the scoped IdTokenResponseBuilder
-        // once EnableImplicitFlow() is called.
+        // Before the consistency check, so an unsupported type reads as such. Scoped, as these consume the scoped
+        // IdTokenResponseBuilder once EnableImplicitFlow() is called.
         ServiceDescriptor.Scoped<IClientRegistrationContextValidator, SupportedResponseTypeValidator>(),
         ServiceDescriptor.Scoped<IClientRegistrationContextValidator, SupportedGrantTypeValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, GrantTypeValidator>(),
-        // Fail-loud profile self-consistency: runs after the response/grant-type gates so an
-        // unsupported or inconsistent type is reported as such before this surfaces a
-        // profile-specific rejection.
+        // After the response and grant type gates, so their refusal is reported ahead of a profile's.
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, SecurityProfileValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, ScopeValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, SubjectTypeValidator>(),

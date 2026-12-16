@@ -14,10 +14,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.RandomGenerators;
 
-/// <summary>
-/// A generated client identifier takes the length the settings for new clients name when it is generated, so settings
-/// changed after the generator was built, as a configuration reload changes them, decide the next identifier.
-/// </summary>
 public class ClientIdGeneratorTests
 {
     [Fact]

@@ -94,10 +94,8 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddOidcMvc(
         this IServiceCollection services)
     {
-		// Both adapters registered means both will serve the OIDC endpoints, and the host finds out only when
-		// a request arrives and routing reports an ambiguity that names neither package. Caught here it names
-		// the call to remove. Only the registration is checked on this side: the presence of the Minimal API
-		// package maps nothing on its own, so it is the call, not the reference, that creates the conflict.
+		// Both adapters registered fail only on a request, with an ambiguity naming neither package. Only the call is
+		// checked here: the Minimal API package alone maps nothing.
 		TransportAdapterConflict.ThrowIfRegistered(
 			services,
 			TransportAdapterConflict.MinimalApiAdapterAssemblyName,
@@ -122,9 +120,7 @@ public static class ServiceCollectionExtensions
 
 		services.AddOptions<OidcRouteOptions>();
 
-		// AddOidcCors registers the shared, host-overridable default so the CORS policy the controllers
-		// reference with [EnableCors] resolves out of the box instead of only when the host defined it. Same
-		// policy and supplement/override contract as the Minimal API adapter. See AddOidcCors.
+		// The controllers' [EnableCors] names this policy, so it must resolve even when the host defined none.
 		services.AddOidcCors();
 
 		// Beside the host's description providers, never in place of one: it describes the library's mapped

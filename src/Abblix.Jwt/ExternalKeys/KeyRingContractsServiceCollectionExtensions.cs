@@ -21,9 +21,8 @@ internal static class KeyRingContractsServiceCollectionExtensions
     /// <param name="services">The service collection to add to.</param>
     internal static IServiceCollection AddKeyRingContracts(this IServiceCollection services)
     {
-        // Every contract reads the one registry of rings. A ring built anywhere else would be a SECOND ring: the
-        // refresh service would keep one current while every consumer read the other, which fails as a server
-        // publishing keys it never rotates.
+        // Every contract reads the one registry of rings: a ring built elsewhere would be a second ring, kept current
+        // while consumers read the other.
         services.TryAddSingleton<IKeyRings, KeyRings>();
         services.TryAddSingleton<IKeyRing>(serviceProvider =>
             serviceProvider.GetRequiredService<KeyRingRegistry>().Ring(KeyRingOptions.DefaultPartition));

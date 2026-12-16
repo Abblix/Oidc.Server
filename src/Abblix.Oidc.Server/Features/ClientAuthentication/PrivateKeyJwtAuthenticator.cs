@@ -93,10 +93,8 @@ public class PrivateKeyJwtAuthenticator(
         using var scope = Services.CreateScope();
         var tokenValidator = scope.ServiceProvider.GetRequiredService<IClientJwtValidator>();
 
-        // Stated rather than left to the default, because the requirements are this method's and not the
-        // validator's, which also reads request objects: the base class judges the type and the audience after
-        // validation, by RFC 10070 section 4. A private key signs asymmetrically, so an assertion signed with a
-        // shared secret is refused before its issuer is looked up
+        // The base class judges type and audience (RFC 10070 section 4). A private key signs asymmetrically, so a
+        // shared-secret signature is refused before its issuer is looked up.
         return await tokenValidator.ValidateAsync(
             tenant,
             client: null,

@@ -24,10 +24,6 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.LogoutNotification;
 
-/// <summary>
-/// Unit tests for <see cref="BackChannelLogoutNotifier"/> verifying back-channel logout notification
-/// per OpenID Connect Back-Channel Logout specification.
-/// </summary>
 public class BackChannelLogoutNotifierTests
 {
     private readonly Mock<ILogoutTokenService> _logoutTokenService;
@@ -42,11 +38,7 @@ public class BackChannelLogoutNotifierTests
             _logoutTokenService.Object, _logoutTokenSender.Object, NullLogger<BackChannelLogoutNotifier>.Instance);
     }
 
-    /// <summary>
-    /// A client whose key set its profile leaves nothing in to encrypt to cannot be sent a logout token it can read,
-    /// and one sent in the clear is one its profile forbids (FAPI 1.0 Part 2 section 8.6.1), so the notification is
-    /// not sent and the server goes on, rather than failing the logout as a server error.
-    /// </summary>
+    // No usable key to encrypt to: the token is not sent in the clear, and the logout does not fail.
     [Fact]
     public async Task NotifyClientAsync_ALogoutTokenTheClientCannotBeSent_IsNotSent()
     {
@@ -62,11 +54,7 @@ public class BackChannelLogoutNotifierTests
             s => s.SendBackChannelLogoutAsync(It.IsAny<ClientInfo>(), It.IsAny<EncodedJsonWebToken>()), Times.Never);
     }
 
-    /// <summary>
-    /// A logout token not sent is recorded as information, whatever the cause: the formatter that refused it has
-    /// already logged the cause at its level, and this record adds what that one cannot - that the user's logout did
-    /// not reach this client - without raising the same failure twice.
-    /// </summary>
+    // Information whatever the cause: the formatter that refused has already logged the cause at its own level.
     [Theory]
     [InlineData(ClientJwtRefusalCause.AlgorithmOutsideProfile, LogLevel.Information)]
     [InlineData(ClientJwtRefusalCause.NoTenantSigningKey, LogLevel.Information)]
@@ -132,58 +120,33 @@ public class BackChannelLogoutNotifierTests
         return new EncodedJsonWebToken(token, "encoded.jwt.token");
     }
 
-    /// <summary>
-    /// Verifies FrontChannelLogoutSupported is false.
-    /// Per OpenID Connect, BackChannelLogoutNotifier only supports back-channel logout.
-    /// </summary>
     [Fact]
     public void FrontChannelLogoutSupported_ShouldBeFalse()
     {
-        // Assert
         Assert.False(_notifier.FrontChannelLogoutSupported);
     }
 
-    /// <summary>
-    /// Verifies FrontChannelLogoutSessionSupported is false.
-    /// Per OpenID Connect, BackChannelLogoutNotifier does not support front-channel logout sessions.
-    /// </summary>
     [Fact]
     public void FrontChannelLogoutSessionSupported_ShouldBeFalse()
     {
-        // Assert
         Assert.False(_notifier.FrontChannelLogoutSessionSupported);
     }
 
-    /// <summary>
-    /// Verifies BackChannelLogoutSupported is true.
-    /// Per OpenID Connect Back-Channel Logout specification, this notifier supports back-channel logout.
-    /// </summary>
     [Fact]
     public void BackChannelLogoutSupported_ShouldBeTrue()
     {
-        // Assert
         Assert.True(_notifier.BackChannelLogoutSupported);
     }
 
-    /// <summary>
-    /// Verifies BackChannelLogoutSessionSupported is true.
-    /// Per OpenID Connect, back-channel logout with session support is enabled.
-    /// </summary>
     [Fact]
     public void BackChannelLogoutSessionSupported_ShouldBeTrue()
     {
-        // Assert
         Assert.True(_notifier.BackChannelLogoutSessionSupported);
     }
 
-    /// <summary>
-    /// Verifies successful notification when client has back-channel logout configured.
-    /// Per OpenID Connect Back-Channel Logout, logout token should be created and sent.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithBackChannelLogout_ShouldCreateAndSendLogoutToken()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext();
         var logoutToken = CreateLogoutToken();
@@ -196,10 +159,8 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(TestTenant.Matched, clientInfo, logoutContext),
             Times.Once);
@@ -208,33 +169,21 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies no action when client has no back-channel logout configured.
-    /// Per OpenID Connect, clients without back-channel logout should not be notified.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithoutBackChannelLogout_ShouldReturnEarly()
     {
-        // Arrange
         var clientInfo = CreateClientInfo(backChannelLogout: null);
         var logoutContext = CreateLogoutContext();
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         _logoutTokenService.VerifyNoOtherCalls();
         _logoutTokenSender.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies correct ClientInfo is passed to logout token service.
-    /// Token creation must use the correct client information.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_ShouldPassCorrectClientInfoToTokenService()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext();
         var logoutToken = CreateLogoutToken();
@@ -250,21 +199,14 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(It.IsAny<ClientInfo>(), It.IsAny<EncodedJsonWebToken>()))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.Same(clientInfo, capturedClientInfo);
     }
 
-    /// <summary>
-    /// Verifies correct LogoutContext is passed to logout token service.
-    /// Token creation must use the correct logout context information.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_ShouldPassCorrectLogoutContextToTokenService()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext();
         var logoutToken = CreateLogoutToken();
@@ -280,21 +222,14 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(It.IsAny<ClientInfo>(), It.IsAny<EncodedJsonWebToken>()))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.Same(logoutContext, capturedContext);
     }
 
-    /// <summary>
-    /// Verifies token creation happens before sending.
-    /// Per OpenID Connect, logout token must be created before transmission.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_ShouldCreateTokenBeforeSending()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext();
         var logoutToken = CreateLogoutToken();
@@ -310,21 +245,14 @@ public class BackChannelLogoutNotifierTests
             .Callback(() => callOrder.Add("send"))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.Equal(new[] { "create", "send" }, callOrder);
     }
 
-    /// <summary>
-    /// Verifies correct logout token is passed to sender.
-    /// The token created by token service must be sent to the client.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_ShouldPassCreatedTokenToSender()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext();
         var logoutToken = CreateLogoutToken();
@@ -340,21 +268,14 @@ public class BackChannelLogoutNotifierTests
             .Callback<ClientInfo, EncodedJsonWebToken>((_, t) => capturedToken = t)
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.Same(logoutToken, capturedToken);
     }
 
-    /// <summary>
-    /// Verifies handling of different session IDs.
-    /// Logout context with different session IDs should be processed correctly.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithDifferentSessionId_ShouldWork()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext(sessionId: "different_session_456");
         var logoutToken = CreateLogoutToken();
@@ -367,10 +288,8 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(
                 TestTenant.Matched,
@@ -379,14 +298,9 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies handling of different subject IDs.
-    /// Logout context with different subject IDs should be processed correctly.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithDifferentSubjectId_ShouldWork()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext(subjectId: "different_user_789");
         var logoutToken = CreateLogoutToken();
@@ -399,10 +313,8 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(
                 TestTenant.Matched,
@@ -411,14 +323,9 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies handling of different issuers.
-    /// Logout context with different issuers should be processed correctly.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithDifferentIssuer_ShouldWork()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext(issuer: "https://different.issuer.com");
         var logoutToken = CreateLogoutToken();
@@ -431,10 +338,8 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(
                 TestTenant.Matched,
@@ -443,14 +348,9 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies handling of different back-channel logout URIs.
-    /// Clients with different logout URIs should be notified correctly.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithDifferentLogoutUri_ShouldWork()
     {
-        // Arrange
         var logoutUri = new Uri("https://different.client.com/logout");
         var backChannelLogout = new BackChannelLogoutOptions(logoutUri, RequiresSessionId: true);
         var clientInfo = CreateClientInfo(backChannelLogout);
@@ -465,10 +365,8 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.Equal(logoutUri, clientInfo.BackChannelLogout!.Uri);
         _logoutTokenSender.Verify(
             s => s.SendBackChannelLogoutAsync(
@@ -477,14 +375,9 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies handling when RequiresSessionId is false.
-    /// Back-channel logout should work regardless of session requirement.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithRequiresSessionIdFalse_ShouldWork()
     {
-        // Arrange
         var backChannelLogout = new BackChannelLogoutOptions(
             new Uri("https://client.example.com/backchannel_logout"),
             RequiresSessionId: false);
@@ -500,10 +393,8 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.False(clientInfo.BackChannelLogout!.RequiresSessionId);
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(TestTenant.Matched, It.IsAny<ClientInfo>(), It.IsAny<LogoutContext>()),
@@ -513,14 +404,9 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies exception from token service is propagated.
-    /// Per defensive programming, exceptions should not be swallowed.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WhenTokenServiceThrows_ShouldPropagateException()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext();
         var exception = new InvalidOperationException("Token creation failed");
@@ -529,7 +415,6 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.CreateLogoutTokenAsync(TestTenant.Matched, It.IsAny<ClientInfo>(), It.IsAny<LogoutContext>()))
             .ThrowsAsync(exception);
 
-        // Act & Assert
         var thrownException = await Assert.ThrowsAsync<InvalidOperationException>(
             () => _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext));
 
@@ -537,14 +422,9 @@ public class BackChannelLogoutNotifierTests
         _logoutTokenSender.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies exception from token sender is propagated.
-    /// Per defensive programming, exceptions should not be swallowed.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WhenTokenSenderThrows_ShouldPropagateException()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext();
         var logoutToken = CreateLogoutToken();
@@ -558,7 +438,6 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(It.IsAny<ClientInfo>(), It.IsAny<EncodedJsonWebToken>()))
             .ThrowsAsync(exception);
 
-        // Act & Assert
         var thrownException = await Assert.ThrowsAsync<InvalidOperationException>(
             () => _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext));
 
@@ -568,14 +447,9 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies handling of HttpRequestException from token sender.
-    /// Network errors during token sending should be propagated.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WhenSenderThrowsHttpException_ShouldPropagateException()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext();
         var logoutToken = CreateLogoutToken();
@@ -589,19 +463,13 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(It.IsAny<ClientInfo>(), It.IsAny<EncodedJsonWebToken>()))
             .ThrowsAsync(exception);
 
-        // Act & Assert
         await Assert.ThrowsAsync<System.Net.Http.HttpRequestException>(
             () => _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext));
     }
 
-    /// <summary>
-    /// Verifies handling of TaskCanceledException from dependencies.
-    /// Timeout or cancellation should be propagated.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WhenOperationCanceled_ShouldPropagateException()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext();
         var exception = new TaskCanceledException("Operation canceled");
@@ -610,19 +478,13 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.CreateLogoutTokenAsync(TestTenant.Matched, It.IsAny<ClientInfo>(), It.IsAny<LogoutContext>()))
             .ThrowsAsync(exception);
 
-        // Act & Assert
         await Assert.ThrowsAsync<TaskCanceledException>(
             () => _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext));
     }
 
-    /// <summary>
-    /// Verifies multiple sequential calls work correctly.
-    /// Notifier should handle multiple logout events for different contexts.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_MultipleSequentialCalls_ShouldWork()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext1 = CreateLogoutContext(sessionId: "session_1", subjectId: "user_1");
         var logoutContext2 = CreateLogoutContext(sessionId: "session_2", subjectId: "user_2");
@@ -643,11 +505,9 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken2))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext1);
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext2);
 
-        // Assert
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(TestTenant.Matched, clientInfo, logoutContext1),
             Times.Once);
@@ -662,14 +522,9 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies multiple calls for different clients work correctly.
-    /// Notifier should handle logout events for multiple clients.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_ForDifferentClients_ShouldWork()
     {
-        // Arrange
         var clientInfo1 = new ClientInfo("client_1")
         {
             BackChannelLogout = new BackChannelLogoutOptions(
@@ -700,11 +555,9 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo2, logoutToken2))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo1, logoutContext);
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo2, logoutContext);
 
-        // Assert
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(TestTenant.Matched, It.IsAny<ClientInfo>(), It.IsAny<LogoutContext>()),
             Times.Exactly(2));
@@ -713,14 +566,9 @@ public class BackChannelLogoutNotifierTests
             Times.Exactly(2));
     }
 
-    /// <summary>
-    /// Verifies empty session ID is handled correctly.
-    /// Per OpenID Connect, session ID may be empty in some scenarios.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithEmptySessionId_ShouldWork()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext(sessionId: string.Empty);
         var logoutToken = CreateLogoutToken();
@@ -733,10 +581,8 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(
                 TestTenant.Matched,
@@ -745,14 +591,9 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies empty subject ID is handled correctly.
-    /// Edge case for logout context validation.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithEmptySubjectId_ShouldWork()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext(subjectId: string.Empty);
         var logoutToken = CreateLogoutToken();
@@ -765,10 +606,8 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(
                 TestTenant.Matched,
@@ -777,14 +616,9 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies LogoutContext with front-channel URIs is handled correctly.
-    /// Back-channel notifier should ignore front-channel URIs.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithFrontChannelUris_ShouldIgnoreThem()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext();
         logoutContext.FrontChannelLogoutRequestUris.Add(new Uri("https://front.example.com/logout"));
@@ -798,27 +632,19 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(TestTenant.Matched, It.IsAny<ClientInfo>(), It.IsAny<LogoutContext>()),
             Times.Once);
         _logoutTokenSender.Verify(
             s => s.SendBackChannelLogoutAsync(It.IsAny<ClientInfo>(), It.IsAny<EncodedJsonWebToken>()),
             Times.Once);
-        // Front-channel URIs should not affect back-channel notification
     }
 
-    /// <summary>
-    /// Verifies async behavior completes properly.
-    /// All async operations should complete successfully.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_ShouldCompleteAsynchronously()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var logoutContext = CreateLogoutContext();
         var logoutToken = CreateLogoutToken();
@@ -832,25 +658,18 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(It.IsAny<ClientInfo>(), It.IsAny<EncodedJsonWebToken>()))
             .Returns(Task.CompletedTask);
 
-        // Act
         var notifyTask = _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
         Assert.False(notifyTask.IsCompleted);
 
         tcs.SetResult(logoutToken);
         await notifyTask;
 
-        // Assert
         Assert.True(notifyTask.IsCompleted);
     }
 
-    /// <summary>
-    /// Verifies very long session ID is handled correctly.
-    /// Edge case for session identifier length.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithVeryLongSessionId_ShouldWork()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var longSessionId = new string('a', 1000);
         var logoutContext = CreateLogoutContext(sessionId: longSessionId);
@@ -864,10 +683,8 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(
                 TestTenant.Matched,
@@ -876,14 +693,9 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies special characters in session ID are handled correctly.
-    /// Session IDs may contain various characters.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithSpecialCharactersInSessionId_ShouldWork()
     {
-        // Arrange
         var clientInfo = CreateClientInfoWithBackChannelLogout();
         var sessionId = "session-123_456.789~abc";
         var logoutContext = CreateLogoutContext(sessionId: sessionId);
@@ -897,10 +709,8 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(
                 TestTenant.Matched,
@@ -909,14 +719,9 @@ public class BackChannelLogoutNotifierTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies HTTPS requirement for logout URI.
-    /// Per OpenID Connect security requirements, logout URIs should use HTTPS.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithHttpsUri_ShouldWork()
     {
-        // Arrange
         var httpsUri = new Uri("https://secure.client.com/logout");
         var backChannelLogout = new BackChannelLogoutOptions(httpsUri, RequiresSessionId: true);
         var clientInfo = CreateClientInfo(backChannelLogout);
@@ -931,24 +736,17 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.Equal("https", clientInfo.BackChannelLogout!.Uri.Scheme);
         _logoutTokenSender.Verify(
             s => s.SendBackChannelLogoutAsync(It.IsAny<ClientInfo>(), It.IsAny<EncodedJsonWebToken>()),
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies URI with query parameters is handled correctly.
-    /// Logout URIs may contain query parameters.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithQueryParametersInUri_ShouldWork()
     {
-        // Arrange
         var uriWithQuery = new Uri("https://client.example.com/logout?param=value");
         var backChannelLogout = new BackChannelLogoutOptions(uriWithQuery, RequiresSessionId: true);
         var clientInfo = CreateClientInfo(backChannelLogout);
@@ -963,24 +761,17 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.Contains("param=value", clientInfo.BackChannelLogout!.Uri.Query);
         _logoutTokenSender.Verify(
             s => s.SendBackChannelLogoutAsync(It.IsAny<ClientInfo>(), It.IsAny<EncodedJsonWebToken>()),
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies URI with fragment is handled correctly.
-    /// Logout URIs may contain fragments.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithFragmentInUri_ShouldWork()
     {
-        // Arrange
         var uriWithFragment = new Uri("https://client.example.com/logout#section");
         var backChannelLogout = new BackChannelLogoutOptions(uriWithFragment, RequiresSessionId: true);
         var clientInfo = CreateClientInfo(backChannelLogout);
@@ -995,24 +786,17 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo, logoutToken))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.Equal("#section", clientInfo.BackChannelLogout!.Uri.Fragment);
         _logoutTokenSender.Verify(
             s => s.SendBackChannelLogoutAsync(It.IsAny<ClientInfo>(), It.IsAny<EncodedJsonWebToken>()),
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies different client IDs are handled correctly.
-    /// Each client should be identified by its unique ID.
-    /// </summary>
     [Fact]
     public async Task NotifyClientAsync_WithDifferentClientIds_ShouldWork()
     {
-        // Arrange
         var clientInfo1 = new ClientInfo("client_abc_123")
         {
             BackChannelLogout = new BackChannelLogoutOptions(
@@ -1043,11 +827,9 @@ public class BackChannelLogoutNotifierTests
             .Setup(s => s.SendBackChannelLogoutAsync(clientInfo2, logoutToken2))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo1, logoutContext);
         await _notifier.NotifyClientAsync(SingleIssuer.Tenant, clientInfo2, logoutContext);
 
-        // Assert
         Assert.NotEqual(clientInfo1.ClientId, clientInfo2.ClientId);
         _logoutTokenService.Verify(
             s => s.CreateLogoutTokenAsync(TestTenant.Matched, It.IsAny<ClientInfo>(), It.IsAny<LogoutContext>()),

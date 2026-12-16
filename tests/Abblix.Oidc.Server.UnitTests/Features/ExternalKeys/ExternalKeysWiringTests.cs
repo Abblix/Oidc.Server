@@ -23,16 +23,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ExternalKeys;
 
-/// <summary>
-/// Pins the one part of external key custody that IS this server's own: which key provider answers, given where the
-/// host put its private halves. Everything else about the wiring - the placement choice, the guard that a custodian
-/// without one trips, the ordering against the crypto registration - belongs to Abblix.Jwt and is asserted there,
-/// once, against a stub custodian.
-/// </summary>
-/// <remarks>
-/// The selection is read at resolve rather than written at registration, which is what frees the placement call from
-/// having to run after this server's own. So each case here builds the container in a different order on purpose.
-/// </remarks>
+// The provider is chosen at resolve, not at registration, so the cases build the container in different orders
 public class ExternalKeysWiringTests
 {
     private static CustodianHeldKeys Keys => new() { SigningKeyName = "oidc-sign" };
@@ -114,10 +105,8 @@ public class ExternalKeysWiringTests
 
         using var provider = services.BuildServiceProvider();
 
-        // The placement decides which provider the LIBRARY would install, never that one must be installed: a host
-        // layering its own provider over the placement's is the documented way to cache the custodian's key list.
-        // Same, not merely "not the external one": anything wrapping the seam would satisfy the weaker assertion
-        // while the host's provider had in fact stopped answering.
+        // A host layering its own provider over the placement's is the documented way to cache the key list.
+        // Asserting Same, since anything wrapping the seam would pass "not the external one" yet silence it.
         Assert.Same(chosen, provider.GetRequiredService<IAuthServiceKeysProvider>());
     }
 
@@ -167,11 +156,8 @@ public class ExternalKeysWiringTests
         Assert.Equal(signingKey.KeyId, Assert.Single(served).KeyId);
     }
 
-    /// <summary>
-    /// The published key set is cached for the server's propagation window, so a key the server mints waits that
-    /// same window before it signs; a window set on the key ring alone would let a client with a warm cache meet a
-    /// key it has not seen.
-    /// </summary>
+    // The key set is cached for the server's window; a window set on the key ring alone would let a warm cache meet
+    // a key it has not seen
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -127,12 +127,8 @@ internal sealed class ClientIdMetadataDocumentReader(
         if (UriSchemes.WhyRefused(metadata, fetchOptions.CurrentValue.AllowedDestinations) is { } schemes)
             return MetadataDocumentFailure.Terminal(schemes);
 
-        // A ping or push notification is posted from the stored backchannel authentication request, where the client
-        // is no longer at hand, so its fetch could not be held to the special-purpose registries section 10.7 asks
-        // for. The backchannel grant goes with the mode, as any grant this server does not serve such a client, and
-        // the document is refused only when nothing is left of it. A client authenticating with none never holds the
-        // flow, so it loses the delivery mode and its endpoint too, whether it declares the grant or not, and is not
-        // refused for naming a mode of a flow it cannot have
+        // Ping and push post without the client at hand, so section 10.7 cannot hold that fetch: the CIBA grant goes
+        // with the mode. A "none" client never holds the flow, so it just loses the mode and endpoint.
         var notified = metadata.BackChannelTokenDeliveryMode is
             BackchannelTokenDeliveryModes.Ping or BackchannelTokenDeliveryModes.Push;
         var grantTypes = SupportedGrantTypes(metadata.GrantTypes, authenticationMethod);
@@ -143,11 +139,8 @@ internal sealed class ClientIdMetadataDocumentReader(
             .Where(responseType => IsServedBy(responseType, grantTypes))
             .ToArray();
 
-        // Section 6: the server "MUST filter the grant_types and response_types array-valued fields and find the
-        // intersection of what the Client ID Metadata Document declares and what the Authorization Servers supports.
-        // If the intersection of either of these two properties is empty, the Authorization Server MUST reject the
-        // request with invalid_client". An empty response_types declares a client that uses no authorization endpoint,
-        // and it is kept as it is
+        // Section 6: grant_types and response_types are intersected with what the server supports, rejected if empty;
+        // an empty response_types (no authorization endpoint) is kept as it is.
         if (grantTypes.Length == 0)
             return MetadataDocumentFailure.Terminal("this server supports none of its grant types");
 
@@ -225,10 +218,8 @@ internal sealed class ClientIdMetadataDocumentReader(
                 $"its {Parameters.TokenEndpointAuthMethod} is not among its {Parameters.TokenEndpointAuthMethodsSupported}");
         }
 
-        // "When a Client ID Metadata Document contains neither ... the authorization server MUST assume the token
-        // endpoint authentication method of none", and it "MUST NOT apply the default value of
-        // token_endpoint_auth_method defined in Section 2 of [RFC7591]". The singular member is read only without the
-        // list, which section 5 allows ("an authorization server MAY read the singular token_endpoint_auth_method")
+        // Neither member means "none", not the RFC 7591 section 2 default; the singular one is read only without the
+        // list (section 5).
         if (list is not null)
             return list;
 
@@ -250,16 +241,11 @@ internal sealed class ClientIdMetadataDocumentReader(
         if (declared.FirstOrDefault(method => SharedSecretMethods.Contains(method, StringComparer.Ordinal)) is { } secret)
             return MetadataDocumentFailure.Terminal($"it declares {secret}, a method built on a shared secret");
 
-        // Section 5 has the server "select one of the values ... that it supports", and section 5.1 shows the choice:
-        // a client declaring ["none", "private_key_jwt"] at a server supporting private_key_jwt "should use the
-        // private_key_jwt token endpoint authentication method". So a method proving the client is chosen over none,
-        // and none only when nothing else is supported
+        // Section 5.1: a method proving the client is chosen over "none", taken only when nothing else is supported.
         var chosen = declared.FirstOrDefault(method => method != ClientAuthenticationMethods.None && supported.Contains(method))
                      ?? declared.FirstOrDefault(method => method == ClientAuthenticationMethods.None && supported.Contains(method));
 
-        // "When an authorization server does not support any of the token endpoint authentication methods declared in
-        // the Client ID Metadata Document, the authorization server MUST abort the authorization request and token
-        // requests with invalid_client"
+        // The document requires a client with no supported authentication method refused as invalid_client.
         if (chosen is null)
             return MetadataDocumentFailure.Terminal("this server supports none of its client authentication methods");
 

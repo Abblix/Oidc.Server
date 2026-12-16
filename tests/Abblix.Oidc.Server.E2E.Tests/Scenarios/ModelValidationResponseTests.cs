@@ -15,15 +15,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end guard for the OAuth-shaped rendering of model-layer validation failures on the OIDC
-/// endpoints. A value that breaks a declarative <c>[AllowedValues]</c> constraint (here <c>prompt</c>) is
-/// rejected by <c>[ApiController]</c> model validation before the handler runs. The response must be the
-/// OAuth error envelope <c>{ "error": "invalid_request", ... }</c> served as <c>application/json</c>, not
-/// the framework-default <c>ValidationProblemDetails</c> (<c>application/problem+json</c>) that omits the
-/// <c>error</c> code OAuth/OIDC clients read. Without the <c>[ReturnsOidcInvalidRequest]</c> attribute on the
-/// controller this test fails: the problem+json body carries no <c>error</c> key and the wrong media type.
-/// </summary>
 public class ModelValidationResponseTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -42,9 +33,8 @@ public class ModelValidationResponseTests(TestFactory factory) : TestBase(factor
             [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
             [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
 
-            // Not one of the spec-fixed prompt values, so the generated model's [AllowedValues] rejects it
-            // at the model-binding layer, before redirect_uri is validated - hence a direct response, not a
-            // redirect with an error.
+            // Outside the spec's prompt values, so model validation rejects it before redirect_uri is checked:
+            // the answer is a direct response, not a redirect with an error.
             [AuthorizationRequest.Parameters.Prompt] = "bogus",
         });
 

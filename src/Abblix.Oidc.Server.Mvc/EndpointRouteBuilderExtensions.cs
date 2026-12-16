@@ -153,9 +153,8 @@ public static class EndpointRouteBuilderExtensions
                 }))
             .ToList();
 
-        // MVC orders a conventional route after every attribute route and Minimal API endpoint, and order is
-        // compared before how literal a path is, so a host pattern such as /{a}/{b} would take /connect/token. The
-        // order attribute routes have puts the library's literal paths back ahead of such a pattern.
+        // MVC orders conventional routes last, and order beats literalness, so a host pattern like /{a}/{b} would take
+        // /connect/token; attribute-route order restores precedence.
         var builder = new OidcControllersConventionBuilder(mapped);
         builder.Add(endpoint =>
         {

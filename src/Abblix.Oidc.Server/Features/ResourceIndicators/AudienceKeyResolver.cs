@@ -81,9 +81,8 @@ public class AudienceKeyResolver(
             if (keys.Length == 0)
                 continue;
 
-            // A set may also hold keys no token can be encrypted to (declaring a signing algorithm, one the host did
-            // not register or the profile forbids, or of a type the default algorithm does not fit), and the next one
-            // is taken; a resource holding only such keys still asks for encryption, so it is refused
+            // Keys no token can be encrypted to are skipped; a resource holding only those still asks for encryption, so it
+            // is refused.
             var key = keys
                     .Select(candidate => (Key: candidate,
                         Algorithm: issuer.EncryptionAlgorithmFor(profile, candidate, defaultAlgorithm)))

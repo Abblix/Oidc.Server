@@ -23,12 +23,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Licensing;
 
-/// <summary>
-/// How the license counts the addresses of a tenant the server's own catalog serves: the address it is served at now,
-/// and one it left no longer than one refresh period ago measured at the catalog's readings, count as the tenant, and
-/// so does, for one refresh period after the tenant's release, any address it was ever served at; any other address a
-/// definition of it names counts as an issuer of its own.
-/// </summary>
+// An address a tenant is served at, or left within one refresh period, counts as the tenant, as does any it was served
+// at for a period after its release; any other address a definition names is an issuer of its own
 [Collection(nameof(LicenseEnforcementTests))]
 public sealed class TenantAddressCountTests : IDisposable
 {
@@ -296,7 +292,6 @@ public sealed class TenantAddressCountTests : IDisposable
     private static TenantDefinition Entered(TenantDefinition served, string issuer)
         => new() { Id = served.Id, Issuer = new Uri(issuer), Generation = served.Generation };
 
-    /// <summary>A closing that takes a while, moving the clock on as it does.</summary>
     private sealed class SlowClosing(FakeTimeProvider time, TimeSpan takes) : ITenantClosing
     {
         public Task<IReadOnlyDictionary<TenantDefinition, Exception>> CloseAsync(
@@ -309,7 +304,6 @@ public sealed class TenantAddressCountTests : IDisposable
         }
     }
 
-    /// <summary>A closing that records what a request answered while a reading was closing a tenant.</summary>
     private sealed class CheckingClosing(Func<bool> check, List<bool> seen) : ITenantClosing
     {
         public Task<IReadOnlyDictionary<TenantDefinition, Exception>> CloseAsync(

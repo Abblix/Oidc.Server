@@ -66,9 +66,8 @@ public partial class EndSessionRequestProcessor(
 
 		var sessionId = authSession.SessionId;
 
-		// Nothing is ended until the end user answers. The value is issued for this session, so the answer it
-		// carries back cannot end another one, and it is issued here rather than at validation because only a
-		// request that reaches this point is one this server would otherwise have acted upon.
+		// Nothing is ended until the end user answers. The value is issued for this session, so its answer cannot end
+		// another, and only once the request would otherwise be acted upon.
 		if (request.ConfirmationRequired)
 		{
 			return new ConfirmationRequired(await confirmationStore.IssueAsync(tenant, sessionId));

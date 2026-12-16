@@ -54,9 +54,8 @@ internal sealed class TenantServicesStartupCheck(
                 "serving one issuer declares one - or register a store of tenants they can be added to.");
         }
 
-        // The tenant manager writes through the writer and then reads the store again, and the settings never hold what
-        // it wrote: it would report a tenant created, changed or removed that the server does not serve as told
-        // Asked whether one is registered rather than built, so a writer the host cannot build yet does not hide this
+        // The settings never hold what a writer writes, so changes would be reported but not served. Registration is
+        // asked rather than the writer built, so an unbuildable one is still caught.
         if (store is OptionsTenantStore && registrations.IsService(typeof(ITenantStoreWriter)))
         {
             failures.Add(

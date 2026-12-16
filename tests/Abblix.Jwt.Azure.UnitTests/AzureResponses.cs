@@ -11,14 +11,12 @@ using System.Text.Json;
 
 namespace Abblix.Jwt.Azure.UnitTests;
 
-/// <summary>Builders for the Key Vault JSON payloads the stub transport returns.</summary>
 internal static class AzureResponses
 {
     public static string Base64Url(byte[] bytes)
         => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    /// <summary>A public-only RSA key bundle, the shape <c>KeyClient.GetKey</c> and the crypto client's
-    /// just-in-time key download expect.</summary>
+    // The shape KeyClient.GetKey and the crypto client's just-in-time key download expect.
     public static string KeyBundle(Uri vaultUri, string keyName, RSAParameters publicKey)
         => JsonSerializer.Serialize(new
         {
@@ -33,7 +31,6 @@ internal static class AzureResponses
             attributes = new { enabled = true },
         });
 
-    /// <summary>A public-only P-256 EC key bundle, the shape the SDK expects for an EC key.</summary>
     public static string EcKeyBundle(Uri vaultUri, string keyName, ECParameters publicKey, string curve = "P-256")
         => JsonSerializer.Serialize(new
         {
@@ -49,25 +46,15 @@ internal static class AzureResponses
             attributes = new { enabled = true },
         });
 
-    /// <summary>A sign or decrypt result, both shaped <c>{ kid, value }</c> with a base64url value.</summary>
+    // Sign and decrypt results share this shape.
     public static string CryptoResult(Uri vaultUri, string keyName, byte[] value)
         => JsonSerializer.Serialize(new { kid = $"{vaultUri}keys/{keyName}/v1", value = Base64Url(value) });
 
-    /// <summary>A "get key versions" page: each version's identifier, creation time (Unix seconds) and enabled
-    /// flag, the shape <c>KeyClient.GetPropertiesOfKeyVersions</c> pages over.</summary>
+    // The page shape KeyClient.GetPropertiesOfKeyVersions reads; creation times are Unix seconds.
     public static string KeyVersionsList(Uri vaultUri, string keyName, params (string Version, long CreatedUnix)[] versions)
         => KeyVersionsList(
             vaultUri, keyName, versions.Select(v => (v.Version, (long?)v.CreatedUnix, true)).ToArray());
 
-    /// <summary>
-    /// The same page, with the two attributes an operator can actually change: whether a version is enabled, and
-    /// whether the vault reports a creation time at all.
-    /// </summary>
-    /// <remarks>
-    /// Both are load-bearing rather than decorative. Disabling a version is how a compromised key is taken out of
-    /// service, and a version with no creation time cannot be placed in the rotation order. Neither can be
-    /// expressed by the simpler overload, which is why the paths that honour them went untested.
-    /// </remarks>
     public static string KeyVersionsList(
         Uri vaultUri, string keyName, params (string Version, long? CreatedUnix, bool Enabled)[] versions)
         => JsonSerializer.Serialize(new

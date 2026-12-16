@@ -18,9 +18,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <summary>
-/// Server-issued nonces - the DPoP-Nonce a client echoes back - under multi-tenancy.
-/// </summary>
 public sealed class TenantNonceTests : IDisposable
 {
     private readonly ServiceProvider _provider = new ServiceCollection()
@@ -35,10 +32,7 @@ public sealed class TenantNonceTests : IDisposable
     private static TenantDefinition Tenant(string tenantId)
         => new() { Id = tenantId, Issuer = new Uri($"https://auth.example.com/tenants/{tenantId}") };
 
-    /// <summary>
-    /// Each tenant signs its nonces with a secret of its own, so one tenant's nonce is not proof of freshness at
-    /// another - and still is at the tenant that issued it.
-    /// </summary>
+    // Each tenant signs nonces with its own secret, so one tenant's nonce proves no freshness at another.
     [Fact]
     public async Task ANonceIssuedByOneTenant_FailsAtAnother_AndHoldsAtItsOwn()
     {

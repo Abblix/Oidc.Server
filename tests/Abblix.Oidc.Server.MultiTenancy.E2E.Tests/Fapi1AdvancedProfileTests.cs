@@ -40,14 +40,6 @@ using RegistrationParameters = Abblix.Oidc.Server.Model.ClientRegistrationReques
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A tenant holding its clients to FAPI 1.0 Advanced refuses at the authorization endpoint what that profile does
-/// not admit, and lets through the same request with the one thing it lacked put back.
-/// </summary>
-/// <remarks>
-/// Every request reaches the endpoint unauthenticated, so one the endpoint accepts is sent on to the login page;
-/// that redirect is what tells an accepted request from a refused one.
-/// </remarks>
 public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -60,15 +52,9 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
 
     private static readonly RsaJsonWebKey ClientKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 
-    /// <summary>
-    /// The certificate the client presents over mutual TLS, which its access tokens are bound to.
-    /// </summary>
     private static readonly X509Certificate2 ClientCertificate = CreateCertificate();
 
-    /// <summary>
-    /// The request header that stands in, in this test server, for the client presenting its certificate in the TLS
-    /// handshake.
-    /// </summary>
+    // The test server has no TLS handshake, so this header stands in for the client presenting its certificate.
     private const string PresentsCertificate = "X-Test-Presents-Certificate";
 
     private static X509Certificate2 CreateCertificate()
@@ -79,19 +65,10 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         return request.CreateSelfSigned(now.AddMinutes(-5), now.AddDays(1));
     }
 
-    /// <summary>
-    /// The tenant's key a client encrypts its request objects to.
-    /// </summary>
     private static readonly RsaJsonWebKey EncryptionKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption);
 
-    /// <summary>
-    /// A resource publishing an encryption key that declares RSA1_5, which FAPI 1.0 Part 2 section 8.6.1 forbids.
-    /// </summary>
     private const string Rsa1_5Resource = "https://legacy-api.example.com";
 
-    /// <summary>
-    /// A resource publishing an encryption key that declares RSA-OAEP-256, which the profile admits.
-    /// </summary>
     private const string OaepResource = "https://api.example.com";
 
     private static ResourceDefinition PublishingAKeyFor(string resource, string keyManagement)
@@ -128,10 +105,8 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
     private HttpClient? _http;
     private readonly EndUser _endUser = new();
 
-    /// <summary>
-    /// The end user, signed in only where a test says so: a conformant request without a session reaches the login
-    /// page, and a refused one reaches its error only once somebody is signed in (RFC 9700 section 4.11.2).
-    /// </summary>
+    // Signed in only where a test says so: an accepted request without a session reaches the login page, while a
+    // refused one shows its error only to a signed-in user (RFC 9700 section 4.11.2).
     private sealed class EndUser : IAuthSessionService
     {
         public bool SignedIn { get; set; }
@@ -216,10 +191,6 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         TlsClientCertificateBoundAccessTokens = true,
     };
 
-    /// <summary>
-    /// The request a conformant client sends: code with the JWT response mode, the openid scope and a nonce, in a
-    /// request object addressed to the issuer, signed PS256, living five minutes.
-    /// </summary>
     private static JsonObject ConformantRequest() => new()
     {
         [AuthorizationRequest.Parameters.ClientId] = ClientId,
@@ -231,11 +202,7 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         [AuthorizationRequest.Parameters.Nonce] = "nonce-1",
     };
 
-    /// <summary>
-    /// Signs <paramref name="parameters"/> into a request object and sends it to the authorization endpoint by
-    /// value, with the client_id and response_type duplicates RFC 9101 section 5 and OpenID Connect Core section 6.1
-    /// expect outside it.
-    /// </summary>
+    // client_id and response_type are repeated outside the object (RFC 9101 section 5, OpenID Connect Core section 6.1).
     private async Task<HttpResponseMessage> AuthorizeAsync(
         JsonObject parameters,
         string algorithm = SigningAlgorithms.PS256,
@@ -256,9 +223,6 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         return await _http!.GetAsync(Acme + "/connect/authorize?" + query, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// <paramref name="parameters"/> signed into a request object with the client's key, living five minutes.
-    /// </summary>
     private async Task<string> RequestObjectAsync(
         JsonObject parameters,
         string algorithm = SigningAlgorithms.PS256,
@@ -290,9 +254,6 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             : await creator.IssueAsync(token, ClientKey, EncryptionKey.Sanitize(includePrivateKeys: false), keyManagement);
     }
 
-    /// <summary>
-    /// A private_key_jwt client authentication assertion (OpenID Connect Core section 9) addressed to the issuer.
-    /// </summary>
     private async Task<string> ClientAssertionAsync(string algorithm = SigningAlgorithms.PS256)
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -313,10 +274,6 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             ClientKey);
     }
 
-    /// <summary>
-    /// Pushes <paramref name="parameters"/> as a signed request object to the pushed authorization request endpoint,
-    /// the client authenticating with a PS256 assertion.
-    /// </summary>
     private async Task<HttpResponseMessage> PushAsync(JsonObject parameters)
         => await _http!.PostAsync(
             Acme + "/connect/par",
@@ -329,11 +286,6 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             }),
             TestContext.Current.CancellationToken);
 
-    /// <summary>
-    /// The error the response carries, wherever the endpoint put it: in the redirect's query or fragment, inside
-    /// the JWT a JWT response mode wraps it in, or in the body of a response sent to the browser; null when it
-    /// carries none.
-    /// </summary>
     private static async Task<string?> ErrorOf(HttpResponseMessage response)
     {
         if (response.Headers.Location is { } location)
@@ -359,9 +311,6 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             : null;
     }
 
-    /// <summary>
-    /// What an accepted request ends in here: a redirect to the login page, since nobody is signed in.
-    /// </summary>
     private static async Task AssertSentToLogin(HttpResponseMessage response)
     {
         var location = Assert.IsType<Uri>(response.Headers.Location);
@@ -369,21 +318,14 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         Assert.True(path.EndsWith(LoginPath, StringComparison.Ordinal), $"{response.StatusCode}, error {await ErrorOf(response)}");
     }
 
-    /// <summary>
-    /// The conformant request is accepted, which is what makes every refusal below the refusal of the one thing
-    /// changed in it.
-    /// </summary>
+    // The control: this request is accepted, so a refusal of a variant of it is the refusal of what was changed.
     [Fact]
     public async Task TheConformantRequest_IsAccepted()
     {
         await AssertSentToLogin(await AuthorizeAsync(ConformantRequest()));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2 requires "the response_type value code id_token, or the response_type value
-    /// code in conjunction with the response_mode value jwt", so plain code, whose response nothing signs, is
-    /// refused.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2 requires code id_token, or code with response_mode jwt, so plain code is refused.
     [Fact]
     public async Task PlainCode_WithoutTheJwtResponseMode_IsRefused()
     {
@@ -395,12 +337,8 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidRequest, await ErrorOf(await AuthorizeAsync(request)));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 1 section 6.2.1 has the protected resource "set the response header x-fapi-interaction-id to the
-    /// value received from the corresponding FAPI client request header", and a UserInfo request the binder refuses
-    /// before any token is read is answered under the tenant's profile with the value the client sent, and with a
-    /// UUID of the server's own where it sent none.
-    /// </summary>
+    // FAPI 1.0 Part 1 section 6.2.1 requires x-fapi-interaction-id, even on a UserInfo request refused before its
+    // token is read.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -423,10 +361,7 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             Assert.True(Guid.TryParseExact(answered, "D", out _), answered);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2 requires "the aud claim in the request object to be, or to be an array
-    /// containing, the OP's Issuer Identifier URL", so an object naming no audience is refused.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2 requires the request object's aud to be or contain the OP's Issuer Identifier.
     [Fact]
     public async Task ARequestObjectWithoutAudience_IsRefused()
     {
@@ -435,11 +370,8 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             await ErrorOf(await AuthorizeAsync(ConformantRequest(), addressedToTheIssuer: false)));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 1 section 5.2.2.2, taken in by Part 2 section 5.2.2: "If the client requests the openid scope,
-    /// the authorization server shall require the nonce parameter". Code with the JWT response mode returns no ID
-    /// token from the authorization endpoint, so OpenID Connect Core alone would let this request through.
-    /// </summary>
+    // FAPI 1.0 Part 1 section 5.2.2.2 requires nonce with the openid scope; OpenID Connect Core alone would admit this
+    // code request, whose authorization endpoint returns no ID token.
     [Fact]
     public async Task OpenIdScopeWithoutNonce_IsRefused()
     {
@@ -451,10 +383,7 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidRequest, await ErrorOf(await AuthorizeAsync(request)));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.6: "For JWS, both clients and authorization servers shall use PS256 or ES256
-    /// algorithms", so a request object signed RS256 is refused although the client's key verifies it.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6 admits PS256 or ES256 only, so RS256 is refused although the client's key verifies it.
     [Fact]
     public async Task ARequestObjectSignedRs256_IsRefused()
     {
@@ -463,11 +392,7 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             await ErrorOf(await AuthorizeAsync(ConformantRequest(), SigningAlgorithms.RS256)));
     }
 
-    /// <summary>
-    /// The same holds for the client authentication assertion at the token endpoint: one signed RS256 does not
-    /// authenticate the client, while one signed PS256 does, and the request goes on to be refused for the code it
-    /// carries, which no authorization issued.
-    /// </summary>
+    // PS256 authenticates and is then refused for its code, which no authorization issued: the control for RS256.
     [Theory]
     [InlineData(SigningAlgorithms.RS256, ErrorCodes.InvalidClient)]
     [InlineData(SigningAlgorithms.PS256, ErrorCodes.InvalidGrant)]
@@ -494,14 +419,8 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         Assert.Equal(expectedError, await ErrorOf(response));
     }
 
-    /// <summary>
-    /// The request header RFC 9449 section 4.1 carries a DPoP proof in.
-    /// </summary>
     private const string DPoPHeader = "DPoP";
 
-    /// <summary>
-    /// A DPoP proof (RFC 9449 section 4.2) for one request, signed with a fresh key carried in its header.
-    /// </summary>
     private async Task<string> DPoPProofAsync(HttpMethod method, Uri target, string algorithm = SigningAlgorithms.ES256)
     {
         JsonWebKey key = algorithm == SigningAlgorithms.ES256
@@ -523,11 +442,7 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         return await _app!.Services.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(proof, key);
     }
 
-    /// <summary>
-    /// A client put into the store after startup, at the RS256 defaults no startup check saw, is refused at the
-    /// authorization endpoint before the server signs anything for it: FAPI 1.0 Part 2 section 8.6 names PS256 and
-    /// ES256 for what the server signs.
-    /// </summary>
+    // A client stored after startup escapes the startup check, so the authorization endpoint itself refuses it.
     [Fact]
     public async Task AStoredClientAtTheRs256Defaults_IsRefusedAtTheAuthorizationEndpoint()
     {
@@ -551,10 +466,6 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.UnauthorizedClient, await ErrorOf(await AuthorizeAsync(request, clientId: storedClientId)));
     }
 
-    /// <summary>
-    /// A client registering at this tenant without naming its signature algorithms is given one the tenant's RSA key
-    /// produces and FAPI 1.0 Part 2 section 8.6 admits, and the registration response says which.
-    /// </summary>
     [Fact]
     public async Task ARegistrationNamingNoAlgorithm_IsGivenOneTheTenantsKeyProduces()
     {
@@ -586,11 +497,7 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             registered[RegistrationParameters.AuthorizationSignedResponseAlg]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A tenant holding only a P-256 key and declaring a client configured for PS256 does not start: no key of it
-    /// produces the algorithm, and the first ID token would otherwise fail as a server error. The same tenant with the
-    /// client configured for ES256 starts, which is what shows the refusal is about the algorithm.
-    /// </summary>
+    // The ES256 row is the control: the same P-256 tenant starts, so the refusal is about the algorithm.
     [Theory]
     [InlineData(SigningAlgorithms.PS256, false)]
     [InlineData(SigningAlgorithms.ES256, true)]
@@ -636,11 +543,7 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             Assert.IsType<Microsoft.Extensions.Options.OptionsValidationException>(start);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 1 section 5.2.2.3, taken in by Part 2 section 5.2.2: "If the client does not requests the openid
-    /// scope, the authorization server shall require the state parameter". A request naming no openid scope is
-    /// refused without state and accepted with it.
-    /// </summary>
+    // FAPI 1.0 Part 1 section 5.2.2.3 requires state when the client does not request the openid scope.
     [Theory]
     [InlineData(null, ErrorCodes.InvalidRequest)]
     [InlineData("state-1", null)]
@@ -662,13 +565,8 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             Assert.Equal(expectedError, await ErrorOf(response));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2 has the server "only use the parameters included in the signed request object", so
-    /// a scope sent only outside the object is not the request's, and RFC 6749 section 3.3 lets the server refuse a
-    /// request naming no scope rather than serve a default. The object is what is wrong, and RFC 9101 section 7 defines
-    /// invalid_request_object as "The request parameter contains an invalid Request Object": refused so by value with
-    /// the scope outside it, and pushed with a code challenge, so the scope is all it lacks.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2 takes parameters from the signed object only, so a scope sent outside does not
+    // count; the pushed case carries a code challenge, so the scope is all it lacks.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -692,11 +590,7 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidRequestObject, await ErrorOf(response));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2: the server "shall require PAR requests, if supported, to use PKCE (RFC7636) with
-    /// S256 as the code challenge method". A pushed request without a code challenge is refused; the same request with
-    /// an S256 challenge is accepted.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2 requires PKCE with S256 on pushed requests.
     [Theory]
     [InlineData(false, HttpStatusCode.BadRequest)]
     [InlineData(true, HttpStatusCode.Created)]
@@ -716,10 +610,7 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             Assert.Equal(ErrorCodes.InvalidRequest, await ErrorOf(response));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 1 section 5.2.2: "shall require redirect URIs to use the https scheme". A tenant declaring a FAPI
-    /// 1.0 Advanced client with an http loopback redirect URI does not start; the same client with an https one does.
-    /// </summary>
+    // FAPI 1.0 Part 1 section 5.2.2 requires redirect URIs to use the https scheme.
     [Theory]
     [InlineData("http://127.0.0.1:8080/cb", false)]
     [InlineData("https://client.example.com/cb", true)]
@@ -764,11 +655,7 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             Assert.IsType<Microsoft.Extensions.Options.OptionsValidationException>(start);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.6.1: "For JWE, both clients and authorization servers shall not use the RSA1_5
-    /// algorithm". A request object encrypted to the tenant with RSA1_5 is refused, the same object encrypted with
-    /// RSA-OAEP-256 is accepted.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6.1 forbids RSA1_5 for JWE.
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.Rsa1_5, ErrorCodes.InvalidRequestObject)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256, null)]
@@ -782,12 +669,8 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
             Assert.Equal(expectedError, await ErrorOf(response));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.2: protected resources "shall only support sender-constrained access tokens via MTLS",
-    /// so a client held to FAPI 1.0 Advanced is not issued a DPoP-bound token: a token request carrying a DPoP proof is
-    /// refused with invalid_request whatever its algorithm, while the same request with the client's certificate and no
-    /// proof goes on to be refused for its code.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.2 admits MTLS-bound tokens only, so any DPoP proof is refused; the request without one
+    // is refused for its code instead.
     [Theory]
     [InlineData(SigningAlgorithms.RS256, ErrorCodes.InvalidRequest)]
     [InlineData(SigningAlgorithms.ES256, ErrorCodes.InvalidRequest)]
@@ -817,13 +700,8 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         Assert.Equal(expectedError, await ErrorOf(response));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 1 section 5.2.2, taken in by Part 2 section 5.2.2: the server "shall return an invalid_client error
-    /// as defined in 5.2 of RFC6749 when mis-matched client identifiers were provided through the client
-    /// authentication methods that permits sending the client identifier in more than one way". A token request naming
-    /// another client_id beside an assertion this client signed is refused with invalid_client; naming its own goes on to
-    /// be refused for its code.
-    /// </summary>
+    // FAPI 1.0 Part 1 section 5.2.2 requires invalid_client for mismatched client identifiers; the matching id is
+    // the control.
     [Theory]
     [InlineData("someone-else", ErrorCodes.InvalidClient)]
     [InlineData(ClientId, ErrorCodes.InvalidGrant)]
@@ -848,10 +726,8 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         Assert.Equal(expectedError, await ErrorOf(response));
     }
 
-    /// <summary>
-    /// The algorithm the server signs its own tokens with, which FAPI 1.0 Part 2 section 8.6 holds to PS256 or ES256 as
-    /// it holds what the server signs for a client; the RS256 default keeps a FAPI tenant from starting.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6 holds service tokens to PS256 or ES256, and the RS256 default stops the tenant
+    // starting.
     private static void SignServiceTokensWithPs256(OidcOptions options)
     {
         options.ServiceTokens.AccessToken.Signing.Algorithm = SigningAlgorithms.PS256;
@@ -860,11 +736,8 @@ public sealed class Fapi1AdvancedProfileTests : IAsyncLifetime
         options.ServiceTokens.InitialAccessToken.Signing.Algorithm = SigningAlgorithms.PS256;
     }
 
-    /// <summary>
-    /// RFC 8707 section 2: invalid_target answers a resource that is "invalid, missing, unknown, or malformed". One
-    /// whose published encryption key would have the access token encrypted with RSA1_5, which FAPI 1.0 Part 2 section
-    /// 8.6.1 forbids, is answered so with HTTP 400; one publishing an RSA-OAEP-256 key is issued its token.
-    /// </summary>
+    // RFC 8707 section 2: invalid_target covers a resource whose key would encrypt the access token with RSA1_5, which
+    // FAPI 1.0 Part 2 section 8.6.1 forbids.
     [Theory]
     [InlineData(Rsa1_5Resource, HttpStatusCode.BadRequest, ErrorCodes.InvalidTarget)]
     [InlineData(OaepResource, HttpStatusCode.OK, null)]

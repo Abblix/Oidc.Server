@@ -10,21 +10,13 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// Pins what the loader promises a server that somebody else's requests make it read from: one read for every caller
-/// arriving together, no new read within the hold after one finished, succeeded or failed, and a new read once the
-/// hold has passed. The number of loads started is the assertion each test is judged by.
-/// </summary>
 public class CoalescingLoaderTests
 {
     private const string Key = "https://issuer.example.com/jwks";
 
     private static readonly TimeSpan Hold = TimeSpan.FromSeconds(30);
 
-    /// <summary>
-    /// Callers arriving while a load runs wait for that load instead of starting their own, and all of them get
-    /// what it produced. No hold is given, so only the sharing of the load in flight can keep the count at one.
-    /// </summary>
+    // No hold is given, so only the sharing of the load in flight can keep the count at one.
     [Fact]
     public async Task CallersArrivingTogether_ShareOneLoad()
     {
@@ -47,10 +39,7 @@ public class CoalescingLoaderTests
         Assert.Equal(1, loads);
     }
 
-    /// <summary>
-    /// A hold longer than any timer allows is served rather than refused, so a host turning the hold up to its
-    /// maximum to mean "never again" gets exactly that.
-    /// </summary>
+    // A host turns the hold up to its maximum to mean "never load again", which is longer than any timer allows.
     [Fact]
     public async Task AHoldOfTheLongestTimeSpan_IsServed()
     {
@@ -63,10 +52,7 @@ public class CoalescingLoaderTests
         Assert.Equal(1, loads);
     }
 
-    /// <summary>
-    /// A load that fails after every caller stopped waiting leaves no exception unobserved, which a host logging
-    /// unobserved task exceptions would otherwise report for every such failure.
-    /// </summary>
+    // A host logging unobserved task exceptions would otherwise report every load that failed with nobody waiting.
     [Fact]
     public async Task AFailureNobodyWaitsFor_IsNotReportedAsUnobserved()
     {
@@ -103,10 +89,7 @@ public class CoalescingLoaderTests
         }
     }
 
-    /// <summary>
-    /// Starts a load whose only caller gives up, and returns what completes it. The loader is not returned, so once
-    /// the load has failed nothing but the finalizer can reach its task.
-    /// </summary>
+    // The loader is not returned, so once the load has failed nothing but the finalizer can reach its task.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task<TaskCompletionSource<string>> StartAndAbandonALoadAsync()
     {
@@ -122,10 +105,7 @@ public class CoalescingLoaderTests
         return pending;
     }
 
-    /// <summary>
-    /// A failed load is served to the callers after it for the hold, so a server that is down is not asked again by
-    /// every request; once the hold has passed, the next caller loads again.
-    /// </summary>
+    // A server that is down must not be asked again by every request.
     [Fact]
     public async Task AFailedLoad_IsServedForTheHold_AndLoadedAgainAfterIt()
     {
@@ -147,10 +127,6 @@ public class CoalescingLoaderTests
         Assert.Equal(2, loads);
     }
 
-    /// <summary>
-    /// A successful load is served for the hold and not after it, so a caller asking once the hold has passed reads
-    /// the document as it is then.
-    /// </summary>
     [Fact]
     public async Task ASuccessfulLoad_IsServedForTheHold_AndLoadedAgainAfterIt()
     {
@@ -167,10 +143,7 @@ public class CoalescingLoaderTests
         Assert.Equal("key-set-2", await loader.LoadAsync(Key, Load, Hold, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// The hold starts when the load completes, so a load slower than the hold is still served to the caller right
-    /// after it.
-    /// </summary>
+    // A hold counted from the start of the load would never serve a load slower than the hold.
     [Fact]
     public async Task TheHold_StartsWhenTheLoadCompletes()
     {
@@ -193,9 +166,6 @@ public class CoalescingLoaderTests
         Assert.Equal(1, loads);
     }
 
-    /// <summary>
-    /// With no hold, callers arriving while a load runs still share it, and the next caller after it loads again.
-    /// </summary>
     [Fact]
     public async Task NoHold_SharesTheLoadInFlight_AndHoldsNothingAfterIt()
     {
@@ -218,9 +188,6 @@ public class CoalescingLoaderTests
         Assert.Equal(2, loads);
     }
 
-    /// <summary>
-    /// A caller giving up ends its own wait only: the load goes on for the others, and is not started again for them.
-    /// </summary>
     [Fact]
     public async Task ACallerCancelling_DoesNotCancelTheLoadForTheOthers()
     {
@@ -244,9 +211,6 @@ public class CoalescingLoaderTests
         Assert.Equal(1, loads);
     }
 
-    /// <summary>
-    /// Loads of different keys do not wait for or serve each other.
-    /// </summary>
     [Fact]
     public async Task DifferentKeys_LoadSeparately()
     {

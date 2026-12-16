@@ -21,15 +21,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A client exchanging tokens addressed to it as a resource server exchanges another client's access token issued for
-/// its location, and no access token whose request named no resource.
-/// </summary>
 public class CrossClientTokenExchangeTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// An access token another client obtained for the resource server's location is exchanged by the resource server.
-    /// </summary>
     [Fact]
     public async Task AnAccessTokenForTheClientsLocation_IsExchanged()
     {
@@ -43,10 +36,7 @@ public class CrossClientTokenExchangeTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.OK, status);
     }
 
-    /// <summary>
-    /// An access token another client obtained naming no resource is addressed to this server, not to the resource
-    /// server, and is not exchanged by it.
-    /// </summary>
+    // A token whose request named no resource is addressed to this server, not to the resource server.
     [Fact]
     public async Task AnAccessTokenNamingNoResource_IsNotExchanged()
     {
@@ -60,10 +50,8 @@ public class CrossClientTokenExchangeTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.BadRequest, status);
     }
 
-    /// <summary>
-    /// A client naming the issuer as its location would be the resource server of every access token whose request
-    /// named no resource, so a host declaring one does not start, and the client exchanges no such token.
-    /// </summary>
+    // A client naming the issuer as its location would be the resource server of every token whose
+    // request named no resource, so the host does not start.
     [Fact]
     public async Task AHostWhoseClientNamesTheIssuerAsItsLocation_DoesNotStart()
     {

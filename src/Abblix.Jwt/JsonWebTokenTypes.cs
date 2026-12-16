@@ -42,13 +42,8 @@ public static class JsonWebTokenTypes
 	/// </remarks>
 	public const string AccessToken = "at+jwt";
 
-	// There is deliberately no value here for the ID token. OpenID Connect Core 1.0 never mentions the typ
-	// header parameter at all, so nothing standard exists to use, and a vendor value would be one no relying
-	// party reads: neither of the well-known .NET providers types an ID token either, both leaving the
-	// generic JWT that the JWT library writes. What a vendor value does instead is break at a version
-	// boundary - an ID token issued before a rename is refused after it, which is how RP-initiated logout
-	// stopped working across two servers of different builds. Every kind this class names is listed
-	// in Known below, and an ID token is recognized by not being one of them.
+	// No value for the ID token on purpose: OpenID Connect Core 1.0 defines no typ for it, and a vendor value
+	// breaks across builds. An ID token is recognized by being none of the kinds in Known.
 
 	/// <summary>
 	/// The "LogoutToken" JWT type is used in the context of OpenID Connect for single logout functionality.

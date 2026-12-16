@@ -28,16 +28,6 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof that a host granting new clients offline access without <c>prompt=consent</c>
-/// (<see cref="NewClientOptions.OfflineAccess"/>) gives a client registering itself a refresh token from an
-/// authorization request that does not ask for consent, both an OpenID Connect one and a plain OAuth 2.0 one, while a
-/// client asking for less at registration is held to what it asked for.
-/// </summary>
-/// <remarks>
-/// The host's default, which keeps such a client to <c>prompt=consent</c>, is proven by
-/// <see cref="OfflineAccessTests"/>.
-/// </remarks>
 public class NewClientOfflineAccessTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -52,10 +42,8 @@ public class NewClientOfflineAccessTests(TestFactory factory) : TestBase(factory
         Assert.Equal(OfflineAccess.Allowed, OfflineAccessOf(registered));
     }
 
-    /// <summary>
-    /// OpenID Connect Core 1.0 section 11 waives prompt=consent where "other conditions for processing the request
-    /// permitting offline access" are in place, and the host's grant is that condition for the client.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 11 waives prompt=consent where "other conditions for processing the request
+    // permitting offline access" are in place; the host's grant is that condition.
     [Fact]
     public async Task AnOpenIdRequestForOfflineAccess_WithoutConsentPrompt_IsIssuedARefreshToken()
     {
@@ -69,10 +57,7 @@ public class NewClientOfflineAccessTests(TestFactory factory) : TestBase(factory
         Assert.NotNull(tokens[TokenResponse.Parameters.RefreshToken]);
     }
 
-    /// <summary>
-    /// A request without openid is a plain OAuth 2.0 one, where issuing a refresh token is the authorization server's
-    /// discretion (RFC 6749 section 1.5), and the host's grant decides it the same way.
-    /// </summary>
+    // Without openid, issuing a refresh token is at the server's discretion (RFC 6749 section 1.5).
     [Fact]
     public async Task APlainOAuthRequestForOfflineAccess_WithoutConsentPrompt_IsIssuedARefreshToken()
     {
@@ -87,10 +72,6 @@ public class NewClientOfflineAccessTests(TestFactory factory) : TestBase(factory
         Assert.NotNull(tokens[TokenResponse.Parameters.RefreshToken]);
     }
 
-    /// <summary>
-    /// A client asking for offline access with prompt=consent is registered with it under a host granting more, and its
-    /// request without prompt=consent has offline_access ignored, as with the host's default.
-    /// </summary>
     [Fact]
     public async Task AClientAskingForLess_IsHeldToWhatItAskedFor()
     {
@@ -110,9 +91,6 @@ public class NewClientOfflineAccessTests(TestFactory factory) : TestBase(factory
         Assert.Null(tokens[TokenResponse.Parameters.RefreshToken]);
     }
 
-    /// <summary>
-    /// A host granting new clients no offline access refuses a client asking for offline access with prompt=consent.
-    /// </summary>
     [Fact]
     public async Task AClientAskingForMoreThanTheHostGrants_IsRefused()
     {
@@ -130,9 +108,7 @@ public class NewClientOfflineAccessTests(TestFactory factory) : TestBase(factory
         Assert.Equal(ErrorCodes.InvalidClientMetadata, error?[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// An RFC 7592 update builds the client anew, so one omitting the member takes the host's grant again.
-    /// </summary>
+    // An RFC 7592 update builds the client anew, so an omitted member takes the host's grant again.
     [Fact]
     public async Task AnUpdateWithoutTheMember_KeepsTheHostsGrant()
     {
@@ -156,10 +132,7 @@ public class NewClientOfflineAccessTests(TestFactory factory) : TestBase(factory
         Assert.Equal(OfflineAccess.Allowed, OfflineAccessOf(updated!));
     }
 
-    /// <summary>
-    /// A value the enumeration does not define, which configuration binds from a number, stops the host starting
-    /// instead of failing every registration after it starts.
-    /// </summary>
+    // Configuration binds an undefined enum value from a number; the host must not start and fail registrations.
     [Fact]
     public void AnUndefinedOfflineAccessForNewClients_StopsTheHostStarting()
     {
@@ -200,9 +173,6 @@ public class NewClientOfflineAccessTests(TestFactory factory) : TestBase(factory
             BaseAddress = TestServerAddress.BaseAddress,
         });
 
-    /// <summary>
-    /// The tokens an authorization code request for <paramref name="scope"/>, without prompt=consent, is exchanged for.
-    /// </summary>
     private static async Task<JsonObject> TokensAsync(
         HttpClient client, DiscoveryDocument discovery, string clientId, string scope)
     {

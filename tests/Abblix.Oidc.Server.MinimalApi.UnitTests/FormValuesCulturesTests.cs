@@ -11,10 +11,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// A space-separated locale list read from a form or a query names a language with every tag, as the MVC host and
-/// the request object path require; a tag naming no language is a malformed value.
-/// </summary>
+// Every tag of a space-separated locale list must name a language, as the MVC host and the request object
+// path require.
 public class FormValuesCulturesTests
 {
     [Fact]

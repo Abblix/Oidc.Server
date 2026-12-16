@@ -38,23 +38,15 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// Draft-ietf-oauth-client-id-metadata-document section 10.7's exception: a server "MAY relax this restriction to allow
-/// fetching from loopback addresses when the authorization server itself is also running on a loopback address".
-/// Driven from the client lookup through the registration a host makes, with the SSRF validation as the transport's
-/// primary handler and only its resolution and its origin replaced, so every check that refuses loopback - the
-/// identifier's literal, the fetch's own check of the name, the handler's check of it and the address the connection is
-/// made to - answers the one decision.
-/// </summary>
+// CIMD draft section 10.7: a server running on loopback MAY fetch from loopback addresses.
+// Only name resolution and the origin are replaced, so every check refusing loopback answers the one decision
 public sealed class LoopbackDocumentsTests
 {
     private const string PublicIssuer = "https://issuer.example.com/";
 
     private const ClientIdMetadataDocumentAddresses Loopback = ClientIdMetadataDocumentAddresses.AllowLoopback;
 
-    /// <summary>
-    /// What each name a row asks for resolves to; a name missing here is a question the row did not mean to ask.
-    /// </summary>
+    // A name missing here is a question the row did not mean to ask
     private static readonly Dictionary<string, IPAddress[]> Names = new(StringComparer.OrdinalIgnoreCase)
     {
         ["localhost"] = [IPAddress.Loopback, IPAddress.IPv6Loopback],
@@ -91,10 +83,6 @@ public sealed class LoopbackDocumentsTests
         Assert.Equal(0, await RequestsOfALookUpAsync(ClientIdMetadataDocumentAddresses.PublicOnly, issuer, clientId));
     }
 
-    /// <summary>
-    /// The same section: authorization servers "MUST NOT apply this exception in production deployments", so a tenant
-    /// whose issuer is not on loopback gets nothing from the setting.
-    /// </summary>
     [Theory]
     [MemberData(nameof(LoopbackDocuments))]
     public async Task ALoopbackDocument_IsRefused_WhenTheIssuerIsNotOnLoopback(string _, string clientId)
@@ -102,11 +90,6 @@ public sealed class LoopbackDocumentsTests
         Assert.Equal(0, await RequestsOfALookUpAsync(Loopback, PublicIssuer, clientId));
     }
 
-    /// <summary>
-    /// A host that set the exception and runs a tenant on a public issuer is told why a loopback client is refused
-    /// there, apart from every other refusal; a tenant on loopback is told nothing, and neither is a host that did not
-    /// set it.
-    /// </summary>
     [Theory]
     [InlineData(Loopback, PublicIssuer, "https://localhost:5002/client.json", true)]
     [InlineData(Loopback, PublicIssuer, "https://[::1]:5002/client.json", true)]
@@ -126,11 +109,6 @@ public sealed class LoopbackDocumentsTests
             _events.Ids.Contains(LogEvents.ClientInformation.ClientIdMetadataDocuments.LoopbackWithheld));
     }
 
-    /// <summary>
-    /// Section 10.7: servers "MUST NOT apply this exception in production deployments". A Production host that started
-    /// with the exception off and had it turned on by a configuration reload still fetches nothing from loopback, at a
-    /// tenant whose issuer is on loopback.
-    /// </summary>
     [Fact]
     public async Task AProductionHost_FetchesNoLoopbackDocument_WhenTheSettingChangesAfterStart()
     {
@@ -152,10 +130,6 @@ public sealed class LoopbackDocumentsTests
         Assert.Equal(0, _origin.RequestsTo(clientId));
     }
 
-    /// <summary>
-    /// The exception covers the document's own URL alone: a key set the document names on loopback is fetched by the
-    /// strict rule, even from inside a scope that reaches loopback, while one on a public name is fetched.
-    /// </summary>
     [Theory]
     [InlineData("https://localhost:5003/jwks", 0)]
     [InlineData("https://127.0.0.1:5003/jwks", 0)]
@@ -182,10 +156,6 @@ public sealed class LoopbackDocumentsTests
         JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256).Sanitize(includePrivateKeys: false),
     ]));
 
-    /// <summary>
-    /// The exception reaches loopback alone: a private network, written as a literal or reached through a name, and a
-    /// name answering with loopback and a private address together, are refused as before.
-    /// </summary>
     [Theory]
     [InlineData("https://10.0.0.5/client.json")]
     [InlineData("https://192.168.1.5/client.json")]
@@ -196,10 +166,6 @@ public sealed class LoopbackDocumentsTests
         Assert.Equal(0, await RequestsOfALookUpAsync(Loopback, "https://localhost:5001/", clientId));
     }
 
-    /// <summary>
-    /// A document is held once for every tenant, so one a fetch reached loopback for is held apart from one fetched by
-    /// the strict rule and never answers a lookup made by it, in either order.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -221,10 +187,6 @@ public sealed class LoopbackDocumentsTests
         Assert.Equal(1, _origin.RequestsTo(clientId));
     }
 
-    /// <summary>
-    /// A lookup by the strict rule made while a fetch by the loopback rule is in flight does not join it: it makes a
-    /// fetch of its own, which is refused.
-    /// </summary>
     [Fact]
     public async Task ALookupByTheStrictRule_DoesNotJoinAFetchByTheLoopbackRule()
     {
@@ -252,11 +214,7 @@ public sealed class LoopbackDocumentsTests
         Assert.Equal(1, _origin.RequestsTo(clientId));
     }
 
-    /// <summary>
-    /// How many requests a lookup of <paramref name="clientId"/> at a tenant issuing as <paramref name="issuer"/> sent
-    /// to the origin: whether the document is fetched is the subject, so it names another client and is refused once
-    /// read, before the tenant judges what it describes.
-    /// </summary>
+    // The fetch is the subject: a document naming another client is refused once read, before the tenant judges it
     private async Task<int> RequestsOfALookUpAsync(ClientIdMetadataDocumentAddresses addresses, string issuer, string clientId)
     {
         _origin.Serve(clientId, """{"client_id":"https://another.example.com/client.json"}""");
@@ -275,10 +233,6 @@ public sealed class LoopbackDocumentsTests
         return services;
     }
 
-    /// <summary>
-    /// Makes the client registered as <paramref name="name"/> send through the SSRF validation over the names this
-    /// class resolves, to the origin.
-    /// </summary>
     private void Guard(IServiceCollection services, string name)
         => services.AddHttpClient(name)
             .ConfigurePrimaryHttpMessageHandler(provider =>
@@ -317,9 +271,6 @@ public sealed class LoopbackDocumentsTests
         public IServiceCollection Services => services;
     }
 
-    /// <summary>
-    /// The event ids the lookup logged.
-    /// </summary>
     private sealed class EventCapture : ILoggerProvider
     {
         private readonly ConcurrentQueue<int> _ids = new();

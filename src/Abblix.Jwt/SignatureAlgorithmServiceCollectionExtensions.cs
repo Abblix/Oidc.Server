@@ -22,9 +22,7 @@ internal static class SignatureAlgorithmServiceCollectionExtensions
     /// </summary>
     internal static IServiceCollection AddNoneSignatureAlgorithm(this IServiceCollection services)
     {
-        // NoneSigner is registered directly: it is the only signer whose constructor takes no
-        // algorithm parameter, so the AddSignatureAlgorithm factory (which passes the algorithm as
-        // a constructor override) cannot instantiate it.
+        // Registered directly: NoneSigner takes no algorithm parameter, which the AddSignatureAlgorithm factory passes.
         services.TryAddKeyedSingleton<ISignatureAlgorithm<JsonWebKey>, NoneSigner>(SigningAlgorithms.None);
         return services;
     }

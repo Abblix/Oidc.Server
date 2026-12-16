@@ -14,10 +14,7 @@ using Microsoft.Extensions.Primitives;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// A memory cache whose entries expire by the test's clock, so a test moving time forward sees an entry's absolute
-/// expiration pass, which <see cref="MemoryCache"/> judges by the real one.
-/// </summary>
+// MemoryCache judges absolute expiration by the real clock, not the test's
 internal sealed class TimedMemoryCache(TimeProvider clock) : IMemoryCache
 {
     private readonly ConcurrentDictionary<object, Entry> _entries = new();

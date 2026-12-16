@@ -12,16 +12,10 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the polymorphic delivery object against the wire shapes SSF 1.0 Section 6.1 fixes: the
-/// "method" member decides the concrete type, push and poll carry their own members, and an
-/// unknown method is refused rather than carried around half-parsed.
-/// </summary>
+// The delivery object of SSF 1.0 Section 6.1.
 public class StreamDeliveryMethodTests
 {
-    /// <summary>
-    /// The delivery object of the create-stream example (SSF 1.0 Section 8.1.1.1, Figure 21).
-    /// </summary>
+    // The delivery object of the create-stream example (SSF 1.0 Section 8.1.1.1, Figure 21).
     private const string PushFixture =
         """
         {

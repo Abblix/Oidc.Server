@@ -22,11 +22,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="PkceValidator"/> verifying PKCE (Proof Key for Code Exchange) validation
-/// per RFC 7636. Tests cover code challenge validation, code challenge method validation, and PKCE
-/// requirement enforcement for public clients.
-/// </summary>
 public class PkceValidatorTests
 {
     private const string ClientId = TestConstants.DefaultClientId;
@@ -44,15 +39,11 @@ public class PkceValidatorTests
         => new(
             reuseDetector ?? Mock.Of<IAuthorizationValueReuseDetector>());
 
-    /// <summary>
-    /// Verifies that a code_challenge the client already used for a previously issued authorization code is
-    /// rejected when reuse detection is enabled - a code_challenge must be transaction-specific (RFC 9700
-    /// Section 2.1.1). A structurally valid S256 challenge would otherwise pass.
-    /// </summary>
+    // RFC 9700 section 2.1.1: a code_challenge must be transaction-specific,
+    // so a structurally valid S256 challenge is still refused when reused.
     [Fact]
     public async Task ValidateAsync_WithReusedCodeChallenge_ShouldFail()
     {
-        // Arrange
         var reuseDetector = new Mock<IAuthorizationValueReuseDetector>();
         reuseDetector
             .Setup(d => d.IsReusedAsync(TestTenant.Matched, ClientId, It.IsAny<string>(), CodeChallengeS256))
@@ -62,16 +53,11 @@ public class PkceValidatorTests
             codeChallenge: CodeChallengeS256,
             codeChallengeMethod: CodeChallengeMethods.S256);
 
-        // Act
         var result = await validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
     }
 
-    /// <summary>
-    /// Creates an AuthorizationValidationContext for testing.
-    /// </summary>
     private static AuthorizationValidationContext CreateContext(
         string? codeChallenge = null,
         string? codeChallengeMethod = null,
@@ -106,65 +92,41 @@ public class PkceValidatorTests
         };
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts request with S256 code challenge method.
-    /// Per RFC 7636, S256 (SHA-256) is the recommended code challenge method.
-    /// Critical for standard PKCE flow with hash-based challenge.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithS256CodeChallenge_ShouldSucceed()
     {
-        // Arrange
         var context = CreateContext(
             codeChallenge: CodeChallengeS256,
             codeChallengeMethod: CodeChallengeMethods.S256);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts request with plain code challenge when allowed.
-    /// Per RFC 7636 Section 4.2, plain method is permitted but not recommended.
-    /// Tests client-specific PKCE configuration allowing plain challenges.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithPlainCodeChallengeWhenAllowed_ShouldSucceed()
     {
-        // Arrange
         var context = CreateContext(
             codeChallenge: CodeChallengePlain,
             codeChallengeMethod: CodeChallengeMethods.Plain,
             plainPkceAllowed: true);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects plain code challenge when not allowed.
-    /// Per RFC 7636 Section 4.3, server may restrict plain method for enhanced security.
-    /// Critical security check preventing downgrade to weaker PKCE method.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithPlainCodeChallengeWhenNotAllowed_ShouldReturnError()
     {
-        // Arrange
         var context = CreateContext(
             codeChallenge: CodeChallengePlain,
             codeChallengeMethod: CodeChallengeMethods.Plain,
             plainPkceAllowed: false);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
         Assert.Contains(CodeChallengeMethods.Plain, result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
@@ -172,21 +134,13 @@ public class PkceValidatorTests
         Assert.Equal(context.ResponseMode, result.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects request without PKCE when required.
-    /// Per RFC 7636, public clients must use PKCE to prevent authorization code interception.
-    /// Critical security requirement for mobile and SPA applications.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithoutPkceWhenRequired_ShouldReturnError()
     {
-        // Arrange
         var context = CreateContext(pkceRequired: true);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
         Assert.Contains("requires PKCE", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
@@ -194,91 +148,59 @@ public class PkceValidatorTests
         Assert.Equal(context.ResponseMode, result.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects request without PKCE when requirement is null (default true).
-    /// Per RFC 7636, PKCE is required by default for public clients unless explicitly disabled.
-    /// Tests default security posture requiring PKCE.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithoutPkceWhenRequirementIsNull_ShouldReturnError()
     {
-        // Arrange
         var context = CreateContext(pkceRequired: null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
         Assert.Contains("requires PKCE", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts request without PKCE when explicitly not required.
-    /// Allows confidential clients to skip PKCE when server-side security is sufficient.
-    /// Tests opt-out configuration for legacy or confidential client support.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithoutPkceWhenNotRequired_ShouldSucceed()
     {
-        // Arrange
         var context = CreateContext(pkceRequired: false);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// A code_challenge without code_challenge_method is a plain one: RFC 7636 section 4.3, "defaults to "plain" if not
-    /// present in the request". A client allowed plain is served, and the request that goes on carries the method, so
-    /// the code it is issued is verified the same way at the token endpoint.
-    /// </summary>
+    // RFC 7636 section 4.3: the method "defaults to "plain" if not present in the request", and the request
+    // goes on carrying it, so the token endpoint verifies the code the same way.
     [Fact]
     public async Task ValidateAsync_WithCodeChallengeWithoutMethod_ShouldUseDefaultPlain()
     {
-        // Arrange
         var context = CreateContext(
             codeChallenge: CodeChallengePlain,
             codeChallengeMethod: null,
             plainPkceAllowed: true);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         Assert.Equal(CodeChallengeMethods.Plain, context.Request.CodeChallengeMethod);
     }
 
-    /// <summary>
-    /// A code_challenge without code_challenge_method is plain (RFC 7636 section 4.3), so a client not allowed plain is
-    /// refused with invalid_request, as it is when it names plain.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithCodeChallengeWithoutMethodWhenPlainNotAllowed_ShouldReturnError()
     {
-        // Arrange
         var context = CreateContext(
             codeChallenge: CodeChallengePlain,
             codeChallengeMethod: null,
             plainPkceAllowed: false);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
     }
 
-    /// <summary>
-    /// A request issuing no code has no code for a code_challenge to protect, so a challenge it carries without a method
-    /// is not read as plain, and a client not allowed plain is not refused for it.
-    /// </summary>
+    // A request issuing no code has nothing for a code_challenge to protect, so no method means nothing here.
     [Fact]
     public async Task ValidateAsync_WithCodeChallengeWithoutMethodAndNoCode_IsNotReadAsPlain()
     {
@@ -294,11 +216,7 @@ public class PkceValidatorTests
         Assert.Null(context.Request.CodeChallengeMethod);
     }
 
-    /// <summary>
-    /// A transformation the server does not support is refused with invalid_request: RFC 7636, section 4.4.1, "the
-    /// authorization endpoint MUST return the authorization error response with "error" value set to
-    /// "invalid_request"".
-    /// </summary>
+    // RFC 7636 section 4.4.1: an unsupported transformation is answered with invalid_request.
     [Fact]
     public async Task ValidateAsync_WithUnsupportedCodeChallengeMethod_IsRefused()
     {
@@ -312,119 +230,76 @@ public class PkceValidatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts S256 method with PKCE not required.
-    /// PKCE can be optionally used even when not mandatory.
-    /// Tests voluntary PKCE adoption for enhanced security.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithS256WhenPkceNotRequired_ShouldSucceed()
     {
-        // Arrange
         var context = CreateContext(
             codeChallenge: CodeChallengeS256,
             codeChallengeMethod: CodeChallengeMethods.S256,
             pkceRequired: false);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts plain method when required and allowed.
-    /// Tests combination of PKCE requirement with plain method permission.
-    /// Ensures both flags work correctly together.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithPlainWhenRequiredAndAllowed_ShouldSucceed()
     {
-        // Arrange
         var context = CreateContext(
             codeChallenge: CodeChallengePlain,
             codeChallengeMethod: CodeChallengeMethods.Plain,
             pkceRequired: true,
             plainPkceAllowed: true);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects plain method when required but not allowed.
-    /// Per RFC 7636, plain method restriction takes precedence over PKCE requirement.
-    /// Critical security check enforcing S256 when plain is disabled.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithPlainWhenRequiredButNotAllowed_ShouldReturnError()
     {
-        // Arrange
         var context = CreateContext(
             codeChallenge: CodeChallengePlain,
             codeChallengeMethod: CodeChallengeMethods.Plain,
             pkceRequired: true,
             plainPkceAllowed: false);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
         Assert.Contains(CodeChallengeMethods.Plain, result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts empty code challenge when PKCE not required.
-    /// Tests that empty string is treated same as null/missing.
-    /// Ensures consistent handling of absent PKCE parameters.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithEmptyCodeChallengeWhenNotRequired_ShouldSucceed()
     {
-        // Arrange
         var context = CreateContext(
             codeChallenge: string.Empty,
             pkceRequired: false);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects empty code challenge when PKCE required.
-    /// Empty string should be treated as missing PKCE.
-    /// Critical for preventing PKCE bypass via empty values.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithEmptyCodeChallengeWhenRequired_ShouldReturnError()
     {
-        // Arrange
         var context = CreateContext(
             codeChallenge: string.Empty,
             pkceRequired: true);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
     }
 
-    /// <summary>
-    /// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 4.1.1 and RFC 7636 section 4.2: "code-challenge =
-    /// 43*128unreserved". A challenge of either bound and one using every unreserved punctuation character is accepted,
-    /// for either method.
-    /// </summary>
+    // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 4.1.1 and RFC 7636 section 4.2:
+    // "code-challenge = 43*128unreserved", for either method.
     [Theory]
     [InlineData(43, CodeChallengeMethods.S256)]
     [InlineData(128, CodeChallengeMethods.S256)]
@@ -442,10 +317,6 @@ public class PkceValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// A challenge shorter than 43 or longer than 128 characters, or carrying a character outside the unreserved set,
-    /// is a malformed request, refused with invalid_request at the redirect URI before any code is issued for it.
-    /// </summary>
     [Theory]
     [InlineData("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-c")]
     [InlineData("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM=")]
@@ -462,9 +333,7 @@ public class PkceValidatorTests
         Assert.Equal(context.ValidRedirectUri, result?.RedirectUri);
     }
 
-    /// <summary>
-    /// A request issuing no code has no code for the challenge to protect, so a malformed one is not refused there.
-    /// </summary>
+    // A request issuing no code has nothing for the challenge to protect, so a malformed one passes.
     [Fact]
     public async Task ValidateAsync_WithAMalformedCodeChallengeAndNoCodeIssued_Succeeds()
     {
@@ -488,52 +357,33 @@ public class PkceValidatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, result?.Error);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync includes redirect URI in error response.
-    /// Per OAuth 2.0, error responses should include redirect_uri for client notification.
-    /// Critical for proper error flow completion.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ErrorResponse_ShouldIncludeRedirectUri()
     {
-        // Arrange
         var redirectUri = new Uri("https://client.example.com/callback");
         var context = CreateContext(pkceRequired: true);
         context.ValidRedirectUri = redirectUri;
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(redirectUri, result.RedirectUri);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync includes response mode in error response.
-    /// Per OAuth 2.0, error delivery must match requested response mode.
-    /// Critical for proper error communication channel.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ErrorResponse_ShouldIncludeResponseMode()
     {
-        // Arrange
         const string responseMode = ResponseModes.Fragment;
         var context = CreateContext(pkceRequired: true);
         context.ResponseMode = responseMode;
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(responseMode, result.ResponseMode);
     }
 
-    /// <summary>
-    /// An unsupported method is refused without a code_challenge beside it too, since the method alone is what the
-    /// token endpoint would fail to compute.
-    /// </summary>
+    // The method is refused even without a code_challenge: the token endpoint could not compute it.
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -550,9 +400,7 @@ public class PkceValidatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
     }
 
-    /// <summary>
-    /// A request issuing no code has nothing for PKCE to protect, so its code_challenge_method is not judged.
-    /// </summary>
+    // A request issuing no code has nothing for PKCE to protect, so its method is not judged.
     [Fact]
     public async Task ValidateAsync_WithUnsupportedMethodAndNoCodeIssued_Succeeds()
     {
@@ -563,10 +411,7 @@ public class PkceValidatorTests
         Assert.Null(await _validator.ValidateAsync(SingleIssuer.Tenant, context));
     }
 
-    /// <summary>
-    /// code_challenge_method values are case-sensitive (RFC 7636), so PLAIN is not plain: it is a method the server
-    /// does not support, and is refused as one.
-    /// </summary>
+    // RFC 7636 code_challenge_method values are case-sensitive, so PLAIN is unsupported rather than plain.
     [Fact]
     public async Task ValidateAsync_WithUppercasePlainMethod_IsRefusedAsUnsupported()
     {
@@ -581,10 +426,7 @@ public class PkceValidatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
     }
 
-    /// <summary>
-    /// Under the FAPI 2.0 profile an S256 challenge is accepted - the profile names S256 as the sole
-    /// method.
-    /// </summary>
+    // FAPI 2.0 names S256 as the sole code_challenge_method.
     [Fact]
     public async Task ValidateAsync_Fapi2WithS256_ShouldSucceed()
     {
@@ -598,10 +440,7 @@ public class PkceValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Under the FAPI 2.0 profile the plain method is rejected even when the client explicitly allows
-    /// it: the profile tightens to S256 and the granular PlainPkceAllowed toggle cannot loosen it.
-    /// </summary>
+    // FAPI 2.0 tightens to S256, which the client's PlainPkceAllowed toggle cannot loosen.
     [Fact]
     public async Task ValidateAsync_Fapi2WithPlainEvenWhenAllowed_ShouldReturnError()
     {
@@ -618,10 +457,7 @@ public class PkceValidatorTests
         Assert.Contains(CodeChallengeMethods.S256, result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Under the FAPI 2.0 profile the non-standard S512 extension is rejected: the profile restricts
-    /// the method to exactly S256 so a conformance suite never encounters S512.
-    /// </summary>
+    // FAPI 2.0 restricts the method to exactly S256, so the non-standard S512 extension is refused too.
     [Fact]
     public async Task ValidateAsync_Fapi2WithS512_ShouldReturnError()
     {
@@ -637,10 +473,7 @@ public class PkceValidatorTests
         Assert.Contains(CodeChallengeMethods.S256, result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Under the FAPI 2.0 profile a code challenge with no explicit method is rejected: a missing
-    /// method defaults to plain (RFC 7636 section 4.3), which is not the required S256.
-    /// </summary>
+    // A missing method defaults to plain (RFC 7636 section 4.3), which FAPI 2.0 does not allow.
     [Fact]
     public async Task ValidateAsync_Fapi2WithChallengeAndNoMethod_ShouldReturnError()
     {
@@ -656,10 +489,7 @@ public class PkceValidatorTests
         Assert.Contains(CodeChallengeMethods.S256, result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Under the FAPI 2.0 profile PKCE is mandatory even when the client explicitly disables it: the
-    /// profile forces PKCE and the granular PkceRequired=false toggle cannot weaken it.
-    /// </summary>
+    // FAPI 2.0 makes PKCE mandatory, and the client's PkceRequired=false cannot weaken it.
     [Fact]
     public async Task ValidateAsync_Fapi2WithoutPkceEvenWhenNotRequired_ShouldReturnError()
     {
@@ -674,10 +504,6 @@ public class PkceValidatorTests
         Assert.Contains("requires PKCE", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// A client that states no profile (null) inherits the server-wide DefaultSecurityProfile: a
-    /// global FAPI 2.0 default restricts the method to S256 for the unprofiled client.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_GlobalDefaultFapi2_RestrictsUnprofiledClientToS256()
     {
@@ -695,16 +521,8 @@ public class PkceValidatorTests
         Assert.Contains(CodeChallengeMethods.S256, result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// A client selecting None under a server-wide FAPI 2.0 default is still held to it: a
-    /// deployment-wide profile is a floor, so naming a profile that demands nothing adds nothing and
-    /// takes nothing away. The plain method the client's own toggle allows is refused all the same.
-    /// </summary>
-    /// <remarks>
-    /// The registration that would otherwise escape here does not read as a decision to weaken the
-    /// server, which is what makes the floor worth having: one such client is enough to leave a
-    /// deployment serving requests under none of the controls it turned on.
-    /// </remarks>
+    // A deployment-wide profile is a floor: otherwise one client registered with None, which does not read
+    // as weakening the server, would be served under none of its controls.
     [Fact]
     public async Task ValidateAsync_ExplicitNoneUnderGlobalDefaultFapi2_StillRefusesPlain()
     {
@@ -722,11 +540,7 @@ public class PkceValidatorTests
         Assert.Contains(CodeChallengeMethods.S256, result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// A pure implicit request (response_type=token, no authorization code) must not be rejected for a
-    /// missing PKCE code challenge even for a default client (PkceRequired defaults to true): RFC 7636
-    /// PKCE protects the code exchange, and a pure implicit flow issues no code to protect.
-    /// </summary>
+    // RFC 7636 protects the code exchange, so a request issuing no code needs no challenge.
     [Fact]
     public async Task ValidateAsync_PureImplicitToken_WithoutCodeChallenge_ShouldSucceed()
     {
@@ -739,11 +553,6 @@ public class PkceValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// A pure implicit request (response_type=id_token, no code) must not be rejected for a missing PKCE
-    /// code challenge even when the client explicitly sets PkceRequired=true: there is no authorization
-    /// code exchange in a pure implicit flow for PKCE (RFC 7636) to apply to.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_PureImplicitIdToken_WhenPkceRequired_ShouldSucceed()
     {
@@ -756,11 +565,7 @@ public class PkceValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// A hybrid request (response_type=code id_token) still returns an authorization code, so PKCE
-    /// enforcement remains in force: a missing code challenge with PKCE required is still rejected. This
-    /// guards the fix from over-loosening to any token-bearing response type.
-    /// </summary>
+    // code id_token still returns a code, so a token in the response does not lift PKCE.
     [Fact]
     public async Task ValidateAsync_HybridWithoutCodeChallenge_WhenRequired_ShouldReturnError()
     {
@@ -775,12 +580,8 @@ public class PkceValidatorTests
         Assert.Contains("requires PKCE", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// A client that turned PKCE off still uses it when it is a native app or has no credentials, wherever it came
-    /// from: declared by the host, registered, or stored before the rule. RFC 8252 section 8.1 has a server reject a
-    /// native app's request without PKCE, and this server holds a public client to the PKCE RFC 9700 section 2.1.1 has
-    /// it use. A confidential web client keeps the opt-out.
-    /// </summary>
+    // RFC 8252 section 8.1 has a server reject a native app without PKCE, and RFC 9700 section 2.1.1 has public
+    // clients use it, so only a confidential web client keeps the opt-out, however it came to be registered.
     [Theory]
     [InlineData(ApplicationTypes.Native, ClientAuthenticationMethods.None, false)]
     [InlineData(ApplicationTypes.Native, ClientAuthenticationMethods.ClientSecretBasic, false)]

@@ -20,54 +20,29 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// A per-type validator dispatch a test can steer, written by hand rather than mocked.
-/// </summary>
-/// <remarks>
-/// <see cref="IAuthorizationDetailsPolicy.ApplyGrantedAsync"/> is a default interface member, and a mocking
-/// framework intercepts the interface rather than the default body - so a mock set up on
-/// <see cref="IAuthorizationDetailsPolicy.ApplyAsync"/> answers the granted-phase call with whatever a
-/// strict mock does about an unconfigured member, which is a failure that reads as a defect in the code
-/// under test. A hand-written implementation runs the real forwarding.
-/// </remarks>
+// Written by hand: a mock intercepts the interface and not the default body of ApplyGrantedAsync, so a strict mock's
+// failure on it would read as a defect in the code under test
 internal sealed class StubAuthorizationDetailsPolicy : IAuthorizationDetailsPolicy
 {
-    /// <summary>Accepts whatever it is handed, which is what most tests need of it.</summary>
     public static StubAuthorizationDetailsPolicy Accepting => new();
 
-    /// <summary>Refuses everything, naming <paramref name="reason"/> in the error description.</summary>
     public static StubAuthorizationDetailsPolicy Refusing(string reason) => new() { _refusal = reason };
 
-    /// <summary>
-    /// Accepts, having rewritten a member of every entry - the way a validator enforces a ceiling by
-    /// capping rather than by saying no. The authorization endpoint honours that answer; a grant already
-    /// approved out of band cannot be rewritten, so at redemption it has to become a refusal.
-    /// </summary>
+    // Caps rather than refuses: the authorization endpoint honors that, but a grant approved out of band cannot be
+    // rewritten, so at redemption it has to become a refusal
     public static StubAuthorizationDetailsPolicy Capping(string member, string value) =>
         new() { _cap = (member, value) };
 
-    /// <summary>
-    /// Answers with every entry removed - the shape the contract forbids, which a host implementation
-    /// can still produce and which reads as "nothing to forward" wherever it is not refused.
-    /// </summary>
+    // Removes every entry, a shape the contract forbids but a host can produce, which reads as "nothing to forward"
     public static StubAuthorizationDetailsPolicy Emptying => new() { _empty = true };
 
-    /// <summary>
-    /// Answers with every entry removed, having removed them from the array it was handed - which is how
-    /// every narrowing validator in this repository edits, so it is the likelier of the two shapes.
-    /// </summary>
+    // Removes from the array it was handed, as every narrowing validator here edits, so it is the likelier shape
     public static StubAuthorizationDetailsPolicy ClearingInPlace => new() { _empty = true, _clear = true };
 
-    /// <summary>
-    /// Accepts, but gives up the way a validator making a remote call does once the token it was handed is
-    /// cancelled - which is what a host's validator is entitled to do with it.
-    /// </summary>
+    // Gives up once its token is canceled, as a host's validator making a remote call is entitled to
     public static StubAuthorizationDetailsPolicy HonouringCancellation => new() { _honourCancellation = true };
 
-    /// <summary>
-    /// Throws from the granted-phase question, the way a validator answers an entry no end user could have
-    /// produced.
-    /// </summary>
+    // Throws from the granted-phase question, as a validator does on an entry no end user could have produced
     public static StubAuthorizationDetailsPolicy Throwing(string reason) => new() { _fault = reason };
 
     private string? _refusal;
@@ -77,13 +52,10 @@ internal sealed class StubAuthorizationDetailsPolicy : IAuthorizationDetailsPoli
     private bool _empty;
     private bool _clear;
 
-    /// <summary>What the last call was handed, so a test can see whether it was the live array.</summary>
     public JsonArray? LastSeen { get; private set; }
 
-    /// <summary>How many times the granted-phase question was asked.</summary>
     public int GrantedCalls { get; private set; }
 
-    /// <summary>The requested set the last granted-phase question was handed.</summary>
     public JsonArray? LastRequested { get; private set; }
 
     public Task<Result<JsonArray, OidcError>> ApplyAsync(

@@ -29,11 +29,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// The client a metadata document is fetched on is guarded against SSRF under the name it publishes, and that name
-/// reaches it: draft-ietf-oauth-client-id-metadata-document section 10.7 has the server "MUST NOT fetch a Client ID
-/// Metadata Document URL ... that resolve[s] to special-use IP addresses".
-/// </summary>
 public class ClientIdMetadataDocumentTransportTests
 {
     private static ServiceCollection Registration()
@@ -65,9 +60,7 @@ public class ClientIdMetadataDocumentTransportTests
         Assert.True(guard > host, "the SSRF validation is not beneath the host's handler");
     }
 
-    /// <summary>
-    /// Wrapped twice, the store would fetch a document it cannot resolve once in each wrapper.
-    /// </summary>
+    // Wrapped twice, the store would fetch a document it cannot resolve once in each wrapper
     [Fact]
     public async Task CallingItTwice_FetchesADocumentOncePerLookup()
     {
@@ -86,10 +79,7 @@ public class ClientIdMetadataDocumentTransportTests
         Assert.Equal(1, origin.RequestsTo(clientId));
     }
 
-    /// <summary>
-    /// Past the bound, a document is served to the request that fetched it and fetched again on its next use, so
-    /// URLs chosen by whoever sends requests cannot fill the server's memory.
-    /// </summary>
+    // The bound keeps URLs chosen by whoever sends requests from filling the server's memory
     [Fact]
     public async Task PastTheBound_ADocumentIsServedButNotHeld()
     {
@@ -111,9 +101,7 @@ public class ClientIdMetadataDocumentTransportTests
         Assert.Equal(2, origin.RequestsTo(second));
     }
 
-    /// <summary>
-    /// A host registering no memory cache, as one made from the web template without views, still holds documents.
-    /// </summary>
+    // A host made from the web template without views registers no memory cache
     [Fact]
     public async Task AHostWithoutAMemoryCache_StillResolvesAndHoldsADocument()
     {
@@ -132,9 +120,6 @@ public class ClientIdMetadataDocumentTransportTests
         Assert.Equal(1, origin.RequestsTo(clientId));
     }
 
-    /// <summary>
-    /// The registration over <paramref name="origin"/>, with what reading a document asks of the server.
-    /// </summary>
     private static ServiceCollection ReaderServices(MetadataDocumentOrigin origin)
     {
         var services = Registration();

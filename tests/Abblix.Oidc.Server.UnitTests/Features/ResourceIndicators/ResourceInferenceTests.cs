@@ -35,9 +35,6 @@ public class ResourceInferenceTests
             ],
         }.ToTenant();
 
-    /// <summary>
-    /// The scopes refer to the one resource that declares one of them, whatever else they ask for.
-    /// </summary>
     [Fact]
     public void ScopesReferringToOneResource_InferIt()
     {
@@ -45,9 +42,6 @@ public class ResourceInferenceTests
         Assert.Equal(Orders, resource);
     }
 
-    /// <summary>
-    /// Scopes no resource declares infer nothing, so the request falls back as if inference were off.
-    /// </summary>
     [Fact]
     public void ScopesNoResourceDeclares_InferNothing()
     {
@@ -55,10 +49,7 @@ public class ResourceInferenceTests
         Assert.Null(resource);
     }
 
-    /// <summary>
-    /// Scopes referring to different resources are refused, whether two scopes name two resources or one scope is
-    /// declared by both (RFC 9068 section 3).
-    /// </summary>
+    // RFC 9068 section 3: scopes referring to different resources are refused, one scope declared by two included
     [Theory]
     [InlineData(OrdersRead, BillingRead)]
     [InlineData(Shared, Shared)]
@@ -69,9 +60,6 @@ public class ResourceInferenceTests
         Assert.NotNull(errorDescription);
     }
 
-    /// <summary>
-    /// With inference off nothing is inferred and nothing refused, even for scopes that would be ambiguous.
-    /// </summary>
     [Theory]
     [InlineData(OrdersRead)]
     [InlineData(Shared)]

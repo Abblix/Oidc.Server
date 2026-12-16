@@ -95,7 +95,7 @@ public abstract partial class ClientSecretAuthenticator(
 		if (matchingSecrets.Length == 0)
 		{
 			LogNoMatchingSecret(client.ClientId);
-			return false; // Invalid secret
+			return false;
 		}
 
 		// Any match still valid authenticates: one that never expires, or expires later, beside an expired duplicate
@@ -103,7 +103,7 @@ public abstract partial class ClientSecretAuthenticator(
 		if (!matchingSecrets.Any(item => item.ExpiresAt is null || now <= item.ExpiresAt))
 		{
 			LogSecretExpired(client.ClientId);
-			return false; // Secret is expired
+			return false;
 		}
 
 		LogAuthenticated(client.ClientId);

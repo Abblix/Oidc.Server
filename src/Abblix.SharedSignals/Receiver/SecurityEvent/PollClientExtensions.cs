@@ -40,9 +40,8 @@ public static class PollClientExtensions
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(delivery);
 
-        // A delivery without the URL is a receiver's own PROPOSAL of poll, not a pollable
-        // stream: the URL is transmitter-supplied, so only the configuration the transmitter
-        // returned carries it (SSF 1.0 Sections 6.1.2, 8.1.1.1).
+        // No URL means the receiver's own proposal, not a pollable stream: only the transmitter supplies it (SSF 1.0
+        // sections 6.1.2 and 8.1.1.1).
         if (delivery.EndpointUrl is not { } endpoint)
         {
             throw new InvalidOperationException(

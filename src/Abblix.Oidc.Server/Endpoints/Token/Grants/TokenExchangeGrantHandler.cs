@@ -441,20 +441,8 @@ public class TokenExchangeGrantHandler(IServiceProvider serviceProvider) : IAuth
         var request = ctx.Request;
         var clientInfo = ctx.ClientInfo;
 
-        // RFC 8693 section 4.1: issued token's subject is always the subject_token's subject (impersonation
-        // and delegation alike). Scope handling keeps the exchange least-privilege - the issued token
-        // never carries more authority than either the presented subject_token or the client's own
-        // registration:
-        //
-        // - Explicit request.Scope (2a): already gated against the client's AllowedScopes by
-        //   ScopeValidator in the token pipeline. Additionally bound it to the subject_token's own
-        //   scope WHEN the subject token carries a scope claim, an empty one included, so an exchange
-        //   cannot amplify authority beyond the presented token. A subject token without a scope claim
-        //   (e.g. an id_token) imposes no scope upper bound, so the RFC 8693 id_token -> access_token
-        //   scenario keeps working.
-        // - Fallback to the subject_token's scope (2b): the fallback path does not pass through
-        //   ScopeValidator, so it is filtered to the client's AllowedScopes here - otherwise a broker
-        //   client would obtain scopes it was never registered for (RFC 6749 section 3.3).
+        // RFC 8693 section 4.1, RFC 6749 section 3.3: scope never exceeds the subject_token's, when it carries one, nor,
+        // on the fallback that ScopeValidator never sees, the client's AllowedScopes.
         string[] scope;
         if (request.Scope is { Length: > 0 } requestedScope)
         {
@@ -469,9 +457,7 @@ public class TokenExchangeGrantHandler(IServiceProvider serviceProvider) : IAuth
 
         var actorClaim = subject.ActorChainWith(actor);
 
-        // propagate the requested resource(s) (RFC 8707) through the ctor and audience(s)
-        // (RFC 8693 section 2.1) through the initializer into the issued token's claims rather than
-        // silently dropping them
+        // RFC 8707 resources and RFC 8693 section 2.1 audiences must reach the issued claims, not be dropped.
         var (proofKeyThumbprint, certificateThumbprint) = SubjectTokenBinding.RequiredOf(subject, clientInfo);
         var authContext = new AuthorizationContext(clientInfo.ClientId, scope, null, request.Resources)
         {
@@ -485,12 +471,8 @@ public class TokenExchangeGrantHandler(IServiceProvider serviceProvider) : IAuth
             CertificateSha256Thumbprint = certificateThumbprint,
         };
 
-        // The exchanged token belongs to the session of its subject_token and tells of the same sign-in, never the
-        // actor's, so revoking the end user's session reaches it and the exchange does not pass for a new sign-in.
-        // The identity provider is the one exception: an ID token states none, and the server keeps no record of a
-        // session by its identifier that would (the session client registry holds client identifiers only, and the
-        // host's sessions are reachable only through the browser's request), so a token exchanged from an ID token
-        // names the issuer of that ID token instead of the sign-in's provider.
+        // The session and sign-in are the subject_token's, so revoking it reaches the exchange. An ID token records no
+        // identity provider, so its issuer is named instead.
         var authSession = new AuthSession(
             Subject: subject.Subject,
             SessionId: subject.SessionId,
@@ -501,11 +483,8 @@ public class TokenExchangeGrantHandler(IServiceProvider serviceProvider) : IAuth
             AuthenticationMethodReferences = subject.AuthenticationMethodReferences,
         };
 
-        // The exchanged token carries authority that came from the subject_token, so it joins that token's
-        // refresh token family and a replay revoking the family refuses it too, and it expires no later than the
-        // subject_token, so a chain of exchanges never outlives the token it started from. The subject_token's family
-        // and no other, even where an actor_token was presented as well: a token names one family, and the one the
-        // issued token acts under is the end user's.
+        // Joins the subject_token's refresh family (the end user's, not the actor's) and expires no later than it, so
+        // revoking the family reaches it and an exchange chain never outlives its start.
         return new AuthorizedGrant(authSession, authContext)
         {
             GrantId = subject.GrantId,

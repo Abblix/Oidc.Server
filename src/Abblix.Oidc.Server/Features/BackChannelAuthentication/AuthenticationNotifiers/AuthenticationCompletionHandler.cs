@@ -87,42 +87,16 @@ public abstract partial class AuthenticationCompletionHandler(
         ClientInfo clientInfo,
         TimeSpan expiresIn)
     {
-        // One authentication, one completion. The end user answered once, so a second delivery of that
-        // answer is wrong whatever it carries - which is why this refuses rather than replaying the
-        // narrowed grant. Replaying would make the second attempt correctly scoped and no less of a
-        // second attempt.
-        //
-        // Read from STORAGE, not from the request the caller handed in. A host is free to set Status on
-        // its own copy - some do, and the end-to-end fixture here is one of them - so a guard reading
-        // that field would refuse those on their FIRST completion, and would be advisory besides:
-        // whether the refusal fires would be the choice of the caller it exists to constrain. The
-        // stored record is the one thing this seam owns.
-        //
-        // Poll and ping persist Authenticated before they deliver, so a repeat finds a spent record; push
-        // takes the request before it mints, so a repeat finds none.
-        //
-        // Stated as what must be TRUE rather than as the ways it can fail. A record that is gone is not
-        // a lesser case of one that is spent: a poll can have redeemed and removed it, and completing on
-        // top of that mints against a record nobody can check and writes it back into existence.
-        //
-        // And the refusal says only that, never WHY. Absence has more causes than this seam can tell
-        // apart - a poll redeemed it, a push delivered it, it was evicted after it had expired, or push
-        // removed it after a configuration fault, where nothing was answered at all. A record still there
-        // and pending past its expiry is the one cause told apart: it is refused as expired.
-        // Naming one of them would send an operator who just fixed a client registration looking for a
-        // second completion that never happened.
+        // One authentication, one completion, read from STORAGE, as a host may set Status on its own copy. The refusal
+        // never says why: an absent record has many causes, and naming one would mislead an operator.
         var stored = await ReadPendingAsync(tenant, authenticationRequestId, "completed");
 
-        // What the request recorded when it arrived - whom it named, what it asked for, the levels it
-        // required, where and with which token the client is to be notified, and when it expires - is the STORED record's,
-        // never the host's copy: a host answers with a record of its own, and one it builds with a
-        // constructor carries none of it. Taken onto that copy rather than read beside it, because the copy
-        // is what every check below judges, what each mode delivers from and writes back, and the token
-        // endpoint judges the redeemed grant against the record it finds there. A request stored before the
-        // levels were recorded has them read from its grant now, while the grant still says what the client
-        // asked for.
+        // What the request recorded comes from the STORED record, as a host's own copy carries none of it, and goes
+        // onto that copy, which the checks below and the token endpoint judge.
         request.RequestedSubjects = stored.RequestedSubjects;
         request.RequestedAuthorizationDetails = stored.RequestedAuthorizationDetails;
+        // A request stored before the levels were recorded reads them from its grant, which still holds what the
+        // client asked for until the host completes it.
         request.RequiredAuthContextClassRefs = stored.RequiredAuthContextClassRefs
             ?? stored.AuthorizedGrant.Context.RequestedClaims.RequiredAuthContextClassRefs()
                 .Match<string[]?>(levels => levels, _ => null);
@@ -130,12 +104,8 @@ public abstract partial class AuthenticationCompletionHandler(
         request.ClientNotificationToken = stored.ClientNotificationToken;
         request.ExpiresAt = stored.ExpiresAt;
 
-        // The grant the host completes with is minted for the client its context names, so that has to be
-        // the client the request came from. The grant itself cannot be taken from the stored record: it
-        // carries the end user's answer, which exists only in the host's copy. Refused with the STORED record,
-        // so the denial left behind belongs to the client that asked: the token endpoint matches the client
-        // before it reads the status, and a record carrying the host's grant would answer the asking client
-        // invalid_grant and the named one access_denied.
+        // The grant must name the requesting client. Refused with the STORED record, or the denial would make the token
+        // endpoint answer the asking client invalid_grant.
         if (!string.Equals(
                 request.AuthorizedGrant.Context.ClientId,
                 stored.AuthorizedGrant.Context.ClientId,
@@ -146,13 +116,8 @@ public abstract partial class AuthenticationCompletionHandler(
             return;
         }
 
-        // Whoever answered the device has to be the end user the request named. OpenID Connect Core 1.0
-        // Section 3.1.2.2: the server "MUST NOT reply with an ID Token or Access Token for a different user,
-        // even if they have an active session with the Authorization Server". The end user authenticated out
-        // of band, so this is the first moment there is anybody to judge - and the last before delivery.
-        //
-        // Judged here rather than in the router so that each mode refuses the way it already refuses its own
-        // failures: a mode that cannot leave a denied request behind removes it instead.
+        // OpenID Connect Core 1.0 section 3.1.2.2: no tokens for a user other than the one named. Judged here, not in
+        // the router, so each mode refuses its own way.
         if (request.RequestedSubjects is { } accepted &&
             !subjectTypeConverter.Names(tenant, request.AuthorizedGrant.AuthSession, accepted, clientInfo))
         {
@@ -161,11 +126,8 @@ public abstract partial class AuthenticationCompletionHandler(
             return;
         }
 
-        // And at the level the request required. OpenID Connect Core 1.0 Section 5.5.1.1: when an essential
-        // acr cannot be met, the server "MUST treat that outcome as a failed authentication attempt". The
-        // level exists only now, carried by the session the host completes with, so a request cannot be
-        // refused for it any earlier - and withholding the ID token later would answer a failed
-        // authentication with an access token and no reason.
+        // OpenID Connect Core 1.0 section 5.5.1.1: an unmet essential acr fails the authentication, judged now as the
+        // level exists only on the completing session.
         if (!AuthenticationLevels.Accept(
                 request.RequiredAuthContextClassRefs,
                 stored.AuthorizedGrant.Context.RequestedClaims,
@@ -176,21 +138,8 @@ public abstract partial class AuthenticationCompletionHandler(
             return;
         }
 
-        // The end user's answer arrives here and nowhere else, which makes this the seam a narrowed
-        // authorization_details set travels through: a host whose device interaction let them approve
-        // part of the request replaces the grant's context before completing, and RFC 9396 section 7 then has
-        // the server return what was GRANTED rather than what was asked for.
-        //
-        // Narrowing is the host's to make; widening is not. The types are compared against what the
-        // client actually sent, kept on the stored request precisely because the grant's own copy is the
-        // one the host has just overwritten.
-        //
-        // An EMPTY granted set completes rather than refusing, and that differs on purpose from the
-        // authorization endpoint, which answers access_denied to a consent decision that granted no
-        // entries. There the refusal has somewhere to go: a browser is waiting and the client learns why.
-        // Here the only way to say "the user refused" is to deny the whole request, which a host does
-        // through its own denial path; turning an empty set into a denial would take that choice away and
-        // refuse a host that legitimately issues a token with no authorization_details at all.
+        // Narrowing authorization_details is the host's to do (RFC 9396 section 7), widening is not. An EMPTY granted
+        // set completes: a host refuses through its own denial path, and may issue a token without any.
         if (EscapedAuthorizationDetailTypes(request) is { Length: > 0 } escaped)
         {
             LogGrantedAuthorizationDetailsExceedTheRequest(
@@ -200,19 +149,11 @@ public abstract partial class AuthenticationCompletionHandler(
             return;
         }
 
-        // What is NOT asked here, and where each mode asks it. The per-type validators judge the
-        // CONTENT of an entry whose type was requested, which the comparison above structurally cannot
-        // see. Poll and ping meet that question at the token endpoint when the grant is redeemed, and
-        // asking it again here would pre-empt that one: the refusal would become a denial, and the
-        // client would read access_denied where the redemption gate answers with the code RFC 9396
-        // registers for it. Push has no token endpoint to reach, so PushModeCompletionHandler asks it
-        // there, before it mints.
+        // Entry content is judged elsewhere: poll and ping at redemption, which answers with RFC 9396's code rather
+        // than access_denied, and push in PushModeCompletionHandler.
 
-        // When the end user approved it, unless the host already said: a revocation of the end user at this client is
-        // measured against it at redemption, and the session the host hands over may be older than the approval.
-        //
-        // Whether the client named a scope is a fact about the request the server stored, not about the context the
-        // host may have rebuilt, so it is set from that record as the device approval sets it
+        // Approval time, unless stated, is what a revocation is measured against. Whether a scope was named comes from
+        // the stored request, not the context the host may have rebuilt.
         request.AuthorizedGrant = request.AuthorizedGrant with
         {
             AuthorizedAt = request.AuthorizedGrant.AuthorizedAt ?? clock.GetUtcNow(),
@@ -222,7 +163,6 @@ public abstract partial class AuthenticationCompletionHandler(
             },
         };
 
-        // Update status to Authenticated before handling delivery
         request.Status = BackChannelAuthenticationStatus.Authenticated;
 
         await HandleDeliveryAsync(tenant, authenticationRequestId, request, clientInfo, expiresIn);
@@ -244,11 +184,8 @@ public abstract partial class AuthenticationCompletionHandler(
         if (request.AuthorizedGrant.Context.AuthorizationDetails is not { Count: > 0 } granted)
             return [];
 
-        // Null means the request predates this field, not that it asked for nothing: a build that did
-        // not record it stored the requested entries on the grant alone. Judging those against an empty
-        // baseline would refuse, on the first completion after an upgrade, an authentication the end
-        // user has already approved. A request this build stored says "asked for nothing" with an empty
-        // array instead.
+        // Null is a request stored by a build without this field, not one asking for nothing (an empty array); judging
+        // it would refuse approved authentications mid-upgrade.
         if (request.RequestedAuthorizationDetails is not { } requested)
             return [];
 
@@ -346,9 +283,8 @@ public abstract partial class AuthenticationCompletionHandler(
         ". Only a pending request can be answered. Recovering from a failed delivery means asking the end user " +
         "again rather than answering the same request twice.";
 
-    // The reasons a request is refused with. access_denied throughout: CIBA Core 1.0 defines it for the token
-    // endpoint and the push error payload alike, and it is the server or the end user denying the request.
-    // The descriptions stay inside the printable ASCII section 12 allows, without a double quote or backslash.
+    // access_denied throughout (CIBA Core 1.0); the descriptions stay within the printable ASCII of section 12,
+    // without a double quote or backslash.
     private static readonly OidcError EndUserDenied =
         new(ErrorCodes.AccessDenied, "The end user denied the authorization request");
 

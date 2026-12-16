@@ -36,9 +36,7 @@ public sealed class PayloadDeserializationStep(EventTypeRegistry registry) : ISe
         var events = context.Token!.Events;
         if (events is null)
         {
-            // EventsPresent was established on the parsed bytes and the signature covered the
-            // same bytes, so a missing claim here means the pipeline's own state lied - a bug,
-            // not a token.
+            // EventsPresent was checked on the same signed bytes, so a missing claim is a bug, not a token.
             throw new InvalidOperationException(
                 "The validated token carries no events object although the presence step passed.");
         }

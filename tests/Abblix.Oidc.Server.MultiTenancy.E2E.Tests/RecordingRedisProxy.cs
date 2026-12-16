@@ -13,21 +13,11 @@ using StackExchange.Redis;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A Redis connection, or a database, batch or transaction it hands out, that passes every call to a real one and
-/// records the keys each database call names, so a test can tell which keys a store read or wrote.
-/// </summary>
-/// <typeparam name="T">The interface proxied: <see cref="IConnectionMultiplexer"/>, <see cref="IDatabase"/>,
-/// <see cref="IBatch"/> or <see cref="ITransaction"/>.</typeparam>
 public class RecordingRedisProxy<T> : DispatchProxy where T : class
 {
     private T _inner = null!;
     private ConcurrentQueue<(string Method, string Key)> _calls = null!;
 
-    /// <summary>
-    /// A connection over <paramref name="inner"/> recording into <paramref name="calls"/> the keys of every call made
-    /// on a database it hands out.
-    /// </summary>
     public static IConnectionMultiplexer Over(
         IConnectionMultiplexer inner,
         ConcurrentQueue<(string Method, string Key)> calls)
@@ -42,7 +32,6 @@ public class RecordingRedisProxy<T> : DispatchProxy where T : class
         return proxy;
     }
 
-    /// <inheritdoc />
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
         var method = targetMethod!;

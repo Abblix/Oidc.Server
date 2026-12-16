@@ -66,37 +66,27 @@ public partial class IntrospectionRequestValidator(
 		IntrospectionRequest introspectionRequest,
 		ClientRequest clientRequest)
 	{
-		// RFC 7662 section 2.1 accepts client authentication as RFC 6749 describes it, whose section 5.2 names a
-		// request that "includes multiple credentials, utilizes more than one mechanism for authenticating the
-		// client" an invalid_request. Decided before the authenticator, which would count a failed attempt
+		// RFC 6749 section 5.2: two credentials are invalid_request, decided before the authenticator would count a
+		// failed attempt.
 		if (clientRequest.HasMoreThanOneAuthorizationHeader)
 			return ErrorFactory.MoreThanOneAuthorizationHeader;
 
-		// One lookup of the clients for the whole request: the client authentication, the reading of the token and the
-		// client it was issued to find each client once.
-		//
-		// A request whose client, or the client of the token it reports on, could not be had for now is answered 503, as
-		// the token and pushed authorization request endpoints answer it (draft-ietf-oauth-client-id-metadata-document-03
-		// section 6.1), rather than reporting active=false about a token nothing was found to refuse. RFC 7662 names no
-		// such answer, so this is the server's choice
+		// One client lookup per request. A client not to be had for now answers 503, not active=false
+		// (draft-ietf-oauth-client-id-metadata-document-03 section 6.1); RFC 7662 names no answer, so our choice.
 		var clients = new RequestScopedClientInfoProvider(clientInfoProvider);
 		var authenticated = await clientAuthenticator.TryAuthenticateClientAsync(tenant, clientRequest, clients);
 		if (!authenticated.TryGetSuccess(out var clientInfo))
 			return clients.RefusalOf(RefusalOf(clientRequest, authenticated.GetFailure()));
 
-		// RFC 7662 section 2.1: the introspection endpoint MUST require some form of authorization to
-		// prevent token scanning. A public client (auth method "none") presents only its client_id,
-		// which is not a credential - reject it even though "none" is valid at the token endpoint.
+		// RFC 7662 section 2.1 requires authorization against token scanning; a public client's id is no credential.
 		if (!IntrospectionCallers.Admit(clientInfo.TokenEndpointAuthMethod))
 		{
 			LogPublicClientRejected(clientInfo.ClientId);
 			return new UnauthenticatedCallerError("The client is not authorized");
 		}
 
-		// Charged after the caller has proven which client it is and before the token is read, which is where
-		// the signature verification this endpoint spends on a looping client sits. What authentication
-		// itself costs is not charged here, and a caller that fails it never reaches this line. The source
-		// half of the key is left unset: a public client is turned away above.
+		// Charged after authentication and before the signature verification a looping client would spend; no source
+		// key, as public clients are refused above.
 		using var lease = rateLimiter.AttemptAcquire((clientInfo.ClientId, null));
 		if (!lease.IsAcquired)
 		{
@@ -107,19 +97,8 @@ public partial class IntrospectionRequestValidator(
 				CallerRateLimiters.Introspection);
 		}
 
-		// The audience is deliberately not required to name this server. Introspection reports on a token, it
-		// does not consume one, so RFC 9068 Section 4, which binds the resource server that reads a token, does
-		// not apply here. Requiring it would report every token minted for a resource indicator as inactive,
-		// telling the caller a token it holds was never issued.
-		//
-		// RFC 7662 Section 4 lists what the authorization server must check instead - expiry, not-before,
-		// revocation, signature - and adds a conditional fifth: "If the token can be used only at certain
-		// resource servers, the authorization server MUST determine whether or not the token can be used at
-		// the resource server making the introspection call." Answering that needs the caller's identity as a
-		// resource server, which the endpoint has no way to learn: it authenticates a client, and Section 4
-		// notes that a piece of software acting as both "MAY reuse the same credentials", so a client
-		// identifier does not say which resource is asking. The same section closes the list with "it is up to
-		// the authorization server to determine which of these checks (and any other checks) apply".
+		// Audience is not checked: RFC 9068 section 4 binds consumers, and the endpoint knows a client, not which
+		// resource server calls (RFC 7662 section 4), so resource tokens would read as inactive.
 		var authentic = await jwtValidator.ReadAuthenticAsync(
 			tenant, clientInfo, clients, introspectionRequest.Token,
 			JwtTypes.IntrospectableTokens,
@@ -128,19 +107,13 @@ public partial class IntrospectionRequestValidator(
 		if (!authentic.TryGetSuccess(out var token))
 			return Inactive(introspectionRequest, clientInfo, authentic.GetFailure());
 
-		// A token that is not this caller's, where the caller is not authorized to act as a protected resource. RFC
-		// 7662 Section 4 asks for exactly that authorization - "SHOULD require protected resources to be specifically
-		// authorized to call the introspection endpoint" - and says nothing about who the token belongs to, so
-		// ownership is what stands in for the permission on a client that was never granted it. Decided before the
-		// token's records are read, because reading them revokes the grant of a superseded refresh token, which a
-		// client holding another client's token would otherwise do to it from here.
+		// Without cross-client permission only the owner may introspect; decided before the records are read, as
+		// reading them revokes the grant of a superseded refresh token.
 		if (!clientInfo.AllowCrossClientIntrospection && !token.BelongsTo(clientInfo.ClientId))
 			return ValidIntrospectionRequest.InvalidToken(introspectionRequest, clientInfo);
 
-		// The records of a token are judged by its client - a cutoff on its subject opens the subject against it - so a
-		// token they refuse where that client could not be had for now is answered as such. Before here the client
-		// decides nothing: a token that is not authentic, or not the caller's to introspect, is inactive whatever its
-		// client's document says
+		// Records are judged by the token's client, so one not to be had fails here; until now an inauthentic or
+		// foreign token is inactive whatever its client says.
 		var recorded = await jwtValidator.ReadRecordsAsync(tenant, clients, token, ServiceTokenValidation.AnyAudience);
 		if (!recorded.TryGetSuccess(out var valid))
 			return clients.AnswerOf(Inactive(introspectionRequest, clientInfo, recorded.GetFailure()));
@@ -185,9 +158,7 @@ public partial class IntrospectionRequestValidator(
 		// an invalid_request, not a failed authentication
 		MoreThanOneClientAuthenticationMethodError => failure,
 
-		// RFC 9701 section 5: "An AS compliant with this specification MUST refuse to serve introspection requests
-		// that don't authenticate the caller and return an HTTP status code 400", where no authenticator, a host's
-		// own included, found a credential in the request
+		// RFC 9701 section 5: a request in which no authenticator found a credential is refused with 400.
 		UnauthenticatedCallerError => failure,
 
 		// RFC 7662 section 2.3: a credential presented and invalid is answered 401, as RFC 6749 section 5.2 has it

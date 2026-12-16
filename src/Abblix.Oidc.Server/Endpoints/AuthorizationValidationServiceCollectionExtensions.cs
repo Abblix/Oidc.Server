@@ -32,7 +32,6 @@ public static class AuthorizationValidationServiceCollectionExtensions
     /// <returns>The configured <see cref="IServiceCollection"/>.</returns>
     public static IServiceCollection AddAuthorizationContextValidators(this IServiceCollection services)
     {
-        // compose AuthorizationContext validation as a pipeline of several IAuthorizationContextValidator
         services.TryAddEnumerable([
             ServiceDescriptor.Singleton<IAuthorizationContextValidator, Authorization.Validation.ClientValidator>(),
             // Right after ClientValidator: needs the resolved ClientInfo and must reject plain
@@ -43,12 +42,8 @@ public static class AuthorizationValidationServiceCollectionExtensions
             // includes the scoped IdTokenResponseBuilder once EnableImplicitFlow() is called.
             ServiceDescriptor.Scoped<IAuthorizationContextValidator, FlowTypeValidator>(),
             ServiceDescriptor.Singleton<IAuthorizationContextValidator, ResponseModeValidator>(),
-            // After RedirectUriValidator and ResponseModeValidator, not merely after ClientValidator, even
-            // though ClientInfo is what it reads. Its refusals are the kind RFC 6749 Section 4.1.2.1 says the
-            // client must be told about, and the two validators above are what decide where a refusal goes and
-            // in which channel: before them ValidRedirectUri is null and the client gets a 400 in the end
-            // user's browser instead of a redirect carrying error and state. Placing it here also keeps
-            // signature verification behind the cheap parameter checks rather than in front of them.
+            // After the redirect URI and response mode validators: they decide where a refusal goes (RFC 6749 section
+            // 4.1.2.1). It also keeps signature verification behind the cheap checks.
             ServiceDescriptor.Singleton<IAuthorizationContextValidator, Authorization.Validation.IdTokenHintValidator>(),
             // Beside the hint validator because it answers the same question by the other parameter the
             // specification names for it, and it inherits the placement reasoning above for the same reason.

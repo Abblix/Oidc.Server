@@ -58,10 +58,8 @@ public static class SecurityProfileConsistency
         var violations = new List<string>(AssertionAudienceViolations(assertionAudiences, requirements));
         violations.AddRange(FindAuthenticationMethodViolations(tokenEndpointAuthMethod, requirements));
 
-        // FAPI 2.0 section 5.3.2.2 binds the response type "for flows that use the authorization endpoint", and RFC 7591
-        // section 2 defines response_types as those "the client can use at the authorization endpoint". A client
-        // registering none never uses it - the authorization endpoint admits only a registered response type - as a
-        // resource server calling only introspection or a client of the client credentials, CIBA or device grant
+        // FAPI 2.0 section 5.3.2.2 binds the authorization endpoint, so a client registering no response_types (CIBA,
+        // device, client credentials or a resource server) is exempt.
         if (!requirements.RequireCodeResponseTypeOnly || allowedResponseTypes.Count == 0)
             return violations;
 
@@ -213,10 +211,8 @@ public static class SecurityProfileConsistency
                 "but the client requires DPoP-bound access tokens");
         }
 
-        // The profile binds the token to the certificate presented with the request, and refuses a request presenting
-        // none: a client authenticating with mutual TLS presents one with every request, and one registering
-        // tls_client_certificate_bound_access_tokens (RFC 8705 section 3.4) states it will; any other client would be
-        // refused every token
+        // Tokens bind to the presented certificate, so only an mTLS client or one registering certificate-bound
+        // tokens (RFC 8705 section 3.4) could ever get one.
         if (!tlsClientCertificateBoundAccessTokens && tokenEndpointAuthMethod
                 is not (ClientAuthenticationMethods.TlsClientAuth or ClientAuthenticationMethods.SelfSignedTlsClientAuth))
         {
@@ -434,9 +430,7 @@ public static class SecurityProfileConsistency
     {
         var violations = new List<string>();
 
-        // RFC 6749 draws the line at whether the client can hold a credential at all, and the
-        // registered authentication method is where that shows: a client authenticating with
-        // nothing IS the public client the profile excludes.
+        // RFC 6749: a client authenticating with nothing is the public client the profile excludes.
         if (requirements.RequireConfidentialClient &&
             tokenEndpointAuthMethod == ClientAuthenticationMethods.None)
         {

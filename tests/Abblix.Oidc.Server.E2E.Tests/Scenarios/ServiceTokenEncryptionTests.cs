@@ -21,21 +21,9 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof of the service-token encryption model: when a server encryption key is configured, the
-/// tokens the server issues for itself are encrypted to it by default (as in prior versions), and encryption
-/// can be turned off per token type. The default is opaque-first - an encrypted access token is consumed by
-/// the server's own UserInfo endpoint - and a host keeps the access token readable by external resource
-/// servers by disabling its encryption. These settings are enabled on an isolated host so the shared default
-/// suite is untouched.
-/// </summary>
 public class ServiceTokenEncryptionTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// With an encryption key configured and default settings, the access token issued through the real flow
-    /// is an encrypted JWE (five segments), reproducing the prior-version behavior, and the server's own
-    /// UserInfo endpoint reads it back - the access token is opaque to third parties but consumed first-party.
-    /// </summary>
+    // Encryption is the default: opaque to third parties, read by the server's own UserInfo endpoint.
     [Fact]
     public async Task EncryptionKeyConfigured_AccessTokenEncryptedByDefault_AndConsumedByOwnUserInfo()
     {
@@ -58,12 +46,6 @@ public class ServiceTokenEncryptionTests(TestFactory factory) : TestBase(factory
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// Encryption is turned off per token type: disabling the access token's encryption leaves it a signed JWS
-    /// (three segments) even though a key is configured, while the refresh token stays encrypted (five
-    /// segments). The encrypted refresh token still round-trips - the server decrypts and validates its own
-    /// JWE on the refresh grant.
-    /// </summary>
     [Fact]
     public async Task AccessTokenEncryptionDisabled_AccessTokenSignedOnly_RefreshStillEncrypted()
     {
@@ -89,11 +71,7 @@ public class ServiceTokenEncryptionTests(TestFactory factory) : TestBase(factory
         Assert.NotNull(refreshed[TokenResponse.Parameters.AccessToken]);
     }
 
-    /// <summary>
-    /// Builds an isolated host with a service encryption key configured, plus any per-test option tweak, so the
-    /// shared default host (and the rest of the suite) stays untouched. The key is generated once and captured,
-    /// so the same key pair encrypts and later decrypts within the host.
-    /// </summary>
+    // The key is generated once and captured, so the same pair encrypts and later decrypts within the host.
     private WebApplicationFactory<Program> CreateHost(Action<OidcOptions> configure)
     {
         var encryptionKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption);
@@ -115,17 +93,6 @@ public class ServiceTokenEncryptionTests(TestFactory factory) : TestBase(factory
 
     private static int SegmentCount(string jwt) => jwt.Split('.').Length;
 
-    /// <summary>
-    /// A host that requires encryption while no key can serve it does not come up. This is the end-to-end half
-    /// of the refusal: the unit test proves the validator returns a failure, and only a real host proves the
-    /// failure is raised rather than collected and ignored.
-    /// </summary>
-    /// <remarks>
-    /// It does not prove that the refusal comes from <c>ValidateOnStart</c>. Measured by mutation: removing
-    /// that call leaves this test green, because something in the composition already reads
-    /// <c>IOptions&lt;OidcOptions&gt;.Value</c> while the host starts. The call is kept as a stated contract
-    /// rather than a behavior this test can observe.
-    /// </remarks>
     [Fact]
     public void StartupIsRefusedWhenEncryptionIsRequiredWithoutAnyKey()
     {

@@ -66,11 +66,8 @@ public class BackChannelAuthenticationRequestProcessor(
 	public async Task<Result<BackChannelAuthenticationSuccess, OidcError>> ProcessAsync(TenantDefinition tenant, ValidBackChannelAuthenticationRequest request)
 	{
 
-		// Read before the handler sees the request. The handler is a host seam holding this very request,
-		// and both answers below are what the REQUEST said: whom it named, and what it asked for. A handler
-		// that narrows by editing what it was given - the way narrowing is written throughout this
-		// repository - would otherwise erase the record of both, leaving the end-user check with nobody to
-		// enforce and the widening check at completion measuring against an empty set.
+		// Read before the handler sees the request: a host seam holding it may narrow it in place, erasing whom it
+		// named and what it asked for, which completion is checked against.
 		var namedSubjects = NamedSubjects(request);
 		var requestedDetails = request.AuthorizationDetails is { } asRequested
 			? (JsonArray)asRequested.DeepClone()
@@ -81,10 +78,7 @@ public class BackChannelAuthenticationRequestProcessor(
 			? JsonSerializer.Deserialize<RequestedClaims>(JsonSerializer.Serialize(claims))
 			: null;
 
-		// Read from the request itself rather than from what a validator left on it, so a host constructing
-		// the request some other way records the same requirement. A qualifier no level could satisfy has
-		// been refused on arrival; were one to arrive here anyway, nothing is recorded and completion reads
-		// the requirement from the grant, where the same qualifier refuses every level.
+		// Read from the request itself, so a host building the request some other way records the same requirement.
 		var requiredLevels = request.Model.Claims.RequiredAuthContextClassRefs()
 			.Match<string[]?>(levels => levels, _ => null);
 
@@ -105,34 +99,16 @@ public class BackChannelAuthenticationRequestProcessor(
 
 		var authSession = authResult.GetSuccess();
 
-		// The host decides who approved on the device, and a request carrying an id_token_hint already said
-		// who it means. OpenID Connect Core 1.0 Section 3.1.2.2: the server "MUST NOT reply with an ID Token
-		// or Access Token for a different user, even if they have an active session with the Authorization
-		// Server". Nothing in a device flow lets this server observe who picked up the phone, so a host
-		// routing the notification to the wrong contact - stale details, a shared device, the wrong claim
-		// used to look somebody up - would otherwise have tokens minted for whoever answered and handed to a
-		// client that asked about someone else.
-		//
-		// The comparison belongs to the server rather than the host, because a host cannot perform it: the
-		// hint carries the pseudonym this client sees, and sealing a session to compare against it needs the
-		// pairwise settings. The same comparison serves the authorization endpoint.
-		// Two parameters can name an end user and OpenID Connect Core 1.0 Section 3.1.2.2 puts both under one
-		// requirement, so both bind. Their intersection is what survives, which is the same answer the
-		// authorization endpoint reaches by filtering candidate sessions through one and then the other.
+		// OpenID Connect Core 1.0 section 3.1.2.2: no token for another user than the hint or claims name, and both
+		// bind. The server compares, as only it holds the pairwise settings.
 
-		// Answered now, because the session a handler returns here names the end user it is about to reach,
-		// not one who has already answered - the request is stored Pending either way. A handler intending
-		// to reach somebody else is refused before any notification goes out. The end user who eventually
-		// answers is judged separately, at completion, against what is carried on the stored request.
+		// Checked now too: the session names whom the handler will reach, so a wrong target is refused before any
+		// notification. Whoever answers is judged at completion.
 		if (namedSubjects is { } accepted &&
 			!subjectTypeConverter.Names(tenant, authSession, accepted, request.ClientInfo))
 		{
-			// CIBA Core 1.0 Section 13 defines access_denied as "The resource owner or OpenID Provider
-			// denied the request", and it is this server denying it. The note attached there describes the
-			// case authors expected - a standing decision to refuse a kind of request, since the response
-			// normally precedes any user interaction - rather than bounding when the code may be used.
-			// unknown_user_id, the other candidate, says the provider cannot identify the end user from the
-			// hint, which is the opposite of what happened: it identified them and somebody else answered.
+			// CIBA Core 1.0 section 13: access_denied, as this server denies; unknown_user_id would claim the hint could
+			// not be resolved, and it was.
 			return new BackChannelAuthenticationForbidden(
 				ErrorCodes.AccessDenied,
 				"The authenticated end user is not the one the request named");
@@ -144,9 +120,7 @@ public class BackChannelAuthenticationRequestProcessor(
 			requestedResources,
 			requestedClaims)
 		{
-			// RFC 9396 section 3: authorization_details from the CIBA request carries onto the
-			// grant byte-exact, so the access token issued via the CIBA grant emits the
-			// claim through the same pipeline as the authorization-code flow.
+			// RFC 9396 section 3: authorization_details carry onto the grant byte-exact.
 			AuthorizationDetails = requestedDetails,
 
 			// The request as the client sent it, which the scope validator served with the default without
@@ -158,35 +132,22 @@ public class BackChannelAuthenticationRequestProcessor(
 
 		var pollingInterval = options.Value.BackChannelAuthentication.PollingInterval;
 
-		// Store authentication request with notification endpoint and token (used by ping and push modes)
 		var expiresAt = timeProvider.GetUtcNow() + request.ExpiresIn;
 
 		var backChannelRequest = new BackChannelAuthenticationRequest(authorizedGrant, expiresAt)
 		{
 			Status = BackChannelAuthenticationStatus.Pending,
 
-			// Carried so the completion path can judge whoever eventually answers against what the request
-			// asked for. Recorded even when the check above already passed: a host may replace the session
-			// on the stored request before completing it, which is the shape the interface documents.
+			// Completion judges whoever answers against these: a host may replace the session on the stored request before
+			// completing it.
 			RequestedSubjects = namedSubjects,
 
 			// What completion judges the end user's level against. The grant carries the same claims, and the
 			// host replaces the grant's context when the end user approves part of the request.
 			RequiredAuthContextClassRefs = requiredLevels,
 
-			// The post-validation array, beside the copy on the grant. The grant's copy is what will be
-			// issued and the host replaces it when the end user approves part of the request; this one is
-			// what that answer is judged against, and there is no other copy left by then.
-			//
-			// A CLONE rather than the same array, because the two are compared against each other later.
-			// Serialising through storage would separate them today, but that is a property of whichever
-			// IEntityStorage a host has registered, not of this code: an in-memory store handing both
-			// references back would let a host narrowing the grant in place move the baseline with it, and
-			// a check comparing an array against itself can never refuse anything.
-			//
-			// An EMPTY array when the request carried none, never null: null is what a request written by
-			// a build without this field reads back as, and the two must not be confused. Denying such a
-			// request would refuse, mid-upgrade, every in-flight authentication the user had approved.
+			// A CLONE, so an in-memory store cannot share the grant's array with this baseline. EMPTY, not null, so it
+			// differs from a request stored by a build without this field, which must not be denied.
 			RequestedAuthorizationDetails = requestedDetails is { } requested
 				? (JsonArray)requested.DeepClone()
 				: [],
@@ -195,12 +156,8 @@ public class BackChannelAuthenticationRequestProcessor(
 			ClientNotificationToken = request.Model.ClientNotificationToken,
 		};
 
-		// Kept past its expiry, so a poll arriving after expires_in still finds the request and is answered
-		// expired_token (CIBA Core 1.0 section 11, "The auth_req_id has expired"), not the invalid_grant an identifier
-		// the server never issued gets. The record's own ExpiresAt, not its presence, is what refuses it from then on.
-		// A pending request is kept for its lifetime plus MaximumExpiry, the same time past expiry for a short-lived
-		// request as for a long one: a ping client polls when notified, none need be sent for an expired request
-		// (section 10.2), so its last poll can come long after a short expiry
+		// Kept past expiry so a late poll gets expired_token, not invalid_grant (CIBA Core 1.0 section 11); a ping
+		// client may poll long after a short expiry.
 		var authenticationRequestId = await storage.StoreAsync(
 			tenant, backChannelRequest, request.ExpiresIn + options.Value.BackChannelAuthentication.MaximumExpiry);
 

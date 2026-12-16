@@ -60,8 +60,7 @@ public class RefreshTokenGrantHandler(
 	/// <param name="cancellationToken">Abandons the operation when the caller stops waiting.</param>
 	public async Task<Result<AuthorizedGrant, OidcError>> AuthorizeAsync(TenantDefinition tenant, TokenRequest request, ClientInfo clientInfo, IClientInfoProvider clients, CancellationToken cancellationToken)
 	{
-		// RFC 6749 section 5.2: a missing required parameter is the caller's protocol error (invalid_request),
-		// not a server fault - the previous throw-on-access surfaced it as HTTP 500.
+		// RFC 6749 section 5.2: a missing required parameter is invalid_request, not a server fault.
 		if (!request.RefreshToken.HasValue())
 		{
 			return ErrorFactory.MissingParameter(TokenRequest.Parameters.RefreshToken);
@@ -82,10 +81,8 @@ public class RefreshTokenGrantHandler(
 			return new OidcError(ErrorCodes.InvalidGrant, error.ErrorDescription);
 		}
 
-		// RFC 6749 section 6: the server MUST "ensure that the refresh token was issued to the authenticated client".
-		// Decided before the token's records are read, because reading them revokes the grant of a superseded refresh
-		// token, which a client holding another client's token would otherwise do to it from here, and they are judged by
-		// the token's own client, whose answer decides nothing for a token that is not the caller's
+		// RFC 6749 section 6: judged before the records are read, since reading them would revoke another client's
+		// grant on a superseded refresh token.
 		var presented = authentic.GetSuccess();
 		if (!presented.BelongsTo(clientInfo.ClientId))
 		{
@@ -119,7 +116,6 @@ public class RefreshTokenGrantHandler(
 				"This client is not allowed offline access");
 		}
 
-		// If everything is valid, return the authorized result.
 		return grant;
 	}
 }

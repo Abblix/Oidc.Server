@@ -25,14 +25,8 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// An unsupported value inside a signed request object is answered as the same value is in the query.
-/// </remarks>
 public partial class PromptReturnTripTests
 {
-    /// <summary>
-    /// How a signed request object reaches the server.
-    /// </summary>
     public enum RequestObjectPassing
     {
         ByValue,
@@ -59,12 +53,8 @@ public partial class PromptReturnTripTests
         return data;
     }
 
-    /// <summary>
-    /// An unsupported value inside a signed request object gets the answer the same value gets in the query: a
-    /// 400 for a response mode, which no error response can be delivered in, and invalid_request at the redirect
-    /// URI for a display value and a code challenge method. A pushed object is answered by the pushed authorization
-    /// endpoint itself (RFC 9126, section 2.3), so there the error code is what has to match.
-    /// </summary>
+    // An unsupported response mode leaves no way to deliver an error, hence a 400. A pushed object is answered by the
+    // pushed endpoint itself (RFC 9126 section 2.3), so there only the error code has to match.
     [Theory]
     [MemberData(nameof(UnsupportedValuesByPassing))]
     public async Task UnsupportedValue_InRequestObject_IsAnsweredAsInTheQuery(
@@ -100,10 +90,7 @@ public partial class PromptReturnTripTests
         Assert.Equal(error, await ErrorOfAsync(viaObject));
     }
 
-    /// <summary>
-    /// A value inside a signed request object that is refused as unsupported is described by the parameter's name in
-    /// the characters RFC 6749 allows, as the same value in the query is, never by the value the client wrote.
-    /// </summary>
+    // Described by the parameter's name in the characters RFC 6749 allows, never by the value the client wrote.
     [Theory]
     [InlineData(AuthorizationRequest.Parameters.ResponseMode, "query\t")]
     [InlineData(AuthorizationRequest.Parameters.Prompt, "login\t")]
@@ -133,9 +120,6 @@ public partial class PromptReturnTripTests
         Assert.DoesNotContain(RefusalDescriptionTests.AsEchoed(value), description, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The response mode values that are no response mode: empty, or whitespace alone.
-    /// </summary>
     private static readonly string[] BlankValues = [string.Empty, " ", "\t"];
 
     public static TheoryData<string> BlankResponseModes() => new(BlankValues);
@@ -152,10 +136,6 @@ public partial class PromptReturnTripTests
         return data;
     }
 
-    /// <summary>
-    /// A response mode in the query that is empty or whitespace alone is no response mode, whichever host binds
-    /// it: the request goes on to the login page.
-    /// </summary>
     [Theory]
     [MemberData(nameof(BlankResponseModes))]
     public async Task BlankResponseMode_InTheQuery_IsTakenAsAbsent(string blank)
@@ -171,10 +151,6 @@ public partial class PromptReturnTripTests
         Assert.Equal(LoginPath, PathOf(sentTo));
     }
 
-    /// <summary>
-    /// A response mode inside a request object that is empty or whitespace alone is no response mode, as the same
-    /// value in the query is: the request is taken, and goes on to the login page.
-    /// </summary>
     [Theory]
     [MemberData(nameof(BlankResponseModesByPassing))]
     public async Task BlankResponseMode_InRequestObject_IsTakenAsAbsent(string blank, RequestObjectPassing passing)
@@ -199,10 +175,6 @@ public partial class PromptReturnTripTests
             Assert.Equal(LoginPath, PathOf(response.Headers.Location!));
     }
 
-    /// <summary>
-    /// A request object the client serves at its request_uri comes back from the login page as the request it was:
-    /// the end user signs in, returns with the request_uri the page was handed, and the request ends in a code.
-    /// </summary>
     [Fact]
     public async Task RequestObjectByReference_ReturnsFromTheLoginPage_WithACode()
     {
@@ -230,9 +202,6 @@ public partial class PromptReturnTripTests
             client, discovery, clientId, response.Headers.Location!, false, (LoginPath, endUser.SignInAgain));
     }
 
-    /// <summary>
-    /// Sends a signed request object the way <paramref name="passing"/> names and returns the server's answer.
-    /// </summary>
     private static async Task<HttpResponseMessage> SendRequestObjectAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -275,17 +244,12 @@ public partial class PromptReturnTripTests
         }
     }
 
-    /// <summary>
-    /// Answers the server's fetch of a request_uri with the request object the test sets, standing in for the
-    /// client's own web server.
-    /// </summary>
     private sealed class RequestObjectServer : ISecureHttpFetcher
     {
         public const string Address = "https://client.example.com/request.jwt";
 
         public string? Content { get; set; }
 
-        /// <summary>The address the server last fetched a request object from.</summary>
         public Uri? Fetched { get; private set; }
 
         public Task<Result<T, OidcError>> FetchAsync<T>(Uri uri, bool refetch = false)
@@ -295,9 +259,6 @@ public partial class PromptReturnTripTests
         }
     }
 
-    /// <summary>
-    /// The server over a signed-in end user and a client web server serving request objects.
-    /// </summary>
     private (HttpClient Client, IDisposable Host) StartServing(RequestObjectServer served)
     {
         var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -313,15 +274,9 @@ public partial class PromptReturnTripTests
         return (client, host);
     }
 
-    /// <summary>
-    /// The error an authorization response carries: in the redirect it sends, or in the body of a 400.
-    /// </summary>
     private static Task<string?> ErrorOfAsync(HttpResponseMessage response)
         => ParameterOfAsync(response, ResponseParameters.Error);
 
-    /// <summary>
-    /// Reads a parameter of an error response, delivered at the redirect URI or in the body.
-    /// </summary>
     private static async Task<string?> ParameterOfAsync(HttpResponseMessage response, string name)
     {
         if (response.Headers.Location is { } location)

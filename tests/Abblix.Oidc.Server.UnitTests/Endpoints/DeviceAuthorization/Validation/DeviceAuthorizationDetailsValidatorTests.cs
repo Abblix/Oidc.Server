@@ -19,14 +19,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DeviceAuthorization.Validation;
 
-/// <summary>
-/// What the device endpoint records from the <c>authorization_details</c> policy, and what it refuses to
-/// record.
-/// </summary>
-/// <remarks>
-/// The third of three adapters around one policy. They are separately replaceable and separately wrong,
-/// so each drives the guard it carries rather than inheriting confidence from its neighbours.
-/// </remarks>
 public class DeviceAuthorizationDetailsValidatorTests
 {
     private static readonly JsonArray Requested = new(new JsonObject { ["type"] = "payment_initiation" });
@@ -39,9 +31,6 @@ public class DeviceAuthorizationDetailsValidatorTests
             ClientInfo = new ClientInfo(TestConstants.DefaultClientId),
         };
 
-    /// <summary>
-    /// What survived validation is what the request carries onward.
-    /// </summary>
     [Fact]
     public async Task WhatThePolicyAccepts_IsRecorded()
     {
@@ -54,9 +43,6 @@ public class DeviceAuthorizationDetailsValidatorTests
         Assert.Single(context.AuthorizationDetails);
     }
 
-    /// <summary>
-    /// The policy's refusal travels as the error the specification names for it.
-    /// </summary>
     [Fact]
     public async Task WhatThePolicyRefuses_IsAnInvalidAuthorizationDetailsError()
     {
@@ -70,13 +56,7 @@ public class DeviceAuthorizationDetailsValidatorTests
         Assert.Equal(ErrorCodes.InvalidAuthorizationDetails, error.Error);
     }
 
-    /// <summary>
-    /// A policy that drops every entry of a request that carried some is a fault, not consent.
-    /// </summary>
-    /// <remarks>
-    /// Both shapes, since the two are told apart only by where the request is counted: an answer built
-    /// fresh, and one that empties the array the adapter handed over.
-    /// </remarks>
+    // Both shapes: a policy may answer a fresh empty array, or empty the array the adapter handed over.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

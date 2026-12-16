@@ -18,13 +18,8 @@ using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// A registration body whose read fails for a reason outside the document: past the size bound it keeps the status
-/// the server gave it, and broken off or cancelled it gets the bare 400 the framework's own body binding gives it.
-/// These failures come from the server and the connection, which the in-memory host of the end-to-end suites never
-/// produces: only Kestrel enforces the size bound, and only a real client breaks a read off. So the read is driven
-/// here with a body that fails the way each of them does.
-/// </summary>
+// Only Kestrel enforces the size bound and only a real client breaks a read off, so the read is driven here
+// with a body that fails the way each of them does.
 public class ClientMetadataBodyTests
 {
     public static TheoryData<Exception, int> FailedReads() => new()
@@ -53,10 +48,8 @@ public class ClientMetadataBodyTests
         Assert.Equal(expected, status.StatusCode);
     }
 
-    /// <summary>
-    /// A fault in the host's own JSON configuration stays a server fault: it is not taken for a body in a character
-    /// set nobody can decode, which the reader reports with the same exception.
-    /// </summary>
+    // The reader reports an undecodable character set with the same exception, so a fault in the host's own
+    // JSON configuration must not be taken for one and stays a server fault.
     [Fact]
     public async Task AFaultInTheHostsConvertersIsNotAnsweredAsAnUnsupportedMediaType()
     {
@@ -71,7 +64,6 @@ public class ClientMetadataBodyTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => ClientMetadataBody.BindAsync(context).AsTask());
     }
 
-    /// <summary>A host converter that cannot read what it was registered for.</summary>
     private sealed class FaultyUriConverter : JsonConverter<Uri>
     {
         public override Uri Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -81,7 +73,6 @@ public class ClientMetadataBodyTests
             => throw new NotSupportedException();
     }
 
-    /// <summary>A request body whose first read fails as the server fails it.</summary>
     private sealed class RefusingStream(Exception failure) : Stream
     {
         public override bool CanRead => true;

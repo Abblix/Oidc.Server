@@ -12,11 +12,8 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// Tests for <see cref="DistributedCacheExtensions.TryGetAndRemoveAsync"/>.
-/// Verifies the get-and-remove protocol admits one claimer at a time, which narrows the window in which
-/// two callers both take one value rather than closing it.
-/// </summary>
+// The get-and-remove protocol only narrows the window in which two callers both take one value; it does not
+// close it.
 public class DistributedCacheExtensionsTests
 {
 	private static IDistributedCache CreateCache()
@@ -28,20 +25,16 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryGetAndRemoveAsync_ValueExists_ReturnsValueAndRemovesIt()
 	{
-		// Arrange
 		var cache = CreateCache();
 		const string key = "test-key";
 		var value = Encoding.UTF8.GetBytes("test-value");
 		await cache.SetAsync(key, value, TestContext.Current.CancellationToken);
 
-		// Act
 		var result = await cache.TryGetAndRemoveAsync(key, cancellationToken: TestContext.Current.CancellationToken);
 
-		// Assert
 		Assert.NotNull(result);
 		Assert.Equal(value, result);
 
-		// Verify value was removed
 		var afterRemove = await cache.GetAsync(key, TestContext.Current.CancellationToken);
 		Assert.Null(afterRemove);
 	}
@@ -49,42 +42,34 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryGetAndRemoveAsync_ValueDoesNotExist_ReturnsNull()
 	{
-		// Arrange
 		var cache = CreateCache();
 		const string key = "nonexistent-key";
 
-		// Act
 		var result = await cache.TryGetAndRemoveAsync(key, cancellationToken: TestContext.Current.CancellationToken);
 
-		// Assert
 		Assert.Null(result);
 	}
 
 	[Fact]
 	public async Task TryGetAndRemoveAsync_ConcurrentCalls_OnlyOneSucceeds()
 	{
-		// Arrange
 		var cache = CreateCache();
 		const string key = "concurrent-key";
 		var value = Encoding.UTF8.GetBytes("concurrent-value");
 		await cache.SetAsync(key, value, TestContext.Current.CancellationToken);
 
-		// Act - simulate race condition with 10 concurrent threads
 		var tasks = Enumerable.Range(0, 10)
 			.Select(_ => cache.TryGetAndRemoveAsync(key, cancellationToken: TestContext.Current.CancellationToken))
 			.ToArray();
 
 		var results = await Task.WhenAll(tasks);
 
-		// Assert - exactly one thread should succeed
 		var successfulResults = results.Where(r => r != null).ToArray();
 		Assert.Single(successfulResults);
 		Assert.Equal(value, successfulResults[0]);
 
-		// All other results should be null
 		Assert.Equal(9, results.Count(r => r == null));
 
-		// Verify value was removed
 		var afterRemove = await cache.GetAsync(key, TestContext.Current.CancellationToken);
 		Assert.Null(afterRemove);
 	}
@@ -92,23 +77,19 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryGetAndRemoveAsync_LockExpires_DoesNotLeakLocks()
 	{
-		// Arrange
 		var cache = CreateCache();
 		const string key = "lock-expiry-key";
 		var value = Encoding.UTF8.GetBytes("lock-expiry-value");
 		await cache.SetAsync(key, value, TestContext.Current.CancellationToken);
 
-		// Act
 		var result = await cache.TryGetAndRemoveAsync(key, cancellationToken: TestContext.Current.CancellationToken);
 
-		// Assert - operation succeeded
 		Assert.NotNull(result);
 		Assert.Equal(value, result);
 
-		// Wait for lock to expire (5 seconds + buffer)
+		// Longer than the lock lives.
 		await Task.Delay(TimeSpan.FromSeconds(6), TestContext.Current.CancellationToken);
 
-		// Verify lock was cleaned up (either explicitly or via expiration)
 		var lockKey = $"lock:{key}";
 		var lockValue = await cache.GetAsync(lockKey, TestContext.Current.CancellationToken);
 		Assert.Null(lockValue);
@@ -117,7 +98,6 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryGetAndRemoveAsync_MultipleKeys_IndependentOperations()
 	{
-		// Arrange
 		var cache = CreateCache();
 		const string key1 = "key1";
 		const string key2 = "key2";
@@ -126,18 +106,15 @@ public class DistributedCacheExtensionsTests
 		await cache.SetAsync(key1, value1, TestContext.Current.CancellationToken);
 		await cache.SetAsync(key2, value2, TestContext.Current.CancellationToken);
 
-		// Act - concurrent operations on different keys
 		var task1 = cache.TryGetAndRemoveAsync(key1, cancellationToken: TestContext.Current.CancellationToken);
 		var task2 = cache.TryGetAndRemoveAsync(key2, cancellationToken: TestContext.Current.CancellationToken);
 		var results = await Task.WhenAll(task1, task2);
 
-		// Assert - both should succeed independently
 		Assert.NotNull(results[0]);
 		Assert.NotNull(results[1]);
 		Assert.Equal(value1, results[0]);
 		Assert.Equal(value2, results[1]);
 
-		// Verify both values were removed
 		Assert.Null(await cache.GetAsync(key1, TestContext.Current.CancellationToken));
 		Assert.Null(await cache.GetAsync(key2, TestContext.Current.CancellationToken));
 	}
@@ -145,20 +122,16 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryGetAndRemoveAsync_EmptyValue_ReturnsEmptyArray()
 	{
-		// Arrange
 		var cache = CreateCache();
 		const string key = "empty-key";
 		var emptyValue = Array.Empty<byte>();
 		await cache.SetAsync(key, emptyValue, TestContext.Current.CancellationToken);
 
-		// Act
 		var result = await cache.TryGetAndRemoveAsync(key, cancellationToken: TestContext.Current.CancellationToken);
 
-		// Assert
 		Assert.NotNull(result);
 		Assert.Empty(result);
 
-		// Verify value was removed
 		var afterRemove = await cache.GetAsync(key, TestContext.Current.CancellationToken);
 		Assert.Null(afterRemove);
 	}
@@ -166,17 +139,14 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryGetAndRemoveAsync_CancellationToken_PassedToUnderlyingOperations()
 	{
-		// Arrange
 		var cache = CreateCache();
 		const string key = "cancellation-key";
 		var value = Encoding.UTF8.GetBytes("cancellation-value");
 		await cache.SetAsync(key, value, TestContext.Current.CancellationToken);
 		using var cts = new CancellationTokenSource();
 
-		// Act - verify method accepts cancellation token without throwing
 		var result = await cache.TryGetAndRemoveAsync(key, cancellationToken: cts.Token);
 
-		// Assert - operation should complete successfully
 		Assert.NotNull(result);
 		Assert.Equal(value, result);
 	}
@@ -184,10 +154,8 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryGetAndRemoveAsync_NullCache_ThrowsArgumentNullException()
 	{
-		// Arrange
 		IDistributedCache? cache = null;
 
-		// Act & Assert
 		await Assert.ThrowsAsync<ArgumentNullException>(async () =>
 			await cache!.TryGetAndRemoveAsync("key", cancellationToken: TestContext.Current.CancellationToken));
 	}
@@ -195,10 +163,8 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryGetAndRemoveAsync_NullKey_ThrowsArgumentNullException()
 	{
-		// Arrange
 		var cache = CreateCache();
 
-		// Act & Assert
 		await Assert.ThrowsAsync<ArgumentNullException>(async () =>
 			await cache.TryGetAndRemoveAsync(null!, cancellationToken: TestContext.Current.CancellationToken));
 	}
@@ -206,42 +172,35 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryGetAndRemoveAsync_HighConcurrency_AllButOneThreadLose()
 	{
-		// Arrange
 		var cache = CreateCache();
 		const string key = "high-concurrency-key";
 		var value = Encoding.UTF8.GetBytes("high-concurrency-value");
 		await cache.SetAsync(key, value, TestContext.Current.CancellationToken);
 
-		// Act - simulate high concurrency with 100 threads
 		var tasks = Enumerable.Range(0, 100)
 			.Select(_ => cache.TryGetAndRemoveAsync(key, cancellationToken: TestContext.Current.CancellationToken))
 			.ToArray();
 
 		var results = await Task.WhenAll(tasks);
 
-		// Assert - exactly one thread wins
 		var winners = results.Where(r => r != null).ToArray();
 		Assert.Single(winners);
 		Assert.Equal(value, winners[0]);
 
-		// All losers get null
 		Assert.Equal(99, results.Count(r => r == null));
 	}
 
 	[Fact]
 	public async Task TryGetAndRemoveAsync_SequentialCalls_SecondCallReturnsNull()
 	{
-		// Arrange
 		var cache = CreateCache();
 		const string key = "sequential-key";
 		var value = Encoding.UTF8.GetBytes("sequential-value");
 		await cache.SetAsync(key, value, TestContext.Current.CancellationToken);
 
-		// Act
 		var firstResult = await cache.TryGetAndRemoveAsync(key, cancellationToken: TestContext.Current.CancellationToken);
 		var secondResult = await cache.TryGetAndRemoveAsync(key, cancellationToken: TestContext.Current.CancellationToken);
 
-		// Assert
 		Assert.NotNull(firstResult);
 		Assert.Equal(value, firstResult);
 		Assert.Null(secondResult);
@@ -250,10 +209,8 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryRemoveAsync_KeyDoesNotExist_ReturnsFalse()
 	{
-		// The documented contract is "false if ... the key didn't exist". Without a value-existence
-		// check the protocol only verified its own lock token survived and wrongly reported success,
-		// breaking exactly-once removal across non-overlapping lock windows - which RFC 6749 4.1.2 requires
-		// of an authorization code, and which this codebase additionally chooses for a device_code.
+		// Removing an absent key must report false: RFC 6749 4.1.2 requires single use of an authorization code, and
+		// this codebase chooses the same for a device_code.
 		var cache = CreateCache();
 
 		var result = await cache.TryRemoveAsync("nonexistent-key", cancellationToken: TestContext.Current.CancellationToken);
@@ -277,8 +234,7 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryRemoveAsync_SecondSequentialCall_ReturnsFalse()
 	{
-		// Exactly-once: the first removal wins, a second (non-overlapping) removal of the same key must
-		// report false. Pre-fix the second call still saw its own lock token survive and returned true.
+		// Exactly-once holds across non-overlapping removals too, where the second call's own lock token survives.
 		var cache = CreateCache();
 		const string key = "once-key";
 		await cache.SetAsync(key, Encoding.UTF8.GetBytes("v"), TestContext.Current.CancellationToken);
@@ -293,16 +249,13 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TrySetIfAbsentAsync_FreeKey_WritesTheValueAndSaysSo()
 	{
-		// Arrange
 		var cache = CreateCache();
 		var key = "claimed-" + Guid.NewGuid().ToString("N");
 		var value = Encoding.UTF8.GetBytes("mine");
 
-		// Act
 		var wrote = await cache.TrySetIfAbsentAsync(
 			key, value, new (), TestContext.Current.CancellationToken);
 
-		// Assert
 		Assert.True(wrote);
 		Assert.Equal(value, await cache.GetAsync(key, TestContext.Current.CancellationToken));
 	}
@@ -310,19 +263,16 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TrySetIfAbsentAsync_TakenKey_KeepsTheFirstValue()
 	{
-		// Arrange
 		var cache = CreateCache();
 		var key = "claimed-" + Guid.NewGuid().ToString("N");
 		var first = Encoding.UTF8.GetBytes("first");
 
 		await cache.TrySetIfAbsentAsync(key, first, new (), TestContext.Current.CancellationToken);
 
-		// Act
 		var wrote = await cache.TrySetIfAbsentAsync(
 			key, Encoding.UTF8.GetBytes("second"), new (), TestContext.Current.CancellationToken);
 
-		// Assert: the later caller is told it did not write, and what is there is the earlier value - a
-		// claim that overwrote would also report false and would destroy what the winner recorded.
+		// The stored value is read too: a claim that overwrote would also report false.
 		Assert.False(wrote);
 		Assert.Equal(first, await cache.GetAsync(key, TestContext.Current.CancellationToken));
 	}
@@ -330,11 +280,9 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TrySetIfAbsentAsync_ManyCallersAtOnce_ExactlyOneIsToldItWrote()
 	{
-		// Arrange
 		var cache = CreateCache();
 		var key = "claimed-" + Guid.NewGuid().ToString("N");
 
-		// Act: all of them aim at the same key at the same moment.
 		var claims = await Task.WhenAll(
 			Enumerable.Range(0, 16).Select(i => Task.Run(
 				() => cache.TrySetIfAbsentAsync(
@@ -344,7 +292,6 @@ public class DistributedCacheExtensionsTests
 					TestContext.Current.CancellationToken),
 				TestContext.Current.CancellationToken)));
 
-		// Assert
 		Assert.Equal(1, claims.Count(wrote => wrote));
 	}
 
@@ -430,10 +377,7 @@ public class DistributedCacheExtensionsTests
 		Assert.Null(await cache.GetAsync(key, TestContext.Current.CancellationToken));
 	}
 
-	/// <summary>
-	/// A claim of the key made while an extension is between its read and its write waits for the extension, and
-	/// then finds the value the extension wrote, rather than writing one the extension then writes over.
-	/// </summary>
+	// A claim made between the extension's read and its write must wait, or the extension writes over its value.
 	[Fact]
 	public async Task TryExtendAsync_AClaimDuringTheExtension_IsNotWrittenOver()
 	{
@@ -448,10 +392,8 @@ public class DistributedCacheExtensionsTests
 			(await cache.GetAsync("kept", TestContext.Current.CancellationToken)).NotNull("kept")));
 	}
 
-	/// <summary>
-	/// At the first read through it, empties the key as an expiry would and starts a claim of it, then gives the
-	/// claim time to finish before the read returns.
-	/// </summary>
+	// At the first read, empties the key as an expiry would and starts a claim of it, giving the claim time to
+	// finish before the read returns.
 	private sealed class StartsAClaimAtTheFirstRead(IDistributedCache inner) : IDistributedCache
 	{
 		private int _reads;
@@ -494,9 +436,6 @@ public class DistributedCacheExtensionsTests
 			await cache!.TryExtendAsync("key", new (), TestContext.Current.CancellationToken));
 	}
 
-	/// <summary>
-	/// Holds one value and the policy it was last written with.
-	/// </summary>
 	private sealed class RecordsWrites : IDistributedCache
 	{
 		public byte[]? Value { get; private set; }
@@ -572,9 +511,8 @@ public class DistributedCacheExtensionsTests
 	[Fact]
 	public async Task TryAddAsync_NonPositiveTimeToLive_StillMarks()
 	{
-		// The floor is what makes this pass: without it the requested value would reach
-		// DistributedCacheEntryOptions.AbsoluteExpirationRelativeToNow, whose setter rejects
-		// anything non-positive, and the sighting would throw instead of being recorded.
+		// Without the floor, AbsoluteExpirationRelativeToNow would reject the non-positive lifetime, and the
+		// sighting would throw instead of being recorded.
 		var cache = CreateCache();
 
 		Assert.True(await cache.TryAddAsync(

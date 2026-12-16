@@ -40,21 +40,16 @@ public partial class UserCodeVerificationService(
     /// <inheritdoc />
     public async Task<UserCodeVerificationResult> VerifyAsync(TenantDefinition tenant, [Credential] string userCode)
     {
-        // Canonicalize before both rate limiting and lookup: this accepts the readability variants
-        // the user may have typed and keeps a single rate-limit bucket per logical code, so case or
-        // dash variations cannot be used to multiply the per-code brute-force budget.
+        // Normalized before rate limiting and lookup, so case or dash variants cannot multiply the per-code brute-force
+        // budget.
         userCode = normalizer.Normalize(userCode);
 
         var clientIp = requestInfoProvider.SourceName();
 
-        // Check rate limiting before attempting verification
         if (await rateLimiter.CheckAsync(tenant, userCode, clientIp) is { } refusal)
         {
-            // A refusal that followed from attempts against THIS code stays indistinguishable from an
-            // unknown code: only a value the server issued can have such attempts, so naming the refusal
-            // would name the value as real. A refusal that counted attempts rather than codes carries no
-            // such information, and the caller is told how long to wait - otherwise somebody refused
-            // because a stranger is guessing sees exactly what their own typo shows.
+            // A refusal about this code reads as an unknown code, or it would confirm the value is real; one about the
+            // source or server says how long to wait.
             return refusal.AboutThisCode
                 ? new InvalidUserCode()
                 : new TooManyUserCodeAttempts(refusal.RetryAfter);
@@ -63,11 +58,8 @@ public partial class UserCodeVerificationService(
         var result = await storage.TryGetByUserCodeAsync(tenant, userCode);
         if (result == null)
         {
-            // Charged to the source and to the server's budget for the window, and NOT to the value that
-            // was typed: there is no code here to charge. A guesser never submits one value twice, so a
-            // count per value bounds nothing - and a count standing against a value nobody was issued
-            // would be spent before a real code could carry it, leaving the person reading that code off
-            // their screen unable to use it.
+            // Charged to the source and server budget, not the typed value: a guesser never repeats one, and a count on an
+            // unissued value could block a later real code.
             await rateLimiter.RecordUnknownCodeAsync(tenant, clientIp);
             return new InvalidUserCode();
         }
@@ -81,23 +73,16 @@ public partial class UserCodeVerificationService(
             return new UserCodeAlreadyUsed();
         }
 
-        // A code past its lifetime is as dead as a used one, and the approval that follows this step
-        // refuses it without a reason - so answering valid here shows the user a consent screen for
-        // nothing. It counts as a FAILURE for the same reason the used code does: success resets the
-        // per-code counter, so one expired-but-pending code would otherwise clear that bucket at will
-        // and its brute-force budget would never fill. InvalidUserCode is what its own contract already
-        // promises for this - "not found or has expired".
+        // Expired is as dead as used, as approval would refuse it silently. It counts as a failure, since a success
+        // would reset the per-code counter and let one expired code refill its budget.
         if (!request.HasLifetimeLeft(timeProvider.GetUtcNow(), out _))
         {
             await rateLimiter.RecordFailureAsync(tenant, userCode, clientIp);
             return new InvalidUserCode();
         }
 
-        // Valid user code found and pending - record success to reset counters
         await rateLimiter.RecordSuccessAsync(tenant, userCode, clientIp);
-        // A copy, because the stored entries are the baseline the granted ones are held to when the code is
-        // redeemed: a host narrowing what it was handed in place, over a store keeping objects in memory, would
-        // move the baseline along with the grant and the comparison would see nothing.
+        // A copy: the stored entries are the baseline at redemption, and a host narrowing in place would move it.
         return new ValidUserCode(
             request.ClientId,
             request.Scope,
@@ -111,10 +96,8 @@ public partial class UserCodeVerificationService(
         if (await FindDecidableAsync(tenant, userCode) is not var (reference, request, remaining))
             return false;
 
-        // Narrowing is the host's to decide; widening is not. A grant carrying a type the device
-        // authorization request never asked for gives the device authority nobody requested, and this is
-        // the last place holding both sides: the requested entries live on the record, and the grant
-        // about to replace them is the one the token is built from.
+        // A type the request never asked for would give the device unrequested authority; this is the last place
+        // holding both sets.
         if (GrantedAuthorizationDetails.EscapedTypes(request, authorizedGrant) is { Length: > 0 } escaped)
         {
             LogGrantedAuthorizationDetailsExceedTheRequest(
@@ -142,13 +125,8 @@ public partial class UserCodeVerificationService(
             return false;
         }
 
-        // The requested entries were handed to the host on ValidUserCode, and whether they reach the
-        // grant is its decision: only its verification page knows whether it displayed them, and a
-        // library putting them there would grant what nobody may have shown. The one thing that must
-        // not happen is the omission passing unremarked - it is either a refusal the host expressed by
-        // other means, or the threading it forgot, and the two look identical from here.
-        //
-        // Said after the write, so the line never describes an approval that did not happen.
+        // Whether requested entries reach the grant is the host's call, as only its page knows they were shown, so an
+        // omission is logged, after the write.
         if (request.AuthorizationDetails is { Count: > 0 } requestedDetails
             && authorizedGrant.Context.AuthorizationDetails is not { Count: > 0 })
         {
@@ -178,9 +156,7 @@ public partial class UserCodeVerificationService(
     {
         userCode = normalizer.Normalize(userCode);
 
-        // The same limits as verification, because a decision takes the same thing - a user code as a string -
-        // and answers whether it names a live authorization, which is the question a guesser is asking.
-        // Without this it is the same oracle with no counting at all, and the one that grants.
+        // Limited as verification is: without it this is the same oracle, uncounted, and the one that grants.
         var clientIp = requestInfoProvider.SourceName();
         if (await rateLimiter.CheckAsync(tenant, userCode, clientIp) is not null)
             return null;
@@ -202,9 +178,8 @@ public partial class UserCodeVerificationService(
             return null;
         }
 
-        // A decision landing after the code's fixed lifetime (RFC 8628 section 3.2) is moot: an approval could not
-        // be redeemed and a denial changes nothing, so nothing is decided rather than reviving an expired code or
-        // writing a record with a non-positive cache TTL.
+        // After the fixed lifetime (RFC 8628 section 3.2) nothing is decided, rather than reviving an expired code or
+        // writing a record with a non-positive TTL.
         if (!request.HasLifetimeLeft(timeProvider.GetUtcNow(), out var remaining))
         {
             await rateLimiter.RecordFailureAsync(tenant, userCode, clientIp);

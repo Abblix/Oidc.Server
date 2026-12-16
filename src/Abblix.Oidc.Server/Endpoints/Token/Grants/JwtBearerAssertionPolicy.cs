@@ -130,9 +130,8 @@ public sealed partial class JwtBearerAssertionPolicy(
 	internal Result<JwtBearerValidationContext, OidcError> ValidateExpiration(
 		JwtBearerValidationContext ctx, ClientInfo clientInfo)
 	{
-		// Through the guarded reader rather than the accessor: the validator that ran first is
-		// whichever one the host registered, which may not have read this claim, and a value the
-		// issuer wrote is refused rather than thrown at.
+		// Through the guarded reader: a host's validator may not have read this claim, and an unreadable value is
+		// refused rather than thrown at.
 		if (!ctx.Jwt.Payload.TryReadTimestamp(JwtClaimTypes.ExpiresAt, out var expiresAt, out var whyUnreadable))
 			return new OidcError(ErrorCodes.InvalidGrant, whyUnreadable);
 
@@ -281,9 +280,7 @@ public sealed partial class JwtBearerAssertionPolicy(
 	/// <returns>The refusal of an assertion already used, or <c>null</c> once this request has recorded it.</returns>
 	internal async Task<OidcError?> ReserveAsync(SingleUseAssertion assertion, ClientInfo clientInfo)
 	{
-		// Single atomic reserve-and-check: record the jti until the assertion expires and treat "already present"
-		// as a replay. One call avoids both the lost-TTL bug of a separate mark step and the read-then-write race,
-		// so of concurrent requests presenting one assertion exactly one records it.
+		// One atomic reserve-and-check, so of concurrent requests presenting one assertion exactly one records it.
 		if (await replayCache.TryReserveAsync(
 				SingleUseTokenKey.JwtBearerGrant(assertion.Issuer, assertion.JwtId), assertion.ExpiresAt))
 		{

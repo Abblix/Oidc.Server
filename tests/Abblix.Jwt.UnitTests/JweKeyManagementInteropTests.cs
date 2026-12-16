@@ -15,21 +15,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Bidirectional interoperability tests for the AES Key Wrap (RFC 3394) and ECDH-ES key management
-/// families against Microsoft's IdentityModel stack: a JWE encrypted by either side must decrypt on
-/// the other. PBES2 has no counterpart in that stack, so its cross-validation is the RFC 7517
-/// Appendix C known-answer vector in <see cref="Pbes2KeyEncryptionTests"/>.
-/// </summary>
-/// <remarks>
-/// The Microsoft stack constrains the interop matrix: its JWE content encryption is limited to the
-/// AES-CBC-HMAC family, ECDH-ES exists only in the key-wrapping variants (its Direct Key Agreement
-/// mode uses the decryption key itself as the CEK instead of deriving one), and its ECDH encrypt
-/// path hard-ties the CEK size to the wrap size, pinning each ECDH-ES+A*KW to the same-strength
-/// CBC-HMAC pairing. The combinations it cannot produce or consume are covered by the RFC
-/// known-answer vectors and the round-trip suites in <see cref="AesKeyWrapTests"/> and
-/// <see cref="EcdhEsKeyAgreementTests"/>.
-/// </remarks>
+// Microsoft's stack limits the matrix: AES-CBC-HMAC content encryption only, ECDH-ES only with key wrap.
 public class JweKeyManagementInteropTests
 {
 	private const string Issuer = "https://issuer.example.com";
@@ -55,7 +41,7 @@ public class JweKeyManagementInteropTests
 
 	public static TheoryData<string, string, int, string, string> SymmetricKeyWrapAlgorithms => new()
 	{
-		// Every AES Key Wrap size × the AES-CBC-HMAC content encryptions both stacks implement
+		// Every AES Key Wrap size with each AES-CBC-HMAC content encryption both stacks implement
 		{ EncryptionAlgorithms.KeyManagement.Aes128KW, SecurityAlgorithms.Aes128KW, 16,
 		  EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256, SecurityAlgorithms.Aes128CbcHmacSha256 },
 		{ EncryptionAlgorithms.KeyManagement.Aes128KW, SecurityAlgorithms.Aes128KW, 16,
@@ -77,16 +63,13 @@ public class JweKeyManagementInteropTests
 		string abblixContentEncAlg,
 		string microsoftContentEncAlg)
 	{
-		// Arrange
 		var signingKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
 		var keyEncryptionKey = CreateKeyEncryptionKey(abblixKeyEncAlg, keyEncryptionKeySize);
 
-		// Abblix creates the signed and encrypted JWT
 		var creator = ServiceProvider.GetRequiredService<IJsonWebTokenCreator>();
 		var jwt = await creator.IssueAsync(
 			CreateAbblixToken(), signingKey, keyEncryptionKey, abblixKeyEncAlg, abblixContentEncAlg);
 
-		// Act - Microsoft decrypts and validates
 		var result = await _microsoftHandler.ValidateTokenAsync(jwt, new TokenValidationParameters
 		{
 			ValidateIssuerSigningKey = true,
@@ -97,7 +80,6 @@ public class JweKeyManagementInteropTests
 				keyEncryptionKey.ToSecurityKey(), microsoftKeyEncAlg, microsoftContentEncAlg).Key,
 		});
 
-		// Assert
 		Assert.True(result.IsValid,
 			$"Validation failed for {abblixKeyEncAlg}/{abblixContentEncAlg}: {result.Exception?.Message}");
 		Assert.Equal(SubjectId, result.ClaimsIdentity.FindFirst("sub")?.Value);
@@ -112,11 +94,9 @@ public class JweKeyManagementInteropTests
 		string abblixContentEncAlg,
 		string microsoftContentEncAlg)
 	{
-		// Arrange
 		var signingKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
 		var keyEncryptionKey = CreateKeyEncryptionKey(abblixKeyEncAlg, keyEncryptionKeySize);
 
-		// Microsoft creates the signed and encrypted JWT
 		var descriptor = new SecurityTokenDescriptor
 		{
 			Subject = new System.Security.Claims.ClaimsIdentity([
@@ -132,10 +112,8 @@ public class JweKeyManagementInteropTests
 
 		var jwt = _microsoftHandler.CreateToken(descriptor);
 
-		// Act - Abblix decrypts and validates
 		var result = await ValidateWithAbblix(jwt, signingKey, keyEncryptionKey);
 
-		// Assert
 		Assert.True(result.TryGetSuccess(out var token),
 			result.TryGetFailure(out var error)
 				? $"Validation failed for {abblixKeyEncAlg}/{abblixContentEncAlg}: {error.Error} - {error.ErrorDescription}"
@@ -143,9 +121,8 @@ public class JweKeyManagementInteropTests
 		Assert.Equal(SubjectId, token.Payload.Subject);
 	}
 
-	// The canonical ECDH-ES+A*KW pairings both stacks agree on. The Microsoft encrypt path hard-ties
-	// the CEK size to the key wrap size (A128KW → 256-bit CEK, A192KW → 384, A256KW → 512), which
-	// pins each wrap to its same-strength AES-CBC-HMAC content encryption.
+	// Microsoft's encrypt path ties the CEK size to the wrap size (A128KW takes a 256-bit CEK), which pins
+	// each ECDH-ES wrap to its same-strength AES-CBC-HMAC.
 	public static TheoryData<string, string, int, int> EcdhEsKeyWrapAlgorithms => new()
 	{
 		{ EncryptionAlgorithms.KeyManagement.EcdhEsAes128KW, EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256, 16, 32 },
@@ -153,15 +130,8 @@ public class JweKeyManagementInteropTests
 		{ EncryptionAlgorithms.KeyManagement.EcdhEsAes256KW, EncryptionAlgorithms.ContentEncryption.Aes256CbcHmacSha512, 32, 64 },
 	};
 
-	// The ECDH-ES cross-validation runs against the Microsoft cryptographic primitives
-	// (EcdhKeyExchangeProvider + SymmetricKeyWrapProvider) rather than JsonWebTokenHandler: the
-	// handler emits the RFC-defined 'epk'/'kid' headers only under the process-wide AppContext
-	// switch "Switch.Microsoft.IdentityModel.UseRfcDefinitionOfEpkAndKid" (its default mode omits
-	// 'epk' and derives from the recipient key against itself), and enabling that cached switch
-	// breaks the handler's own RSA/AES-KW JWE writer on a null KeyExchangePublicKey - the two modes
-	// cannot coexist in one test process. The primitive level is exactly the cryptographic contract
-	// interop must prove: both sides derive the same KEK from the same agreement parameters and
-	// unwrap each other's wrapped CEKs.
+	// Checked against Microsoft's primitives: its handler writes 'epk' only under the process-wide switch
+	// UseRfcDefinitionOfEpkAndKid, which breaks its RSA and AES-KW JWE writer.
 
 	[Theory]
 	[MemberData(nameof(EcdhEsKeyWrapAlgorithms))]
@@ -171,7 +141,6 @@ public class JweKeyManagementInteropTests
 		int keyEncryptionKeySize,
 		int contentEncryptionKeySize)
 	{
-		// Arrange: recipient EC key and a header carrying the agreement parties
 		var recipientKey = JsonWebKeyFactory.CreateEllipticCurve(EllipticCurveTypes.P256, SigningAlgorithms.ES256);
 		var header = new JsonWebTokenHeader(new JsonObject())
 		{
@@ -181,13 +150,10 @@ public class JweKeyManagementInteropTests
 			AgreementPartyVInfo = "Qm9i",
 		};
 
-		// Abblix derives the KEK, wraps a random CEK and publishes 'epk'
 		var encryptor = new EcdhEsKeyEncryptor(keyEncAlg, ServiceProvider);
 		var contentEncryptionKey = encryptor.GenerateContentEncryptionKey(header, recipientKey, contentEncryptionKeySize);
 		var encryptedKey = encryptor.EncryptKey(header, recipientKey, contentEncryptionKey);
 
-		// Act - the Microsoft primitives re-derive the KEK from the recipient private key and our 'epk',
-		// then unwrap the CEK
 		var ephemeralPublicKey = new Microsoft.IdentityModel.Tokens.JsonWebKey(
 			header.Json[JwtClaimTypes.EphemeralPublicKey]!.ToJsonString());
 		var exchangeProvider = new EcdhKeyExchangeProvider(
@@ -200,7 +166,6 @@ public class JweKeyManagementInteropTests
 			kdf, ToKeyWrapAlgorithm(keyEncAlg));
 		var unwrappedKey = keyWrapProvider.UnwrapKey(encryptedKey);
 
-		// Assert - byte-exact agreement across the whole KDF + RFC 3394 pipeline
 		Assert.Equal(contentEncryptionKey, unwrappedKey);
 	}
 
@@ -212,8 +177,7 @@ public class JweKeyManagementInteropTests
 		int keyEncryptionKeySize,
 		int contentEncryptionKeySize)
 	{
-		// Arrange: the Microsoft primitives act as the producer - the sender key plays the ephemeral
-		// role and its public part travels as 'epk', exactly what their RFC-mode handler would emit
+		// The sender key plays the ephemeral role, its public part sent as 'epk', as Microsoft's RFC mode does.
 		var recipientKey = JsonWebKeyFactory.CreateEllipticCurve(EllipticCurveTypes.P256, SigningAlgorithms.ES256);
 		var senderKey = JsonWebKeyFactory.CreateEllipticCurve(EllipticCurveTypes.P256, SigningAlgorithms.ES256);
 
@@ -239,19 +203,14 @@ public class JweKeyManagementInteropTests
 		};
 		header.SetEphemeralPublicKey(senderKey.Sanitize(includePrivateKeys: false));
 
-		// Act - Abblix re-derives the KEK from the recipient private key and their 'epk', then unwraps
 		var encryptor = new EcdhEsKeyEncryptor(keyEncAlg, ServiceProvider);
 		var succeeded = encryptor.TryDecryptKey(header, recipientKey, encryptedKey, out var unwrappedKey);
 
-		// Assert - byte-exact agreement across the whole KDF + RFC 3394 pipeline
 		Assert.True(succeeded, $"Abblix failed to unwrap the Microsoft-wrapped CEK for {keyEncAlg}/{contentEncAlg}");
 		Assert.Equal(contentEncryptionKey, unwrappedKey);
 	}
 
-	/// <summary>
-	/// The RFC 3394 wrap algorithm behind each ECDH-ES key-wrapping variant, per RFC 7518 section 4.6:
-	/// the derived key is used as the KEK for the corresponding "A*KW" algorithm.
-	/// </summary>
+	// RFC 7518 section 4.6: the agreed key wraps the CEK with the matching A*KW.
 	private static string ToKeyWrapAlgorithm(string keyEncAlg) => keyEncAlg switch
 	{
 		EncryptionAlgorithms.KeyManagement.EcdhEsAes128KW => SecurityAlgorithms.Aes128KW,

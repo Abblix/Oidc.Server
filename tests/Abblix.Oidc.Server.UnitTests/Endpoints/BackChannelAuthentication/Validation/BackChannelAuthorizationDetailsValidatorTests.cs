@@ -19,15 +19,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication.Validation;
 
-/// <summary>
-/// What the decoupled endpoint records from the <c>authorization_details</c> policy, and what it refuses
-/// to record.
-/// </summary>
-/// <remarks>
-/// The same adapter shape as the authorization endpoint's, against a different context, and it needs
-/// tests of its own for the reason a shared guard usually fails: written once and driven on one of the
-/// paths it was added to.
-/// </remarks>
 public class BackChannelAuthorizationDetailsValidatorTests
 {
     private static readonly JsonArray Requested = new(new JsonObject { ["type"] = "payment_initiation" });
@@ -40,9 +31,6 @@ public class BackChannelAuthorizationDetailsValidatorTests
             ClientInfo = new ClientInfo(TestConstants.DefaultClientId),
         };
 
-    /// <summary>
-    /// What survived validation is what the request carries onward.
-    /// </summary>
     [Fact]
     public async Task WhatThePolicyAccepts_IsRecorded()
     {
@@ -55,9 +43,6 @@ public class BackChannelAuthorizationDetailsValidatorTests
         Assert.Single(context.AuthorizationDetails);
     }
 
-    /// <summary>
-    /// The policy's refusal travels as the error the specification names for it.
-    /// </summary>
     [Fact]
     public async Task WhatThePolicyRefuses_IsAnInvalidAuthorizationDetailsError()
     {
@@ -71,14 +56,8 @@ public class BackChannelAuthorizationDetailsValidatorTests
         Assert.Equal(ErrorCodes.InvalidAuthorizationDetails, error.Error);
     }
 
-    /// <summary>
-    /// A policy that drops every entry of a request that carried some is a fault, not consent.
-    /// </summary>
-    /// <remarks>
-    /// Driven in both shapes, because the two are told apart only by WHERE the request is counted: a
-    /// policy answering with a fresh empty array, and one that empties the array it was handed as it
-    /// answers. The second is what every narrowing validator in this repository looks like.
-    /// </remarks>
+    // Both shapes: a policy may answer a fresh empty array, or empty the array it was handed,
+    // as narrowing validators do.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

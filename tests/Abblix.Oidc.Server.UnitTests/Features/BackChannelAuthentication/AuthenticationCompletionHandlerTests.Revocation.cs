@@ -28,12 +28,7 @@ namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 
 public partial class AuthenticationCompletionHandlerTests
 {
-    /// <summary>
-    /// A push client never redeems at the token endpoint, so completion asks the revocation checks that endpoint
-    /// asks a poll or ping client: a request whose session or subject was revoked, or which the end user approved
-    /// before withdrawing consent from the client, is answered with access_denied and no tokens are minted, as the
-    /// same request is refused with invalid_grant when a poll client redeems it.
-    /// </summary>
+    // A push client never redeems, so completion asks the revocation checks the token endpoint asks a poll client.
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -66,11 +61,7 @@ public partial class AuthenticationCompletionHandlerTests
         _storage.Verify(s => s.TryRemoveAsync(TestTenant.Matched, AuthReqId), Times.Once);
     }
 
-    /// <summary>
-    /// The grant the revocation check is asked about carries the moment the end user approved the request, so an end
-    /// user consenting again after withdrawing consent from the client is not refused for a session older than the
-    /// withdrawal; a moment the host set itself reaches the check unchanged.
-    /// </summary>
+    // Without the approval moment, consent given again after a withdrawal would be refused on the older session.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -100,10 +91,7 @@ public partial class AuthenticationCompletionHandlerTests
         Assert.Equal(hostSetIt ? hostMoment : ApprovedAt, asked?.AuthorizedAt);
     }
 
-    /// <summary>
-    /// A revocation check that throws, the store of cutoffs failing, leaves the push client told the transaction
-    /// failed, since the request is already taken and it never polls, and the fault still reaches the host.
-    /// </summary>
+    // The request is already taken and a push client never polls, so it must be told the transaction failed.
     [Fact]
     public async Task CompleteAuthenticationAsync_PushMode_WhenTheRevocationCheckThrows_SendsTransactionFailedAndRethrows()
     {

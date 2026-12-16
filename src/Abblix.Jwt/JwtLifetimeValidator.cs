@@ -38,9 +38,8 @@ internal sealed class JwtLifetimeValidator(TimeProvider timeProvider)
         if (!requireExpiration && !validateLifetime)
             return token;
 
-        // A timestamp the payload cannot read is the token's fault, not this server's, so it is
-        // refused rather than allowed to escape as an exception out of the request. The token itself
-        // parsed, which is why this is an invalid claim and not a malformed token.
+        // An unreadable timestamp is the token's fault: refused as an invalid claim (the token itself parsed), not
+        // thrown out of the request.
         if (!token.Payload.TryReadTimestamps(out var notBefore, out var expiresAt, out var issuedAt, out var whyUnreadable))
             return new JwtValidationError(JwtError.InvalidToken, whyUnreadable);
 
@@ -82,9 +81,8 @@ internal sealed class JwtLifetimeValidator(TimeProvider timeProvider)
     {
         var utcNow = timeProvider.GetUtcNow();
 
-        // Whatever bound the caller is held to has already been applied to the value it handed
-        // over: a ceiling arriving as a second field is a ceiling somebody forgets to pass, and the
-        // omission would read as a caller entitled to be looser rather than as the mistake it is.
+        // The caller's bound is already applied to the value handed over; a ceiling passed as a second field is one
+        // somebody forgets to pass.
         var refusal = parameters.ClockSkew.WhyRefused(utcNow, notBefore, expiresAt, issuedAt);
 
         return refusal is null

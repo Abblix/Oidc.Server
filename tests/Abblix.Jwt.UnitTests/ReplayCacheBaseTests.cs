@@ -11,19 +11,11 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// The three things this class owns, and only those: the lifetime it asks for, the key it composes,
-/// and the verdict it passes back. Whether the backend's write is indivisible is the backend's
-/// promise - asserting it here would be testing somebody else's client library.
-/// </summary>
+// Indivisibility of the write is the backend's promise and is not asserted here: that would test its client.
 public class ReplayCacheBaseTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1754040000);
 
-    /// <summary>
-    /// Stands where a real store's subclass stands: records what the base asked of it, and answers
-    /// what the test tells it to.
-    /// </summary>
     private sealed class RecordingCache(bool answer, TimeProvider clock, string prefix)
         : ReplayCacheBase(clock, prefix)
     {
@@ -101,12 +93,8 @@ public class ReplayCacheBaseTests
         Assert.Equal(cancellationToken, cache.Token);
     }
 
-    /// <summary>
-    /// The floor, tested through the case it exists for. A caller whose clock is behind asks to
-    /// remember a token for a negative time; backends reject a non-positive expiry, typically
-    /// before the request leaves the process, so the unfloored call would throw rather than record.
-    /// A caller reading that failure as "not seen before" accepts every replay.
-    /// </summary>
+    // A caller whose clock is behind asks for a negative lifetime, which backends reject by throwing; a caller
+    // reading that failure as "not seen before" accepts every replay.
     [Fact]
     public async Task AnExpiryAlreadyElapsed_StillAsksForAPositiveLifetime()
     {
@@ -132,10 +120,6 @@ public class ReplayCacheBaseTests
         Assert.Equal(0, cache.Calls);
     }
 
-    /// <summary>
-    /// A release removes the key the reservation wrote, so it has to compose the same prefix: without
-    /// it the store deletes nothing and the token stays refused.
-    /// </summary>
     [Fact]
     public async Task AReleaseRemovesTheKeyTheReservationWrote()
     {

@@ -34,23 +34,13 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Revocation;
 
-/// <summary>
-/// A refresh token's grant is revoked as a whole, from the revocation endpoint and from a replayed refresh token
-/// alike, and stays revoked as long as any token of the grant could still be valid.
-/// </summary>
-/// <remarks>
-/// Driven through the real refresh token service, revocation processor and status check over a registry that
-/// forgets an entry at its expiry, as the storage behind the real registry does.
-/// </remarks>
 public class GrantRevocationTests
 {
     private const string GrantId = "grant_1";
     private const string ClientId = "client_1";
     private static readonly DateTimeOffset Start = new(2024, 1, 15, 12, 0, 0, TimeSpan.Zero);
 
-    /// <summary>
-    /// A registry that forgets an entry once its expiry passes, keeping each tenant's entries apart.
-    /// </summary>
+    // Forgets an entry at its expiry, as the storage behind the real registry does.
     private sealed class ExpiringRegistry(TimeProvider clock) : ITokenRegistry
     {
         private readonly Dictionary<string, (JsonWebTokenStatus Status, DateTimeOffset ExpiresAt)> _entries = new();
@@ -84,7 +74,6 @@ public class GrantRevocationTests
             return true;
         }
 
-        /// <summary>When the entry the test's tenant keeps under <paramref name="jwtId"/> expires.</summary>
         public DateTimeOffset ExpiryOf(string jwtId) => _entries[TenantKey.Of(SingleIssuer.Tenant, jwtId)].ExpiresAt;
     }
 
@@ -183,10 +172,6 @@ public class GrantRevocationTests
         return token;
     }
 
-    /// <summary>
-    /// With reuse, each refresh issues a sibling, and revoking the newest one refuses every sibling and what they
-    /// would mint.
-    /// </summary>
     [Fact]
     public async Task RevokingOneRefreshTokenOfAReusedGrant_RefusesItsSiblings()
     {
@@ -202,9 +187,7 @@ public class GrantRevocationTests
         Assert.False(await AcceptedAsync(first));
     }
 
-    /// <summary>
-    /// Revoking a refresh token refuses the access tokens of its grant (RFC 7009 section 2.1).
-    /// </summary>
+    // RFC 7009 section 2.1.
     [Fact]
     public async Task RevokingARefreshToken_RefusesTheAccessTokensOfItsGrant()
     {
@@ -217,9 +200,6 @@ public class GrantRevocationTests
         Assert.False(await AcceptedAsync(accessToken));
     }
 
-    /// <summary>
-    /// Revoking an access token leaves its grant: the client can still refresh.
-    /// </summary>
     [Fact]
     public async Task RevokingAnAccessToken_LeavesItsGrant()
     {
@@ -232,10 +212,6 @@ public class GrantRevocationTests
         Assert.True(await AcceptedAsync(refreshToken));
     }
 
-    /// <summary>
-    /// A grant revoked by replaying a rotated refresh token stays revoked past the replayed token's expiry, while
-    /// the active token, issued later, could still be valid.
-    /// </summary>
     [Fact]
     public async Task AGrantRevokedByAReplay_StaysRevoked_PastTheReplayedTokensExpiry()
     {
@@ -252,10 +228,6 @@ public class GrantRevocationTests
         Assert.False(await AcceptedAsync(active));
     }
 
-    /// <summary>
-    /// A request losing the race to spend the refresh token it presented revokes the grant as a replay does, until the
-    /// last moment a token of the grant could be valid, which the client it renews for bounds.
-    /// </summary>
     [Fact]
     public async Task AGrantRevokedByALostSpendRace_StaysRevoked_PastThePresentedTokensExpiry()
     {
@@ -273,11 +245,6 @@ public class GrantRevocationTests
         Assert.False(await AcceptedAsync(active));
     }
 
-    /// <summary>
-    /// An access token issued from the last refresh token of a grant, close to the grant's absolute expiry, outlives
-    /// every refresh token of the grant, and is still refused once their last moment has passed. The client keeps
-    /// its grant alive by refreshing before each sliding expiry, as a real one does.
-    /// </summary>
     [Fact]
     public async Task AnAccessTokenIssuedNearTheGrantsEnd_IsRefused_AfterItsRefreshTokensExpire()
     {
@@ -301,10 +268,6 @@ public class GrantRevocationTests
         Assert.False(await AcceptedAsync(accessToken));
     }
 
-    /// <summary>
-    /// Without the client or the grant's first issuance there is no ceiling to compute, and the grant stays revoked
-    /// until the presented token's own expiry.
-    /// </summary>
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -326,10 +289,6 @@ public class GrantRevocationTests
         Assert.Equal(refreshToken.Payload.ExpiresAt, _registry.ExpiryOf(GrantId));
     }
 
-    /// <summary>
-    /// A grant revoked at the revocation endpoint stays revoked past the presented token's expiry, while a sibling
-    /// issued later could still be valid.
-    /// </summary>
     [Fact]
     public async Task AGrantRevokedAtTheEndpoint_StaysRevoked_PastThePresentedTokensExpiry()
     {

@@ -11,11 +11,8 @@ using Abblix.Utils.Json;
 
 namespace Abblix.Utils.UnitTests.Json;
 
-/// <summary>
-/// The converter behind <c>ui_locales</c> and <c>claims_locales</c>. OpenID Connect Core 1.0 section 3.1.2.1 gives
-/// both as a space-separated list of BCP 47 language tags, and a request object carries its parameters as claims of
-/// that same shape (section 6.1), so a string is read as the list; an array, which clients already send, is read too.
-/// </summary>
+// OpenID Connect Core 1.0 gives ui_locales and claims_locales as a space-separated list (3.1.2.1), also in request
+// object claims (6.1). An array, which clients already send, is read too.
 public class CultureListConverterTests
 {
     private static readonly JsonSerializerOptions Options = new() { Converters = { new CultureListConverter() } };

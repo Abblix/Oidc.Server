@@ -19,10 +19,6 @@ using Xunit;
 
 namespace Abblix.DocSamples;
 
-/// <summary>
-/// The documented host setup runs, and what it builds listens to the server's source and meter by their published
-/// name and bridges the host's logs.
-/// </summary>
 public sealed class OpenTelemetrySetupTests
 {
     [Fact]

@@ -14,11 +14,6 @@ using Abblix.Jwt.ExternalKeys;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// The handler's own contract: the token is read fresh per request - which is what lets a token
-/// renewed, replaced or rotated by the host take effect without a restart - and a self-authenticated
-/// request passes through untouched.
-/// </summary>
 public sealed class TokenHandlerTests : IDisposable
 {
     private readonly FakeTimeProvider _clock = new();
@@ -45,9 +40,8 @@ public sealed class TokenHandlerTests : IDisposable
     [Fact]
     public async Task ALoginThatHasNotSucceededIsReportedAsTemporary()
     {
-        // A deployment that logs in has no token only while a failed login waits out its backoff. Sending the
-        // request anyway draws the vault's answer to a request with no credentials, and that answer says the
-        // caller may not do this - a permanent reading of a condition that is ours and temporary.
+        // A login deployment has no token only during a failed login's backoff; sending anyway would draw a
+        // refusal that reads as permanent for a condition that is ours and temporary.
         var monitor = new OptionsMonitorStub(new VaultTransitOptions
         {
             Authentication = new VaultAuthenticationOptions
@@ -89,9 +83,8 @@ public sealed class TokenHandlerTests : IDisposable
     [Fact]
     public async Task ARefusedLoginTokenIsTemporary()
     {
-        // An operator revoking the token, or a vault restart dropping it, refuses every data call until the lease
-        // clock renews. Read from the status alone that is permanent, and the published keys would be emptied with
-        // it; the condition is about the credential this deployment mints, and a login replaces it.
+        // A revoked or dropped token refuses every call until a fresh login replaces it. Read from the status
+        // alone that is permanent and would empty the published keys.
         var monitor = new OptionsMonitorStub(new VaultTransitOptions
         {
             Authentication = new VaultAuthenticationOptions
@@ -157,8 +150,6 @@ public sealed class TokenHandlerTests : IDisposable
         monitor.CurrentValue = new VaultTransitOptions { Token = "s.renewed" };
         await httpClient.GetAsync("transit/keys/oidc-sign", TestContext.Current.CancellationToken);
 
-        // The second call carries the new token. Stamped on the client instead, it would still send s.first,
-        // and every Transit call would 403 once that token expired, until the process restarted.
         Assert.Equal(["s.first", "s.renewed"], seen);
     }
 
@@ -178,10 +169,7 @@ public sealed class TokenHandlerTests : IDisposable
         Assert.False(seen!.Headers.Contains(TokenHandler.TokenHeaderName));
     }
 
-    /// <summary>
-    /// An environment variable defined but empty is "no token", not a token of length zero: without
-    /// authentication configured the header is simply absent, exactly as with no Token at all.
-    /// </summary>
+    // An environment variable defined but empty is no token, not a token of length zero.
     [Fact]
     public async Task WhitespaceToken_ReadsAsNoToken()
     {
@@ -198,11 +186,7 @@ public sealed class TokenHandlerTests : IDisposable
         Assert.False(seen!.Headers.Contains(TokenHandler.TokenHeaderName));
     }
 
-    /// <summary>
-    /// With authentication configured, the first request drives the login itself - refresh-on-use has
-    /// no background actor - and proceeds with the minted token, never with whatever stale Token the
-    /// configuration still carries: configuring authentication replaces it.
-    /// </summary>
+    // Configuring authentication replaces a configured Token, so a stale one is never sent.
     [Fact]
     public async Task ConfiguredAuthentication_LogsInOnFirstUse_AndReplacesTheHostToken()
     {
@@ -234,11 +218,7 @@ public sealed class TokenHandlerTests : IDisposable
         Assert.Equal(["s.minted"], seen);
     }
 
-    /// <summary>
-    /// A self-authenticated request - the source's own login or renewal - passes through untouched:
-    /// no token attached, and no ask back into the source, which would recurse into the refresh that
-    /// sent it.
-    /// </summary>
+    // Asking the source back on its own login or renewal would recurse into the refresh that sent it.
     [Fact]
     public async Task SelfAuthenticatedRequest_PassesThroughUntouched()
     {

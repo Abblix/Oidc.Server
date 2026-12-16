@@ -12,10 +12,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// The ring is refreshed at half its propagation window, never more often than once a second and never less often
-/// than once a day, so every window a host may choose, none at all included, gives a period the timer accepts.
-/// </summary>
+// The clamp turns every propagation window a host may choose, zero included, into a period the timer accepts.
 public class KeyRingRefreshPeriodTests
 {
     private const long Second = 1;
@@ -35,9 +32,6 @@ public class KeyRingRefreshPeriodTests
         Assert.Equal(TimeSpan.FromSeconds(periodSeconds), options.RefreshPeriod);
     }
 
-    /// <summary>
-    /// A minted key waits two refresh periods on top of the window, at either end of the period's range too.
-    /// </summary>
     [Theory]
     [InlineData(0, 2 * Second)]
     [InlineData(Second, 3 * Second)]

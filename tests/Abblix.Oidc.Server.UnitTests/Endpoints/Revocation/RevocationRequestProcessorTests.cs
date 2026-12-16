@@ -24,10 +24,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Revocation;
 
-/// <summary>
-/// Unit tests for <see cref="RevocationRequestProcessor"/> verifying token revocation logic
-/// per RFC 7009 Token Revocation specification.
-/// </summary>
 public class RevocationRequestProcessorTests
 {
     private readonly Mock<ITokenRegistry> _tokenRegistry;
@@ -69,14 +65,9 @@ public class RevocationRequestProcessorTests
             : new ValidRevocationRequest(request, token, new ClientInfo("client_1"));
     }
 
-    /// <summary>
-    /// Verifies successful revocation with valid token.
-    /// Tests that token status is set to Revoked in registry.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithValidToken_ShouldRevokeToken()
     {
-        // Arrange
         var request = CreateRevocationRequest();
         var token = CreateValidToken();
         var validRequest = CreateValidRevocationRequest(request, token);
@@ -89,10 +80,8 @@ public class RevocationRequestProcessorTests
                 token.Payload.ExpiresAt!.Value))
             .Returns(Task.CompletedTask);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var revoked));
         Assert.Equal(token.Payload.JwtId, revoked.TokenId);
         _tokenRegistry.Verify(
@@ -104,22 +93,16 @@ public class RevocationRequestProcessorTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies revocation with null token returns success without registry update.
-    /// Per RFC 7009 Section 2.2, revocation succeeds even if token is invalid.
-    /// </summary>
+    // RFC 7009 section 2.2: revoking an invalid token succeeds.
     [Fact]
     public async Task ProcessAsync_WithNullToken_ShouldSucceedWithoutRegistryUpdate()
     {
-        // Arrange
         var request = CreateRevocationRequest();
         var validRequest = CreateValidRevocationRequest(request);
         var now = _clock.GetUtcNow();
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var revoked));
         Assert.Null(revoked.TokenId);
         Assert.Equal(request.TokenTypeHint, revoked.TokenTypeHint);
@@ -127,14 +110,9 @@ public class RevocationRequestProcessorTests
         _tokenRegistry.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies revocation timestamp comes from clock.
-    /// Tests that RevokedAt uses TimeProvider for consistent timestamping.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_ShouldUseClockForRevokedAt()
     {
-        // Arrange
         var request = CreateRevocationRequest();
         var token = CreateValidToken();
         var validRequest = CreateValidRevocationRequest(request, token);
@@ -149,22 +127,15 @@ public class RevocationRequestProcessorTests
                 It.IsAny<DateTimeOffset>()))
             .Returns(Task.CompletedTask);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var revoked));
         Assert.Equal(now, revoked.RevokedAt);
     }
 
-    /// <summary>
-    /// Verifies revocation sets token status to Revoked.
-    /// Tests that JsonWebTokenStatus.Revoked is used in registry update.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_ShouldSetStatusToRevoked()
     {
-        // Arrange
         var request = CreateRevocationRequest();
         var token = CreateValidToken();
         var validRequest = CreateValidRevocationRequest(request, token);
@@ -177,10 +148,8 @@ public class RevocationRequestProcessorTests
                 token.Payload.ExpiresAt!.Value))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest);
 
-        // Assert
         _tokenRegistry.Verify(
             r => r.SetStatusAsync(
                 TestTenant.Matched,
@@ -190,14 +159,9 @@ public class RevocationRequestProcessorTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies revocation returns TokenId from JWT payload.
-    /// Tests that JwtId is extracted and included in response.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_ShouldReturnTokenIdFromPayload()
     {
-        // Arrange
         var request = CreateRevocationRequest();
         var token = CreateValidToken("custom_jwt_id_456");
         var validRequest = CreateValidRevocationRequest(request, token);
@@ -210,22 +174,15 @@ public class RevocationRequestProcessorTests
                 It.IsAny<DateTimeOffset>()))
             .Returns(Task.CompletedTask);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var revoked));
         Assert.Equal("custom_jwt_id_456", revoked.TokenId);
     }
 
-    /// <summary>
-    /// Verifies revocation returns TokenTypeHint from request.
-    /// Tests that hint is preserved from original request.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_ShouldReturnTokenTypeHintFromRequest()
     {
-        // Arrange
         var request = new RevocationRequest
         {
             Token = "token_to_revoke",
@@ -242,22 +199,15 @@ public class RevocationRequestProcessorTests
                 It.IsAny<DateTimeOffset>()))
             .Returns(Task.CompletedTask);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var revoked));
         Assert.Equal(TokenTypeHints.RefreshToken, revoked.TokenTypeHint);
     }
 
-    /// <summary>
-    /// Verifies revocation uses ExpiresAt from token for registry TTL.
-    /// Tests that token expiration is used to determine registry storage duration.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_ShouldUseTokenExpiresAtForRegistry()
     {
-        // Arrange
         var request = CreateRevocationRequest();
         var token = CreateValidToken();
         var expiresAt = _clock.GetUtcNow().AddHours(2);
@@ -274,10 +224,8 @@ public class RevocationRequestProcessorTests
             .Callback<TenantDefinition, string, JsonWebTokenStatus, DateTimeOffset>((_, _, _, exp) => capturedExpiresAt = exp)
             .Returns(Task.CompletedTask);
 
-        // Act
         await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest);
 
-        // Assert
         Assert.NotNull(capturedExpiresAt);
         // JWT timestamps are in seconds, so compare with second precision
         var expectedSeconds = new DateTimeOffset(expiresAt.Year, expiresAt.Month, expiresAt.Day,
@@ -295,79 +243,53 @@ public class RevocationRequestProcessorTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies revocation with token missing JwtId does not update registry.
-    /// Tests graceful handling of incomplete token payload.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithNullJwtId_ShouldNotUpdateRegistry()
     {
-        // Arrange
         var request = CreateRevocationRequest();
         var token = new JsonWebToken();
         token.Payload.JwtId = null;
         token.Payload.ExpiresAt = _clock.GetUtcNow().AddHours(1);
         var validRequest = CreateValidRevocationRequest(request, token);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var revoked));
         Assert.Null(revoked.TokenId);
         _tokenRegistry.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies revocation with token missing ExpiresAt does not update registry.
-    /// Tests that both JwtId and ExpiresAt are required for registry update.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithNullExpiresAt_ShouldNotUpdateRegistry()
     {
-        // Arrange
         var request = CreateRevocationRequest();
         var token = new JsonWebToken();
         token.Payload.JwtId = "token_id_123";
         token.Payload.ExpiresAt = null;
         var validRequest = CreateValidRevocationRequest(request, token);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var revoked));
         Assert.Equal("token_id_123", revoked.TokenId);
         _tokenRegistry.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies revocation always succeeds.
-    /// Per RFC 7009 Section 2.2, revocation endpoint returns success
-    /// regardless of token validity.
-    /// </summary>
+    // RFC 7009 section 2.2: the endpoint answers success whether or not the token was valid.
     [Fact]
     public async Task ProcessAsync_ShouldAlwaysSucceed()
     {
-        // Arrange
         var request = CreateRevocationRequest();
         var validRequest = CreateValidRevocationRequest(request);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies revocation calls registry exactly once for valid token.
-    /// Tests efficient processing without redundant registry calls.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithValidToken_ShouldCallRegistryOnce()
     {
-        // Arrange
         var request = CreateRevocationRequest();
         var token = CreateValidToken();
         var validRequest = CreateValidRevocationRequest(request, token);
@@ -380,10 +302,8 @@ public class RevocationRequestProcessorTests
                 It.IsAny<DateTimeOffset>()))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest);
 
-        // Assert
         _tokenRegistry.Verify(
             r => r.SetStatusAsync(
                 TestTenant.Matched,
@@ -393,14 +313,9 @@ public class RevocationRequestProcessorTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies revocation with different token IDs updates correct token.
-    /// Tests that each revocation targets the specific token.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithDifferentTokens_ShouldRevokeEachCorrectly()
     {
-        // Arrange
         var request1 = CreateRevocationRequest();
         var token1 = CreateValidToken("token_1");
         var validRequest1 = CreateValidRevocationRequest(request1, token1);
@@ -425,11 +340,9 @@ public class RevocationRequestProcessorTests
                 token2.Payload.ExpiresAt!.Value))
             .Returns(Task.CompletedTask);
 
-        // Act
         var result1 = await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest1);
         var result2 = await _processor.ProcessAsync(SingleIssuer.Tenant, validRequest2);
 
-        // Assert
         Assert.True(result1.TryGetSuccess(out var revoked1));
         Assert.True(result2.TryGetSuccess(out var revoked2));
         Assert.Equal("token_1", revoked1.TokenId);
@@ -442,10 +355,8 @@ public class RevocationRequestProcessorTests
             Times.Once);
     }
 
-    /// <summary>
-    /// A registration access token is revoked at its registration, which the client configuration endpoint decides by,
-    /// and one issued with an expiry is recorded as revoked in the registry as well, which introspection reads.
-    /// </summary>
+    // The configuration endpoint reads the registration, so revocation happens there; introspection reads the
+    // registry, which records the token too only if it was issued with an expiry.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

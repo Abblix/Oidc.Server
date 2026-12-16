@@ -11,15 +11,8 @@ using System.Text.Json.Nodes;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// The suite's configuration files for the plans run with static clients, which the suite reads a FAPI plan's clients,
-/// keys and certificates from.
-/// </summary>
 public static class PlanConfigurationFiles
 {
-    /// <summary>Writes one file per configuration into <paramref name="directory"/>, named by its alias.</summary>
-    /// <param name="directory">The directory the run script names.</param>
-    /// <param name="configurations">The configurations by their aliases.</param>
     public static async Task WriteAsync(
         string directory,
         IEnumerable<KeyValuePair<string, JsonObject>> configurations)

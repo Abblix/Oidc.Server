@@ -7,10 +7,7 @@
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// A language tag names a culture only when .NET knows the name and the culture it builds has a name of its own; a
-/// tag such as <c>und</c>, which builds a culture with no name, names no language a page can be shown in.
-/// </summary>
+// A tag such as "und" builds a culture with no name, so it names no language a page can be shown in.
 public class LanguageTagTests
 {
     [Theory]

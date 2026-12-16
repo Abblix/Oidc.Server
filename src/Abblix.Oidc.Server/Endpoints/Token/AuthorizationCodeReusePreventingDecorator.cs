@@ -80,9 +80,8 @@ public class AuthorizationCodeReusePreventingDecorator(
             return await ClaimAsync(tenant, code, request.ClientInfo) ?? AlreadyUsed();
         }
 
-        // The code is claimed only once tokens are issued for it, so a refusal of the processor - a resource the
-        // token cannot be encrypted to, a scope narrowed to none - leaves the code for the corrected request, as a
-        // validator's refusal does. Issuing writes nothing, so a redemption losing the claim drops its tokens unseen.
+        // The code is claimed only once tokens are issued, so a refusal leaves it for a corrected request; issuing
+        // writes nothing, so a redemption losing the claim drops its tokens unseen.
         var result = await processor.ProcessAsync(tenant, request);
         if (!result.TryGetSuccess(out var tokenResponse))
         {
@@ -94,7 +93,6 @@ public class AuthorizationCodeReusePreventingDecorator(
             return refusal;
         }
 
-        // Register issued tokens as part of the authorization code grant
         var issuedTokensList = new List<TokenInfo>();
 
         void TryRegisterToken(JsonWebToken? token)
@@ -132,14 +130,11 @@ public class AuthorizationCodeReusePreventingDecorator(
     /// <returns>The refusal, or <c>null</c> once this request holds the code.</returns>
     private async Task<OidcError?> ClaimAsync(TenantDefinition tenant, [Credential] string code, ClientInfo client)
     {
-        // Not atomically, whatever the store's method names suggest: the extension assembles the protocol from
-        // separate Get, Set and Remove calls, and says so. Two concurrent redemptions of a valid code contend for a
-        // single claim instead of both passing a stale "not yet used" check.
+        // The store's operations are not atomic, but two redemptions contend for a single claim instead of both
+        // passing a stale "not yet used" check.
         var claim = await authorizationCodeService.RemoveAuthorizationCodeAsync(tenant, code);
 
-        // The code did not come back. The claim answers with the grant only when this caller ran the protocol to the
-        // end with its own claim still in the store, so everything short of that arrives here as one outcome, the
-        // right answer for whatever arrived and a diagnosis for none of it: this redemption loses.
+        // The claim answers only a redemption that ran to the end with its own claim in the store; anything else loses.
         if (!claim.TryGetSuccess(out var claimedGrant))
         {
             return AlreadyUsed();

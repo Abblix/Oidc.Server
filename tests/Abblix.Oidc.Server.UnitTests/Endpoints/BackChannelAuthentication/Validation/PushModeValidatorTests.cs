@@ -17,11 +17,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication.Validation;
 
-/// <summary>
-/// A push mode client whose registration cannot carry the flow has authenticated, so it is refused with
-/// unauthorized_client (CIBA Core 1.0 section 13, "The Client is not authorized to use this authentication flow"),
-/// never with invalid_client, whose 401 would challenge credentials that worked.
-/// </summary>
+// A client whose registration cannot carry push mode has authenticated, so it gets unauthorized_client
+// (CIBA Core 1.0 section 13), never invalid_client, whose 401 would challenge credentials that worked.
 public class PushModeValidatorTests
 {
     private readonly PushModeValidator _validator = new();

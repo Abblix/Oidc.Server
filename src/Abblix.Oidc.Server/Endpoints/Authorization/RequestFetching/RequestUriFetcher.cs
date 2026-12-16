@@ -65,7 +65,7 @@ public partial class RequestUriFetcher(
 
         if (request is not { RequestUri: { IsAbsoluteUri: true } requestUri })
         {
-            return request; // Pass through if no valid RequestUri is provided
+            return request;
         }
 
         if (requestUri.Scheme != Uri.UriSchemeHttps)
@@ -74,9 +74,7 @@ public partial class RequestUriFetcher(
                 ErrorCodes.InvalidRequestUri, "The request URI must be an https URI");
         }
 
-        // RFC 9101 section 5: "client_id REQUIRED. OAuth 2.0 [RFC6749] "client_id". The value MUST match the "request"
-        // or "request_uri" Request Object's (Section 2.1) "client_id"", answered as a malformed request, as a request
-        // object passed by value is
+        // RFC 9101 section 5: client_id is REQUIRED beside request_uri, so its absence is a malformed request.
         var clientId = request.ClientId;
         if (clientId is null)
         {
@@ -106,9 +104,8 @@ public partial class RequestUriFetcher(
             contentResult = await secureHttpFetcher.FetchAsync<string>(requestUri);
 
         return contentResult.Match<Result<AuthorizationRequest, AuthorizationRequestValidationError>>(
-            // The fetched object takes the reference's place rather than standing beside it: a request kept for a
-            // later page is stored as this model, and on its way back would carry both, which only one may
-            // A request object served as a file may end in a line break that is not part of the token
+            // The object replaces the reference, or a stored request would carry both, which is refused. A file may end in
+            // a newline that is not part of the token.
             requestObject => request with { RedirectUri = null, Request = requestObject.Trim(), RequestUri = null },
             contentError => AuthorizationErrorFactory.InvalidRequestUri(contentError.ErrorDescription));
     }

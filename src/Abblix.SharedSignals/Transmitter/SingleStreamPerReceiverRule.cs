@@ -44,9 +44,7 @@ internal sealed class SingleStreamPerReceiverRule(IStreamStore store, SharedSign
 
         var streams = await store.ListAsync(receiverId, cancellationToken);
 
-        // The lowest identifier stays, whoever asked first. A rule both racers can evaluate
-        // the same way is what keeps them from both withdrawing and leaving the receiver with
-        // no stream at all.
+        // The lowest identifier stays: both racers judge alike, so they never both withdraw.
         return streams.Count > 1
                && streams.Select(existing => existing.StreamId).Order(StringComparer.Ordinal).First() != streamId;
     }

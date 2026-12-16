@@ -26,12 +26,8 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class BackChannelAuthenticationTests
 {
-    /// <summary>
-    /// A backchannel request authenticated for a tenant scope and a scope only its resource declares is issued both
-    /// whatever scope the token request names, one nobody declares included, since that request defines no scope
-    /// (CIBA Core 1.0 section 10.1) and the server ignores a parameter it does not recognize (RFC 6749 section 3.2)
-    /// rather than refuse the request it spends.
-    /// </summary>
+    // The redemption defines no scope (CIBA Core 1.0 section 10.1), so one named there is ignored
+    // (RFC 6749 section 3.2) and cannot refuse the backchannel request the redemption spends.
     [Theory]
     [MemberData(nameof(ResourceScopeNarrowingTests.IgnoredRows), MemberType = typeof(ResourceScopeNarrowingTests))]
     public async Task A_redemption_naming_a_scope_is_issued_its_grant(string named, bool namesResource)
@@ -56,10 +52,6 @@ public partial class BackChannelAuthenticationTests
         AssertIssuedScope([Scopes.OpenId, TestConstants.ApiScope], await AssertAnsweredAsync(response));
     }
 
-    /// <summary>
-    /// A redemption naming a scope is not refused for a token its grant leaves with none, as one naming none is not:
-    /// the scope it names is ignored, so it cannot refuse the backchannel request the redemption spends.
-    /// </summary>
     [Fact]
     public async Task A_redemption_naming_a_scope_for_a_token_left_with_none_is_answered()
     {
@@ -86,10 +78,6 @@ public partial class BackChannelAuthenticationTests
         await AssertAnsweredAsync(response);
     }
 
-    /// <summary>
-    /// A backchannel request a registered client made for <paramref name="requestScope"/> and the test resource,
-    /// authenticated by the end user with the scope it asked for, or with <paramref name="grantedScope"/> when given.
-    /// </summary>
     private static async Task<(CibaClient Ciba, string AuthRequestId)> AuthenticatedRequestAsync(
         WebApplicationFactory<Program> host,
         HttpClient client,
@@ -137,8 +125,6 @@ public partial class BackChannelAuthenticationTests
         return (ciba, authRequestId);
     }
 
-    /// <summary>A token request redeeming <paramref name="authRequestId"/> as <paramref name="ciba"/>, carrying
-    /// <paramref name="parameters"/> too.</summary>
     private static Task<HttpResponseMessage> RedeemAsync(
         HttpClient client,
         DiscoveryDocument discovery,

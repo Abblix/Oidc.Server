@@ -16,10 +16,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.PairwiseIdentifiers;
 
-/// <summary>
-/// A tenant's client taking pairwise identifiers is refused at startup where the tenant has no key to seal them,
-/// rather than served and failing each token request.
-/// </summary>
 public class PairwiseClientsCheckTests
 {
     private static readonly PairwiseSubjectSettings Key = new() { Salt = Convert.ToBase64String(new byte[32]) };
@@ -53,10 +49,6 @@ public class PairwiseClientsCheckTests
         Assert.Empty(new PairwiseClientsCheck().Check([tenant], new OidcOptions()));
     }
 
-    /// <summary>
-    /// Each tenant seals its pairwise identifiers with its own key, so the tenant without one is refused, named,
-    /// while the tenant with one is not.
-    /// </summary>
     [Fact]
     public void ATenantsPairwiseClient_WithoutTheTenantsKey_IsRefused_NamingTheTenant()
     {

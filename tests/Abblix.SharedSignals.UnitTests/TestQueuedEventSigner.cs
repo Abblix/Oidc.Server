@@ -10,13 +10,7 @@ using Abblix.SharedSignals.Transmitter;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Signs a queued SET for a test whose subject is what is sent rather than how it is signed.
-/// </summary>
-/// <remarks>
-/// The compact token it produces is "signed.{jti}", so a test can tell which event went out, and a queued item
-/// that is already a compact token goes out exactly as it was queued.
-/// </remarks>
+// For tests about what is sent: the token is "signed.{jti}", and an item queued already compact is sent as is.
 internal static class TestQueuedEventSigner
 {
     public static QueuedEventSigner Create(TimeProvider? clock = null)

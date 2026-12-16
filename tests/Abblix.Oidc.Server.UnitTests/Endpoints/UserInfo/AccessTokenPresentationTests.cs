@@ -15,10 +15,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.UserInfo;
 
-/// <summary>
-/// The scheme a UserInfo request presented its access token with (RFC 9449 section 7.2), one row per way of sending
-/// it: the Authorization header in either scheme, the body and the query (RFC 6750 section 2), and their pairings.
-/// </summary>
+// How a UserInfo request presented its access token (RFC 9449 section 7.2, RFC 6750 section 2)
 public class AccessTokenPresentationTests
 {
     public enum Parameter { None, Form }

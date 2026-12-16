@@ -14,11 +14,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.SecureHttpFetch;
 
-/// <summary>
-/// Unit tests for <see cref="SecureUriValidator"/> verifying the synchronous SSRF policy (scheme
-/// allow-list, internal-hostname and private/reserved IP-literal blocking) it shares between the
-/// outbound HTTP handler and registration-time validation.
-/// </summary>
 public class SecureUriValidatorTests
 {
     private static ISecureUriValidator CreateValidator(SecureHttpFetchOptions options)
@@ -30,24 +25,25 @@ public class SecureUriValidatorTests
     [Theory]
     [InlineData("https://example.com/api")]
     [InlineData("https://auth.example.com:8443/path")]
-    [InlineData("https://8.8.8.8/api")] // public IP literal
+    [InlineData("https://8.8.8.8/api")]
     public void Validate_PublicHttpsUri_UnderSecureDefaults_ReturnsNull(string uri)
     {
         Assert.Null(CreateValidator(SecureDefaults).Validate(new Uri(uri)));
     }
 
     [Theory]
-    [InlineData("http://example.com/api")]            // scheme blocked
-    [InlineData("ftp://example.com/api")]             // scheme blocked
-    [InlineData("https://localhost/api")]             // internal hostname
-    [InlineData("https://intranet/api")]              // single-label hostname
-    [InlineData("https://myserver.local/api")]        // internal TLD
-    [InlineData("https://api.internal/data")]         // internal TLD
-    [InlineData("https://127.0.0.1/api")]             // loopback IP
-    [InlineData("https://10.0.0.1/api")]              // private IP
-    [InlineData("https://192.168.1.1/api")]           // private IP
-    [InlineData("https://169.254.169.254/api")]       // link-local (cloud metadata)
-    [InlineData("https://[::1]/api")]                 // IPv6 loopback
+    [InlineData("http://example.com/api")]
+    [InlineData("ftp://example.com/api")]
+    [InlineData("https://localhost/api")]
+    [InlineData("https://intranet/api")]
+    [InlineData("https://myserver.local/api")]
+    [InlineData("https://api.internal/data")]
+    [InlineData("https://127.0.0.1/api")]
+    [InlineData("https://10.0.0.1/api")]
+    [InlineData("https://192.168.1.1/api")]
+    // The cloud metadata address.
+    [InlineData("https://169.254.169.254/api")]
+    [InlineData("https://[::1]/api")]
     public void Validate_DisallowedUri_UnderSecureDefaults_ReturnsReason(string uri)
     {
         Assert.NotNull(CreateValidator(SecureDefaults).Validate(new Uri(uri)));
@@ -82,9 +78,8 @@ public class SecureUriValidatorTests
         Assert.Null(CreateValidator(options).Validate(new Uri("http://example.com/api")));
     }
 
-    // A named destination lifts both refusals at once - the scheme allow-list and the private-network block -
-    // because a service inside the network is reached over plain HTTP at a private address, and a permission
-    // that could only lift one of the two would permit nothing.
+    // A named destination lifts both refusals: an internal service is reached over plain HTTP at a private
+    // address, so lifting only one would permit nothing.
     [Theory]
     [InlineData("http://localhost:5002/manage/api/signout-backchannel-oidc")]
     [InlineData("http://localhost:5002/anything/else")]
@@ -100,10 +95,11 @@ public class SecureUriValidatorTests
     // The permission is exactly as wide as it is written: a neighbouring port, another scheme or another host
     // is a different destination and stays refused, so naming one service does not open the machine.
     [Theory]
-    [InlineData("http://localhost:5003/api")]     // another port on the same host
-    [InlineData("https://localhost:5002/api")]    // another scheme
-    [InlineData("http://127.0.0.1:5002/api")]     // the same service by address rather than by the name given
-    [InlineData("http://otherhost:5002/api")]     // another host
+    [InlineData("http://localhost:5003/api")]
+    [InlineData("https://localhost:5002/api")]
+    // The same service by address rather than by the name given
+    [InlineData("http://127.0.0.1:5002/api")]
+    [InlineData("http://otherhost:5002/api")]
     public void Validate_BesideTheNamedOrigin_StaysRefused(string uri)
     {
         var options = new SecureHttpFetchOptions
@@ -129,8 +125,6 @@ public class SecureUriValidatorTests
         Assert.NotNull(validator.Validate(new Uri("http://localhost:5002/")));
     }
 
-    // Absent or empty, the option changes nothing - a deployment that never names a destination keeps exactly
-    // the refusals it had.
     [Fact]
     public void Validate_WithNoNamedDestinations_LeavesTheRefusalsUntouched()
     {
@@ -140,16 +134,7 @@ public class SecureUriValidatorTests
         Assert.NotNull(CreateValidator(empty).Validate(new Uri("http://localhost:5002/api")));
     }
 
-    /// <summary>
-    /// A relative URI is refused rather than faulted on.
-    /// </summary>
-    /// <remarks>
-    /// About the PUBLIC method, not about a path through the library: no caller inside it can arrive
-    /// here with a relative value, and the registration sites that store an address check absoluteness
-    /// themselves. A host that resolves <see cref="ISecureUriValidator"/> and asks it about an address of
-    /// its own can, and every <see cref="Uri"/> member read below raises on a relative one rather than
-    /// returning - so without this line the answer is an exception where a verdict was asked for.
-    /// </remarks>
+    // A host can ask about a relative Uri, whose members throw rather than answer.
     [Fact]
     public void Validate_ARelativeUri_IsRefusedRatherThanFaulting()
     {

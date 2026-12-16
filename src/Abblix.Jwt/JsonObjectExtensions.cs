@@ -37,16 +37,8 @@ public static class JsonObjectExtensions
     /// </remarks>
     public static T? GetProperty<T>(this JsonObject json, string name)
     {
-        // A member that is present but is not the JSON type asked for reads as absent, which is what the
-        // summary above promises and what every caller is written against. It matters because
-        // the objects this reads are shaped by whoever sent the request: a JWT payload and an
-        // authorization_details entry are both schemaless on the wire, so "type" can arrive as a number
-        // and "locations" as a string. GetValue<T> answers that with an InvalidOperationException thrown
-        // out of a property getter, which turns a request the specification answers with a named protocol
-        // error into an unhandled one, in library code and in the per-type validators hosts write against
-        // these same accessors.
-        // Reading it as absent is not the same as accepting it. The member is then unstated, and whatever
-        // requires it refuses the request in protocol language at the layer that owns that decision.
+        // Request objects are schemaless, so a wrong-typed member reads as absent rather than throwing from a getter;
+        // whatever requires it then refuses in protocol language.
         return json.TryGetPropertyValue(name, out var value) && value is JsonValue typed
                && typed.TryGetValue<T>(out var result)
             ? result

@@ -80,9 +80,8 @@ internal sealed partial class BackChannelGrantRedeemer(
 
         var grant = request.AuthorizedGrant;
 
-        // And what the type comparison structurally cannot see: an entry of a type the request DID ask
-        // for, carrying content it did not. RFC 9396 section 6.1 leaves that to the type's own validator, so this
-        // asks it - on a copy, because the question must not rewrite its own subject.
+        // The type comparison cannot see content added within a requested type (RFC 9396 section 6.1), so the type's
+        // validator is asked, on a copy.
         if (await authorizationDetailsPolicy.RefuseAsync(
                 tenant, grant, request.RequestedAuthorizationDetails, clientInfo, cancellationToken)
             is { } refusal)
@@ -116,10 +115,8 @@ internal sealed partial class BackChannelGrantRedeemer(
         if (WidensTheRequest(yardstick.Request, storedGrant))
             return NotWhatTheRequestAskedFor();
 
-        // The completion path refuses an authentication at a level the request's essential acr does not
-        // accept, but a host writing Authenticated straight into the storage it owns never passes through
-        // it, and the client then simply polls. OpenID Connect Core 1.0 Section 5.5.1.1 makes that outcome a
-        // failed authentication attempt either way.
+        // A host writing Authenticated straight into storage bypasses the completion check, so the essential acr level
+        // is checked again here (OpenID Connect Core 1.0 section 5.5.1.1).
         if (!AcceptsRecordedLevel(yardstick, storedGrant))
             return NotTheRequiredAuthenticationLevel();
 

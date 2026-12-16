@@ -23,10 +23,8 @@ internal sealed class RsaKeySender(string algorithm, RSAEncryptionPadding paddin
 	/// padding leaves room for is refused this way, by the platform's own exception.</exception>
 	public byte[] EncryptKey(RsaJsonWebKey rsaKey, byte[] keyToEncrypt)
 	{
-		// Measured from the modulus, NOT from RSA.KeySize, whose answer for a padded modulus depends on
-		// the platform's importer. Checked before the import, which is what introduces that dependence.
-		// See ModulusBitLength, both for the platform split and for why padding on that scale is not the
-		// benign one-octet quirk the specification records.
+		// Measured from the modulus, not RSA.KeySize, whose answer for a padded modulus depends on the platform
+		// importer; checked before the import, which introduces that dependence.
 		const int minimumKeySize = KeySizeFloors.MinimumRsaKeyBits;
 		var bits = rsaKey.ModulusBitLength();
 		if (bits < minimumKeySize)

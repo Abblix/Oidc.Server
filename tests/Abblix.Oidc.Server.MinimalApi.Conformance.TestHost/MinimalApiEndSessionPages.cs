@@ -12,7 +12,6 @@ using Abblix.Oidc.Server.Conformance.TestHost;
 
 namespace Abblix.Oidc.Server.MinimalApi.Conformance.TestHost;
 
-/// <summary>The host's logout pages as the Minimal API adapter's results.</summary>
 public sealed class MinimalApiEndSessionPages(
     IEndSessionResponseFormatter<IResult> inner,
     IOidcEndpointResolver endpointResolver) : EndSessionPages<IResult>(inner, endpointResolver)

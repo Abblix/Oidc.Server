@@ -35,21 +35,8 @@ using RegistrationParameters = Abblix.Oidc.Server.Model.ClientRegistrationReques
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// FAPI 2.0 Security Profile section 5.3.2.2 has the server require the response type code "for flows that use the
-/// authorization endpoint". A tenant held to FAPI 2.0 starts with clients that never use it - a resource server that
-/// only introspects tokens and a client of the client credentials grant, neither registering a response type - lets
-/// the resource server introspect, and registers such a client, while it still refuses a registration for code
-/// id_token, and its discovery document lists code as the one response type it supports.
-/// </summary>
-/// <remarks>
-/// The host enables the implicit flow and the none response type, so code id_token and none are response types the
-/// server supports and their absence at the FAPI 2.0 tenant is the profile's: the tenant holding its clients to no
-/// profile registers the same request and lists them. The
-/// clients the tenant starts with name PS256 for their ID tokens and authorization responses, since the startup check
-/// holds every algorithm a client is configured for to FAPI 2.0 section 5.4.1 whether or not anything is issued under
-/// it.
-/// </remarks>
+// Implicit and none are enabled on the host, so their absence at the FAPI 2.0 tenant is the profile's. Its clients
+// name PS256 because the startup check holds every configured algorithm to FAPI 2.0 section 5.4.1, issued or not.
 public sealed class Fapi2ClientsOutsideTheAuthorizationEndpointTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -172,11 +159,7 @@ public sealed class Fapi2ClientsOutsideTheAuthorizationEndpointTests : IAsyncLif
             await _app.DisposeAsync();
     }
 
-    /// <summary>
-    /// The resource server the tenant started with authenticates at introspection with a private key JWT, which is
-    /// what it registered no response type for: a token the server never issued is answered inactive rather than the
-    /// caller refused.
-    /// </summary>
+    // A never-issued token is answered inactive rather than the caller refused, so the resource server authenticated.
     [Fact]
     public async Task TheResourceServer_Introspects()
     {
@@ -197,12 +180,8 @@ public sealed class Fapi2ClientsOutsideTheAuthorizationEndpointTests : IAsyncLif
         Assert.False(body[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
     }
 
-    /// <summary>
-    /// FAPI 2.0 Security Profile section 5.3.2.1 has the server "only issue sender-constrained access tokens", so a token
-    /// request carrying neither a DPoP proof nor a client certificate is refused. A client registered for
-    /// certificate-bound tokens lacks the certificate, as when it calls the token endpoint outside
-    /// mtls_endpoint_aliases (RFC 8705 section 5), and is answered invalid_client; any other client lacks the proof.
-    /// </summary>
+    // FAPI 2.0 Security Profile section 5.3.2.1 requires sender-constrained tokens. A certificate-bound client outside
+    // mtls_endpoint_aliases (RFC 8705 section 5) lacks the certificate (invalid_client); any other lacks the proof.
     [Theory]
     // OAuth 2.1 section 3.2.4: a client not using HTTP Basic is refused invalid_client without a challenge, 400
     [InlineData(CertificateBoundMachineId, ErrorCodes.InvalidClient, HttpStatusCode.BadRequest)]
@@ -225,9 +204,6 @@ public sealed class Fapi2ClientsOutsideTheAuthorizationEndpointTests : IAsyncLif
         Assert.Equal(expectedError, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A private key JWT authenticating <paramref name="clientId"/> at the FAPI 2.0 tenant, signed PS256.
-    /// </summary>
     private async Task<string> ClientAssertionAsync(string clientId)
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -248,12 +224,8 @@ public sealed class Fapi2ClientsOutsideTheAuthorizationEndpointTests : IAsyncLif
             ClientKey);
     }
 
-    /// <summary>
-    /// FAPI 2.0 Security Profile section 5.3.2.2 has the server "require the value of response_type described in
-    /// [RFC6749] to be code", so the FAPI 2.0 tenant's discovery document lists code alone and not the implicit grant
-    /// type a client registers for any other (RFC 7591 section 2.1), while the tenant holding its clients to no profile
-    /// lists every response type the server makes up and the implicit grant type with them.
-    /// </summary>
+    // FAPI 2.0 Security Profile section 5.3.2.2 admits response_type code alone, so the implicit grant type that other
+    // response types need (RFC 7591 section 2.1) is not listed either.
     [Fact]
     public async Task TheDiscoveryDocument_ListsTheResponseTypesTheTenantsProfileAdmits()
     {
@@ -291,11 +263,7 @@ public sealed class Fapi2ClientsOutsideTheAuthorizationEndpointTests : IAsyncLif
             await ListedAtAsync(Globex, ConfigurationResponse.Parameters.GrantTypesSupported));
     }
 
-    /// <summary>
-    /// A registration for the client credentials grant alone, with the empty response_types RFC 7591 section 2.1
-    /// correlates with it, is registered at the FAPI 2.0 tenant; one for code id_token is refused there with
-    /// invalid_client_metadata and registered at the tenant holding its clients to no profile.
-    /// </summary>
+    // RFC 7591 section 2.1 correlates the client credentials grant with an empty response_types.
     [Theory]
     [InlineData(Acme, false, HttpStatusCode.Created)]
     [InlineData(Acme, true, HttpStatusCode.BadRequest)]

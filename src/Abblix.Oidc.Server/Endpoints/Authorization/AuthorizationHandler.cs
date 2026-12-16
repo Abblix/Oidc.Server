@@ -72,10 +72,8 @@ public class AuthorizationHandler(
     /// </remarks>
     public async Task<AuthorizationResponse> HandleAsync(TenantDefinition tenant, Model.AuthorizationRequest request)
     {
-        // Produce the response through the full processing chain (including the session-management
-        // decorator that sets session_state), then let the encoder apply iss/scope gating and - for a
-        // JARM request - pack the parameters into the response JWT. Encoding happens here, at the single
-        // convergence point for success and every error variant, after session_state is finalised.
+        // Encoded (iss, scope, JARM) at this single convergence point for success and errors, after the
+        // session-management decorator has set session_state.
         var clients = new RequestScopedClientInfoProvider(clientInfoProvider);
         var response = await ProduceResponseAsync(tenant, request, clients);
         Task<bool>? verdict = null;

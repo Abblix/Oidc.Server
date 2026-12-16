@@ -18,11 +18,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// #30 regression: the RFC 7592 section 2.1/section 3 read response must carry the full registered metadata surface.
-/// The processor previously omitted dpop_bound_access_tokens, authorization_details_types and the
-/// token-exchange allowlists, so read diverged from the update response for the identical client.
-/// </summary>
+// RFC 7592 sections 2.1 and 3: the read response carries the full registered metadata, as the update one does.
 public class ReadClientRequestProcessorTests
 {
     private const string TokenId = "jti-presented";
@@ -41,10 +37,8 @@ public class ReadClientRequestProcessorTests
             _tokenService.Object, TimeProvider.System, Mock.Of<IClientSecretEncryptor>());
     }
 
-    /// <summary>
-    /// The token issued in reply carries the jti the request was authenticated with, never one read again from the
-    /// store, which a rotation racing the read may have changed.
-    /// </summary>
+    // The reply token carries the jti the request authenticated with: a rotation racing the read may have changed
+    // the stored one.
     [Fact]
     public async Task Read_IssuesTheTokenUnderTheJtiTheRequestWasAuthenticatedWith()
     {
@@ -61,7 +55,6 @@ public class ReadClientRequestProcessorTests
     [Fact]
     public async Task Read_ResponseEchoesDpopAuthorizationDetailsAndTokenExchangeAllowlists()
     {
-        // Arrange
         var processor = CreateProcessor();
         var client = new ClientInfo("client-1")
         {
@@ -73,10 +66,8 @@ public class ReadClientRequestProcessorTests
         };
         var request = new ValidClientRequest(new ClientRequest(), new RegisteredClient(client, TokenId));
 
-        // Act
         var result = await processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var response));
         Assert.True(response.DpopBoundAccessTokens);
         Assert.Equal(["payment_initiation"], response.AuthorizationDetailsTypes!);

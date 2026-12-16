@@ -16,21 +16,11 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// Answers every call to a server built in a test as a request resolved to the one tenant the server declares,
-/// which is what tenant resolution does for a request arriving at that tenant's issuer.
-/// </summary>
+// Resolves every call to the one declared tenant, as tenant resolution does for a request at its issuer
 internal static class DeclaredTenantResolution
 {
-    /// <summary>
-    /// Registers a tenant accessor that names the one tenant declared in <see cref="OidcOptions.Tenants"/> as the
-    /// server's catalog serves it, in place of whatever accessor is registered before this call.
-    /// </summary>
-    /// <remarks>
-    /// Taken from the catalog, as tenant resolution takes it, because the license counts a tenant by its id only
-    /// where the server's own catalog serves it: the definition read straight from the settings, before anything
-    /// asked the catalog, is counted by its issuer and takes a place of its own beside the tests counted by the id.
-    /// </remarks>
+    // Taken from the catalog, as the license counts a tenant by its id only where the server's own catalog serves it:
+    // read from the settings first, it is counted by its issuer and takes a place of its own
     public static IServiceCollection ResolveToTheDeclaredTenant(this IServiceCollection services)
         => services.AddSingleton<ITenantAccessor>(serviceProvider => new Declared(
             serviceProvider.GetRequiredService<IOptions<OidcOptions>>(),

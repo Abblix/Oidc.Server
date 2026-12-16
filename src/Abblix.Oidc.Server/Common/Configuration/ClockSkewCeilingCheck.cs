@@ -33,9 +33,8 @@ public sealed class ClockSkewCeilingCheck : ITenantsCheck
     /// <inheritdoc />
     public IEnumerable<TenantRefusal> Check(IReadOnlyCollection<TenantDefinition> tenants, OidcOptions options)
     {
-        // The drift between this server's own instances is always set, since it has a default. Of the tolerance for
-        // other parties' assertions only a value this deployment set is worth refusing: absence means it asked the
-        // profile to decide, and what the profile decides is by construction what the profile allows
+        // The inter-instance drift has a default and is always checked; the assertion tolerance only when set, since
+        // what the profile decides when unset is by construction allowed.
         var settings = new List<(string Name, TimeSpan Value, string Consequence)>
         {
             ($"{nameof(OidcOptions)}.{nameof(OidcOptions.ReplicaClockSkew)}", options.ReplicaClockSkew,

@@ -33,12 +33,8 @@ public sealed class InMemoryEventOutbox : IEventOutbox
 
         var key = (receiverId, streamId);
 
-        // Re-checked under the lock, because a clear between the lookup and here removes the list
-        // from the dictionary: adding to it then puts the event where nothing can read it, and this
-        // method has no way to say so - it would report success into a queue that no longer exists.
-        // The retry lands the event in whatever list is current, which is the right place for one
-        // enqueued after a clear. It spins only while clears keep interleaving, and a clear is an
-        // administrative act rather than traffic.
+        // Re-checked under the lock: a clear after the lookup would strand the event in a removed list. The retry lands
+        // it in the current one.
         while (true)
         {
             var queue = _queues.GetOrAdd(key, _ => []);

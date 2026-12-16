@@ -8,10 +8,7 @@
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// Hands every caller the same client, the one wired over a stub transport. It stands in for the real factory,
-/// whose only job the engines rely on is to resolve the named client.
-/// </summary>
+// The engines rely on the factory only to resolve the named client, so every caller gets the same one.
 internal sealed class StubHttpClientFactory(HttpClient httpClient) : IHttpClientFactory
 {
     public HttpClient CreateClient(string name) => httpClient;

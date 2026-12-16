@@ -16,10 +16,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A negative propagation window is refused at startup; no window at all is a deployment whose clients do not cache
-/// the key set, and is accepted.
-/// </summary>
+// No window at all is a deployment whose clients do not cache the key set, so it is accepted.
 public class KeyRolloverPropagationValidatorTests
 {
     [Theory]

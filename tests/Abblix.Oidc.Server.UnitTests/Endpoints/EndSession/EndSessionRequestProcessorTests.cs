@@ -29,10 +29,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.EndSession;
 
-/// <summary>
-/// Unit tests for <see cref="EndSessionRequestProcessor"/> verifying logout logic
-/// per OIDC Session Management specification.
-/// </summary>
 public class EndSessionRequestProcessorTests
 {
     private static readonly string Issuer = TestConstants.DefaultIssuer.OriginalString;
@@ -106,10 +102,7 @@ public class EndSessionRequestProcessorTests
             "local");
     }
 
-    /// <summary>
-    /// The clients each session of the test's tenant has on record, as the tests set them up; a session of any other
-    /// tenant has none.
-    /// </summary>
+    // Keyed by tenant, so a session of any other tenant has no clients on record
     private sealed class RecordedSessionClients : ISessionClientRegistry
     {
         private readonly Dictionary<string, List<string>> _clients = new(StringComparer.Ordinal);
@@ -133,17 +126,12 @@ public class EndSessionRequestProcessorTests
                 _clients.TryGetValue(TenantKey.Of(tenant, sessionId), out var clients) ? [..clients] : []);
     }
 
-    /// <summary>
-    /// Verifies successful logout with authenticated session.
-    /// Per OIDC Session Management, processor should sign out user and notify clients.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithAuthenticatedSession_ShouldSignOutAndReturnSuccess()
     {
         // The revoker is left unset here, so logout must not reach it
         _options.RevokeSessionTokensOnLogout = false;
 
-        // Arrange
         var request = CreateValidEndSessionRequest();
         var authSession = CreateAuthSession();
 
@@ -156,10 +144,8 @@ public class EndSessionRequestProcessorTests
             .Returns(Task.CompletedTask);
 
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var response));
         var success = Assert.IsType<EndSessionSuccess>(response);
         Assert.NotNull(success.PostLogoutRedirectUri);
@@ -167,14 +153,10 @@ public class EndSessionRequestProcessorTests
         _authSessionService.Verify(s => s.SignOutAsync(), Times.Once);
     }
 
-    /// <summary>
-    /// By default, ending a session revokes the tokens issued within it, so a refresh token from the browser
-    /// session the user just closed stops working.
-    /// </summary>
+    // By default a refresh token from the browser session the user just closed stops working
     [Fact]
     public async Task ProcessAsync_ByDefault_RecordsASessionCutoff()
     {
-        // Arrange
         var request = CreateValidEndSessionRequest();
         var authSession = CreateAuthSession(sessionId: "session_abc");
 
@@ -191,23 +173,17 @@ public class EndSessionRequestProcessorTests
             .Setup(r => r.RevokeSessionAsync(TestTenant.Matched, "session_abc", null, It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         _tokenRevoker.Verify(
             r => r.RevokeSessionAsync(TestTenant.Matched, "session_abc", null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    /// <summary>
-    /// A deployment that turns the option off keeps a session's tokens working after its logout, which is what a
-    /// native application staying signed in while the browser session ends relies on.
-    /// </summary>
+    // A native application staying signed in after the browser session ends relies on turning revocation off
     [Fact]
     public async Task ProcessAsync_WhenRevocationIsOff_DoesNotRevokeTheSessionTokens()
     {
-        // Arrange
         _options.RevokeSessionTokensOnLogout = false;
 
         var request = CreateValidEndSessionRequest();
@@ -222,10 +198,8 @@ public class EndSessionRequestProcessorTests
             .Returns(Task.CompletedTask);
 
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         _tokenRevoker.Verify(
             r => r.RevokeSessionAsync(
@@ -233,24 +207,17 @@ public class EndSessionRequestProcessorTests
             Times.Never);
     }
 
-    /// <summary>
-    /// Verifies logout without authenticated session.
-    /// Per OIDC Session Management, processor should return success without signing out.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithoutAuthenticatedSession_ShouldReturnSuccessWithoutSignOut()
     {
-        // Arrange
         var request = CreateValidEndSessionRequest();
 
         _authSessionService
             .Setup(s => s.AuthenticateAsync())
             .ReturnsAsync((AuthSession?)null);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var response));
         var success = Assert.IsType<EndSessionSuccess>(response);
         Assert.NotNull(success.PostLogoutRedirectUri);
@@ -259,14 +226,9 @@ public class EndSessionRequestProcessorTests
         _authSessionService.Verify(s => s.SignOutAsync(), Times.Never);
     }
 
-    /// <summary>
-    /// Verifies post-logout redirect URI with state parameter.
-    /// Per OIDC Session Management, state should be appended to redirect URI.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithState_ShouldAppendStateToRedirectUri()
     {
-        // Arrange
         var state = "state_value_123";
         var redirectUri = new Uri("https://client.example.com/logout");
         var endSessionRequest = CreateEndSessionRequest(redirectUri, state);
@@ -276,24 +238,17 @@ public class EndSessionRequestProcessorTests
             .Setup(s => s.AuthenticateAsync())
             .ReturnsAsync((AuthSession?)null);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var response));
         var success = Assert.IsType<EndSessionSuccess>(response);
         Assert.NotNull(success.PostLogoutRedirectUri);
         Assert.Contains("state=state_value_123", success.PostLogoutRedirectUri.Query);
     }
 
-    /// <summary>
-    /// Verifies post-logout redirect URI without state parameter.
-    /// State should not be appended if not provided.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithoutState_ShouldNotModifyRedirectUri()
     {
-        // Arrange
         var redirectUri = new Uri("https://client.example.com/logout");
         var endSessionRequest = CreateEndSessionRequest(redirectUri, state: null);
         var request = CreateValidEndSessionRequest(endSessionRequest);
@@ -302,27 +257,20 @@ public class EndSessionRequestProcessorTests
             .Setup(s => s.AuthenticateAsync())
             .ReturnsAsync((AuthSession?)null);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var response));
         var success = Assert.IsType<EndSessionSuccess>(response);
         Assert.NotNull(success.PostLogoutRedirectUri);
         Assert.Equal(redirectUri.ToString(), success.PostLogoutRedirectUri.ToString());
     }
 
-    /// <summary>
-    /// Verifies client notification for affected clients.
-    /// Per OIDC Front-Channel Logout, processor should notify all affected clients.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithAffectedClients_ShouldNotifyAllClients()
     {
         // The revoker is left unset here, so logout must not reach it
         _options.RevokeSessionTokensOnLogout = false;
 
-        // Arrange
         var request = CreateValidEndSessionRequest();
         var authSession = CreateAuthSession("user_123", "session_123", "client_1", "client_2");
 
@@ -350,26 +298,19 @@ public class EndSessionRequestProcessorTests
             .Setup(n => n.NotifyClientAsync(TestTenant.Matched, It.IsAny<ClientInfo>(), It.IsAny<LogoutContext>()))
             .Returns(Task.CompletedTask);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         _logoutNotifier.Verify(n => n.NotifyClientAsync(TestTenant.Matched, client1, It.IsAny<LogoutContext>()), Times.Once);
         _logoutNotifier.Verify(n => n.NotifyClientAsync(TestTenant.Matched, client2, It.IsAny<LogoutContext>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies client notification skips non-existent clients.
-    /// If client info is not found, notification should be skipped.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithNonExistentClient_ShouldSkipNotification()
     {
         // The revoker is left unset here, so logout must not reach it
         _options.RevokeSessionTokensOnLogout = false;
 
-        // Arrange
         var request = CreateValidEndSessionRequest();
         var authSession = CreateAuthSession("user_123", "session_123", "client_1", "client_missing");
 
@@ -396,10 +337,8 @@ public class EndSessionRequestProcessorTests
             .Setup(n => n.NotifyClientAsync(TestTenant.Matched, client1, It.IsAny<LogoutContext>()))
             .Returns(Task.CompletedTask);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         _logoutNotifier.Verify(n => n.NotifyClientAsync(TestTenant.Matched, client1, It.IsAny<LogoutContext>()), Times.Once);
         _logoutNotifier.Verify(
@@ -407,17 +346,12 @@ public class EndSessionRequestProcessorTests
             Times.Never);
     }
 
-    /// <summary>
-    /// Verifies logout context contains correct session and subject.
-    /// Logout notifications should include session ID and subject ID.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_ShouldCreateLogoutContextWithSessionAndSubject()
     {
         // The revoker is left unset here, so logout must not reach it
         _options.RevokeSessionTokensOnLogout = false;
 
-        // Arrange
         var request = CreateValidEndSessionRequest();
         var authSession = CreateAuthSession("user_456", "session_789", "client_1");
 
@@ -442,27 +376,20 @@ public class EndSessionRequestProcessorTests
             .Callback<TenantDefinition, ClientInfo, LogoutContext>((_, _, context) => capturedContext = context)
             .Returns(Task.CompletedTask);
 
-        // Act
         await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.NotNull(capturedContext);
         Assert.Equal("session_789", capturedContext.SessionId);
         Assert.Equal("user_456", capturedContext.SubjectId);
         Assert.Equal(Issuer, capturedContext.Issuer);
     }
 
-    /// <summary>
-    /// Verifies front-channel logout URIs are returned in response.
-    /// Per OIDC Front-Channel Logout, response should include logout URIs.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_ShouldReturnFrontChannelLogoutUris()
     {
         // The revoker is left unset here, so logout must not reach it
         _options.RevokeSessionTokensOnLogout = false;
 
-        // Arrange
         var request = CreateValidEndSessionRequest();
         var authSession = CreateAuthSession("user_123", "session_123", "client_1");
 
@@ -489,27 +416,20 @@ public class EndSessionRequestProcessorTests
             })
             .Returns(Task.CompletedTask);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var response));
         var success = Assert.IsType<EndSessionSuccess>(response);
         Assert.Single(success.FrontChannelLogoutRequestUris);
         Assert.Equal("https://client1.example.com/logout", success.FrontChannelLogoutRequestUris[0].ToString());
     }
 
-    /// <summary>
-    /// Verifies sign out is called before client notification.
-    /// Tests execution order.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_ShouldSignOutBeforeNotifyingClients()
     {
         // The revoker is left unset here, so logout must not reach it
         _options.RevokeSessionTokensOnLogout = false;
 
-        // Arrange
         var request = CreateValidEndSessionRequest();
         var authSession = CreateAuthSession("user_123", "session_123", "client_1");
 
@@ -535,23 +455,16 @@ public class EndSessionRequestProcessorTests
             .Callback(() => callOrder.Add("notify"))
             .Returns(Task.CompletedTask);
 
-        // Act
         await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.Equal(2, callOrder.Count);
         Assert.Equal("signout", callOrder[0]);
         Assert.Equal("notify", callOrder[1]);
     }
 
-    /// <summary>
-    /// Verifies response includes post-logout redirect URI from request.
-    /// Per OIDC Session Management, redirect URI should be preserved.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_ShouldReturnPostLogoutRedirectUriFromRequest()
     {
-        // Arrange
         var redirectUri = new Uri("https://custom.example.com/logout-callback");
         var endSessionRequest = CreateEndSessionRequest(redirectUri);
         var request = CreateValidEndSessionRequest(endSessionRequest);
@@ -560,29 +473,21 @@ public class EndSessionRequestProcessorTests
             .Setup(s => s.AuthenticateAsync())
             .ReturnsAsync((AuthSession?)null);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var response));
         var success = Assert.IsType<EndSessionSuccess>(response);
         Assert.Equal(redirectUri.ToString(), success.PostLogoutRedirectUri!.ToString());
     }
 
-    /// <summary>
-    /// Regression: the processor must await in-flight client notifications before completing. A faulty
-    /// <c>task.Status == TaskStatus.Running</c> filter previously excluded async notification tasks
-    /// (which are <see cref="TaskStatus.WaitingForActivation"/>, not <see cref="TaskStatus.Running"/>),
-    /// so the back-channel logout POST ran detached and was abandoned when the request scope and its
-    /// HttpClient were disposed. With the fix the processor stays pending until notifications finish.
-    /// </summary>
+    // Notification tasks are WaitingForActivation, not Running, so awaiting only running ones would leave the
+    // back-channel POST detached and abandoned when the request scope is disposed
     [Fact]
     public async Task ProcessAsync_ShouldAwaitInFlightClientNotifications()
     {
         // The revoker is left unset here, so logout must not reach it
         _options.RevokeSessionTokensOnLogout = false;
 
-        // Arrange
         var request = CreateValidEndSessionRequest();
         var authSession = CreateAuthSession("user_123", "session_123", "client_1");
         var client1 = new ClientInfo("client_1");
@@ -605,10 +510,8 @@ public class EndSessionRequestProcessorTests
             .Setup(n => n.NotifyClientAsync(TestTenant.Matched, It.IsAny<ClientInfo>(), It.IsAny<LogoutContext>()))
             .Returns(notificationGate.Task);
 
-        // Act
         var processTask = _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert - the processor must still be awaiting the pending notification, not done.
         Assert.False(processTask.IsCompleted);
 
         notificationGate.SetResult();
@@ -616,17 +519,12 @@ public class EndSessionRequestProcessorTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A failing client notification (unreachable endpoint, blocked scheme, etc.) is isolated: the
-    /// end-user's logout still completes successfully rather than surfacing the exception.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WhenClientNotificationThrows_StillCompletesLogout()
     {
         // The revoker is left unset here, so logout must not reach it
         _options.RevokeSessionTokensOnLogout = false;
 
-        // Arrange
         var request = CreateValidEndSessionRequest();
         var authSession = CreateAuthSession("user_123", "session_123", "client_1");
         var client1 = new ClientInfo("client_1");
@@ -648,10 +546,8 @@ public class EndSessionRequestProcessorTests
             .Setup(n => n.NotifyClientAsync(TestTenant.Matched, It.IsAny<ClientInfo>(), It.IsAny<LogoutContext>()))
             .ThrowsAsync(new InvalidOperationException("client endpoint unreachable"));
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert - logout succeeds despite the notification failure.
         Assert.True(result.TryGetSuccess(out _));
     }
 }

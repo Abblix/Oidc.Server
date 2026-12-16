@@ -54,17 +54,8 @@ internal sealed partial class ConfiguredReplayCache(
         DateTimeOffset expiresAt,
         CancellationToken cancellationToken = default)
     {
-        // The WIDEST window any caller could still be accepted in, which is the LARGER of the two
-        // answers rather than whichever one happens to be set. The two are reached by different
-        // paths: the bearer grant honours this deployment's own setting, while a client assertion
-        // is accepted on the profile's window and never reads that setting at all. Taking the
-        // setting would therefore retain for a window the assertion path goes on accepting
-        // past, and the assertion stays replayable in the gap.
-        //
-        // Under-retention is a replay hole; over-retention costs an entry held a while longer. That
-        // asymmetry is why this takes the maximum rather than reading a profile it has no client to
-        // look up. The configured value is deliberately not bounded here for the same reason: a
-        // ceiling would only shorten the window.
+        // The LARGER window: the bearer grant honours the configured skew, client assertions only the profile's.
+        // Under-retention is a replay hole, over-retention only holds an entry longer.
         var unprofiled = SecurityProfileRequirements.Resolve(ClientSecurityProfile.None);
         var configured = options.CurrentValue.JwtBearer.ClockSkew ?? TimeSpan.Zero;
         var widest = configured < unprofiled.DefaultClockSkew.Past

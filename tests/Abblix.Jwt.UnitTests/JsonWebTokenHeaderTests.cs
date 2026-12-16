@@ -12,23 +12,11 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Tests for the typed accessors on <see cref="JsonWebTokenHeader"/> covering the optional
-/// JOSE header parameters defined in RFC 7515 section 4.1.2 - section 4.1.8: <c>jku</c>, <c>jwk</c>,
-/// <c>x5u</c>, <c>x5c</c>, <c>x5t</c>, <c>x5t#S256</c>.
-///
-/// The accessors are a thin typed surface over <see cref="JsonWebTokenHeader.Json"/>; they do
-/// NOT consume the values for key resolution. Tests cover three concerns per accessor:
-/// reading from a producer-shaped header, writing then reading round-trip, and the
-/// missing/null erasure semantics.
-/// </summary>
 public class JsonWebTokenHeaderTests
 {
     private static JsonWebTokenHeader EmptyHeader() => new(new JsonObject());
 
-    // ─────────────────────────────────────────────────────────────────────────────
     // jku - RFC 7515 section 4.1.2 (URL of a JWK Set whose keys verify the JWS)
-    // ─────────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void JwkSetUrl_Missing_ReturnsNull()
@@ -69,9 +57,7 @@ public class JsonWebTokenHeaderTests
         Assert.False(header.Json.ContainsKey(JwtClaimTypes.JwkSetUrl));
     }
 
-    // ─────────────────────────────────────────────────────────────────────────────
     // jwk - RFC 7515 section 4.1.3 (public key embedded directly as a JWK)
-    // ─────────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void VerificationKey_Missing_ReturnsNull()
@@ -97,7 +83,6 @@ public class JsonWebTokenHeaderTests
         Assert.Equal(key.KeyId, parsed.KeyId);
     }
 
-    /// <summary>A 'jwk' that is an object but no valid key is malformed, not absent.</summary>
     [Fact]
     public void VerificationKey_PresentAsAnInvalidKey_IsMalformed()
     {
@@ -107,7 +92,6 @@ public class JsonWebTokenHeaderTests
         Assert.False(header.TryReadVerificationKey(out _));
     }
 
-    /// <summary>A 'jwk' that is not a JSON object is malformed, as a 'crit' that is not an array is.</summary>
     [Fact]
     public void VerificationKey_PresentAsAString_IsMalformed()
     {
@@ -117,10 +101,7 @@ public class JsonWebTokenHeaderTests
         Assert.False(header.TryReadVerificationKey(out _));
     }
 
-    /// <summary>
-    /// An 'epk' carries only the members the ephemeral key has (kty, crv, x, y), the wire form conformant JOSE peers
-    /// emit and expect, with no absent member written as a JSON null.
-    /// </summary>
+    // Conformant JOSE peers expect only the key's own members in epk, with no absent member written as null.
     [Fact]
     public void EphemeralPublicKey_IsWrittenWithItsOwnMembersOnly()
     {
@@ -134,7 +115,6 @@ public class JsonWebTokenHeaderTests
         Assert.Equal(["crv", "kty", "x", "y"], written.Order());
     }
 
-    /// <summary>An 'epk' that is an object but no valid key is malformed, not absent.</summary>
     [Fact]
     public void EphemeralPublicKey_PresentAsAnInvalidKey_IsMalformed()
     {
@@ -144,10 +124,7 @@ public class JsonWebTokenHeaderTests
         Assert.False(header.TryReadEphemeralPublicKey(out _));
     }
 
-    /// <summary>
-    /// An 'epk' naming one of its members twice is malformed, as any key is (RFC 7517 section 4): a JWE header parsed
-    /// as text keeps both, and the key is read with neither.
-    /// </summary>
+    // RFC 7517 section 4: a repeated member makes a key malformed, and a header parsed from text keeps both.
     [Theory]
     [InlineData("", true)]
     [InlineData(""","kid":"a","kid":"b" """, false)]
@@ -187,9 +164,7 @@ public class JsonWebTokenHeaderTests
         Assert.False(header.Json.ContainsKey(JwtClaimTypes.JsonWebKeyHeader));
     }
 
-    // ─────────────────────────────────────────────────────────────────────────────
     // x5u - RFC 7515 section 4.1.5 (URL of an X.509 certificate or chain)
-    // ─────────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void CertificatesUrl_Missing_ReturnsNull()
@@ -218,9 +193,7 @@ public class JsonWebTokenHeaderTests
         Assert.Equal(new Uri("https://issuer.example.com/cert.pem"), header.CertificatesUrl);
     }
 
-    // ─────────────────────────────────────────────────────────────────────────────
     // x5c - RFC 7515 section 4.1.6 (X.509 certificate chain as a JSON array of base64-DER)
-    // ─────────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void Certificates_Missing_ReturnsNull()
@@ -280,10 +253,8 @@ public class JsonWebTokenHeaderTests
         Assert.False(header.Json.ContainsKey(JwtClaimTypes.X509CertificateChain));
     }
 
-    // ─────────────────────────────────────────────────────────────────────────────
     // x5t - RFC 7515 section 4.1.7 (base64url SHA-1 thumbprint, deprecated per section 10.11)
     // x5t#S256 - RFC 7515 section 4.1.8 (base64url SHA-256 thumbprint)
-    // ─────────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void CertificateSha1Thumbprint_Missing_ReturnsNull()
@@ -325,10 +296,6 @@ public class JsonWebTokenHeaderTests
         Assert.Equal(thumbprint, (string?)header.Json[JwtClaimTypes.X509Sha256Thumbprint]);
     }
 
-    /// <summary>
-    /// Confirms the JSON literal stays <c>x5t#S256</c> even though the C# member name strips
-    /// the <c>#</c> - RFC compliance lives in the constant, not the member name.
-    /// </summary>
     [Fact]
     public void CertificateSha256Thumbprint_StoresUnderSpecLiteral()
     {

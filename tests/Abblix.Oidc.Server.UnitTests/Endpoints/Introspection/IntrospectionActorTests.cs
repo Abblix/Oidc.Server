@@ -23,11 +23,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Introspection;
 
-/// <summary>
-/// RFC 8693 section 4.1: "When included as a top-level member of an OAuth token introspection response, "act" has
-/// the same semantics and format as the claim of the same name." Every authorized caller learns that a token is a
-/// delegation; who acts is told to it as the subject is - under the caller's own pseudonym, or not at all.
-/// </summary>
+// RFC 8693 section 4.1 gives "act" in an introspection response the same semantics as the claim, so the actors
+// reach a caller as the subject does: under its own pseudonym, or not at all
 public class IntrospectionActorTests
 {
     private const string RealSubject = "real-user";
@@ -45,10 +42,7 @@ public class IntrospectionActorTests
         SectorIdentifier = $"{clientId}.example.com",
     };
 
-    /// <summary>
-    /// A pairwise caller other than the token's client gets every actor of the chain sealed for its own sector,
-    /// whatever the owner's subject type: each is opened against the owner first.
-    /// </summary>
+    // Each actor is opened against the owner first, then sealed for the caller's own sector
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -65,10 +59,7 @@ public class IntrospectionActorTests
         Assert.Equal(_converter.Convert(RealSubject, caller), response[IanaClaimTypes.Sub]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A caller other than the token's client that is not pairwise is told no subject, so it is told no actor
-    /// either; it still learns the token is a delegation, and how deep the chain is.
-    /// </summary>
+    // A public caller other than the token's client is told no subject, so no actor either, only the chain's depth
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -86,9 +77,6 @@ public class IntrospectionActorTests
         Assert.Null(response[IanaClaimTypes.Sub]);
     }
 
-    /// <summary>
-    /// The token's own client gets the actors as its token carries them: the pseudonyms of its own sector.
-    /// </summary>
     [Fact]
     public async Task TheTokensOwnClient_SeesTheActorsAsItsTokenCarriesThem()
     {

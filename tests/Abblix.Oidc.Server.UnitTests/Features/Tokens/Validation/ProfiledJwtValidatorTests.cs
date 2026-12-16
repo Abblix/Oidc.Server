@@ -19,12 +19,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Validation;
 
-/// <summary>
-/// The one door to <see cref="IJsonWebTokenValidator"/> for what this server accepts: it stamps the validation with the
-/// algorithms the profile in force admits, on top of whatever the caller asks for itself. FAPI 1.0 Part 2 section 8.6:
-/// "For JWS, both clients and authorization servers shall use PS256 or ES256 algorithms"; section 8.6.1: "For JWE ...
-/// shall not use the RSA1_5 algorithm"; FAPI 2.0 section 5.4.1, "when creating or processing JWTs".
-/// </summary>
+// FAPI 1.0 Part 2 sections 8.6 and 8.6.1 and FAPI 2.0 section 5.4.1 "when creating or processing JWTs".
 public class ProfiledJwtValidatorTests
 {
     private const string Jwt = "header.payload.signature";
@@ -68,9 +63,6 @@ public class ProfiledJwtValidatorTests
         Assert.True(_seen.ValidateKeyManagementAlgorithm(EncryptionAlgorithms.KeyManagement.RsaOaep256));
     }
 
-    /// <summary>
-    /// A caller's own list is narrowed to what the profile also admits, as DPoP's asymmetric-only list is.
-    /// </summary>
     [Fact]
     public async Task ACallersList_IsIntersectedWithTheProfiles()
     {
@@ -80,10 +72,7 @@ public class ProfiledJwtValidatorTests
         Assert.Equal([SigningAlgorithms.ES256], _seen!.AllowedSigningAlgorithms!.ToArray());
     }
 
-    /// <summary>
-    /// Where the two lists share nothing the token is refused without being read, since an empty list is what the
-    /// validator takes for no list at all.
-    /// </summary>
+    // The validator takes an empty list for no list at all.
     [Fact]
     public async Task ListsSharingNothing_RefuseWithoutValidating()
     {
@@ -93,9 +82,6 @@ public class ProfiledJwtValidatorTests
         _validator.Verify(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationParameters>()), Times.Never);
     }
 
-    /// <summary>
-    /// A caller's own judgement of a key management algorithm still runs, and both have to admit it.
-    /// </summary>
     [Fact]
     public async Task ACallersKeyManagementJudgement_IsKeptBesideTheProfiles()
     {
@@ -113,9 +99,6 @@ public class ProfiledJwtValidatorTests
         Assert.Equal(3, asked.Count);
     }
 
-    /// <summary>
-    /// A tenant held to no profile is validated as the caller asked.
-    /// </summary>
     [Fact]
     public async Task WithoutAProfile_TheCallersParametersStand()
     {

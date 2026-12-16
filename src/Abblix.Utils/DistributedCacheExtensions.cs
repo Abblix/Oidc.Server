@@ -142,11 +142,8 @@ public static class DistributedCacheExtensions
 		ArgumentNullException.ThrowIfNull(cache);
 		ArgumentNullException.ThrowIfNull(key);
 
-		// Read and removal under ONE hold of the gate, so the bytes handed back are the bytes that were at
-		// the key when this caller got in - rather than the ones that were there before it waited, which is
-		// a wait as long as another caller's whole redemption. RemoveUnderGateAsync is called directly
-		// instead of TryRemoveAsync, because taking the gate twice on one key deadlocks a caller against
-		// itself.
+		// Read and removal under ONE hold of the gate, so the bytes returned are those removed. The gated inner method
+		// is called, as taking the gate twice on one key deadlocks.
 		return UnderGateAsync(key, cancellationToken, async () =>
 		{
 			var valueData = await cache.GetAsync(key, cancellationToken);
@@ -401,16 +398,8 @@ public static class DistributedCacheExtensions
 		ArgumentNullException.ThrowIfNull(cache);
 		ArgumentNullException.ThrowIfNull(key);
 
-		// Redemptions of the SAME key are serialized within this process, so the protocol below never runs
-		// concurrently against itself here and no caller can overwrite another's lock token. That is one of
-		// the three ways a value is lost with nobody told; the other two - an expiring lock and a store
-		// fault after the removal - need no competitor and are untouched by this. Callers on different keys
-		// never meet: the gate exists only while a call is in flight and is discarded with the last one
-		// out.
-		//
-		// Both entry points hand their whole protocol to UnderGateAsync, which is the only place the gate
-		// is taken. Calling one public method from the other would take it twice on one key and deadlock a
-		// caller against itself, which is why the shared body is private rather than the public sibling.
+		// Serialized per key in this process, so no caller overwrites another's lock token; lock expiry and store faults
+		// still lose values. The body is private: a second gate take would deadlock.
 		return UnderGateAsync(
 			key, cancellationToken, () => RemoveUnderGateAsync(cache, key, lockTimeout, cancellationToken));
 	}
@@ -543,7 +532,6 @@ public static class DistributedCacheExtensions
 		// Use fully qualified type name to avoid collisions with application keys
 		var lockKey = $"{nameof(Abblix)}.{nameof(Utils)}.{nameof(DistributedCacheExtensions)}:{nameof(TryRemoveAsync)}:{key}";
 
-		// Write our unique lock token
 		var ourLockToken = Guid.NewGuid().ToByteArray();
 		await cache.SetAsync(
 			lockKey,
@@ -551,19 +539,14 @@ public static class DistributedCacheExtensions
 			new () { AbsoluteExpirationRelativeToNow = lockTimeout ?? TimeSpan.FromSeconds(5) },
 			cancellationToken);
 
-		// The value must still exist at the moment we hold the lock. Without this check a caller whose lock
-		// window does not overlap a prior successful removal would still see its own token survive and wrongly
-		// report success - breaking exactly-once removal (two token requests both redeeming the same
-		// device_code or authorization code). RFC 6749 section 4.1.2 forbids reusing an authorization code; for a
-		// device_code no RFC says so, and single use is this codebase's own rule. The documented contract is
-		// "false if ... the key didn't exist".
+		// Without this a caller not overlapping a prior removal would also report success. Codes are single use (RFC
+		// 6749 section 4.1.2); for device codes it is our own rule.
 		if (await cache.GetAsync(key, cancellationToken) == null)
 		{
-			await cache.RemoveAsync(lockKey, cancellationToken); // clean up our lock
+			await cache.RemoveAsync(lockKey, cancellationToken);
 			return false;
 		}
 
-		// Remove the value
 		await cache.RemoveAsync(key, cancellationToken);
 
 		// Verify our lock token survived (last-write-wins check)
@@ -577,7 +560,7 @@ public static class DistributedCacheExtensions
 
 		// The claim is still ours, which is the whole condition for reporting the removal as this
 		// caller's: nothing overwrote it and it did not expire.
-		await cache.RemoveAsync(lockKey, cancellationToken); // Cleanup lock
+		await cache.RemoveAsync(lockKey, cancellationToken);
 		return true;
 	}
 }

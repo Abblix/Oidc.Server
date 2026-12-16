@@ -25,12 +25,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ReusePrevention;
 
-/// <summary>
-/// Unit tests for <see cref="AuthorizationValueReuseDetector"/> covering the RFC 9700 Section 2.1.1
-/// constant-value detection: a value reserved once is reported as reused and refused a second reservation,
-/// distinct values/kinds/clients stay independent, and the whole mechanism is inert unless the detection interval
-/// is configured.
-/// </summary>
 public class AuthorizationValueReuseDetectorTests
 {
     private const string CodeChallenge = "code_challenge";
@@ -54,23 +48,17 @@ public class AuthorizationValueReuseDetectorTests
     {
         var detector = CreateDetector(Interval);
 
-        // A value not yet reserved is fresh; after reserving, the same value is flagged as reused.
         Assert.False(await detector.IsReusedAsync(SingleIssuer.Tenant, "c1", CodeChallenge, "value-1"));
         Assert.True(await detector.TryReserveAsync(SingleIssuer.Tenant, "c1", CodeChallenge, "value-1"));
         Assert.True(await detector.IsReusedAsync(SingleIssuer.Tenant, "c1", CodeChallenge, "value-1"));
         Assert.False(await detector.TryReserveAsync(SingleIssuer.Tenant, "c1", CodeChallenge, "value-1"));
 
-        // A different value, a different kind, and a different client are all independent.
         Assert.False(await detector.IsReusedAsync(SingleIssuer.Tenant, "c1", CodeChallenge, "value-2"));
         Assert.False(await detector.IsReusedAsync(SingleIssuer.Tenant, "c1", Nonce, "value-1"));
         Assert.False(await detector.IsReusedAsync(SingleIssuer.Tenant, "c2", CodeChallenge, "value-1"));
     }
 
-    /// <summary>
-    /// Two requests presenting one value for the first time together: one is told it is the first. The other runs
-    /// whole inside this one's step on the record, whether that step reads it or claims it, so a detector that reads
-    /// and then writes tells both they are first.
-    /// </summary>
+    // The second request runs inside the first one's step, so a read-then-write detector calls both first.
     [Fact]
     public async Task Enabled_TwoOverlappingFirstUses_OneWins()
     {
@@ -97,10 +85,6 @@ public class AuthorizationValueReuseDetectorTests
         Assert.Single([mine, other], first => first == false);
     }
 
-    /// <summary>
-    /// Each tenant reserves the values its clients present in a space of its own: a value one tenant's client used is
-    /// fresh at another tenant's client of the same id, and still reused at its own.
-    /// </summary>
     [Fact]
     public async Task AValueReservedAtOneTenant_IsFreshAtAnother_AndReusedAtItsOwn()
     {
@@ -119,7 +103,6 @@ public class AuthorizationValueReuseDetectorTests
     {
         var detector = CreateDetector(interval: null);
 
-        // Nothing is reserved and nothing is flagged while detection is off.
         Assert.True(await detector.TryReserveAsync(SingleIssuer.Tenant, "c1", CodeChallenge, "value-1"));
         Assert.True(await detector.TryReserveAsync(SingleIssuer.Tenant, "c1", CodeChallenge, "value-1"));
         Assert.False(await detector.IsReusedAsync(SingleIssuer.Tenant, "c1", CodeChallenge, "value-1"));

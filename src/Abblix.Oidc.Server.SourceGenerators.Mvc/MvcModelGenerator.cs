@@ -24,24 +24,17 @@ namespace Abblix.Oidc.Server.SourceGenerators.Mvc;
 [Generator]
 public class MvcModelGenerator : IIncrementalGenerator
 {
-	// The generator targets netstandard2.0 and analyses the net8+ Abblix assemblies and the
-	// System.Text.Json serialization attributes through compilation symbols only, so it cannot
-	// reference those types for nameof/typeof - their identities are mirrored here as constants.
-	// A marker renamed on the core side does not drift silently: an unrecognised declarative
-	// marker on a payload-excluded property fails the build (see Emit).
+	// netstandard2.0 cannot reference the core types, so their names are mirrored here; an unrecognised
+	// declarative marker on a payload-excluded property fails the build (see Emit).
 	private const string GeneratedFromAttributeName = "Abblix.Oidc.Server.Mvc.Attributes.GeneratedFromAttribute";
 	private const string BindsAttributeName = "Abblix.Oidc.Server.Mvc.Attributes.BindsAttribute";
 	private const string SupportsGetPropertyName = "SupportsGet";
 
-	// The executable validation attributes live in a referenced assembly and are emitted by their resolved symbol
-	// (see EmitPropertyAttribute); this one anchors the resolution of their shared namespace, so a namespace move
-	// follows the type instead of leaving a stale lookup key here. The anchor has to be an attribute this library
-	// owns outright and the framework has no equivalent of: a name the framework also declares would keep
-	// resolving from there if ours were removed, and the namespace derived from it would be the framework's.
+	// Anchors the validation attributes' namespace. It must be a name the framework does not declare, or removing
+	// ours would resolve the namespace from the framework.
 	private const string ValidationAttributeAnchor = "Abblix.Utils.Validation.AbsoluteUriAttribute";
-	// The namespace of the declarative binding markers is resolved from this anchor marker rather than hardcoded,
-	// so renaming or moving the marker namespace fails the generation loud instead of silently making every
-	// marker-namespace match fall through and dropping the bindings.
+	// Marker namespaces resolve from this anchor, so a rename fails generation loud instead of silently dropping
+	// every binding.
 	private const string DeclarativeMarkerAnchor = "Abblix.Oidc.Server.DeclarativeBinding.SpaceSeparatedStringAttribute";
 	private const string RequestHeaderMarkerName = "RequestHeaderAttribute";
 	private const string AuthorizationHeaderMarkerName = "AuthorizationHeaderAttribute";
@@ -128,9 +121,7 @@ public class MvcModelGenerator : IIncrementalGenerator
 			predicate: static (node, _) => node is RecordDeclarationSyntax,
 			transform: static (ctx, _) => ExtractStub(ctx));
 
-		// The compilation joins the pipeline here, but the projected GenerationResult is a pure
-		// value (strings + diagnostics data), so the driver re-renders a model only when its
-		// inputs actually changed and skips AddSource for identical outputs.
+		// The projected GenerationResult is a pure value, so the driver re-renders only when its inputs change.
 		var outputs = stubs
 			.Combine(context.CompilationProvider)
 			.Select(static (pair, _) => Generate(pair.Left, pair.Right));
@@ -223,9 +214,8 @@ public class MvcModelGenerator : IIncrementalGenerator
 		private readonly List<IPropertySymbol> _mappedProperties = [];
 		private readonly Dictionary<string, INamedTypeSymbol> _binderMap = BuildBinderMap(compilation);
 
-		// The namespace the executable validation attributes live in, derived from the anchor type rather than
-		// hardcoded, so the twin lookup below follows the attributes if they move. Null only if the anchor is
-		// absent, in which case any validation marker fails loud through MarkerWithoutBinder.
+		// Derived from the anchor type, so the twin lookup follows a move; null only if the anchor is gone, and then
+		// validation markers fail through MarkerWithoutBinder.
 		private readonly string? _validationNamespace =
 			compilation.GetTypeByMetadataName(ValidationAttributeAnchor)?.ContainingNamespace.ToDisplayString();
 
@@ -241,16 +231,11 @@ public class MvcModelGenerator : IIncrementalGenerator
 			_writer.AppendLine();
 			_writer.AppendLine($"namespace {stub.Namespace};");
 			_writer.AppendLine();
-			// Nobody writes this file, so counting its lines tells nobody anything: it drags the adapter's
-			// coverage denominator down with code that can only be changed by changing the generator, and
-			// hides the hand-written shortfall behind it. The attribute travels with the source rather than
-			// living in a coverage settings file, which is both tool-independent and the only route that
-			// works here - dotnet test refuses to run at all when handed --coverage-settings.
+			// Excluded from coverage in the source itself, since only the generator can change this code, and dotnet test
+			// refuses to run when handed --coverage-settings.
 			_writer.AppendLine($"[{ExcludeFromCoverageAttribute}]");
-			// The model's fields are read under their own names. Without a model name of its own, MVC reads them
-			// under the action parameter's name as a prefix whenever the request carries a field of that name, so
-			// an unrecognized field "tokenRequest" would hide grant_type, which RFC 6749 section 3.2 forbids:
-			// "The authorization server MUST ignore unrecognized request parameters".
+			// Without a model name, MVC prefixes fields with the action parameter's name once a request carries it, so an
+			// unknown "tokenRequest" would hide grant_type (RFC 6749 section 3.2 ignores unknown parameters).
 			_writer.AppendLine($"[{BindAttributeName}(Prefix = \"\")]");
 			_writer.AppendLine($"public partial record {stub.Name}");
 			_writer.AppendLine("{");
@@ -266,9 +251,8 @@ public class MvcModelGenerator : IIncrementalGenerator
 				}
 				else if (IsExcludedFromWire(property))
 				{
-					// A payload-excluded property carrying a declarative marker the generator does
-					// not recognize would silently fall out of the model - fail the build instead,
-					// so a renamed or mistyped marker cannot drop a parameter unnoticed.
+					// A payload-excluded property with an unrecognized declarative marker would silently drop from the model, so
+					// the build fails instead.
 					if (HasDeclarativeMarker(property))
 					{
 						_diagnostics.Add(new DiagnosticInfo(
@@ -376,9 +360,8 @@ public class MvcModelGenerator : IIncrementalGenerator
 			// A validation message names the member by its display name, and the client knows it by the wire name
 			_writer.AppendLine($"\t[{DisplayAttributeName}(Name = \"{wireName}\")]");
 
-			// A property names one model binder, so the one that counts the parameter and names an unreadable value
-			// carries the binder a wire-format marker asks for, if any. Set here on the property, it reaches this
-			// model's binding and nothing else in the host
+			// A property names one model binder, so the counting one carries the wire-format marker's binder; set on the
+			// property, it reaches no other binding in the host.
 			var markerBinder = MarkerBinderOf(property);
 			_writer.AppendLine(markerBinder is null
 				? $"\t[{ParameterBinderAttributeName}(typeof({RequestParameterBinderName}))]"
@@ -412,11 +395,8 @@ public class MvcModelGenerator : IIncrementalGenerator
 
 			var attributeNamespace = attributeClass.ContainingNamespace.ToDisplayString();
 
-			// Serialization metadata drives the core's JSON shape; the generated model is bound
-			// from form/query values, where the wire name moves to BindProperty and the value
-			// conversion to a model binder. Compiler-synthesised attributes (NullableAttribute, ...)
-			// are reserved for the compiler and cannot be written by hand; nullability is already
-			// carried by #nullable enable plus the type's own annotations.
+			// Serialization metadata shapes JSON only; compiler-reserved attributes cannot be hand-written, and the types
+			// already carry nullability.
 			if (attributeNamespace == SystemTextJsonNamespace || attributeNamespace == CompilerServicesNamespace)
 				return;
 
@@ -429,9 +409,8 @@ public class MvcModelGenerator : IIncrementalGenerator
 
 				case { } when attributeNamespace == _declarativeNamespace:
 				{
-					// A declarative core attribute is either a wire-format marker realised by a binder
-					// (handled above) or a validation marker mirrored by an executable MVC attribute
-					// with the same name. Anything else is a silent-drop hazard, so fail the build.
+					// A declarative attribute is a wire-format marker with a binder or a validation marker with an MVC twin;
+					// anything else would drop silently, so the build fails.
 					var executable = ExecutableTwins.Resolve(
 							compilation, _validationNamespace, attributeClass.MetadataName);
 					if (executable != null)
@@ -513,10 +492,8 @@ public class MvcModelGenerator : IIncrementalGenerator
 			var parameters = attribute.AttributeConstructor?.Parameters;
 			var count = arguments.Length;
 
-			// Optional constructor parameters the source never spelled out arrive from metadata folded
-			// into explicit constructor arguments; rendering them back would couple the output to one
-			// specific overload shape. Trailing arguments equal to their parameter's declared default
-			// are therefore omitted, restoring the attribute as it reads in the core source.
+			// Optional arguments arrive explicit from metadata; trailing ones equal to their default are omitted, so the
+			// output does not depend on one overload shape.
 			while (count > 0 && EqualsDeclaredDefault(arguments[count - 1], parameters, count - 1))
 			{
 				count--;
@@ -623,10 +600,8 @@ public class MvcModelGenerator : IIncrementalGenerator
 			for (var current = type; current != null && current.SpecialType != SpecialType.System_Object;
 			     current = current.BaseType)
 			{
-				// Compiler-synthesised record members (EqualityContract) read from a metadata
-				// reference are not flagged as implicitly declared, so accessibility and the
-				// CompilerGenerated marker filter them out instead. The name dedup keeps the most
-				// derived declaration when the base chain hides or overrides a property.
+				// Record members such as EqualityContract read from metadata are not flagged implicit, hence these filters;
+				// dedup by name keeps the most derived declaration.
 				var declared = current.GetMembers()
 					.OfType<IPropertySymbol>()
 					.Where(static property =>

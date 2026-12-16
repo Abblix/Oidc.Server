@@ -10,14 +10,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// Single source for the in-memory TestServer's base address. Centralised so the
-/// Sonar S1075 hardcoded-URI suppression lives in one spot rather than spreading
-/// across every factory/test that instantiates an HttpClient. The TestServer is
-/// not a deployment surface. It is the test tenant's issuer, because a request reaches a tenant by the host and
-/// path its issuer names, and https because the OIDC MVC controllers carry <c>[RequireHttps]</c> and need
-/// <c>Request.IsHttps == true</c>.
-/// </summary>
+// The test tenant's issuer, since a request reaches a tenant by its issuer's host and path; https for [RequireHttps]
 public static class TestServerAddress
 {
     [SuppressMessage("Minor Code Smell", "S1075",

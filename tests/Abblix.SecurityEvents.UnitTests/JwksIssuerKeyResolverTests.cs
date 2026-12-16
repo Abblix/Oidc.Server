@@ -16,21 +16,12 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Pins the resolver's caching contract: the hot path fetches nothing, expiry and an unseen "kid"
-/// are the two refetch triggers, the cooldown keeps a bogus identifier from turning the second
-/// trigger into a hammer, and only signature-usable keys answer.
-/// </summary>
 public class JwksIssuerKeyResolverTests
 {
     private const string Issuer = "https://issuer.example.com";
 
     private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1754040000);
 
-    /// <summary>
-    /// Serves a JWK Set from memory, recording every request: the counter is the assertion the
-    /// caching contract is judged by.
-    /// </summary>
     private sealed class CountingJwksHandler(Func<JsonWebKeySet> keySet) : HttpMessageHandler
     {
         public List<Uri> Requests { get; } = [];
@@ -48,11 +39,6 @@ public class JwksIssuerKeyResolverTests
         }
     }
 
-    /// <summary>
-    /// Serves a discovery document and a key set from two different addresses, recording the order
-    /// they were asked for: the order is the assertion, because reading the document is what makes
-    /// the key location the issuer's statement rather than this resolver's guess.
-    /// </summary>
     private sealed class DiscoveringHandler(
         Uri discoveryUri,
         Uri jwksUri,
@@ -92,7 +78,6 @@ public class JwksIssuerKeyResolverTests
         }
     }
 
-    /// <summary>Serves one JSON document to every address, recording what was asked for.</summary>
     private sealed class StaticJsonHandler(JsonObject document) : HttpMessageHandler
     {
         public List<Uri> Requests { get; } = [];
@@ -149,13 +134,8 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(key.KeyId, Assert.Single(keys).KeyId);
     }
 
-    /// <summary>
-    /// With the discovery document in use, the keys come from the "jwks_uri" the issuer publishes,
-    /// at whatever address that names - and the document is read first. A guessed location is a
-    /// snapshot of where the keys were: move them at the provider and every token starts failing
-    /// signature verification here, while the same application's sign-in keeps working because it
-    /// re-reads discovery.
-    /// </summary>
+    // The keys come from the published "jwks_uri": a guessed location goes stale when the provider moves its keys,
+    // and every token then fails signature verification.
     [Fact]
     public async Task WithDiscoveryEnabled_TheKeysComeFromTheAddressTheIssuerPublishes()
     {
@@ -173,12 +153,8 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(key.KeyId, Assert.Single(keys).KeyId);
     }
 
-    /// <summary>
-    /// A discovery document that names no usable "jwks_uri" fails loudly instead of quietly guessing
-    /// the convention. A host turns discovery on to stop guessing; guessing again behind its back
-    /// would restore the snapshot it was removing, and the damage would surface much later as
-    /// signatures that stop verifying.
-    /// </summary>
+    // A host turns discovery on to stop guessing: falling back to the convention would surface much later, as
+    // signatures that stop verifying.
     [Fact]
     public async Task ADiscoveryDocumentWithoutAKeyAddress_FailsNamingTheOption()
     {
@@ -195,17 +171,12 @@ public class JwksIssuerKeyResolverTests
         Assert.Contains(discoveryUri.AbsoluteUri, error.Message, StringComparison.Ordinal);
         Assert.Contains(nameof(JwksKeyResolutionOptions.UseDiscoveryDocument), error.Message, StringComparison.Ordinal);
 
-        // Positive form on purpose: "no request whose path ends in jwks.json" also passes when
-        // nothing was requested at all, and when the convention is respelled. Exactly one
-        // request, to the document, says what happened in both directions.
+        // Positive form on purpose: "nothing ending in jwks.json was requested" also passes when nothing was
+        // requested at all, or when the convention is respelled.
         Assert.Equal(discoveryUri, Assert.Single(handler.Requests));
     }
 
-    /// <summary>
-    /// A named entry still wins over discovery, so a host that knows better about one issuer keeps
-    /// saying so. Discovery replaces the guess that used to follow the map and the selectors, not
-    /// the host's own statement.
-    /// </summary>
+    // Discovery replaces the guess that follows the map and the selectors, not the host's own statement.
     [Fact]
     public async Task ANamedEntry_Wins_OverDiscovery()
     {
@@ -225,12 +196,8 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(key.KeyId, Assert.Single(keys).KeyId);
     }
 
-    /// <summary>
-    /// RFC 8414 Section 3.3: a document asserting a different issuer than the one it was fetched
-    /// for MUST NOT be used. Without the check, a document served on one issuer path - or reached
-    /// by a redirect - answers for another issuer of the same host, and every token afterwards
-    /// verifies against the wrong key set, silently and permanently.
-    /// </summary>
+    // RFC 8414 Section 3.3: a document asserting another issuer MUST NOT be used. Otherwise one served on another
+    // issuer's path, or reached by a redirect, silently chooses this issuer's keys.
     [Fact]
     public async Task ADocumentAssertingAnotherIssuer_IsRefused()
     {
@@ -257,12 +224,8 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(discoveryUri, Assert.Single(handler.Requests));
     }
 
-    /// <summary>
-    /// A key address the document chose does not inherit the loopback exemption, which exists for
-    /// an address this host chose. Otherwise an issuer reached over HTTPS aims the receiver at its
-    /// own loopback, over cleartext, on every cache miss - and the receiver makes that request
-    /// blind, on behalf of whoever wrote the document.
-    /// </summary>
+    // The loopback exemption is for addresses this host chose: a document-chosen one would let an HTTPS issuer aim
+    // blind cleartext requests at the receiver's own loopback.
     [Fact]
     public async Task ADiscoveredLoopbackAddress_IsRefused_WhenTheIssuerIsNot()
     {
@@ -284,10 +247,8 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(discoveryUri, Assert.Single(handler.Requests));
     }
 
-    /// <summary>
-    /// The transport rule covers the discovery document itself, and refuses before any request
-    /// leaves: that document names the key set, so substituting it substitutes the keys.
-    /// </summary>
+    // The discovery document names the key set, so substituting it substitutes the keys: cleartext is refused
+    // before any request leaves.
     [Fact]
     public async Task ACleartextIssuer_IsRefused_BeforeTheDocumentIsFetched()
     {
@@ -339,8 +300,7 @@ public class JwksIssuerKeyResolverTests
     [Fact]
     public async Task UnseenKeyIdentifier_ForcesOneRefetch_AndTheCooldownStopsTheNext()
     {
-        // The rollover story: the issuer rotated, a token arrives under the new "kid", and the
-        // resolver notices before the cache expires - exactly once per cooldown window, so a
+        // After a rotation the new "kid" is noticed before the cache expires, but once per cooldown window, so a
         // flood of bogus identifiers cannot drive traffic to the issuer.
         var oldKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
         var newKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
@@ -369,10 +329,7 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(2, handler.Requests.Count);
     }
 
-    /// <summary>
-    /// Holds every request until released, counting them: resolutions arriving while the first
-    /// fetch is in flight are what the count is about.
-    /// </summary>
+    // Holds every request until released, so later resolutions arrive while the first fetch is in flight.
     private sealed class GatedJwksHandler(JsonWebKeySet keySet) : HttpMessageHandler
     {
         private int _requests;
@@ -392,9 +349,6 @@ public class JwksIssuerKeyResolverTests
         }
     }
 
-    /// <summary>
-    /// Answers every request with a server error, counting them, as an issuer that is down does.
-    /// </summary>
     private sealed class FailingHandler : HttpMessageHandler
     {
         public int Requests { get; private set; }
@@ -408,10 +362,6 @@ public class JwksIssuerKeyResolverTests
         }
     }
 
-    /// <summary>
-    /// Tokens arriving together with a "kid" nobody published share one fetch: the issuer is asked
-    /// once, however many of them a sender fires at the same moment.
-    /// </summary>
     [Fact]
     public async Task ResolutionsArrivingTogether_FetchTheDocumentOnce()
     {
@@ -429,10 +379,6 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(1, handler.Requests);
     }
 
-    /// <summary>
-    /// A resolution giving up ends its own wait only: the fetch it started goes on for the
-    /// resolutions waiting beside it, and the issuer is not asked again for them.
-    /// </summary>
     [Fact]
     public async Task AResolutionGivingUp_DoesNotFailTheFetchForTheOthers()
     {
@@ -452,10 +398,7 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(1, handler.Requests);
     }
 
-    /// <summary>
-    /// A copy whose lifetime is shorter than the cooldown is fetched anew once it expires, so a key
-    /// the issuer removed stops verifying when the host said it would, not when the cooldown ends.
-    /// </summary>
+    // A key the issuer removed stops verifying when the host said it would, not when the cooldown ends.
     [Fact]
     public async Task ACacheLifetimeShorterThanTheCooldown_StillRefetchesOnExpiry()
     {
@@ -475,11 +418,7 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(2, handler.Requests.Count);
     }
 
-    /// <summary>
-    /// A fetch that failed answers the resolutions after it with its failure until the cooldown has
-    /// passed, so an issuer that is down is not asked again by every token; after the cooldown the
-    /// next resolution asks again.
-    /// </summary>
+    // An issuer that is down is not asked again by every token.
     [Fact]
     public async Task AFailedFetch_IsNotRepeatedWithinTheCooldown()
     {
@@ -531,7 +470,6 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(advertised, Assert.Single(handler.Requests));
     }
 
-    /// <summary>A named entry answers for its issuer, ahead of the convention.</summary>
     [Fact]
     public async Task ANamedEntry_Overrides_TheWellKnownConvention()
     {
@@ -547,15 +485,6 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(mapped, Assert.Single(handler.Requests));
     }
 
-    /// <summary>
-    ///     Two consumers naming two issuers do not take each other's keys away.
-    /// </summary>
-    /// <remarks>
-    ///     The failure this replaces: with one selector for the whole host, every consumer past the
-    ///     first composed a chain by hand, and one that forgot to call the previous delegate removed
-    ///     another issuer's keys silently - a token that used to verify starts failing its
-    ///     signature, which reads as an attack rather than as wiring.
-    /// </remarks>
     [Fact]
     public async Task TwoNamedIssuers_DoNotDisplaceEachOther()
     {
@@ -579,16 +508,7 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal([ours, theirs], handler.Requests);
     }
 
-    /// <summary>
-    ///     A selector answering null reaches the convention, which is what makes null the right
-    ///     way to say "not mine".
-    /// </summary>
-    /// <remarks>
-    ///     The resolver treats a null RESULT the same as a null delegate, and the annotation permits
-    ///     the answer - so a selector may decline an issuer it does not know rather than throw for
-    ///     it. A throw would take the fallback out for every other issuer, since nothing runs past
-    ///     it, which is what makes the permitted answer worth pinning.
-    /// </remarks>
+    // A selector declines an issuer with null: a throw would cut off the fallback for every other issuer.
     [Fact]
     public async Task ASelectorAnsweringNull_FallsThroughToTheConvention()
     {
@@ -603,16 +523,8 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(new Uri($"{Issuer}/.well-known/jwks.json"), Assert.Single(handler.Requests));
     }
 
-    /// <summary>
-    ///     A trailing slash on either side does not decide which document the keys come from.
-    /// </summary>
-    /// <remarks>
-    ///     One method decides twice - it looks an issuer up in the map and, failing that, composes
-    ///     the well-known address - so the two halves must agree about what an issuer IS. Matching
-    ///     the raw string on one side while trimming on the other makes a map keyed with the slash
-    ///     miss a token whose "iss" carries none, and the miss does not fail: it falls through to
-    ///     the convention, which may well serve a document that verifies nothing this issuer signed.
-    /// </remarks>
+    // The map lookup and the well-known address must agree on a trailing slash: a map miss does not fail, it falls
+    // through to the convention, which may serve keys that verify nothing this issuer signed.
     [Theory]
     [InlineData("https://issuer.example.com/", "https://issuer.example.com")]
     [InlineData("https://issuer.example.com", "https://issuer.example.com/")]
@@ -635,15 +547,6 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(mapped, Assert.Single(handler.Requests));
     }
 
-    /// <summary>
-    ///     Two selectors both answer, in the order they were added, and neither displaces the other.
-    /// </summary>
-    /// <remarks>
-    ///     Two receivers each learning their own transmitter's metadata is the ordinary case, not an
-    ///     exotic one. A settable delegate would let the second discard the first, and the loss
-    ///     shows up as a signature that stopped verifying - which reads as an attack rather than as
-    ///     wiring.
-    /// </remarks>
     [Fact]
     public async Task TwoSelectors_BothAnswer_InTheOrderTheyWereAdded()
     {
@@ -667,14 +570,8 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal([ours, theirs], handler.Requests);
     }
 
-    /// <summary>
-    ///     A mapped address over cleartext is refused, exactly as a derived one is.
-    /// </summary>
-    /// <remarks>
-    ///     The document behind this address decides which signatures verify, so its transport is
-    ///     part of the trust whatever named it. A map that quietly escaped the check would be a way
-    ///     to lower it by writing one line of wiring - and the check is the reason nobody can.
-    /// </remarks>
+    // The document behind a mapped address decides which signatures verify, so its transport is part of the trust
+    // whatever named it.
     [Fact]
     public async Task AMappedCleartextAddress_IsRefused()
     {
@@ -689,13 +586,8 @@ public class JwksIssuerKeyResolverTests
         Assert.Empty(handler.Requests);
     }
 
-    /// <summary>Loopback stays reachable over cleartext, so local development is not collateral.</summary>
-    /// <remarks>
-    ///     The control for <see cref="AMappedCleartextAddress_IsRefused"/>: without it, the refusal test
-    ///     would also pass against a
-    ///     resolver that refused every mapped address, and the map would be unusable while the suite
-    ///     read as green.
-    /// </remarks>
+    // Loopback stays reachable over cleartext for local development. The control for
+    // AMappedCleartextAddress_IsRefused, which would also pass if every mapped address were refused.
     [Fact]
     public async Task AMappedLoopbackAddress_IsAllowed()
     {
@@ -711,7 +603,6 @@ public class JwksIssuerKeyResolverTests
         Assert.Equal(mapped, Assert.Single(handler.Requests));
     }
 
-    /// <summary>A named entry is consulted before the selector: the more specific statement wins.</summary>
     [Fact]
     public async Task ANamedEntry_IsConsultedBeforeTheSelector()
     {
@@ -743,9 +634,8 @@ public class JwksIssuerKeyResolverTests
     [Fact]
     public async Task CleartextHttpIssuer_IsRefusedBeforeAnyRequestLeaves()
     {
-        // The fetched document decides which signatures verify, so over cleartext HTTP a
-        // path-sitting attacker substitutes a key and forges tokens at will. The refusal must
-        // come before the request: a fetch that leaks and then fails has already spoken.
+        // Over cleartext a path-sitting attacker substitutes a key and forges tokens. The refusal must come before
+        // the request: a fetch that leaks and then fails has already spoken.
         var handler = new CountingJwksHandler(() => new JsonWebKeySet([]));
         var resolver = Resolver(handler, new FakeTimeProvider(Now));
 

@@ -20,11 +20,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.SecureHttpFetch;
 
-/// <summary>
-/// The cached fetchers as the container builds them: one per resolution, so what they share has to live in the
-/// container, and what a host registering the feature twice gets. The network is a handler that holds every request
-/// until released and counts them.
-/// </summary>
 public class CachedSecureHttpFetcherRegistrationTests
 {
     private static readonly Uri KeySetUri = new("https://issuer.example.com/.well-known/jwks.json");
@@ -58,10 +53,7 @@ public class CachedSecureHttpFetcherRegistrationTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// Fetchers resolved one by one, as every consumer gets its own, still share one fetch of a URI asked for at once:
-    /// the loader that holds it is the container's, not the instance's.
-    /// </summary>
+    // Each resolution builds its own fetcher, so the fetch in flight has to be held by the container.
     [Fact]
     public async Task FetchersResolvedSeparately_ShareOneFetchOfTheSameUri()
     {
@@ -79,10 +71,7 @@ public class CachedSecureHttpFetcherRegistrationTests
         Assert.Equal(1, network.Requests);
     }
 
-    /// <summary>
-    /// A host registering the feature again to set its options gets those options and fetchers that still work,
-    /// rather than each fetcher wrapped in a second one asking the shared loader for the load it is running.
-    /// </summary>
+    // Decorating twice would leave the inner fetcher asking the shared loader for the very load it is running.
     [Fact]
     public async Task RegisteringTheFeatureAgain_ConfiguresIt_AndTheFetchersStillFetch()
     {

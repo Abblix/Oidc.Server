@@ -25,11 +25,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A host limiting the grant types of dynamically registered clients keeps registration, and the RFC 7592 update of a
-/// registration, to that set, while a client within it registers as before; the default list admits only the grant
-/// types of an interactive sign-in.
-/// </summary>
 public sealed class AllowedGrantTypesTests(TestFactory factory) : TestBase(factory)
 {
     private const string ErrorMember = ErrorResponse.Parameters.Error;
@@ -77,10 +72,6 @@ public sealed class AllowedGrantTypesTests(TestFactory factory) : TestBase(facto
             Assert.Single(registered[RequestMembers.GrantTypes]!.AsArray())!.GetValue<string>());
     }
 
-    /// <summary>
-    /// The default list gives a client only the grants of an interactive sign-in, so a machine client is refused while
-    /// a sign-in client registers.
-    /// </summary>
     [Fact]
     public async Task The_default_list_refuses_a_client_credentials_client()
     {
@@ -116,11 +107,6 @@ public sealed class AllowedGrantTypesTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidClientMetadata, await ReadErrorAsync(response));
     }
 
-    /// <summary>
-    /// A sign-in client within the limit registers with the <c>code</c> response type its authorization code grant
-    /// pairs with, and an RFC 7592 update adding a grant type outside the limit is refused as a registration is, while
-    /// the same update within the limit is served.
-    /// </summary>
     [Fact]
     public async Task A_client_within_the_limit_registers_and_cannot_widen_it_on_update()
     {

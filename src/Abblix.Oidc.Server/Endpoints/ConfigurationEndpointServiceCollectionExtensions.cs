@@ -33,16 +33,13 @@ public static class ConfigurationEndpointServiceCollectionExtensions
     {
         services.TryAddScoped<IAuthorizationMetadataProvider, AuthorizationMetadataProvider>();
         services.TryAddScoped<IScopesAndClaimsProvider, ScopesAndClaimsProvider>();
-        // Singleton, unlike its scoped neighbours: JwtAlgorithmsProvider is a stateless projection over the
-        // singleton IJsonWebTokenCreator/IJsonWebTokenValidator, so scoping it would only make it a captive
-        // dependency of the singleton client-registration validators (SigningAlgorithmsValidator and
-        // SignedResponseAlgorithmsValidator) that consume it.
+        // Singleton, a stateless projection: the singleton client-registration validators consume it, so scoping it
+        // would make it a captive dependency.
         services.TryAddSingleton<IJwtAlgorithmsProvider, JwtAlgorithmsProvider>();
         services.TryAddScoped<IAcrMetadataProvider, AcrMetadataProvider>();
         services.TryAddScoped<IConfigurationHandler, ConfigurationHandler>();
         services.AddTelemetryDecorator<IConfigurationHandler, ObservedConfigurationHandler>();
-        // Scoped to match the adapters' response formatters, which are the only consumers and are themselves
-        // scoped: the signature is produced per request over that request's resolved endpoint URLs.
+        // Scoped like the response formatters consuming it: the signature covers each request's endpoint URLs.
         services.TryAddScoped<ISignedMetadataProvider, SignedMetadataProvider>();
         return services;
     }

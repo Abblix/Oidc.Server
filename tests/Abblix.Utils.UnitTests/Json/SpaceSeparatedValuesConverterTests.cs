@@ -11,10 +11,7 @@ using Abblix.Utils.Json;
 
 namespace Abblix.Utils.UnitTests.Json;
 
-/// <summary>
-/// Pins that a space-separated list read from JSON holds its values only: a doubled, leading or trailing space
-/// separates no value, as the form readers of the server's adapters take it.
-/// </summary>
+// A doubled, leading or trailing space separates no value, as the form readers of the server's adapters take it.
 public class SpaceSeparatedValuesConverterTests
 {
     private sealed record Holder([property: JsonConverter(typeof(SpaceSeparatedValuesConverter))] string[]? Values);

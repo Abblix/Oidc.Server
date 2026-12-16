@@ -74,7 +74,7 @@ public class AutoPostFormatter : TextOutputFormatter
 		writer.WriteStartElement("html");
 		await WriteHeadAsync(writer);
 		await WriteBodyAsync(writer, parameters);
-		await writer.WriteEndElementAsync(); //html
+		await writer.WriteEndElementAsync();
 	}
 
 	/// <summary>
@@ -100,7 +100,7 @@ public class AutoPostFormatter : TextOutputFormatter
 		writer.WriteStartElement("body");
 		writer.WriteAttributeString("onload", "javascript:document.forms[0].submit()");
 		await WriteFormAsync(writer, parameters);
-		await writer.WriteEndElementAsync(); //body
+		await writer.WriteEndElementAsync();
 	}
 
 	/// <summary>
@@ -116,7 +116,7 @@ public class AutoPostFormatter : TextOutputFormatter
 		writer.WriteAttributeString("action", _action.OriginalString);
 		await WriteHiddenInputsAsync(writer, parameters);
 		await WriteNoScriptAsync(writer);
-		await writer.WriteEndElementAsync(); //form
+		await writer.WriteEndElementAsync();
 	}
 
 	/// <summary>
@@ -152,7 +152,7 @@ public class AutoPostFormatter : TextOutputFormatter
 		writer.WriteStartElement("input");
 		writer.WriteAttributeString("type", "submit");
 		writer.WriteAttributeString("value", "Submit");
-		await writer.WriteEndElementAsync(); //input
-		await writer.WriteEndElementAsync(); //noscript
+		await writer.WriteEndElementAsync();
+		await writer.WriteEndElementAsync();
 	}
 }

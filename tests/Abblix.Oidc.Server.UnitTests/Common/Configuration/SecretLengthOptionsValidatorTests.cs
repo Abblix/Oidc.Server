@@ -11,18 +11,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// Verifies that <see cref="SecretLengthOptionsValidator"/> rejects a configuration whose
-/// secret-bearing lengths fall below the security floor for their kind, while the shipped defaults
-/// pass unchanged.
-/// </summary>
 public class SecretLengthOptionsValidatorTests
 {
     private readonly SecretLengthOptionsValidator _validator = new();
 
-    /// <summary>
-    /// The shipped defaults are all at or above the floors, so a stock configuration validates.
-    /// </summary>
     [Fact]
     public void Validate_DefaultOptions_Succeeds()
     {
@@ -31,9 +23,7 @@ public class SecretLengthOptionsValidatorTests
         Assert.True(result.Succeeded, string.Join("; ", result.Failures ?? []));
     }
 
-    /// <summary>
-    /// A client secret below the HS256 HMAC-key floor (RFC 7518 section 3.2) must be rejected at startup.
-    /// </summary>
+    // The floor is the HS256 HMAC key size of RFC 7518 section 3.2.
     [Fact]
     public void Validate_ClientSecretBelowFloor_Fails()
     {
@@ -54,10 +44,6 @@ public class SecretLengthOptionsValidatorTests
         Assert.Contains(result.Failures, f => f.Contains("ClientSecret"));
     }
 
-    /// <summary>
-    /// An opaque random secret (here the authorization code) below the guess-resistance floor must
-    /// be rejected at startup.
-    /// </summary>
     [Fact]
     public void Validate_AuthorizationCodeBelowFloor_Fails()
     {

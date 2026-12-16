@@ -26,21 +26,12 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 
-/// <summary>
-/// The completion is routed by the client the stored request came from, never by the one the host's answer
-/// names.
-/// </summary>
 public class AuthenticationCompletionRouterTests
 {
     private const string AuthReqId = "auth_req_1";
     private const string RequestingClient = "requesting-client";
     private const string AnotherClient = "another-client";
 
-    /// <summary>
-    /// A host answering with a grant written for another client does not choose the client, and so neither
-    /// the delivery mode nor who the tokens are minted for: the request is routed by its stored client and
-    /// refused there.
-    /// </summary>
     [Fact]
     public async Task CompleteAsync_RoutesByTheStoredClient_AndRefusesAGrantForAnother()
     {
@@ -81,10 +72,6 @@ public class AuthenticationCompletionRouterTests
         clients.Verify(c => c.FindClientAsync(It.IsAny<TenantDefinition>(), AnotherClient), Times.Never);
     }
 
-    /// <summary>
-    /// A denial is routed by the stored request's client to that client's delivery mode, which leaves the
-    /// request denied for a poll client.
-    /// </summary>
     [Fact]
     public async Task DenyAsync_RoutesByTheStoredClient()
     {
@@ -103,10 +90,6 @@ public class AuthenticationCompletionRouterTests
         storage.Verify(s => s.UpdateAsync(TestTenant.Matched, AuthReqId, stored, It.IsAny<TimeSpan>()), Times.Once);
     }
 
-    /// <summary>
-    /// With nothing stored there is nothing to deny, and the caller is told so rather than left believing
-    /// the end user's refusal reached anybody.
-    /// </summary>
     [Fact]
     public async Task DenyAsync_WhenNothingIsStored_Refuses()
     {
@@ -117,10 +100,7 @@ public class AuthenticationCompletionRouterTests
             () => RouterOver(storage, BackchannelTokenDeliveryModes.Poll).DenyAsync(SingleIssuer.Tenant, AuthReqId, TimeSpan.FromMinutes(5)));
     }
 
-    /// <summary>
-    /// A stored request whose client is no longer registered cannot be denied, and the caller is told so:
-    /// the request would otherwise stay pending while the host believed the refusal had gone through.
-    /// </summary>
+    // Ignoring it would leave the request pending while the host believed the refusal had gone through.
     [Fact]
     public async Task DenyAsync_WhenTheClientIsUnknown_Refuses()
     {
@@ -135,10 +115,6 @@ public class AuthenticationCompletionRouterTests
             Times.Never);
     }
 
-    /// <summary>
-    /// A completion for a stored request whose client is no longer registered is refused, as a denial is:
-    /// the host must not believe the end user's approval reached anybody.
-    /// </summary>
     [Fact]
     public async Task CompleteAsync_WhenTheClientIsUnknown_Refuses()
     {
@@ -150,11 +126,7 @@ public class AuthenticationCompletionRouterTests
                 .CompleteAsync(SingleIssuer.Tenant, AuthReqId, RequestFor(AnotherClient), TimeSpan.FromMinutes(5)));
     }
 
-    /// <summary>
-    /// With nothing stored, a completion is refused as not pending even when the host's copy names a client
-    /// nobody registered: that is the refusal whose remedy exists, since registering the client would still
-    /// leave nothing to answer.
-    /// </summary>
+    // Not-pending is checked first: registering the client would still leave nothing to answer.
     [Fact]
     public async Task CompleteAsync_WhenNothingIsStored_RefusesAsNotPendingBeforeLookingForTheClient()
     {
@@ -191,9 +163,6 @@ public class AuthenticationCompletionRouterTests
             storage.Object);
     }
 
-    /// <summary>
-    /// The expiry of a stored request still waiting for its answer, later than the system clock the handlers read.
-    /// </summary>
     private static DateTimeOffset StillPendingUntil => TimeProvider.System.GetUtcNow().AddHours(1);
 
     private static BackChannelAuthenticationRequest RequestFor(string clientId) =>

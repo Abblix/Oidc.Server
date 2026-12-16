@@ -31,9 +31,8 @@ internal static class UriExtensions
     internal static string Normalize(this Uri uri)
         => UppercasePercentTriplets(uri.GetLeftPart(UriPartial.Path));
 
-    // RFC 3986 section 6.2.2.2: percent-encoded triplets carry significant case in their two
-    // hex digits and MUST be normalised to uppercase. The .NET Uri class folds scheme
-    // and host case but leaves percent-triplets verbatim, so we close the gap here.
+    // RFC 3986 section 6.2.2.1: hex digits of percent-encoded triplets are normalised to uppercase, which Uri
+    // leaves as written.
     private static string UppercasePercentTriplets(string source)
     {
         var firstPercent = source.IndexOf('%');

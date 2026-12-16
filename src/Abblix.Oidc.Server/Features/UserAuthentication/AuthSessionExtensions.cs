@@ -85,9 +85,8 @@ public static class AuthSessionExtensions
         if (authSession.EmailVerified.HasValue)
             payload.EmailVerified = authSession.EmailVerified.Value;
 
-        // Additional claims are the host's, often copied from an upstream provider, so they never write a claim the
-        // session owns or one the token services wrote before calling this: that would let them decide who the
-        // token is about, which session it belongs to, who issued it and when it expires.
+        // Additional claims are the host's, often copied from upstream, so they never overwrite what the session or the
+        // token services own: subject, session, issuer and expiry.
         if (authSession.AdditionalClaims != null)
         {
             foreach (var (claimType, jsonValue) in authSession.AdditionalClaims)

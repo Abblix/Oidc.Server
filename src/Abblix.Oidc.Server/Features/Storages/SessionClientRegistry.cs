@@ -181,10 +181,8 @@ public partial class SessionClientRegistry(
         if (await storage.GetAsync<Proto.SessionClient>(markerKey, false, cancellationToken) != null)
             return;
 
-        // The later of the end the generation started with and as long as it can last from now, so no record
-        // expires before its generation and leaves a gap the reader stops at. The start's end counts because it
-        // was measured on the clock of whichever instance started the generation, which may be ahead of this
-        // one. A record outliving its generation is never read again, because a generation's id is never reused.
+        // Never shorter than its generation, or the gap stops the reader; the start's end counts as another instance's
+        // clock may be ahead. Outliving it is harmless: generation ids are never reused.
         var keptUntil = KeptUntil();
         var startedEnd = generation.ExpiresAt.ToDateTimeOffset();
         var storageOptions = new StorageOptions

@@ -30,11 +30,8 @@ internal sealed class DeviceCodeRedemption(
     /// <inheritdoc />
     public async Task<OidcError?> SpendAsync(TenantDefinition tenant, ClientInfo clientInfo)
     {
-        // Removed through the store's claim protocol, which is what keeps two polls from both being told they took
-        // the authorized grant, however many processes are polling. A refusal here is not a diagnosis: a competitor
-        // produces it, and so does a claim that expired mid-protocol with nobody to lose to. RFC 8628 requires no
-        // such single exchange of a device code anywhere; that is this library's decision, and this is where it is
-        // enforced.
+        // The claim keeps two polls, in any process, from both getting the grant; a single exchange per device code is
+        // this library's decision, not RFC 8628's.
         if (await storage.TryRemoveAsync(tenant, deviceCode, userCode))
             return null;
 

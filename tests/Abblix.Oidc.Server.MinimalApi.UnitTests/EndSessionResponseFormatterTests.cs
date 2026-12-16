@@ -19,21 +19,12 @@ using Microsoft.Net.Http.Headers;
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// Where a logout the end user has to confirm sends the browser: to the tenant's confirmation page when it names one,
-/// resolved under the tenant as its other pages are, and otherwise nowhere, the answer carrying the issued value for a
-/// page of the host's own.
-/// </summary>
 public class EndSessionResponseFormatterTests
 {
     private const string Issued = "issued-confirmation";
 
     private static readonly EndSessionRequest Request = new() { ClientId = "the-client", State = "the-state" };
 
-    /// <summary>
-    /// A relative page is resolved under the tenant the request is served at, an absolute one is used as it is, and
-    /// the redirect carries the request and the issued value, with no referrer.
-    /// </summary>
     [Theory]
     [InlineData("/logout-confirmation", "https://auth.example.com/acme/logout-confirmation")]
     [InlineData("https://pages.example.com/confirm", "https://pages.example.com/confirm")]
@@ -60,9 +51,6 @@ public class EndSessionResponseFormatterTests
         Assert.Equal("no-referrer", sent.Headers["Referrer-Policy"].ToString());
     }
 
-    /// <summary>
-    /// A tenant naming no page gets the error a host's own page reads the issued value from.
-    /// </summary>
     [Fact]
     public async Task WithoutAPage_TheAnswerCarriesTheIssuedValue()
     {
@@ -77,11 +65,8 @@ public class EndSessionResponseFormatterTests
         Assert.Equal(Issued, body[ConfirmationRequiredResponse.Parameters.Confirmation]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// The page that frames the clients' front-channel logout addresses is itself framed by nobody (RFC 9700 section
-    /// 4.16): its policy denies every ancestor beside naming the frames it loads, and X-Frame-Options covers user agents
-    /// without frame-ancestors.
-    /// </summary>
+    // RFC 9700 section 4.16: the logout page framing clients is framed by nobody; X-Frame-Options covers user
+    // agents without frame-ancestors.
     [Fact]
     public async Task TheFrontChannelLogoutPage_IsFramedByNobody()
     {
@@ -97,9 +82,6 @@ public class EndSessionResponseFormatterTests
         Assert.Equal("DENY", sent.Headers[HeaderNames.XFrameOptions].ToString());
     }
 
-    /// <summary>
-    /// A formatter serving <paramref name="tenant"/> for a request that arrived under the tenant's issuer path.
-    /// </summary>
     private static EndSessionResponseFormatter Formatter(
         TenantDefinition tenant,
         IFrontChannelLogoutService? frontChannelLogoutService = null)
@@ -115,7 +97,6 @@ public class EndSessionResponseFormatterTests
             new HttpContextAccessor { HttpContext = context });
     }
 
-    /// <summary>Tells every request it is served by <paramref name="tenant"/>.</summary>
     private sealed class ServedBy(TenantDefinition tenant) : ITenantAccessor
     {
         public TenantContext Current { get; } = new() { Tenant = tenant };

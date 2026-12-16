@@ -74,9 +74,8 @@ public sealed partial class KeyVaultClient : IKeyCustodian, IDisposable
     {
         _logger = logger;
 
-        // The only client this type builds. Everything else it needs comes off this one: the SDK hands the
-        // credential, the options and the pipeline down to the per-key crypto clients, so the injected transport
-        // reaches them without being restated, and no key URI is ever composed by hand here.
+        // The only client built here: per-key crypto clients inherit its credential, options and transport, so no
+        // key URI is composed by hand.
         _keyClient = new KeyVault.KeyClient(
             settings.KeyVaultUri,
             credential,
@@ -84,9 +83,8 @@ public sealed partial class KeyVaultClient : IKeyCustodian, IDisposable
         _cryptographyClients = new CryptographyClients(_keyClient, timeProvider);
     }
 
-    // Use explicit service-principal credentials from configuration when all three are set; otherwise fall back to
-    // DefaultAzureCredential, which covers a managed identity, an Azure CLI sign-in, or the AZURE_* environment
-    // variables. Production on Azure uses a managed identity and needs none of these set.
+    // Explicit service-principal credentials when all three are set, else DefaultAzureCredential (managed identity,
+    // Azure CLI or AZURE_* variables). Production on Azure uses a managed identity.
     /// <remarks>
     /// Internal rather than private so the key ring authenticates with the very same chain: the ring is not a
     /// second identity to configure, it is reached by whatever already reaches the vault.
@@ -131,9 +129,8 @@ public sealed partial class KeyVaultClient : IKeyCustodian, IDisposable
             return Task.FromResult<byte[]?>(null);
         }
 
-        // The rejected-ciphertext catch stays INSIDE the classification, and the order is the whole point: a 400
-        // must become null before anything reads it as a custodian failure, or the padding-oracle mitigation is
-        // gone. Everything the inner catch lets past is then classified as temporary or not.
+        // The rejected-ciphertext catch stays INSIDE the classification: a 400 must become null before it is read as
+        // a custodian failure, or the padding-oracle mitigation is gone.
         return AzureFailure.Classified<byte[]?>("unwrap a key", UnwrapAsync, cancellationToken);
 
         async Task<byte[]?> UnwrapAsync()
@@ -146,11 +143,8 @@ public sealed partial class KeyVaultClient : IKeyCustodian, IDisposable
         }
         catch (RequestFailedException failure) when (failure.Status == (int)HttpStatusCode.BadRequest)
         {
-            // Only a rejected ciphertext becomes null, and only because the seam requires it: null is the contract's
-            // way of saying "this did not decrypt", which keeps a wrong key indistinguishable from bad padding.
-            // Everything else must throw. A 429 (Key Vault throttles per vault, and this key is on the token path),
-            // a 403 (the identity lost its Crypto User role), a 5xx: none of those are decryption failures, and
-            // reporting them as one would tell the caller its client sent a bad JWE while the real fault is ours.
+            // Only a rejected ciphertext returns null, keeping a wrong key indistinguishable from bad padding. Throttling,
+            // 403 and 5xx throw, or the caller would blame its client's JWE for our fault.
             LogUnwrapRejected(_logger, keyId);
             return null;
         }

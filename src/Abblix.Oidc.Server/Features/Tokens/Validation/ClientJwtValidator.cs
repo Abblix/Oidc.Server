@@ -113,9 +113,8 @@ public partial class ClientJwtValidator(
     {
         var (tenant, client, clients) = (context.Tenant, context.Named, context.Clients);
 
-        // The token is validated under the profile of the client the request names outside it, or what the
-        // deployment demands of every client where it names none, the guard holding its signature and each JWE layer
-        // to that profile; each layer is recorded so the profile of the client the token names can judge it too
+        // Validated under the profile of the outer-named client, else the deployment's; layers are recorded so the
+        // token's own client profile can judge them too.
         var deployment = SecurityProfileRequirements.For(tenant, client);
         var keyManagementAlgorithms = new List<string>();
 
@@ -131,11 +130,8 @@ public partial class ClientJwtValidator(
                 ValidateIssuer = context.ValidateIssuer,
                 ResolveIssuerSigningKeys = issuer => context.ResolveIssuerSigningKeys(issuer),
                 RefetchIssuerSigningKeys = issuer => context.ResolveIssuerSigningKeys(issuer, refetch: true),
-                // RFC 9101 section 6.1: a request object may be JWE-encrypted to the server. Decrypt it with
-                // the server's own private keys a client can encrypt to, the keys discovery derives its
-                // request_object_encryption_alg_values_supported from; the inner JWS is then verified with the
-                // client's key via ResolveIssuerSigningKeys. Harmless for plain JWS client assertions (the JWE
-                // path only runs for an actual JWE token).
+                // RFC 9101 section 6.1: a request object may be encrypted to the server with the keys discovery advertises;
+                // the inner JWS is verified with the client's key.
                 ResolveTokenDecryptionKeys = _ => serviceKeysProvider.GetInboundEncryptionKeys(tenant, true),
                 // The tolerance belongs to the profile this deployment is held to, ceiling
                 // included.
@@ -170,21 +166,11 @@ public partial class ClientJwtValidator(
                 JwtError.InvalidToken, "The token uses an algorithm the client's security profile does not admit");
         }
 
-        // The pass above ran under the window of the client the request named outside the token, or the
-        // deployment's where it named none, because the client the token itself names is not known until
-        // that pass has finished. That client may be held to a tighter one, and this is the first line
-        // where it can be asked. It only narrows: what the pass applied is a floor, so no client's window
-        // is wider than the one already applied.
-        //
-        // The same flag the pass above reads, because the caller's options are handed to it
-        // unchanged where the validation parameters are built. Not symmetry for its own sake: a
-        // caller that opted out of time handling must not meet the timestamp accessors either,
-        // since they throw on a value outside the range DateTimeOffset can hold.
+        // The token's own client is known only now and may be tighter; this only narrows. Same flag as above: an
+        // opted-out caller must not meet the timestamp accessors, which throw on out-of-range values.
         if (options.HasFlag(ValidationOptions.ValidateLifetime))
         {
-            // Read through the same door the first pass uses rather than the accessors: the first
-            // pass belongs to whichever validator the host registered, which may not have read these
-            // claims, and an unreadable one is a refusal here as it is there.
+            // The guarded reader: a host's validator may not have read these claims, and an unreadable one is a refusal.
             if (!validatedToken.Payload.TryReadTimestamps(
                     out var notBefore, out var expiresAt, out var issuedAt, out var whyUnreadable))
             {
@@ -238,9 +224,8 @@ public partial class ClientJwtValidator(
             }
         }
 
-        // OpenID Connect Core 1.0 section 6.1 asks a request object for iss only "If signed", and has the client_id
-        // outside it "match those in the Request Object, if present", so an unsecured token naming neither speaks for
-        // the client the request names. A signed one must name its own, since its key is looked up by it
+        // OpenID Connect Core 1.0 section 6.1 wants iss only if signed, so an unsigned object naming no client speaks
+        // for the outer one; a signed one is keyed by it.
         if (context.ClientInfo == null && clientIdFromJwt == null && UnsecuredToken.Is(validatedToken))
             context.ClientInfo = client;
 

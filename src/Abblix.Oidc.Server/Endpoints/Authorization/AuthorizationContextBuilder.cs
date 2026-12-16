@@ -36,19 +36,8 @@ internal sealed class AuthorizationContextBuilder(IConsentConstraintEnforcer con
     {
         var model = request.Model;
 
-        // Defense-in-depth backstop: the IUserConsentsProvider contract permits a NARROWER grant
-        // than the request, never a broader one. Assert that invariant before the granted set
-        // reaches the issued token. What it checks itself: scopes and resources against the request,
-        // and authorization_details by type and shape - a granted scope, resource or type the request
-        // did not carry is a host-side defect and throws. What it leaves to each type's validator,
-        // handed the requested entries of its type: whether a granted entry stays within them (an
-        // amount, an account), which RFC 9396 section 6.1 says only the type's definition can decide.
-        // A validator refusing one is answered with access_denied. Symmetric with the strictly
-        // narrowing-only TokenAuthorizationContextEvaluator at the token endpoint.
-        //
-        // What the end user granted, read before the backstop runs. It is a seam of its own and it is
-        // handed the granted set to check, so the scopes and resources the token carries are taken from
-        // the answer rather than from what the check left behind.
+        // Backstop: a consent provider may only NARROW; each type's validator judges an entry (RFC 9396 section 6.1).
+        // The granted set is copied before it runs, as it is handed that set and could alter it.
         ScopeDefinition[] grantedScopes = [..userConsents.Granted.Scopes];
         ResourceDefinition[] grantedResources = [..userConsents.Granted.Resources];
 
@@ -63,13 +52,8 @@ internal sealed class AuthorizationContextBuilder(IConsentConstraintEnforcer con
         if (!enforcement.TryGetSuccess(out var enforcedAuthorizationDetails))
             return enforcement.GetFailure();
 
-        // The requested entries pass through only when the provider gave no list at all, its way of having no
-        // opinion on them. Read off the provider's answer rather than off what the backstop returned, so a
-        // backstop answering with nothing cannot put back the request the end user narrowed.
-        //
-        // Cloned because the array the consent provider was handed and the one on the context both travel
-        // through System.Text.Json on the way to the issued token: a provider that parents the borrowed array
-        // inside its own object would make the second serialisation throw on a node with two parents.
+        // The request passes through only when the provider gave no list, so a backstop cannot restore a narrowed
+        // request. Cloned: a JsonNode given two parents throws on serialisation.
         var sourceAd = userConsents.Granted.AuthorizationDetails is null
             ? requestedDetails
             : enforcedAuthorizationDetails;
@@ -77,9 +61,6 @@ internal sealed class AuthorizationContextBuilder(IConsentConstraintEnforcer con
             ? (JsonArray?)sourceAd.DeepClone()
             : null;
 
-        // Build an authorization context containing necessary data like client ID, scopes, and claims.
-        // The authorization context is used to carry the granted scopes, resources and other key details through
-        // the flow.
         return new AuthorizationContext(
             request.ClientInfo.ClientId,
             grantedScopes,

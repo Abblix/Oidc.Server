@@ -18,12 +18,9 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.MultiTenancy;
 
-/// <summary>
-/// The warning of a trusted issuer that is a tenant this server serves refuses nothing, so a catalog that cannot
-/// answer yet, as one of the host's own over a store not reachable at startup, does not stop the server starting.
-/// </summary>
 public class TrustedTenantIssuersWarningTests
 {
+    // The warning refuses nothing, so a host's own catalog over a store unreachable at startup must not stop the server
     [Fact]
     public async Task ACatalogThatCannotAnswer_DoesNotStopTheStart()
     {

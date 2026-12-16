@@ -32,34 +32,23 @@ internal static class OidcEndpointFilters
         // resolution waits here for the tenants still being loaded at startup, as resolution would.
         oidcGroup.AddEndpointFilter(AwaitTenantLoadAsync);
 
-        // Gate every OIDC endpoint on HTTPS, the public discovery and JWKS metadata included. This mirrors the
-        // [RequireHttps] carried by every MVC controller (DiscoveryController included): the credential- and
-        // token-bearing endpoints must never serve secrets in cleartext (RFC 6749 section 3.2/section 10.1), and the metadata must
-        // not be readable over plain HTTP either - a man-in-the-middle could rewrite the advertised endpoints or
-        // jwks_uri and steer clients onto attacker infrastructure. A host that genuinely needs an ungated route -
-        // a liveness/health probe - maps it outside MapOidcEndpoints; the library gates all of its own endpoints
-        // without exception. See RequireHttpsAsync for the redirect/refuse behavior.
+        // HTTPS gates every endpoint, metadata included (a man-in-the-middle could rewrite jwks_uri), as the MVC
+        // controllers do; a host needing an ungated probe route maps it outside MapOidcEndpoints.
         oidcGroup.AddEndpointFilter(RequireHttpsAsync);
 
         // A request that names no tenant has no issuer, keys or clients of its own, and is
         // answered 404 here rather than halfway through an endpoint that has already stored something.
         oidcGroup.AddEndpointFilter(RequireTenantAsync);
 
-        // Registered next, so it wraps every filter and handler below: a refusal the library decides for
-        // itself, raised anywhere under the group, becomes a status the library chose rather than whatever the
-        // host's environment makes of an unhandled exception. It sits inside the HTTPS gate on purpose - a
-        // request refused for cleartext never reaches the keys, or anybody's budget, at all.
+        // Wraps every filter and handler below, so a library refusal raised under the group gets a status the library
+        // chose; inside the HTTPS gate, so a cleartext request never reaches keys or budgets.
         oidcGroup.AddEndpointFilter(new LibraryRefusalFilter());
 
-        // RFC 6749 section 5.1 no-store, applied group-wide so every OIDC response (token, PAR, CIBA, device, userinfo,
-        // introspection, authorize, checksession, discovery, JWKS) carries it - matching the MVC controllers'
-        // class-level ResponseCache. Registered before the validation filter so even a validation short-circuit
-        // (400 invalid_request) still ships no-store.
+        // RFC 6749 section 5.1 no-store on every response, as MVC does; registered before the validation filter so a
+        // short-circuited 400 still carries it.
         oidcGroup.WithNoCache();
 
-        // Runs the declarative validation rules carried by the bound request models before each handler, shaping any
-        // violation as the OAuth invalid_request response. Group-scoped, so it covers every OIDC endpoint at once and
-        // cannot be clobbered by a host's own pipeline configuration.
+        // Group-scoped, so a host's own pipeline configuration cannot clobber the request validation.
         oidcGroup.AddEndpointFilter(new ValidationEndpointFilter());
 
         return oidcGroup;

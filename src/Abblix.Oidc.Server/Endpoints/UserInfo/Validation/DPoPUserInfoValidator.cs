@@ -57,10 +57,8 @@ public partial class DPoPUserInfoValidator(
 
     private OidcError? ValidateUnboundPresentation(bool schemeDPoP)
     {
-        // Unbound (Bearer) access token. Reject the DPoP scheme to keep presentation
-        // modes unambiguous: a token without cnf.jkt was issued for the Bearer scheme
-        // (RFC 9449 section 7.1) and presenting it via DPoP would bypass logging/policy
-        // gates that key off scheme.
+        // RFC 9449 section 7.1: an unbound token under the DPoP scheme is refused, or it would slip past logging and
+        // policy gates keyed on the scheme.
         if (schemeDPoP)
         {
             LogSchemeBindingMismatch(TokenTypes.DPoP, tokenIsBound: false);

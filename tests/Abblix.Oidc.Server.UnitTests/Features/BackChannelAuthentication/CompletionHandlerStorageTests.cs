@@ -14,26 +14,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 
-/// <summary>
-/// The one door out of a completion handler, held by reading the TYPES rather than the call sites.
-/// </summary>
-/// <remarks>
-/// A completion handler that keeps its own <see cref="IBackChannelRequestStorage"/> can write a status
-/// without waking anybody, and that is not a hypothetical: ping shipped that way and signalled nothing
-/// while its clients waited, and push did the same afterwards. Both were caught by a reviewer.
-/// <para>
-/// The compiler does NOT hold this. A field initialised from a primary-constructor parameter captures
-/// nothing, so <c>private readonly IBackChannelRequestStorage _storage = storage;</c> compiles cleanly
-/// beside a base call passing the same parameter - which is exactly the line both defects were made of.
-/// Only the direct use of the parameter in a derived body is refused, by CS9107, and that is a different
-/// shape from the one that keeps happening.
-/// </para>
-/// <para>
-/// A row per known handler would be complete only until the next handler is added, which is the failure
-/// this test is about. So it enumerates the assembly instead: any type deriving from
-/// <see cref="AuthenticationCompletionHandler"/>, including one written after this line.
-/// </para>
-/// </remarks>
+// A handler keeping its own storage could change a status without waking waiters, and the compiler allows it:
+// a field initialised from a primary-constructor parameter raises no CS9107.
 public class CompletionHandlerStorageTests
 {
     [Fact]

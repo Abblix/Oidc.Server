@@ -33,13 +33,7 @@ using CoreAuthorizationResponse = Abblix.Oidc.Server.Endpoints.Authorization.Int
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
-/// <summary>
-/// Where the authorization endpoint sends a user who has to do something first: to the page the issuer serving
-/// the request declares, which under multi-tenancy is the tenant's own rather than one the whole server shares.
-/// </summary>
-/// <remarks>
-/// The twin of the Minimal API suite's <c>AuthorizationResponseFormatterTests</c>.
-/// </remarks>
+// Under multi-tenancy the pages a user is sent to are the tenant's own, not ones the whole server shares.
 public class AuthorizationResponseFormatterTests
 {
     private const string IssuerPages = "https://acme.example.com/";
@@ -88,10 +82,7 @@ public class AuthorizationResponseFormatterTests
         Assert.StartsWith(IssuerPages + "login?", sent.Headers.Location.ToString(), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The cookie the check-session page compares is written as the session is kept, so a session surviving a browser
-    /// restart is not reported as changed after one, and it is the cookie of the tenant serving the request.
-    /// </summary>
+    // Written as the session is kept, so a session surviving a browser restart is not reported as changed.
     [Fact]
     public async Task TheSessionManagementCookie_IsWrittenAsTheSessionIsKept()
     {
@@ -122,9 +113,6 @@ public class AuthorizationResponseFormatterTests
         return context.HttpContext.Response;
     }
 
-    /// <summary>
-    /// A formatter serving <paramref name="tenant"/>, the tenant of the request, whose pages it reads.
-    /// </summary>
     private static AuthorizationResponseFormatter Formatter(
         TenantDefinition tenant,
         ISessionManagementService? sessionManagement = null)
@@ -140,10 +128,6 @@ public class AuthorizationResponseFormatterTests
             new NoParameters());
     }
 
-    /// <summary>
-    /// A tenant whose interaction pages are under <paramref name="baseAddress"/>, its registration page among
-    /// them unless <paramref name="registration"/> is false.
-    /// </summary>
     private static TenantDefinition PagesOf(string baseAddress, bool registration = true) => new()
     {
         Id = "main",
@@ -193,9 +177,7 @@ public class AuthorizationResponseFormatterTests
         public Task<CheckSessionResponse> GetCheckSessionResponseAsync(TenantDefinition tenant) => throw new NotSupportedException();
     }
 
-    /// <summary>
-    /// Every page here is absolute, so nothing is resolved.
-    /// </summary>
+    // Every page here is absolute, so nothing is resolved.
     private sealed class ResolvesNothing : IUriResolver
     {
         public Uri Content(string path) => throw new NotSupportedException();

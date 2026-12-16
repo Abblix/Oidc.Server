@@ -96,15 +96,8 @@ public sealed class ManagementEndpointLocator(
                 nameof(baseAddress));
         }
 
-        // An empty path segment is what joining two configured pieces produces when both carry the
-        // separator, and it is almost never the address the host meant: this framework routes segment by
-        // segment, so it does not answer "/ssf//stream" for a route at "/ssf/stream". What sits in front
-        // may differ - a proxy that normalises duplicate separators would serve it - which is an argument
-        // for refusing rather than against: the address is published into a document a receiver caches
-        // and compares, and whether it happens to work depends on software this library cannot see.
-        //
-        // Kept out rather than collapsed, because collapsing is this library editing an address a host
-        // wrote, and the other three refusals here are refusals for the same reason.
+        // A "//" path is rarely meant and not routed here, though a proxy may normalise it. Refused rather than
+        // collapsed, as the library does not edit a host's address.
         if (baseAddress.AbsolutePath.Contains("//", StringComparison.Ordinal))
         {
             throw new ArgumentException(

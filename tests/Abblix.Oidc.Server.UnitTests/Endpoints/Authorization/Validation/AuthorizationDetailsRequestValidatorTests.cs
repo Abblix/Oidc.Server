@@ -20,16 +20,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.Validation;
 
-/// <summary>
-/// What the authorization endpoint records from the <c>authorization_details</c> policy, and what it
-/// refuses to record.
-/// </summary>
-/// <remarks>
-/// The policy itself is covered in <c>AuthorizationDetailsPolicyTests</c>; this is the adapter between it
-/// and the request context, and the reason it needs tests of its own is that the two are separately
-/// replaceable. <see cref="IAuthorizationDetailsPolicy"/> is public and registered with TryAdd, so a host
-/// supplies its own or wraps ours, and the adapter is where that answer meets the request.
-/// </remarks>
+// IAuthorizationDetailsPolicy is registered with TryAdd, so a host may replace or wrap it,
+// and this adapter is where that answer meets the request context.
 public class AuthorizationDetailsRequestValidatorTests
 {
     private static readonly JsonArray Requested = new(new JsonObject { ["type"] = "payment_initiation" });
@@ -50,9 +42,6 @@ public class AuthorizationDetailsRequestValidatorTests
             ResponseMode = ResponseModes.Query,
         };
 
-    /// <summary>
-    /// What survived validation is what the request carries onward.
-    /// </summary>
     [Fact]
     public async Task WhatThePolicyAccepts_IsRecorded()
     {
@@ -65,9 +54,6 @@ public class AuthorizationDetailsRequestValidatorTests
         Assert.Single(context.AuthorizationDetails);
     }
 
-    /// <summary>
-    /// A request that carried none records none, which is the only shape an empty answer may mean.
-    /// </summary>
     [Fact]
     public async Task ARequestWithoutAuthorizationDetails_RecordsNothing()
     {
@@ -79,9 +65,6 @@ public class AuthorizationDetailsRequestValidatorTests
         Assert.Null(context.AuthorizationDetails);
     }
 
-    /// <summary>
-    /// The policy's refusal reaches the client as the error the specification names for it.
-    /// </summary>
     [Fact]
     public async Task WhatThePolicyRefuses_IsAnInvalidAuthorizationDetailsError()
     {
@@ -95,16 +78,8 @@ public class AuthorizationDetailsRequestValidatorTests
         Assert.Equal(ErrorCodes.InvalidAuthorizationDetails, error.Error);
     }
 
-    /// <summary>
-    /// A policy that drops every entry of a request that carried some is a fault, not consent.
-    /// </summary>
-    /// <remarks>
-    /// Dropping every entry says the request may not be honoured as asked, which the contract requires to
-    /// be returned as a refusal. Recorded as "nothing to forward" instead, the request would be authorized
-    /// with its <c>authorization_details</c> gone, and neither the client nor the resource server can see
-    /// that it happened - so the fault is raised where it can still be read, rather than at the resource
-    /// server wondering why a payment carried no amount.
-    /// </remarks>
+    // Recording nothing would authorize the request with its authorization_details gone, unseen by client and
+    // resource server, so dropping every entry is raised as a fault.
     [Fact]
     public async Task APolicyThatDropsEveryEntry_IsAFault()
     {
@@ -118,15 +93,6 @@ public class AuthorizationDetailsRequestValidatorTests
         Assert.Null(context.AuthorizationDetails);
     }
 
-    /// <summary>
-    /// A policy that empties the request as it answers is the same fault, read the same way.
-    /// </summary>
-    /// <remarks>
-    /// The adapter hands the policy the live array, and every narrowing validator in this repository
-    /// edits what it is handed - so what the request carried has to be counted BEFORE the call. Counted
-    /// after, a policy that emptied the array in place answers a guard that has already been given the
-    /// same answer, and the request is authorized with its entries gone.
-    /// </remarks>
     [Fact]
     public async Task APolicyThatEmptiesTheRequestAsItAnswers_IsAFault()
     {

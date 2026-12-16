@@ -13,16 +13,10 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the transmitter configuration metadata against the member names and optionality
-/// SSF 1.0 Section 7.1 fixes.
-/// </summary>
+// Transmitter configuration metadata of SSF 1.0 Section 7.1.
 public class TransmitterConfigurationTests
 {
-    /// <summary>
-    /// A metadata document shaped like the architecture's transmitter: issuer, keys, both
-    /// delivery methods, the management endpoints. Member names verbatim from Section 7.1.
-    /// </summary>
+    // Member names verbatim from SSF 1.0 Section 7.1.
     private const string MetadataFixture =
         """
         {
@@ -113,9 +107,8 @@ public class TransmitterConfigurationTests
     [Fact]
     public void WellKnownAddress_CleartextIssuer_IsRefused_ExceptOnLoopback()
     {
-        // The document behind the address names every endpoint and the signing keys; over
-        // cleartext the whole trust anchor is whoever sits on the path. A developer's loopback
-        // offers no path to sit on.
+        // The document names every endpoint and signing key, so over cleartext whoever sits on the path is the
+        // trust anchor. Loopback has no path to sit on.
         Assert.Throws<ArgumentException>(
             () => TransmitterConfiguration.WellKnownAddress(new Uri("http://tr.example.com")));
 

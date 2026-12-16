@@ -39,10 +39,7 @@ internal sealed class JwtBearerAssertionParameters(
 	/// Section 3 names no ceiling of its own.</param>
 	public ValidationParameters For(TenantDefinition tenant, ClockSkew clockSkew) => new()
 	{
-		// RFC 7523 Section 3 item 4 is explicit that the assertion must bound its own
-		// window: "The JWT MUST contain an 'exp' (expiration time) claim that limits the
-		// time window during which the JWT can be used." Without the flag, an assertion
-		// omitting exp would be treated as having nothing to check rather than as invalid.
+		// RFC 7523 section 3 item 4: the assertion MUST contain exp; without this flag a missing one would pass.
 		Options = ValidationOptions.Default | ValidationOptions.RequireExpirationTime,
 
 		// RFC 7523 defines no type for an assertion grant, so the assertion policy judges it after

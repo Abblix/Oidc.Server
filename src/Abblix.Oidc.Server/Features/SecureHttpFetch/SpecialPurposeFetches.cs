@@ -122,9 +122,8 @@ internal static class SpecialPurposeFetches
            addresses == ClientIdMetadataDocumentAddresses.AllowLoopback &&
            IsLoopbackHost(url);
 
-    // A server "running on a loopback address" is named by one, so the issuer is judged by its host as written: the
-    // name localhost (RFC 6761 section 6.3 has it resolve to loopback), or a loopback literal. IdnHost spells an IPv6
-    // literal without its brackets
+    // "Running on a loopback address" is judged by the issuer host as written: localhost (RFC 6761 section 6.3) or
+    // a loopback literal. IdnHost spells IPv6 without brackets.
     private static bool IsLoopbackHost(Uri uri)
         => string.Equals(uri.IdnHost, "localhost", StringComparison.OrdinalIgnoreCase) ||
            (IPAddress.TryParse(uri.IdnHost, out var literal) && PrivateNetworks.IsLoopbackAddress(literal));

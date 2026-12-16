@@ -14,7 +14,6 @@ namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 public static class TestSigningAlgorithms
 {
-    /// <summary>The signature algorithms the library registers by default.</summary>
     public static SigningAlgorithmsProvider Registered { get; } = Build();
 
     private static SigningAlgorithmsProvider Build()

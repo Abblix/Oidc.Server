@@ -34,11 +34,8 @@ public partial class ClientManagementTests
     private const string RegisteredLocalhostRedirectUri = "http://localhost/oauth2redirect";
     private const string ClaimedHttpsRedirectUri = "https://app.example.com/oauth2redirect";
 
-    /// <summary>
-    /// RFC 8252 section 8.4: "At a minimum, any private-use URI scheme that doesn't contain a period character (".")
-    /// SHOULD be rejected." The javascript and data schemes carry none, and a response posted to either would run in
-    /// this server's origin, so a native client registering one is refused, on registration and on an update.
-    /// </summary>
+    // RFC 8252 section 8.4: a private-use scheme without a period SHOULD be rejected. javascript and data
+    // have none, and a response posted to either would run in this server's origin.
     [Theory]
     [InlineData("javascript:alert(1)", false)]
     [InlineData("javascript:alert(1)", true)]
@@ -57,9 +54,6 @@ public partial class ClientManagementTests
         Assert.Equal(ErrorCodes.InvalidRedirectUri, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// The same rule for the URI the user agent is sent to after logout.
-    /// </summary>
     [Fact]
     public async Task A_native_client_registering_a_script_post_logout_redirect_uri_is_refused()
     {
@@ -75,10 +69,7 @@ public partial class ClientManagementTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A web client is held to https (OpenID Connect Dynamic Client Registration 1.0 section 2), so neither a script
-    /// scheme nor a private-use one reaches it.
-    /// </summary>
+    // OpenID Connect Dynamic Client Registration 1.0 section 2 holds a web client to https.
     [Theory]
     [InlineData("javascript:alert(1)")]
     [InlineData(PrivateUseRedirectUri)]
@@ -96,12 +87,8 @@ public partial class ClientManagementTests
         Assert.Equal(ErrorCodes.InvalidRedirectUri, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// RFC 8252 section 8.1: "Authorization servers SHOULD reject authorization requests from native apps that don't
-    /// use PKCE", and this server holds a public client to the PKCE RFC 9700 section 2.1.1 has it use. The authorization
-    /// endpoint holds a native or public client to PKCE whatever it states, so asking to go without it is refused on
-    /// registration and on an update; a confidential web client may.
-    /// </summary>
+    // RFC 8252 section 8.1 and RFC 9700 section 2.1.1: a native or public client is held to PKCE whatever
+    // it states, so asking to go without it is refused; a confidential web client may.
     [Theory]
     [InlineData(ApplicationTypes.Native, ClientAuthenticationMethods.None, false, HttpStatusCode.BadRequest)]
     [InlineData(ApplicationTypes.Native, ClientAuthenticationMethods.None, true, HttpStatusCode.BadRequest)]
@@ -132,17 +119,8 @@ public partial class ClientManagementTests
             Assert.False(body[RequestMembers.PkceRequired]!.GetValue<bool>());
     }
 
-    /// <summary>
-    /// RFC 8252 section 7: "authorization servers MUST offer at least the three redirect URI options described in the
-    /// following subsections to native apps". The private-use scheme (section 7.1) and the loopback interface on the
-    /// port the app listens on at the time of the request (section 7.3, "The authorization server MUST allow any port
-    /// to be specified at the time of the request for loopback IP redirect URIs", and RFC 9700 section 4.1.3 the same for
-    /// "a localhost URI") are registered as a native client;
-    /// a claimed https URI (section 7.2), "indistinguishable to the authorization server from a regular web-based client
-    /// redirect URI", as a web client without credentials, since OpenID Connect Dynamic Client Registration 1.0
-    /// section 2 has native clients "only register redirect_uris using custom URI schemes or loopback URLs using the
-    /// http scheme". Each one receives a code and redeems it.
-    /// </summary>
+    // RFC 8252 section 7: private-use, loopback (any port; localhost per RFC 9700 section 4.1.3) and claimed
+    // https URIs, the last as a web client since OIDC DCR 1.0 section 2 limits native redirect_uris.
     [Theory]
     [InlineData(ApplicationTypes.Native, PrivateUseRedirectUri)]
     [InlineData(ApplicationTypes.Native, "http://127.0.0.1:51004/oauth2redirect")]
@@ -193,11 +171,8 @@ public partial class ClientManagementTests
         Assert.NotNull(tokens[TokenResponse.Parameters.AccessToken]);
     }
 
-    /// <summary>
-    /// A host declaring a native client that authenticates with a shared secret does not start, since RFC 8252 section
-    /// 8.5 has such a secret not accepted "as proof of the client's identity", and the refusal names the client; the
-    /// same client declared public, with PKCE, starts and is served.
-    /// </summary>
+    // RFC 8252 section 8.5: a native app's secret is not accepted "as proof of the client's identity",
+    // so a host declaring one with a secret does not start.
     [Theory]
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic, false)]
     [InlineData(ClientAuthenticationMethods.None, true)]
@@ -234,11 +209,7 @@ public partial class ClientManagementTests
         await FetchDiscoveryAsync(createClient());
     }
 
-    /// <summary>
-    /// The authorization endpoint holds a client the host declares to PKCE by its kind, whatever it states: a public
-    /// web client with <see cref="ClientInfo.PkceRequired"/> false is refused a code without a code_challenge, and a
-    /// confidential web client stating the same is served.
-    /// </summary>
+    // The authorization endpoint holds a declared client to PKCE by its kind, whatever PkceRequired states.
     [Theory]
     [InlineData(ClientAuthenticationMethods.None, false)]
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic, true)]
@@ -283,9 +254,6 @@ public partial class ClientManagementTests
             Assert.Equal(ErrorCodes.InvalidRequest, query[ResponseParameters.Error]);
     }
 
-    /// <summary>
-    /// A public native client with one redirect URI and the authorization code grant.
-    /// </summary>
     private static JsonObject NativeClientMetadata(string clientName, string redirectUri) => new()
     {
         [RequestMembers.ClientName] = clientName,

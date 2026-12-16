@@ -11,20 +11,12 @@ using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// Keeps the level and message of every entry logged, so a test can tell whether anything was logged as an error.
-/// </summary>
 internal sealed class LevelRecordingLoggerProvider : ILoggerProvider
 {
-    /// <summary>
-    /// Every entry logged, with its level, the category of the logger that wrote it, and its message.
-    /// </summary>
     public ConcurrentQueue<(LogLevel Level, string Category, string Message)> Entries { get; } = new();
 
-    /// <inheritdoc />
     public ILogger CreateLogger(string categoryName) => new Recorder(Entries, categoryName);
 
-    /// <inheritdoc />
     public void Dispose()
     {
         // Nothing is held

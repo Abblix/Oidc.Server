@@ -19,14 +19,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication.Validation;
 
-/// <summary>
-/// CIBA Core 1.0 section 7.1: "the binding_message value SHOULD be relatively short and use a limited set of plain text
-/// characters"; section 13 answers one "invalid or unacceptable for use in the context of the given request" with
-/// invalid_binding_message.
-/// </summary>
+// CIBA Core 1.0 section 7.1: binding_message SHOULD be short, of a limited set of plain text characters.
+// Section 13 answers an unacceptable one with invalid_binding_message.
 public class BindingMessageValidatorTests
 {
-    /// <summary>An emoji outside the Basic Multilingual Plane: one code point, two UTF-16 code units.</summary>
+    // An emoji outside the Basic Multilingual Plane: one code point, two UTF-16 code units.
     private const string Emoji = "\U0001F600";
 
     private static readonly int DefaultMaximum = new BackChannelAuthenticationOptions().MaximumBindingMessageLength;
@@ -47,10 +44,7 @@ public class BindingMessageValidatorTests
         return new BindingMessageValidator(Options.Create(options)).ValidateAsync(SingleIssuer.Tenant, context);
     }
 
-    /// <summary>
-    /// A short message of plain text is accepted whatever its script, and so is a request without one: an emoji with a
-    /// skin-tone modifier (Sk) or a variation selector (Mn) included, as the OIDF suite's message begins.
-    /// </summary>
+    // The OIDF suite's message begins with an emoji, so modifiers (Sk) and variation selectors (Mn) must pass.
     [Theory]
     [InlineData(null)]
     [InlineData("W4SCT")]
@@ -65,10 +59,6 @@ public class BindingMessageValidatorTests
         Assert.Null(await ValidateAsync(bindingMessage));
     }
 
-    /// <summary>
-    /// The length is counted in code points: as many emoji as the maximum, twice as many UTF-16 code units, are
-    /// accepted, and one more is refused.
-    /// </summary>
     [Fact]
     public async Task TheLength_IsCountedInCodePoints()
     {
@@ -78,9 +68,6 @@ public class BindingMessageValidatorTests
         Assert.Equal(ErrorCodes.InvalidBindingMessage, (await ValidateAsync(longest + Emoji))?.Error);
     }
 
-    /// <summary>
-    /// A message one code point past the maximum a host set is refused, and one at it accepted.
-    /// </summary>
     [Fact]
     public async Task AMessageLongerThanTheHostsMaximum_IsRefused()
     {
@@ -88,11 +75,7 @@ public class BindingMessageValidatorTests
         Assert.Equal(ErrorCodes.InvalidBindingMessage, (await ValidateAsync("123456", maximumLength: 5))?.Error);
     }
 
-    /// <summary>
-    /// A code point of a category that may make a device show text other than the one sent is refused: control (Cc),
-    /// a line break and a tab included; format (Cf), a bidirectional override, a zero-width space and the zero-width
-    /// joiner of a composed emoji included; private use (Co); unassigned (Cn); line and paragraph separators (Zl, Zp).
-    /// </summary>
+    // A category that may make a device show text other than the one sent is refused.
     [Theory]
     [InlineData("Approve\npayment")]
     [InlineData("Approve\tpayment")]
@@ -111,10 +94,8 @@ public class BindingMessageValidatorTests
         Assert.Equal(ErrorCodes.InvalidBindingMessage, (await ValidateAsync(bindingMessage))?.Error);
     }
 
-    /// <summary>
-    /// An unpaired surrogate (Cs), high or low, is refused rather than read as a replacement character. Built in the
-    /// test rather than given as theory data, which a string that is not valid UTF-16 does not survive serialized.
-    /// </summary>
+    // Built here rather than given as theory data: a string that is not valid UTF-16 does not survive
+    // serialization.
     [Fact]
     public async Task AMessageCarryingAnUnpairedSurrogate_IsRefused()
     {

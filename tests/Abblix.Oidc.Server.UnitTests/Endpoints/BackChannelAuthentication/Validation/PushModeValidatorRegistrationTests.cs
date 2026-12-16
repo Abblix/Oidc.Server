@@ -23,17 +23,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication.Validation;
 
-/// <summary>
-/// Pins that <see cref="PushModeValidator"/> participates in the CIBA backchannel
-/// authentication validation pipeline that <c>AddOidcServices</c> wires up. Without the
-/// registration the validator is dead code and push-mode requests are never checked for
-/// the mandatory notification endpoint at request time. The pipeline is resolved through
-/// DI and the composed validator set is inspected directly, so the test reflects the real
-/// pipeline a host runs (the individual validators are captured inside the composite by
-/// <c>Compose()</c>, not left as service descriptors). <see cref="PingModeValidator"/> is
-/// asserted alongside as a methodology anchor - it is registered, so the test distinguishes
-/// "validator missing" from "inspection technique broken".
-/// </summary>
+// Without the registration push-mode requests go unchecked for the notification endpoint.
+// PingModeValidator is asserted too, telling a missing validator apart from a broken inspection.
 public class PushModeValidatorRegistrationTests
 {
     [Fact]
@@ -48,10 +39,8 @@ public class PushModeValidatorRegistrationTests
         Assert.Contains(validators, v => v is PushModeValidator);
     }
 
-    /// <summary>
-    /// The essential acr reader runs in the backchannel pipeline, so a malformed requirement is refused on
-    /// arrival and the host is handed the levels it has to meet.
-    /// </summary>
+    // Wired so a malformed essential acr requirement is refused on arrival,
+    // and the host is handed the levels it has to meet.
     [Fact]
     public void AddOidcServices_WiresTheRequiredAcrReaderIntoTheBackChannelPipeline()
     {
@@ -64,10 +53,8 @@ public class PushModeValidatorRegistrationTests
     private static IBackChannelAuthenticationContextValidator[] ExtractComposedValidators(
         IBackChannelAuthenticationContextValidator composite)
     {
-        // Compose() removes the individual IBackChannelAuthenticationContextValidator
-        // descriptors and captures them inside the composite's constructor-injected array,
-        // so the only way to observe the real pipeline is to read that array back. Locate it
-        // by field type rather than by the compiler-generated capture-field name.
+        // Compose() replaces the individual validator descriptors with a composite, so its injected array is read back,
+        // located by field type rather than by the compiler-generated name.
         var field = composite.GetType()
             .GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
             .Single(f => f.FieldType == typeof(IBackChannelAuthenticationContextValidator[]));
@@ -79,9 +66,8 @@ public class PushModeValidatorRegistrationTests
     {
         var services = new ServiceCollection();
 
-        // Host-level prerequisites every real ASP.NET host registers (the DI analog of
-        // AddLogging): memory-backed caches for Storages, and stubbed host-supplied services
-        // the CIBA validator pipeline transitively touches.
+        // Host-level prerequisites every real ASP.NET host registers: memory-backed caches for the storages,
+        // and stubs for the host-supplied services the CIBA validator pipeline touches.
         services.AddDistributedMemoryCache();
         services.AddMemoryCache();
         services.AddSingleton(Mock.Of<IUserCredentialsAuthenticator>());

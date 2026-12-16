@@ -19,10 +19,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// The registration pipeline's step asks the one judge of the initial access token a host asks too, and only for a
-/// registration: an update is authorized by the registration access token.
-/// </summary>
+// Only a registration needs an initial access token: an update is authorized by the registration access token.
 public class InitialAccessTokenContextValidatorTests
 {
     private static readonly IReadOnlyList<string> Lines = [$"{TokenTypes.Bearer} the-token"];

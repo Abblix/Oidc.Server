@@ -24,16 +24,11 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.E2E.Tests;
 
-/// <summary>
-/// A server let run on an http issuer, for local development, is served over http: its endpoints do not send the
-/// client to https, which such a server does not listen on.
-/// </summary>
+// A server let run on an http issuer, for local development, does not listen on https, so its endpoints must
+// not send the client there.
 public sealed class HttpIssuerTests(HttpIssuerTests.HttpLetThroughFactory httpsFactory)
     : IClassFixture<HttpIssuerTests.HttpLetThroughFactory>
 {
-    /// <summary>
-    /// A server whose issuer is https still sends a request over http to https, with http issuers let through.
-    /// </summary>
     [Fact]
     public async Task Discovery_OfAnHttpsIssuer_ReachedOverHttp_IsRedirected()
     {
@@ -49,11 +44,8 @@ public sealed class HttpIssuerTests(HttpIssuerTests.HttpLetThroughFactory httpsF
         Assert.Equal(Uri.UriSchemeHttps, response.Headers.Location?.Scheme);
     }
 
-    /// <summary>
-    /// The keys of an http issuer are served over http. The keys rather than discovery, which the license of this
-    /// suite would refuse for an issuer it does not name, and the tenant from a store of the host's own, since the
-    /// license refuses at startup a tenant of the settings it does not name.
-    /// </summary>
+    // Keys, not discovery, which this suite's license refuses for an issuer it does not name. The tenant
+    // comes from the host's own store, as the license refuses at startup an unnamed tenant of the settings.
     [Fact]
     public async Task TheKeys_OfAnHttpIssuer_AreServedOverHttp()
     {
@@ -82,9 +74,6 @@ public sealed class HttpIssuerTests(HttpIssuerTests.HttpLetThroughFactory httpsF
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// The sample host, whose issuer is https, with http issuers let through.
-    /// </summary>
     public sealed class HttpLetThroughFactory : TestFactory
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -98,7 +87,6 @@ public sealed class HttpIssuerTests(HttpIssuerTests.HttpLetThroughFactory httpsF
         }
     }
 
-    /// <summary>A store of the host's own holding one tenant.</summary>
     private sealed class OneTenant(TenantDefinition tenant) : ITenantStore
     {
         public Task<IReadOnlyCollection<StoredTenant>> ListAsync(CancellationToken cancellationToken)

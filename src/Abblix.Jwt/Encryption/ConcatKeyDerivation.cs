@@ -46,9 +46,7 @@ internal static class ConcatKeyDerivation
     {
         var otherInfo = BuildOtherInfo(algorithmId, apu, apv, keySizeInBytes);
 
-        // Each round hashes (counter || Z || OtherInfo) per SP 800-56A section 5.8.1. The buffer is assembled
-        // once and only the leading 4-byte counter is rewritten per round, so Z (the shared secret) and
-        // OtherInfo are laid out after it.
+        // SP 800-56A section 5.8.1: each round hashes counter || Z || OtherInfo; only the leading counter is rewritten.
         var roundInput = new byte[sizeof(uint) + sharedSecretZ.Length + otherInfo.Length];
         sharedSecretZ.CopyTo(roundInput.AsSpan(sizeof(uint)));
         otherInfo.CopyTo(roundInput.AsSpan(sizeof(uint) + sharedSecretZ.Length));

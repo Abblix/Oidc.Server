@@ -24,25 +24,12 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// The CAEP Interoperability Profile's demand on a transmitter, driven through the dispatcher with the
-/// real policy rather than a stand-in, because the two live in packages that do not reference each other.
-/// </summary>
-/// <remarks>
-/// Section 3 of the profile opens "An implementation conforming to this profile MUST support at least one
-/// of the following use cases", and each of the three demands the same member: 3.1 "The reason_admin field
-/// of the event MUST be populated with a non-empty object", 3.2 and 3.3 "Transmitters MUST populate this
-/// value with a non-empty object". All three land on the TRANSMITTER; nothing obliges a receiver to reject
-/// an event without it, which is why the payload type stays permissive.
-/// </remarks>
+// CAEP Interoperability Profile Section 3 makes a TRANSMITTER populate reason_admin with a non-empty object
+// for all three use cases. No receiver must reject its absence, so the payload type stays permissive.
 public sealed class CaepInteropProfileDispatchTests
 {
     private const string Issuer = "https://tr.example.com";
 
-    /// <summary>
-    /// Each of the three use cases, because a policy that recognized only <c>session-revoked</c> would
-    /// pass a suite written for the event the specification happens to name first.
-    /// </summary>
     [Theory]
     [InlineData(CaepEventTypes.SessionRevoked)]
     [InlineData(CaepEventTypes.CredentialChange)]
@@ -56,18 +43,13 @@ public sealed class CaepInteropProfileDispatchTests
 
         Assert.Contains(eventType, refusal.Message);
 
-        // The distinguishing phrase, not merely the member's name: the "cannot be read" refusal carries
-        // the event type and the member too, so a row asserting those alone passes when a CAEP payload
-        // falls through to the wrong arm.
+        // The "cannot be read" refusal carries the event type and member too, so only this phrase shows that
+        // the payload did not fall through to the wrong arm.
         Assert.Contains("not a non-empty object", refusal.Message);
         Assert.Empty(await outbox.PendingAsync("receiver-a", "s-1", null, Cancellation));
     }
 
-    /// <summary>
-    /// An empty object is its own row. <c>{}</c> deserializes to a non-null empty dictionary and is emitted
-    /// as <c>"reason_admin": {}</c>, so a check testing only for absence would let it through - and the
-    /// specification says non-empty, not present.
-    /// </summary>
+    // An empty dictionary is emitted as "reason_admin": {}, which a check for absence alone lets through.
     [Fact]
     public async Task AnEventWhoseReasonAdminIsEmpty_IsRefused()
     {
@@ -83,14 +65,7 @@ public sealed class CaepInteropProfileDispatchTests
         Assert.Contains("not a non-empty object", refusal.Message);
     }
 
-    /// <summary>
-    /// An event carrying no payload at all is refused, which is the shape the issue was filed on.
-    /// </summary>
-    /// <remarks>
-    /// <c>SecurityEventDescriptor.Payload</c> is nullable and the builder has a branch for it, so a host
-    /// emitting <c>session-revoked</c> with nothing attached is emitting exactly the non-conformant event
-    /// this policy exists to stop - and every other refusing row here passes a payload.
-    /// </remarks>
+    // SecurityEventDescriptor.Payload is nullable, so a host can emit session-revoked with nothing attached.
     [Fact]
     public async Task AnEventWithNoPayloadAtAll_IsRefused()
     {
@@ -106,22 +81,13 @@ public sealed class CaepInteropProfileDispatchTests
                 },
                 Cancellation));
 
-        // The distinguishing phrase. Without it the row passes when the null arm is deleted and the event
-        // falls through to "a payload of type '' cannot be read" - a sentence naming a type that is not
-        // there, for an event that simply carries nothing.
+        // Without this phrase a deleted null arm passes, answering "a payload of type '' cannot be read".
         Assert.Contains("not a non-empty object", refusal.Message);
         Assert.Empty(await outbox.PendingAsync("receiver-a", "s-1", null, Cancellation));
     }
 
-    /// <summary>
-    /// A member that is present and non-empty but not an object is refused for what it IS, not for being
-    /// absent.
-    /// </summary>
-    /// <remarks>
-    /// Reachable only through the relayed arm, since a wrongly typed member on a typed payload fails at
-    /// deserialization. Saying "absent or empty" of a member sitting right there sends a host debugging
-    /// its relay upstream to look for something that is not missing.
-    /// </remarks>
+    // Only a relayed payload reaches this: a typed one fails at deserialization. "Absent" would send the
+    // host hunting upstream for a member that is there.
     [Theory]
     [InlineData("\"a message\"")]
     [InlineData("[\"en\"]")]
@@ -143,15 +109,8 @@ public sealed class CaepInteropProfileDispatchTests
         Assert.DoesNotContain("absent", refusal.Message);
     }
 
-    /// <summary>
-    /// A claimed use case the profile does not define is refused at construction, not at dispatch.
-    /// </summary>
-    /// <remarks>
-    /// Left unchecked, it would produce a policy that is registered, resolvable, consulted on every event
-    /// and refuses nothing - the quietly non-conformant transmitter this class exists to prevent, reached
-    /// by a typo or by the profile's own prose, which names its use cases <c>session-revoked</c> rather
-    /// than by event type URI. That value is the row.
-    /// </remarks>
+    // An unchecked claim gives a policy that refuses nothing. The profile's prose names use cases by short
+    // name such as session-revoked, not by event type URI.
     [Theory]
     [InlineData("session-revoked")]
     [InlineData("sesion-revoked")]
@@ -159,23 +118,15 @@ public sealed class CaepInteropProfileDispatchTests
     [InlineData("")]
     public void AClaimedUseCaseTheProfileDoesNotDefine_IsRefusedAtConstruction(string? claimed)
     {
-        // The array is what a configuration binder produces, so a null element is a shape a host reaches
-        // without writing one: a JSON array carrying a null, or a missing key read into the array. It sat
-        // in the first position deliberately - a search that returns the offending ELEMENT cannot tell a
-        // null it found from nothing at all, so a null here used to silence the guard for everything
-        // after it.
+        // A configuration binder can produce a null element. It goes first: a search returning the offending
+        // ELEMENT cannot tell a found null from nothing.
         var refusal = Assert.Throws<ArgumentException>(
             () => new CaepInteropProfilePolicy(claimed!, "sesion-change"));
 
-        // The value, not merely the list of valid ones - which the same message prints, so asserting a
-        // valid URI passes with the offending value dropped from the sentence entirely.
+        // The message also lists the valid URIs, so assert the offending value itself.
         Assert.Contains(claimed is null ? "<null>" : $"'{claimed}'", refusal.Message);
     }
 
-    /// <summary>
-    /// A null ahead of a real typo does not swallow it: the FIRST value the profile does not define is
-    /// the one named.
-    /// </summary>
     [Fact]
     public void ANullAheadOfATypo_DoesNotSwallowIt()
     {
@@ -203,14 +154,7 @@ public sealed class CaepInteropProfileDispatchTests
         Assert.Single(await outbox.PendingAsync("receiver-a", "s-1", null, Cancellation));
     }
 
-    /// <summary>
-    /// The control that keeps every existing deployment working: the profile is a claim a deployment makes,
-    /// not a fact about the library, so a host that registered no policy dispatches what it always did.
-    /// </summary>
-    /// <remarks>
-    /// Without this row, making the check unconditional would satisfy every other row here and break each
-    /// transmitter that never claimed the profile.
-    /// </remarks>
+    // The profile is a claim a deployment makes, so a host that registered no policy is unaffected.
     [Fact]
     public async Task WithNoPolicyRegistered_TheSameEventIsDispatched()
     {
@@ -223,10 +167,7 @@ public sealed class CaepInteropProfileDispatchTests
         Assert.Single(await outbox.PendingAsync("receiver-a", "s-1", null, Cancellation));
     }
 
-    /// <summary>
-    /// An event type the profile says nothing about is dispatched with the policy on. The profile's Section
-    /// 3 names three use cases; CAEP 1.0 defines more, and the rule belongs to the three.
-    /// </summary>
+    // Profile Section 3 names three use cases; CAEP 1.0 defines more event types.
     [Fact]
     public async Task AnEventTypeOutsideTheProfilesUseCases_IsUntouched()
     {
@@ -240,16 +181,8 @@ public sealed class CaepInteropProfileDispatchTests
         Assert.Single(await outbox.PendingAsync("receiver-a", "s-1", null, Cancellation));
     }
 
-    /// <summary>
-    /// The framework's own door is not judged, and that is a decision rather than an oversight.
-    /// </summary>
-    /// <remarks>
-    /// It carries verification and stream-updated events, minted by this library and reached through a
-    /// receiver's own request. Its callers write state first - the verification throttle, the stream
-    /// status - so a refusal there would fire mid-operation and turn a conformant receiver's verification
-    /// request into a fault, breaking the very profile the policy was registered to claim. A policy speaks
-    /// about what the HOST asks this transmitter to emit.
-    /// </remarks>
+    // Deliberately not judged: callers of this door write state first, so a refusal would fault a receiver's
+    // verification request mid-operation. A policy judges what the HOST emits.
     [Fact]
     public async Task TheFrameworksOwnDoor_IsNotJudged()
     {
@@ -265,21 +198,7 @@ public sealed class CaepInteropProfileDispatchTests
         Assert.Single(await outbox.PendingAsync("receiver-a", "s-1", null, Cancellation));
     }
 
-    /// <summary>
-    /// A relayed event is judged by what its JSON carries, not by which C# class holds it.
-    /// </summary>
-    /// <remarks>
-    /// An event of an unregistered type arrives as raw JSON and can be re-dispatched. Judging it by its
-    /// class would refuse a fully conformant event while telling its owner it carries no
-    /// <c>reason_admin</c> - a statement about contents nothing had read. The pair is the point: same
-    /// class, opposite verdicts, decided by the member.
-    /// </remarks>
-    /// <remarks>
-    /// The empty-object row is its own, and it is what holds the relayed arm's NON-EMPTY half: with only
-    /// an absent member and a populated one, weakening <c>is JsonObject { Count: &gt; 0 }</c> to
-    /// <c>is JsonObject</c> leaves the whole suite green, because the typed arm's holder cannot see the
-    /// relayed one.
-    /// </remarks>
+    // An unregistered event type arrives as raw JSON: it is judged by its member, not its C# class.
     [Theory]
     [InlineData(RelayedMember.Populated)]
     [InlineData(RelayedMember.Absent)]
@@ -313,14 +232,7 @@ public sealed class CaepInteropProfileDispatchTests
         }
     }
 
-    /// <summary>
-    /// A payload this policy cannot read is refused, and told so in those words.
-    /// </summary>
-    /// <remarks>
-    /// The third answer, and it needs its own message. Saying "this event carries none" of a payload
-    /// nothing read is a false statement about contents, and it sends a host looking for a member that may
-    /// well be there.
-    /// </remarks>
+    // Needs its own message: "carries none" would be a false statement about contents nothing read.
     [Fact]
     public async Task APayloadThisPolicyCannotRead_IsRefusedInThoseWords()
     {
@@ -335,15 +247,8 @@ public sealed class CaepInteropProfileDispatchTests
         Assert.Contains(nameof(HostsOwnPayload), refusal.Message);
     }
 
-    /// <summary>
-    /// A deployment claiming one use case may still emit the others as plain CAEP 1.0 events.
-    /// </summary>
-    /// <remarks>
-    /// The profile's Section 1 says so outright: "Support for all use cases listed herein is not required
-    /// in order to be considered compliant with this profile. An implementation can choose specific use
-    /// cases to support." Enforcing all three on a deployment that claimed one refuses an event both
-    /// documents permit, and the only escape would have been to drop enforcement on the claimed one too.
-    /// </remarks>
+    // Profile Section 1: "Support for all use cases listed herein is not required in order to be considered
+    // compliant with this profile", so only claimed use cases are enforced.
     [Fact]
     public async Task AnUnclaimedUseCase_IsLeftToCaep10()
     {
@@ -358,17 +263,8 @@ public sealed class CaepInteropProfileDispatchTests
         Assert.Single(await outbox.PendingAsync("receiver-a", "s-1", null, Cancellation));
     }
 
-    /// <summary>
-    /// The policy reaches the dispatcher the container builds, which is the only dispatcher a real
-    /// deployment ever holds.
-    /// </summary>
-    /// <remarks>
-    /// Every other test here that dispatches builds the dispatcher by hand, so all of them would pass over
-    /// a policy the container never injects - a registration nobody resolves reads exactly like a working
-    /// feature. The row that registers the policy resolves it the way a host does, and the row that
-    /// registers none asserts the optional dependency stays optional: a container with nothing registered
-    /// must still produce a dispatcher.
-    /// </remarks>
+    // Built by the container, as a real deployment builds it: a registered policy is injected, and none is
+    // required.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -409,16 +305,13 @@ public sealed class CaepInteropProfileDispatchTests
         }
     }
 
-    /// <summary>What a relayed payload's <c>reason_admin</c> looks like on the wire.</summary>
     public enum RelayedMember
     {
-        /// <summary>A non-empty object, which is what the profile asks a transmitter for.</summary>
         Populated,
 
-        /// <summary>No member at all.</summary>
         Absent,
 
-        /// <summary>The member present and empty, which CAEP 1.0 Section 2 refuses on its own.</summary>
+        // The member present and empty, which CAEP 1.0 Section 2 refuses on its own.
         EmptyObject,
     }
 
@@ -429,9 +322,8 @@ public sealed class CaepInteropProfileDispatchTests
         CaepEventTypes.SessionRevoked => new SessionRevokedPayload(),
         CaepEventTypes.CredentialChange => new CredentialChangePayload
         {
-            // Required by CAEP 1.0 Section 3.3.1, which is why the compiler holds them. The profile
-            // says something weaker about the pair - "Transmitters MAY generate any allowable value of
-            // this field" - and something stronger about reason_admin, which is the member nothing held.
+            // Required by CAEP 1.0 Section 3.3.1. Of the two the profile says only "Transmitters MAY generate
+            // any allowable value of this field".
             CredentialType = CredentialChangePayload.CredentialTypes.Password,
             ChangeType = CredentialChangePayload.ChangeTypes.Revoke,
         },
@@ -487,6 +379,6 @@ public sealed class CaepInteropProfileDispatchTests
             stream);
     }
 
-    /// <summary>A payload of the host's own, which this policy has no way to read.</summary>
+    // A payload of the host's own, which this policy has no way to read.
     private sealed class HostsOwnPayload : IEventPayload;
 }

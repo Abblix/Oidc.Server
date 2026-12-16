@@ -30,8 +30,6 @@ public class MtlsUserInfoValidator : IMtlsUserInfoValidator
     {
         if (accessToken.Payload.Confirmation?.CertificateSha256Thumbprint is not { } committed)
         {
-            // Not certificate-bound (no cnf.x5t#S256). Bearer / DPoP-only tokens are handled
-            // by their own paths; nothing to enforce here.
             return null;
         }
 

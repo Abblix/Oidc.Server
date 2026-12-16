@@ -26,11 +26,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
-/// <summary>
-/// Pins how a request asking to choose an account is answered: the session the end user picked on the page goes on
-/// alone, a login asked beside it is answered by an authentication on that page, sessions all picked since are asked
-/// for again under a new stamp, and a session the request's filters left out sends the end user to log in.
-/// </summary>
 public class AuthSessionSelectorTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 6, 12, 0, 0, TimeSpan.Zero);
@@ -109,9 +104,6 @@ public class AuthSessionSelectorTests
         Assert.Equal(2, selection.Users.Length);
     }
 
-    /// <summary>
-    /// Picking a session authenticated before the page answers the selection but not a login asked beside it.
-    /// </summary>
     [Fact]
     public async Task PickingASessionAuthenticatedEarlier_LeavesTheLoginToCome()
     {
@@ -130,10 +122,6 @@ public class AuthSessionSelectorTests
         Assert.IsType<LoginRequired>(response);
     }
 
-    /// <summary>
-    /// With no session at all, the selection page that sends the end user to sign in stamps the login asked beside
-    /// it too, so the authentication done there answers both.
-    /// </summary>
     [Fact]
     public async Task WithoutAnySession_TheSelectionPageStampsTheLoginAskedBesideIt()
     {
@@ -146,10 +134,7 @@ public class AuthSessionSelectorTests
         Assert.Empty(selection.Users);
     }
 
-    /// <summary>
-    /// A login page shown before the selection page keeps its own stamp, so the authentication done on it still
-    /// answers the login once the end user has chosen the account.
-    /// </summary>
+    // The earlier stamp stands, so the authentication done on that page still answers the login.
     [Fact]
     public async Task TheSelectionPage_KeepsAnEarlierLoginStamp()
     {
@@ -165,10 +150,7 @@ public class AuthSessionSelectorTests
         Assert.Equal(PageShownAt, selection.Model.Prompted![Prompts.Login]);
     }
 
-    /// <summary>
-    /// A session the request's filters leave out could not get past them by being chosen again, so the end user is
-    /// sent to log in rather than round the selection page.
-    /// </summary>
+    // A filtered-out session cannot pass the filters by being chosen again, so the end user logs in.
     [Fact]
     public async Task ASessionTheFiltersLeftOut_SendsToLogin()
     {
@@ -180,10 +162,7 @@ public class AuthSessionSelectorTests
         Assert.IsType<LoginRequired>(response);
     }
 
-    /// <summary>
-    /// The login page a filtered-out session leads to stamps the login asked and leaves the account selection
-    /// unstamped: a login page may sign the end user in without asking anything, so it does not answer a selection.
-    /// </summary>
+    // A login page may sign the end user in without asking anything, so it answers no selection.
     [Theory]
     [InlineData(Prompts.SelectAccount, Prompts.Login)]
     [InlineData(Prompts.SelectAccount)]
@@ -198,10 +177,6 @@ public class AuthSessionSelectorTests
         Assert.False(login.Model.Prompted?.ContainsKey(Prompts.SelectAccount) ?? false);
     }
 
-    /// <summary>
-    /// After the login page, the account the end user signed in to there is offered on the selection page rather
-    /// than taken as chosen, whatever the login page did to sign them in.
-    /// </summary>
     [Theory]
     [InlineData(Prompts.SelectAccount, Prompts.Login)]
     [InlineData(Prompts.SelectAccount)]
@@ -220,16 +195,9 @@ public class AuthSessionSelectorTests
         Assert.Equal([signedIn.SessionId], selection.Users.Select(user => user.SessionId));
     }
 
-    /// <summary>
-    /// How long after the server sent the end user to a page the request comes back with the session authenticated
-    /// there: longer than any max_age the rows below set.
-    /// </summary>
+    // Longer than any max_age the tests set.
     private static readonly TimeSpan LoginTook = TimeSpan.FromMinutes(1);
 
-    /// <summary>
-    /// The page the request is sent to first, the session the end user authenticates there, and the answer to the
-    /// request coming back <see cref="LoginTook"/> later, past its max_age.
-    /// </summary>
     private async Task<Abblix.Utils.Result<AuthSession, Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse>> ComeBackAfterTheLoginAsync(
         string[] prompt,
         TimeSpan? maxAge,
@@ -244,12 +212,8 @@ public class AuthSessionSelectorTests
         return await SelectAsync(prompt, sentToPage.Model.Prompted, maxAge, clientInfo, authenticatedThere);
     }
 
-    /// <summary>
-    /// OpenID Connect Core 1.0 section 3.1.2.1 has the server attempt to re-authenticate an end user authenticated
-    /// longer ago than max_age; a session authenticated on the login page the request was sent to is that
-    /// re-authentication, so it answers the request however long the login took. max_age=0, which the same section
-    /// calls equivalent to prompt=login, leaves no other session to answer it.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 3.1.2.1: authenticating on the login page the request was sent
+    // to is the re-authentication max_age asks for, however long the login took.
     [Theory]
     [InlineData(1)]
     [InlineData(0)]
@@ -264,10 +228,8 @@ public class AuthSessionSelectorTests
         Assert.Equal("fresh", session.SessionId);
     }
 
-    /// <summary>
-    /// The client's registered default_max_age (OpenID Connect Dynamic Client Registration 1.0 section 2) stands for
-    /// an absent max_age, so a session authenticated on the login page answers it alike.
-    /// </summary>
+    // default_max_age (OpenID Connect Dynamic Client Registration 1.0 section 2) stands for an absent
+    // max_age.
     [Fact]
     public async Task ASessionAuthenticatedOnTheLoginPage_AnswersDefaultMaxAge_HoweverLongTheLoginTook()
     {
@@ -280,9 +242,6 @@ public class AuthSessionSelectorTests
         Assert.Equal("fresh", session.SessionId);
     }
 
-    /// <summary>
-    /// prompt=login beside max_age is answered by the one login both ask for.
-    /// </summary>
     [Fact]
     public async Task PromptLoginBesideMaxAge_IsAnsweredByOneLogin()
     {
@@ -295,10 +254,6 @@ public class AuthSessionSelectorTests
         Assert.Equal("fresh", session.SessionId);
     }
 
-    /// <summary>
-    /// The account created on the registration page answers max_age as a login does: the end user authenticated
-    /// there for this request.
-    /// </summary>
     [Fact]
     public async Task AnAccountCreatedOnTheRegistrationPage_AnswersMaxAge_HoweverLongTheCreationTook()
     {
@@ -309,10 +264,6 @@ public class AuthSessionSelectorTests
         Assert.Equal("fresh", session.SessionId);
     }
 
-    /// <summary>
-    /// With nobody signed in the account selection page is where the end user signs in, and a session authenticated
-    /// there answers max_age without a second login.
-    /// </summary>
     [Fact]
     public async Task ASessionAuthenticatedOnTheSelectionPage_AnswersMaxAge_HoweverLongTheSignInTook()
     {
@@ -323,11 +274,6 @@ public class AuthSessionSelectorTests
         Assert.Equal("fresh", session.SessionId);
     }
 
-    /// <summary>
-    /// A session authenticated on the login page answers max_age but not an authentication level the request
-    /// requires: one recording no level, or none of those required, is still left out, and the end user is sent to log
-    /// in again.
-    /// </summary>
     [Fact]
     public async Task ASessionAuthenticatedOnTheLoginPage_WithoutTheRequiredLevel_IsStillLeftOut()
     {
@@ -340,10 +286,6 @@ public class AuthSessionSelectorTests
         Assert.IsType<LoginRequired>(response);
     }
 
-    /// <summary>
-    /// A session authenticated before the server sent the end user to log in is no answer to the login, so max_age
-    /// still leaves it out and the end user is sent to log in again.
-    /// </summary>
     [Fact]
     public async Task ASessionAuthenticatedBeforeTheLoginPage_IsStillLeftOutByMaxAge()
     {
@@ -357,10 +299,6 @@ public class AuthSessionSelectorTests
         Assert.IsType<LoginRequired>(response);
     }
 
-    /// <summary>
-    /// A silent request whose only session max_age leaves out cannot show a login page, so it is answered with
-    /// login_required.
-    /// </summary>
     [Fact]
     public async Task ASilentRequest_WithAnExpiredSession_IsAnsweredLoginRequired()
     {
@@ -372,11 +310,8 @@ public class AuthSessionSelectorTests
         Assert.Equal(ErrorCodes.LoginRequired, Assert.IsType<AuthorizationError>(response).Error);
     }
 
-    /// <summary>
-    /// A request naming its end user by the pseudonym a pairwise client knows selects that end user's session, and
-    /// the pseudonym is the one of the tenant the request is served at: the converter answers it for that tenant
-    /// alone. Both parameters naming an end user, id_token_hint and a requested sub claim, bind alike.
-    /// </summary>
+    // The pairwise pseudonym is the one of the serving tenant; id_token_hint and a requested sub claim
+    // bind alike.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

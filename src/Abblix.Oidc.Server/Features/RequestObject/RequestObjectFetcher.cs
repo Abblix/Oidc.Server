@@ -142,18 +142,14 @@ public partial class RequestObjectFetcher(
         JsonObject payload)
         where T : class
     {
-        // Strict RFC 9101 section 6.3 processing - only the request object's parameters are used and anything
-        // passed outside it is ignored - applies when the host turns it on globally or the client's
-        // security profile (FAPI 2.0, FAPI 1.0 Advanced) mandates it. Otherwise the OpenID Connect Core section 6.1 merge
-        // semantics bind the payload over the outer request. The OAuth-syntax client_id/response_type
-        // duplicates are cross-checked against the result by the authorization-endpoint adapter in both.
+        // RFC 9101 section 6.3 strict processing ignores outside parameters when the host or the client's profile asks;
+        // otherwise the OpenID Connect Core section 6.1 merge applies.
         var strict = options.Value.IgnoreParametersOutsideRequestObject
             || SecurityProfileRequirements.For(issuer, tenant.DefaultSecurityProfile)
                 .RequireStrictRequestObjectProcessing;
 
-        // Served the client's default, an object leaving its scope to the parameters outside it would be answered with a
-        // scope it never named, while FAPI 1.0 Part 2 section 5.2.2 has the server "only use the parameters included in
-        // the signed request object"
+        // Otherwise a scope named only outside would get the client's default, though FAPI 1.0 Part 2 section 5.2.2
+        // takes only the signed object's parameters.
         if (strict && StrictProcessing.WhyRefused(payload) is { } refusal)
             return InvalidRequestObject(refusal);
 
@@ -176,9 +172,7 @@ public partial class RequestObjectFetcher(
 
         if (strict)
         {
-            // In strict mode (RFC 9101 section 6.3) parameters passed outside the request object are silently
-            // dropped, so they are surfaced for an operator to see a client sending parameters that never
-            // take effect
+            // Strict mode drops outside parameters silently, so an operator is told which never take effect.
             var ignored = StrictProcessing.IgnoredOutsideParameters(request, requestObject, payload);
             if (ignored.Count > 0)
                 LogParametersOutsideRequestObjectIgnored(string.Join(", ", ignored));
@@ -210,13 +204,8 @@ public partial class RequestObjectFetcher(
         string requestObject,
         Func<ClientInfo, string?>? requiredSigningAlgorithm)
     {
-        // Always validate issuer when present (but accept missing issuer)
-        // Always validate signatures when present (ValidateIssuerSigningKey)
-        // Always validate lifetime (exp/nbf claims) if present
-        // RFC 9101 section 4 / OIDC Core section 6.1: the aud of a request object SHOULD be the OP's issuer
-        // identifier - when the object carries an audience, it must name that issuer (a request object
-        // minted for a different OP must not be replayable here); an absent aud stays accepted.
-        // Only require signed tokens when RequireSignedRequestObject is true
+        // aud is checked only when present (RFC 9101 section 4, OIDC Core section 6.1): none is accepted, another OP's
+        // is not. Signatures are demanded only under RequireSignedRequestObject.
         var validationOptions = ValidationOptions.ValidateIssuer |
                                 ValidationOptions.ValidateIssuerSigningKey |
                                 ValidationOptions.ValidateLifetime |
@@ -228,9 +217,8 @@ public partial class RequestObjectFetcher(
         using var scope = serviceProvider.CreateScope();
         var tokenValidator = scope.ServiceProvider.GetRequiredService<IClientJwtValidator>();
 
-        // The client the request names outside the object is known before the object is read, so its profile bounds
-        // every layer of it up front rather than once the object names its client (FAPI 1.0 Part 2 section 8.6.1)
-        // The type is judged below, where a refusal speaks the request object's error vocabulary
+        // The client named outside is known first, so its profile bounds every layer (FAPI 1.0 Part 2 section 8.6.1).
+        // The type is judged below, in the request object's error vocabulary.
         var result = await tokenValidator.ValidateAsync(
             tenant,
             namedClient,
@@ -247,9 +235,7 @@ public partial class RequestObjectFetcher(
                 if (RequestObjectHeaderRules.WhyRefused(validJwt.Token, validJwt.Client, profile) is { } headerRefusal)
                     return new OidcError(ErrorCodes.InvalidRequestObject, headerRefusal);
 
-                // Pin the request object's alg to what the resolved client registered for this
-                // request-object kind. The signature is already verified; this rejects a request
-                // object signed with a different (e.g. weaker) algorithm than the client registered.
+                // Pins the algorithm to the one the client registered, so it cannot use a weaker one its key supports.
                 var requiredAlgorithm = requiredSigningAlgorithm?.Invoke(validJwt.Client);
                 if (requiredAlgorithm.HasValue() &&
                     !string.Equals(validJwt.Token.Header.Algorithm, requiredAlgorithm, StringComparison.Ordinal))
@@ -261,9 +247,8 @@ public partial class RequestObjectFetcher(
                         "The request object signing algorithm does not match the client's registered algorithm");
                 }
 
-                // FAPI 1.0 Part 2 section 5.2.2: a profile may require nbf, exp
-                // and the issuer as aud, and bound the first two. Judged here rather than handed to the validator,
-                // because the profile belongs to the client, known only once the validator has finished.
+                // FAPI 1.0 Part 2 section 5.2.2 claims are judged here, as the profile is the client's, known only after
+                // validation.
                 var profileRefusal = RequestObjectProfileRules.WhyRefused(
                     profile,
                     validJwt.Token.Payload,

@@ -9,31 +9,16 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using Abblix.Utils.Validation;
 
-// Aliased because .NET ships its own AllowedValuesAttribute in System.ComponentModel.DataAnnotations, and
-// an unqualified name here binds to whichever is in scope. The two are not interchangeable: the framework's
-// judges a single value against a set of objects, this one also flattens arrays and arrays of arrays, which
-// is the shape a response_type or scope list arrives in.
+// Aliased: .NET ships its own AllowedValuesAttribute in System.ComponentModel.DataAnnotations, which does not
+// flatten the arrays a response_type or scope list arrives in.
 using AllowedValuesAttribute = Abblix.Utils.Validation.AllowedValuesAttribute;
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// The three validation attributes, each on the shapes a request can actually carry.
-/// </summary>
-/// <remarks>
-/// These decide whether a value that arrived from outside is allowed to go further, and they had no tests
-/// of their own. An attribute that accepts what it should refuse fails silently by construction: the
-/// request proceeds, and whatever the value breaks does so somewhere else entirely.
-/// Each case in this class is a value shape a real request produces - a missing member, an empty string, a
-/// relative address, an array with a hole in it - rather than a sampling of the type system.
-/// </remarks>
 public class ValidationAttributeTests
 {
-    /// <summary>
-    /// A reflection target, not a subject: the attributes read the member's own metadata to name it in a
-    /// refusal, so the test needs one member carrying a wire name and one without. The values are never
-    /// read - what is validated is passed to the attribute directly.
-    /// </summary>
+    // A reflection target: the attributes read a member's metadata to name it in a refusal, while the value judged is
+    // passed to them directly.
     private sealed class Model
     {
         [JsonPropertyName("redirect_uri")]
@@ -48,11 +33,8 @@ public class ValidationAttributeTests
     private static ValidationResult? Validate(ValidationAttribute attribute, object? value, string member)
         => attribute.GetValidationResult(value, ContextFor(member));
 
-    /// <summary>
-    /// An absent or empty value is not the concern of this attribute: whether a member is required is a
-    /// separate question, asked by a separate attribute, and answering it here would refuse a request that
-    /// simply left an optional member out.
-    /// </summary>
+    // Whether a member is required is a separate attribute's question: answering it here would refuse a request that
+    // left an optional member out.
     [Fact]
     public void AnAbsoluteUri_TreatsAbsenceAsSomeoneElsesQuestion()
     {
@@ -83,10 +65,7 @@ public class ValidationAttributeTests
         Assert.Contains("not absolute", result.ErrorMessage, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// When a scheme is demanded, another one is refused by name. This is the check behind "https only",
-    /// so the case that matters is the one where the address is perfectly well formed and simply plain.
-    /// </summary>
+    // This is the check behind "https only", so the case that matters is a well formed address that is simply plain.
     [Fact]
     public void AnAbsoluteUri_RefusesAnotherSchemeWhenOneIsDemanded()
     {
@@ -110,13 +89,7 @@ public class ValidationAttributeTests
         Assert.Contains(nameof(Int32), result.ErrorMessage, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The message names the member as it appears on the wire, not as it is spelled in C#.
-    /// </summary>
-    /// <remarks>
-    /// A refusal is read by whoever sent the request, and they sent <c>redirect_uri</c>. Naming the
-    /// property instead would describe an object they have never seen.
-    /// </remarks>
+    // A refusal is read by whoever sent the request, who sent redirect_uri and has never seen the C# property.
     [Fact]
     public void AnAbsoluteUri_NamesTheMemberByItsWireName()
     {
@@ -126,11 +99,8 @@ public class ValidationAttributeTests
         Assert.Contains("redirect_uri", result.ErrorMessage, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The values guarded here are protocol names from IANA registries, and those are case-sensitive - the
-    /// registration template in RFC 7636 section 6.2.1 says so in as many words. A differently-cased value is
-    /// therefore a value the client did not send, not the same one written another way.
-    /// </summary>
+    // IANA-registered protocol names are case-sensitive (see RFC 7636 section 6.2.1), so a differently-cased value is
+    // one the client did not send.
     [Theory]
     [InlineData("code", true)]
     [InlineData("CODE", false)]
@@ -141,19 +111,13 @@ public class ValidationAttributeTests
         Assert.Equal(accepted, result is null);
     }
 
-    /// <summary>
-    /// An absent value is not this attribute's concern: nearly every parameter it guards is OPTIONAL on the
-    /// wire, and refusing absence would turn every one of them into a required parameter.
-    /// </summary>
+    // Nearly every parameter this guards is OPTIONAL on the wire: refusing absence would make each one required.
     [Fact]
     public void AllowedValues_AcceptsAnAbsentValue()
         => Assert.Null(Validate(
             new AllowedValuesAttribute("code", "id_token"), null, nameof(Model.Undecorated)));
 
-    /// <summary>
-    /// A value outside the set is refused under the parameter's wire name, and the value itself, which is whatever the
-    /// client sent, stays out of the message.
-    /// </summary>
+    // The refused value is whatever the client sent, so it stays out of the message.
     [Fact]
     public void AllowedValues_RefusesWhatIsNot_AndNamesTheParameter()
     {
@@ -166,10 +130,7 @@ public class ValidationAttributeTests
         Assert.DoesNotContain("token", result.ErrorMessage, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// An array is judged element by element, and one disallowed entry refuses the whole value - a request
-    /// asking for two things gets neither when it may only have one of them.
-    /// </summary>
+    // A request asking for two things gets neither when it may only have one of them.
     [Fact]
     public void AllowedValues_JudgesEveryElementOfAnArray()
     {
@@ -179,9 +140,7 @@ public class ValidationAttributeTests
         Assert.NotNull(Validate(attribute, new[] { "code", "token" }, nameof(Model.Undecorated)));
     }
 
-    /// <summary>
-    /// The nested shape is the one a response_type list takes: several requests, each of several values.
-    /// </summary>
+    // The nested shape is the one a response_type list takes: several requests, each of several values.
     [Fact]
     public void AllowedValues_FlattensAnArrayOfArrays()
     {
@@ -198,10 +157,8 @@ public class ValidationAttributeTests
             nameof(Model.Undecorated)));
     }
 
-    /// <summary>
-    /// A type the attribute cannot judge is a wiring mistake rather than a bad request, so it throws
-    /// instead of quietly reporting success on a value it never looked at.
-    /// </summary>
+    // A type the attribute cannot judge is a wiring mistake: passing it would report success on a value never looked
+    // at.
     [Fact]
     public void AllowedValues_ThrowsOnATypeItCannotJudge()
         => Assert.Throws<InvalidOperationException>(
@@ -217,10 +174,6 @@ public class ValidationAttributeTests
         Assert.True(attribute.IsValid(Array.Empty<string>()));
     }
 
-    /// <summary>
-    /// Anything that is not a collection is not this attribute's business, including a bare value and an
-    /// absent one.
-    /// </summary>
     [Fact]
     public void ElementsRequired_LeavesANonCollectionAlone()
     {

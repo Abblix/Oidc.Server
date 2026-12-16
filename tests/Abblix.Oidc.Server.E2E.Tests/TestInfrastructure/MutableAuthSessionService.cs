@@ -10,36 +10,18 @@ using Abblix.Oidc.Server.Features.UserAuthentication;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// An auth session stub whose set of logged-in users a test can change between requests, standing in for a
-/// browser where accounts are added and removed while the same host keeps running.
-/// </summary>
-/// <remarks>
-/// One host is what makes this necessary rather than convenient. Signing keys are generated per host, so an
-/// ID token minted by one host is unverifiable in the next, and a hint has to be an ID token this server
-/// issued. Two sessions therefore cannot be arranged by standing up a second host: the same one has to hold
-/// a single session long enough to mint the hint, and then hold two.
-/// </remarks>
+// One host has to hold first one session and then two: signing keys are generated per host, so an id_token_hint
+// minted on one host does not verify on another.
 public sealed class MutableAuthSessionService(TimeProvider clock) : IAuthSessionService
 {
     private AuthSession[] _sessions = [];
 
-    /// <summary>
-    /// Replaces the logged-in users, in the order the server will see them.
-    /// </summary>
     public void SignedInAs(params string[] subjects) =>
         _sessions = [..subjects.Select(subject => Session(subject, null))];
 
-    /// <summary>
-    /// Replaces the logged-in users with the sessions given as they are, so a test can change one of a session's
-    /// subject, identifier and authentication time while keeping the others.
-    /// </summary>
     public void SignedIn(params AuthSession[] sessions) => _sessions = sessions;
 
-    /// <summary>
-    /// Replaces the logged-in users, each with the authentication level the host recorded for it - null
-    /// for a host that records none.
-    /// </summary>
+    // A null Acr stands for a host that records no authentication level.
     public void SignedInAtLevel(params (string Subject, string? Acr)[] sessions) =>
         _sessions = [..sessions.Select(session => Session(session.Subject, session.Acr))];
 
@@ -60,13 +42,7 @@ public sealed class MutableAuthSessionService(TimeProvider clock) : IAuthSession
         await Task.CompletedTask;
     }
 
-    /// <summary>
-    /// The current session, which is the first one when several are signed in.
-    /// </summary>
-    /// <remarks>
-    /// Only reached once a request has been narrowed to a single candidate, so which one it returns decides
-    /// nothing the tests here measure - the endpoint refuses to choose before it gets this far.
-    /// </remarks>
+    // Only reached once a request is narrowed to one candidate, so which session it returns decides nothing.
     public Task<AuthSession?> AuthenticateAsync() =>
         Task.FromResult(_sessions.Length > 0 ? _sessions[0] : null);
 

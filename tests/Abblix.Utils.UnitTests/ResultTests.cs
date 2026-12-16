@@ -7,20 +7,8 @@
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// The two arms of <see cref="Result{TSuccess,TFailure}"/>, member by member.
-/// </summary>
-/// <remarks>
-/// This type carries every protocol decision the server makes - a request is honoured or refused, and the
-/// refusal travels back as the failure arm rather than as an exception. It had no tests of its own: what
-/// coverage it showed came from the server exercising it in passing, which proves the paths that server
-/// happens to take and says nothing about the rest of the surface a consumer may call.
-///
-/// Every member below is asserted on both arms, because success and failure are two separate
-/// implementations of the same abstract member. A member that is right on one and wrong on the other reads
-/// as covered from a single call, and the wrong half is the one that only runs when something has already
-/// gone wrong - which is the worst moment to discover it.
-/// </remarks>
+// Every member is asserted on both arms: one wrong on the failure arm reads as covered from a success call, and it
+// runs only when something has already gone wrong.
 public class ResultTests
 {
     private static Result<int, string> Ok(int value = 42) => (Result<int, string>)(value);
@@ -38,10 +26,7 @@ public class ResultTests
         Assert.False(No().TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A value or an error becomes a result without being wrapped by hand, which is what lets a method
-    /// body <c>return</c> either one.
-    /// </summary>
+    // The implicit conversions are what let a method body return either a value or an error.
     [Fact]
     public void AValueOrAnErrorConvertsOnItsOwn()
     {
@@ -54,10 +39,7 @@ public class ResultTests
         Assert.Equal("denied", error);
     }
 
-    /// <summary>
-    /// Reading the arm that is not there is a programming mistake, not a value, so it throws rather than
-    /// answering with a default that would travel on as if it meant something.
-    /// </summary>
+    // Reading the absent arm is a programming mistake: a default would travel on as if it meant something.
     [Fact]
     public void ReadingTheOtherArmThrows()
     {
@@ -108,10 +90,6 @@ public class ResultTests
                 value => Task.FromResult($"ok:{value}"), error => Task.FromResult($"no:{error}")));
     }
 
-    /// <summary>
-    /// Mapping one arm leaves the other alone. That is the whole point: a pipeline transforms the value it
-    /// is carrying and a refusal travels through it untouched, arriving as the refusal that was made.
-    /// </summary>
     [Fact]
     public void MappingOneArmLeavesTheOther()
     {
@@ -146,10 +124,6 @@ public class ResultTests
         Assert.Equal("refused".Length, mappedFailure.GetFailure());
     }
 
-    /// <summary>
-    /// Binding continues the chain on success and stops it on failure, which is what keeps a caller from
-    /// having to ask after every step whether it is still worth continuing.
-    /// </summary>
     [Fact]
     public void BindContinuesOnSuccessAndStopsOnFailure()
     {
@@ -159,7 +133,6 @@ public class ResultTests
         Assert.Equal(
             "refused", No().Bind(value => (Result<long, string>)(value)).GetFailure());
 
-        // A step that refuses turns the chain into that refusal.
         Assert.Equal("second step said no", Ok().Bind(_ => (Result<long, string>)("second step said no"))
             .GetFailure());
     }
@@ -202,10 +175,6 @@ public class ResultTests
         Assert.Equal(1, ran);
     }
 
-    /// <summary>
-    /// Ensure turns a condition on the carried value into a refusal, and leaves an existing refusal as it
-    /// is rather than replacing it with the new one.
-    /// </summary>
     [Fact]
     public void EnsureRefusesOnlyWhatItIsGiven()
     {
@@ -235,27 +204,15 @@ public class ResultTests
         Assert.Equal("refused", No().ToString());
     }
 
-    /// <summary>
-    /// The value carrying neither arm, which a union has and the hierarchy it replaced did not.
-    /// </summary>
-    /// <remarks>
-    /// Nothing in the library produces one, so every assertion here is about a value that arrives by
-    /// accident: an uninitialised field, a loose mock answering with the default of the return type, or
-    /// <c>GetValueOrDefault</c> on a nullable result. Each of those reads as an ordinary result at the
-    /// call site, so what the members do with it decides whether the mistake is reported or travels.
-    /// <para>
-    /// Driven because the type's own documentation says what this state does, and a sentence about a
-    /// state no test constructs is a claim rather than a behaviour.
-    /// </para>
-    /// </remarks>
+    // A result carrying neither arm arrives only by accident: an uninitialised field, a loose mock returning
+    // default, or GetValueOrDefault on a nullable result.
     [Fact]
     public void TheValueCarryingNeitherArmIsRefusedRatherThanAnswered()
     {
         var neither = default(Result<int, string>);
 
-        // The getters name the state they met, rather than the arm the caller happened to ask for: a
-        // message saying "not a failure" sends whoever reads it to audit the failure path. Asserted by
-        // what the message must SAY - a pair of "does not contain" passes for an empty message too.
+        // The getters name the state they met, not the arm asked for. Asserted by what the message must SAY, since a
+        // pair of "does not contain" passes for an empty message too.
         var onSuccess = Assert.Throws<InvalidOperationException>(() => neither.GetSuccess());
         var onFailure = Assert.Throws<InvalidOperationException>(() => neither.GetFailure());
         Assert.Equal(onSuccess.Message, onFailure.Message);
@@ -283,16 +240,8 @@ public class ResultTests
         Assert.Equal("a result carrying neither case", neither.ToString());
     }
 
-    /// <summary>
-    /// A case built from a null value lands in that same state, rather than in a case whose value is null.
-    /// </summary>
-    /// <remarks>
-    /// The second door into it, and the one a caller can walk through by accident: a union stores its
-    /// content as an object and a type pattern does not match null, so there is nothing to tell the two
-    /// apart afterwards. Driven because the type documents it, and because a producer that hands null to
-    /// the factory is told nothing at the point where it could still be fixed - the refusal arrives at
-    /// whoever reads the result.
-    /// </remarks>
+    // A union stores its content as an object and a type pattern does not match null, so a case built from null
+    // cannot be told from the default.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

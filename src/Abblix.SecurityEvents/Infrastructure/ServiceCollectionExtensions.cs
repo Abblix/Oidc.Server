@@ -62,12 +62,8 @@ public static class ServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
 
-        // The registry has exactly one door: SecurityEventsOptions.Events. A second registry
-        // instance in the container would win the singular resolve and silently orphan every
-        // registration made through the options - configuration that reads as applied and is
-        // not. There is no legitimate second implementation to defer to (registrations are the
-        // only thing a host customizes, and the options door carries them), so a pre-registration
-        // is a wiring mistake to name, not a choice to honor.
+        // The registry's one door is SecurityEventsOptions.Events: a second instance would win the resolve and orphan
+        // every registration made through the options.
         if (services.Any(descriptor => descriptor.ServiceType == typeof(EventTypeRegistry)))
         {
             throw new InvalidOperationException(

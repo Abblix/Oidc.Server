@@ -17,13 +17,9 @@ using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 
 namespace Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 
-/// <summary>
-/// The settings of the one tenant the test host serves, kept apart from the tenant definition so a test can
-/// change one of them for its own host before the tenant is built, which an immutable definition does not allow.
-/// </summary>
+// Kept apart from the immutable tenant definition, so a test can change a setting before the tenant is built.
 public sealed class TestTenantSettings
 {
-    /// <summary>The id the test host's tenant is registered under.</summary>
     public const string TenantId = "e2e";
 
     public Uri Issuer { get; set; } = TestConstants.IssuerUri;
@@ -45,9 +41,6 @@ public sealed class TestTenantSettings
     public Uri? MtlsBaseUri { get; set; }
     public IReadOnlyCollection<string> TlsClientAuthCertificateAuthorities { get; set; } = [];
 
-    /// <summary>
-    /// The tenant these settings describe.
-    /// </summary>
     public TenantDefinition ToTenant() => new()
     {
         Id = TenantId,

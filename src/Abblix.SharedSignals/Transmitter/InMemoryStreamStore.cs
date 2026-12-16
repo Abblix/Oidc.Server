@@ -51,9 +51,7 @@ public sealed class InMemoryStreamStore : IStreamStore
     {
         ArgumentNullException.ThrowIfNull(stream);
 
-        // Refused unless the copy on record is still the one the caller read. A bare write would
-        // create a stream a concurrent delete just removed, and an unconditional one would drop
-        // whatever another caller wrote in between - both silently, both answered as success.
+        // Replaced only if unchanged since read, or a concurrent delete is undone and another write silently dropped.
         if (!_streams.TryGetValue(KeyOf(stream), out var existing) || existing.Version != stream.Version)
         {
             return Task.FromResult(false);

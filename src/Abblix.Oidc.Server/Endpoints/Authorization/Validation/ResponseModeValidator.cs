@@ -49,9 +49,8 @@ public partial class ResponseModeValidator(ILogger<ResponseModeValidator> logger
 			context.ResponseMode = responseMode;
 		}
 
-		// Optional per-client allow-list. The effective mode is context.ResponseMode: the explicit
-		// response_mode set just above, or the flow default FlowTypeValidator placed there when the
-		// parameter was omitted - so omitting response_mode cannot slip past a configured restriction.
+		// context.ResponseMode holds the explicit mode or the flow default, so omitting response_mode cannot slip past
+		// a client's allow-list.
 		var allowedModes = context.ClientInfo.AllowedResponseModes;
 		if (allowedModes is { Length: > 0 } && Array.IndexOf(allowedModes, context.ResponseMode) < 0)
 		{

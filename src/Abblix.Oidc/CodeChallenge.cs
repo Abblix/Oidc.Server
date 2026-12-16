@@ -29,18 +29,14 @@ public static class CodeChallenge
     /// <returns>The transformed code challenge based on the specified method.</returns>
     public static string Calculate(string method, string codeVerifier) => method switch
     {
-        // Encodes the code verifier using SHA256 and URL-safe base64 encoding for 'S256' method.
         CodeChallengeMethods.S256 => Base64Url.EncodeToString(
             SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier))),
 
-        // Encodes the code verifier using SHA512 and URL-safe base64 encoding for 'S512' method.
         CodeChallengeMethods.S512 => Base64Url.EncodeToString(
             SHA512.HashData(Encoding.ASCII.GetBytes(codeVerifier))),
 
-        // Returns the code verifier as-is for the 'plain' method.
         CodeChallengeMethods.Plain => codeVerifier,
 
-        // Throws an exception if an unsupported method is encountered.
         _ => throw new ArgumentOutOfRangeException(nameof(method), $"Unknown code challenge method: {method}"),
     };
 

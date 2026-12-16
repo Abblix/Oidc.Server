@@ -23,14 +23,8 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public class ClientUpdateAuthenticationMethodTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// RFC 7592 section 2.2 replaces the metadata, not the secret, and the update issues none: an update moving a client
-    /// to a method its stored secret cannot serve is refused with invalid_client_metadata ("the authorization server
-    /// responds with an error as described in [RFC7591]"). A public client holds no secret at all. A registration stores
-    /// the secret's hash and its encrypted copy, so a client moves between client_secret_basic and client_secret_jwt and
-    /// authenticates with its secret either way, and a client_secret_jwt client updating its other metadata keeps
-    /// authenticating.
-    /// </summary>
+    // RFC 7592 section 2.2 replaces the metadata, not the secret, so a method the stored secret cannot
+    // serve is refused. A hash and an encrypted copy are stored, so basic and jwt share one secret.
     [Theory]
     [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.ClientSecretPost, false)]
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.ClientSecretJwt, true)]

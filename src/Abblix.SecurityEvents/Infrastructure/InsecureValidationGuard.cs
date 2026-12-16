@@ -38,17 +38,13 @@ internal sealed partial class InsecureValidationGuard : ISecurityEventTokenValid
     {
         _inner = inner;
 
-        // Ask the family what it holds, and let it answer for its own arrangement - composed or not, behind
-        // whatever composite. The key here is the profile's own identity, supplied by the registration that
-        // decorated this guard over that very family - never a guess that could go stale and answer empty.
+        // Asked of the family itself, composed or not, under the profile's own key, which the registration supplied.
         var memberTypes = serviceProvider
             .Decompose<ISecurityEventTokenValidator>(profile.Key)
             .Select(step => step.GetType())
             .ToHashSet();
 
-        // Every package that contributes a step carrying the marker declares it keyed to its profile, so
-        // each profile is judged only by the declarations meant for it: a global set would make this guard
-        // demand another consumer's steps of a profile that was never supposed to carry them.
+        // Declarations are keyed to a profile: a global set would demand one consumer's steps of another's profile.
         var missing = serviceProvider
             .GetKeyedServices<CriticalValidationStep>(profile.Key)
             .Select(step => step.StepType)
@@ -61,9 +57,7 @@ internal sealed partial class InsecureValidationGuard : ISecurityEventTokenValid
             return;
         }
 
-        // Each missing step needs an allowance naming IT. A count would let one reasoned departure
-        // excuse every other, including a critical default added to the core long after this
-        // profile was written and read by nobody since.
+        // Each missing step needs an allowance naming it, or one departure would excuse every later critical default.
         var excused = profile.Allowances.ToDictionary(allowance => allowance.Step, allowance => allowance.Reason);
 
         var unexcused = missing.Where(critical => !excused.ContainsKey(critical)).ToArray();

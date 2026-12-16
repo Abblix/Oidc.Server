@@ -21,21 +21,12 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// Pins when <see cref="TenantKeysCheck"/> refuses a tenant for having no signing key. The refusal must fire on
-/// exactly one state - the library's own provider reading keys from each tenant's settings, and a tenant declaring
-/// an empty <see cref="TenantDefinition.SigningKeys"/> - because that tenant can never sign a token and the fact is
-/// fully known before the first request. Every other arrangement passes this check: a host-supplied provider may
-/// read keys from a store that is legitimately unreachable while the host boots, and a half-wired custodian is
-/// refused elsewhere with a message naming the missing placement call. The kind of key provider is read from the
-/// real registration, so the check judges the provider a host gets.
-/// </summary>
+// Only the settings' provider with no custodian and no signing key is refused: a host provider's
+// store may be unreachable at boot, and a half-wired custodian is refused elsewhere.
 public class TenantKeysCheckTests
 {
-    /// <summary>
-    /// The hopeless state: the settings' provider, no custodian, no keys. Without the refusal this tenant comes up
-    /// healthy and publishes an empty JWKS for relying parties to cache.
-    /// </summary>
+    // Without the refusal the tenant comes up healthy and publishes an empty JWKS for relying parties
+    // to cache.
     [Fact]
     public void Check_KeysFromSettingsWithoutASigningKey_Refuses()
     {
@@ -47,9 +38,6 @@ public class TenantKeysCheckTests
         Assert.Contains(nameof(TenantDefinition.SigningKeys), refusal.Message);
     }
 
-    /// <summary>
-    /// One declared key is enough: the settings' provider will serve it.
-    /// </summary>
     [Fact]
     public void Check_KeysFromSettingsWithASigningKey_Passes()
     {
@@ -59,10 +47,6 @@ public class TenantKeysCheckTests
         Assert.Empty(new TenantKeysCheck(serviceProvider).Check([tenant], new OidcOptions()));
     }
 
-    /// <summary>
-    /// A host-supplied provider is trusted, not probed: its store may be unreachable during boot, and a startup
-    /// probe would turn that into a refusal to start a working deployment.
-    /// </summary>
     [Fact]
     public void Check_HostSuppliedProvider_PassesWithoutProbing()
     {
@@ -75,10 +59,6 @@ public class TenantKeysCheckTests
         provider.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// A registered custodian means external keys are intended; the placement machinery owns that path and refuses
-    /// its misconfigurations with a more precise message than this check could.
-    /// </summary>
     [Fact]
     public void Check_WithCustodianRegistered_LeavesTheDecisionToPlacement()
     {
@@ -89,9 +69,6 @@ public class TenantKeysCheckTests
         Assert.Empty(new TenantKeysCheck(serviceProvider).Check([Tenant()], new OidcOptions()));
     }
 
-    /// <summary>
-    /// One key declared by two tenants, in either role and under any key id, is refused naming both.
-    /// </summary>
     [Theory]
     [InlineData("globex", false, false)]
     [InlineData("globex", true, false)]
@@ -116,9 +93,6 @@ public class TenantKeysCheckTests
         Assert.All(refusal.TenantIds, id => Assert.DoesNotContain(id, partyMessage, StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// A tenant declaring one key twice, or in both roles, shares it with nobody.
-    /// </summary>
     [Fact]
     public void Check_OneKeyDeclaredTwiceByOneTenant_Passes()
     {
@@ -154,10 +128,6 @@ public class TenantKeysCheckTests
         return rows;
     }
 
-    /// <summary>
-    /// A key declared, to sign or to encrypt, without every member its key type requires refuses its own tenant and
-    /// leaves the tenant beside it served, rather than failing the whole check.
-    /// </summary>
     [Theory]
     [MemberData(nameof(KeysLackingAMemberTheirTypeRequires))]
     public void Check_AKeyLackingAMemberItsTypeRequires_RefusesItsTenantAlone(JsonWebKey incomplete, bool asEncryption)
@@ -184,9 +154,6 @@ public class TenantKeysCheckTests
         Assert.Equal(["acme"], refusal.TenantIds);
     }
 
-    /// <summary>
-    /// A tenant declaring several incomplete keys, or one with no key id, is refused once, and alone.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -203,10 +170,8 @@ public class TenantKeysCheckTests
         Assert.Equal(["acme"], refusal.TenantIds);
     }
 
-    /// <summary>
-    /// A signing key smaller than RFC 7518 lets it sign with refuses its tenant at startup, rather than reading as a
-    /// missing key at the first token: an RSA key below 2048 bits, a symmetric key shorter than its algorithm's hash.
-    /// </summary>
+    // RFC 7518 sections 3.2 and 3.3 set minimum key sizes; unchecked, an undersized key reads as a
+    // missing one at the first token.
     [Theory]
     [MemberData(nameof(UndersizedSigningKeys))]
     public void Check_AnUndersizedSigningKey_RefusesItsTenant(JsonWebKey undersized)
@@ -234,11 +199,8 @@ public class TenantKeysCheckTests
         SigningKeys = signingKeys,
     };
 
-    /// <summary>
-    /// Builds the service graph the way a host does: the real registration of the key provider, plus whatever the
-    /// case under test adds. The host-supplied registration runs first, matching a host that registers its provider
-    /// before calling the library.
-    /// </summary>
+    // The host-supplied registration runs first, as a host registers its provider before calling the
+    // library.
     private static ServiceProvider BuildHost(Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection();

@@ -29,9 +29,8 @@ internal sealed class LocalKeySigner(IServiceProvider serviceProvider) : IDataSi
         byte[] data,
         CancellationToken cancellationToken)
     {
-        // LocalKeySigner owns only private-bearing keys (see CanSign). When no external backend is composed it
-        // is resolved as the sole signer, so it enforces its own ownership here too: refuse a public-only key
-        // and fail closed rather than sign with nothing.
+        // Refuses a public-only key even when no external backend is composed, failing closed rather than sign with
+        // nothing.
         if (!key.HasPrivateKey)
             throw new InvalidOperationException(
                 $"Signing requires private key material for key (kid={key.KeyId}); it carries none " +

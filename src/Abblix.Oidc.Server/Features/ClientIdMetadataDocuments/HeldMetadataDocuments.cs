@@ -37,9 +37,8 @@ internal sealed partial class HeldMetadataDocuments(
     IOptionsMonitor<OidcOptions> options,
     TimeProvider clock)
 {
-    // One fetch of a URL by one rule for the lookups naming it by that rule while it runs. Its outcome answers none that
-    // starts after it ends: section 6.2 has the server "MUST NOT cache error responses", so a refused document is
-    // fetched again on the next lookup
+    // Lookups running during one fetch share it; none starting after reuses its outcome, as section 6.2 forbids
+    // caching error responses.
     private readonly CoalescingLoader<string, Result<HeldMetadataDocument, MetadataDocumentFailure>> _fetches = new(clock, StringComparer.Ordinal);
 
     /// <summary>
@@ -81,9 +80,8 @@ internal sealed partial class HeldMetadataDocuments(
 
         if (result.TryGetSuccess(out var read))
         {
-            // A response that may not be held answers this request alone: section 6.2 has the server "respect HTTP
-            // cache headers", no-store among them. One that may is kept until the host's maximum has passed since it
-            // was fetched, so a fetch failing for a reason that may pass can still be answered with it
+            // Honours no-store (section 6.2). A storable one is kept up to the host's maximum, so a transient failure can
+            // still be answered with it.
             if (read.FreshUntil > fetchedAt)
                 cache.Set(key, read, new MemoryCacheEntryOptions
                 {
@@ -109,11 +107,8 @@ internal sealed partial class HeldMetadataDocuments(
         if (!failure.MayPass)
             LogDocumentRefused(clientId, failure.Reason);
 
-        // Section 6.2: the server "MUST NOT cache documents which are invalid or malformed", so a document refused now
-        // is not served from what was held of it before. Section 6.1 also says a terminal failure "caused by a
-        // client_id mismatch SHOULD invalidate the client's outstanding refresh tokens immediately"; this server does
-        // not, as it keeps no cutoff for every token of one client: the client is refused at the token endpoint while
-        // its document is refused, and its refresh tokens are served again once a valid document returns
+        // Section 6.2: an invalid document is never served from cache. Refresh tokens are not revoked on a client_id
+        // mismatch, as no cutoff covers all of one client's tokens.
         cache.Remove(key);
         return failure;
     }

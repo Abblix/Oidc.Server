@@ -26,29 +26,14 @@ using RegistrationResponse = Abblix.Oidc.Server.Model.ClientRegistrationResponse
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof of the RFC 8628 Device Authorization Grant through the MVC adapter: the device
-/// authorization endpoint that mints the code pair, and the token endpoint that redeems the device code.
-/// </summary>
-/// <remarks>
-/// The device flow exists for input-constrained devices - a TV, a console, a printer - that cannot host a
-/// browser. That shape moves the whole security burden onto two things: the device code must stay worthless
-/// until a human has actually approved it on a second device, and the poll that redeems it must be tied to
-/// the client that asked for it. A server that hands out tokens for an unapproved code turns every device
-/// that merely started a flow into an authenticated session nobody consented to.
-///
-/// The E2E host has enabled the endpoint since the endpoint opt-in refactor, but no test drove it. None of
-/// the pre-seeded clients carry the device grant, so these tests register their own through dynamic client
-/// registration - which also gives each test a client of its own to prove the cross-client boundary.
-/// </remarks>
+// RFC 8628 device flow: the device code must stay worthless until a user approves it, and the poll
+// redeeming it must be tied to the client that asked for it.
 public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
     public async Task The_device_authorization_endpoint_is_published_in_discovery()
     {
-        // A constrained device has no way to be told an endpoint URL out of band - discovery is how it finds
-        // the endpoint at all. An endpoint that is enabled but unadvertised is unreachable in practice, and
-        // the grant is equally unusable if a client cannot see that the server accepts it.
+        // A constrained device learns the endpoint only from discovery, so an unadvertised one is unreachable.
         var discovery = await FetchDiscoveryAsync(CreateClient());
 
         Assert.NotNull(discovery.DeviceAuthorizationEndpoint);
@@ -58,15 +43,8 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
     [Fact]
     public async Task A_device_code_is_not_redeemable_before_the_user_approves_it()
     {
-        // The single property the whole flow rests on. Between the code being issued and the user approving
-        // it on a phone, the device polls the token endpoint continuously. If any of those polls returned
-        // tokens, approval would be decorative: anyone who could start a device flow would hold a session
-        // for the user, with no human ever having agreed to anything.
-        //
-        // Runs on an isolated host with the polling interval collapsed to zero, so no poll here can be
-        // answered by the interval throttle - that throttle is
-        // A_poll_that_arrives_before_the_advertised_interval_is_throttled. With the wait removed, whatever
-        // answers a poll here is the approval gate, never the throttle.
+        // Tokens from a poll before approval would make approval decorative. The polling delay is zero on
+        // this host, so the throttle never answers in the approval gate's place.
         await using var host = CreateHostWithoutPollingDelay();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -104,9 +82,8 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
     [Fact]
     public async Task A_device_code_cannot_be_redeemed_by_a_different_client()
     {
-        // The code is issued to one client, and only that client may redeem it. Without this binding a second
-        // client that observed or guessed a code in flight could complete a flow the user approved for someone
-        // else, and would receive tokens carrying its own identity for a grant it was never part of.
+        // Without the client binding, a client that saw a code in flight would get tokens for a grant the
+        // user approved for another.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -124,9 +101,8 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
     [Fact]
     public async Task Starting_a_device_flow_requires_the_client_to_authenticate()
     {
-        // Client IDs are not secrets - they travel in discovery-adjacent config and in logs. If a valid ID
-        // alone were enough to mint a code pair, anyone could flood the server with user codes and phish a
-        // user into approving one, and the resulting tokens would be issued under the impersonated client.
+        // Client ids are not secret, so without authentication anyone could mint user codes and phish a user
+        // into approving tokens issued under this client.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
         var device = await RegisterDeviceClientAsync(client, discovery, "wrong-secret");
@@ -183,9 +159,7 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
     [Fact]
     public async Task A_poll_that_arrives_before_the_advertised_interval_is_throttled()
     {
-        // No human gates the poll loop, so an unthrottled device is a free brute-force channel against the
-        // device code and a self-inflicted load source from every idle device on a shelf. The server has to
-        // enforce the interval it advertises rather than trust the client to honour it.
+        // Nothing human gates the poll loop, so the server has to enforce the interval it advertises.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
         var device = await RegisterDeviceClientAsync(client, discovery, "fast-poller");
@@ -193,16 +167,13 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
         var authorization = await StartDeviceFlowAsync(client, discovery, device);
         var deviceCode = authorization[DeviceResponse.Parameters.DeviceCode]!.GetValue<string>();
 
-        // The wait the server just told this device to observe.
         Assert.True(authorization[DeviceResponse.Parameters.Interval]!.GetValue<int>() > 0);
 
-        // The first poll is the device doing what RFC 8628 section 3.4 describes - polling as soon as it
-        // holds the code - and it is answered on its merits, because the interval bounds the gap between
-        // polls and there is no earlier poll for this one to be too close to.
+        // The first poll is answered on its merits: the interval bounds the gap between polls, and there is
+        // no earlier poll yet.
         var first = await PollAsync(client, discovery, device, deviceCode);
         await AssertRefusedAsync(first, ErrorCodes.AuthorizationPending);
 
-        // The second, sent immediately, is the one that ignores the interval.
         var response = await PollAsync(client, discovery, device, deviceCode);
 
         await AssertRefusedAsync(response, ErrorCodes.SlowDown);
@@ -213,14 +184,8 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
         Assert.Null(body[TokenResponse.Parameters.AccessToken]);
     }
 
-    /// <summary>A dynamically registered client allowed to use the device authorization grant.</summary>
     private sealed record DeviceClient(string ClientId, string ClientSecret);
 
-    /// <summary>
-    /// Builds an isolated host whose polling interval is zero, so the first permitted poll falls at the moment
-    /// of issuance and a test can reach the approval check without waiting out the shared host's interval. The
-    /// shared default host is left untouched for the rest of the suite.
-    /// </summary>
     private WebApplicationFactory<Program> CreateHostWithoutPollingDelay()
         => Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
@@ -236,10 +201,6 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
             BaseAddress = TestServerAddress.BaseAddress,
         });
 
-    /// <summary>
-    /// Registers a confidential client whose only grant is the device authorization grant. None of the
-    /// pre-seeded E2E clients carry it, and registering per test also gives each test an isolated identity.
-    /// </summary>
     private static async Task<DeviceClient> RegisterDeviceClientAsync(
         HttpClient client, DiscoveryDocument discovery, string clientName)
     {
@@ -248,10 +209,8 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
             [RegistrationRequest.ClientName] = clientName,
             [RegistrationRequest.GrantTypes] = new JsonArray(GrantTypes.DeviceAuthorization),
 
-            // A device client has no user agent to redirect, so it declares no response type and registers
-            // no redirect_uris at all - which is also the point: this registration is what proves the
-            // endpoint no longer demands one from a client that can never use it.
-            // client_secret_post keeps the credentials in the same form body the other scenarios post.
+            // No redirect_uris at all, as none is demanded from a client that can never use one;
+            // client_secret_post keeps the credentials in the form body.
             [RegistrationRequest.ResponseTypes] = new JsonArray(),
             [RegistrationRequest.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost,
         });
@@ -261,10 +220,7 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
             registered[RegistrationResponse.ClientSecret]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// Drives the device authorization endpoint and returns the parsed code pair, asserting the request
-    /// succeeded so a negative test downstream cannot pass against a flow that never started.
-    /// </summary>
+    // Asserts success, so a negative test cannot pass against a flow that never started.
     private static async Task<JsonObject> StartDeviceFlowAsync(
         HttpClient client, DiscoveryDocument discovery, DeviceClient device)
     {

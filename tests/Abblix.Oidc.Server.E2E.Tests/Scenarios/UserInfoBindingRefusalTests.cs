@@ -18,12 +18,8 @@ using HttpRequestHeaders = Abblix.Oidc.Server.Common.Constants.HttpRequestHeader
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// The UserInfo Endpoint is a protected resource (OpenID Connect Core 1.0 section 1.2), so a request the binder refuses
-/// before any token is read still "does not contain an access token that enables access", and RFC 6750 section 3 has
-/// the resource server answer it with the WWW-Authenticate field: the same answer the Authorization field sent twice,
-/// which the endpoint's own validator refuses, gets.
-/// </summary>
+// OpenID Connect Core 1.0 section 1.2 makes UserInfo a protected resource, so a request the binder refuses still gets
+// WWW-Authenticate (RFC 6750 section 3), the same answer as the Authorization field sent twice.
 public class UserInfoBindingRefusalTests(TestFactory factory) : TestBase(factory)
 {
     private const string AccessToken = "any-access-token";
@@ -69,10 +65,7 @@ public class UserInfoBindingRefusalTests(TestFactory factory) : TestBase(factory
 
     private const string Parameter = UserInfoRequest.Parameters.AccessToken;
 
-    /// <summary>
-    /// What a client acts on in the refusal: the status, the error code, and each challenge's scheme with the attributes
-    /// it carries except the description, whose wording names the parameter that was refused.
-    /// </summary>
+    // The description is left out of the comparison, its wording naming the refused parameter.
     private static async Task<string> ReadRefusalAsync(Uri issuer, HttpResponseMessage response)
     {
         var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);

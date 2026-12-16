@@ -11,13 +11,7 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// The server's options as a type built by hand takes them, for tests that construct one directly.
-/// </summary>
 public static class TestOidcOptions
 {
-    /// <summary>
-    /// The given options, or the defaults when none are given.
-    /// </summary>
     public static IOptions<OidcOptions> Defaults(OidcOptions? options = null) => Options.Create(options ?? new OidcOptions());
 }

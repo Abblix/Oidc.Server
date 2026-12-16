@@ -45,14 +45,6 @@ using JsonWebToken = Abblix.Jwt.JsonWebToken;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ReplayPrevention;
 
-/// <summary>
-/// The replay checks of DPoP proofs, client assertions and JWT bearer grants are decided by the add-if-absent of the
-/// host's entity storage, so a storage whose add-if-absent holds across nodes makes them hold across nodes too.
-/// </summary>
-/// <remarks>
-/// Driven through the server's registrations over a storage that refuses every read and plain write: a replay cache
-/// that decided by reading first, or kept its reservations anywhere else, fails here.
-/// </remarks>
 public class ReplayChecksThroughEntityStorageTests
 {
 
@@ -67,10 +59,6 @@ public class ReplayChecksThroughEntityStorageTests
 
     private readonly AddIfAbsentOnlyStorage _storage = new();
 
-    /// <summary>
-    /// Of many callers reserving one identifier at once, exactly one hears that it is new, with the storage's
-    /// add-if-absent the only operation that could decide between them.
-    /// </summary>
     [Fact]
     public async Task ConcurrentReservationsOfOneIdentifier_HaveOneWinner()
     {
@@ -85,9 +73,6 @@ public class ReplayChecksThroughEntityStorageTests
         Assert.Equal([Prefix + "one-token"], _storage.Held);
     }
 
-    /// <summary>
-    /// A reservation given back is removed from the storage, so the same identifier reads as fresh again.
-    /// </summary>
     [Fact]
     public async Task AReleasedReservation_IsFreshAgain()
     {
@@ -103,11 +88,7 @@ public class ReplayChecksThroughEntityStorageTests
         Assert.True(await replayCache.TryReserveAsync("one-token", expiresAt, ct));
     }
 
-    /// <summary>
-    /// A reservation is kept until the moment its caller named, widened by the server's default clock skew of five
-    /// minutes, and no longer; one whose widened moment has already passed is still kept for the floor of ten
-    /// seconds, so the store is never handed a lifetime it would refuse.
-    /// </summary>
+    // Widened by the server's default clock skew, with a floor so the store is never handed a lifetime it refuses
     [Theory]
     [InlineData(480, 780)]
     [InlineData(-400, 10)]
@@ -127,10 +108,7 @@ public class ReplayChecksThroughEntityStorageTests
         Assert.Null(lifetime.SlidingExpiration);
     }
 
-    /// <summary>
-    /// A DPoP proof's identifier is reserved under its digest rather than as the client wrote it, so the key stays
-    /// one length however long an identifier a client chooses (RFC 9449 section 11.1, "store only a hash thereof").
-    /// </summary>
+    // RFC 9449 section 11.1, "store only a hash thereof": the key stays one length whatever jti the client chooses
     [Theory]
     [InlineData(32)]
     [InlineData(16 * 1024)]
@@ -183,11 +161,7 @@ public class ReplayChecksThroughEntityStorageTests
         Assert.Equal([key, key], _storage.Claimed);
     }
 
-    /// <summary>
-    /// RFC 7519 section 4.1.7 has a jti unique to its issuer, "collisions MUST be prevented among values produced by
-    /// different issuers as well", so two clients presenting one jti each authenticate once, and each is refused the
-    /// second time.
-    /// </summary>
+    // RFC 7519 section 4.1.7: a jti is unique per issuer, so two clients may present the same one
     [Fact]
     public async Task TwoClientsPresentingOneJti_EachAuthenticatesOnce()
     {
@@ -217,11 +191,6 @@ public class ReplayChecksThroughEntityStorageTests
         Assert.True((await authenticator.TryAuthenticateClientAsync(Tenant, second, clients.Object)).TryGetFailure(out _));
     }
 
-    /// <summary>
-    /// A bearer assertion's jti is reserved in the replay cache the server registers around the token processor, once
-    /// the processor has issued tokens, so the second presentation is refused by the storage's add-if-absent and the
-    /// tokens issued for it are not handed over.
-    /// </summary>
     [Fact]
     public async Task AJwtBearerAssertionPresentedTwice_IsRefusedByTheStorage()
     {

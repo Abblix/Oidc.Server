@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-/// <summary>A host controller whose route carries no token.</summary>
 [Route(Template)]
 public sealed class HostPlainController : ControllerBase
 {

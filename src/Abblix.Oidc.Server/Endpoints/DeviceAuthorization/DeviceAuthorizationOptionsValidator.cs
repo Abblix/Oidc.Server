@@ -42,11 +42,8 @@ public class DeviceAuthorizationOptionsValidator : IValidateOptions<OidcOptions>
         CheckMaxFailuresBeforeBackoff,
         CheckMaxFailedAttemptsPerWindow,
         CheckMaxAddressFailuresPerWindow,
-        // Deliberately NOT refused here: a polling interval of no length (poll as fast as you like -
-        // which a scenario in this repository's own end-to-end suite sets, so its polls need not wait)
-        // and a backoff ceiling of no length (no growing pause, leaning on the other two limits
-        // instead). Both are choices a host may make; refusing them would be an opinion dressed as a
-        // contradiction. Only a setting that leaves the endpoint unable to work at all belongs below.
+        // A zero polling interval and a zero backoff ceiling are not refused: they are the host's choice. Only a
+        // setting that leaves the endpoint unable to work belongs below.
         CheckCodeLifetime,
         CheckRateLimitWindow,
         CheckRateLimitRetention,

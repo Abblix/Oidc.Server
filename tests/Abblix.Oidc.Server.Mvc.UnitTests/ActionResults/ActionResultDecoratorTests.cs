@@ -17,17 +17,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.ActionResults;
 
-/// <summary>
-/// The decorator that carries every header and cookie this adapter attaches, driven through its synchronous
-/// entry point.
-/// </summary>
-/// <remarks>
-/// MVC calls <see cref="ActionResult.ExecuteResultAsync"/>, so nothing in the endpoints reaches
-/// <see cref="ActionResult.ExecuteResult"/> - but the override is public surface: a host that composes one of
-/// these results into its own controller and executes it synchronously gets this path, and the two are separate
-/// implementations that can drift apart. An untested one would drift silently, and the way it would fail is the
-/// worst kind: the response still goes out, only without the header that carries the protocol meaning.
-/// </remarks>
+// MVC itself calls ExecuteResultAsync; the synchronous override is a separate implementation a host can hit.
 public class ActionResultDecoratorTests
 {
     private const string BearerChallenge = $"{TokenTypes.Bearer} realm=\"https://auth.example.com\"";
@@ -44,10 +34,6 @@ public class ActionResultDecoratorTests
         Assert.Equal(BearerChallenge, response.Headers[HeaderNames.WWWAuthenticate].ToString());
     }
 
-    /// <summary>
-    /// Decorators nest, so the synchronous path has to recurse through them: the anti-framing helper is two
-    /// decorators deep, and a path that applied only the outermost would ship a page with half its protection.
-    /// </summary>
     [Fact]
     public void The_synchronous_path_applies_every_layer_of_nested_decorators()
     {
@@ -64,10 +50,7 @@ public class ActionResultDecoratorTests
             response.Headers[HeaderNames.XFrameOptions].ToString());
     }
 
-    /// <summary>
-    /// The multi-line variant appends rather than overwrites, which is what RFC 9449 section 7.1 dual-scheme
-    /// emission depends on - collapsing the two challenges into one line loses a scheme.
-    /// </summary>
+    // Dual-scheme challenges (RFC 9449 section 7.1) must append: overwriting would lose a scheme.
     [Fact]
     public void The_synchronous_path_appends_each_challenge_as_its_own_header_line()
     {
@@ -85,10 +68,7 @@ public class ActionResultDecoratorTests
         Assert.Equal(TokenTypes.Bearer, challenges[1]);
     }
 
-    /// <summary>
-    /// Cookies travel through the same decorator, and the session-management cookie is set on a response the
-    /// authorization endpoint returns, so losing it on this path would silently break session monitoring.
-    /// </summary>
+    // Losing the session-management cookie on this path would silently break session monitoring.
     [Fact]
     public void The_synchronous_path_applies_cookies()
     {

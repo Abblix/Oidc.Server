@@ -56,19 +56,16 @@ public static class ServiceCollectionExtensions
 		return services
 			.AddOptions<OidcOptions>()
 			.Configure(configureOptions)
-			// Makes validation a stated contract rather than a side effect. Without it the registered
-			// IValidateOptions validators run on whoever first reads the options value, and today something in
-			// this composition already reads it while the host starts, so removing this line changes no
-			// observable behavior (measured: the end-to-end startup-refusal test stays green without it).
-			// That is a property of the current wiring rather than a guarantee. The day the last startup-time
-			// reader becomes lazy, a contradictory configuration would boot, report healthy and fail on live
-			// traffic instead.
+			// A stated contract: today a startup reader of the options runs the validators anyway; were it lazy, a bad
+			// configuration would boot healthy and fail on live traffic.
 			.ValidateOnStart().Services
 			.AddCommonServices()
-            .AddSecureHttpFetch() // Must be before AddEndpoints() so DecorateKeyed can find it
+            // Must be before AddEndpoints() so DecorateKeyed can find it
+            .AddSecureHttpFetch()
             .AddEndpoints()
             .AddFeatures()
-            .AddAuthorizationGrants(); // Compose grant handlers AFTER all handlers are registered
+            // Compose grant handlers AFTER all handlers are registered
+            .AddAuthorizationGrants();
 	}
 
 	/// <summary>
@@ -111,7 +108,6 @@ public static class ServiceCollectionExtensions
 			.AddRequestObject()
 			.AddDPoP()
 			.AddRichAuthorizationRequests();
-			// AddSecureHttpFetch() moved to AddOidcCore() to run before AddEndpoints()
 	}
 
 	/// <summary>

@@ -12,11 +12,6 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Pins the SSF 1.0 half of the built-in subject vocabulary - the Complex Subject of Section 3.3
-/// and the three formats of Section 3.5 - against the specification's own figures, read through
-/// the same default dispatch as the RFC 9493 formats they live beside.
-/// </summary>
 public class SharedSignalsSubjectFormatTests
 {
     [Fact]
@@ -67,9 +62,8 @@ public class SharedSignalsSubjectFormatTests
     [Fact]
     public void ComplexSubject_WritesOnlyTheMembersItHolds()
     {
-        // "a JSON object that has a format field, and one or more Simple Subject Members"
-        // (SSF 1.0 Section 3.3): every other member of the written object is one the format
-        // does not describe, which RFC 9493 Section 3 forbids a Subject Identifier to carry.
+        // "a JSON object that has a format field, and one or more Simple Subject Members" (SSF 1.0 Section 3.3):
+        // any other written member is undescribed by the format, which RFC 9493 Section 3 forbids.
         SubjectIdentifier subject = new ComplexSubject
         {
             User = new EmailSubject("bar@example.com"),
@@ -86,9 +80,8 @@ public class SharedSignalsSubjectFormatTests
     [Fact]
     public void NestedComplexSubject_IsRefused_InCodeAndOnTheWire()
     {
-        // "a format field, and one or more Simple Subject Members" (SSF 1.0 Section 3.3): the
-        // members of a Complex Subject are simple, so nesting dies in the same setter whether
-        // the value was built in code or read off the wire.
+        // "a format field, and one or more Simple Subject Members" (SSF 1.0 Section 3.3): the members are simple,
+        // so nesting fails whether the value was built in code or read off the wire.
         Assert.Throws<ArgumentException>(() => new ComplexSubject { User = new ComplexSubject() });
 
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<SubjectIdentifier>(
@@ -188,8 +181,7 @@ public class SharedSignalsSubjectFormatTests
     [Fact]
     public void BuiltInSharedSignalsFormat_CannotBeRedefined_AsACustomFormat()
     {
-        // The SSF names joined the built-in vocabulary, so they earn the same protection the
-        // RFC 9493 names have: a custom registration cannot quietly rebind one.
+        // SSF format names are built in like the RFC 9493 ones: a custom registration cannot rebind them.
         Assert.Throws<ArgumentException>(() => new SubjectIdentifierJsonConverter(
             new Dictionary<string, Type> { [SubjectFormats.JwtId] = typeof(EmailSubject) }));
     }
@@ -197,8 +189,6 @@ public class SharedSignalsSubjectFormatTests
     [Fact]
     public void SecurityEventToken_CarriesAnSharedSignalsSubjectId_EndToEnd()
     {
-        // The transmitter writes "sub_id" under the subtype's runtime shape, and the default
-        // dispatch reads it back typed - no extra options anywhere.
         var token = new SecurityEventTokenBuilder()
             .WithIssuer("https://tr.example.com")
             .WithJwtId("set-1")

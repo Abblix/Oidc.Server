@@ -13,11 +13,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.Validation;
 
-/// <summary>
-/// The authorization endpoint's refusal of an absent client: an identifier no store holds is an unauthorized client,
-/// and a client identifier URL whose document was refused or could not be had is an invalid one
-/// (draft-ietf-oauth-client-id-metadata-document sections 5 and 6), never sent to a redirect URI (section 6.1).
-/// </summary>
+// draft-ietf-oauth-client-id-metadata-document sections 5, 6 and 6.1: a client identifier URL whose document
+// was refused or unavailable is invalid_client, and is never sent to a redirect URI.
 public class AbsentClientErrorTests
 {
     [Theory]

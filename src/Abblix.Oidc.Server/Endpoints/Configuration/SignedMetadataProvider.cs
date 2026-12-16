@@ -62,10 +62,8 @@ public class SignedMetadataProvider(
                 "Configure signing certificates so the discovery document can be signed (RFC 8414 section 2.1).");
         }
 
-        // FAPI 1.0 Part 2 section 8.6, FAPI 2.0 section 5.4.1: a JWS this server creates uses only the algorithms the
-        // profile the tenant holds its clients to admits, so the first key signing with one of them is taken
-        // Without such a profile the first key signs, and a key whose algorithm cannot be named is said so; under one
-        // a key that cannot be named, or names an algorithm the profile does not admit, is passed over for the next
+        // Under a FAPI profile (FAPI 1.0 Part 2 section 8.6, FAPI 2.0 section 5.4.1) only a key with an admitted
+        // algorithm signs; without such a profile the first key does.
         var profile = SecurityProfileRequirements.For(tenant, null);
         var (signingKey, algorithm) = profile.RequireFapiSigningAlgorithms
             ? signingKeys

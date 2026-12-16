@@ -33,9 +33,7 @@ public static class SubjectMatcher
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
 
-        // Two complex subjects match field-wise; every other pairing - simple against simple,
-        // or simple against complex - falls to "exactly identical", which a format difference
-        // fails by construction.
+        // Complex pairs match field-wise; every other pairing must be identical, which a format difference fails.
         return first is ComplexSubject firstComplex && second is ComplexSubject secondComplex
             ? FieldsMatch(firstComplex, secondComplex)
             : Identical(first, second);

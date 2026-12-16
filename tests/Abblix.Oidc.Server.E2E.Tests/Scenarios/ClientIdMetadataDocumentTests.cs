@@ -33,10 +33,7 @@ using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A client identifying itself by the URL of its own metadata document (draft-ietf-oauth-client-id-metadata-document),
-/// on a host that turned the feature on, as it meets the discovery, authorization, token and registration endpoints.
-/// </summary>
+// Clients identified by the URL of their metadata document (draft-ietf-oauth-client-id-metadata-document)
 public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBase(factory)
 {
     private const string ClientId = "https://client.example.com/oauth/metadata.json";
@@ -92,10 +89,6 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.False(off.AsObject().ContainsKey(ConfigurationResponse.Parameters.ClientIdMetadataDocumentSupported));
     }
 
-    /// <summary>
-    /// The whole flow of a public client: the server fetches the document the first time the client is named, holds
-    /// it, and issues tokens to the client by its URL.
-    /// </summary>
     [Fact]
     public async Task APublicClient_IsIssuedTokensUnderItsUrl_WithOneFetchOfItsDocument()
     {
@@ -116,12 +109,8 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
             request => request.Headers.Accept.Contains(new MediaTypeWithQualityHeaderValue("application/json")));
     }
 
-    /// <summary>
-    /// A client resolved from its document is untrusted while any URL may name itself a client, so its authorization
-    /// error is answered by the server; under a list of prefixes, the host's own assessment of the URLs it serves, it is
-    /// trusted and the error reaches its redirect URI. The trust is decided as the client is resolved, and the server's
-    /// own policy reads only it.
-    /// </summary>
+    // Any URL may name itself a client, so its authorization error is answered by the server; a prefix
+    // list is the host's own assessment of the URLs, under which the client is trusted and redirected.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -151,10 +140,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         }
     }
 
-    /// <summary>
-    /// Section 4.2: the server "MUST ensure that the redirect URL in an authorization request is an exact match ... of
-    /// a registered redirect URL", and the document is what registers them.
-    /// </summary>
+    // Section 4.2: the redirect URL MUST exactly match a registered one, and the document registers them.
     [Fact]
     public async Task ARedirectUriTheDocumentDoesNotList_IsRefused()
     {
@@ -172,10 +158,8 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Null(response.Headers.Location);
     }
 
-    /// <summary>
-    /// Section 6.1: when the document "could not be retrieved or was invalid, the authorization server MUST NOT redirect
-    /// the user agent to the client", and sections 5 and 6 abort the authorization request "with invalid_client".
-    /// </summary>
+    // Section 6.1: an unretrieved or invalid document MUST NOT redirect the user agent, and
+    // sections 5 and 6 abort the authorization request with invalid_client.
     [Theory]
     [InlineData(Unavailable.NotFound)]
     [InlineData(Unavailable.AnotherClientId)]
@@ -201,10 +185,6 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(fetched, _origin.RequestsTo(ClientId) > 0);
     }
 
-    /// <summary>
-    /// Serves the document <paramref name="why"/> names, and says which prefixes the host allows and whether the
-    /// refusal takes a fetch.
-    /// </summary>
     private (string[]? AllowedPrefixes, bool Fetched) Arrange(Unavailable why)
     {
         var document = PublicClientDocument();
@@ -240,11 +220,8 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         NotAllowed,
     }
 
-    /// <summary>
-    /// Section 10.7 names "a URI scheme such as javascript:" among those a server parses at its peril: a document with
-    /// such a redirect URI would have the server post its answer, an error to a request without a session included,
-    /// into script running in its own origin.
-    /// </summary>
+    // Section 10.7: a javascript: redirect URI would have the server post its answer, an error to a
+    // request without a session included, into script running in its own origin.
     [Fact]
     public async Task ADocumentRedirectingToScript_IsAnInvalidClient_AndNoFormIsRendered()
     {
@@ -267,10 +244,6 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(ErrorCodes.InvalidClient, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// A document is held to the host's limits on a new client as a registration is: the offline access it states
-    /// may be at most what <see cref="NewClientOptions.OfflineAccess"/> grants.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -292,9 +265,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(granted, response.StatusCode is HttpStatusCode.Redirect or HttpStatusCode.Found or HttpStatusCode.SeeOther);
     }
 
-    /// <summary>
-    /// RFC 9700 section 2.1.1: "Public clients MUST use PKCE", so a document cannot turn it off.
-    /// </summary>
+    // RFC 9700 section 2.1.1: "Public clients MUST use PKCE", so a document cannot turn it off.
     [Fact]
     public async Task ADocumentTurningPkceOff_StillHasToUseIt()
     {
@@ -311,10 +282,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(ErrorCodes.InvalidRequest, await AuthorizeAndExtractErrorAsync(client, discovery, parameters));
     }
 
-    /// <summary>
-    /// RFC 6749 section 4.4: "The client credentials grant type MUST only be used by confidential clients". A document
-    /// is anybody's, so one naming no authentication method gets no token for itself, whatever grant it declares.
-    /// </summary>
+    // RFC 6749 section 4.4: client_credentials is for confidential clients only, and a document is anybody's.
     [Fact]
     public async Task ADocumentAskingForClientCredentials_GetsNoToken()
     {
@@ -345,9 +313,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(ErrorCodes.InvalidClient, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// Section 6.1: "At the token endpoint ... the authorization server MUST return an invalid_client error".
-    /// </summary>
+    // Section 6.1: at the token endpoint the server MUST return an invalid_client error.
     [Fact]
     public async Task AClientWithoutADocument_IsAnInvalidClientAtTheTokenEndpoint()
     {
@@ -364,11 +330,8 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(ErrorCodes.InvalidClient, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// Section 5: "If the authorization server has determined the client's token endpoint authentication method to be
-    /// none, and the client includes client authentication in a token request, the authorization server MUST reject
-    /// the request with invalid_client".
-    /// </summary>
+    // Section 5: a client determined to authenticate with none that presents client authentication
+    // MUST be rejected with invalid_client.
     [Fact]
     public async Task APublicClientPresentingASecret_IsAnInvalidClient()
     {
@@ -391,10 +354,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(ErrorCodes.InvalidClient, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// Section 5: a client declaring private_key_jwt at a server supporting it is held to it, "using a corresponding key
-    /// discovered from the client's metadata document".
-    /// </summary>
+    // Section 5: a client declaring private_key_jwt is held to it, with a key from its metadata document.
     [Fact]
     public async Task AClientDeclaringPrivateKeyJwt_AuthenticatesWithTheKeyItsDocumentPublishes()
     {
@@ -428,11 +388,8 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.NotNull(tokens[TokenResponse.Parameters.AccessToken]);
     }
 
-    /// <summary>
-    /// Section 10.7: the server "MUST NOT fetch ... any URLs contained within a Client ID Metadata Document that resolve
-    /// to special-use IP addresses as defined in [RFC6890]". A key set whose host answers with the NAT64 prefix is not
-    /// fetched for a document client, though it carries a public address, while one answering with a public address is.
-    /// </summary>
+    // Section 10.7: URLs in a document resolving to special-use addresses (RFC 6890) MUST NOT be fetched,
+    // so a NAT64 answer is refused although it carries a public address.
     [Theory]
     [InlineData("2001:4860:4860::8888", true)]
     [InlineData("64:ff9b::808:808", false)]
@@ -474,11 +431,8 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(authenticated, _origin.RequestsTo(jwksUri) > 0);
     }
 
-    /// <summary>
-    /// Section 10.7 asks the same of "any URLs contained within a Client ID Metadata Document", so the sector identifier
-    /// a document names is fetched under that rule while the document is judged, and the client stands or falls with
-    /// it: one whose host answers with the NAT64 prefix leaves the client unknown, though it carries a public address.
-    /// </summary>
+    // Section 10.7 covers the sector identifier too: it is fetched as the document is judged,
+    // so a refused address leaves the client unknown.
     [Theory]
     [InlineData("2001:4860:4860::8888", true)]
     [InlineData("64:ff9b::808:808", false)]
@@ -523,11 +477,8 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(accepted, _origin.RequestsTo(sectorUri) > 0);
     }
 
-    /// <summary>
-    /// A ping or push notification could not be held to the rule section 10.7 sets, so the delivery mode and the
-    /// notification endpoint go with the backchannel grant, and a public client asking for them still resolves: the
-    /// registration checks would refuse a client authenticating with none that kept a mode.
-    /// </summary>
+    // A ping or push notification cannot be held to section 10.7, so the mode and endpoint go with the
+    // grant: a client authenticating with none that kept a mode would fail the registration checks.
     [Theory]
     [InlineData("ping")]
     [InlineData("push")]
@@ -548,11 +499,8 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.NotNull(tokens[TokenResponse.Parameters.AccessToken]);
     }
 
-    /// <summary>
-    /// CIBA Core 1.0 sections 7.1 and 10.1 have the client authenticate at the endpoints of the flow, so a public
-    /// client declaring the backchannel grant in poll mode loses the grant and the mode with it, and still resolves:
-    /// the registration checks would refuse a client authenticating with none that kept the mode.
-    /// </summary>
+    // CIBA Core 1.0 sections 7.1 and 10.1 require client authentication, so a public client loses
+    // the grant and the mode: keeping the mode would fail the registration checks.
     [Fact]
     public async Task APublicDocumentPollingForBackchannelTokens_ResolvesWithoutTheFlow()
     {
@@ -571,11 +519,8 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.NotNull(tokens[TokenResponse.Parameters.AccessToken]);
     }
 
-    /// <summary>
-    /// Section 9.1: a server issuing client identifiers of its own beside documents "SHOULD ensure that the client_id
-    /// strings it generates do not start with https://", so a registrant cannot take a document's URL, in whatever
-    /// spelling of it, where the host lets registrants propose their client_id.
-    /// </summary>
+    // Section 9.1: generated client_ids SHOULD NOT start with https://, so where registrants may
+    // propose one, no spelling of a document's URL can be taken.
     [Theory]
     [InlineData(ClientId)]
     [InlineData("HTTPS://client.example.com/oauth/metadata.json")]
@@ -606,10 +551,6 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.NotEmpty(code);
     }
 
-    /// <summary>
-    /// A host that assigns every client_id ignores a proposed URL, so the registrant is given an identifier of the
-    /// server's and the URL still names the client its document describes.
-    /// </summary>
     [Fact]
     public async Task ARegistrationNamingAClientIdentifierUrl_IsGivenAnIdentifierOfTheServers()
     {
@@ -632,11 +573,8 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
     private static void AcceptingProposedClientIds(OidcOptions options)
         => options.NewClientOptions = options.NewClientOptions with { AcceptProposedClientId = true };
 
-    /// <summary>
-    /// Section 3 compares Client Identifier URLs "using simple string comparison", so a registration held under
-    /// another spelling of the URL, however it got into the store, is not the client the URL names: the client is
-    /// resolved from its document and redirected where the document says.
-    /// </summary>
+    // Section 3 compares Client Identifier URLs "using simple string comparison",
+    // so a stored registration under another spelling is not the client the URL names.
     [Fact]
     public async Task ARegistrationUnderAnotherSpellingOfTheUrl_IsNotTheClientItNames()
     {
@@ -672,9 +610,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         [ClientRequest.Parameters.ClientId] = ClientId,
     };
 
-    /// <summary>
-    /// The server's registration as a host holds it, for a test registering its features after the host's own.
-    /// </summary>
+    // Lets a test register features after the host's own registrations.
     private sealed class Registered(IServiceCollection services) : IOidcServerBuilder
     {
         public IServiceCollection Services => services;

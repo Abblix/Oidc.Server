@@ -30,11 +30,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens;
 
-/// <summary>
-/// Unit tests for <see cref="LogoutTokenService"/> verifying logout token generation per
-/// OpenID Connect Back-Channel Logout 1.0 specification.
-/// Tests cover token structure, claims, validation rules, and security requirements.
-/// </summary>
 public class LogoutTokenServiceTests
 {
     private const string ClientId = TestConstants.DefaultClientId;
@@ -61,7 +56,6 @@ public class LogoutTokenServiceTests
         _jwtFormatter = new Mock<IClientJwtFormatter>(MockBehavior.Strict);
         _tokenIdGenerator = new Mock<ITokenIdGenerator>(MockBehavior.Strict);
 
-        // Setup to return unique ID each time (for uniqueness test)
         var idCounter = 0;
         _tokenIdGenerator.Setup(g => g.GenerateTokenId())
             .Returns(() => $"unique-jwt-id-{++idCounter}");
@@ -74,10 +68,6 @@ public class LogoutTokenServiceTests
             _tokenIdGenerator.Object);
     }
 
-    /// <summary>
-    /// The record of a prepared logout token names it by its id and its client: the token itself names the user's
-    /// session, which the record does not carry.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_RecordsTheTokenByIdAndClient()
     {
@@ -100,24 +90,17 @@ public class LogoutTokenServiceTests
         Assert.DoesNotContain(SessionId, record.Message);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync generates JWT with correct header.
-    /// Per OpenID Connect Back-Channel Logout Section 2.4, logout token must have type "logout+jwt".
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldSetCorrectJwtHeader()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(JsonWebTokenTypes.LogoutToken, capturedToken.Header.Type);
         // The default ClientInfo registers RS256 for ID Token signing, and section 2.4 signs the logout
@@ -125,16 +108,11 @@ public class LogoutTokenServiceTests
         Assert.Equal(SigningAlgorithms.RS256, capturedToken.Header.Algorithm);
     }
 
-    /// <summary>
-    /// Back-Channel Logout section 2.4: the logout token is signed in the same manner as the ID Token -
-    /// by default the client's registered ID Token signing algorithm applies, not a hardcoded RS256.
-    /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.ES256)]
     [InlineData(SigningAlgorithms.PS384)]
     public async Task CreateLogoutTokenAsync_ShouldFallBackToIdTokenAlgorithm(string algorithm)
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         clientInfo.IdentityTokenSignedResponseAlgorithm = algorithm;
         var logoutContext = CreateLogoutContext();
@@ -142,22 +120,15 @@ public class LogoutTokenServiceTests
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(algorithm, capturedToken.Header.Algorithm);
     }
 
-    /// <summary>
-    /// The explicit per-client logout token algorithm overrides the section 2.4 default coupling with
-    /// the ID Token signing algorithm.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ExplicitLogoutAlgorithm_OverridesIdTokenAlgorithm()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         clientInfo.IdentityTokenSignedResponseAlgorithm = SigningAlgorithms.ES256;
         clientInfo.LogoutTokenSignedResponseAlgorithm = SigningAlgorithms.PS512;
@@ -166,24 +137,16 @@ public class LogoutTokenServiceTests
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(SigningAlgorithms.PS512, capturedToken.Header.Algorithm);
     }
 
-    /// <summary>
-    /// Back-Channel Logout section 2.4: "A Logout Token MUST be signed" and none "MUST NOT be used" -
-    /// even when the client legally registered id_token_signed_response_alg=none (allowed for
-    /// response types that return no ID Token from the authorization endpoint), the logout token
-    /// must fall back to RS256, the algorithm every OIDC client is required to support.
-    /// </summary>
+    // Back-Channel Logout section 2.4: a logout token "MUST be signed" and none "MUST NOT be used".
     [Fact]
     public async Task CreateLogoutTokenAsync_NoneIdTokenAlgorithm_FallsBackToRs256()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         clientInfo.IdentityTokenSignedResponseAlgorithm = SigningAlgorithms.None;
         var logoutContext = CreateLogoutContext();
@@ -191,66 +154,45 @@ public class LogoutTokenServiceTests
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(SigningAlgorithms.RS256, capturedToken.Header.Algorithm);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync sets correct issuer claim.
-    /// Per OpenID Connect Back-Channel Logout Section 2.4, issuer must match authorization server issuer.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldSetIssuerFromLogoutContext()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(Issuer, capturedToken.Payload.Issuer);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync sets audience to client ID.
-    /// Per OpenID Connect Back-Channel Logout Section 2.4, audience must identify the client.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldSetAudienceToClientId()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Contains(ClientId, capturedToken.Payload.Audiences);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync generates unique JwtId for each token.
-    /// Per RFC 7519 Section 4.1.7, jti provides unique identifier to prevent replay attacks.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldGenerateUniqueJwtId()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
@@ -263,11 +205,9 @@ public class LogoutTokenServiceTests
             else token2 = token;
         });
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(token1);
         Assert.NotNull(token2);
         Assert.NotNull(token1.Payload.JwtId);
@@ -275,58 +215,39 @@ public class LogoutTokenServiceTests
         Assert.NotEqual(token1.Payload.JwtId, token2.Payload.JwtId);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync sets IssuedAt to current time.
-    /// Per RFC 7519 Section 4.1.6, iat identifies when JWT was issued.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldSetIssuedAtToCurrentTime()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(_currentTime, capturedToken.Payload.IssuedAt);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync sets NotBefore to current time.
-    /// Per RFC 7519 Section 4.1.5, nbf identifies time before which JWT must not be accepted.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldSetNotBeforeToCurrentTime()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(_currentTime, capturedToken.Payload.NotBefore);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync sets ExpiresAt based on configured expiration.
-    /// Per OpenID Connect Back-Channel Logout Section 2.4, logout token should have short lifetime.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldSetExpiresAtBasedOnConfiguration()
     {
-        // Arrange
         var expiresIn = TimeSpan.FromMinutes(10);
         var clientInfo = CreateClientInfo(logoutTokenExpiresIn: expiresIn);
         var logoutContext = CreateLogoutContext();
@@ -334,78 +255,55 @@ public class LogoutTokenServiceTests
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(_currentTime + expiresIn, capturedToken.Payload.ExpiresAt);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync sets subject claim from converted subject ID.
-    /// Per OpenID Connect Back-Channel Logout Section 2.4, sub identifies the user being logged out.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldSetSubjectFromConvertedSubjectId()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(SubjectId, capturedToken.Payload.Subject);
 
         _subjectTypeConverter.Verify(c => c.Convert(TestTenant.Matched, SubjectId, clientInfo), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync sets session ID claim.
-    /// Per OpenID Connect Back-Channel Logout Section 2.4, sid identifies the session being terminated.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldSetSessionIdClaim()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(SessionId, capturedToken.Payload.SessionId);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync includes events claim with back-channel logout event.
-    /// Per OpenID Connect Back-Channel Logout Section 2.4, events claim is required to identify logout event.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldIncludeBackChannelLogoutEvent()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.True(capturedToken.Payload.Json.ContainsKey(IanaClaimTypes.Events));
 
@@ -414,63 +312,44 @@ public class LogoutTokenServiceTests
         Assert.True(events.ContainsKey(LogoutTokenEvents.BackChannelLogout));
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync does NOT include nonce claim.
-    /// Per OpenID Connect Back-Channel Logout Section 2.4, nonce is PROHIBITED in logout tokens.
-    /// Critical security requirement - prevents token reuse attacks.
-    /// </summary>
+    // Back-Channel Logout section 2.4 prohibits nonce in a logout token.
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldNotIncludeNonceClaim()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Null(capturedToken.Payload.Nonce);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync throws when client has no BackChannelLogout configuration.
-    /// Prevents invalid logout token generation for clients without back-channel logout support.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_WithNoBackChannelLogout_ShouldThrowInvalidOperationException()
     {
-        // Arrange
-        var clientInfo = new ClientInfo(ClientId);  // No BackChannelLogout
+        var clientInfo = new ClientInfo(ClientId);
         var logoutContext = CreateLogoutContext();
 
-        // Act & Assert
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
         });
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync throws when session ID is required but missing.
-    /// Per OpenID Connect Back-Channel Logout Section 2.6, some clients require sid claim.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_WithRequiredSessionIdMissing_ShouldThrowInvalidOperationException()
     {
-        // Arrange
         var clientInfo = CreateClientInfo(requiresSessionId: true);
-        var logoutContext = new LogoutContext(string.Empty, SubjectId, Issuer);  // Empty SessionId
+        var logoutContext = new LogoutContext(string.Empty, SubjectId, Issuer);
 
         _subjectTypeConverter
             .Setup(c => c.Convert(TestTenant.Matched, SubjectId, clientInfo))
             .Returns(SubjectId);
 
-        // Act & Assert
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
@@ -479,23 +358,17 @@ public class LogoutTokenServiceTests
         Assert.Contains("requires session id", exception.Message);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync throws when both subject ID and session ID are null/empty.
-    /// Per OpenID Connect Back-Channel Logout Section 2.4, at least one of sub or sid must be present.
-    /// Critical requirement - logout token must identify what to terminate.
-    /// </summary>
+    // Back-Channel Logout section 2.4 requires sub or sid.
     [Fact]
     public async Task CreateLogoutTokenAsync_WithBothSubjectAndSessionIdMissing_ShouldThrowInvalidOperationException()
     {
-        // Arrange
         var clientInfo = CreateClientInfo(requiresSessionId: false);
-        var logoutContext = new LogoutContext(string.Empty, SubjectId, Issuer);  // Empty SessionId
+        var logoutContext = new LogoutContext(string.Empty, SubjectId, Issuer);
 
         _subjectTypeConverter
             .Setup(c => c.Convert(TestTenant.Matched, SubjectId, clientInfo))
-            .Returns(string.Empty);  // Convert returns empty
+            .Returns(string.Empty);
 
-        // Act & Assert
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
@@ -504,40 +377,27 @@ public class LogoutTokenServiceTests
         Assert.Contains("null or empty", exception.Message);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync succeeds with subject ID only (no session ID).
-    /// Per OpenID Connect Back-Channel Logout Section 2.4, either sub or sid is sufficient.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_WithOnlySubjectId_ShouldSucceed()
     {
-        // Arrange
         var clientInfo = CreateClientInfo(requiresSessionId: false);
-        var logoutContext = new LogoutContext(string.Empty, SubjectId, Issuer);  // No SessionId
+        var logoutContext = new LogoutContext(string.Empty, SubjectId, Issuer);
 
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(SubjectId, capturedToken.Payload.Subject);
         Assert.True(string.IsNullOrEmpty(capturedToken.Payload.SessionId));
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync succeeds with session ID only (no subject ID).
-    /// Per OpenID Connect Back-Channel Logout Section 2.4, either sub or sid is sufficient.
-    /// Supports scenarios where subject identifier is unavailable but session can be terminated.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_WithOnlySessionId_ShouldSucceed()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
-        var logoutContext = new LogoutContext(SessionId, string.Empty, Issuer);  // No SubjectId
+        var logoutContext = new LogoutContext(SessionId, string.Empty, Issuer);
 
         JsonWebToken? capturedToken = null;
 
@@ -550,33 +410,24 @@ public class LogoutTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, token, _, _) => capturedToken = token)
             .ReturnsAsync(EncodedJwt);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.True(string.IsNullOrEmpty(capturedToken.Payload.Subject));
         Assert.Equal(SessionId, capturedToken.Payload.SessionId);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync returns EncodedJsonWebToken with both token and encoded string.
-    /// Tests complete flow from token generation to encoding.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldReturnEncodedJsonWebToken()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
         JsonWebToken? capturedToken = null;
         SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
 
-        // Act
         var result = await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         var issued = result.GetSuccess();
         Assert.Same(capturedToken, issued.Token);
         Assert.Equal(EncodedJwt, issued.EncodedJwt);
@@ -584,14 +435,9 @@ public class LogoutTokenServiceTests
         _jwtFormatter.Verify(f => f.FormatAsync(TestTenant.Matched, It.IsAny<JsonWebToken>(), clientInfo, It.IsAny<ClientJwtEncryption>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that CreateLogoutTokenAsync uses IClientJwtFormatter for token encoding.
-    /// Ensures logout token is properly signed and encrypted per client configuration.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldUseClientJwtFormatterForEncoding()
     {
-        // Arrange
         var clientInfo = CreateClientInfo();
         var logoutContext = CreateLogoutContext();
 
@@ -611,21 +457,14 @@ public class LogoutTokenServiceTests
             })
             .ReturnsAsync(EncodedJwt);
 
-        // Act
         await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
 
-        // Assert
         Assert.NotNull(formattedToken);
         Assert.Same(clientInfo, formattedClient);
 
         _jwtFormatter.Verify(f => f.FormatAsync(TestTenant.Matched, It.IsAny<JsonWebToken>(), clientInfo, It.IsAny<ClientJwtEncryption>()), Times.Once);
     }
 
-    /// <summary>
-    /// A logout token the server cannot sign for the client - here ES256, the algorithm the client's ID tokens use and
-    /// its logout tokens fall back to, at a tenant holding only an RSA key - is not issued: the service answers with
-    /// the formatter's refusal, which the back-channel notifier answers by not sending the notification.
-    /// </summary>
     [Fact]
     public async Task CreateLogoutTokenAsync_ATokenNoTenantKeySigns_IsRefused()
     {

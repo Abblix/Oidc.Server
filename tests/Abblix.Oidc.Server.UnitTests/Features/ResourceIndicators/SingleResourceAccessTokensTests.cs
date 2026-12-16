@@ -28,10 +28,6 @@ using DeviceResourceValidator = Abblix.Oidc.Server.Endpoints.DeviceAuthorization
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ResourceIndicators;
 
-/// <summary>
-/// A client whose access tokens each name one resource is refused a request that would issue one naming several,
-/// where that request is the last chance to name one.
-/// </summary>
 public class SingleResourceAccessTokensTests
 {
     private const string ClientId = "client";
@@ -47,11 +43,6 @@ public class SingleResourceAccessTokensTests
     private static ClientInfo Client(bool singleResource)
         => new(ClientId) { SingleResourceAccessTokens = singleResource };
 
-    /// <summary>
-    /// A request with no later token request to name one resource at, an authorization request returning an
-    /// access token, a device authorization request or a backchannel authentication request, is refused for naming
-    /// two, and served without the setting.
-    /// </summary>
     [Theory]
     [InlineData("authorization-token", true, ErrorCodes.InvalidTarget)]
     [InlineData("back-channel", true, ErrorCodes.InvalidTarget)]
@@ -96,10 +87,6 @@ public class SingleResourceAccessTokensTests
         Assert.Equal(error, refused);
     }
 
-    /// <summary>
-    /// An exchange naming resources as audiences counts each declared one as a resource, so naming two is refused as
-    /// naming two resources is, while an audience no resource declares, absolute or not, is no resource.
-    /// </summary>
     [Theory]
     [InlineData(new[] { "https://orders.example.com", "https://billing.example.com" }, ErrorCodes.InvalidTarget)]
     [InlineData(new[] { "https://orders.example.com" }, null)]
@@ -126,10 +113,7 @@ public class SingleResourceAccessTokensTests
         Assert.Equal(error, refused?.Error);
     }
 
-    /// <summary>
-    /// An audience a code redemption names is no part of its token, which is built from the grant, so it does not
-    /// spare a grant for two resources from naming one; and a resource named twice is one resource.
-    /// </summary>
+    // An audience a code redemption names is no part of its token, which is built from the grant
     [Theory]
     [InlineData(null, new[] { "https://orders.example.com" }, ErrorCodes.InvalidTarget)]
     [InlineData(new[] { "https://orders.example.com", "https://orders.example.com" }, null, null)]
@@ -160,10 +144,6 @@ public class SingleResourceAccessTokensTests
         Assert.Equal(error, refused?.Error);
     }
 
-    /// <summary>
-    /// At the token endpoint the access token names the resources the request names, else every resource of its
-    /// grant: a grant for two resources is redeemed by a request naming one, and refused to one naming none or both.
-    /// </summary>
     [Theory]
     [InlineData(true, 0, ErrorCodes.InvalidTarget)]
     [InlineData(true, 1, null)]

@@ -159,10 +159,8 @@ internal partial class ReloadableClientInfoStorage(
     /// <inheritdoc />
     public async Task<RegisteredClient?> TryFindRegisteredClientAsync(TenantDefinition tenant, string clientId)
     {
-        // A registration the store answers under another spelling of the id is not the one asked for, and is left as
-        // held. The settings are read last, so the answer is theirs as they stand once the registration was read: a
-        // reload configuring the id before that drops the registration here, so it does not come back once they let
-        // it go
+        // Another spelling of the id is not this client. Settings are read last, so a reload configuring the id drops
+        // the registration and it does not come back.
         var client = await registrations.TryFindAsync(tenant, clientId);
         if (client is null || !client.ClientInfo.IsNamedBy(clientId))
             return null;

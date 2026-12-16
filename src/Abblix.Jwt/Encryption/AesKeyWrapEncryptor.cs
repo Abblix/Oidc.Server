@@ -28,13 +28,10 @@ internal sealed class AesKeyWrapEncryptor(string algorithm) : IKeyManagementAlgo
 
 	private readonly int _keySize = algorithm switch
 	{
-		// A128KW uses 128-bit (16-byte) AES key
 		EncryptionAlgorithms.KeyManagement.Aes128KW => 16,
 
-		// A192KW uses 192-bit (24-byte) AES key
 		EncryptionAlgorithms.KeyManagement.Aes192KW => 24,
 
-		// A256KW uses 256-bit (32-byte) AES key
 		EncryptionAlgorithms.KeyManagement.Aes256KW => 32,
 
 		_ => throw new ArgumentException($"Unsupported AES Key Wrap algorithm: {algorithm}", nameof(algorithm))
@@ -48,7 +45,6 @@ internal sealed class AesKeyWrapEncryptor(string algorithm) : IKeyManagementAlgo
 	/// <inheritdoc />
 	public byte[] EncryptKey(JsonWebTokenHeader header, OctetJsonWebKey keyEncryptionKey, byte[] keyToEncrypt)
 	{
-		// Key Encryption Key (KEK) validation
 		if (keyEncryptionKey.KeyValue == null)
 			throw new InvalidOperationException("Key Encryption Key (KEK) value is null");
 
@@ -71,7 +67,6 @@ internal sealed class AesKeyWrapEncryptor(string algorithm) : IKeyManagementAlgo
 		byte[] encryptedKey,
 		[NotNullWhen(true)] out byte[]? decryptedKey)
 	{
-		// Validate KEK
 		if (keyEncryptionKey.KeyValue == null || keyEncryptionKey.KeyValue.Length != _keySize)
 		{
 			decryptedKey = null;

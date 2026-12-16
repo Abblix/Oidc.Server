@@ -12,16 +12,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Attributes;
 
-/// <summary>
-/// What MVC reads off the attribute when it binds a parameter carrying it.
-/// </summary>
 public class FromQueryOrFormAttributeTests
 {
     private static readonly BindingInfo Binding = BindingInfo.GetBindingInfo([new FromQueryOrFormAttribute()])!;
 
-    /// <summary>
-    /// The model's parameters are read under their own names, never under a prefix naming the action parameter.
-    /// </summary>
     [Fact]
     public void ParametersAreReadWithoutAPrefix() => Assert.Equal(string.Empty, Binding.BinderModelName);
 

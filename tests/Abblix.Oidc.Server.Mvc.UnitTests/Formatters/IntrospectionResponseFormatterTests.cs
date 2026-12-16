@@ -26,11 +26,6 @@ using Moq;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
-/// <summary>
-/// Unit tests for <see cref="IntrospectionResponseFormatter"/> verifying RFC 9701 content negotiation: a plain
-/// RFC 7662 JSON document unless the client registered <c>introspection_signed_response_alg</c> and requested the
-/// JWT media type via <c>Accept</c>, in which case a JWT carrying the <c>token_introspection</c> claim is returned.
-/// </summary>
 public class IntrospectionResponseFormatterTests
 {
     private const string Issuer = "https://auth.example.com";
@@ -74,10 +69,7 @@ public class IntrospectionResponseFormatterTests
         new JsonObject { [IanaClaimTypes.Sub] = "user_123" },
         new ClientInfo(ClientId) { IntrospectionSignedResponseAlgorithm = signedResponseAlgorithm });
 
-    /// <summary>
-    /// RFC 9701 section 6: "The default, if omitted, is RS256", so a client that registered no algorithm and asks for
-    /// the JWT media type is answered with a JWT signed RS256 rather than the plain document.
-    /// </summary>
+    // RFC 9701 section 6: "The default, if omitted, is RS256".
     [Fact]
     public async Task FormatResponseAsync_WhenClientHasNoSignedAlgorithm_SignsWithRs256()
     {
@@ -93,10 +85,7 @@ public class IntrospectionResponseFormatterTests
         Assert.Equal(SigningAlgorithms.RS256, capturedToken?.Header.Algorithm);
     }
 
-    /// <summary>
-    /// Without the JWT media type the plain document is returned, its active member a JSON boolean (RFC 7662 section
-    /// 2.2), whatever the client registered.
-    /// </summary>
+    // RFC 7662 section 2.2 makes active a JSON boolean.
     [Fact]
     public async Task FormatResponseAsync_WhenClientHasNoSignedAlgorithmAndAsksForJson_ReturnsPlainJson()
     {
@@ -111,10 +100,8 @@ public class IntrospectionResponseFormatterTests
             Times.Never);
     }
 
-    /// <summary>
-    /// RFC 9701 section 5: a caller that authenticated with nothing is refused with HTTP 400, and RFC 7662 section 2.3:
-    /// one whose credential is invalid with HTTP 401, as RFC 6749 section 5.2 has it.
-    /// </summary>
+    // RFC 9701 section 5 answers a caller that authenticated with nothing with HTTP 400; a credential that is
+    // invalid gets 401 (RFC 7662 section 2.3, RFC 6749 section 5.2).
     [Fact]
     public async Task FormatResponseAsync_AnUnauthenticatedCaller_Is400AndAFailedCredentialIsNot()
     {
@@ -125,9 +112,7 @@ public class IntrospectionResponseFormatterTests
         Assert.IsNotType<BadRequestObjectResult>(failed);
     }
 
-    /// <summary>
-    /// RFC 9110 section 15.5.7: a JWT the server cannot sign is answered 406 Not Acceptable.
-    /// </summary>
+    // RFC 9110 section 15.5.7: a JWT the server cannot sign is answered 406 Not Acceptable.
     [Fact]
     public async Task FormatResponseAsync_AJwtNoKeyProduces_Is406()
     {
@@ -167,10 +152,7 @@ public class IntrospectionResponseFormatterTests
         Assert.False(introspection[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
     }
 
-    /// <summary>
-    /// RFC 9110 section 12.4.2: a quality value of 0 "means 'not acceptable'", so a caller listing the JWT media type
-    /// with q=0 is answered with the plain document.
-    /// </summary>
+    // RFC 9110 section 12.4.2: a quality value of 0 "means 'not acceptable'".
     [Fact]
     public async Task FormatResponseAsync_WhenJwtIsNotAcceptable_ReturnsPlainJson()
     {
@@ -180,11 +162,7 @@ public class IntrospectionResponseFormatterTests
         Assert.IsType<JsonResult>(result);
     }
 
-    /// <summary>
-    /// A JWT no signing key produces (ES256 under an RSA key alone), which the formatter refuses as the tenant's missing
-    /// key, for a caller accepting JSON as well is answered with the JSON document, the representation it named; the
-    /// same caller accepting the JWT alone gets 406.
-    /// </summary>
+    // ES256 under an RSA key alone: a caller accepting JSON too gets the document it named, otherwise 406.
     [Theory]
     [InlineData(MediaTypes.TokenIntrospectionJwt + ", " + System.Net.Mime.MediaTypeNames.Application.Json, typeof(JsonResult))]
     [InlineData(MediaTypes.TokenIntrospectionJwt, typeof(ObjectResult))]
@@ -202,7 +180,6 @@ public class IntrospectionResponseFormatterTests
     [Fact]
     public async Task FormatResponseAsync_WhenClientDidNotRequestJwt_ReturnsPlainJson()
     {
-        // The client registered a signing algorithm but did not ask for the JWT media type.
         var result = await FormatAsync(ActiveResponse(SigningAlgorithms.RS256), "application/json");
 
         Assert.IsType<JsonResult>(result);
@@ -238,11 +215,8 @@ public class IntrospectionResponseFormatterTests
         Assert.True(introspection[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
     }
 
-    /// <summary>
-    /// A client that registered introspection_encrypted_response_alg and has no key it can be encrypted to under it is
-    /// refused the JWT as unauthorized_client with HTTP 400 (RFC 6749 section 5.2), and the plain document is not
-    /// sent in its place, though the caller accepts it too.
-    /// </summary>
+    // RFC 6749 section 5.2: with no key to encrypt under, the JWT is refused as unauthorized_client and the
+    // plain document is not sent in its place.
     [Theory]
     [InlineData(MediaTypes.TokenIntrospectionJwt)]
     [InlineData(MediaTypes.TokenIntrospectionJwt + ", " + System.Net.Mime.MediaTypeNames.Application.Json)]

@@ -38,9 +38,8 @@ public class ReadClientRequestProcessor(
         var client = request.Client.ClientInfo;
 
         var issuedAt = clock.GetUtcNow();
-        // Reuse the jti the request was authenticated with, so the token the client just presented
-        // stays valid; only update rotates it (read is idempotent). Read from the store again instead,
-        // a request racing a rotation would hand the holder of the old token a current one.
+        // Reuses the authenticated token's jti: a read does not rotate, and re-reading the store would hand an old
+        // token's holder a current one during a rotation.
         var registrationAccessToken = await registrationAccessTokenService.IssueTokenAsync(
             tenant,
             client.ClientId, issuedAt, null, request.Client.RegistrationAccessTokenId);

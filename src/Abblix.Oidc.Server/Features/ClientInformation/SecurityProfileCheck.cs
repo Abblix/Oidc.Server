@@ -27,17 +27,13 @@ public sealed class SecurityProfileCheck : ITenantsCheck
     {
         var failures = new List<string>();
 
-        // A profile is an enum, and the configuration binder does not check that a value it binds is one the enum
-        // defines: a name it does not know throws while a NUMBER outside the range is bound as it stands. Nothing
-        // downstream can serve such a value, so it is named here rather than answering 500 on every endpoint that
-        // requires a client. Named once for the operator, whether or not any client inherits it.
+        // The binder accepts an out-of-range NUMBER for an enum, which nothing downstream can serve, so name it here
+        // rather than answer 500 on every endpoint requiring a client.
         failures.AddRange(UndefinedProfile(tenant.DefaultSecurityProfile, nameof(TenantDefinition.DefaultSecurityProfile)));
 
         foreach (var client in tenant.Clients)
         {
-            // The value tested is the EFFECTIVE one, so an undefined default and an undefined client profile are
-            // one case rather than two: the consistency walk below resolves whatever this is, and resolving a value
-            // the enum does not define throws.
+            // The EFFECTIVE value: resolving an undefined one, default or client's, throws.
             var effectiveProfile = SecurityProfileRequirements.ProfileNamedFor(tenant, client);
             var undefined = UndefinedProfile(
                 effectiveProfile,

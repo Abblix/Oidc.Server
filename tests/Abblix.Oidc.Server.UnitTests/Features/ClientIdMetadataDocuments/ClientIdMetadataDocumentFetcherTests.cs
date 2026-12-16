@@ -24,10 +24,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// What the fetch of a client's metadata document accepts, refuses and how long it lets the answer be held
-/// (draft-ietf-oauth-client-id-metadata-document sections 6, 6.1, 6.2 and 10.11).
-/// </summary>
 public class ClientIdMetadataDocumentFetcherTests
 {
     private const string Url = "https://client.example.com/metadata.json";
@@ -80,11 +76,7 @@ public class ClientIdMetadataDocumentFetcherTests
         Assert.False(request.Headers.Contains("Cookie"));
     }
 
-    /// <summary>
-    /// Section 6: the document "MUST be served with a 200 OK HTTP status code", and "all other HTTP status codes" are
-    /// an error. Section 6.1 counts a server error as a failure that may pass, and anything else as the document's
-    /// own answer.
-    /// </summary>
+    // CIMD draft section 6: the document MUST be served with 200, and "all other HTTP status codes" are an error
     [Theory]
     [InlineData(HttpStatusCode.NonAuthoritativeInformation, false)]
     [InlineData(HttpStatusCode.PartialContent, false)]
@@ -111,10 +103,7 @@ public class ClientIdMetadataDocumentFetcherTests
         Assert.True((await FailedAsync()).MayPass);
     }
 
-    /// <summary>
-    /// Section 10.7: the server "MUST NOT fetch a Client ID Metadata Document URL ... that resolve[s] to special-use IP
-    /// addresses", refused before any request leaves.
-    /// </summary>
+    // CIMD draft section 10.7: MUST NOT fetch a URL resolving to special-use IP addresses
     [Theory]
     [InlineData("https://127.0.0.1/metadata.json")]
     [InlineData("https://169.254.169.254/metadata.json")]
@@ -148,7 +137,6 @@ public class ClientIdMetadataDocumentFetcherTests
     [InlineData("[]")]
     [InlineData("\"https://client.example.com/metadata.json\"")]
     [InlineData("{not json")]
-    // A member repeated, at the top and inside a key
     [InlineData("""{"client_id":"https://client.example.com/metadata.json","client_id":"https://client.example.com/metadata.json"}""")]
     [InlineData("""{"client_id":"https://client.example.com/metadata.json","jwks":{"keys":[{"kty":"EC","kty":"EC"}]}}""")]
     // A string escaping a lone surrogate parses as JSON but decodes to no string (RFC 8259 section 8.2), wherever
@@ -164,10 +152,7 @@ public class ClientIdMetadataDocumentFetcherTests
         Assert.False((await FailedAsync()).MayPass);
     }
 
-    /// <summary>
-    /// Section 10.11: the server stops "after a maximum number of bytes and treating the response as an error if that
-    /// limit is reached", whether or not the response declares its length.
-    /// </summary>
+    // CIMD draft section 10.11: the server stops "after a maximum number of bytes"
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -196,11 +181,7 @@ public class ClientIdMetadataDocumentFetcherTests
     private static HttpContent Body(string body, bool declaresLength)
         => declaresLength ? new StringContent(body, Encoding.UTF8, "application/json") : new UnsizedContent(body);
 
-    /// <summary>
-    /// Section 6.2: the server "SHOULD respect HTTP cache headers", "SHOULD enforce a maximum effective cache duration
-    /// regardless of the cache directives in the response" and "a minimum effective cache duration when none is
-    /// otherwise indicated".
-    /// </summary>
+    // CIMD draft section 6.2: respect HTTP cache headers, within a maximum and a minimum of the server's own
     [Theory]
     [InlineData(null, 300)]
     [InlineData("max-age=120", 120)]
@@ -235,10 +216,7 @@ public class ClientIdMetadataDocumentFetcherTests
         Assert.Equal(TimeSpan.FromSeconds(20), (await FetchedAsync()).Lifetime);
     }
 
-    /// <summary>
-    /// The client's timeout ends only the wait for the headers, so a body that never arrives is ended by the fetch's
-    /// own deadline, as a failure that may pass.
-    /// </summary>
+    // The client's timeout ends only the wait for the headers, so the body needs the fetch's own deadline
     [Fact]
     public async Task ABodyThatNeverArrives_EndsAtTheDeadline_AsAFailureThatMayPass()
     {
@@ -256,9 +234,6 @@ public class ClientIdMetadataDocumentFetcherTests
         Assert.True((await FailedAsync()).MayPass);
     }
 
-    /// <summary>
-    /// A destination the host named for its own services is not one an anonymous client identifier reaches.
-    /// </summary>
     [Fact]
     public async Task ADestinationTheHostAllowsForItsServices_IsRefusedWithoutARequest()
     {
@@ -269,9 +244,6 @@ public class ClientIdMetadataDocumentFetcherTests
         Assert.Empty(_origin.Requests);
     }
 
-    /// <summary>
-    /// A JSON body whose bytes never come.
-    /// </summary>
     private sealed class StalledContent : HttpContent
     {
         public StalledContent() => Headers.ContentType = new MediaTypeHeaderValue("application/json");
@@ -302,9 +274,6 @@ public class ClientIdMetadataDocumentFetcherTests
         }
     }
 
-    /// <summary>
-    /// A JSON body whose connection breaks while it is read.
-    /// </summary>
     private sealed class BrokenContent : HttpContent
     {
         public BrokenContent() => Headers.ContentType = new MediaTypeHeaderValue("application/json");
@@ -325,9 +294,7 @@ public class ClientIdMetadataDocumentFetcherTests
         }
     }
 
-    /// <summary>
-    /// A JSON body declaring no length, as a chunked response does, so only reading it tells its size.
-    /// </summary>
+    // Declares no length, as a chunked response does
     private sealed class UnsizedContent : HttpContent
     {
         private readonly byte[] _bytes;

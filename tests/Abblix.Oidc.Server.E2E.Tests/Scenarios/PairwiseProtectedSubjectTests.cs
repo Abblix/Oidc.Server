@@ -31,20 +31,7 @@ using Abblix.Jwt;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof of pairwise subject protection: for a pairwise client the access token carries the pairwise
-/// pseudonym in <c>sub</c> (the exact value the id_token carries in a real host per RFC 9068 Section 2.2), the real
-/// subject is never exposed in the client-visible token, and the server still recovers the real subject by opening
-/// that reversible pseudonym itself to resolve the user at UserInfo - no separate protected claim is carried.
-/// Enabled on an isolated host so the shared default suite is untouched.
-/// </summary>
-/// <remarks>
-/// The E2E host replaces the default claims stub (which writes the raw subject) with one that applies the pairwise
-/// conversion exactly as the production <c>UserClaimsProvider</c> does, so the id_token carries the real per-sector
-/// pseudonym. The test asserts <c>access_token.sub == id_token.sub</c> directly, and also against the
-/// deterministically recomputed pseudonym to pin the exact value. The access-token pseudonym is produced by the
-/// code under test (the token service), independent of the claims provider.
-/// </remarks>
+// The access token's pseudonym comes from the code under test, not from the claims provider that shapes the id_token.
 public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(factory)
 {
     private const string PairwiseClientId = "e2e-pairwise";
@@ -65,10 +52,8 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         var accessSub = DecodeJwtPayload(accessToken)[IanaClaimTypes.Sub]!.GetValue<string>();
         var idSub = DecodeJwtPayload(tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>())[IanaClaimTypes.Sub]!.GetValue<string>();
 
-        // RFC 9068 Section 2.2: the access token's sub matches the id_token's sub. Both carry the pairwise
-        // pseudonym now that the access token's subject is sealed too - before #256 they diverged (real sub in the
-        // access token, pairwise in the id_token). Asserting them equal proves the consistency directly, and the
-        // recomputed value pins that it is the expected per-sector pseudonym, not the real subject.
+        // RFC 9068 Section 2.2: the access token's sub matches the id_token's, both the per-sector pseudonym;
+        // the recomputed value pins that it is that pseudonym and not the real subject.
         Assert.Equal(idSub, accessSub);
         Assert.Equal(ExpectedPseudonym(), accessSub);
         Assert.NotEqual(RealSubject, accessSub);
@@ -97,8 +82,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
             client, discovery, Scopes.OpenId, Scopes.OfflineAccess);
         var refreshToken = tokens[TokenResponse.Parameters.RefreshToken]!.GetValue<string>();
 
-        // Refreshing forces the server to recover the real subject by opening the refresh token's pairwise sub
-        // (AuthorizeByRefreshTokenAsync) and re-issue against it.
+        // Refreshing opens the refresh token's pairwise sub to recover the real subject and re-issue against it.
         var refreshed = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
@@ -116,7 +100,6 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ExpectedPseudonym(), accessSub);
         Assert.NotEqual(RealSubject, accessSub);
 
-        // The refreshed access token resolves the real user at UserInfo, proving refresh recovery end to end.
         using var request = new HttpRequestMessage(HttpMethod.Get, discovery.UserInfoEndpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue(TokenTypes.Bearer, accessToken);
         var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
@@ -151,18 +134,13 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         var exchangedToken = exchanged[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
         var exchangedSub = DecodeJwtPayload(exchangedToken)[IanaClaimTypes.Sub]!.GetValue<string>();
 
-        // The re-issued token carries the same pairwise pseudonym: the exchange recovered the real subject from the
-        // presented pseudonym and re-sealed it for the same client. Had recovery not fired, the pseudonym would have
-        // been treated as the real subject and sealed a second time into a different value - so this equality is
-        // exactly what proves the subject_token was opened end to end.
+        // Unopened, the pseudonym would be taken for the real subject and sealed again into a different value,
+        // so this equality proves the subject_token was opened.
         Assert.Equal(ExpectedPseudonym(), exchangedSub);
         Assert.NotEqual(RealSubject, exchangedSub);
     }
 
-    /// <summary>
-    /// A pairwise client sees the actor of a delegated token under its own pseudonym, as it sees the subject, and a
-    /// delegated token exchanged again keeps that same pseudonym: the server opened the actor before sealing it anew.
-    /// </summary>
+    // A re-exchange keeps the actor's pseudonym only if the server opened the actor before sealing it anew.
     [Fact]
     public async Task PairwiseClient_Delegation_SealsTheActorForItsSector_AndAReexchangeKeepsIt()
     {
@@ -181,11 +159,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ExpectedPseudonym(), ActorSubjectOf(reexchanged));
     }
 
-    /// <summary>
-    /// A delegated token issued to one pairwise client and exchanged by another of a different sector carries its
-    /// actor opened under the sector of the client it was issued to and sealed under the sector of the client that
-    /// receives the new token.
-    /// </summary>
+    // The actor is opened under the first client's sector and sealed under the receiving client's.
     [Fact]
     public async Task ACrossClientExchange_ReSealsTheActorForTheReceivingClientsSector()
     {
@@ -203,10 +177,6 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         Assert.NotEqual(ExpectedPseudonym(), ActorSubjectOf(exchanged));
     }
 
-    /// <summary>
-    /// An actor_token of a public-subject client names the real party, and the pairwise client receiving the
-    /// delegated token sees that party under its own pseudonym.
-    /// </summary>
     [Fact]
     public async Task APublicClientsActor_IsSealedForThePairwiseRecipient()
     {
@@ -224,11 +194,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ExpectedPseudonym(), ActorSubjectOf(delegated));
     }
 
-    /// <summary>
-    /// RFC 8693 section 4.1: act "has the same semantics and format" in an introspection response, so a protected
-    /// resource asking about a delegated token learns who acts, under the identifier it is entitled to: the owner
-    /// sees the pseudonym of its token, another pairwise caller its own.
-    /// </summary>
+    // RFC 8693 section 4.1: act "has the same semantics and format" in an introspection response.
     [Fact]
     public async Task Introspection_ShowsTheActorToEveryCaller_UnderItsOwnPseudonym()
     {
@@ -294,10 +260,6 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         => new SubjectTypeConverter(new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) })
             .Convert(RealSubject, client);
 
-    /// <summary>
-    /// A second pairwise client whose sector differs from the first one's, allowed to exchange and introspect tokens
-    /// issued to other clients.
-    /// </summary>
     private static ClientInfo OtherSectorClient() => new(OtherSectorClientId)
     {
         ClientSecrets = [ConfidentialSecret()],
@@ -344,13 +306,8 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         });
     }
 
-    /// <summary>
-    /// RFC 7662 Section 5 offers two ways to keep an introspection response from disclosing a user to an
-    /// unintended party. Withholding the identifier is the one it calls simplest; the other is to "transmit
-    /// user identifiers as opaque service-specific strings, potentially returning different identifiers to
-    /// each protected resource". A pairwise caller gets the second: a usable handle on the user that is its
-    /// own, tells it nothing about the real subject, and cannot be matched against what another resource sees.
-    /// </summary>
+    // RFC 7662 Section 5 lets the server "transmit user identifiers as opaque service-specific strings, potentially
+    // returning different identifiers to each protected resource": a pairwise caller gets its own pseudonym.
     [Fact]
     public async Task PairwiseIntrospector_ReceivesItsOwnPseudonym_NotTheRealSubject()
     {
@@ -375,13 +332,6 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ExpectedPseudonym(), reported);
     }
 
-
-    /// <summary>
-    /// Builds an isolated host that enables pairwise identifiers, keeps the service tokens as signed JWS (so the test
-    /// can decode <c>sub</c>) and registers a pairwise client alongside the pre-seeded ones. The reversible pairwise
-    /// seal is keyed by the pairwise salt, so no service encryption key is needed. The shared default host stays
-    /// untouched.
-    /// </summary>
     private WebApplicationFactory<Program> CreateHost()
     {
         var secret = new ClientSecret
@@ -398,8 +348,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
             OfflineAccess = OfflineAccess.Allowed,
             SubjectType = SubjectTypes.Pairwise,
 
-            // Also acts as a protected resource in the introspection scenario below, so it receives tokens
-            // issued to other clients - and, being pairwise, sees their users under its own pseudonyms.
+            // Also a protected resource receiving tokens of other clients, whose users it sees under its own pseudonyms.
             AllowCrossClientIntrospection = true,
 
             // Accepts an actor_token issued to another client in the delegation scenarios.
@@ -409,11 +358,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         return Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
-
-                // Emit a real pairwise id_token: the default host stub writes the raw subject to the id_token's
-                // 'sub', so replace it with a provider that applies the pairwise conversion exactly as the
-                // production UserClaimsProvider does. This lets the test assert access_token.sub == id_token.sub
-                // (RFC 9068 Section 2.2) directly instead of against a recomputed value.
+                // The default stub writes the raw subject to sub; this provider applies the pairwise conversion.
                 services.Replace(
                     ServiceDescriptor.Singleton<IUserClaimsProvider, PairwiseStaticUserClaimsProvider>());
 

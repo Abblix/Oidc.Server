@@ -31,16 +31,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// The server's fetches for a client resolved from its metadata document hold to the special-purpose address registries
-/// as written (draft-ietf-oauth-client-id-metadata-document section 10.7), the NAT64 prefix included, where the same
-/// fetch for any other client lets NAT64 reach the public address it carries.
-/// </summary>
 public class SpecialPurposeFetchesTests
 {
     private const string JwksUri = "https://keys.example.com/jwks";
 
-    /// <summary>The well-known NAT64 prefix carrying a public IPv4 address, 8.8.8.8.</summary>
+    // The well-known NAT64 prefix carrying the public address 8.8.8.8
     private static readonly IPAddress Nat64OfPublic = IPAddress.Parse("64:ff9b::808:808");
 
     [Theory]
@@ -63,12 +58,7 @@ public class SpecialPurposeFetchesTests
         Assert.Equal(fetched, origin.Reached);
     }
 
-    /// <summary>
-    /// One key set behind NAT64, named by a registered client and by a document client in either order: the document
-    /// client is refused whether the set is already held or not, and its refusal, held for the refetch interval, does
-    /// not stand in for the registered client's fetch, so whoever publishes a document naming another client's key set
-    /// cannot cut that client off.
-    /// </summary>
+    // A held refusal must not stand in for the registered client's fetch, or a document naming its key set cuts it off
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
@@ -98,11 +88,7 @@ public class SpecialPurposeFetchesTests
         Assert.Equal(1, origin.Requests);
     }
 
-    /// <summary>
-    /// A URI whose text is the strict mark and another URI after it, as <c>special-purpose:https://...</c> is, names
-    /// another document: a failed fetch of one, held for the refetch interval, does not answer a fetch of the other
-    /// under the other rule.
-    /// </summary>
+    // Such as special-purpose:https://..., which is a URI of its own and not the strict rule's mark
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -130,10 +116,6 @@ public class SpecialPurposeFetchesTests
         Assert.Equal(2, inner.Calls);
     }
 
-    /// <summary>
-    /// A fetch held for one rule a metadata document client's fetch is held to does not answer a fetch made by the
-    /// other: each rule has keys of its own.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -177,10 +159,6 @@ public class SpecialPurposeFetchesTests
     private static Task<HttpResponseMessage> FetchKeySetAsync(HttpMessageInvoker invoker)
         => invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, JwksUri), TestContext.Current.CancellationToken);
 
-    /// <summary>
-    /// The server's outbound fetching with the name of every host resolving to <see cref="Nat64OfPublic"/>, and the
-    /// network behind the SSRF validation replaced by <paramref name="origin"/>.
-    /// </summary>
     private static ServiceCollection Services(KeySetOrigin origin)
     {
         var services = new ServiceCollection();
@@ -202,9 +180,6 @@ public class SpecialPurposeFetchesTests
         return services;
     }
 
-    /// <summary>
-    /// A fetch that fails every time, counting how often it is asked.
-    /// </summary>
     private sealed class FailingFetcher : ISecureHttpFetcher
     {
         private int _calls;
@@ -218,9 +193,6 @@ public class SpecialPurposeFetchesTests
         }
     }
 
-    /// <summary>
-    /// A client's key set, served wherever the request reaches.
-    /// </summary>
     private sealed class KeySetOrigin : HttpMessageHandler
     {
         private static readonly string KeySet = JsonSerializer.Serialize(new JsonWebKeySet(

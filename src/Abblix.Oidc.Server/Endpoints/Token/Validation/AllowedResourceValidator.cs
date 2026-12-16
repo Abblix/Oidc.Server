@@ -38,9 +38,8 @@ public class AllowedResourceValidator : SyncTokenContextValidatorBase
 
         Uri[] held = [.. named, .. grant.Resources ?? []];
 
-        // The default reaches the token as it is built: when it would carry no resource and the grant names no audience,
-        // since a token exchange carries the ones its request names into its grant and no other grant reads them off
-        // the request
+        // The default reaches a token naming no resource or audience: only a token exchange puts its request's
+        // audiences into the grant.
         if (held.Length == 0 &&
             grant.Audiences is not { Length: > 0 } &&
             tenant.DefaultResourceIndicator is { } defaultResource)

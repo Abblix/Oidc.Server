@@ -60,12 +60,8 @@ public static class JsonWebTokenExtensions
     /// </remarks>
     private static IEnumerable<string> GetArrayOfStrings(JsonNode? property)
     {
-        // A node that is not a string yields nothing rather than throwing. These members are read off
-        // objects shaped by whoever sent them - a JWT payload and an authorization_details entry are both
-        // schemaless on the wire - so a number or an object can arrive where a string was expected, and
-        // GetValue<string> answers that with an InvalidOperationException from inside a property getter.
-        // Yielding nothing leaves the member unstated, which whatever requires it then refuses in
-        // protocol language, at the layer that owns that decision.
+        // Senders shape these objects, so a non-string node yields nothing rather than throwing from a getter;
+        // whatever requires the member then refuses it in protocol language.
         switch (property)
         {
             case null:

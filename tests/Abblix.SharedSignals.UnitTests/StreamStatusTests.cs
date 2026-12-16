@@ -13,10 +13,7 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the status document shared by the read response and the update request
-/// (SSF 1.0 Sections 8.1.2.1, 8.1.2.2).
-/// </summary>
+// One document serves the read response and the update request (SSF 1.0 Sections 8.1.2.1, 8.1.2.2).
 public class StreamStatusTests
 {
     [Fact]

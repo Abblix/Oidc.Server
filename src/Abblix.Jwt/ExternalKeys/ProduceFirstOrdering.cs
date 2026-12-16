@@ -44,9 +44,7 @@ public static class ProduceFirstOrdering
         if (versions.Count <= 1)
             return versions;
 
-        // Sort newest-first, then lead with the active version. The rest keep newest-first order. Selection is
-        // index-based rather than by reference, since a version may be a value type for which ReferenceEquals is
-        // meaningless.
+        // Index-based rather than by reference: a version may be a value type.
         var byNewest = versions.OrderByDescending(createdAt).ToList();
         var activeIndex = byNewest.FindIndex(version => propagation <= now - createdAt(version));
         if (activeIndex < 0)

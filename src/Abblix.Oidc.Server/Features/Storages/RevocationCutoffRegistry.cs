@@ -99,9 +99,8 @@ public class RevocationCutoffRegistry(IEntityStorage storage, IEntityStorageKeyF
         var keptCutoff = Later(stored.Cutoff, cutoff);
         var cutoffKept = keptCutoff == stored.Cutoff?.ToDateTimeOffset();
 
-        // A record written before the expiry was kept in it expires when it was told to, which this call cannot
-        // see: a cutoff ahead of now was written to last past itself, longer than this call may ask. Only a later
-        // cutoff replaces it, and that one's expiry is the later, since both its cutoff and its now are.
+        // A record with no stored expiry already outlasts this call when its cutoff is ahead of now; only a later
+        // cutoff replaces it.
         if (stored.ExpiresAt is null && cutoffKept)
             return null;
 

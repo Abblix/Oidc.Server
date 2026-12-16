@@ -48,9 +48,8 @@ public class ClientRequestValidator(
         if (tokenValidation.TryGetFailure(out var error))
             return error;
 
-        // The registration the token manages, read again here for the request: one replaced or deleted since the token
-        // was judged manages it no more. The error is invalid_token, not invalid_client: this endpoint authenticates
-        // with a Bearer token (RFC 6750), and invalid_client would be formatted as a Basic challenge.
+        // Read again: a registration replaced or deleted since judging manages nothing. invalid_token, not
+        // invalid_client, which would be formatted as a Basic challenge.
         if (await registrationBinding.FindRegistrationAsync(tenant, clientId, tokenValidation.GetSuccess()) is not { } client)
             return new OidcError(ErrorCodes.InvalidToken, "The access token unauthorized");
 

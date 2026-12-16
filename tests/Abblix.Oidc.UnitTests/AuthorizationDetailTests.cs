@@ -11,13 +11,6 @@ using Xunit;
 
 namespace Abblix.Oidc.UnitTests;
 
-/// <summary>
-/// Unit tests for <see cref="AuthorizationDetail"/> as a thin wrapper over a
-/// <see cref="JsonNode"/> claim element and the <c>AuthorizationDetails</c>
-/// accessor. Verifies that the wrapper's typed property accessors read from and write to the
-/// underlying JSON in place - so member order and type-specific extension members survive the
-/// authorize → code → token round-trip byte-exact.
-/// </summary>
 public class AuthorizationDetailTests
 {
     // RFC 9396 section 2.2 example types / actions reused across fixtures.
@@ -66,21 +59,15 @@ public class AuthorizationDetailTests
         };
 
         Assert.Equal(PaymentInitiationType, json["type"]?.GetValue<string>());
-        // Multi-element arrays land as a JsonArray; single-element collapses to a string per
-        // the OAuth single-or-array convention shared with audience / amr.
         Assert.IsType<JsonArray>(json["actions"]);
         Assert.Equal(2, json["actions"]!.AsArray().Count);
 
-        // Setter on wrapper writes through to the same underlying JsonObject reference.
         Assert.Same(json, detail.Json);
     }
 
     [Fact]
     public void TypeSpecificMembers_AccessedDirectlyViaJson()
     {
-        // RFC 9396 section 2.2 extension members (per-type payload like PSD2 instructedAmount /
-        // creditorAccount) live in the wrapper's Json as ordinary JSON members; per-type
-        // validators read and write them directly through the System.Text.Json.Nodes API.
         var json = (JsonObject)JsonNode.Parse(
             """
             {
@@ -196,19 +183,8 @@ public class AuthorizationDetailTests
         Assert.Null(payload.AuthorizationDetails);
     }
 
-    /// <summary>
-    /// A member whose JSON type is not the one RFC 9396 section 2.2 gives it reads as unstated, rather
-    /// than throwing out of a property getter.
-    /// </summary>
-    /// <remarks>
-    /// The entry is attacker-shaped: <c>authorization_details</c> is carried as schemaless JSON, so
-    /// every member arrives as whatever the request said it was. A getter that throws on the mismatch
-    /// turns a request the specification answers with <c>invalid_authorization_details</c> into an
-    /// unhandled exception, and it does so inside the per-type validators hosts are asked to write,
-    /// where nothing is placed to catch it.
-    /// Reading it as unstated is not the same as accepting it: the entry then carries no type, and an
-    /// entry with no type is refused. What changes is which layer decides, and in which language.
-    /// </remarks>
+    // authorization_details is schemaless JSON from the request: a getter throwing on a wrong type would turn
+    // an invalid_authorization_details refusal into an unhandled exception in a host's per-type validator.
     [Theory]
     [InlineData("""{ "type": 123 }""")]
     [InlineData("""{ "type": true }""")]
@@ -222,15 +198,8 @@ public class AuthorizationDetailTests
         Assert.Null(detail.Type);
     }
 
-    /// <summary>
-    /// The same holds for the other common-data members, which the per-type validators read too, and a
-    /// single string still stands for a one-element list.
-    /// </summary>
-    /// <remarks>
-    /// The string-for-a-list reading is deliberate and long-standing across this library's JWT accessors,
-    /// so it is pinned here rather than treated as the same defect: it is a value the member can carry,
-    /// not a type it cannot be read as. What must not happen either way is a throw out of the getter.
-    /// </remarks>
+    // A single string reading as a one-element list is deliberate: the member can carry it, so it is not a
+    // wrong type.
     [Fact]
     public void AuthorizationDetail_MembersOfTheWrongJsonType_DoNotThrow()
     {
@@ -251,15 +220,8 @@ public class AuthorizationDetailTests
         Assert.Null(detail.Identifier);
     }
 
-    /// <summary>
-    /// A single value assigned to an array member is written as an array of one, not as a bare string.
-    /// </summary>
-    /// <remarks>
-    /// RFC 9396 section 2.2 defines locations, actions, datatypes and privileges as arrays of strings, and the
-    /// count of what a host happens to grant does not change that. The case matters because narrowing is
-    /// what these setters exist for: a validator that keeps one location out of three is the ordinary
-    /// path, and it is exactly the path that used to emit a shape no resource server owes us a reading of.
-    /// </remarks>
+    // RFC 9396 section 2.2 defines these members as arrays of strings, so a validator narrowing one to a
+    // single value must still write an array.
     [Theory]
     [InlineData("locations", "https://api.bank.example/payments")]
     [InlineData("actions", InitiateAction)]
@@ -282,14 +244,7 @@ public class AuthorizationDetailTests
             detail.Json.ToJsonString());
     }
 
-    /// <summary>
-    /// An empty collection removes the member rather than writing an empty array.
-    /// </summary>
-    /// <remarks>
-    /// RFC 9396 section 2.2 makes every one of these members optional, so absence is the honest way to say
-    /// "none" - and it keeps the behavior a caller already had before the single-value case was fixed,
-    /// which is what stops that fix from being a second, silent change.
-    /// </remarks>
+    // RFC 9396 section 2.2 makes these members optional, so absence is how "none" is said.
     [Fact]
     public void AuthorizationDetail_ArrayMemberSetToEmpty_RemovesTheMember()
     {
@@ -305,19 +260,7 @@ public class AuthorizationDetailTests
         Assert.Null(detail.Locations);
     }
 
-    /// <summary>
-    /// <c>ToTypedArray</c> answers null for a null array and never for one that is not null.
-    /// </summary>
-    /// <remarks>
-    /// The conversion drops every element it cannot read, so an array of nothing readable comes back
-    /// EMPTY rather than null - which is the case a caller is most likely to get wrong, and the one the
-    /// <c>NotNullIfNotNull</c> attribute now promises the compiler. An attribute is a claim the compiler
-    /// enforces at every call site and cannot check inside the method, so if the body ever started
-    /// answering null for an empty result the promise would become a lie that only crashes a caller.
-    ///
-    /// Both directions are asserted, because a test of the null case alone would also pass over a method
-    /// that answered null for everything.
-    /// </remarks>
+    // NotNullIfNotNull promises callers that only a null array answers null, which the compiler cannot check.
     [Fact]
     public void ToTypedArray_AnswersNullOnlyForANullArray()
     {

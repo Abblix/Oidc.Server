@@ -31,12 +31,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens;
 
-/// <summary>
-/// Unit tests for <see cref="IdentityTokenService"/> verifying identity token creation
-/// as defined in OpenID Connect Core 1.0 specification.
-/// Tests cover token lifecycle, user claims embedding, hash validation (c_hash, at_hash),
-/// and scope-based claim filtering.
-/// </summary>
 public class IdentityTokenServiceTests
 {
     private static readonly string Issuer = TestConstants.DefaultIssuer.OriginalString;
@@ -66,14 +60,9 @@ public class IdentityTokenServiceTests
             _userClaimsProvider.Object);
     }
 
-    /// <summary>
-    /// Verifies that CreateIdentityTokenAsync generates a token with correct header algorithm
-    /// from client configuration.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_ShouldSetCorrectAlgorithm()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -89,37 +78,17 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null));
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(SigningAlgorithms.RS256, capturedToken.Header.Algorithm);
     }
 
-    /// <summary>
-    /// A push delivery binds the ID Token to the request it answers and to the refresh token beside it.
-    /// </summary>
-    /// <remarks>
-    /// CIBA Core 1.0 Section 10.3.1: the OP MUST include the auth_req_id in the ID Token, and the hash
-    /// of the refresh token when one is sent. Without these, a push client that follows its own MUST -
-    /// check that the claim matches the identifier it asked about - rejects every notification.
-    /// <para>
-    /// The identifier goes in VERBATIM. The sentence is phrased about hashes, and the worked example
-    /// beside it carries the plain value, matching the auth_req_id field of the same notification body.
-    /// A digest would leave the client nothing to compare.
-    /// </para>
-    /// <para>
-    /// All three literals below are the specification's own, taken from the worked example in that same section: the
-    /// identifier, the refresh token, and the hash it prints for that token. So the digest is asserted
-    /// against the DOCUMENT rather than against this implementation - change the calculation and this
-    /// row goes red, where a value recomputed here would have moved with it and stayed green.
-    /// </para>
-    /// </remarks>
+    // CIBA Core 1.0 section 10.3.1 worked example: the auth_req_id goes in verbatim, and the hash is the
+    // specification's printed value rather than one recomputed here.
     [Fact]
     public async Task CreateIdentityToken_ForAPushDelivery_BindsTheRequestAndTheRefreshToken()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -138,10 +107,8 @@ public class IdentityTokenServiceTests
         const string refreshToken = "4bwc0ESC_IAhflf-ACC_vjD_ltc11ne-8gFPfA2Kx16";
         const string refreshTokenHash = "sHahCuSpXCRg5mkDDvvr4w";
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null, new PushDeliveryBindings(authenticationRequestId, refreshToken)));
 
-        // Assert
         Assert.NotNull(capturedToken);
 
         Assert.Equal(
@@ -153,17 +120,9 @@ public class IdentityTokenServiceTests
             capturedToken.Payload[OidcClaimTypes.RefreshTokenHash]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// Without a refresh token there is no hash to give, and the claim is absent rather than empty.
-    /// </summary>
-    /// <remarks>
-    /// The specification asks for it only "in case a Refresh Token is sent to the Client". An empty or
-    /// invented value would read to a client as a binding it can check, and fail.
-    /// </remarks>
     [Fact]
     public async Task CreateIdentityToken_ForAPushDeliveryWithoutARefreshToken_OmitsOnlyThatHash()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -178,31 +137,16 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null, new PushDeliveryBindings("some-request", RefreshToken: null)));
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.NotNull(capturedToken.Payload[OidcClaimTypes.AuthenticationRequestId]);
         Assert.Null(capturedToken.Payload[OidcClaimTypes.RefreshTokenHash]);
     }
 
-    /// <summary>
-    /// The control, and it is what keeps
-    /// <see cref="CreateIdentityToken_ForAPushDelivery_BindsTheRequestAndTheRefreshToken"/> and
-    /// <see cref="CreateIdentityToken_ForAPushDeliveryWithoutARefreshToken_OmitsOnlyThatHash"/> from being a rule
-    /// about every ID Token: a
-    /// delivery that is not a push carries neither claim.
-    /// </summary>
-    /// <remarks>
-    /// Section 10.3.1 closes its paragraph with "Note that these claims are only required in Push mode",
-    /// and a poll or ping client holds the identifier already - it sent it to get here. Without this row,
-    /// adding the claims unconditionally would leave every other row in this file green.
-    /// </remarks>
     [Fact]
     public async Task CreateIdentityToken_WithoutAPushDelivery_CarriesNeitherBinding()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -217,22 +161,16 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null));
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Null(capturedToken.Payload[OidcClaimTypes.AuthenticationRequestId]);
         Assert.Null(capturedToken.Payload[OidcClaimTypes.RefreshTokenHash]);
     }
 
-    /// <summary>
-    /// Verifies that CreateIdentityTokenAsync generates correct timestamps and issuer.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_ShouldSetCorrectTimestampsAndIssuer()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo(identityTokenExpiresIn: TimeSpan.FromMinutes(15));
@@ -248,10 +186,8 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null));
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(_currentTime, capturedToken.Payload.IssuedAt);
         Assert.Equal(_currentTime, capturedToken.Payload.NotBefore);
@@ -259,13 +195,9 @@ public class IdentityTokenServiceTests
         Assert.Equal(Issuer, capturedToken.Payload.Issuer);
     }
 
-    /// <summary>
-    /// Verifies that CreateIdentityTokenAsync includes session-related claims.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_ShouldIncludeSessionClaims()
     {
-        // Arrange
         var authTime = _currentTime.AddMinutes(-10);
         var authSession = new AuthSession(
             Subject: UserId,
@@ -279,7 +211,7 @@ public class IdentityTokenServiceTests
 
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
-        // sid is stated only to a client told the session at logout, which SessionIdDisclosureTests covers
+        // sid is stated only to a client told the session at logout
         clientInfo.BackChannelLogout = new BackChannelLogoutOptions(new Uri("https://client.example.com/back-channel-logout"));
         var userClaims = CreateUserClaims();
 
@@ -293,10 +225,8 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null));
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(SessionId, capturedToken.Payload.SessionId);
         Assert.Equal(authTime, capturedToken.Payload.AuthenticationTime);
@@ -304,13 +234,9 @@ public class IdentityTokenServiceTests
         Assert.Equal(["pwd", "mfa"], capturedToken.Payload.AuthenticationMethodReferences);
     }
 
-    /// <summary>
-    /// Verifies that CreateIdentityTokenAsync includes audience and nonce from authorization context.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_ShouldIncludeAudienceAndNonce()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = new AuthorizationContext(ClientId, [Scopes.OpenId], null)
         {
@@ -329,22 +255,16 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null));
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal([ClientId], capturedToken.Payload.Audiences);
         Assert.Equal("nonce_xyz123", capturedToken.Payload.Nonce);
     }
 
-    /// <summary>
-    /// Verifies that CreateIdentityTokenAsync includes user claims from IUserClaimsProvider.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_ShouldIncludeUserClaims()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -366,10 +286,8 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null));
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(UserId, capturedToken.Payload.Subject);
         Assert.Equal("John Doe", capturedToken.Payload["name"]?.GetValue<string>());
@@ -377,14 +295,9 @@ public class IdentityTokenServiceTests
         Assert.True(capturedToken.Payload["email_verified"]?.GetValue<bool>());
     }
 
-    /// <summary>
-    /// Verifies that CreateIdentityTokenAsync returns null when IUserClaimsProvider returns null.
-    /// This can happen when the user doesn't exist or access is denied.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_WhenUserClaimsNull_ShouldReturnNull()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -393,21 +306,14 @@ public class IdentityTokenServiceTests
             .Setup(p => p.GetUserClaimsAsync(TestTenant.Matched, authSession, authContext.Scope, null, clientInfo))
             .ReturnsAsync((JsonObject?)null);
 
-        // Act
         var result = await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null));
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies that when includeUserClaims is false, the service filters out
-    /// profile, email, address and phone scopes per OIDC spec Section 5.4.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_WhenNotIncludingUserClaims_ShouldFilterScopes()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var scopes = new[]
             { Scopes.OpenId, Scopes.Profile, Scopes.Email, Scopes.Address, Scopes.Phone, "custom_scope" };
@@ -415,7 +321,6 @@ public class IdentityTokenServiceTests
         var clientInfo = CreateClientInfo();
         var userClaims = CreateUserClaims();
 
-        // Expect only openid and custom_scope (profile, email, address, phone filtered out)
         var expectedScopes = new[] { Scopes.OpenId, "custom_scope" };
 
         _userClaimsProvider
@@ -431,10 +336,8 @@ public class IdentityTokenServiceTests
             .Setup(f => f.FormatAsync(TestTenant.Matched, It.IsAny<JsonWebToken>(), clientInfo, It.IsAny<ClientJwtEncryption>()))
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, false, null, null, null));
 
-        // Assert
         _userClaimsProvider.Verify(
             p => p.GetUserClaimsAsync(
                 TestTenant.Matched,
@@ -445,14 +348,9 @@ public class IdentityTokenServiceTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that when clientInfo.ForceUserClaimsInIdentityToken is true,
-    /// scopes are not filtered even when includeUserClaims is false.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_WhenForceUserClaims_ShouldNotFilterScopes()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var scopes = new[] { Scopes.OpenId, Scopes.Profile, Scopes.Email, Scopes.Phone };
         var authContext = new AuthorizationContext(ClientId, scopes, null);
@@ -464,7 +362,7 @@ public class IdentityTokenServiceTests
             .Setup(p => p.GetUserClaimsAsync(
                 TestTenant.Matched,
                 authSession,
-                It.Is<ICollection<string>>(s => s.SequenceEqual(scopes)),  // All scopes preserved
+                It.Is<ICollection<string>>(s => s.SequenceEqual(scopes)),
                 null,
                 clientInfo))
             .ReturnsAsync(userClaims);
@@ -473,10 +371,8 @@ public class IdentityTokenServiceTests
             .Setup(f => f.FormatAsync(TestTenant.Matched, It.IsAny<JsonWebToken>(), clientInfo, It.IsAny<ClientJwtEncryption>()))
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, false, null, null, null));
 
-        // Assert
         _userClaimsProvider.Verify(
             p => p.GetUserClaimsAsync(
                 TestTenant.Matched,
@@ -487,15 +383,9 @@ public class IdentityTokenServiceTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that CreateIdentityTokenAsync includes c_hash (authorization code hash)
-    /// when authorization code is provided.
-    /// Per OIDC spec, c_hash = base64url(first_half(hash(code)))
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_WithAuthorizationCode_ShouldIncludeCodeHash()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -511,10 +401,8 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, AuthCode, null, null));
 
-        // Assert
         Assert.NotNull(capturedToken);
         var cHash = capturedToken.Payload[IanaClaimTypes.CHash];
         Assert.NotNull(cHash);
@@ -522,15 +410,9 @@ public class IdentityTokenServiceTests
         Assert.NotEmpty(cHash.GetValue<string>());
     }
 
-    /// <summary>
-    /// Verifies that CreateIdentityTokenAsync includes at_hash (access token hash)
-    /// when access token is provided.
-    /// Per OIDC spec, at_hash = base64url(first_half(hash(access_token)))
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_WithAccessToken_ShouldIncludeAccessTokenHash()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -546,10 +428,8 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, AccessToken, null));
 
-        // Assert
         Assert.NotNull(capturedToken);
         var atHash = capturedToken.Payload[IanaClaimTypes.AtHash];
         Assert.NotNull(atHash);
@@ -557,14 +437,9 @@ public class IdentityTokenServiceTests
         Assert.NotEmpty(atHash.GetValue<string>());
     }
 
-    /// <summary>
-    /// Verifies that CreateIdentityTokenAsync includes both c_hash and at_hash
-    /// when both authorization code and access token are provided.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_WithCodeAndToken_ShouldIncludeBothHashes()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -580,10 +455,8 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, AuthCode, AccessToken, null));
 
-        // Assert
         Assert.NotNull(capturedToken);
         var cHash = capturedToken.Payload[IanaClaimTypes.CHash];
         var atHash = capturedToken.Payload[IanaClaimTypes.AtHash];
@@ -595,21 +468,14 @@ public class IdentityTokenServiceTests
         Assert.NotEqual(cHash.GetValue<string>(), atHash.GetValue<string>());
     }
 
-    /// <summary>
-    /// Verifies c_hash/at_hash are produced for non-RS256 signing algorithms, using the hash
-    /// matching the algorithm's digest size (OIDC Core section 3.1.3.6 / section 3.3.2.11): SHA-256 for *256,
-    /// SHA-384 for *384, SHA-512 for *512. The claim is base64url of the left half of the digest,
-    /// so its decoded length is half the digest size (16 / 24 / 32 bytes). Before the fix only
-    /// RS256 was handled and these algorithms silently omitted the hashes, breaking hybrid flows.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 3.1.3.6: the hash is the one matching the signing algorithm, left half.
     [Theory]
-    [InlineData(SigningAlgorithms.ES256, 16)] // SHA-256: 32-byte digest, left half 16
-    [InlineData(SigningAlgorithms.PS384, 24)] // SHA-384: 48-byte digest, left half 24
-    [InlineData(SigningAlgorithms.ES512, 32)] // SHA-512: 64-byte digest, left half 32
+    [InlineData(SigningAlgorithms.ES256, 16)]
+    [InlineData(SigningAlgorithms.PS384, 24)]
+    [InlineData(SigningAlgorithms.ES512, 32)]
     public async Task CreateIdentityToken_NonRs256Algorithm_ProducesHashesOfCorrectSize(
         string signingAlgorithm, int expectedHalfDigestBytes)
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo(signingAlgorithm: signingAlgorithm);
@@ -625,10 +491,8 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, AuthCode, AccessToken, null));
 
-        // Assert
         Assert.NotNull(capturedToken);
         var cHash = capturedToken.Payload[IanaClaimTypes.CHash]?.GetValue<string>();
         var atHash = capturedToken.Payload[IanaClaimTypes.AtHash]?.GetValue<string>();
@@ -638,13 +502,9 @@ public class IdentityTokenServiceTests
         Assert.Equal(expectedHalfDigestBytes, Base64Url.DecodeFromChars(atHash).Length);
     }
 
-    /// <summary>
-    /// Verifies that when authorization code is null or empty, c_hash is not included.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_WithNullAuthCode_ShouldNotIncludeCodeHash()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -660,20 +520,14 @@ public class IdentityTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo, ClientJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null));
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.False(capturedToken.Payload.Json.ContainsKey(IanaClaimTypes.CHash));
         Assert.False(capturedToken.Payload.Json.ContainsKey(IanaClaimTypes.AtHash));
     }
 
-    /// <summary>
-    /// The worked example of FAPI 1.0 Part 2, Appendix A: a request with state
-    /// <c>VgSUIEnflnDxTe1vAtr54o</c> answered by a PS256-signed ID token carrying s_hash
-    /// <c>9s6CBbOxiKE65d9-Qr0QIQ</c> (section 5.2.2.1 requires the claim whenever the client supplied a state).
-    /// </summary>
+    // The worked example of FAPI 1.0 Part 2 Appendix A; section 5.2.2.1 requires s_hash for a given state.
     [Fact]
     public async Task CreateIdentityToken_WithState_IncludesTheStateHashOfTheFapiExample()
     {
@@ -682,9 +536,6 @@ public class IdentityTokenServiceTests
         Assert.Equal("9s6CBbOxiKE65d9-Qr0QIQ", token.Payload[IanaClaimTypes.SHash]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A request without a state has nothing for s_hash to protect, so the token carries no such claim.
-    /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -717,13 +568,9 @@ public class IdentityTokenServiceTests
         return capturedToken;
     }
 
-    /// <summary>
-    /// Verifies that CreateIdentityTokenAsync passes requested claims to IUserClaimsProvider.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_WithRequestedClaims_ShouldPassToProvider()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var requestedClaims = new Dictionary<string, RequestedClaimDetails>
         {
@@ -753,10 +600,8 @@ public class IdentityTokenServiceTests
             .Setup(f => f.FormatAsync(TestTenant.Matched, It.IsAny<JsonWebToken>(), clientInfo, It.IsAny<ClientJwtEncryption>()))
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null));
 
-        // Assert
         _userClaimsProvider.Verify(
             p => p.GetUserClaimsAsync(
                 TestTenant.Matched,
@@ -770,13 +615,9 @@ public class IdentityTokenServiceTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that CreateIdentityTokenAsync returns EncodedJsonWebToken with correct structure.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_ShouldReturnEncodedToken()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -790,23 +631,17 @@ public class IdentityTokenServiceTests
             .Setup(f => f.FormatAsync(TestTenant.Matched, It.IsAny<JsonWebToken>(), clientInfo, It.IsAny<ClientJwtEncryption>()))
             .ReturnsAsync(EncodedToken);
 
-        // Act
         var result = await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null));
 
-        // Assert
         var issued = result!.Value.GetSuccess();
         Assert.NotNull(issued);
         Assert.NotNull(issued.Token);
         Assert.Equal(EncodedToken, issued.EncodedJwt);
     }
 
-    /// <summary>
-    /// Verifies that the JWT formatter is called exactly once with correct parameters.
-    /// </summary>
     [Fact]
     public async Task CreateIdentityToken_ShouldCallFormatterOnce()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -820,14 +655,10 @@ public class IdentityTokenServiceTests
             .Setup(f => f.FormatAsync(TestTenant.Matched, It.IsAny<JsonWebToken>(), clientInfo, It.IsAny<ClientJwtEncryption>()))
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateIdentityTokenAsync(SingleIssuer.Tenant, new IdentityTokenRequest(authSession, authContext, clientInfo, true, null, null, null));
 
-        // Assert
         _jwtFormatter.Verify(f => f.FormatAsync(TestTenant.Matched, It.IsAny<JsonWebToken>(), clientInfo, It.IsAny<ClientJwtEncryption>()), Times.Once);
     }
-
-    // Helper methods to create test objects
 
     private static AuthSession CreateAuthSession() =>
         new(
@@ -854,13 +685,8 @@ public class IdentityTokenServiceTests
         return clientInfo;
     }
 
-    /// <summary>
-    /// OpenID Connect Core 1.0 section 5.5.1.1: a request asking for <c>acr</c> as an essential claim of the ID
-    /// token AND naming the values it accepts must be answered with one of those values, and an outcome that
-    /// cannot meet it "MUST" be treated as a failed authentication attempt. The token states the session's own
-    /// acr, so a session at another level cannot satisfy such a request, and issuing anyway would state a level
-    /// the request declared unacceptable.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 5.5.1.1: an essential acr that names values and cannot be met
+    // "MUST" be treated as a failed authentication.
     [Fact]
     public async Task AnEssentialAcr_TheSessionCannotMeet_IssuesNoToken()
     {
@@ -873,10 +699,6 @@ public class IdentityTokenServiceTests
         Assert.Null(token);
     }
 
-    /// <summary>
-    /// The same request against a session that does hold one of the named values is met, so it is answered.
-    /// This is the row that keeps the rule from becoming a blanket refusal of every step-up request.
-    /// </summary>
     [Fact]
     public async Task AnEssentialAcr_TheSessionMeets_IssuesTheToken()
     {
@@ -889,11 +711,6 @@ public class IdentityTokenServiceTests
         Assert.NotNull(token);
     }
 
-    /// <summary>
-    /// A request that marks acr essential without naming a value accepts whatever the session has - section
-    /// 5.5.1.1 conditions its rule on a <c>value</c> or <c>values</c> member - and a voluntary one takes the
-    /// ordinary rule of section 5.5.1, which forbids refusing over a claim at all.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -909,11 +726,6 @@ public class IdentityTokenServiceTests
         Assert.NotNull(token);
     }
 
-    /// <summary>
-    /// A voluntary acr naming values takes the ordinary rule too: section 5.5.1.1 says the relying party "MAY
-    /// request the acr Claim as a Voluntary Claim ... by not including 'essential': true", and a voluntary claim
-    /// the server cannot match is not a failed authentication attempt.
-    /// </summary>
     [Fact]
     public async Task AVoluntaryAcr_TheSessionCannotMeet_IssuesTheToken()
     {
@@ -926,10 +738,7 @@ public class IdentityTokenServiceTests
         Assert.NotNull(token);
     }
 
-    /// <summary>
-    /// The rule is written for the ID token, so the user-information half of the claims parameter does not
-    /// carry it: a request naming an unmet acr there still gets its ID token.
-    /// </summary>
+    // Section 5.5.1.1 is written for the ID token only.
     [Fact]
     public async Task AnEssentialAcr_InTheUserInfoHalf_IssuesTheToken()
     {
@@ -951,12 +760,7 @@ public class IdentityTokenServiceTests
         Assert.NotNull(token);
     }
 
-    /// <summary>
-    /// The same request as it actually arrives. <see cref="RequestedClaimDetails.Values"/> is typed as
-    /// <c>object[]</c>, so a request read off the wire holds <see cref="JsonElement"/> values, while one
-    /// retrieved by <c>request_uri</c> was round-tripped through the store and holds strings. A reader
-    /// handling only strings would leave every wire request unchecked with nothing failing to say so.
-    /// </summary>
+    // A request read off the wire holds JsonElement values; one round-tripped by request_uri holds strings.
     [Theory]
     [InlineData("urn:example:loa1", false)]
     [InlineData("urn:example:loa3", true)]
@@ -971,10 +775,6 @@ public class IdentityTokenServiceTests
         Assert.Equal(expectToken, token is not null);
     }
 
-    /// <summary>
-    /// A request whose qualifiers accept no level at all cannot be met by any authentication, so the rule of
-    /// section 5.5.1.1 applies to it whatever the session holds.
-    /// </summary>
     [Fact]
     public async Task AnEssentialAcr_NamingAnEmptyChoice_IssuesNoToken()
     {
@@ -987,12 +787,7 @@ public class IdentityTokenServiceTests
         Assert.Null(token);
     }
 
-    /// <summary>
-    /// Both qualifiers bind, as they do for <c>sub</c>: a request naming a value outside its own choice
-    /// accepts nothing, so it is unmet even by the session that holds that very value. The session is the
-    /// one named by <c>value</c> deliberately - a reader that dropped <c>values</c> and kept <c>value</c>
-    /// would issue a token here, and a session holding neither could not tell the two apart.
-    /// </summary>
+    // The session holds the value outside the choice, so a reader dropping values would issue a token.
     [Fact]
     public async Task AnEssentialAcr_WhoseValueIsOutsideItsOwnChoice_IssuesNoToken()
     {
@@ -1010,12 +805,6 @@ public class IdentityTokenServiceTests
         Assert.Null(token);
     }
 
-    /// <summary>
-    /// The qualifiers narrow each other rather than one replacing the other, and this row is what says so
-    /// in the direction the others cannot: the session holds a level the choice lists, so a reader keeping
-    /// only <c>values</c> would issue a token. What the request accepts is the one level both qualifiers
-    /// name, which this session does not hold.
-    /// </summary>
     [Fact]
     public async Task AnEssentialAcr_WhoseQualifiersAgreeOnAnotherLevel_IssuesNoToken()
     {
@@ -1033,12 +822,6 @@ public class IdentityTokenServiceTests
         Assert.Null(token);
     }
 
-    /// <summary>
-    /// The qualifiers are matched against each other by the same equality section 5.5.1 prescribes for
-    /// matching a claim value, so a <c>value</c> differing from its own choice only in case is outside it.
-    /// The session holds that very value, which is what separates this from the comparison the identity
-    /// token makes afterwards.
-    /// </summary>
     [Fact]
     public async Task AnEssentialAcr_WhoseValueMatchesItsChoiceOnlyInCase_IssuesNoToken()
     {
@@ -1056,10 +839,6 @@ public class IdentityTokenServiceTests
         Assert.Null(token);
     }
 
-    /// <summary>
-    /// A single <c>value</c> requests a level as much as a one-element <c>values</c> does - section 5.5.1
-    /// defines the two qualifiers together - so a session that does not hold it cannot meet the request.
-    /// </summary>
     [Theory]
     [InlineData("urn:example:loa1", false)]
     [InlineData("urn:example:loa3", true)]
@@ -1074,11 +853,7 @@ public class IdentityTokenServiceTests
         Assert.Equal(expectToken, token is not null);
     }
 
-    /// <summary>
-    /// The comparison is by equality, which section 5.5.1 states outright: "An equality comparison is used
-    /// to determine whether the requested Claim values match". A level differing only in case is a
-    /// different level.
-    /// </summary>
+    // Section 5.5.1 matches claim values by equality, so case matters.
     [Fact]
     public async Task AnEssentialAcr_DifferingOnlyInCase_IssuesNoToken()
     {
@@ -1091,11 +866,7 @@ public class IdentityTokenServiceTests
         Assert.Null(token);
     }
 
-    /// <summary>
-    /// A choice mixing a level the session does hold with a qualifier that is no level at all is refused
-    /// for the malformed member, not accepted for the sound one. The session is the match deliberately: a
-    /// reader that skipped what it could not parse would find the level it holds and issue the token.
-    /// </summary>
+    // The session holds the listed level, so a reader skipping what it cannot parse would issue a token.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -1113,11 +884,6 @@ public class IdentityTokenServiceTests
         Assert.Null(token);
     }
 
-    /// <summary>
-    /// A session that records no authentication level at all - the shape a host produces when it never
-    /// assigns one - meets no request that names the levels it accepts, and the token would otherwise go
-    /// out stating no level for a request that demanded a particular one.
-    /// </summary>
     [Fact]
     public async Task AnEssentialAcr_AgainstASessionRecordingNoLevel_IssuesNoToken()
     {
@@ -1132,13 +898,6 @@ public class IdentityTokenServiceTests
     }
 
 
-    /// <summary>
-    /// A qualifier that is not a string states a level no authentication can hold, so it is unmet rather
-    /// than ignored - in either qualifier, and in either shape the request arrives in. A request read
-    /// inline holds <see cref="JsonElement"/> values, because the model types them as <c>object</c>; one
-    /// retrieved by <c>request_uri</c> was round-tripped through the store and holds boxed primitives.
-    /// Driving only the second would leave every inline request unchecked with nothing failing to say so.
-    /// </summary>
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]

@@ -21,12 +21,6 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the two host-store choices of a closed deployment: the stream set as configuration -
-/// materialized like the dynamic create would, refusing configuration bugs loudly at startup -
-/// and the outbox on the distributed cache, whose queues survive a process restart when the
-/// store behind the cache does.
-/// </summary>
 public class ConfigurationHostStoresTests
 {
     private const string TypeA = "https://example.com/events/type-a";
@@ -38,7 +32,7 @@ public class ConfigurationHostStoresTests
         PollEndpointFactory = streamId => new Uri($"https://tr.example.com/ssf/poll/{streamId}"),
     };
 
-    /// <summary>A transmitter offering no poll delivery at all: no factory, and no mapped route.</summary>
+    // A transmitter offering no poll delivery at all: no factory, and no mapped route.
     private static SharedSignalsTransmitterOptions BareOptions => new() { Issuer = "https://tr.example.com" };
 
     private static PollEndpointLocator PollEndpoints
@@ -95,18 +89,8 @@ public class ConfigurationHostStoresTests
             (await store.FindAsync("tenant", "tenant-main", TestContext.Current.CancellationToken))!.Status);
     }
 
-    /// <summary>
-    /// The reconcile's whole point: what a RECEIVER did through the management API survives a
-    /// restart, and is therefore visible to a second instance over the same backing store rather
-    /// than living in the memory of whichever one took the request.
-    /// </summary>
-    /// <remarks>
-    /// The subject half matters more than the status half and is easier to lose. Under
-    /// SubjectsMode.None the added subjects ARE the stream's coverage, so rebuilding the state
-    /// from the file would unsubscribe the receiver from everything it subscribed to - and SSF 1.0
-    /// Section 9.1 tells that receiver a success says nothing about the transmitter's state, so it
-    /// never asks and never learns.
-    /// </remarks>
+    // Under SubjectsMode.None the added subjects ARE the coverage, so rebuilding from the file would silently
+    // unsubscribe: per SSF 1.0 Section 9.1 a success tells nothing of the state.
     [Fact]
     public async Task WhatTheReceiverOwns_SurvivesAReconcile()
     {
@@ -137,11 +121,7 @@ public class ConfigurationHostStoresTests
         Assert.Equal("user-1", Assert.IsType<OpaqueSubject>(subject.Subject).Id);
     }
 
-    /// <summary>
-    /// The other half of the same split: what the FILE owns is written over whatever the backing
-    /// store holds, so editing configuration reaches a deployment at its next start instead of
-    /// being refused because the stream already exists.
-    /// </summary>
+    // What the FILE owns overwrites the backing store, so an edit reaches the deployment at its next start.
     [Fact]
     public async Task WhatTheFileOwns_IsRewrittenByAReconcile()
     {
@@ -179,11 +159,7 @@ public class ConfigurationHostStoresTests
         Assert.Equal(StreamStatuses.Paused, reconciled.Status);
     }
 
-    /// <summary>
-    /// A stream the file no longer declares is dropped, because in this store the file IS the
-    /// stream set. Keeping it would go on delivering security events to a receiver the operator
-    /// removed, which is the failure that matters of the two directions.
-    /// </summary>
+    // The file IS the stream set: keeping a removed stream would go on delivering security events.
     [Fact]
     public async Task AStreamTheFileNoLongerDeclares_IsDropped()
     {
@@ -207,16 +183,8 @@ public class ConfigurationHostStoresTests
         Assert.Null(await after.FindAsync("departed", "departed-main", cancellationToken));
     }
 
-    /// <summary>
-    /// A declaration missing an identifier is refused, and the case is not hypothetical: these
-    /// normally arrive from a settings file, and the configuration binder does not honour
-    /// <c>required</c> - an omitted member simply lands as null.
-    /// </summary>
-    /// <remarks>
-    /// Accepting it is worse than it looks. Every management operation is scoped by the receiver
-    /// identity, so no receiver could ever reach such a stream, while the delivery sweep would go
-    /// on minting and queueing events for it - a stream that only produces work.
-    /// </remarks>
+    // Management is scoped by receiver, so no one could reach a stream without one, yet delivery would keep
+    // queueing events for it.
     [Fact]
     public void ADeclarationMissingAnIdentifier_IsRefused_BecauseBindingCannotEnforceRequired()
     {
@@ -255,9 +223,7 @@ public class ConfigurationHostStoresTests
     [Fact]
     public async Task DistributedOutbox_KeepsTheQueueInTheCache_AcrossAProcessRestart()
     {
-        // Two outbox instances over ONE cache stand in for the process before and after a
-        // restart: what the first enqueued, the second still serves - the queue's home is the
-        // cache, not the object.
+        // Two outbox instances over ONE cache stand in for the process before and after a restart.
         var sharedCache = new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions()));
 
         using (var before = new DistributedCacheEventOutbox(sharedCache))

@@ -10,10 +10,7 @@ using Abblix.SharedSignals.Transmitter;
 
 namespace Abblix.SharedSignals.E2E.Tests;
 
-/// <summary>
-/// The identity of a deployment that has no transmitter for the request, as a multi-tenant server for a request that
-/// reached no tenant.
-/// </summary>
+// The identity when no transmitter serves the request, as in a multi-tenant server with no tenant.
 internal sealed class NoTransmitter : ITransmitterIdentity
 {
     public string Issuer => throw new InvalidOperationException("No transmitter serves this request.");

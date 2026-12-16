@@ -18,22 +18,10 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// The 2048-bit floor and the citation that explains it, at the sites where nothing else measures them.
-/// </summary>
-/// <remarks>
-/// Every test here was written because a mutation survived the suite: the section a refusal cites could
-/// be swapped between families, the whole encryption-side floor could be deleted, and a modulus of all
-/// zero octets could be measured any way at all, each with nothing going red. No pass count is given,
-/// because it was a mid-branch one and a figure that no longer reproduces reads as evidence.
-/// </remarks>
 public class RsaKeyFloorTests
 {
-    /// <summary>
-    /// RFC 7518 states the floor four times, once per family, and never in the container headings 3
-    /// and 4. An operator sent to a heading finds a table of algorithm names and no MUST, which reads
-    /// as the library having invented the rule.
-    /// </summary>
+    // RFC 7518 states the 2048-bit MUST once per family, never in headings 3 or 4, so a refusal cites the
+    // family's section.
     [Theory]
     [InlineData(SigningAlgorithms.RS256, "Section 3.3")]
     [InlineData(SigningAlgorithms.RS384, "Section 3.3")]
@@ -52,10 +40,7 @@ public class RsaKeyFloorTests
         => Assert.Throws<ArgumentException>(
             () => KeySizeFloors.RsaSectionFor(SigningAlgorithms.ES256));
 
-    /// <summary>
-    /// The message-building form must never throw, because it is called while composing a refusal: an
-    /// unknown algorithm there would replace the size refusal the operator was about to read.
-    /// </summary>
+    // Called while composing a refusal, so it must not throw over the size message.
     [Theory]
     [InlineData(SigningAlgorithms.RS256, "per RFC 7518 Section 3.3")]
     [InlineData(SigningAlgorithms.PS512, "per RFC 7518 Section 3.5")]
@@ -64,9 +49,6 @@ public class RsaKeyFloorTests
     public void RsaSectionForOrNothing_NeverThrows(string algorithm, string expected)
         => Assert.Equal(expected, KeySizeFloors.RsaSectionForOrNothing(algorithm));
 
-    /// <summary>
-    /// The encryption-side floor. Deleting it outright used to pass the whole suite.
-    /// </summary>
     [Fact]
     public void EncryptKey_AKeyBelowTheFloor_IsRefused()
     {
@@ -84,10 +66,7 @@ public class RsaKeyFloorTests
         Assert.Contains("Section 4.3", error.Message);
     }
 
-    /// <summary>
-    /// The control. Without it an encryptor that refused every key would pass
-    /// <see cref="EncryptKey_AKeyBelowTheFloor_IsRefused"/>.
-    /// </summary>
+    // The control: an encryptor that refused every key would pass the below-the-floor case.
     [Fact]
     public void EncryptKey_AKeyAtTheFloor_Encrypts()
     {
@@ -101,10 +80,7 @@ public class RsaKeyFloorTests
         Assert.Equal(KeySizeFloors.MinimumRsaKeyBits / 8, encrypted.Length);
     }
 
-    /// <summary>
-    /// A modulus carrying no value at all measures zero, so it fails the floor rather than sliding
-    /// past a check written as "not obviously too small".
-    /// </summary>
+    // A modulus with no value measures zero, so it fails the floor rather than slipping past.
     [Theory]
     [InlineData(null)]
     [InlineData(new byte[0])]
@@ -113,10 +89,6 @@ public class RsaKeyFloorTests
     public void ModulusBitLength_NothingToMeasure_IsZero(byte[]? modulus)
         => Assert.Equal(0, new RsaJsonWebKey { Modulus = modulus }.ModulusBitLength());
 
-    /// <summary>
-    /// The leading octet contributes only from its own highest set bit, so a modulus that happens to
-    /// begin below 0x80 measures shorter than its octet count - which is its true length.
-    /// </summary>
     [Theory]
     [InlineData(new byte[] { 0x01 }, 1)]
     [InlineData(new byte[] { 0x80 }, 8)]
@@ -126,16 +98,7 @@ public class RsaKeyFloorTests
     public void ModulusBitLength_MeasuresFromTheHighestSetBit(byte[] modulus, int expected)
         => Assert.Equal(expected, new RsaJsonWebKey { Modulus = modulus }.ModulusBitLength());
 
-    /// <summary>
-    /// Minting is where a configured key size becomes a key, so it is where a size this library will
-    /// later refuse to sign with has to be refused.
-    /// </summary>
-    /// <remarks>
-    /// How early that lands still depends on the ring. <c>KeyRing</c> mints on its first refresh, inside
-    /// the hosted service, so the process stops at startup. <c>InMemoryKeyRing</c> mints lazily by
-    /// design, so a misconfigured host reaches this refusal on its first JWKS or token request instead.
-    /// Closing that difference means validating the configured size at startup, which is its own change.
-    /// </remarks>
+    // Minting is where a configured size becomes a key, so a size the signer would refuse is refused here.
     [Fact]
     public void CreateRsa_BelowTheFloor_Refuses()
     {
@@ -162,22 +125,7 @@ public class RsaKeyFloorTests
             EncryptionAlgorithm = EncryptionAlgorithms.ContentEncryption.Aes256Gcm,
         };
 
-    /// <summary>
-    /// A verification that failed because a candidate key is under the floor SAYS so, naming the key and
-    /// both sizes.
-    /// </summary>
-    /// <remarks>
-    /// The refusal itself is right and stays as it is: an undersized key from a peer is a signature that
-    /// does not check out, and <c>Verify</c> returning false is what says that. What was wrong was the
-    /// silence around it. The case is not a hostile peer but a rotation - a key ring holding one retired
-    /// sub-floor key signs new tokens with the leading key and fails every token signed before the
-    /// upgrade, all of them labeled as tampering, with nothing anywhere naming a size.
-    /// <para>
-    /// Driven through the real signer rather than through the reporting method, because the property is
-    /// that the two arrive together: a test calling the reporter directly would pass over a build where
-    /// nothing calls it.
-    /// </para>
-    /// </remarks>
+    // Driven through the real signer: calling the reporter directly would pass a build where nothing calls it.
     [Fact]
     public async Task ValidateAsync_ACandidateKeyBelowTheFloor_IsNamedInTheLog()
     {
@@ -196,11 +144,7 @@ public class RsaKeyFloorTests
         Assert.Contains(key.KeyId!, warning.Message);
     }
 
-    /// <summary>
-    /// The control. Without it a reporter that named every failed verification as undersized would pass
-    /// <see cref="ValidateAsync_ACandidateKeyBelowTheFloor_IsNamedInTheLog"/>, and every ordinary bad
-    /// signature would arrive carrying a key-size explanation.
-    /// </summary>
+    // The control: an ordinary bad signature must not arrive carrying a key-size explanation.
     [Fact]
     public async Task ValidateAsync_ASignatureThatSimplyDoesNotMatch_SaysNothingAboutSizes()
     {
@@ -215,18 +159,10 @@ public class RsaKeyFloorTests
         Assert.Empty(log.Entries);
     }
 
-    /// <summary>The header the validator is handed, read back from the token itself.</summary>
     private static JsonWebTokenHeader HeaderOf(string token)
         => new(JsonNode.Parse(Base64Url.DecodeFromChars(token.Split('.')[0]))!.AsObject());
 
-    /// <summary>
-    /// A signed JWS and the public half of the key that signed it, at whatever size is asked for.
-    /// </summary>
-    /// <remarks>
-    /// Signed through <see cref="RSA"/> directly rather than through this library's signer, which refuses
-    /// an undersized key on the signing side - correctly, and it is the token minted BEFORE such a key
-    /// was retired that this is about.
-    /// </remarks>
+    // Signed with RSA directly: the library's signer refuses an undersized key, and this token predates that.
     private static (string Token, RsaJsonWebKey Key) SignedWithAnRsaKeyOf(int bits)
     {
         using var rsa = RSA.Create(bits);
@@ -272,7 +208,7 @@ public class RsaKeyFloorTests
                 new KeyedSignatureCheck(NullLogger<KeyedSignatureCheck>.Instance, services.BuildServiceProvider())));
     }
 
-    /// <summary>The signing seam, which the verify path never reaches.</summary>
+    // The verify path never reaches signing.
     private sealed class NoSigning : IDataSigner
     {
         public static readonly NoSigning Instance = new();
@@ -304,20 +240,8 @@ public class RsaKeyFloorTests
     }
 
 
-    /// <summary>
-    /// The report is silent about a key whose ALGORITHM has no size requirement, however small the key is.
-    /// </summary>
-    /// <remarks>
-    /// RFC 7518 states the 2048 four times, once per family, and Section 3.4 - ECDSA - states none at
-    /// all. An RSA key stays a candidate for an algorithm it does not contradict, because a key that
-    /// declares no <c>alg</c> is deliberately not filtered out, so an ungated report speaks for every
-    /// failed verification an RSA key was near.
-    /// <para>
-    /// The HS256 row is why this is a defect rather than an inaccuracy: taking an issuer's RSA public key
-    /// and signing with an HMAC algorithm is the textbook algorithm-confusion probe, and the message this
-    /// would attach to that burst told the operator it was a retired key rather than an attack.
-    /// </para>
-    /// </remarks>
+    // An alg-less RSA key stays a candidate for ES256 or HS256, where a size report would pass an
+    // algorithm-confusion probe off as a retired key.
     [Theory]
     [InlineData(SigningAlgorithms.ES256)]
     [InlineData(SigningAlgorithms.HS256)]
@@ -339,14 +263,6 @@ public class RsaKeyFloorTests
         Assert.Empty(log.Entries);
     }
 
-    /// <summary>
-    /// An undersized HMAC secret is named, which is the half the shared floor was extracted for.
-    /// </summary>
-    /// <remarks>
-    /// Moving the HMAC minimum out of <c>HmacSigner</c> so the signer and the report read one source is
-    /// the point of that extraction, and nothing measured the report's side of it: an arm that could
-    /// never fire left the whole suite green.
-    /// </remarks>
     [Fact]
     public async Task ValidateAsync_AnUndersizedHmacSecret_IsNamedInTheLog()
     {
@@ -373,20 +289,7 @@ public class RsaKeyFloorTests
         Assert.Contains("256", warning.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The algorithms the report gates on are the algorithms the refusal cites a section for - the same
-    /// nine, kept together rather than by hand.
-    /// </summary>
-    /// <remarks>
-    /// Two copies of one list, and nothing made them agree: narrowing the report's list to RS256 alone
-    /// left the whole suite green, so a peer minting PS256 with a retired 1024-bit key would be refused
-    /// by the signer and reported by nothing - the exact silence the report exists to end, restored for
-    /// five of the six RSA signing algorithms.
-    /// <para>
-    /// Written as an agreement between the two rather than as a list of nine, because a row enumerating
-    /// them is a third copy.
-    /// </para>
-    /// </remarks>
+    // Held as agreement between the report and the citation, since listing the algorithms would be a third copy.
     [Theory]
     [InlineData(SigningAlgorithms.RS256)]
     [InlineData(SigningAlgorithms.RS384)]

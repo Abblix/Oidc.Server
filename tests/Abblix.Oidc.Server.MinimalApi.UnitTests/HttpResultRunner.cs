@@ -12,17 +12,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// Runs an <see cref="IResult"/> the way the pipeline does and reports what reached the wire.
-/// </summary>
-/// <remarks>
-/// Inspecting the returned object is not enough here: a header this adapter attaches lives in a decorator that
-/// only applies it while executing, so a test that reads the object sees the status and misses the header
-/// entirely. Executing also puts the decorator itself under test, which is where the header logic actually is.
-/// </remarks>
+// Executes the result, since a decorator attaches its header only while executing: reading the returned
+// object would see the status and miss the header.
 internal static class HttpResultRunner
 {
-    /// <summary>What the client would have received: the status line, the headers and the body.</summary>
     internal sealed record Response(int StatusCode, IHeaderDictionary Headers, string Body);
 
     internal static async Task<Response> RunAsync(IResult result)

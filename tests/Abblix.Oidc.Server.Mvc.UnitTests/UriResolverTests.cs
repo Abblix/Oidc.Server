@@ -24,13 +24,11 @@ public class UriResolverTests
 		_httpContextAccessor = new Mock<IHttpContextAccessor>(MockBehavior.Strict);
 		_urlHelperFactory = new Mock<IUrlHelperFactory>(MockBehavior.Strict);
 
-		// Setup HttpContext with default request properties
 		_httpContext = new DefaultHttpContext();
 		_httpContext.Request.Scheme = "https";
 		_httpContext.Request.Host = new HostString("example.com");
 		_httpContext.Request.PathBase = "/app";
 
-		// Setup RequestServices with empty service provider
 		_httpContext.RequestServices = new ServiceCollection().BuildServiceProvider();
 
 		_httpContextAccessor.Setup(x => x.HttpContext).Returns(_httpContext);
@@ -41,39 +39,35 @@ public class UriResolverTests
 	[Theory]
 	[InlineData("~/images/logo.png", "https://example.com/app/images/logo.png")]
 	[InlineData("~/content/site.css", "https://example.com/app/content/site.css")]
-	[InlineData("images/logo.png", "https://example.com/app/images/logo.png")] // Relative to the tenant's base
+	// Relative to the tenant's base
+	[InlineData("images/logo.png", "https://example.com/app/images/logo.png")]
 	public void Content_StaticPath_ReturnsAbsoluteUri(string path, string expectedUrl)
 	{
-		// Arrange
 		var resolver = CreateResolver();
 
-		// Act
 		var result = resolver.Content(path);
 
-		// Assert
 		Assert.Equal(expectedUrl, result.ToString());
 	}
 
 	[Fact]
 	public void Content_DifferentSchemeAndHost_ReturnsCorrectAbsoluteUri()
 	{
-		// Arrange
 		_httpContext.Request.Scheme = "http";
 		_httpContext.Request.Host = new HostString("localhost:5000");
 		_httpContext.Request.PathBase = "";
 		var resolver = CreateResolver();
 
-		// Act
 		var result = resolver.Content("~/connect/authorize");
 
-		// Assert
 		Assert.Equal("http://localhost:5000/connect/authorize", result.ToString());
 	}
 
 	[Theory]
 	[InlineData("https", "api.example.com", "/v1", "~/connect/userinfo", "https://api.example.com/v1/connect/userinfo")]
 	[InlineData("http", "localhost", "", "~/static/file.js", "http://localhost/static/file.js")]
-	[InlineData("https", "secure.app", "/base", "images/icon.png", "https://secure.app/base/images/icon.png")] // Relative to the tenant's base
+	// Relative to the tenant's base
+	[InlineData("https", "secure.app", "/base", "images/icon.png", "https://secure.app/base/images/icon.png")]
 	public void Content_VariousRequestConfigurations_ReturnsCorrectUri(
 		string scheme,
 		string host,
@@ -81,16 +75,13 @@ public class UriResolverTests
 		string path,
 		string expectedUrl)
 	{
-		// Arrange
 		_httpContext.Request.Scheme = scheme;
 		_httpContext.Request.Host = new HostString(host);
 		_httpContext.Request.PathBase = pathBase;
 		var resolver = CreateResolver();
 
-		// Act
 		var result = resolver.Content(path);
 
-		// Assert
 		Assert.Equal(expectedUrl, result.ToString());
 	}
 }

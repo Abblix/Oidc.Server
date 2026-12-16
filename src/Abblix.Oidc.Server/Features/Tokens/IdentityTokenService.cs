@@ -61,27 +61,16 @@ internal class IdentityTokenService(ITenantCatalog catalog,
 		var (authSession, authContext, clientInfo, includeUserClaims, authorizationCode, accessToken, state,
 			pushBindings) = request;
 
-		// OpenID Connect Core 1.0 section 5.5.1.1: a request requiring specific authentication levels of the
-		// ID token must be answered with one of them, and an outcome that cannot meet it "MUST" be treated as
-		// a failed authentication attempt. This token states the session's own acr, so a session at another
-		// level cannot satisfy such a request, and issuing anyway would state a level the request declared
-		// unacceptable.
-		//
-		// The failed attempt itself is answered before a grant exists: the authorization endpoint chooses a
-		// session against the requirement and refuses where the request forbids interaction, and a decoupled
-		// authentication is refused at completion and again at redemption. This keeps a token from stating a
-		// level the request declared unacceptable, whatever produced the grant it is minted from.
+		// OpenID Connect Core 1.0 section 5.5.1.1: a required acr the session cannot meet fails the authentication, so
+		// no token states a level the request ruled out, whatever grant it comes from.
 		if (!authContext.RequestedClaims.AcceptsAuthenticationLevel(authSession.AuthContextClassRef))
 			return null;
 
 		var scope = authContext.Scope;
 		if (!includeUserClaims && !clientInfo.ForceUserClaimsInIdentityToken)
 		{
-			// https://openid.net/specs/openid-connect-core-1_0.html#rfc.section.5.4
-			// The Claims requested by the profile, email, address, and phone scope values are returned from the UserInfo Endpoint,
-			// as described in Section 5.3.2, when a response_type value is used that results in an Access Token being issued.
-			// However, when no Access Token is issued (which is the case for the response_type value id_token),
-			// the resulting Claims are returned in the ID Token.
+			// OpenID Connect Core 1.0 section 5.4: with no access token (response_type id_token), these scopes' claims go
+			// into the ID token; otherwise UserInfo returns them.
 			scope = scope.Except([Scopes.Profile, Scopes.Email, Scopes.Address, Scopes.Phone]).ToArray();
 		}
 
@@ -107,10 +96,8 @@ internal class IdentityTokenService(ITenantCatalog catalog,
 		{
 			Header =
 			{
-				// No explicit type. OpenID Connect Core defines none for an ID token, no relying party checks
-				// one, and a vendor value only breaks when two servers of different builds share a deployment.
-				// The token therefore goes out without a typ header, which is what lets an id_token_hint be
-				// told from every typed token this server issues.
+				// No typ: OpenID Connect defines none for an ID token, and its absence is what tells an id_token_hint from
+				// every typed token this server issues.
 				Algorithm = clientInfo.IdentityTokenSignedResponseAlgorithm,
 			},
 			Payload = new JsonWebTokenPayload(userInfo)
@@ -134,12 +121,8 @@ internal class IdentityTokenService(ITenantCatalog catalog,
 			},
 		};
 
-		// RFC 9396 is silent on id_token; per-client opt-in via
-		// ClientInfo.ForceAuthorizationDetailsInIdentityToken mirrors the existing
-		// ForceUserClaimsInIdentityToken precedent. Default-off preserves role separation
-		// between identity assertion (id_token) and authorization payload (access token).
-		// When enabled, the raw JsonArray is copied byte-exact (DeepClone) so the id_token
-		// carries the same wire shape the access token does.
+		// RFC 9396 is silent on the ID token, so copying authorization_details is a per-client opt-in, off by default
+		// to keep identity and authorization apart.
 		if (clientInfo.ForceAuthorizationDetailsInIdentityToken && authContext.AuthorizationDetails is { Count: > 0 })
 		{
 			identityToken.Payload.Json[IanaClaimTypes.AuthorizationDetails] = authContext.AuthorizationDetails.DeepClone();
@@ -163,11 +146,7 @@ internal class IdentityTokenService(ITenantCatalog catalog,
 		return jwt.MapSuccess(encoded => new EncodedJsonWebToken(identityToken, encoded));
 	}
 
-	// The signing algorithm arrives as a parameter rather than being read back off the token's own
-	// header. Both hold the same value - the header was filled from the client's registered metadata a
-	// few lines above - but that member is nullable, because it models a header that may still be under
-	// construction, so reading it back needed a null-forgiving operator to assert what the caller
-	// already knew. Passing it lets the compiler carry the guarantee instead of an assertion doing it.
+	// Passed rather than read off the nullable header, so the compiler carries the guarantee.
 	private static void AppendAdditionalClaims(
 		JsonWebToken identityToken,
 		string signingAlgorithm,
@@ -176,27 +155,20 @@ internal class IdentityTokenService(ITenantCatalog catalog,
 		string? state,
 		PushDeliveryBindings? pushBindings)
 	{
-		// OIDC Core 1.0 section 3.3.2.11 (c_hash) and section 3.1.3.6 (at_hash): both are the left-most
-		// half of the value's digest, taken with the hash JWA pairs with this token's own signing 'alg'.
-		// The computation is shared with the client package through Abblix.Jwt, because a binding both
-		// sides must agree on is not something to write twice.
+		// OpenID Connect Core 1.0 sections 3.1.3.6 and 3.3.2.11: the left half of the digest paired with 'alg', shared
+		// with the client package through Abblix.Jwt so both sides agree.
 		AddHashClaim(identityToken, signingAlgorithm, IanaClaimTypes.CHash, authorizationCode);
 		AddHashClaim(identityToken, signingAlgorithm, IanaClaimTypes.AtHash, accessToken);
 
-		// FAPI 1.0 Part 2 section 5.1.1 defines s_hash by the same recipe, and section 5.2.2.1 requires it in a
-		// code id_token response whenever the client supplied a state: the ID token is the response's detached
-		// signature, and without it the state is the one response parameter swapped unnoticed. It is added for
-		// every front-channel ID token with a state rather than for that response type alone, since a relying
-		// party ignores a claim it does not use and one rule cannot miss a response type.
+		// FAPI 1.0 Part 2 sections 5.1.1 and 5.2.2.1: s_hash covers the state in the detached signature; added to any
+		// ID token with a state, as an unused claim is ignored.
 		AddHashClaim(identityToken, signingAlgorithm, IanaClaimTypes.SHash, state);
 
 		if (pushBindings is null)
 			return;
 
-		// CIBA Core 1.0 Section 10.3.1, push mode only. The identifier goes in VERBATIM despite the
-		// sentence being phrased about hashes: the worked example beside it carries the plain value, and
-		// the client's own requirement is to check this claim MATCHES the identifier it asked about,
-		// which it could not do against a digest.
+		// CIBA Core 1.0 section 10.3.1, push only: VERBATIM despite the hash wording, as the client matches the claim
+		// against its identifier and the worked example carries it plain.
 		identityToken.Payload[OidcClaimTypes.AuthenticationRequestId] = pushBindings.AuthenticationRequestId;
 
 		// The refresh token's hash is a hash, by the same recipe as at_hash, and only when one is sent -
@@ -214,9 +186,7 @@ internal class IdentityTokenService(ITenantCatalog catalog,
 		if (!sourceValue.HasValue())
 			return;
 
-		// A null hash means the signing algorithm has none defined - 'none', or one this library does
-		// not know. An issuer's answer to that is to omit the claim: a recipient is required to check
-		// the binding only when the claim is present, and inventing a value would be worse than absence.
+		// Null means the algorithm defines no hash ('none' or unknown): omit the claim, checked only when present.
 		var hash = HashCalculator.Compute(signingAlgorithm, sourceValue);
 		if (hash is not null)
 			identityToken.Payload[claimType] = hash;

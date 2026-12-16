@@ -118,9 +118,7 @@ public class CachingSecureHttpFetcherDecorator(
 
 	private void Store<T>(string cacheKey, Result<T, OidcError> result)
 	{
-		// A non-positive lifetime means caching off, and it has to be handled here: MemoryCache does not read
-		// TimeSpan.Zero as "do not store", so a host zeroing the setting to force fresh fetches would get a
-		// stored entry instead of the behavior it asked for.
+		// Non-positive means caching off, handled here: MemoryCache does not read TimeSpan.Zero as "do not store".
 		if (result.TryGetSuccess(out var value) && cacheDuration > TimeSpan.Zero)
 		{
 			// Keyed on the URI and the rule it was fetched under, because one address is one document. What differs
@@ -129,19 +127,15 @@ public class CachingSecureHttpFetcherDecorator(
 		}
 	}
 
-	// Apart for a fetch made for a client resolved from its metadata document, which is held to the special-purpose
-	// registries as written: sharing a held copy or a held load would hand a key set fetched under the lenient rule to
-	// such a client, and its refusal to a registered client naming the same URI, a URI anybody can publish. Each rule
-	// such a fetch is held to has keys of its own, so neither answers the other. The rule's name stands before the
-	// colon, so no URI makes one key another
+	// Each special-purpose rule has keys of its own, or a lenient fetch's key set, or a strict refusal, would reach
+	// a client under the other rule. The colon keeps one key from forging another.
 	private static string CacheKey(Uri uri)
 		=> SpecialPurposeFetches.Rule is { } rule
 			? $"{nameof(Abblix)}.{nameof(Oidc)}.{nameof(Server)}.{nameof(Features)}.{nameof(SecureHttpFetch)}.{rule}:{uri}"
 			: $"{nameof(Abblix)}.{nameof(Oidc)}.{nameof(Server)}.{nameof(Features)}.{nameof(SecureHttpFetch)}:{uri}";
 
-	// Apart from the document itself, so a held fetch lasts its interval whatever the document's lifetime; typed, since
-	// one URI read as two types is two fetches; and carrying the hold, since the loader is shared by every consumer and a
-	// consumer caching for less, or not at all, must not be answered with a fetch held for another one's interval
+	// Typed and carrying the hold: the loader is shared, so a consumer caching for less must not get a fetch held
+	// for another's interval.
 	private static string FetchKey<T>(Uri uri, TimeSpan hold)
 		=> $"{CacheKey(uri)}:fetch:{typeof(T).FullName}:{hold.Ticks}";
 

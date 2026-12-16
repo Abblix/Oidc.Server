@@ -45,9 +45,8 @@ internal static class ClientRegistrationEndpoints
                 .Accepts<Core.ClientRegistrationRequest>(MediaTypeNames.Application.Json)
                 .BoundBy(options.MaxRegistrationRequestSize);
 
-            // Routing answers a body of a media type no endpoint accepts with a 415 of its own, before any token is
-            // read, so a request of another media type is routed here instead and refused only once its token passes.
-            // Ordered after the endpoint above, which keeps every JSON body
+            // Routing would answer an unaccepted media type 415 before reading any token, so it is routed here and refused
+            // once the token passes; ordered after the endpoint above, which keeps every JSON body.
             oidcGroup
                 .MapPost(
                     routes.Register,

@@ -23,11 +23,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
-/// <summary>
-/// Unit tests for <see cref="PasswordGrantHandler"/> verifying the Resource Owner Password Credentials grant type
-/// as defined in RFC 6749 section 4.3.
-/// Tests cover credential validation, parameter checks, and error conditions.
-/// </summary>
 public class PasswordGrantHandlerTests
 {
     private const string ClientId = "test_client_123";
@@ -45,11 +40,7 @@ public class PasswordGrantHandlerTests
             _credentialsAuthenticator.Object);
     }
 
-    /// <summary>
-    /// RFC 6749 section 5.2: a token request without the required username or password parameter is the
-    /// caller's protocol error and yields invalid_request - previously it threw and surfaced as
-    /// HTTP 500.
-    /// </summary>
+    // RFC 6749 section 5.2: a token request without the required username or password is invalid_request.
     [Theory]
     [InlineData(null, Password)]
     [InlineData(UserName, null)]
@@ -64,15 +55,9 @@ public class PasswordGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// Verifies that valid username and password credentials successfully authenticate the user
-    /// and return an authorized grant.
-    /// This is the standard Resource Owner Password Credentials flow.
-    /// </summary>
     [Fact]
     public async Task ValidCredentials_ShouldReturnGrant()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest
         {
@@ -91,22 +76,16 @@ public class PasswordGrantHandlerTests
                 ctx.Scope.SequenceEqual(tokenRequest.Scope))))
             .ReturnsAsync(expectedGrant);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var grant));
         Assert.NotNull(grant);
         Assert.Equal(ClientId, grant.Context.ClientId);
     }
 
-    /// <summary>
-    /// Verifies that when credentials are invalid, the authenticator's error is properly propagated.
-    /// </summary>
     [Fact]
     public async Task InvalidCredentials_ShouldReturnError()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest
         {
@@ -120,22 +99,16 @@ public class PasswordGrantHandlerTests
             .Setup(a => a.ValidateAsync(TestTenant.Matched, UserName, "wrongpassword", It.IsAny<AuthorizationContext>()))
             .ReturnsAsync(authError);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         Assert.Contains("Invalid username or password", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies that when the user account is locked, the authenticator's error is properly returned.
-    /// </summary>
     [Fact]
     public async Task LockedAccount_ShouldReturnError()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest
         {
@@ -149,22 +122,16 @@ public class PasswordGrantHandlerTests
             .Setup(a => a.ValidateAsync(TestTenant.Matched, UserName, Password, It.IsAny<AuthorizationContext>()))
             .ReturnsAsync(authError);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         Assert.Contains("Account is locked", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies that a request with special characters in username and password is processed correctly.
-    /// </summary>
     [Fact]
     public async Task SpecialCharactersInCredentials_ShouldProcess()
     {
-        // Arrange
         var specialUserName = "user@example.com";
         var specialPassword = "p@ss:w0rd!#$%^&*()";
         var clientInfo = new ClientInfo(ClientId);
@@ -183,21 +150,15 @@ public class PasswordGrantHandlerTests
             .Setup(a => a.ValidateAsync(TestTenant.Matched, specialUserName, specialPassword, It.IsAny<AuthorizationContext>()))
             .ReturnsAsync(expectedGrant);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var grant));
         Assert.NotNull(grant);
     }
 
-    /// <summary>
-    /// Verifies that a request with multiple scopes is processed correctly.
-    /// </summary>
     [Fact]
     public async Task MultipleScopes_ShouldPassToAuthenticator()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var scopes = new[] { Scopes.OpenId, Scopes.Profile, Scopes.Email };
         var tokenRequest = new TokenRequest
@@ -216,21 +177,15 @@ public class PasswordGrantHandlerTests
                 ctx.Scope.SequenceEqual(scopes))))
             .ReturnsAsync(expectedGrant);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var grant));
         Assert.NotNull(grant);
     }
 
-    /// <summary>
-    /// Verifies that a request with no scopes specified is processed correctly.
-    /// </summary>
     [Fact]
     public async Task NoScopes_ShouldPassNullToAuthenticator()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest
         {
@@ -248,35 +203,24 @@ public class PasswordGrantHandlerTests
                 ctx.Scope == null)))
             .ReturnsAsync(expectedGrant);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var grant));
         Assert.NotNull(grant);
     }
 
-    /// <summary>
-    /// Verifies that the handler reports the correct supported grant type.
-    /// </summary>
     [Fact]
     public void GrantTypesSupported_ShouldReturnPassword()
     {
-        // Act
         var grantTypes = _handler.GrantTypesSupported.ToArray();
 
-        // Assert
         Assert.Single(grantTypes);
         Assert.Equal(GrantTypes.Password, grantTypes[0]);
     }
 
-    /// <summary>
-    /// Verifies that the context passed to the authenticator contains the correct client ID.
-    /// </summary>
     [Fact]
     public async Task AuthorizationContext_ShouldContainClientId()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest
         {
@@ -295,25 +239,18 @@ public class PasswordGrantHandlerTests
             .ReturnsAsync(expectedGrant)
             .Callback<TenantDefinition, string, string, AuthorizationContext>((_, _, _, ctx) => capturedContext = ctx);
 
-        // Act
         await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.NotNull(capturedContext);
         Assert.Equal(ClientId, capturedContext.ClientId);
         Assert.Equal(tokenRequest.Scope, capturedContext.Scope);
     }
 
-    /// <summary>
-    /// Verifies that RFC 8707 resource indicators on the request are seeded onto the authorization
-    /// context handed to the credentials authenticator, so they reach the issued token's audience.
-    /// password is a direct grant: the token request itself is the authorization, so a requested
-    /// resource is the authorized audience.
-    /// </summary>
+    // RFC 8707: in this direct grant the token request is the authorization, so a requested resource is the
+    // audience.
     [Fact]
     public async Task Request_WithResources_ShouldSeedResourcesOntoContext()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var resources = new[] { new Uri("https://api.example.com/orders") };
         var tokenRequest = new TokenRequest
@@ -335,10 +272,8 @@ public class PasswordGrantHandlerTests
             .ReturnsAsync(expectedGrant)
             .Callback<TenantDefinition, string, string, AuthorizationContext>((_, _, _, ctx) => capturedContext = ctx);
 
-        // Act
         await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.NotNull(capturedContext);
         Assert.Equal(resources, capturedContext.Resources);
     }

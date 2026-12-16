@@ -58,10 +58,7 @@ public sealed class AliasesSubject : SubjectIdentifier
                     nameof(identifiers));
             }
 
-            // RFC 9493 Section 3.2.8: "'aliases' Subject Identifiers MUST NOT be nested". Rejecting it
-            // on construction rather than on serialization is what makes the rule hold on the way IN as
-            // well: a nested alias arriving over the wire dies in the same constructor the sender's own
-            // code would have died in.
+            // RFC 9493 section 3.2.8 forbids nested 'aliases'; rejected on construction, so one off the wire is refused too.
             if (identifiers[i] is AliasesSubject)
             {
                 throw new ArgumentException(
@@ -72,10 +69,7 @@ public sealed class AliasesSubject : SubjectIdentifier
             }
         }
 
-        // A copy, not the caller's list: the checks above are worth nothing if the caller can
-        // Clear() the list or slip a nested alias in after construction. The read-only wrapper
-        // matters too - a bare array could be cast back and its elements replaced - so what was
-        // validated is what will be serialized.
+        // A read-only copy, or the caller could Clear() the list or add a nested alias after the checks.
         Identifiers = Array.AsReadOnly(identifiers.ToArray());
     }
 

@@ -27,9 +27,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// The build generates the decorator of each handler an assembly lists, and refuses a list it cannot honor.
-/// </summary>
 public sealed class TelemetryDecoratorGeneratorTests
 {
     [Fact]
@@ -62,10 +59,6 @@ public sealed class TelemetryDecoratorGeneratorTests
         Assert.Equal(TelemetryEndpoints.Introspection, span.GetTagItem(TelemetryTags.Endpoint));
     }
 
-    /// <summary>
-    /// A handler handed its tenant after its request is measured under that tenant, and the host's enrichers see the
-    /// request rather than the tenant.
-    /// </summary>
     [Fact]
     public async Task AHandlerHandedItsTenantLast_IsMeasuredUnderItAndEnrichedWithItsRequest()
     {
@@ -184,10 +177,6 @@ public sealed class TelemetryDecoratorGeneratorTests
         Assert.Single(result.GeneratedTrees);
     }
 
-    /// <summary>
-    /// A stage whose result names the client is handed it through a hook of its hand-written part, which the stage
-    /// observation calls on the result; a stage that does not say so gets no hook and passes none.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -245,19 +234,13 @@ public sealed class TelemetryDecoratorGeneratorTests
         }
     }
 
-    /// <summary>
-    /// The assemblies holding the types a refusal is read by.
-    /// </summary>
     private static readonly MetadataReference[] AbblixReferences =
     [
         MetadataReference.CreateFromFile(typeof(Abblix.Utils.Result<,>).Assembly.Location),
         MetadataReference.CreateFromFile(typeof(OidcError).Assembly.Location),
     ];
 
-    /// <summary>
-    /// Runs the generator over a list of entries and the declarations it names, the list written first in its own file
-    /// as assembly attributes have to be.
-    /// </summary>
+    // The list goes first in its own file, as assembly attributes have to
     private static (SyntaxTree List, GeneratorDriverRunResult Result) Run(
         string list,
         string declarations,

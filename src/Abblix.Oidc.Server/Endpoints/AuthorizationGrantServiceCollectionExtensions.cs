@@ -117,10 +117,7 @@ public static class AuthorizationGrantServiceCollectionExtensions
     /// <returns>The configured <see cref="IServiceCollection"/>.</returns>
     public static IServiceCollection AddTokenExchangeGrant(this IServiceCollection services)
     {
-        // JwtSubjectTokenResolver is stateless and serves three token-type URIs from one
-        // instance -- registered once as a singleton and re-exposed under three keyed entries
-        // via factory delegates. RefreshTokenSubjectTokenResolver has its own dependencies
-        // (IRefreshTokenService) so it is registered directly as a keyed singleton.
+        // One stateless resolver serves three token-type URIs through keyed entries.
         services.TryAddSingleton<JwtSubjectTokenResolver>();
         services.TryAddKeyedSingleton<ISubjectTokenResolver>(
             TokenExchangeTokenTypes.AccessToken,
@@ -166,11 +163,8 @@ public static class AuthorizationGrantServiceCollectionExtensions
     public static IServiceCollection AddAuthorizationGrant<TImpl>(this IServiceCollection services)
         where TImpl : class, IAuthorizationGrantHandler
     {
-        // Fail loud when a grant handler is registered after AddOidcCore has composed the handlers. Compose registers
-        // CompositeAuthorizationGrantHandler as a concrete service and removes the individual
-        // IAuthorizationGrantHandler registrations, so its presence marks that composition already happened: a handler
-        // added now lands beside the composite rather than inside it, and the token endpoint would silently not
-        // dispatch its grant type. The opt-in that registers the handler must run before AddOidcCore.
+        // The composite's presence means AddOidcCore already composed the handlers: one added now would sit beside it,
+        // and its grant type would silently never dispatch.
         if (services.Any(descriptor => descriptor.ServiceType == typeof(CompositeAuthorizationGrantHandler)))
         {
             throw new InvalidOperationException(

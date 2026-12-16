@@ -20,11 +20,7 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins how a sweep treats a receiver that asks to be left alone for a while: "Retry-After" on a refusal it means
-/// to lift (RFC 9110 Section 10.2.3, RFC 6585 Section 4) holds the stream until then, and a refusal without one
-/// leaves the stream to the next sweep.
-/// </summary>
+// "Retry-After" on a refusal (RFC 9110 Section 10.2.3, RFC 6585 Section 4) holds the stream until then.
 public sealed class PushDeliveryRetryAfterTests
 {
     private const string ReceiverEndpoint = "https://receiver.example.com/events";
@@ -115,10 +111,7 @@ public sealed class PushDeliveryRetryAfterTests
         Assert.Equal(2, _receiver.Requests);
     }
 
-    /// <summary>
-    /// A 400 objecting to the transmitter rather than to the event keeps the event queued, so a wait it names holds
-    /// the stream as a 429 does.
-    /// </summary>
+    // A 400 objecting to the transmitter, not the event, keeps the event queued, so its wait applies too.
     [Fact]
     public async Task AnObjectionWithRetryAfter_HoldsTheStreamToo()
     {
@@ -147,10 +140,7 @@ public sealed class PushDeliveryRetryAfterTests
         Assert.Equal(2, _receiver.Requests);
     }
 
-    /// <summary>
-    /// The wait is the receiver's to name, so it is bounded here: a receiver answering with a wait of a week would
-    /// otherwise hold its events for that week after it came back.
-    /// </summary>
+    // The receiver names the wait, so it is capped: a wait of a week would hold events that long.
     [Fact]
     public async Task ARetryAfterBeyondTheCeiling_HoldsTheStreamOnlyForTheCeiling()
     {
@@ -167,7 +157,6 @@ public sealed class PushDeliveryRetryAfterTests
         Assert.Equal(2, _receiver.Requests);
     }
 
-    /// <summary>A receiver answering each request with the next scripted status and "Retry-After".</summary>
     private sealed class ScriptedReceiver : HttpMessageHandler
     {
         private readonly Queue<(HttpStatusCode Status, RetryConditionHeaderValue? RetryAfter, string? Json)> _answers =

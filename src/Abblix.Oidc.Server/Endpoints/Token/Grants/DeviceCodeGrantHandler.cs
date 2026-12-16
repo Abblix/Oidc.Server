@@ -65,8 +65,7 @@ public partial class DeviceCodeGrantHandler(
         IClientInfoProvider clients,
         CancellationToken cancellationToken)
     {
-        // RFC 6749 section 5.2: a missing required parameter is the caller's protocol error (invalid_request),
-        // not a server fault - the previous throw-on-access surfaced it as HTTP 500.
+        // RFC 6749 section 5.2: a missing required parameter is invalid_request, not a server fault.
         if (!request.DeviceCode.HasValue())
         {
             return ErrorFactory.MissingParameter(TokenRequest.Parameters.DeviceCode);
@@ -74,9 +73,8 @@ public partial class DeviceCodeGrantHandler(
 
         var deviceRequest = await storage.TryGetByDeviceCodeAsync(tenant, request.DeviceCode);
 
-        // A single clock read shared by the expiry gate and the remaining lifetime given to the poll
-        // schedule, so the two never disagree and the entry cannot be written with a lifetime that has
-        // already run out (RFC 8628 section 3.2).
+        // One clock read for the expiry gate and the poll-schedule lifetime, so the entry is never written with a
+        // lifetime already run out (RFC 8628 section 3.2).
         var now = timeProvider.GetUtcNow();
 
         return await DecideAsync(tenant, request.DeviceCode, clientInfo, deviceRequest, now, cancellationToken);
@@ -113,9 +111,8 @@ public partial class DeviceCodeGrantHandler(
 
         switch (deviceRequest)
         {
-            // A code whose record is gone and whose own instant has come was evicted on expiry, and is told so as
-            // it would be while still held (RFC 8628 section 3.5). The answer comes from what the client sent, so
-            // it confirms nothing about which codes were ever issued.
+            // An evicted expired code is still told expired_token (RFC 8628 section 3.5): the answer comes from what the
+            // client sent, confirming nothing about which codes were issued.
             case null when ExpiringIdentifier.HasExpired(deviceCode, now):
                 return new OidcError(ErrorCodes.ExpiredToken, "The device code has expired");
 
@@ -123,44 +120,22 @@ public partial class DeviceCodeGrantHandler(
             case null:
                 return new OidcError(ErrorCodes.InvalidGrant, "The device code is not recognized");
 
-            // Device code belongs to different client
             case { ClientId: var clientId } when clientId != clientInfo.ClientId:
                 return new OidcError(ErrorCodes.InvalidGrant, "The device code was issued to another client");
 
-            // Code has reached its fixed RFC 8628 section 3.2 lifetime - reject and clean up rather than
-            // letting a polling client keep it alive by resetting the cache TTL.
-            //
-            // The same predicate the record answers for the verification, approval and denial paths, so
-            // the token endpoint and those three cannot disagree about the instant a device code stops
-            // being usable - one expression rather than two comparisons kept in step by hand.
+            // A fixed lifetime (RFC 8628 section 3.2) that polling cannot extend, judged by the same predicate as the
+            // verification, approval and denial paths.
             case { } when !deviceRequest.HasLifetimeLeft(now, out _):
                 await storage.RemoveAsync(tenant, deviceCode);
                 return new OidcError(ErrorCodes.ExpiredToken, "The device code has expired");
 
-            // User has authorized the device - return the authorized grant
             case { Status: DeviceAuthorizationStatus.Authorized, AuthorizedGrant: { } authorizedGrant }:
 
                 return await _redeemer.RedeemAsync(
                     tenant, deviceCode, clientInfo, deviceRequest, authorizedGrant, cancellationToken);
 
-            // Authorized, and nothing to issue from. Reached only when the grant is missing, because the
-            // arm above binds it - and nothing in this library writes such a record: approval sets the
-            // grant beside the status. Both members are public and settable on a record any host can read
-            // back through the public storage interface, so writing the two apart takes one line.
-            //
-            // What it used to reach was the default arm, which threw naming the STATUS: "Unexpected device
-            // authorization status: Authorized", about a status this switch plainly handles. The client
-            // got HTTP 500 and an operator got a sentence pointing at a state machine that is not the
-            // problem.
-            //
-            // Nothing can ever be issued from such a record, so it is removed as an expired one is, and a retry
-            // answers as for a code the storage does not hold. That makes this log line the only account of it,
-            // which is why it names the missing member rather than the status, and why it sits at Error. Keeping
-            // the record for an operator to inspect would answer every poll until its expiry with this line again.
-            //
-            // invalid_grant rather than one of the device-specific codes: section 3.5 admits the errors of
-            // RFC 6749 section 5.2 alongside its own four, and this is a grant that cannot be used rather
-            // than one the end user denied or one that ran out of time.
+            // Only a host writing the record can leave Authorized without a grant; removed like an expired one, logged at
+            // Error and answered invalid_grant (RFC 6749 section 5.2).
             case { Status: DeviceAuthorizationStatus.Authorized }:
 
                 LogAuthorizedRecordCarriesNoGrant(clientInfo.ClientId);
@@ -170,7 +145,6 @@ public partial class DeviceCodeGrantHandler(
                     ErrorCodes.InvalidGrant,
                     "The device authorization cannot be redeemed");
 
-            // Authorization still pending - check polling rate
             case { Status: DeviceAuthorizationStatus.Pending }:
 
                 // The instant lives in a key of its own, so noting it cannot write anything the
@@ -179,24 +153,15 @@ public partial class DeviceCodeGrantHandler(
                 var nextPollAt = await pollSchedule.TryGetNextPollAtAsync(pollKey);
                 var asked = nextPollAt is { } earliest && now < earliest;
 
-                // The approval may have landed since the read this decision is made on. Reading once more
-                // is about the answer being current, not about keeping the approval safe: nothing on this
-                // path writes the record, so there is nothing for a poll to overwrite.
+                // Read again so the answer is current; nothing on this path writes the record.
                 if (await storage.TryGetByDeviceCodeAsync(tenant, deviceCode) is
                     { Status: not DeviceAuthorizationStatus.Pending } advanced)
                 {
                     return await DecideAsync(tenant, deviceCode, clientInfo, advanced, now, cancellationToken);
                 }
 
-                // Asking early pushes the instant further out rather than resetting it from now, so a
-                // client that ignores the interval cannot keep itself one interval ahead forever. RFC
-                // 8628 section 3.5 puts the widening on the client ("the interval MUST be increased by
-                // 5 seconds for this and all subsequent requests") and says nothing about the server,
-                // so this is our enforcement of it rather than a requirement of the document.
-                //
-                // Bounded by the code's own expiry, which changes no answer a client can receive - the
-                // expiry arm above runs first, so nothing reaches here once the code is gone. It keeps
-                // the stored instant inside the life of what it describes, and nothing more.
+                // Asking early pushes the instant further out, our enforcement of the RFC 8628 section 3.5 slowdown, which
+                // binds the client only; the code's expiry bounds it.
                 var pushedTo = (asked ? nextPollAt!.Value : now) + pollingInterval;
                 await pollSchedule.SetNextPollAtAsync(
                     pollKey,
@@ -211,7 +176,6 @@ public partial class DeviceCodeGrantHandler(
                         ErrorCodes.AuthorizationPending,
                         "The authorization request is still pending. The user has not yet completed authorization.");
 
-            // User denied the request
             case { Status: DeviceAuthorizationStatus.Denied }:
                 await storage.RemoveAsync(tenant, deviceCode);
                 return new OidcError(

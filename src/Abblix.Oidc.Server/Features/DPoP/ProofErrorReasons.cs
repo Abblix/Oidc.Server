@@ -100,8 +100,8 @@ public static class ProofErrorReasons
         Abblix.Jwt.JwtError.InvalidHeader => InvalidHeader,
         Abblix.Jwt.JwtError.InvalidSignature => SignatureInvalid,
 
-        // A proof is checked without lifetime, replay or revocation stages, so these come only from a validator
-        // configured otherwise; they keep the reason they had before every category was named.
+        // A proof is checked without lifetime, replay or revocation stages, so only a differently configured validator
+        // yields these; they map to the signature reason.
         Abblix.Jwt.JwtError.InvalidToken => SignatureInvalid,
         Abblix.Jwt.JwtError.TokenAlreadyUsed => SignatureInvalid,
         Abblix.Jwt.JwtError.TokenRevoked => SignatureInvalid,

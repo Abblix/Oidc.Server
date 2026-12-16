@@ -11,14 +11,9 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-// The periods a minted key ring is registered with: refused when the ring could not rotate on them, and honored to
-// their full length when they are long
 public sealed partial class KeyRingTests
 {
-    /// <summary>
-    /// A ring that never forgets a retired key, given as the longest span there is, keeps both keys across a
-    /// rotation instead of failing on the arithmetic of its own periods.
-    /// </summary>
+    // The longest span there is must not overflow the ring's period arithmetic.
     [Fact]
     public async Task ARingThatNeverForgets_KeepsTheRetiredKey_AcrossARotation()
     {
@@ -33,10 +28,7 @@ public sealed partial class KeyRingTests
         Assert.Equal(2, shared.Entries.Count);
     }
 
-    /// <summary>
-    /// A ring rotating so rarely that its grid has no room before the current period, as one that never rotates,
-    /// still adopts every existing key and serves them, the first listed signing.
-    /// </summary>
+    // A period this long leaves the rotation grid no room before the current one.
     [Theory]
     [InlineData(long.MaxValue)]
     [InlineData(TimeSpan.TicksPerDay * 1500 * 366)]
@@ -53,10 +45,7 @@ public sealed partial class KeyRingTests
         Assert.Contains(older.KeyId, served);
     }
 
-    /// <summary>
-    /// A policy the ring cannot rotate on stops the host while it registers the ring: a rotation period that is not
-    /// positive divides the rotation grid by nothing, and a negative retention drops a key while it still signs.
-    /// </summary>
+    // A non-positive rotation period leaves no rotation grid; a negative retention drops a key still signing.
     [Theory]
     [InlineData(0, null)]
     [InlineData(-1, null)]

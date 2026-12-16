@@ -25,13 +25,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
-/// <summary>
-/// Unit tests for <see cref="TokenExchangeGrantHandler"/> -- RFC 8693 Token Exchange. After slice 2
-/// the handler dispatches per-format subject token validation through keyed
-/// <see cref="ISubjectTokenResolver"/> registrations; these tests stub the resolver via
-/// in-memory DI and assert the handler's pipeline (allowlist, actor rejection, dispatch,
-/// grant assembly) without involving JWT validation.
-/// </summary>
 public partial class TokenExchangeGrantHandlerTests
 {
     private const string ClientId = "test-client";
@@ -41,11 +34,8 @@ public partial class TokenExchangeGrantHandlerTests
     private static readonly DateTimeOffset TestAuthenticationTime = new(2024, 1, 15, 11, 0, 0, TimeSpan.Zero);
 
 
-    /// <summary>
-    /// RFC 8693 section 2.1 / RFC 6749 section 5.2: a request without subject_token or subject_token_type is the
-    /// caller's protocol error and yields invalid_request - previously it threw and surfaced as
-    /// HTTP 500.
-    /// </summary>
+    // RFC 8693 section 2.1 and RFC 6749 section 5.2: a request without subject_token or its type is
+    // invalid_request.
     [Theory]
     [InlineData(null, TokenExchangeTokenTypes.AccessToken)]
     [InlineData(SubjectTokenWire, null)]
@@ -102,10 +92,8 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(adWire, grant.Context.AuthorizationDetails.ToJsonString());
     }
 
-    /// <summary>
-    /// The DPoP key and the certificate the subject token is bound to bind the exchange grant, so the token endpoint
-    /// requires a proof of them (RFC 9449 section 5, RFC 8705 section 4).
-    /// </summary>
+    // The subject token's binding binds the exchange grant, so the token endpoint requires its proof (RFC 9449
+    // section 5, RFC 8705 section 4).
     [Fact]
     public async Task TheSubjectTokensBinding_BindsTheExchangeGrant()
     {
@@ -147,10 +135,7 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Contains("not supported", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// A token type is an identifier compared as written (RFC 8693 section 3), so the same URI spelled with another
-    /// case of its scheme reaches no resolver registered under the usual spelling.
-    /// </summary>
+    // RFC 8693 section 3: a token type is an identifier compared as written.
     [Fact]
     public async Task ATokenTypeSpelledOtherwise_ReachesNoResolver()
     {
@@ -168,10 +153,7 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// The client's allow list is compared with the token type as written, so a type allowed in one spelling is
-    /// refused in another even when a resolver answers that other spelling.
-    /// </summary>
+    // The allow list is compared as written too, even where a resolver answers the other spelling.
     [Fact]
     public async Task ATokenTypeSpelledOtherwise_IsNotInTheAllowList()
     {
@@ -197,7 +179,8 @@ public partial class TokenExchangeGrantHandlerTests
     public async Task EmptyAllowlist_RejectsEveryRequest()
     {
         var handler = CreateHandlerWithoutResolvers();
-        var clientInfo = ClientWithAllowlist();  // empty -> deny-all
+        // An empty allow list denies every type.
+        var clientInfo = ClientWithAllowlist();
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken);
 
         var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, request, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
@@ -211,7 +194,7 @@ public partial class TokenExchangeGrantHandlerTests
     public async Task SubjectTokenTypeNotInAllowlist_Rejected()
     {
         var handler = CreateHandlerWithoutResolvers();
-        var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.IdToken);  // only id_token allowed
+        var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.IdToken);
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken);
 
         var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, request, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
@@ -221,10 +204,7 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Contains("allow list", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// The exchanged grant carries the subject_token's refresh token family, so revoking that family refuses the
-    /// exchanged token too; a subject_token belonging to no family leaves the exchange in none.
-    /// </summary>
+    // Revoking the subject token's family must refuse the exchanged token too.
     [Theory]
     [InlineData("grant_of_the_subject_token")]
     [InlineData(null)]
@@ -248,10 +228,7 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(grantId, grant.GrantId);
     }
 
-    /// <summary>
-    /// A token obtained by exchange expires no later than its subject_token, within a refresh token family or not, so
-    /// an exchange never extends the authority it hands on.
-    /// </summary>
+    // An exchange never extends the authority it hands on.
     [Theory]
     [InlineData("grant_of_the_subject_token")]
     [InlineData(null)]
@@ -280,7 +257,6 @@ public partial class TokenExchangeGrantHandlerTests
     [Fact]
     public async Task DelegationFlow_BuildsActClaimWithActorSubject()
     {
-        // Single-hop delegation: subject_token has no prior act chain. Result: act = { sub: <actor> }.
         var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null) { SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime, OriginalClientId = ClientId };
         var actor = new SubjectTokenContext("svc-worker-7", null, null, null) { SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime, OriginalClientId = ClientId };
         const string actorWire = "actor.jwt";
@@ -310,10 +286,7 @@ public partial class TokenExchangeGrantHandlerTests
         resolverMock.Verify(r => r.ResolveAsync(TestTenant.Matched, clientInfo, It.IsAny<IClientInfoProvider>(), actorWire, It.IsAny<Uri>(), caller.Token), Times.Once);
     }
 
-    /// <summary>
-    /// The exchanged token belongs to the session of its subject_token and never to the actor's, so revoking the end
-    /// user's session reaches a delegated token too.
-    /// </summary>
+    // Revoking the end user's session must reach a delegated token too.
     [Fact]
     public async Task ExchangedToken_BelongsToTheSubjectTokensSession_NotTheActors()
     {
@@ -341,10 +314,7 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(subjectSession, grant.AuthSession.SessionId);
     }
 
-    /// <summary>
-    /// The exchanged token tells of the sign-in its subject_token tells of - when, by which context class and by which
-    /// methods - and never of the actor's, so an exchange does not pass for a new sign-in.
-    /// </summary>
+    // An exchange must not pass for a new sign-in, so it tells of the subject token's one.
     [Fact]
     public async Task ExchangedToken_TellsOfTheSubjectTokensSignIn_NotTheActors()
     {
@@ -386,10 +356,6 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(["pwd", "otp"], grant.AuthSession.AuthenticationMethodReferences!);
     }
 
-    /// <summary>
-    /// The exchanged token names the identity provider of the sign-in its subject_token belongs to, whichever kind
-    /// of token that is; only a subject_token naming none falls back to the party that issued it.
-    /// </summary>
     [Theory]
     [InlineData("https://upstream.example.com", "https://issuer.example.com", "https://upstream.example.com")]
     [InlineData(null, "https://issuer.example.com", "https://issuer.example.com")]
@@ -418,8 +384,6 @@ public partial class TokenExchangeGrantHandlerTests
     [Fact]
     public async Task ChainedDelegation_PrependsExistingActChain()
     {
-        // Subject_token already carries an act chain: { sub: prev-actor }. New actor wraps it:
-        // result act = { sub: new-actor, act: { sub: prev-actor } }.
         var existingChain = new JsonObject { ["sub"] = "prev-actor" };
         var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null) { SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime, Act = existingChain, OriginalClientId = ClientId };
         var actor = new SubjectTokenContext("svc-worker-7", null, null, null) { SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime, OriginalClientId = ClientId };
@@ -444,10 +408,7 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal("prev-actor", nested["sub"]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A delegated subject_token exchanged without an actor_token still acts for somebody else, so the issued token
-    /// carries its act chain unchanged rather than presenting the delegate as the user acting directly.
-    /// </summary>
+    // Without an actor the token still acts for somebody else, so its act chain must survive.
     [Fact]
     public async Task ADelegatedSubjectToken_ExchangedWithoutAnActor_KeepsItsActChain()
     {
@@ -483,7 +444,7 @@ public partial class TokenExchangeGrantHandlerTests
         var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken);
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken) with
         {
-            ActorToken = "actor.jwt",  // type missing
+            ActorToken = "actor.jwt",
         };
 
         var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, request, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
@@ -500,7 +461,7 @@ public partial class TokenExchangeGrantHandlerTests
         var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken);
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken) with
         {
-            ActorTokenType = new Uri(TokenExchangeTokenTypes.AccessToken),  // value missing
+            ActorTokenType = new Uri(TokenExchangeTokenTypes.AccessToken),
         };
 
         var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, request, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
@@ -541,14 +502,8 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Contains("actor expired", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// RFC 8693 section 2.2.2: when "the subject_token ... [is] invalid for any reason, or [is] unacceptable based
-    /// on policy ... The value of the "error" parameter MUST be the "invalid_request" error code", so a resolver a
-    /// host registers that rejects the token reaches the wire with invalid_request whatever code it answered with.
-    /// A resolver that could not judge the token at all (server_error, temporarily_unavailable) says nothing about
-    /// the token, so its answer reaches the client unchanged rather than telling it to discard a token that may be
-    /// fine.
-    /// </summary>
+    // RFC 8693 section 2.2.2 requires invalid_request for a subject_token that is invalid or unacceptable. A
+    // resolver that could not judge it (server_error, temporarily_unavailable) passes through unchanged.
     [Theory]
     [InlineData(ErrorCodes.InvalidRequest, ErrorCodes.InvalidRequest)]
     [InlineData(ErrorCodes.InvalidGrant, ErrorCodes.InvalidRequest)]
@@ -577,7 +532,8 @@ public partial class TokenExchangeGrantHandlerTests
             Subject: TestSubject, Issuer: null, Scope: null, AuthorizationDetails: null)
             { SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime, OriginalClientId = ClientId };
         var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.IdToken, ctx);
-        var clientInfo = ClientWithAllowlist(null);  // tri-state: no constraint
+        // A null allow list puts no constraint on the client.
+        var clientInfo = ClientWithAllowlist(null);
         var request = ExchangeRequest(TokenExchangeTokenTypes.IdToken);
 
         var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, request, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
@@ -590,7 +546,7 @@ public partial class TokenExchangeGrantHandlerTests
     public async Task RequestScope_OverridesSubjectScope()
     {
         var subjectScope = new[] { Scopes.OpenId, Scopes.Profile, Scopes.Email };
-        var requestScope = new[] { Scopes.OpenId };  // narrow to one
+        var requestScope = new[] { Scopes.OpenId };
         var ctx = new SubjectTokenContext(
             Subject: TestSubject, Issuer: null, Scope: subjectScope, AuthorizationDetails: null)
             { SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime, OriginalClientId = ClientId };
@@ -604,12 +560,8 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(requestScope, grant.Context.Scope);
     }
 
-    /// <summary>
-    /// 2b: when the request omits scope, the handler falls back to the subject_token's scope. The
-    /// explicit request.Scope path is gated against the requesting client's AllowedScopes by
-    /// ScopeValidator in the token pipeline, but the fallback path is not - so an inherited scope the
-    /// broker client was never registered for must be filtered out rather than leaking into the token.
-    /// </summary>
+    // An omitted scope falls back to the subject_token's, which ScopeValidator never sees, so it is filtered to
+    // the requesting client's AllowedScopes.
     [Fact]
     public async Task InheritedSubjectScope_FilteredToRequestingClientAllowedScopes()
     {
@@ -620,9 +572,9 @@ public partial class TokenExchangeGrantHandlerTests
         var clientInfo = new ClientInfo(ClientId)
         {
             TokenExchangeAllowedSubjectTokenTypes = [new Uri(TokenExchangeTokenTypes.AccessToken)],
-            AllowedScopes = [Scopes.OpenId, Scopes.Profile], // NOT registered for "admin"
+            AllowedScopes = [Scopes.OpenId, Scopes.Profile],
         };
-        var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken); // no explicit scope -> fallback
+        var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken);
 
         var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, request, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
@@ -631,12 +583,7 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal([Scopes.OpenId, Scopes.Profile], grant.Context.Scope);
     }
 
-    /// <summary>
-    /// Companion to <see cref="InheritedSubjectScope_FilteredToRequestingClientAllowedScopes"/>: a null
-    /// (tri-state "no per-client restriction") AllowedScopes leaves the inherited scope untouched,
-    /// matching ScopeManager.Validate's treatment of the explicit path. Locks that the 2b filter does
-    /// not over-restrict clients that intentionally run without a scope allow-list.
-    /// </summary>
+    // A null AllowedScopes means no restriction, so the filter must leave the inherited scope untouched.
     [Fact]
     public async Task InheritedSubjectScope_WithNullAllowedScopes_PassesThroughUnfiltered()
     {
@@ -647,7 +594,7 @@ public partial class TokenExchangeGrantHandlerTests
         var clientInfo = new ClientInfo(ClientId)
         {
             TokenExchangeAllowedSubjectTokenTypes = [new Uri(TokenExchangeTokenTypes.AccessToken)],
-            AllowedScopes = null, // no per-client restriction
+            AllowedScopes = null,
         };
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken);
 
@@ -657,11 +604,7 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal([Scopes.OpenId, "admin"], grant.Context.Scope);
     }
 
-    /// <summary>
-    /// 2a: when the subject_token carries a scope, an explicitly requested scope is bound to it, so an
-    /// exchange cannot amplify authority beyond the presented token (least-privilege). Here the client
-    /// asks for "read admin" against a subject token that only holds "read"; "admin" is dropped.
-    /// </summary>
+    // A requested scope is bound to the subject token's, so an exchange cannot amplify authority.
     [Fact]
     public async Task RequestScope_IntersectedWithSubjectScope_WhenSubjectCarriesScope()
     {
@@ -679,10 +622,7 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(["read"], grant.Context.Scope);
     }
 
-    /// <summary>
-    /// 2a binds a requested scope to a subject token carrying an empty scope as to any other scope it carries, so
-    /// a token granted no scope is not exchanged for one holding a scope.
-    /// </summary>
+    // An empty subject scope binds like any other: a token granted no scope is not traded for one with a scope.
     [Fact]
     public async Task RequestScope_BoundToAnEmptySubjectScope()
     {
@@ -699,11 +639,7 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Empty(grant.Context.Scope);
     }
 
-    /// <summary>
-    /// 2a must not break the RFC 8693 id_token → access_token scenario: an id_token subject token carries
-    /// no scope claim, which imposes no scope upper bound, so an explicitly requested scope passes through
-    /// unchanged instead of being intersected down to nothing.
-    /// </summary>
+    // An RFC 8693 id_token subject carries no scope claim, which imposes no bound on the requested scope.
     [Fact]
     public async Task RequestScope_PreservedWhenSubjectTokenHasNoScope()
     {
@@ -720,28 +656,17 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(["api:read"], grant.Context.Scope);
     }
 
-    // ───────────────────────────────────────────────────────────────────────
-    // PR #135 review findings -- TDD reproduction tests.
-    // S1: cross-client subject_token reuse (confused-deputy)
-    // S1-second: forwarded AD bypasses requesting client's allowlist
-    // S2: requested_token_type / audience / resource silently dropped
-    // S3: JWT typ-header cross-type confusion
-    // C2 / C3 verified incidentally where applicable.
-    // ───────────────────────────────────────────────────────────────────────
-
     [Fact]
     public async Task S1_SubjectToken_issued_to_different_client_rejected_by_default()
     {
-        // Subject token was issued to client-A; client-B presents it for exchange.
-        // Default policy MUST reject -- otherwise any leaked AS-signed token is exchangeable
-        // by any client (confused deputy).
+        // Confused deputy: without a default refusal any client could exchange any leaked server-signed token.
         var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
         {
             SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime,
             OriginalClientId = "client-A",
         };
         var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
-        var requestingClient = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken); // ClientId = "test-client"
+        var requestingClient = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken);
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken);
 
         var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, request, requestingClient, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
@@ -754,9 +679,8 @@ public partial class TokenExchangeGrantHandlerTests
     [Fact]
     public async Task S1_SubjectToken_with_undeterminable_origin_rejected_by_default()
     {
-        // A subject_token whose issuing client cannot be read is the case the confused-deputy check
-        // cannot decide, so it must refuse rather than skip: a token shaped to hide its origin would
-        // otherwise clear the guard that a token naming another client fails.
+        // A token hiding its issuing client must be refused, not skipped: it would otherwise clear the guard that a
+        // token naming another client fails.
         var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
         {
             SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime,
@@ -809,7 +733,7 @@ public partial class TokenExchangeGrantHandlerTests
         var brokerClient = new ClientInfo(ClientId)
         {
             TokenExchangeAllowedSubjectTokenTypes = [new Uri(TokenExchangeTokenTypes.AccessToken)],
-            CrossClientSubjectTokenExchange = CrossClientSubjectTokenExchange.Any,  // explicit opt-in for broker scenarios
+            CrossClientSubjectTokenExchange = CrossClientSubjectTokenExchange.Any,
         };
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken);
 
@@ -822,8 +746,6 @@ public partial class TokenExchangeGrantHandlerTests
     [Fact]
     public async Task S1_SubjectToken_same_client_accepted_without_opt_in()
     {
-        // Baseline: when subject_token's original client == requesting client (the normal
-        // self-exchange case), default policy accepts without opt-in.
         var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
         {
             SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime,
@@ -842,10 +764,8 @@ public partial class TokenExchangeGrantHandlerTests
     [Fact]
     public async Task S1_second_ForwardedAD_not_in_requesting_client_allowlist_rejected()
     {
-        // Subject_token carries authorization_details with type "payment_initiation".
-        // Requesting client's AuthorizationDetailsTypes allowlist excludes "payment_initiation".
-        // The handler MUST reject -- without this check, Client A's expensive grants would
-        // flow into Client B even if Client B was never authorised to use them.
+        // Without this check one client's authorization_details would flow into a client never authorized for those
+        // types.
         var ad = new JsonArray(new JsonObject { ["type"] = "payment_initiation" });
         var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], ad)
         {
@@ -856,7 +776,7 @@ public partial class TokenExchangeGrantHandlerTests
         var clientWithDifferentAllowlist = new ClientInfo(ClientId)
         {
             TokenExchangeAllowedSubjectTokenTypes = [new Uri(TokenExchangeTokenTypes.AccessToken)],
-            AuthorizationDetailsTypes = ["account_information"],  // does NOT include payment_initiation
+            AuthorizationDetailsTypes = ["account_information"],
         };
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken);
 
@@ -893,16 +813,14 @@ public partial class TokenExchangeGrantHandlerTests
     [Fact]
     public async Task Audience_rejected_when_client_has_no_allowlist()
     {
-        // Default-deny: a client that requests an audience without an explicit
-        // TokenExchangeAllowedAudiences allowlist is rejected with invalid_target. Otherwise the
-        // client could mint a token for any target service it names in the issued token's aud.
+        // Default-deny: without an explicit audience allow list a client could mint a token for any target it names.
         var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
         {
             SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime,
             OriginalClientId = ClientId,
         };
         var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
-        var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken); // no audience allowlist
+        var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken);
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken) with
         {
             Audiences = ["https://victim.example.com"],
@@ -944,9 +862,8 @@ public partial class TokenExchangeGrantHandlerTests
     [Fact]
     public async Task Resource_rejected_when_not_in_declared_audience_allowlist()
     {
-        // RFC 8707 resource values land in the issued token's aud claim exactly like RFC 8693
-        // audience values do, so a client restricted to api1 must not escape to api2 simply by
-        // renaming the parameter from audience to resource.
+        // RFC 8707 resource lands in aud like RFC 8693 audience, so renaming the parameter must not escape the
+        // audience restriction.
         var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
         {
             SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime,
@@ -1017,9 +934,7 @@ public partial class TokenExchangeGrantHandlerTests
     [Fact]
     public async Task S2_RequestedTokenType_other_than_access_token_rejected_explicitly()
     {
-        // Slice 1 issues only access_token. A client asking for id_token / refresh_token / jwt
-        // must be rejected loudly rather than silently downgraded -- otherwise the client
-        // assumes it got what it asked for and breaks downstream.
+        // Rejected rather than silently downgraded: the client would assume it got the type it asked for.
         var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
         {
             SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime,
@@ -1042,9 +957,7 @@ public partial class TokenExchangeGrantHandlerTests
     [Fact]
     public async Task C3_ActorTokenType_not_in_allowlist_rejected_same_as_subject()
     {
-        // The TokenExchangeAllowedSubjectTokenTypes allowlist applies symmetrically to actor
-        // tokens -- if the client is not permitted to exchange access_token as a SUBJECT, they
-        // are not permitted to use access_token as an ACTOR either.
+        // The subject token type allow list applies to actor tokens too.
         var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
         {
             SessionId = TestSessionId, AuthenticationTime = TestAuthenticationTime,
@@ -1061,7 +974,6 @@ public partial class TokenExchangeGrantHandlerTests
             .Setup(r => r.ResolveAsync(TestTenant.Matched, It.IsAny<ClientInfo>(), It.IsAny<IClientInfoProvider>(), actorWire, It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(actor);
 
-        // Client allowlist only id_token (subject); actor_token_type=access_token NOT in allowlist.
         var clientInfo = new ClientInfo(ClientId)
         {
             TokenExchangeAllowedSubjectTokenTypes = [new Uri(TokenExchangeTokenTypes.IdToken)],
@@ -1069,7 +981,7 @@ public partial class TokenExchangeGrantHandlerTests
         var request = ExchangeRequest(TokenExchangeTokenTypes.IdToken) with
         {
             ActorToken = actorWire,
-            ActorTokenType = new Uri(TokenExchangeTokenTypes.AccessToken),  // not in allowlist
+            ActorTokenType = new Uri(TokenExchangeTokenTypes.AccessToken),
         };
 
         var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, request, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
@@ -1078,8 +990,6 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
         Assert.Contains("allow list", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
-
-    // ──── helpers ────
 
     private static (TokenExchangeGrantHandler Handler, Mock<ISubjectTokenResolver> ResolverMock) CreateHandlerWith(
         string tokenType, SubjectTokenContext resolvedContext)
