@@ -49,11 +49,7 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A Shared Signals transmitter on a running multi-tenant server, where two tenants' receivers carry the same
-/// identifier: nothing but the tenant tells their streams apart, so what one tenant's receiver set up must not reach
-/// the other, and each tenant must answer as itself.
-/// </summary>
+// Both tenants' receivers carry the same identifier, so nothing but the tenant tells their streams apart
 public sealed class SharedSignalsTenantIsolationTests
 {
     private const string Host = "https://auth.example.com";
@@ -71,18 +67,11 @@ public sealed class SharedSignalsTenantIsolationTests
     private const string PushEndpoint = "https://receiver.example.com/events";
     private const string StreamId = "alerts";
 
-    /// <summary>How long a test waits for a delivery it holds to reach the receiver.</summary>
+    // The most a test waits for a held delivery to reach the receiver
     private static readonly TimeSpan HeldFor = TimeSpan.FromSeconds(30);
 
-    /// <summary>
-    /// A tenant held to FAPI 2.0 signs its events with an algorithm the profile permits, and a receiver verifies them
-    /// against the keys the tenant publishes: FAPI 2.0 section 5.4.1, "Authorization servers, clients, and resource
-    /// servers when creating or processing JWTs shall ... use PS256, ES256, or EdDSA (using the Ed25519 variant)
-    /// algorithms". So it does whether the deployment names the algorithms it allows or leaves them unset, which stands
-    /// for RS256 alone. The tenant held to no profile, with keys of the same algorithms and the same allowlist, signs
-    /// with its first key, RS256, as before. A key declaring no algorithm, as one taken from a certificate, signs with
-    /// whichever of those algorithms its material performs.
-    /// </summary>
+    // FAPI 2.0 section 5.4.1 permits PS256, ES256 or EdDSA, while an unset allowlist stands for RS256 alone. A key
+    // declaring no algorithm, as one taken from a certificate, signs with any permitted one its material performs
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]
@@ -122,11 +111,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.True(VerifiesAgainst(unprofiled, await KeySetOfAsync(globex, Globex, ct)));
     }
 
-    /// <summary>
-    /// A tenant held to FAPI 2.0 whose keys and the deployment's allowlist produce no algorithm the profile permits
-    /// would sign none of its events, so the server does not start: the tenant has no key of PS256 or ES256, or the
-    /// allowlist the deployment names holds neither.
-    /// </summary>
     [Theory]
     [InlineData(false, SigningAlgorithms.RS256)]
     [InlineData(true, SigningAlgorithms.PS256)]
@@ -144,10 +128,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Single(refusal.Failures);
     }
 
-    /// <summary>
-    /// The tenant <paramref name="id"/> at <paramref name="path"/>, held to FAPI 2.0 when it is acme and to no profile
-    /// otherwise, with an RSA signing key of each algorithm given, null for one declaring none.
-    /// </summary>
     private static TenantDefinition FapiAtAcme(string id, string path, params string?[] keyAlgorithms) => new()
     {
         Id = id,
@@ -159,9 +139,7 @@ public sealed class SharedSignalsTenantIsolationTests
         ],
     };
 
-    /// <summary>
-    /// FAPI 2.0 section 5.4.1 holds the tokens the server signs for itself to the same algorithms.
-    /// </summary>
+    // FAPI 2.0 section 5.4.1 holds the tokens the server signs for itself to PS256, ES256 or EdDSA too
     private static void SignServiceTokensWithPs256(OidcOptions options)
     {
         options.ServiceTokens.AccessToken.Signing.Algorithm = SigningAlgorithms.PS256;
@@ -170,11 +148,6 @@ public sealed class SharedSignalsTenantIsolationTests
         options.ServiceTokens.InitialAccessToken.Signing.Algorithm = SigningAlgorithms.PS256;
     }
 
-    /// <summary>
-    /// A stream acme's receiver creates is acme's alone: globex's receiver, under the same identifier, lists none,
-    /// an event dispatched in globex reaches nothing, and the event dispatched in acme is polled from acme's own
-    /// address, signed as acme with a key acme publishes and globex does not.
-    /// </summary>
     [Fact]
     public async Task AStream_ItsEventsAndItsAddress_StayWithItsTenant()
     {
@@ -207,10 +180,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.False(VerifiesAgainst(token, await KeySetOfAsync(globex, Globex, ct)));
     }
 
-    /// <summary>
-    /// A stream acme's receiver created is not found by globex's receiver under the same identifier: reading,
-    /// updating and deleting it there answer 404, and it is still acme's afterwards.
-    /// </summary>
     [Fact]
     public async Task AStreamOfOneTenant_IsNotFoundAtAnother()
     {
@@ -235,10 +204,7 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Single((await acme.GetFromJsonAsync<StreamConfiguration[]>(Acme + StreamPath, ct))!);
     }
 
-    /// <summary>
-    /// Each tenant's configuration document is reached where SSF 1.0 Section 7.2 puts it for that tenant's issuer,
-    /// and names that issuer, its key set and its own management address.
-    /// </summary>
+    // SSF 1.0 section 7.2 places the configuration document per issuer
     [Theory]
     [InlineData(Acme)]
     [InlineData(Globex)]
@@ -255,9 +221,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Equal(new Uri(Host + tenant + StreamPath), document.ConfigurationEndpoint);
     }
 
-    /// <summary>
-    /// A request reaching no tenant reaches no transmitter, and is answered 404 rather than failing.
-    /// </summary>
     [Theory]
     [InlineData("/.well-known/ssf-configuration")]
     [InlineData(StreamPath)]
@@ -271,10 +234,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    /// <summary>
-    /// A stream store the host registers after the transmitter's own is the one every tenant's streams are kept in,
-    /// as it is the one the container resolves.
-    /// </summary>
     [Fact]
     public async Task AStoreTheHostRegistersAfterTheTransmittersOwn_HoldsTheStreams()
     {
@@ -289,10 +248,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Single(await hosts.ListAllAsync(ct));
     }
 
-    /// <summary>
-    /// A stream store keeping partitions holds each tenant's streams in the tenant's own partition, under the receiver
-    /// identifier the tenant knows, so listing one tenant's streams reads that partition alone.
-    /// </summary>
     [Fact]
     public async Task AStoreKeepingPartitions_HoldsEachTenantsStreamsInItsOwnPartition()
     {
@@ -315,10 +270,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Empty(await hosts.ListAllAsync(ct));
     }
 
-    /// <summary>
-    /// A poll handler resolved where no tenant is served refuses once it reaches the queued events, rather than
-    /// answering from a queue no tenant owns.
-    /// </summary>
     [Fact]
     public async Task APollHandlerResolvedWhereNoTenantIsServed_RefusesOnceUsed()
     {
@@ -330,10 +281,6 @@ public sealed class SharedSignalsTenantIsolationTests
             () => handler.HandleAsync(AcmesStream(), new PollRequest { ReturnImmediately = true }, ct));
     }
 
-    /// <summary>
-    /// A poll handler a host kept from acme's request refuses to read the queued events while globex is served,
-    /// rather than answering globex's caller from acme's queue.
-    /// </summary>
     [Fact]
     public async Task APollHandlerKeptFromAnotherTenantsRequest_RefusesOnceUsed()
     {
@@ -354,9 +301,6 @@ public sealed class SharedSignalsTenantIsolationTests
             () => kept.HandleAsync(AcmesStream(), new PollRequest { ReturnImmediately = true }, ct));
     }
 
-    /// <summary>
-    /// A poll stream of acme's receiver, as the store hands it to the poll handler.
-    /// </summary>
     private static StreamState AcmesStream() => new()
     {
         ReceiverId = ReceiverId,
@@ -372,10 +316,6 @@ public sealed class SharedSignalsTenantIsolationTests
         },
     };
 
-    /// <summary>
-    /// A receiver whose credentials globex issued, with the same identifier as acme's receiver, presents them under
-    /// acme's address and is refused as holding a token that is invalid here, so it cannot reach acme's streams.
-    /// </summary>
     [Fact]
     public async Task AReceiverOfAnotherTenant_IsRefused()
     {
@@ -388,9 +328,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Contains("error=\"invalid_token\"", Assert.Single(response.Headers.WwwAuthenticate).Parameter);
     }
 
-    /// <summary>
-    /// The refusals before any stream is reached travel uncacheable, as every other management answer does.
-    /// </summary>
     [Theory]
     [InlineData(StreamPath, Host + Acme)]
     [InlineData(Acme + StreamPath, Host + Globex)]
@@ -404,11 +341,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
-    /// <summary>
-    /// Push delivery runs on a timer, outside any request, and still delivers each tenant's events from inside that
-    /// tenant: the event dispatched in acme reaches acme's receiver once, signed as acme, and globex's stream at the
-    /// same address receives nothing. What the transmitter records of the event names acme too.
-    /// </summary>
     [Fact]
     public async Task PushDelivery_DeliversEachTenantsEventsFromInsideIt()
     {
@@ -459,10 +391,7 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Equal(expected, tenants.ToArray());
     }
 
-    /// <summary>
-    /// A part registered after the transmitter was made per tenant would serve every tenant alike, so the server
-    /// does not start.
-    /// </summary>
+    // A part registered after the transmitter was made per tenant would serve every tenant alike
     [Theory]
     [InlineData(typeof(IStreamStore), typeof(InMemoryStreamStore))]
     [InlineData(typeof(ITransmitterIdentity), typeof(OptionsTransmitterIdentity))]
@@ -473,10 +402,8 @@ public sealed class SharedSignalsTenantIsolationTests
             afterSharedSignals: services =>
                 services.Replace(ServiceDescriptor.Singleton(service, replacement))));
 
-    /// <summary>
-    /// Each tenant's addresses are the options' paths under the tenant's issuer, so an issuer naming a path of its
-    /// own, or a key set on another host, stops the server.
-    /// </summary>
+    // Each tenant's addresses are the options' paths under its own issuer, so an issuer path or a foreign key set
+    // is refused
     [Theory]
     [InlineData(Host + "/ssf-issuer", Host + "/ssf-issuer" + JwksPath)]
     [InlineData(Host, "https://keys.example.net" + JwksPath)]
@@ -485,10 +412,7 @@ public sealed class SharedSignalsTenantIsolationTests
         => await Assert.ThrowsAsync<OptionsValidationException>(
             () => StartAsync(issuer, new Uri(jwksUri, UriKind.RelativeOrAbsolute)));
 
-    /// <summary>
-    /// Streams declared for the whole server belong to no tenant's receivers, so the server does not start with them,
-    /// whether they are delivered by push or polled.
-    /// </summary>
+    // Streams declared for the whole server belong to no tenant's receivers
     [Theory]
     [InlineData(PushEndpoint)]
     [InlineData(null)]
@@ -506,11 +430,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Single(refusal.Failures);
     }
 
-    /// <summary>
-    /// A tenant's declared streams that no request could be served from - one declared twice, one with no stream id -
-    /// stop the server when it starts rather than on the first request to that tenant, and the refusal names the
-    /// tenant.
-    /// </summary>
     [Theory]
     [InlineData(StreamId, StreamId)]
     [InlineData(StreamId, "")]
@@ -527,11 +446,8 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Contains("acme", Assert.Single(refusal.Failures));
     }
 
-    /// <summary>
-    /// A host that maps its endpoints while it starts, as one configuring its pipeline in <c>Configure</c>, has a poll
-    /// address only from then on, and a tenant's stream delivered by polling is judged after that: the host starts and
-    /// the stream is served with the tenant's poll address.
-    /// </summary>
+    // A host mapping its endpoints in Configure has a poll address only from then on, so the stream is judged
+    // after that
     [Fact]
     public async Task ADeclaredPollStream_OfAHostMappingItsEndpointsWhileItStarts_IsServed()
     {
@@ -585,10 +501,7 @@ public sealed class SharedSignalsTenantIsolationTests
         await host.StopAsync(ct);
     }
 
-    /// <summary>
-    /// Streams declared for a tenant the server's settings do not declare would never be served, so the server does
-    /// not start.
-    /// </summary>
+    // Streams declared for a tenant the settings do not declare would never be served
     [Fact]
     public async Task StreamsDeclaredForATenantTheServerDoesNotServe_StopTheServer()
     {
@@ -600,10 +513,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Contains("initech", Assert.Single(refusal.Failures));
     }
 
-    /// <summary>
-    /// The streams a tenant declares are its receiver's, as created through the management API would be, and no other
-    /// tenant's receiver finds them.
-    /// </summary>
     [Fact]
     public async Task ATenantsDeclaredStreams_AreItsReceiversAndNoOneElses()
     {
@@ -621,11 +530,7 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Empty(globex!);
     }
 
-    /// <summary>
-    /// Two tenants may declare a stream under the same receiver and stream identifiers, since the operator names them:
-    /// each stream still queues its own tenant's events alone, so an event dispatched in acme is polled from acme's
-    /// stream and globex's receiver, polling its own, finds nothing.
-    /// </summary>
+    // The operator names declared streams, so two tenants may declare one under the same identifiers
     [Fact]
     public async Task StreamsTwoTenantsDeclareUnderOneName_QueueEachTenantsEventsApart()
     {
@@ -647,10 +552,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Equal(Host + Acme, IssuerOf(token));
     }
 
-    /// <summary>
-    /// Two instances sweeping at once, the first holding its claim on acme's stream while it delivers, leave globex's
-    /// stream of the same identifiers to the second: each tenant's claims on its streams are its own.
-    /// </summary>
     [Fact]
     public async Task ADeliveryInProgress_DoesNotHoldAnotherTenantsStreamOfTheSameName()
     {
@@ -695,11 +596,6 @@ public sealed class SharedSignalsTenantIsolationTests
         }
     }
 
-    /// <summary>
-    /// An event dispatcher a host kept from acme's request refuses to dispatch where acme is not served, as for
-    /// globex's event in globex's request or in a job of the host's that serves no tenant, rather than queueing the
-    /// event on acme's streams for acme's receivers.
-    /// </summary>
     [Theory]
     [InlineData("globex")]
     [InlineData(null)]
@@ -723,10 +619,6 @@ public sealed class SharedSignalsTenantIsolationTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => kept.DispatchAsync(descriptor, ct));
     }
 
-    /// <summary>
-    /// The signer of queued events a host kept from acme's request refuses to sign in globex's request, rather than
-    /// signing with acme's keys.
-    /// </summary>
     [Fact]
     public async Task ASignerKeptFromAnotherTenantsRequest_RefusesToSign()
     {
@@ -747,10 +639,7 @@ public sealed class SharedSignalsTenantIsolationTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => kept.SignAsync(queued, ct));
     }
 
-    /// <summary>
-    /// A tenant whose key the host's own catalog rotates signs its events with the new key from then on, an event
-    /// queued before the rotation included.
-    /// </summary>
+    // Events are signed when polled, so one queued before the rotation carries the new key too
     [Fact]
     public async Task AKeyRotatedInTheHostsCatalog_SignsTheEventsPolledAfterIt()
     {
@@ -774,11 +663,7 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Equal(rotated.SigningKeys.Single().KeyId, KeyIdOf(token));
     }
 
-    /// <summary>
-    /// A tenant whose definition the host's own catalog changes is pushed its events as the new definition by the next
-    /// pass, though no request reached the tenant since: with its new signing key after a key change, and under its
-    /// new issuer after a move.
-    /// </summary>
+    // No request reaches the tenant after the change, so only the push pass can notice it
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -817,11 +702,8 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Equal(changed.Issuer.OriginalString, IssuerOf(token));
     }
 
-    /// <summary>
-    /// A tenant the host's own catalog no longer serves, or fails to answer for, is passed over by the push pass and
-    /// keeps its events queued, while the other tenant's events are pushed: a tenant withheld on purpose is no failure
-    /// and logs no error, a catalog that fails logs one, and neither stops the pass for the tenants after it.
-    /// </summary>
+    // A tenant withheld on purpose logs no error, one the catalog fails to answer for logs one, and neither stops
+    // the pass
     [Theory]
     [InlineData("acme", "globex", false)]
     [InlineData("globex", "acme", false)]
@@ -873,10 +755,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Single(await app.Services.GetRequiredService<IEventOutbox>().PendingAsync(ReceiverId, StreamId, null, ct));
     }
 
-    /// <summary>
-    /// A push delivery sweep a host sets off from acme's request delivers globex's events as well: each tenant's pass
-    /// runs as that tenant.
-    /// </summary>
     [Fact]
     public async Task ASweepSetOffFromOneTenantsRequest_DeliversEveryTenantsEvents()
     {
@@ -906,10 +784,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Equal(Host + Globex, IssuerOf(Assert.Single(receiver.Tokens)));
     }
 
-    /// <summary>
-    /// The outbox resolved while a tenant is served holds that tenant's queued events under the receiver and stream
-    /// identifiers the tenant knows them by, and none of another tenant's with the same identifiers.
-    /// </summary>
     [Fact]
     public async Task TheOutboxResolvedForATenant_HoldsItsOwnEventsAlone()
     {
@@ -930,10 +804,6 @@ public sealed class SharedSignalsTenantIsolationTests
             Assert.Empty(await app.Services.GetRequiredService<IEventOutbox>().PendingAsync(ReceiverId, StreamId, null, ct));
     }
 
-    /// <summary>
-    /// An outbox the host registers after the transmitter's own is the one every tenant's events are queued in, as it
-    /// is the one the container resolves, each tenant's under the receiver identifier prefixed with its space.
-    /// </summary>
     [Fact]
     public async Task AnOutboxTheHostRegistersAfterTheTransmittersOwn_HoldsTheEvents()
     {
@@ -951,9 +821,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Single(await hosts.PendingAsync(TenantKey.Of(acme!, ReceiverId), StreamId, null, ct));
     }
 
-    /// <summary>
-    /// An outbox the container builds for the host is disposed with the container, as it would be without tenants.
-    /// </summary>
     [Fact]
     public async Task AnOutboxTheContainerBuilds_IsDisposedWithIt()
     {
@@ -972,10 +839,6 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.True(built.Disposed);
     }
 
-    /// <summary>
-    /// The security event tokens the one stream the receiver has at <paramref name="tenant"/> holds, polled from the
-    /// address that stream names.
-    /// </summary>
     private static async Task<string[]> PollAsync(HttpClient http, string tenant, CancellationToken ct)
     {
         var stream = Assert.Single((await http.GetFromJsonAsync<StreamConfiguration[]>(tenant + StreamPath, ct))!);
@@ -1049,9 +912,6 @@ public sealed class SharedSignalsTenantIsolationTests
         return JsonNode.Parse(payload)?[IanaClaimTypes.Iss]?.GetValue<string>();
     }
 
-    /// <summary>
-    /// A client whose requests carry the receiver's credentials as the given issuer issued them.
-    /// </summary>
     private static HttpClient ClientOf(WebApplication app, string issuer)
     {
         var http = app.GetTestClient();
@@ -1148,9 +1008,6 @@ public sealed class SharedSignalsTenantIsolationTests
         SigningKeys = [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)],
     };
 
-    /// <summary>
-    /// A receiver's push endpoint that keeps every security event token delivered to it and accepts it.
-    /// </summary>
     private sealed class RecordingReceiver : HttpMessageHandler
     {
         public List<string> Tokens { get; } = [];
@@ -1164,22 +1021,12 @@ public sealed class SharedSignalsTenantIsolationTests
         }
     }
 
-    /// <summary>
-    /// A catalog of the host's own, which answers with its own definition of a tenant once it holds one and with the
-    /// server's otherwise.
-    /// </summary>
     private sealed class HostCatalog(StoreTenantCatalog inner) : ITenantCatalog
     {
         public TenantDefinition? Own { get; set; }
 
-        /// <summary>
-        /// The id of a tenant the server's catalog serves and this one no longer does.
-        /// </summary>
         public string? Withheld { get; set; }
 
-        /// <summary>
-        /// The id of a tenant this catalog fails to answer for, as one whose own store cannot be reached.
-        /// </summary>
         public string? Failing { get; set; }
 
         public async ValueTask<TenantDefinition?> FindByIdAsync(string tenantId, CancellationToken cancellationToken)
@@ -1205,10 +1052,6 @@ public sealed class SharedSignalsTenantIsolationTests
         }
     }
 
-    /// <summary>
-    /// A receiver's push endpoint that holds the delivery of every token one issuer signed until released, and keeps
-    /// every other token delivered to it.
-    /// </summary>
     private sealed class HoldingReceiver(string heldIssuer) : HttpMessageHandler
     {
         private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);

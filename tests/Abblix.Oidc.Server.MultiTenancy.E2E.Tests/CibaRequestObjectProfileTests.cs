@@ -35,15 +35,8 @@ using CibaParameters = Abblix.Oidc.Server.Model.BackChannelAuthenticationRequest
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// CIBA Core 1.0 section 7.2 has the server "Authenticate the Client per the authentication method registered or
-/// configured for its client_id" before it validates the signed authentication request, so the request object is
-/// judged under the security profile of the client that authenticated from its first layer. At a tenant holding its
-/// clients to no profile, a client held to FAPI 1.0 Advanced has a request object encrypted with RSA1_5 (FAPI 1.0
-/// Part 2 section 8.6.1: "For JWE, both clients and authorization servers shall not use the RSA1_5 algorithm")
-/// refused before any of the tenant's decryption keys is read, while a client held to no profile has the same object
-/// decrypted and accepted.
-/// </summary>
+// CIBA Core 1.0 section 7.2 authenticates the client before validating its signed request, so even the decryption
+// layer is judged by that client's profile: FAPI 1.0 Part 2 section 8.6.1 forbids RSA1_5.
 public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -56,14 +49,9 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
 
     private static readonly RsaJsonWebKey ClientKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 
-    /// <summary>
-    /// A symmetric key the clients also publish, which an HS256 request object verifies with.
-    /// </summary>
+    // The clients publish it too, so an HS256 request object verifies and is refused only for being symmetric
     private static readonly OctetJsonWebKey SharedKey = JsonWebKeyFactory.CreateHmac(SigningAlgorithms.HS256);
 
-    /// <summary>
-    /// The tenant's key a client encrypts its request objects to.
-    /// </summary>
     private static readonly RsaJsonWebKey EncryptionKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption);
 
     private readonly DecryptionKeyReads _decryptionKeyReads = new();
@@ -78,7 +66,6 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         [
             Client(FapiClientId, ClientSecurityProfile.Fapi1Advanced),
             Client(PlainClientId, null),
-            // A browser client of another flow, which authenticates with the method "none"
             new ClientInfo(PublicClientId)
             {
                 TokenEndpointAuthMethod = ClientAuthenticationMethods.None,
@@ -148,11 +135,7 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
             await _app.DisposeAsync();
     }
 
-    /// <summary>
-    /// A request object encrypted with RSA1_5 is refused for the client held to FAPI 1.0 Advanced without one decryption
-    /// key read, and decrypted and accepted for the client held to none; the FAPI client's object encrypted with
-    /// RSA-OAEP-256 is decrypted and accepted, so its refusal is the refusal of the layer and not of the client.
-    /// </summary>
+    // The FAPI client's RSA-OAEP-256 row is the control: its RSA1_5 refusal is the layer's, not the client's
     [Theory]
     [InlineData(FapiClientId, EncryptionAlgorithms.KeyManagement.Rsa1_5, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest, false)]
     [InlineData(FapiClientId, EncryptionAlgorithms.KeyManagement.RsaOaep256, HttpStatusCode.OK, null, true)]
@@ -168,10 +151,7 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         Assert.Equal(decrypted, _decryptionKeyReads.Count > 0);
     }
 
-    /// <summary>
-    /// A caller that does not authenticate is answered invalid_client (CIBA Core 1.0 section 13, HTTP 401, "Client
-    /// authentication failed") before its request object is read, so it cannot have the server decrypt one.
-    /// </summary>
+    // CIBA Core 1.0 section 13: HTTP 401 before the object is read, so a stranger cannot make the server decrypt one
     [Fact]
     public async Task AnUnauthenticatedCaller_IsInvalidClient_BeforeItsObjectIsDecrypted()
     {
@@ -183,12 +163,8 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         Assert.Equal(0, _decryptionKeyReads.Count);
     }
 
-    /// <summary>
-    /// CIBA Core 1.0 section 7.1: "The Client MUST authenticate to the Backchannel Authentication Endpoint using the
-    /// authentication method registered for its client_id". A caller naming a client registered with the method
-    /// "none" authenticates nobody, so it is answered unauthorized_client (section 13, "The Client is not authorized to
-    /// use this authentication flow") before its request object is read.
-    /// </summary>
+    // CIBA Core 1.0 section 7.1: a client registered with "none" authenticates nobody, so section 13 answers
+    // unauthorized_client
     [Fact]
     public async Task ACallerNamingAPublicClient_IsUnauthorized_BeforeItsObjectIsDecrypted()
     {
@@ -201,10 +177,7 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         Assert.Equal(0, _decryptionKeyReads.Count);
     }
 
-    /// <summary>
-    /// CIBA Core 1.0 section 7.1.1: the request object's "Issuer claim MUST be the client_id of the OAuth Client". An
-    /// object another client issued, sent by a client that authenticated as itself, is refused.
-    /// </summary>
+    // CIBA Core 1.0 section 7.1.1: the object's issuer MUST be the client_id of the OAuth Client
     [Fact]
     public async Task ARequestObjectIssuedByAnotherClient_IsRefused()
     {
@@ -216,11 +189,8 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A client held to FAPI 1.0 Advanced has its signed authentication request processed strictly, the object being
-    /// the whole request, so an object naming no scope is refused; CIBA Core 1.0 section 13 answers it with
-    /// invalid_request, "The request is missing a required parameter". The same object naming its scope is accepted.
-    /// </summary>
+    // Under FAPI 1.0 Advanced the object is the whole request, so one naming no scope lacks a required parameter
+    // (CIBA Core 1.0 section 13)
     [Theory]
     [InlineData(true, HttpStatusCode.OK, null)]
     [InlineData(false, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest)]
@@ -240,11 +210,7 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         Assert.Equal(expectedError, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// CIBA Core 1.0 section 7.1.1: "The JWT MUST also contain the following [RFC7519] registered claims: aud ... iss ...
-    /// exp ... iat ... nbf ... jti". A signed authentication request lacking any of them is refused; the same request
-    /// carrying all of them is accepted.
-    /// </summary>
+    // CIBA Core 1.0 section 7.1.1 requires aud, iss, exp, iat, nbf and jti in a signed authentication request
     [Theory]
     [InlineData(null, HttpStatusCode.OK, null)]
     [InlineData(JwtClaimTypes.Issuer, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest)]
@@ -277,11 +243,7 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         Assert.Equal(expectedError, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A registered claim section 7.1.1 requires is not carried by a member with no value of its kind: an exp, iat or nbf
-    /// that is null names no time (an object with a null exp would never expire), and an iss or jti that is null or
-    /// empty names no client and no request.
-    /// </summary>
+    // A null exp, iat or nbf names no time (a null exp would never expire); a null or empty iss or jti names nothing
     [Theory]
     [InlineData(JwtClaimTypes.Issuer, null)]
     [InlineData(JwtClaimTypes.Issuer, "")]
@@ -310,11 +272,7 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// CIBA Core 1.0 section 7.1.1: "The Audience claim MUST contain the value of the Issuer Identifier for the OP". An
-    /// object addressed to the backchannel authentication endpoint alone is refused; one whose audience contains the
-    /// issuer beside another value is accepted.
-    /// </summary>
+    // CIBA Core 1.0 section 7.1.1: the audience MUST contain the Issuer Identifier of the OP
     [Theory]
     [InlineData(new[] { Host + Acme + AuthorizePath }, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest)]
     [InlineData(new[] { "https://elsewhere.example.com", Host + Acme }, HttpStatusCode.OK, null)]
@@ -330,11 +288,7 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         Assert.Equal(expectedError, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// CIBA Core 1.0 section 7.1.1: "The JWT MUST be secured with an asymmetric signature". An unsigned object and one
-    /// signed HS256 with a key the client publishes are refused, for a client held to no profile and one held to FAPI
-    /// 1.0 Advanced; the same object signed RS256 by the first, or PS256 by either, is accepted.
-    /// </summary>
+    // CIBA Core 1.0 section 7.1.1: the object MUST be secured with an asymmetric signature
     [Theory]
     [InlineData(PlainClientId, SigningAlgorithms.None, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest)]
     [InlineData(PlainClientId, SigningAlgorithms.HS256, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest)]
@@ -365,12 +319,7 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         Assert.Equal(expectedError, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// FAPI-CIBA section 5.2.2: the server "shall require Backchannel Authentication Endpoint requests to be signed as
-    /// described in [CIBA] 7.1.1". The client held to FAPI 1.0 Advanced sending its authentication request as plain
-    /// parameters is answered invalid_request (CIBA Core 1.0 section 13, "The request is missing a required
-    /// parameter"); the client held to no profile sending the same parameters is accepted.
-    /// </summary>
+    // FAPI-CIBA section 5.2.2 requires Backchannel Authentication requests to be signed (CIBA Core 1.0 section 7.1.1)
     [Theory]
     [InlineData(FapiClientId, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest)]
     [InlineData(PlainClientId, HttpStatusCode.OK, null)]
@@ -393,10 +342,6 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         Assert.Equal(expectedError, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A signed, unencrypted authentication request of <paramref name="clientId"/> carrying every claim CIBA Core 1.0
-    /// section 7.1.1 lists, changed by <paramref name="change"/> before it is signed.
-    /// </summary>
     private async Task<string> SignedRequestAsync(string clientId, Action<JsonWebToken> change)
     {
         var token = RequestToken(clientId);
@@ -407,9 +352,6 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
     private static JsonObject PayloadOf(string jwt)
         => JsonNode.Parse(Base64Url.DecodeFromChars(jwt.Split('.')[1]))!.AsObject();
 
-    /// <summary>
-    /// Posts <paramref name="requestObject"/> beside the private_key_jwt assertion of <paramref name="clientId"/>.
-    /// </summary>
     private async Task<HttpResponseMessage> PostAsync(string clientId, string requestObject)
         => await _http!.PostAsync(
             Acme + AuthorizePath,
@@ -421,12 +363,6 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
             }),
             TestContext.Current.CancellationToken);
 
-    /// <summary>
-    /// Posts a signed authentication request (CIBA Core 1.0 section 7.1.1) of <paramref name="clientId"/>, encrypted to
-    /// the tenant with <paramref name="keyManagement"/>, beside that client's private_key_jwt assertion or, when not
-    /// <paramref name="authenticated"/>, beside its client_id alone; the object is issued by
-    /// <paramref name="signedBy"/> where it is named.
-    /// </summary>
     private async Task<HttpResponseMessage> InitiateAsync(
         string clientId, string keyManagement, bool authenticated, string? signedBy = null)
     {
@@ -448,18 +384,10 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
             Acme + AuthorizePath, new FormUrlEncodedContent(form), TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// The request parameters signed PS256 by <paramref name="clientId"/> with the registered claims CIBA Core 1.0
-    /// section 7.1.1 requires, encrypted to the tenant's key with <paramref name="keyManagement"/>.
-    /// </summary>
     private async Task<string> RequestObjectAsync(string clientId, string keyManagement)
         => await _app!.Services.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(
             RequestToken(clientId), ClientKey, EncryptionKey.Sanitize(includePrivateKeys: false), keyManagement);
 
-    /// <summary>
-    /// The request parameters of <paramref name="clientId"/> with the registered claims CIBA Core 1.0 section 7.1.1
-    /// requires, to be signed PS256.
-    /// </summary>
     private static JsonWebToken RequestToken(string clientId)
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -481,9 +409,6 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         return token;
     }
 
-    /// <summary>
-    /// A private_key_jwt client authentication assertion (OpenID Connect Core section 9) addressed to the issuer.
-    /// </summary>
     private async Task<string> ClientAssertionAsync(string clientId)
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -504,9 +429,6 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
             ClientKey);
     }
 
-    /// <summary>
-    /// How many of the tenant's private decryption keys the server has read.
-    /// </summary>
     private sealed class DecryptionKeyReads
     {
         private int _count;
@@ -516,9 +438,7 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
         public void Add() => Interlocked.Increment(ref _count);
     }
 
-    /// <summary>
-    /// The server's keys, noting every private decryption key handed out, which is what opening a JWE layer takes.
-    /// </summary>
+    // Counts every private key handed out, which opening a JWE layer takes
     private sealed class CountingDecryptionKeys(IAuthServiceKeysProvider inner, DecryptionKeyReads reads)
         : IAuthServiceKeysProvider
     {
@@ -536,9 +456,6 @@ public sealed class CibaRequestObjectProfileTests : IAsyncLifetime
             => inner.GetSigningKeys(tenant, includePrivateKeys);
     }
 
-    /// <summary>
-    /// The end user's device, reached at once.
-    /// </summary>
     private sealed class ReachableUserDeviceHandler(TimeProvider clock) : IUserDeviceAuthenticationHandler
     {
         public Task<Result<AuthSession, OidcError>> InitiateAuthenticationAsync(

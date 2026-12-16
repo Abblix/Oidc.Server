@@ -26,10 +26,6 @@ using Microsoft.Extensions.Hosting;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// On a host serving its one tenant without <c>UseMultiTenancy()</c>, a request to the transmitter's endpoints that
-/// arrives while the tenant is still being loaded at startup gets the answer it gets once the load has completed.
-/// </summary>
 public sealed class SharedSignalsFirstLoadTests
 {
     private const string Host = "https://auth.example.com";
@@ -44,22 +40,16 @@ public sealed class SharedSignalsFirstLoadTests
     // Long beyond any start, short of a run that hangs
     private static readonly TimeSpan StartBound = TimeSpan.FromSeconds(30);
 
-    /// <summary>The start orders in which a server may take requests before its tenants are loaded.</summary>
     public enum StartOrder
     {
-        /// <summary>The host starts its services at once.</summary>
         Concurrent,
 
-        /// <summary>The server is registered after the web host, so the web host starts first.</summary>
+        // The web host starts first and takes requests before the tenants are loaded
         ServerAfterTheWebHost,
     }
 
-    /// <summary>
-    /// The configuration document is answered 200 once the load completes, a stream management request without
-    /// credentials 401, and a receiver's request for its streams 200, as each is on a loaded server, rather than 404 for
-    /// a transmitter not there yet. The receiver's request reaches the handler, which uses the transmitter's parts
-    /// bound for the request, so it is answered from the tenant's transmitter only when the wait comes before binding.
-    /// </summary>
+    // The receiver's request uses the transmitter's parts bound for it, so it succeeds only when the wait comes before
+    // binding; without the wait the answer is 404 for a transmitter not there yet
     [Theory]
     [InlineData(StartOrder.Concurrent, ConfigurationDocument, false, HttpStatusCode.OK)]
     [InlineData(StartOrder.ServerAfterTheWebHost, ConfigurationDocument, false, HttpStatusCode.OK)]
@@ -175,9 +165,6 @@ public sealed class SharedSignalsFirstLoadTests
         services.AddSingleton<ITenantOpening>(preparation);
     }
 
-    /// <summary>
-    /// A preparation of the tenants that holds the load open until the test releases it.
-    /// </summary>
     private sealed class HeldPreparation : ITenantOpening
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

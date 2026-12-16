@@ -14,9 +14,6 @@ using Abblix.Oidc.Server.Features.UserInfo;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// The user store a host supplies, knowing the one user <see cref="SignedInUser"/> signs in, by its subject alone.
-/// </summary>
 internal sealed class SignedInUserInfo : IUserInfoProvider
 {
     public Task<JsonObject?> GetUserInfoAsync(

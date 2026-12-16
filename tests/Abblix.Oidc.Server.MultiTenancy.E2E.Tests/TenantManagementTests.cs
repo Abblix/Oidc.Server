@@ -30,10 +30,7 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// Tenants created, changed and removed through the manager of the tenants while the server runs: the instance
-/// that made a change serves it on the next request, with no restart and no wait for the next reading of the store.
-/// </summary>
+// The instance that made a change serves it on the next request, without waiting to read the store again
 public sealed class TenantManagementTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -149,9 +146,6 @@ public sealed class TenantManagementTests : IAsyncLifetime
     private static void AssertMade(Result<StoredTenant, TenantChangeRefusal> result)
         => Assert.Null(result.Match<TenantChangeRefusal?>(_ => null, refusal => refusal));
 
-    /// <summary>
-    /// A tenant created while the server runs is served on the next request, and its tokens name its own issuer.
-    /// </summary>
     [Fact]
     public async Task ATenantCreatedWhileTheServerRuns_IssuesTokensUnderItsIssuer()
     {
@@ -166,10 +160,6 @@ public sealed class TenantManagementTests : IAsyncLifetime
         Assert.Equal(Host + Globex, await IssuerOfTheAccessTokenAsync(response));
     }
 
-    /// <summary>
-    /// A tenant changed while the server runs is served as changed on the next request: the client it dropped is
-    /// refused and the client it gained gets a token.
-    /// </summary>
     [Fact]
     public async Task ATenantChangedWhileTheServerRuns_IsServedAsChanged()
     {
@@ -193,9 +183,6 @@ public sealed class TenantManagementTests : IAsyncLifetime
         Assert.Equal(Host + Acme, await IssuerOfTheAccessTokenAsync(gained));
     }
 
-    /// <summary>
-    /// A tenant removed while the server runs is no longer served on the next request, at any of its endpoints.
-    /// </summary>
     [Fact]
     public async Task ATenantRemovedWhileTheServerRuns_IsNoLongerServed()
     {

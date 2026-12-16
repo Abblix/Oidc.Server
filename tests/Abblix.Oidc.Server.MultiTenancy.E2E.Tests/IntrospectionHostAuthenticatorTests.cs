@@ -27,28 +27,18 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// RFC 9701 section 5 refuses with 400 a request that does not "authenticate the caller", and what authenticates a
-/// caller is decided by the authenticators, a host's own included: a resource server authenticating by a credential
-/// the library knows nothing of is served, and a request no authenticator finds a credential in is still refused 400.
-/// </summary>
+// RFC 9701 section 5 answers 400 to a caller that does not authenticate, and a host's own authenticators count
 public sealed class IntrospectionHostAuthenticatorTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
     private const string Acme = "/tenants/acme";
     private const string ClientId = "resource-server";
 
-    /// <summary>
-    /// The request header the host's authenticator reads its credential from, which no authenticator of the library
-    /// reads.
-    /// </summary>
+    // No authenticator of the library reads this header
     private const string ApiKeyHeader = "X-Resource-Server-Key";
 
     private const string ApiKey = "resource-server-key";
 
-    /// <summary>
-    /// A host's authenticator: the resource server is the caller presenting the shared key in its own header.
-    /// </summary>
     private sealed class ApiKeyAuthenticator(IHttpContextAccessor httpContextAccessor) : IClientAuthenticator
     {
         public IEnumerable<string> ClientAuthenticationMethodsSupported => [];
@@ -65,9 +55,6 @@ public sealed class IntrospectionHostAuthenticatorTests : IAsyncLifetime
             IClientInfoProvider clients)
             => Task.FromResult(Authenticate(tenant));
 
-        /// <summary>
-        /// The host's own reading of "presented": its header, which no authenticator of the library reads.
-        /// </summary>
         private string? PresentedKey()
             => httpContextAccessor.HttpContext!.Request.Headers.TryGetValue(ApiKeyHeader, out var presented)
                 ? presented.ToString()
@@ -164,30 +151,20 @@ public sealed class IntrospectionHostAuthenticatorTests : IAsyncLifetime
         return await _http!.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// The host's authenticator proves the caller from its header, so the request is served though it carries none of
-    /// the credentials the library reads.
-    /// </summary>
     [Fact]
     public async Task ACallerTheHostsAuthenticatorProves_IsServed()
     {
         Assert.Equal(HttpStatusCode.OK, (await IntrospectAsync(ApiKey)).StatusCode);
     }
 
-    /// <summary>
-    /// A wrong key in the host's header is a credential presented and refused, which RFC 7662 section 2.3 answers 401,
-    /// not the 400 RFC 9701 section 5 has for a caller that presented none.
-    /// </summary>
+    // A key presented and refused is 401 (RFC 7662 section 2.3), not the 400 of RFC 9701 section 5 for presenting none
     [Fact]
     public async Task AWrongKeyInTheHostsHeader_Is401()
     {
         Assert.Equal(HttpStatusCode.Unauthorized, (await IntrospectAsync("not-the-key")).StatusCode);
     }
 
-    /// <summary>
-    /// The host's method counts as a method: its key beside the client's own body secret is two methods in one request,
-    /// which RFC 6749 section 2.3 forbids and section 5.2 answers as invalid_request.
-    /// </summary>
+    // The host's method counts, so its key beside a body secret is two methods (RFC 6749 sections 2.3 and 5.2)
     [Fact]
     public async Task TheHostsKeyBesideABodySecret_IsAnInvalidRequest()
     {
@@ -200,9 +177,6 @@ public sealed class IntrospectionHostAuthenticatorTests : IAsyncLifetime
             System.Text.Json.Nodes.JsonNode.Parse(raw)![ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// Without the header no authenticator finds a credential: 400.
-    /// </summary>
     [Fact]
     public async Task ARequestNoAuthenticatorFindsACredentialIn_Is400()
     {

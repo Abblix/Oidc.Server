@@ -28,12 +28,8 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// RFC 7523 section 3 lets the authorization server refuse an assertion it has already seen, so the assertion's jti
-/// is recorded as used. A request refused for something the client can correct - a scope the issuer does not allow,
-/// a resource the client may not be issued a token for - is refused before that record is made, and the corrected
-/// request presenting the same assertion is issued a token; an assertion a token was issued for is still refused.
-/// </summary>
+// RFC 7523 section 3 lets a seen assertion be refused, so its jti is recorded as used. Refusals the client can correct
+// come before that record, so the corrected request may present the same assertion.
 public sealed class JwtBearerAssertionRetryTests
 {
     private const string Host = "https://auth.example.com";
@@ -54,10 +50,6 @@ public sealed class JwtBearerAssertionRetryTests
 
     private static readonly RsaJsonWebKey AssertionKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 
-    /// <summary>
-    /// A scope outside the issuer's allowed ones is refused as an invalid scope, and the same assertion naming the
-    /// allowed scope is then issued a token.
-    /// </summary>
     [Fact]
     public async Task AnAssertionRefusedAScopeItsIssuerDoesNotAllow_IsGrantedTheAllowedOne()
     {
@@ -72,10 +64,6 @@ public sealed class JwtBearerAssertionRetryTests
         Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
     }
 
-    /// <summary>
-    /// A client whose access tokens each name one resource naming two is refused as an invalid target, and the same
-    /// assertion naming one of them is then issued a token.
-    /// </summary>
     [Fact]
     public async Task AnAssertionRefusedTwoResourcesForASingleResourceClient_IsGrantedOne()
     {
@@ -90,10 +78,6 @@ public sealed class JwtBearerAssertionRetryTests
         Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
     }
 
-    /// <summary>
-    /// A resource the client may not be issued a token for is refused as an invalid target, and the same assertion
-    /// naming the resource it may have is then issued a token.
-    /// </summary>
     [Fact]
     public async Task AnAssertionRefusedAResourceTheClientMayNotHave_IsGrantedTheAllowedOne()
     {
@@ -108,10 +92,7 @@ public sealed class JwtBearerAssertionRetryTests
         Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
     }
 
-    /// <summary>
-    /// Two resources each publishing an encryption key are refused as an invalid target, since an encrypted token has
-    /// one recipient, and the same assertion naming one of them is then issued a token.
-    /// </summary>
+    // An encrypted token has one recipient, so two resources each publishing a key are an invalid target
     [Fact]
     public async Task AnAssertionRefusedTwoResourcesEachPublishingAKey_IsGrantedOne()
     {
@@ -126,10 +107,6 @@ public sealed class JwtBearerAssertionRetryTests
         Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
     }
 
-    /// <summary>
-    /// A resource publishing only keys no token can be encrypted to is refused as an invalid target, and the same
-    /// assertion naming another resource is then issued a token.
-    /// </summary>
     [Fact]
     public async Task AnAssertionRefusedAResourceItsTokenCannotBeEncryptedTo_IsGrantedAnother()
     {
@@ -144,9 +121,6 @@ public sealed class JwtBearerAssertionRetryTests
         Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
     }
 
-    /// <summary>
-    /// An assertion a token was issued for is refused as an invalid grant when presented again.
-    /// </summary>
     [Fact]
     public async Task AnAssertionATokenWasIssuedFor_IsRefusedTheSecondTime()
     {
@@ -161,10 +135,6 @@ public sealed class JwtBearerAssertionRetryTests
         Assert.Equal(ErrorCodes.InvalidGrant, await ErrorResponseReader.ErrorCodeOf(replayed));
     }
 
-    /// <summary>
-    /// Requests presenting one assertion at once, each of which would be issued a token alone, are issued exactly
-    /// one: the others are refused as an invalid grant.
-    /// </summary>
     [Fact]
     public async Task AnAssertionPresentedByConcurrentRequests_IsGrantedOnce()
     {
@@ -244,10 +214,7 @@ public sealed class JwtBearerAssertionRetryTests
         return app;
     }
 
-    /// <summary>
-    /// A resource publishing one key declaring <paramref name="algorithm"/>: a key management algorithm a token is
-    /// encrypted to it under, or a signing one nothing can be encrypted under.
-    /// </summary>
+    // A signing algorithm makes a resource's only key one no token can be encrypted to
     private static ResourceDefinition PublishingAKey(Uri resource, string algorithm)
     {
         var key = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption);
@@ -270,7 +237,6 @@ public sealed class JwtBearerAssertionRetryTests
         return client;
     }
 
-    /// <summary>An assertion of the trusted issuer addressed to the tenant, carrying a jti of its own.</summary>
     private static async Task<string> IssueAssertionAsync(WebApplication app)
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -291,10 +257,6 @@ public sealed class JwtBearerAssertionRetryTests
             AssertionKey);
     }
 
-    /// <summary>
-    /// A JWT bearer grant request of <paramref name="clientId"/> presenting <paramref name="assertion"/>, naming
-    /// <paramref name="scope"/> and <paramref name="resources"/> when given.
-    /// </summary>
     private static async Task<HttpResponseMessage> PostGrantAsync(
         WebApplication app, string clientId, string assertion, string? scope = null, Uri[]? resources = null)
     {
@@ -316,9 +278,7 @@ public sealed class JwtBearerAssertionRetryTests
         return await http.PostAsync(Acme + TokenPath, content, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// The trusted issuers configured, with the assertion key held in memory in place of the issuer's JWKS URI.
-    /// </summary>
+    // Holds the assertion key in memory in place of the issuer's JWKS URI
     private sealed class InlineKeyIssuerProvider(IOptionsMonitor<OidcOptions> options) : IJwtBearerIssuerProvider
     {
         public JwtBearerOptions Options => options.CurrentValue.JwtBearer;

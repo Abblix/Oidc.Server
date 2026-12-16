@@ -14,10 +14,7 @@ using Abblix.Oidc.Server.Model;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <remarks>
-/// A token one tenant issued is honoured by no other: the other tenant neither reports it active, nor revokes it, nor
-/// refreshes it, though the same client id and secret authenticate at both.
-/// </remarks>
+// The same client id and secret authenticate at both tenants, so a refusal is of the token and not of the client
 public sealed partial class TenantIsolationTests
 {
     private const string IntrospectionPath = "/connect/introspect";
@@ -31,9 +28,6 @@ public sealed partial class TenantIsolationTests
         return (await ReadJsonAsync(response))[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>();
     }
 
-    /// <summary>
-    /// An access token of one tenant is active there and inactive at the other.
-    /// </summary>
     [Fact]
     public async Task AnAccessTokenOfOneTenant_IsInactiveAtTheOther()
     {
@@ -43,9 +37,6 @@ public sealed partial class TenantIsolationTests
         Assert.False(await ActiveAtAsync(Globex, accessToken));
     }
 
-    /// <summary>
-    /// Revoking a token of one tenant at the other leaves it active where it was issued, and revoking it there ends it.
-    /// </summary>
     [Fact]
     public async Task ARevocationAtTheOtherTenant_LeavesTheTokenActive()
     {
@@ -61,9 +52,6 @@ public sealed partial class TenantIsolationTests
         Assert.False(await ActiveAtAsync(Acme, accessToken));
     }
 
-    /// <summary>
-    /// A refresh token of one tenant is refused at the other and still refreshes where it was issued.
-    /// </summary>
     [Fact]
     public async Task ARefreshTokenOfOneTenant_IsRefusedAtTheOther()
     {

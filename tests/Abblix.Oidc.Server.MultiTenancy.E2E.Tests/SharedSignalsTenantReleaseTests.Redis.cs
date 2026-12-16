@@ -38,27 +38,15 @@ namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 // The Redis stream store under tenants, against the real Redis server every test in this process shares
 public sealed partial class SharedSignalsTenantReleaseTests(RedisFixture redis)
 {
-    /// <summary>
-    /// The hash the transmitter's own streams are kept on, spelled out here rather than asked of the store, so a test
-    /// and the store cannot move together.
-    /// </summary>
+    // Spelled out rather than asked of the store, so the test and the store cannot move together
     private static string TransmitterHash => $"Abblix.SharedSignals:RedisStreamStore:{Uri.EscapeDataString(Host)}";
 
     private static string PartitionHash(TenantDefinition tenant)
         => $"{TransmitterHash}:{Uri.EscapeDataString(TenantKey.PartitionOf(tenant))}";
 
-    /// <summary>
-    /// The generation the tenants of this test are created in. Every test names its tenants alike and shares
-    /// one Redis server, so without a generation of its own a test would meet the streams an earlier test left on
-    /// the same tenant's hash.
-    /// </summary>
+    // Tests share one Redis server and name their tenants alike, so each takes a generation of its own
     private readonly string _generation = Guid.NewGuid().ToString("N");
 
-    /// <summary>
-    /// With two tenants holding streams, listing one tenant's streams and dispatching an event in it touch only the
-    /// hash of that tenant's streams, as a recording connection shows, and releasing the tenant deletes that hash
-    /// alone.
-    /// </summary>
     [Fact]
     public async Task TheRedisStoreUnderTenants_ReadsAndWritesOnlyTheTenantsHash()
     {
@@ -106,10 +94,7 @@ public sealed partial class SharedSignalsTenantReleaseTests(RedisFixture redis)
         Assert.Equal(1, await database.HashLengthAsync(PartitionHash(globex)));
     }
 
-    /// <summary>
-    /// A store the host wraps around the Redis stream store without passing on its partitions would read every
-    /// tenant's streams from where none of them are kept, so the server does not start.
-    /// </summary>
+    // A wrapper that drops the partitions would read every tenant's streams from where none of them are kept
     [Fact]
     public async Task AStoreWrappingTheRedisStoreWithoutItsPartitions_StopsTheServer()
     {
@@ -126,10 +111,6 @@ public sealed partial class SharedSignalsTenantReleaseTests(RedisFixture redis)
                     new WrappingStreamStore(ActivatorUtilities.CreateInstance<RedisStreamStore>(provider)))));
     }
 
-    /// <summary>
-    /// A store the host wraps around the Redis stream store passing on its partitions serves each tenant's streams
-    /// from that tenant's hash, as the Redis store does unwrapped.
-    /// </summary>
     [Fact]
     public async Task AStoreWrappingTheRedisStoreWithItsPartitions_ReadsTheTenantsHash()
     {
@@ -166,10 +147,7 @@ public sealed partial class SharedSignalsTenantReleaseTests(RedisFixture redis)
         Assert.Equal([PartitionHash(acme)], calls.Select(call => call.Key).Distinct().ToArray());
     }
 
-    /// <summary>
-    /// The Redis stream store registered after the multi-tenant transmitter is refused once, for being registered
-    /// there, and not a second time for the partitions the store every tenant shares then keeps none of.
-    /// </summary>
+    // Refused for being registered there alone, not also for the partitions it then keeps none of
     [Fact]
     public async Task TheRedisStoreRegisteredAfterTheTenantsTransmitter_IsRefusedForThatAlone()
     {

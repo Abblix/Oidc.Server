@@ -41,16 +41,8 @@ using RegistrationParameters = Abblix.Oidc.Server.Model.ClientRegistrationReques
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// FAPI 2.0 Security Profile section 5.3.2.1: authorization servers "shall reject requests using the resource owner
-/// password credentials grant". The host enables the password grant, so the grant is one the server supports and its
-/// refusal at the tenant held to FAPI 2.0 is the profile's: the tenant holding its clients to no profile registers the
-/// same client and issues it a token.
-/// </summary>
-/// <remarks>
-/// The client sending the password grant reaches the FAPI 2.0 tenant the way a stored registration does, added after
-/// the server starts, as one registered while no profile was in force: a tenant declaring it does not start.
-/// </remarks>
+// FAPI 2.0 Security Profile section 5.3.2.1 rejects the password grant. The password client is added after startup,
+// as a stored registration is, because a tenant declaring it does not start.
 public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -149,10 +141,7 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
             await _app.DisposeAsync();
     }
 
-    /// <summary>
-    /// A client of the password grant alone, authenticating with a private key JWT and binding its tokens with DPoP, so
-    /// that the only part of it the FAPI 2.0 profile refuses is the grant.
-    /// </summary>
+    // Everything about this client is admitted by FAPI 2.0 except the grant
     private static ClientInfo PasswordClient(string clientId = ClientId) => new(clientId)
     {
         TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
@@ -164,11 +153,8 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
         AuthorizationSignedResponseAlgorithm = SigningAlgorithms.PS256,
     };
 
-    /// <summary>
-    /// The same password grant request from the same client is answered with a token at the tenant held to no profile
-    /// and refused at the tenant held to FAPI 2.0, where the client does not authenticate: invalid_client, as for any
-    /// stored client the profile does not admit.
-    /// </summary>
+    // At the FAPI 2.0 tenant the client does not authenticate at all: invalid_client, as for any stored client the
+    // profile does not admit
     [Theory]
     [InlineData(Globex, HttpStatusCode.OK, null)]
     // OAuth 2.1 section 3.2.4: a client not using HTTP Basic is refused invalid_client without a challenge, 400
@@ -187,10 +173,7 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
         Assert.Equal(expectedError, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// The same client configured for the client credentials grant instead is issued a token at the FAPI 2.0 tenant,
-    /// so the password client's refusal there is its grant's and not its authentication, binding or algorithms.
-    /// </summary>
+    // The control: the same client with client credentials is issued a token, so the password refusal is the grant's
     [Fact]
     public async Task TheSameClientWithoutThePasswordGrant_IsIssuedATokenAtTheFapi2Tenant()
     {
@@ -202,10 +185,6 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// A token request at <paramref name="tenant"/> carrying <paramref name="parameters"/>, authenticated by a private
-    /// key JWT of <paramref name="clientId"/> and bound by a DPoP proof.
-    /// </summary>
     private async Task<HttpResponseMessage> TokenRequestAsync(
         string tenant, string clientId, Dictionary<string, string> parameters)
     {
@@ -220,11 +199,7 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
         return await _http!.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// The discovery document lists the password grant where the token endpoint lets a client use it: at the tenant
-    /// holding its clients to no profile and not at the one held to FAPI 2.0 (OpenID Connect Discovery 1.0 section 3,
-    /// RFC 8414 section 2: the grant types "that this authorization server supports").
-    /// </summary>
+    // OpenID Connect Discovery 1.0 section 3 and RFC 8414 section 2 list the grant types this server supports
     [Theory]
     [InlineData(Globex, true)]
     [InlineData(Acme, false)]
@@ -241,11 +216,6 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
         Assert.Equal(listed, grantTypes.Contains(GrantTypes.Password));
     }
 
-    /// <summary>
-    /// A registration for the password grant beside the authorization code grant is refused at the FAPI 2.0 tenant
-    /// with invalid_client_metadata, and registered there without it; at the tenant holding its clients to no profile
-    /// it is registered as it stands.
-    /// </summary>
     [Theory]
     [InlineData(Acme, true, HttpStatusCode.BadRequest)]
     [InlineData(Acme, false, HttpStatusCode.Created)]
@@ -278,10 +248,7 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
             Assert.Equal(ErrorCodes.InvalidClientMetadata, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// A private key JWT <paramref name="clientId"/> authenticates with at <paramref name="issuer"/>, naming it as the audience as a
-    /// string, which FAPI 2.0 section 5.3.2.1 requires.
-    /// </summary>
+    // FAPI 2.0 Security Profile section 5.3.2.1 requires the assertion's aud to be the issuer as a string
     private async Task<string> AssertionAsync(string issuer, string clientId)
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -302,9 +269,7 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
             ClientKey);
     }
 
-    /// <summary>
-    /// Takes every user name and password, so that what decides a request here is the profile and not the user.
-    /// </summary>
+    // Takes every credential, so the profile alone decides a request
     private sealed class EveryUserAuthenticates(TimeProvider timeProvider) : IUserCredentialsAuthenticator
     {
         public Task<Result<AuthorizedGrant, OidcError>> ValidateAsync(

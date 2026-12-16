@@ -32,10 +32,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// Two tenants with a client of the same id and secret, and a user signed in to both: what one tenant issued for the
-/// user - an authorization code, an ID token naming the session - is honoured by no other.
-/// </summary>
 public sealed class SignedInTenantIsolationTests : IAsyncLifetime
 {
     private const string Acme = SignedInTenantsHost.Acme;
@@ -92,9 +88,6 @@ public sealed class SignedInTenantIsolationTests : IAsyncLifetime
             }),
             TestContext.Current.CancellationToken);
 
-    /// <summary>
-    /// An authorization code one tenant issued is refused at the other, and still redeemed where it was issued.
-    /// </summary>
     [Fact]
     public async Task AnAuthorizationCodeOfOneTenant_IsRefusedAtTheOther()
     {
@@ -110,9 +103,6 @@ public sealed class SignedInTenantIsolationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, atAcme.StatusCode);
     }
 
-    /// <summary>
-    /// An ID token one tenant issued is refused as the hint of a logout at the other, and accepted where it was issued.
-    /// </summary>
     [Fact]
     public async Task AnIdTokenOfOneTenant_IsRefusedAsALogoutHintAtTheOther()
     {

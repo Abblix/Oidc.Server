@@ -35,15 +35,8 @@ using HttpRequestHeaders = Abblix.Oidc.Server.Common.Constants.HttpRequestHeader
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// Each tenant holds its clients to the security profile it declares, and no other tenant's.
-/// </summary>
-/// <remarks>
-/// A server of its own rather than the isolation suite's, because a strict profile refuses the plain client that
-/// suite relies on at every tenant that declares it. That refusal comes at startup for a client a tenant declares,
-/// so the client here reaches the strict tenant the way a stored registration does: added after the server
-/// starts, as one registered dynamically before the profile was put in force.
-/// </remarks>
+// A strict tenant declaring the plain client refuses the start, so the client is added after it, as one registered
+// before the profile was put in force
 public sealed class TenantSecurityProfileTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -131,10 +124,6 @@ public sealed class TenantSecurityProfileTests : IAsyncLifetime
         PkceRequired = true,
     };
 
-    /// <summary>
-    /// A client authenticating with a shared secret is let in at the tenant without a profile, and refused at the
-    /// tenant holding its clients to FAPI 2.0, which admits only a private key or a certificate.
-    /// </summary>
     [Fact]
     public async Task AStrictProfile_BindsOnlyTheTenantThatDeclaresIt()
     {
@@ -157,12 +146,8 @@ public sealed class TenantSecurityProfileTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, (await PushAsync(Globex)).StatusCode);
     }
 
-    /// <summary>
-    /// FAPI 2.0 Security Profile section 5.3.4: a resource server "shall not accept access tokens in the query
-    /// parameters". The tenant holding its clients to FAPI 2.0 answers a token in the userinfo query alone as a request
-    /// with no token, 401 with a bare challenge (RFC 6750 section 3.1), and answers the same token in the Authorization
-    /// header and in the form-encoded body.
-    /// </summary>
+    // FAPI 2.0 Security Profile section 5.3.4: no access tokens in the query, answered as no token
+    // (RFC 6750 section 3.1)
     [Fact]
     public async Task AStrictProfile_RefusesTheAccessTokenInTheUserInfoQuery()
     {
@@ -201,12 +186,8 @@ public sealed class TenantSecurityProfileTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, inForm.StatusCode);
     }
 
-    /// <summary>
-    /// FAPI 2.0 Security Profile section 5.3.4: a resource server shall "verify that the authorization represented by
-    /// the access token is sufficient for the requested resource access and otherwise return errors as in Section 3.1
-    /// of [RFC6750]". The UserInfo Endpoint serves a token "obtained through OpenID Connect Authentication" (OpenID
-    /// Connect Core 1.0 section 5.3), so a token without the openid scope is answered insufficient_scope with 403.
-    /// </summary>
+    // UserInfo serves tokens from OpenID Connect authentication (OpenID Connect Core 1.0 section 5.3), so one without
+    // the openid scope is insufficient (FAPI 2.0 Security Profile section 5.3.4)
     [Fact]
     public async Task ATokenWithoutTheOpenIdScope_IsRefusedAtUserInfoForInsufficientScope()
     {
@@ -227,12 +208,8 @@ public sealed class TenantSecurityProfileTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    /// <summary>
-    /// FAPI 2.0 Security Profile section 5.4.1 has the server use PS256, ES256 or EdDSA "when creating or processing
-    /// JWTs", and a DPoP proof is one it processes. At a tenant naming no profile, a proof signed ES384, which RFC 9449
-    /// admits, opens userinfo for a client naming none either, and is refused with invalid_dpop_proof for a client
-    /// naming FAPI 2.0 for itself, whose ES256 proof opens it.
-    /// </summary>
+    // FAPI 2.0 Security Profile section 5.4.1 covers DPoP proofs, so an ES384 proof RFC 9449 admits is refused for a
+    // client holding itself to FAPI 2.0, even at a tenant naming no profile
     [Fact]
     public async Task ADPoPProofIsJudgedAtUserInfoByTheProfileOfTheTokensClient()
     {
@@ -253,10 +230,6 @@ public sealed class TenantSecurityProfileTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, await UserInfoWithProofAsync(new ClientInfo(fapiClientId), es256));
     }
 
-    /// <summary>
-    /// Calls userinfo at the acme tenant with an access token issued to <paramref name="client"/> and bound to the key
-    /// of <paramref name="proofKey"/>, presented with a proof that key signs.
-    /// </summary>
     private async Task<HttpStatusCode> UserInfoWithProofAsync(ClientInfo client, DPoPProofGenerator proofKey)
     {
         var accessToken = await _app!.Services.GetRequiredService<IAccessTokenService>().CreateAccessTokenAsync(

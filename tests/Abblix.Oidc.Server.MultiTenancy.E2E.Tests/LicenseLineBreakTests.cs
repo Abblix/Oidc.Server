@@ -11,10 +11,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A license is configuration a host reads from a file, a mounted secret or a YAML block, any of which may end the
-/// value with a line break. The break is not part of the token, so the license loads with it.
-/// </summary>
+// A license read from a file, a mounted secret or a YAML block may end in a line break that is not part of the token
 public class LicenseLineBreakTests
 {
 	[Theory]

@@ -30,18 +30,8 @@ using Abblix.Oidc.Server.MinimalApi;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// Every check of a server setting is registered by the server's own wiring, so a check written but never registered -
-/// which every test calling it directly still passes - fails here instead of letting a deployment start with settings
-/// it was written to refuse.
-/// </summary>
-/// <remarks>
-/// The checks are found in the compiled packages, whatever settings type they judge, so a check added later is held
-/// here without anybody extending a list. The wiring is the full server with each feature a host turns on by a call of
-/// its own: backchannel authentication, device authorization, dynamic client registration, a key custodian and a key
-/// ring sealed to it, a Shared Signals transmitter, Shared Signals per tenant on top of it, and clients resolved from
-/// their metadata documents.
-/// </remarks>
+// A check never registered still passes every test calling it directly, so every check found in the compiled packages
+// must be wired by the server with each feature that has a call of its own turned on
 public class SettingsChecksAreRegisteredTests
 {
     private static readonly Assembly[] Packages =

@@ -33,14 +33,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// Every parameter of a library route that the host's container provides is declared a service, so a host that has
-/// not registered it is told which service is missing, and a check of the host's endpoints finds it.
-/// </summary>
-/// <remarks>
-/// Minimal API decides when a route is built whether an undeclared parameter is a service, by asking the container
-/// at that moment; one the host has not registered yet is read from a JSON body instead.
-/// </remarks>
+// Minimal API decides at route build time whether an undeclared parameter is a service; one the host has not registered
+// yet is read from a JSON body instead, so each parameter the container provides is declared a service.
 public sealed class LibraryRouteServiceParameterTests
 {
     private const string Host = "https://auth.example.com";

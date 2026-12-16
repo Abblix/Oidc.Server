@@ -11,15 +11,10 @@ using Abblix.Oidc.Server.Features.Licensing;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// The license this process runs under: the multi-tenant test license, which names the issuers of both tenants
-/// the suites here serve.
-/// </summary>
+// The multi-tenant test license names the issuers of both tenants served here
 internal static class TestLicense
 {
-    /// <summary>
-    /// The license as a host supplies it; read before the loading below, which static initialization runs in order.
-    /// </summary>
+    // Declared above Loaded, since static initializers run in order and the load reads this value
     public static string Jwt { get; } = Read();
 
     public static readonly Task Loaded = LoadAsync();

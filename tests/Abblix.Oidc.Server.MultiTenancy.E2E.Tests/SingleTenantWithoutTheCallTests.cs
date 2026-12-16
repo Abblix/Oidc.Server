@@ -39,10 +39,6 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A host declaring one tenant in its options, at an issuer without a path, serves it without calling
-/// <c>UseMultiTenancy()</c>; every other host still needs the call and is told why it does not start without it.
-/// </summary>
 public sealed class SingleTenantWithoutTheCallTests
 {
     private const string Host = "https://auth.example.com";
@@ -63,10 +59,6 @@ public sealed class SingleTenantWithoutTheCallTests
     private const string CodeVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     private const string CodeChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
-    /// <summary>
-    /// One tenant at the root of its host is served without the call: discovery answers with its issuer, and a token
-    /// request is issued a token carrying it.
-    /// </summary>
     [Fact]
     public async Task OneTenantAtTheRoot_IsServedWithoutTheCall()
     {
@@ -82,11 +74,6 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.Equal(Host, IssuerOf((await ReadJsonAsync(token))[TokenResponse.Parameters.AccessToken]!.GetValue<string>()));
     }
 
-    /// <summary>
-    /// A request arriving while the tenant is still being loaded at startup - the host starting its services at once,
-    /// or registering the server after its web host - waits for the load and is served, as on a host that calls the
-    /// method.
-    /// </summary>
     [Theory]
     [InlineData(StartOrder.Concurrent)]
     [InlineData(StartOrder.ServerAfterTheWebHost)]
@@ -126,20 +113,15 @@ public sealed class SingleTenantWithoutTheCallTests
         await host.StopAsync(ct);
     }
 
-    /// <summary>The start orders in which a server may take requests before its tenants are loaded.</summary>
     public enum StartOrder
     {
-        /// <summary>The host starts its services at once.</summary>
         Concurrent,
 
-        /// <summary>The server is registered after the web host, so the web host starts first.</summary>
+        // The web host starts first and takes requests before the tenants are loaded
         ServerAfterTheWebHost,
     }
 
-    /// <summary>
-    /// Without the call a request under a path base the host set is not served as the tenant, since a root issuer
-    /// does not cover it, while one at the root still is.
-    /// </summary>
+    // A root issuer does not cover a path base the host set, while a request at the root is still served
     [Fact]
     public async Task ARequestUnderAPathBase_IsNotServedAsTheTenant()
     {
@@ -153,10 +135,7 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.Equal(HttpStatusCode.OK, atTheRoot.StatusCode);
     }
 
-    /// <summary>
-    /// Without the call nothing compares the request's host name with the issuer's, so a request on another host name
-    /// is served as the one tenant, under the configured issuer.
-    /// </summary>
+    // Without the call nothing compares the request's host name with the issuer's
     [Fact]
     public async Task ARequestOnAnotherHost_IsServedAsTheOneTenant()
     {
@@ -170,12 +149,8 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.Equal(Host, (await ReadJsonAsync(response))[ConfigurationResponse.Parameters.Issuer]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// Without the call the one tenant is served on whatever name the request uses, an internal service name and port
-    /// included, and its discovery document still publishes every endpoint on the issuer's scheme, host and port: the
-    /// address a client is sent to, and the one the JWT bearer grant and client authentication accept, is the issuer's,
-    /// never the name the document happened to be fetched by.
-    /// </summary>
+    // The published address, which the JWT bearer grant and client authentication accept, is the issuer's, never the
+    // name the document was fetched by
     [Fact]
     public async Task ADocumentFetchedByAnInternalName_PublishesEveryEndpointOnTheIssuersAuthority()
     {
@@ -195,14 +170,7 @@ public sealed class SingleTenantWithoutTheCallTests
         });
     }
 
-    /// <summary>
-    /// A client registered on a name the tenant is reached by but its issuer does not write - an internal service name
-    /// on a host without the call, another port or an upper-case host on one with it, under a tenant path or at the root
-    /// - is handed a registration_client_uri on the issuer's authority, under the tenant's path, the address discovery
-    /// publishes the registration endpoint on, and a registration access token issued by the tenant. That address is
-    /// served: the client reads, updates and deletes its registration there (RFC 7592 sections 2.1 to 2.3), and once
-    /// deleted it is no longer read.
-    /// </summary>
+    // The client reads, updates and deletes its registration at that address (RFC 7592 sections 2.1 to 2.3)
     [Theory]
     [InlineData(false, InternalName, "")]
     [InlineData(true, "https://auth.example.com:8443", "")]
@@ -283,11 +251,7 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.NotEqual(HttpStatusCode.OK, readAgain.StatusCode);
     }
 
-    /// <summary>
-    /// Discovery on the Minimal API transport reads the path of each endpoint from the endpoint resolver the host
-    /// registers, the one the JWT bearer grant and client authentication read: a resolver answering a path the route
-    /// is not mapped at moves the published token endpoint there, on the issuer's authority.
-    /// </summary>
+    // Minimal API discovery takes each endpoint's path from the IOidcEndpointResolver the host registers
     [Fact]
     public async Task DiscoveryPublishesThePathTheHostsEndpointResolverAnswers()
     {
@@ -305,10 +269,7 @@ public sealed class SingleTenantWithoutTheCallTests
             (await ReadJsonAsync(response))[ConfigurationResponse.Parameters.TokenEndpoint]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A host's endpoint resolver answering the token endpoint, on a host of its own, at a path no route is mapped at,
-    /// and no other endpoint.
-    /// </summary>
+    // Answers a foreign host, which discovery must not publish, and a path no route is mapped at
     private sealed class TokenEndpointElsewhere : IOidcEndpointResolver
     {
         public const string Path = "/elsewhere/token";
@@ -317,10 +278,6 @@ public sealed class SingleTenantWithoutTheCallTests
             => endpoint == OidcEndpoints.Token ? new Uri("https://resolver.example.com" + Path) : null;
     }
 
-    /// <summary>
-    /// Sends <paramref name="method"/> to <paramref name="address"/> with the registration access token, carrying
-    /// <paramref name="body"/> where one is given.
-    /// </summary>
     private static async Task<HttpResponseMessage> SendAsync(
         HttpClient http, HttpMethod method, Uri address, string accessToken, JsonObject? body = null)
     {
@@ -345,10 +302,7 @@ public sealed class SingleTenantWithoutTheCallTests
         ConfigurationResponse.Parameters.PushedAuthorizationRequestEndpoint,
     ];
 
-    /// <summary>
-    /// Without the call a tenant scope the host enters takes precedence over the one tenant, since the work it wraps
-    /// was addressed to another tenant on purpose, and the request is the one tenant's again once the scope ends.
-    /// </summary>
+    // A scope the host enters wins over the one tenant: the work it wraps addresses another tenant on purpose
     [Fact]
     public async Task AScopeTheHostEnters_TakesPrecedenceOverTheOneTenant()
     {
@@ -372,10 +326,6 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.Equal($"globex{Separator}acme", seen);
     }
 
-    /// <summary>
-    /// With the call in the pipeline the one tenant is resolved as before: a request on another host name reaches no
-    /// tenant, rather than being served as the one.
-    /// </summary>
     [Fact]
     public async Task WithTheCall_ARequestOnAnotherHost_ReachesNoTenant()
     {
@@ -388,10 +338,6 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    /// <summary>
-    /// With the call in the pipeline, a reader of the tenant placed before it does not settle the request on the one
-    /// tenant: a request on another host name still reaches no tenant.
-    /// </summary>
     [Fact]
     public async Task WithTheCall_AReaderBeforeIt_DoesNotSettleTheTenant()
     {
@@ -404,10 +350,6 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    /// <summary>
-    /// Without the call, a reader of the tenant placed before the host's path base does not settle the request on
-    /// the one tenant: a request under the path base is still not served as it.
-    /// </summary>
     [Fact]
     public async Task AReaderBeforeThePathBase_DoesNotSettleTheTenant()
     {
@@ -419,11 +361,6 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    /// <summary>
-    /// Without the call, an authorization code flow runs through the host's own sign-in: the host's login endpoint
-    /// signs the user in, the authorization endpoint issues a code, and the token endpoint redeems it for an ID token
-    /// carrying the configured issuer.
-    /// </summary>
     [Fact]
     public async Task TheAuthorizationCodeFlow_RunsWithoutTheCall()
     {
@@ -491,11 +428,7 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.Equal(Host, IssuerOf((await ReadJsonAsync(token))[TokenResponse.Parameters.IdToken]!.GetValue<string>()));
     }
 
-    /// <summary>
-    /// A tenant whose issuer has a path, several tenants, and a store or catalog of the host's own each
-    /// need the call, and a host leaving it out does not start, told so by name. Several tenants at the roots of
-    /// hosts of their own are judged in <c>LoneTenantTests</c>, since the suite's license names one host.
-    /// </summary>
+    // The license names one host, so no row has several tenants at the roots of hosts of their own
     [Theory]
     [InlineData("path")]
     [InlineData("several")]
@@ -526,10 +459,7 @@ public sealed class SingleTenantWithoutTheCallTests
         await app.DisposeAsync();
     }
 
-    /// <summary>
-    /// A tenant store writer beside the tenants of the options writes where the server never reads, so the host does
-    /// not start, with the call or without it, told so by the writer's name.
-    /// </summary>
+    // A writer beside the tenants of the options would write where the server never reads
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -547,10 +477,7 @@ public sealed class SingleTenantWithoutTheCallTests
         await app.DisposeAsync();
     }
 
-    /// <summary>
-    /// A server serving its one tenant without the call changes no tenant while it runs, and an attempt to create one
-    /// is refused naming the call it would need.
-    /// </summary>
+    // Without the call the server changes no tenant while it runs
     [Fact]
     public async Task CreatingATenantWithoutTheCall_IsRefusedNamingIt()
     {
@@ -642,9 +569,6 @@ public sealed class SingleTenantWithoutTheCallTests
         return app;
     }
 
-    /// <summary>
-    /// A generic host registering the server after its web host, so the web host starts before the tenants load.
-    /// </summary>
     private static IHost BuildWithTheServerAfterTheWebHost(HeldPreparation preparation, TaskCompletionSource arrival)
     {
         TestLicense.Loaded.GetAwaiter().GetResult();
@@ -705,10 +629,6 @@ public sealed class SingleTenantWithoutTheCallTests
         SigningKeys = [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature)],
     };
 
-    /// <summary>
-    /// A preparation of the tenants that holds the load open until the test releases it, as one fetching a key from a
-    /// vault does until the vault answers.
-    /// </summary>
     private sealed class HeldPreparation : ITenantOpening
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -725,9 +645,6 @@ public sealed class SingleTenantWithoutTheCallTests
         }
     }
 
-    /// <summary>
-    /// A read-only tenant store of the host's own, as a host keeping its tenants in a database registers.
-    /// </summary>
     private sealed class OwnStore(IOptions<OidcOptions> options) : ITenantStore
     {
         private readonly OptionsTenantStore _declared = new(options);
@@ -736,9 +653,6 @@ public sealed class SingleTenantWithoutTheCallTests
             => _declared.ListAsync(cancellationToken);
     }
 
-    /// <summary>
-    /// A tenant catalog of the host's own over the server's, as a logging or caching decorator is.
-    /// </summary>
     private sealed class OwnCatalog(StoreTenantCatalog served) : ITenantCatalog
     {
         public ValueTask<TenantDefinition?> FindByIdAsync(string tenantId, CancellationToken cancellationToken)

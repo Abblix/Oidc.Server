@@ -29,10 +29,7 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A server serving two tenants under paths of one host, each registering a client under the same id, with a user
-/// signed in to both who has consented to everything, so the authorization endpoint answers with a code at once.
-/// </summary>
+// The user is signed in and has consented to everything, so the authorization endpoint answers with a code at once
 internal sealed class SignedInTenantsHost : IAsyncDisposable
 {
     public const string Host = "https://auth.example.com";
@@ -53,10 +50,6 @@ internal sealed class SignedInTenantsHost : IAsyncDisposable
 
     public HttpClient Http { get; }
 
-    /// <summary>
-    /// Starts the server, with the client each tenant registers built by <paramref name="clientOf"/> from the tenant's
-    /// id, and the host's own services added by <paramref name="configure"/>.
-    /// </summary>
     public static async Task<SignedInTenantsHost> StartAsync(
         Func<string, ClientInfo> clientOf,
         Action<IServiceCollection>? configure = null,
@@ -111,10 +104,7 @@ internal sealed class SignedInTenantsHost : IAsyncDisposable
         },
     };
 
-    /// <summary>
-    /// Asks <paramref name="tenant"/> to authorize its client for the signed-in user, which also puts the client among
-    /// those a logout of the user's session there notifies.
-    /// </summary>
+    // Authorizing also adds the client to those a logout of the user's session at that tenant notifies
     public Task<HttpResponseMessage> AuthorizeAtAsync(string tenant, string redirectUri, string scope = Scopes.OpenId)
     {
         var query = HttpUtility.ParseQueryString(string.Empty);
@@ -129,9 +119,6 @@ internal sealed class SignedInTenantsHost : IAsyncDisposable
         return Http.GetAsync($"{tenant}{AuthorizePath}?{query}", TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// The authorization code <paramref name="tenant"/> issues to its client for the signed-in user.
-    /// </summary>
     public async Task<string> CodeAtAsync(string tenant, string redirectUri, string scope = Scopes.OpenId)
     {
         using var response = await AuthorizeAtAsync(tenant, redirectUri, scope);

@@ -10,34 +10,24 @@ using Abblix.SharedSignals.Transmitter;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A store a host wraps around its stream store, as one adding logging or metrics does, passing every call on and
-/// keeping no partitions of its own.
-/// </summary>
-/// <param name="inner">The store wrapped.</param>
+// Deliberately keeps no partitions of its own, as a logging or metrics wrapper might
 internal sealed class WrappingStreamStore(IStreamStore inner) : IStreamStore
 {
-    /// <inheritdoc />
     public Task<bool> TryCreateAsync(StreamState stream, CancellationToken cancellationToken = default)
         => inner.TryCreateAsync(stream, cancellationToken);
 
-    /// <inheritdoc />
     public Task<StreamState?> FindAsync(string receiverId, string streamId, CancellationToken cancellationToken = default)
         => inner.FindAsync(receiverId, streamId, cancellationToken);
 
-    /// <inheritdoc />
     public Task<IReadOnlyList<StreamState>> ListAsync(string receiverId, CancellationToken cancellationToken = default)
         => inner.ListAsync(receiverId, cancellationToken);
 
-    /// <inheritdoc />
     public Task<IReadOnlyList<StreamState>> ListAllAsync(CancellationToken cancellationToken = default)
         => inner.ListAllAsync(cancellationToken);
 
-    /// <inheritdoc />
     public Task<bool> UpdateAsync(StreamState stream, CancellationToken cancellationToken = default)
         => inner.UpdateAsync(stream, cancellationToken);
 
-    /// <inheritdoc />
     public Task<bool> DeleteAsync(string receiverId, string streamId, CancellationToken cancellationToken = default)
         => inner.DeleteAsync(receiverId, streamId, cancellationToken);
 }

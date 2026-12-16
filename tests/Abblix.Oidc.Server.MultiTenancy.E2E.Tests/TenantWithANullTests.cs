@@ -28,11 +28,7 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A tenant holding a null where its definition declares a value, as a database row or a configuration file can, is
-/// refused like any other invalid tenant: a store's tenant is left out while the others are served, and a tenant of
-/// the settings refuses the start naming the value.
-/// </summary>
+// A database row or a configuration file can hold a null where the tenant definition declares a value
 public sealed class TenantWithANullTests
 {
     private const string Host = "https://auth.example.com";
@@ -40,11 +36,6 @@ public sealed class TenantWithANullTests
     private const string Globex = "globex";
     private const string ClientId = "web";
 
-    /// <summary>
-    /// The JSON a store holds for globex, with the member at <paramref name="path"/> written as
-    /// <paramref name="value"/>, is read by System.Text.Json as a store reads it: globex is left out and acme is
-    /// served.
-    /// </summary>
     [Theory]
     [InlineData("Resources", "[{}]")]
     [InlineData("Resources", """[{"Resource":null}]""")]
@@ -78,10 +69,6 @@ public sealed class TenantWithANullTests
         Assert.Equal(HttpStatusCode.NotFound, globex.StatusCode);
     }
 
-    /// <summary>
-    /// A tenant refused for a null still holds its address: another tenant created there is refused for the
-    /// conflict, and one the store already holds there is left out, as beside a tenant refused for anything else.
-    /// </summary>
     [Fact]
     public async Task ATenantRefusedForANull_KeepsItsAddressFromAnother()
     {
@@ -118,9 +105,7 @@ public sealed class TenantWithANullTests
         Assert.Equal(HttpStatusCode.OK, acme.StatusCode);
     }
 
-    /// <summary>
-    /// The same JSON with nothing replaced serves both tenants, so a tenant left out above is left out for the null.
-    /// </summary>
+    // The control: with nothing replaced the same JSON serves both tenants
     [Fact]
     public async Task TheStoredJsonWithNoNull_ServesBothTenants()
     {
@@ -140,11 +125,8 @@ public sealed class TenantWithANullTests
         Assert.Equal(HttpStatusCode.OK, globex.StatusCode);
     }
 
-    /// <summary>
-    /// A client of the settings bound from a configuration file holding a null refuses the start, naming the tenant,
-    /// the client and the member. The binder reads a null element of a collection of strings or addresses as null,
-    /// while one of a collection of objects, such as the secrets, becomes an empty object the checks judge.
-    /// </summary>
+    // The configuration binder keeps a null in a collection of strings or addresses, while one in a collection of
+    // objects, such as the secrets, becomes an empty object
     [Theory]
     [InlineData("PostLogoutRedirectUris", """{"ClientId":"web","PostLogoutRedirectUris":[null]}""")]
     [InlineData("RedirectUris", """{"ClientId":"web","RedirectUris":[null]}""")]
@@ -175,10 +157,6 @@ public sealed class TenantWithANullTests
 
     private static string Discovery(string tenantId) => $"{Host}/tenants/{tenantId}/.well-known/openid-configuration";
 
-    /// <summary>
-    /// <paramref name="tenant"/> written to JSON, the member at <paramref name="path"/> replaced with
-    /// <paramref name="value"/>, and read back.
-    /// </summary>
     private static TenantDefinition FromStoredJson(TenantDefinition tenant, string path, string value)
     {
         var json = JsonSerializer.SerializeToNode(tenant)!;
