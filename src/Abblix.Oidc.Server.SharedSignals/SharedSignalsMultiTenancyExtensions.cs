@@ -72,11 +72,8 @@ public static class SharedSignalsMultiTenancyExtensions
         // transmitter's endpoints wait for the load before they pick the transmitter of the tenant served
         TenantLoadReadiness.Register(services);
 
-        // Each part a request, a host's job or an endpoint asks for is the part of the transmitter of the tenant served
-        // when it asks, resolved anew each time; one held across requests refuses once used while another tenant is
-        // served, rather than serving that tenant's events as its own.
-        // Where no tenant is served, it is the part of a transmitter that refuses once it reaches a tenant's data:
-        // an endpoint's parts are resolved before its filters run, and the filter answering 404 must get to run
+        // Each part is resolved for the tenant served at the time, and one held into another tenant refuses. With no
+        // tenant it refuses only on reaching data, so the filter answering 404 still runs.
         services.Replace(ServiceDescriptor.Transient(provider => Served(provider).Streams));
         services.Replace(ServiceDescriptor.Transient(provider => Served(provider).Outbox));
         services.Replace(ServiceDescriptor.Transient(provider => Served(provider).Identity));

@@ -102,9 +102,8 @@ public sealed class TenantResolutionMiddleware(RequestDelegate next, ITenantCata
         if (AddressOnRequestHost(tenant, request) is not { } address || !address.Covers(fullPath))
             return null;
 
-        // The full path starts with the path base, which past its trailing slash - a forwarded prefix can carry
-        // one - ends at a segment boundary, so an issuer path covering the full path extends the path base
-        // exactly when it is not shorter.
+        // PathBase (a forwarded prefix may add a trailing slash) ends at a segment boundary, so an issuer path covering
+        // the full path extends it exactly when it is not shorter.
         var issuerPathLength = address.Path.Length;
         if (issuerPathLength < (request.PathBase.Value ?? string.Empty).TrimEnd('/').Length)
             return null;

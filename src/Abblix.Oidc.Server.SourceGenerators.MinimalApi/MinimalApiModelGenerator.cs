@@ -28,9 +28,8 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
     // so it mirrors the marker identities as constants instead of referencing the types.
     private const string GeneratedFromAttributeName = "Abblix.Oidc.Server.MinimalApi.Attributes.GeneratedFromAttribute";
     private const string SupportsGetPropertyName = "SupportsGet";
-    // The namespace of the declarative binding markers (source / wire-format / validation) is resolved from this
-    // anchor marker rather than hardcoded, so renaming or moving the marker namespace fails the generation loud
-    // instead of silently making every marker-namespace match fall through and dropping the bindings.
+    // Marker namespaces resolve from this anchor, so a rename fails generation loud instead of silently dropping
+    // every binding.
     private const string DeclarativeMarkerAnchor = "Abblix.Oidc.Server.DeclarativeBinding.SpaceSeparatedStringAttribute";
     private const string DataAnnotationsNamespace = "System.ComponentModel.DataAnnotations";
     private const string SystemTextJsonNamespace = "System.Text.Json.Serialization";
@@ -75,12 +74,8 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
     private static readonly ImmutableHashSet<string> RecognizedMarkerNames =
         SourceMarkerNames.Union(WireFormatMarkerNames).Union(ValidationMarkerNames);
 
-    // The generator emits references to these helper types. Rather than hardcode their fully-qualified names -
-    // which silently rot into broken generated code when a type moves namespace - they are resolved to their live
-    // symbols per compilation (see KnownTypes). Our own helpers are found by simple name within the compiled
-    // assembly, so a namespace move follows automatically; the executable validation attributes live in a
-    // referenced assembly and are each resolved by metadata name, so a rename or move of any one of them fails the
-    // generation loud instead of emitting a dangling reference.
+    // Helper types are resolved per compilation, not hardcoded: a moved or renamed one fails generation loud
+    // instead of emitting a dangling reference.
     private const string FormValuesTypeName = "FormValues";
     private const string RequestValuesTypeName = "RequestValues";
     private const string ValidatableModelTypeName = "IValidatableModel";
@@ -162,9 +157,7 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
             predicate: static (node, _) => node is RecordDeclarationSyntax,
             transform: static (ctx, _) => ExtractStub(ctx));
 
-        // The helper types the generator emits references to are resolved once per compilation to their live
-        // symbols; their fully-qualified names then flow into every model. Resolution failures are reported once
-        // here rather than duplicated onto each generated model.
+        // Resolved once per compilation, so a resolution failure is reported once, not on every generated model.
         var knownTypes = context.CompilationProvider.Select(static (compilation, _) => KnownTypesResult.Resolve(compilation));
 
         context.RegisterSourceOutput(knownTypes, static (productionContext, resolved) =>
@@ -247,11 +240,8 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
             var requestValues = ResolveInAssembly(compilation, RequestValuesTypeName, diagnostics);
             var validatableModel = ResolveInAssembly(compilation, ValidatableModelTypeName, diagnostics);
 
-            // The executable validation attributes live in a referenced assembly, so they cannot be found by the
-            // simple-name search over the compiled source. One is resolved by full metadata name to anchor the
-            // namespace; the rest go through the same twin rule the MVC generator uses, so the two adapters
-            // cannot drift on what a marker's executable counterpart is. A sibling that moves out from under the
-            // anchor still fails loud rather than emitting a dangling reference.
+            // Referenced-assembly attributes resolve by full name from an anchor, then by the MVC generator's twin rule,
+            // so the adapters cannot disagree on a marker's executable counterpart.
             var absoluteUri = ResolveExecutable(compilation, AbsoluteUriAttributeName, diagnostics);
             var validationNamespace = absoluteUri?.ContainingNamespace.ToDisplayString();
             var elementsRequired = ResolveTwin(compilation, validationNamespace, ElementsRequiredMarkerName, diagnostics);
@@ -397,11 +387,8 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
             // group-scoped endpoint filter through this marker.
             var validatable = _properties.Any(property => property.Validations.Count > 0) || _readsWire;
             var marker = validatable ? $" : {known.ValidatableModel}" : string.Empty;
-            // Nobody writes this file, so counting its lines tells nobody anything: it drags the adapter's
-            // coverage denominator down with code that can only be changed by changing the generator, and
-            // hides the hand-written shortfall behind it. The attribute travels with the source rather than
-            // living in a coverage settings file, which is both tool-independent and the only route that
-            // works here - dotnet test refuses to run at all when handed --coverage-settings.
+            // Excluded from coverage in the source itself, since only the generator can change this code, and dotnet test
+            // refuses to run when handed --coverage-settings.
             _writer.AppendLine($"[{ExcludeFromCoverageAttribute}]");
             _writer.AppendLine($"public partial record {stub.Name}{marker}");
             _writer.AppendLine("{");
@@ -434,9 +421,8 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
                     break;
 
                 case AuthorizationHeaderMarkerName:
-                    // The Authorization header is the standard transport for client/registration credentials
-                    // (RFC 9110 section 11.6.2). Its lines are read apart, never joined: the field is not a list, and
-                    // a request repeating it is the endpoint's to refuse.
+                    // RFC 9110 section 11.6.2 header; its lines are kept apart, never joined, as the field is not a list and a
+                    // repeat is the endpoint's to refuse.
                     _assignments.Add((property.Name, $"{known.FormValues}.HeaderLines(request, \"Authorization\")"));
                     break;
 
@@ -776,9 +762,8 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
                 SourceMarkerNames.Contains(attributeClass.Name) &&
                 attributeClass.ContainingNamespace.ToDisplayString() == known.DeclarativeMarkerNamespace);
 
-        // A declarative-binding attribute the generator does not recognize - renamed on the core side without
-        // updating the matching const here, or newly added - would silently drop its binding or validation. Each
-        // such marker fails the build instead, mirroring the MVC generator's MarkerWithoutBinder guard.
+        // An unrecognized marker (renamed or new in the core) would silently drop binding or validation, so it fails
+        // the build, as MarkerWithoutBinder does in the MVC generator.
         private void ReportUnrecognizedMarkers(IPropertySymbol property)
         {
             var unrecognized = property.GetAttributes()

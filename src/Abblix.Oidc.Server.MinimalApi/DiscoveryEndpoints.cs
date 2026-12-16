@@ -103,9 +103,8 @@ internal static class DiscoveryEndpoints
     {
         var keys = await serviceKeysProvider.GetPublishedKeysAsync(tenantAccessor.CurrentTenant(), logger);
 
-        // The JWKS is public, cacheable metadata: advertise a lifetime equal to the key-rollover propagation
-        // window, overriding the group-wide no-cache policy (SetCacheableHeaders clears the Pragma/Expires the
-        // no-cache filter set) for this one endpoint.
+        // The JWKS is cacheable: advertise a lifetime of the key-rollover propagation window, overriding the group's
+        // no-cache policy.
         response.SetCacheableHeaders(options.Value.KeyRolloverPropagation);
 
         return Results.Json(new JsonWebKeySet(keys));

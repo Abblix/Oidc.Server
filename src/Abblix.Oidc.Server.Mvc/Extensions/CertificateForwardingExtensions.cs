@@ -80,7 +80,6 @@ public static class CertificateForwardingExtensions
                 }
                 catch
                 {
-                    // Invalid certificate format - return null to reject
                     return null!;
                 }
             };
@@ -113,7 +112,6 @@ public static class CertificateForwardingExtensions
     /// <returns>A properly formatted Base64 string with correct padding.</returns>
     private static string NormalizeBase64(string value)
     {
-        // Remove whitespace and add padding if needed
         var cleaned = new string(value.Where(c => !char.IsWhiteSpace(c)).ToArray());
         var padding = cleaned.Length % 4;
         return padding == 0 ? cleaned : cleaned + new string('=', 4 - padding);

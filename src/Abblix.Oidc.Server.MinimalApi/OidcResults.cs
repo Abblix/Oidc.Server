@@ -35,9 +35,8 @@ public static class OidcResults
         if (FormatRefusal(error) is { } refusal)
             return refusal;
 
-        // The Bearer challenge is built in the arms that send it and nowhere else: building it refuses a code or scope
-        // outside the set RFC 6750 section 3 gives its attributes, a rule about that header that an answer without it
-        // must not fail on
+        // The Bearer challenge is built only in arms that send it: building it refuses a code or scope outside
+        // RFC 6750 section 3, which an answer without that header must not fail on.
         return (error.Error, fallbackStatusCode) switch
         {
             (ErrorCodes.InvalidToken, _) => Results
@@ -48,9 +47,8 @@ public static class OidcResults
                 .StatusCode(StatusCodes.Status403Forbidden)
                 .WithHeader(HeaderNames.WWWAuthenticate, WwwAuthenticateBuilder.BuildBearerChallenge(error, realm)),
 
-            // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.4: a 401 with a Basic challenge for a request that
-            // authenticated with HTTP Basic; the error stays in the JSON body because RFC 7617 defines no error
-            // attributes for the Basic scheme. Any other refusal of client authentication takes the endpoint's status
+            // OAuth 2.1 draft section 3.2.4: 401 with a Basic challenge for a client that used HTTP Basic (RFC 7617 has no
+            // error attributes); other client authentication refusals take the endpoint's status.
             (ErrorCodes.InvalidClient, _) when error.BasicChallengeOwed => Results
                 .Json(new ErrorResponse(error.Error, error.ErrorDescription), statusCode: StatusCodes.Status401Unauthorized)
                 .WithHeader(HeaderNames.WWWAuthenticate, WwwAuthenticateBuilder.BuildBasicChallenge(realm)),
@@ -61,9 +59,8 @@ public static class OidcResults
                 .Json(new ErrorResponse(error.Error, error.ErrorDescription), statusCode: StatusCodes.Status400BadRequest)
                 .WithHeader(HeaderNames.WWWAuthenticate, WwwAuthenticateBuilder.BuildBearerChallenge(error, realm)),
 
-            // RFC 6749 section 5.2 answers its errors with 400 "unless specified otherwise", and RFC 6750 section 3.1 has
-            // invalid_request answered with 400 too, so an endpoint whose other errors take another status does not
-            // lend it to a malformed request
+            // RFC 6749 section 5.2 and RFC 6750 section 3.1 answer invalid_request with 400, whatever status the
+            // endpoint's other errors take.
             (ErrorCodes.InvalidRequest, _) or (_, StatusCodes.Status400BadRequest) => Results
                 .Json(new ErrorResponse(error.Error, error.ErrorDescription), statusCode: StatusCodes.Status400BadRequest),
 

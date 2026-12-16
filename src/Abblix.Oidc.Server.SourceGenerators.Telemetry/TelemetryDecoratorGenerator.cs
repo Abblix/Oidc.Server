@@ -24,9 +24,8 @@ namespace Abblix.Oidc.Server.SourceGenerators.Telemetry;
 [Generator]
 public sealed class TelemetryDecoratorGenerator : IIncrementalGenerator
 {
-	// The generator targets netstandard2.0 and reads the server's types through compilation symbols only, so their
-	// names are mirrored here as constants. A rename of a type the generated code names shows as a build error in that
-	// code; a rename of a type a refusal is read by shows as ABXT004, since nothing would name it otherwise.
+	// netstandard2.0 reads these types as symbols, so their names are mirrored: a rename shows as a build error in
+	// the generated code, or as ABXT004 for a type a refusal is read by.
 	private const string ObservedEndpointAttributeName = "Abblix.Oidc.Server.Features.Telemetry.ObservedEndpointAttribute";
 	private const string ObservedStageAttributeName = "Abblix.Oidc.Server.Features.Telemetry.ObservedStageAttribute";
 	private const string TelemetryNamespace = "Abblix.Oidc.Server.Features.Telemetry";

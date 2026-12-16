@@ -219,7 +219,6 @@ internal static class JsonClaimValue
 	private static JsonNode? ReadDecimal(string text)
 		=> decimal.TryParse(text, Float, InvariantCulture, out var number) ? JsonValue.Create(number) : null;
 
-	// For DateOnly: "2009-06-15"
 	private static string? WriteDate(JsonValue value)
 		=> value.TryGetValue<DateOnly>(out var date) ? date.ToString("O", InvariantCulture) : null;
 
@@ -229,13 +228,11 @@ internal static class JsonClaimValue
 	// A value type only read: the chain passes over it when writing
 	private static string? WriteNothing(JsonValue value) => null;
 
-	// For a claim tagged DateTime: "2009-06-15T13:45:30.0000000Z", or without an offset, which is read as UTC
 	private static JsonNode? ReadUtcInstant(string text)
 		=> System.DateTimeOffset.TryParse(text, InvariantCulture, AssumeUniversal | AdjustToUniversal, out var instant)
 			? JsonValue.Create(instant)
 			: null;
 
-	// For DateTimeOffset: "2009-06-15T13:45:30.0000000-07:00"
 	private static string? WriteDateTimeOffset(JsonValue value)
 		=> value.TryGetValue<DateTimeOffset>(out var instant) ? instant.ToString("O", InvariantCulture) : null;
 

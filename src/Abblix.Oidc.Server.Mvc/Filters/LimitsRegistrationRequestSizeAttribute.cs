@@ -53,9 +53,8 @@ internal sealed class LimitsRegistrationRequestSizeAttribute : Attribute, IAsync
 	{
 		var request = context.HttpContext.Request;
 
-		// The metadata is read in JSON alone, and a body declaring another media type or none is answered 415 without
-		// reading a byte: an input formatter of the framework takes text/json too, and binding would parse such a body,
-		// up to the server's own limit and past this bound, ahead of the token
+		// Only JSON is read: the framework's input formatter also takes text/json, and binding would parse such a body,
+		// past this bound, ahead of the token.
 		if (!DeclaresJson(request))
 		{
 			await RefuseAsync(context, next, new UnsupportedMediaTypeResult());
@@ -73,18 +72,15 @@ internal sealed class LimitsRegistrationRequestSizeAttribute : Attribute, IAsync
 			return;
 		}
 
-		// A declared length over the limit settles it without reading anything. It is the client's claim
-		// rather than a measurement, so it can only be trusted in this direction: a claim of being too large
-		// is not one anybody makes to get further in.
+		// A declared length over the limit settles it unread; no client claims to be too large to get further in.
 		if (request.ContentLength > maxBytes)
 		{
 			await RefuseAsync(context, next, new StatusOnlyResult(StatusCodes.Status413PayloadTooLarge));
 			return;
 		}
 
-		// Reading one byte past the limit is what distinguishes "exactly at the limit" from "over it", and
-		// reading is the only way to ask when no length was declared: a chunked body still arrives, and its
-		// size is knowable only by taking it.
+		// Read one byte past the limit to tell "at" from "over": a chunked body declares no length, so only reading
+		// can size it.
 		var buffer = new MemoryStream();
 		context.HttpContext.Response.RegisterForDispose(buffer);
 

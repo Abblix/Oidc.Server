@@ -246,7 +246,6 @@ public class AuthenticationSchemeAdapter(
 		if (principal.TryGetStringList(IanaClaimTypes.Amr, out var authenticationMethodReferences))
 			authSession = authSession with { AuthenticationMethodReferences = authenticationMethodReferences };
 
-		// Extract additional claims (exclude standard claims)
 		var additionalClaims = AdditionalSessionClaims.Read(principal);
 		if (additionalClaims.Count > 0)
 			authSession = authSession with { AdditionalClaims = additionalClaims };
@@ -307,9 +306,8 @@ public class AuthenticationSchemeAdapter(
 	/// </summary>
 	private static void RequireReadableBack(AuthSession authSession)
 	{
-		// IdentityProvider becomes the authentication type of the issued identity. An empty value produces an
-		// unauthenticated principal: SignInAsync would appear to succeed, yet AuthenticateAsync would read it back as
-		// "not authenticated" and return null, manifesting as a silent login loop. Fail fast at the source instead.
+		// An empty IdentityProvider yields an unauthenticated principal: SignInAsync seems to succeed but reads back
+		// as no session, a silent login loop.
 		if (string.IsNullOrEmpty(authSession.IdentityProvider))
 			throw new ArgumentException(
 				$"{nameof(AuthSession.IdentityProvider)} must be a non-empty value because it becomes the authentication " +
@@ -342,7 +340,6 @@ public class AuthenticationSchemeAdapter(
 			new(IanaClaimTypes.AuthTime, authSession.AuthenticationTime.ToUnixTimeSeconds().ToString(InvariantCulture)),
 		};
 
-		// Add optional claims if present
 		if (!string.IsNullOrEmpty(authSession.AuthContextClassRef))
 			claims.Add(new (IanaClaimTypes.Acr, authSession.AuthContextClassRef));
 
@@ -354,7 +351,6 @@ public class AuthenticationSchemeAdapter(
 		if (!string.IsNullOrEmpty(authSession.Email))
 			claims.Add(new (IanaClaimTypes.Email, authSession.Email));
 
-		// EmailVerified claim from AuthSession
 		if (authSession.EmailVerified.HasValue)
 			claims.Add(new (IanaClaimTypes.EmailVerified, authSession.EmailVerified.Value.ToString().ToLowerInvariant()));
 

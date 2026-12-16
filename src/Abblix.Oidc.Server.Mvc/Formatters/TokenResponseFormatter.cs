@@ -65,10 +65,8 @@ public class TokenResponseFormatter(ITenantAccessor tenantAccessor) : ITokenResp
         // where one is owed (OAuth 2.1 section 3.2.4), everything else as 400 with the JSON envelope.
         var result = error.Format(StatusCodes.Status400BadRequest, tenantAccessor.CurrentTenant().IssuerAsWritten());
 
-        // Per RFC 9449 section 8 a use_dpop_nonce error MUST carry the fresh nonce on a
-        // DPoP-Nonce response header alongside the standard error JSON envelope.
-        // section 8.2 also asks responses bearing DPoP-Nonce to be uncacheable; the controller's
-        // [ResponseCache(NoStore)] covers that for every token-endpoint response.
+        // RFC 9449 section 8: use_dpop_nonce MUST carry the nonce in a DPoP-Nonce header; the no-store of section 8.2
+        // comes from the controller's ResponseCache.
         if (error is UseDPoPNonceError { Nonce: var nonce })
             result = result.WithHeader(HttpRequestHeaders.DPoPNonce, nonce);
 

@@ -40,9 +40,8 @@ namespace Abblix.Oidc.Server.Mvc.Controllers;
 /// For more details, refer to the OpenID Connect Discovery specification:
 /// <see href="https://openid.net/specs/openid-connect-discovery-1_0.html"/>.
 /// </remarks>
-// Discovery and JWKS are public, unauthenticated metadata, but they are still gated on HTTPS like the credential-
-// bearing controllers: over cleartext a man-in-the-middle could rewrite the advertised endpoints or jwks_uri and
-// steer clients onto attacker infrastructure. A host needing an ungated route (a health probe) adds its own.
+// Public metadata is still gated on HTTPS: a man-in-the-middle could rewrite jwks_uri or the endpoints. A host
+// needing an ungated health probe adds its own.
 [RequireHttpsUnlessHttpIssuer]
 [RequireHost]
 [AwaitTenantLoad]
