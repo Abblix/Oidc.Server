@@ -197,8 +197,10 @@ public partial class TlsMetadataClientAuthenticator(
         var hostStart = registered.LastIndexOf('@') + 1;
 
         return presented.StartsWith(registered[..hostStart], StringComparison.Ordinal)
-            && Ascii.EqualsIgnoreCase(presented.AsSpan(hostStart), registered.AsSpan(hostStart));
+            && presented.Skip(hostStart).Select(LowerAscii).SequenceEqual(registered.Skip(hostStart).Select(LowerAscii));
     }
+
+    private static char LowerAscii(char c) => char.IsAsciiLetterUpper(c) ? char.ToLowerInvariant(c) : c;
 
     /// <summary>
     /// Represents parsed Subject Alternative Name entries from a certificate.
