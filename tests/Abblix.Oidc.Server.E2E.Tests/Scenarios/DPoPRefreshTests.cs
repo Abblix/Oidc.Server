@@ -30,7 +30,6 @@ public class DPoPRefreshTests(TestFactory factory) : DPoPTestBase(factory)
         var refreshToken = await ObtainRefreshTokenBoundToAsync(
             client, discovery, TestConstants.DPoPOpportunisticClientId, proofKey);
 
-        // Fresh proof (new jti, current iat) signed by the SAME keypair.
         var refreshProof = proofKey.BuildProof(HttpMethods.Post, discovery.TokenEndpoint);
         var refreshHttp = await SendRefreshAsync(
             client, discovery, refreshToken, TestConstants.DPoPOpportunisticClientId, refreshProof);

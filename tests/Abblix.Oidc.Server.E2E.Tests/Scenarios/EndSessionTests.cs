@@ -106,7 +106,6 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         var location = AssertRedirectedTo(response, RegisteredPostLogoutUri);
 
-        // Nothing was asked to be echoed, so nothing should be appended.
         Assert.Empty(location.Query);
     }
 

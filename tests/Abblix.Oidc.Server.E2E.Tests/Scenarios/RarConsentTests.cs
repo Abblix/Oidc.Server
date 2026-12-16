@@ -116,7 +116,6 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
     [Fact]
     public async Task Consent_denying_all_authorization_details_fails_with_access_denied()
     {
-        // Provider explicitly returns empty Granted.AuthorizationDetails -> deny-all signal.
         var client = CreateClient();
         using var _ = client.UseConsentOverride(new JsonArray());
         var discovery = await FetchDiscoveryAsync(client);

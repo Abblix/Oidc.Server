@@ -25,8 +25,8 @@ public partial class ClientIdMetadataDocumentTests
     private const string PublicSigningKeys =
         """{"keys":[{"kty":"EC","crv":"P-256","x":"MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4","y":"4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM","use":"sig","kid":"1"}]}""";
 
-    // Section 5: the server selects one declared method it supports, here the first one the tenant
-    // resolving the client admits; tls_client_auth only where the tenant lists an authority
+    // Section 5: the server selects one declared method it supports; tls_client_auth only where the tenant
+    // lists an authority
     [Theory]
     [InlineData(new[] { ClientAuthenticationMethods.TlsClientAuth, ClientAuthenticationMethods.PrivateKeyJwt }, true,
         ClientAuthenticationMethods.TlsClientAuth)]

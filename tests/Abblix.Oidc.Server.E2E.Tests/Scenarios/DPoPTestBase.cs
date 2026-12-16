@@ -99,7 +99,6 @@ public abstract class DPoPTestBase(TestFactory factory) : TestBase(factory)
             [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
             [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
         };
-        // Public clients (TokenEndpointAuthMethod = none) supply no client_secret.
         if (clientSecret is not null)
             form[ClientRequest.Parameters.ClientSecret] = clientSecret;
         return await FormPostHelpers.PostFormAsync(client, discovery.PushedAuthorizationRequestEndpoint!, form, proofJwt);

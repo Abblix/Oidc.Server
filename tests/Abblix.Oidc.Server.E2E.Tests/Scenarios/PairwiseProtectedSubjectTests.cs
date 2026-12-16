@@ -100,7 +100,6 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ExpectedPseudonym(), accessSub);
         Assert.NotEqual(RealSubject, accessSub);
 
-        // The refreshed access token resolves the real user at UserInfo, proving refresh recovery end to end.
         using var request = new HttpRequestMessage(HttpMethod.Get, discovery.UserInfoEndpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue(TokenTypes.Bearer, accessToken);
         var response = await client.SendAsync(request, TestContext.Current.CancellationToken);

@@ -714,8 +714,6 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
 
         Assert.NotNull(registered[ResponseMembers.ClientId]);
 
-        // The response is built from a separate type, so nothing the caller sent comes back by accident.
-        // Asserted rather than assumed: the day someone builds the response from the request, this says so.
         Assert.Null(registered[VendorTier]);
     }
 

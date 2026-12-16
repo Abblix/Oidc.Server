@@ -219,8 +219,7 @@ public class DPoPTests(TestFactory factory) : DPoPTestBase(factory)
         var discovery = await FetchDiscoveryAsync(CreateClient());
 
         Assert.NotNull(discovery.DPoPSigningAlgValuesSupported);
-        // RFC 9449 section 4.2 alg whitelist (no HMAC, no none); the AS advertises an asymmetric
-        // subset. We pin a few canonical values; full enumeration is a unit-test concern.
+        // RFC 9449 section 4.2 alg whitelist (no HMAC, no none); the AS advertises an asymmetric subset.
         Assert.Contains(SigningAlgorithms.ES256, discovery.DPoPSigningAlgValuesSupported);
         Assert.Contains(SigningAlgorithms.RS256, discovery.DPoPSigningAlgValuesSupported);
         Assert.Contains(SigningAlgorithms.PS256, discovery.DPoPSigningAlgValuesSupported);
