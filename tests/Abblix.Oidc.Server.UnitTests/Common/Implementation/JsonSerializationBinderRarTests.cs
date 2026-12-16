@@ -57,8 +57,8 @@ public class JsonSerializationBinderRarTests
         var merged = await binder.BindModelAsync(jwtPayload, baseRequest);
 
         Assert.NotNull(merged);
-        // RFC 9101 section 6.3: only the parameters in the Request Object are used, so the JWT value wins
-        // over the outer form parameter.
+        // JAR is the integrity-protected source - JWT-side value wins over the
+        // outer raw form parameter on conflict (RFC 9101 section 5).
         Assert.Equal(WireJson, merged.AuthorizationDetails!.ToJsonString());
     }
 

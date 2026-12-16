@@ -894,7 +894,7 @@ public partial class BackChannelAuthenticationGrantHandlerTests
         _storage.Verify(s => s.TryRemoveAsync(TestTenant.Matched, AuthReqId), Times.Once);
     }
 
-    // CIBA Core section 10.3: push mode clients receive tokens by delivery and must not poll.
+    // CIBA Core 1.0 section 11: a push-mode client must not call the token endpoint with the CIBA grant.
     [Fact]
     public async Task AuthenticatedRequest_PushMode_ReturnsInvalidGrantError()
     {
