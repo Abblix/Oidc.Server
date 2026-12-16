@@ -9,15 +9,9 @@ using Abblix.Oidc.Server.Common.Configuration;
 
 namespace Abblix.Tests.Shared;
 
-/// <summary>
-/// Names every grant type for new clients, for a test host that registers its clients openly and drives every flow
-/// through them: the default list gives a client only the authorization code and refresh token grants.
-/// </summary>
+// New clients get only the code and refresh token grants by default, while these test hosts drive every flow
 public static class EveryGrantTypeForNewClients
 {
-    /// <summary>
-    /// Every grant type the server can serve.
-    /// </summary>
     public static readonly string[] GrantTypes =
     [
         Oidc.GrantTypes.AuthorizationCode,
@@ -31,9 +25,6 @@ public static class EveryGrantTypeForNewClients
         Oidc.GrantTypes.TokenExchange,
     ];
 
-    /// <summary>
-    /// Sets <see cref="GrantTypes"/> as the grant types new clients of <paramref name="options"/> may request.
-    /// </summary>
     public static void Apply(OidcOptions options)
         => options.NewClientOptions = options.NewClientOptions with { AllowedGrantTypes = GrantTypes };
 }

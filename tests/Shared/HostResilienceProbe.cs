@@ -10,26 +10,12 @@ using System;
 using Microsoft.Extensions.DependencyInjection;
 using Polly;
 
-// A namespace of its own, not the namespace of whichever suite it was last edited from: this file is linked into
-// the test project of every package that owns an outbound client, and naming one of them there makes the other
-// four import a stranger.
+// Linked into the test project of every package with an outbound client, so it has a namespace of its own
 namespace Abblix.Tests.Shared;
 
-/// <summary>
-/// What a host writes to make one of this library's outbound clients resilient, and the origin that proves it ran.
-/// </summary>
-/// <remarks>
-/// Shared by link across the test projects of every package that owns an outbound client, so each asserts the same
-/// promise in the same words: the promise is one, and a per-package rewrite of it would drift.
-/// </remarks>
 public static class HostResilienceProbe
 {
-    /// <summary>
-    /// Adds the resilience pipeline a typical host adds - retries and a circuit breaker among them - with the retry
-    /// delay removed so a test does not pay the production backoff.
-    /// </summary>
-    /// <param name="builder">The client builder returned by <c>AddHttpClient</c>.</param>
-    /// <returns>The same builder, for chaining.</returns>
+    // The retry delay is removed so a test does not pay the production backoff
     public static IHttpClientBuilder AddResilienceOfATypicalHost(this IHttpClientBuilder builder)
     {
         builder.AddStandardResilienceHandler(options =>

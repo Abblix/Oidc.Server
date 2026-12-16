@@ -14,18 +14,11 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Abblix.Tests.Shared;
 
-/// <summary>
-/// Trusts the redirect URIs of every client, for a test host that registers its clients openly and asks for the error
-/// responses those clients would be sent: the server's default keeps them at the server for such a client.
-/// </summary>
+// By default the server keeps error responses for an openly registered client; these test hosts want them sent
 public sealed class EveryRedirectUriTrusted : IRedirectUriTrustPolicy
 {
-    /// <summary>
-    /// Puts this policy in place of the one the server registered, whichever registration came first.
-    /// </summary>
     public static void Register(IServiceCollection services)
         => services.Replace(ServiceDescriptor.Singleton<IRedirectUriTrustPolicy, EveryRedirectUriTrusted>());
 
-    /// <inheritdoc />
     public Task<bool> IsTrustedAsync(TenantDefinition tenant, ClientInfo client) => Task.FromResult(true);
 }

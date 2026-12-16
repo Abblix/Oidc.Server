@@ -10,14 +10,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Abblix.Tests.Shared;
 
-/// <summary>
-/// Registers a host's own service the way a <see cref="HostRegistration"/> names, so one test drives each order.
-/// </summary>
 internal static class HostRegistrationExtensions
 {
-    /// <summary>
-    /// The registration to make before the library's.
-    /// </summary>
     public static Action<IServiceCollection> Before<T>(this HostRegistration registration, T instance)
         where T : class
         => registration switch
@@ -27,9 +21,6 @@ internal static class HostRegistrationExtensions
             _ => throw new ArgumentOutOfRangeException(nameof(registration), registration, null),
         };
 
-    /// <summary>
-    /// The registration to make after the library's.
-    /// </summary>
     public static Action<IServiceCollection> After<T>(this HostRegistration registration, T instance)
         where T : class
         => registration switch
