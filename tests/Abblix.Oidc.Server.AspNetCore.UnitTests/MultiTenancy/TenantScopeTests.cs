@@ -20,10 +20,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <summary>
-/// Work of one tenant run outside any request, such as a message consumer ending a session through
-/// <see cref="TenantScope"/>, or a revocation handed the tenant it is for.
-/// </summary>
 public sealed class TenantScopeTests : IDisposable
 {
     private const string Subject = "alice";
@@ -44,10 +40,6 @@ public sealed class TenantScopeTests : IDisposable
 
     private IRevocationCutoffRegistry Cutoffs => _provider.GetRequiredService<IRevocationCutoffRegistry>();
 
-    /// <summary>
-    /// A revocation made for a tenant, with no request at all, lands in that tenant's space: the tenant finds it,
-    /// another tenant does not.
-    /// </summary>
     [Fact]
     public async Task ARevocationOfOneTenantOutsideAnyRequest_KeepsToThatTenant()
     {
@@ -59,10 +51,6 @@ public sealed class TenantScopeTests : IDisposable
         Assert.Null(await Cutoffs.GetCutoffAsync(Globex, RevocationScope.Subject, Subject, cancellationToken));
     }
 
-    /// <summary>
-    /// A scope ends where it is disposed, giving back the tenant that was current before it - including an outer
-    /// scope's.
-    /// </summary>
     [Fact]
     public void AScope_GivesBackTheTenantCurrentBeforeIt()
     {
@@ -79,9 +67,7 @@ public sealed class TenantScopeTests : IDisposable
         Assert.Null(accessor.Current);
     }
 
-    /// <summary>
-    /// A scope disposed a second time changes nothing: restoring the tenant again would end a later scope's.
-    /// </summary>
+    // Restoring the tenant again would end a later scope's
     [Fact]
     public void ASecondDispose_ChangesNothing()
     {
@@ -102,10 +88,7 @@ public sealed class TenantScopeTests : IDisposable
         Assert.Null(TenantScope.Current);
     }
 
-    /// <summary>
-    /// A scope disposed while one entered inside it is still open leaves that one current, and is passed over when
-    /// it ends: restoring the ended scope's tenant would run later work as a tenant whose scope is over.
-    /// </summary>
+    // Restoring the ended scope's tenant would run later work as a tenant whose scope is over
     [Fact]
     public void AScopeDisposedBeforeTheOneInsideIt_IsPassedOverWhenThatOneEnds()
     {
@@ -124,10 +107,7 @@ public sealed class TenantScopeTests : IDisposable
         Assert.Null(TenantScope.Current);
     }
 
-    /// <summary>
-    /// Entered within a request, a scope takes precedence over the tenant the request was resolved to: the work
-    /// it wraps was addressed to another tenant on purpose.
-    /// </summary>
+    // The work a scope wraps was addressed to its tenant on purpose, whatever the request was resolved to
     [Fact]
     public void WithinARequest_AScopeTakesPrecedence()
     {
@@ -142,9 +122,6 @@ public sealed class TenantScopeTests : IDisposable
         Assert.Equal("acme", accessor.Current?.Tenant.Id);
     }
 
-    /// <summary>
-    /// The scope flows into the work it wraps across awaits, as the work of an asynchronous consumer does.
-    /// </summary>
     [Fact]
     public async Task AScope_FlowsAcrossAwaits()
     {

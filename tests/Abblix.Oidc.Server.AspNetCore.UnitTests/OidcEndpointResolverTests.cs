@@ -13,21 +13,9 @@ using Microsoft.AspNetCore.Routing;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests;
 
-/// <summary>
-/// What both adapters answer for <c>IOidcEndpointResolver</c>, so that host code needing an OIDC endpoint's URL
-/// survives a change of adapter.
-/// </summary>
-/// <remarks>
-/// Both adapters ask <see cref="LinkGenerator"/> for the route each endpoint was mapped under, which is why the
-/// name asked for is what these tests pin. A wrong name does not fail loudly; it returns null, or worse, another
-/// endpoint's address.
-/// </remarks>
+// A wrong route name does not fail loudly: LinkGenerator returns null or another endpoint's address
 public class OidcEndpointResolverTests
 {
-    /// <summary>
-    /// Records the route name asked for and answers with a URL derived from it, so a test can tell both
-    /// that the resolver asked and what it asked for.
-    /// </summary>
     private sealed class RecordingLinkGenerator : LinkGenerator
     {
         public string? RequestedName { get; private set; }
@@ -73,11 +61,6 @@ public class OidcEndpointResolverTests
         return (new OidcEndpointResolver(accessor, links), links);
     }
 
-    /// <summary>
-    /// Every endpoint asks for the name its route was mapped under. Driving the whole set is what catches a
-    /// mis-keyed entry in the endpoint-to-name table, which would otherwise surface as the adapter quietly
-    /// handing out another endpoint's address - or nothing at all.
-    /// </summary>
     [Theory]
     [InlineData(OidcEndpoints.Authorize, "Abblix.Oidc.Authorize")]
     [InlineData(OidcEndpoints.Token, "Abblix.Oidc.Token")]
@@ -103,11 +86,7 @@ public class OidcEndpointResolverTests
         Assert.Equal($"https://example.com/resolved/{expectedName}", resolved?.ToString());
     }
 
-    /// <summary>
-    /// A flag combination names a set of endpoints rather than one, so there is no URL to give back - and no
-    /// question to put to the link generator either. Answering with some member of the set would be worse than
-    /// answering nothing: the caller would send users at an endpoint it never asked for.
-    /// </summary>
+    // A flag combination names a set: answering with a member would send users to an endpoint never asked for
     [Theory]
     [InlineData(OidcEndpoints.All)]
     [InlineData(OidcEndpoints.Base)]
@@ -119,11 +98,7 @@ public class OidcEndpointResolverTests
         Assert.Null(links.RequestedName);
     }
 
-    /// <summary>
-    /// The URL is built against the current request, so outside one there is nothing to build it from. Making
-    /// something up - a configured issuer, say - would hand back an address that does not match where the
-    /// caller actually is.
-    /// </summary>
+    // Making a URL up, from a configured issuer say, would not match where the caller actually is
     [Fact]
     public void Outside_a_request_nothing_resolves()
     {
@@ -133,11 +108,7 @@ public class OidcEndpointResolverTests
         Assert.Null(links.RequestedName);
     }
 
-    /// <summary>
-    /// Every single endpoint the enum declares has the name it is mapped under, so adding an endpoint
-    /// without one fails here rather than resolving to nothing in a host. Flag combinations name sets and are
-    /// left out by design.
-    /// </summary>
+    // Flag combinations name sets and are left out by design
     [Fact]
     public void Each_single_endpoint_has_entry()
     {

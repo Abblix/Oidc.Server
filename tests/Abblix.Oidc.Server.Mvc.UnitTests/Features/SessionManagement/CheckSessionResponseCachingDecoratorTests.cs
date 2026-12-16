@@ -25,15 +25,9 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Features.SessionManagement;
 
-/// <summary>
-/// The check-session page a tenant's request formats is cached for as long as the server serves that tenant.
-/// </summary>
 public class CheckSessionResponseCachingDecoratorTests
 {
-    /// <summary>
-    /// A page cached for a tenant is formatted again once the server's catalog releases the tenant, so a tenant gone
-    /// for good leaves no page in memory and one created again under its id gets a page of its own.
-    /// </summary>
+    // A tenant gone for good leaves no page in memory, and one created again under its id gets its own
     [Fact]
     public async Task APageCachedForATenant_IsFormattedAgainOnceTheTenantIsReleased()
     {

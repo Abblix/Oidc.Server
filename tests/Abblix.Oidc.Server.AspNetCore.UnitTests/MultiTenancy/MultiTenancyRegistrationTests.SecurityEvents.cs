@@ -26,10 +26,6 @@ using Moq;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <remarks>
-/// A multi-tenant server signs security event tokens with each tenant's own key, and refuses at startup a signer that
-/// would sign every tenant's alike.
-/// </remarks>
 public partial class MultiTenancyRegistrationTests
 {
     private static TenantDefinition TenantSigning(string id) => new()
@@ -61,9 +57,7 @@ public partial class MultiTenancyRegistrationTests
     private static void UseTenantSigner(IServiceCollection services)
         => services.Replace(ServiceDescriptor.Singleton<ISecurityEventTokenSigner, TenantSecurityEventTokenSigner>());
 
-    /// <summary>
-    /// One signing key configured for security events signs every tenant's events alike, so it refuses the start.
-    /// </summary>
+    // One signing key would sign every tenant's events alike
     [Fact]
     public async Task ASigningKeyForTheWholeServer_IsRefusedAtStartup()
     {
@@ -77,9 +71,7 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A host's own signer signs every tenant's events alike, so it refuses the start.
-    /// </summary>
+    // A host's own signer signs every tenant's events alike
     [Fact]
     public async Task AHostsOwnSigner_IsRefusedAtStartup()
     {
@@ -89,10 +81,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(nameof(TenantSecurityEventTokenSigner), await HostStartup.RefusalAsync(provider), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A host's own signer registered for each request is judged as one, rather than passing for failing to resolve
-    /// from the root where scopes are validated.
-    /// </summary>
+    // A scoped signer fails to resolve from the root under scope validation, which must not pass it
     [Fact]
     public async Task AHostsOwnSignerForEachRequest_IsRefusedAtStartup()
     {
@@ -102,10 +91,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(nameof(TenantSecurityEventTokenSigner), await HostStartup.RefusalAsync(provider), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A tenant whose first signing key is of an algorithm the deployment does not allow signs with its first key
-    /// that is.
-    /// </summary>
     [Fact]
     public async Task TheTenantsSigner_SkipsAKeyOfAnAlgorithmNotAllowed()
     {
@@ -130,9 +115,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(acme.SigningKeys.Last().KeyId, header[JwtClaimTypes.KeyId]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A receiver signs nothing, and the tenants' signer signs per tenant: either starts.
-    /// </summary>
+    // A receiver signs nothing, and the tenants' signer signs per tenant
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -143,10 +126,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Null(await Record.ExceptionAsync(() => HostStartup.StartingAsync(provider)));
     }
 
-    /// <summary>
-    /// A host that signs nothing - no signer registered - starts, though a signing key for the whole server is
-    /// configured: there is no signer to sign every tenant's events alike.
-    /// </summary>
+    // With no signer there is nothing to sign every tenant's events alike
     [Fact]
     public async Task ASigningKeyWithoutASigner_Starts()
     {
@@ -158,10 +138,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Null(await Record.ExceptionAsync(() => HostStartup.StartingAsync(provider)));
     }
 
-    /// <summary>
-    /// The tenants' signer signs a token with a key of the tenant serving the request, so two tenants sign with
-    /// different keys.
-    /// </summary>
     [Fact]
     public async Task TheTenantsSigner_SignsWithTheKeyOfTheTenantServingTheRequest()
     {
@@ -185,12 +161,8 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(globex.SigningKeys.Single().KeyId, await KeyIdAtAsync(globex));
     }
 
-    /// <summary>
-    /// A tenant held to a FAPI profile signs with its first key of an algorithm both the deployment allows and the
-    /// profile permits, passing over an earlier key the profile does not: FAPI 1.0 Part 2 section 8.6, "For JWS, both
-    /// clients and authorization servers shall use PS256 or ES256 algorithms", and FAPI 2.0 section 5.4.1. A tenant
-    /// held to no profile, given the same keys, signs with the first as before.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6: "For JWS, both clients and authorization servers shall use PS256 or ES256
+    // algorithms"; FAPI 2.0 section 5.4.1 limits them too
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, SigningAlgorithms.PS256)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, SigningAlgorithms.PS256)]
@@ -216,11 +188,7 @@ public partial class MultiTenancyRegistrationTests
             header[JwtClaimTypes.KeyId]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// Where the deployment sets no allowlist, a tenant held to a FAPI profile signs with an algorithm the profile
-    /// permits rather than with the RS256 the unset allowlist stands for, and a tenant held to no profile signs RS256 as
-    /// before.
-    /// </summary>
+    // An unset allowlist stands for RS256, which no FAPI profile permits
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, SigningAlgorithms.PS256)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, SigningAlgorithms.ES256)]
@@ -242,10 +210,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(expected, header[JwtClaimTypes.Algorithm]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A key declaring no algorithm, as one taken from a certificate, signs with the first algorithm the tenant may
-    /// sign with that its material performs: PS256 at a tenant held to FAPI 2.0, RS256 at one held to no profile.
-    /// </summary>
+    // A key taken from a certificate declares no algorithm
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, SigningAlgorithms.PS256)]
     [InlineData(ClientSecurityProfile.None, SigningAlgorithms.RS256)]
@@ -262,11 +227,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(expected, header[JwtClaimTypes.Algorithm]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A tenant held to a FAPI profile refuses to sign where no algorithm can be produced that both the deployment
-    /// allows and the profile permits: the deployment allows only what the profile does not, or the tenant has no key
-    /// of what both do. Nothing signed with RS256 leaves it.
-    /// </summary>
+    // Nothing signed with RS256 may leave a FAPI tenant, even where that leaves it unable to sign
     [Theory]
     [InlineData(new[] { SigningAlgorithms.RS256 }, SigningAlgorithms.PS256)]
     [InlineData(new[] { SigningAlgorithms.RS256, SigningAlgorithms.PS256 }, SigningAlgorithms.RS256)]
@@ -287,10 +248,7 @@ public partial class MultiTenancyRegistrationTests
             .SignAsync(new SecurityEventToken(new JsonWebToken()), TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A container whose tenants' signer signs for acme, held to <paramref name="profile"/> with a key of each
-    /// algorithm given, in that order, the request served there; <paramref name="allowed"/> null sets no allowlist.
-    /// </summary>
+    // A null allowlist sets none; the keys are given to acme in the order listed
     private static ServiceProvider SigningUnder(
         ClientSecurityProfile profile,
         string[]? allowed,

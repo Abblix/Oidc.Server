@@ -10,10 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-/// <summary>
-/// The MVC adapter's registration leaves its own mark for the Minimal API adapter's conflict check, so the check
-/// does not depend on which of the contracts this adapter serves happen to be declared in its assembly.
-/// </summary>
+// The mark keeps the Minimal API conflict check independent of which contracts this assembly declares
 public class AdapterMarkerTests
 {
     [Fact]

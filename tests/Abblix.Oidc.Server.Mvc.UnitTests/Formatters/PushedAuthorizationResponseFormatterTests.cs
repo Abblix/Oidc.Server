@@ -21,11 +21,7 @@ using CorePushedAuthorizationResponse = Abblix.Oidc.Server.Endpoints.PushedAutho
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
-/// <summary>
-/// Regression coverage for the PAR response formatter: per RFC 9126 section 2.3 PAR is a server-to-server
-/// endpoint, so responses must always be JSON and errors must never redirect to a browser-facing
-/// login page.
-/// </summary>
+// RFC 9126 section 2.3: PAR is server-to-server, so errors are JSON and never redirect to a sign-in page
 public class PushedAuthorizationResponseFormatterTests
 {
     private readonly PushedAuthorizationResponseFormatter _formatter = new(
@@ -52,11 +48,8 @@ public class PushedAuthorizationResponseFormatterTests
         Assert.Equal(TimeSpan.FromSeconds(60), body.ExpiresIn);
     }
 
-    /// <summary>
-    /// RFC 9126 section 2.3 answers an error the way the token endpoint does, and OAuth 2.1 section 3.2.4 gives a client
-    /// that used HTTP Basic, or is registered for it, a 401 with the Basic challenge, which the refusal carries; any
-    /// other is answered 400 without one.
-    /// </summary>
+    // RFC 9126 section 2.3 answers errors as the token endpoint does: a client using or registered for HTTP
+    // Basic gets a 401 with the Basic challenge (OAuth 2.1 section 3.2.4), any other a 400 without one
     [Theory]
     [InlineData(true, StatusCodes.Status401Unauthorized)]
     [InlineData(false, StatusCodes.Status400BadRequest)]
@@ -97,11 +90,6 @@ public class PushedAuthorizationResponseFormatterTests
         Assert.Contains(ErrorCodes.InvalidRequest, response.Body);
     }
 
-    /// <summary>
-    /// Regression guard: PAR error responses must not redirect to a sign-in page. Following
-    /// the redirect lands a programmatic OAuth client on that page's HTML and
-    /// breaks RFC 9126 conformance - the bug this formatter was rewritten to fix.
-    /// </summary>
     [Fact]
     public async Task FormatResponseAsync_AnyError_NeverReturnsRedirect()
     {

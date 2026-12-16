@@ -41,10 +41,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <summary>
-/// What registering the tenants puts in the container, the issuer a request gets
-/// through it, and the tenant lists startup refuses.
-/// </summary>
 public partial class MultiTenancyRegistrationTests
 {
     private const string AcmeIssuer = "https://auth.example.com/tenants/acme";
@@ -62,9 +58,6 @@ public partial class MultiTenancyRegistrationTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// The tenant the last <see cref="EnterTenant"/> made the request of.
-    /// </summary>
     private static TenantDefinition Entered(IServiceProvider provider)
         => provider.GetRequiredService<ITenantAccessor>().CurrentTenant();
 
@@ -143,10 +136,6 @@ public partial class MultiTenancyRegistrationTests
         },
     };
 
-    /// <summary>
-    /// A tenant's issuer is judged by the check the server registers for its own, so an http one is refused unless
-    /// the server lets http through, and the refusal names the tenant.
-    /// </summary>
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -165,10 +154,7 @@ public partial class MultiTenancyRegistrationTests
             Assert.Contains($"Tenant '{tenant.Id}': ", read!.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// What a tenant declares is judged by the checks of its settings at startup, so a tenant's mistake is refused
-    /// there, naming the tenant, rather than surfacing on the first request that meets it.
-    /// </summary>
+    // A tenant's mistake is refused at startup, not on the first request that meets it
     [Theory]
     [MemberData(nameof(TenantsTheServersChecksRefuse))]
     public void ATenantsSettings_AreJudgedAtStartup(TenantDefinition tenant, string mistake)
@@ -185,10 +171,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(mistake, refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A mistake in the server's own settings is reported beside what is wrong with the tenant list, neither hiding
-    /// the other.
-    /// </summary>
     [Fact]
     public void InvalidServerSettings_AndTheTenantListsRefusals_AreReportedTogether()
     {
@@ -219,10 +201,7 @@ public partial class MultiTenancyRegistrationTests
         { typeof(IAuthServiceKeysProvider), Moq.Mock.Of<IAuthServiceKeysProvider>() },
     };
 
-    /// <summary>
-    /// A registry the host brings itself is told the tenant of every call, so it can keep each tenant's clients,
-    /// scopes, resources and keys apart, and the server starts with it.
-    /// </summary>
+    // A registry the host brings is told the tenant of every call, so it can keep each tenant's data apart
     [Theory]
     [MemberData(nameof(HostsOwnRegistries))]
     public void AHostsOwnRegistry_StartsTheServer(Type service, object registry)
@@ -244,9 +223,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Single(provider.GetRequiredService<IOptions<OidcOptions>>().Value.Tenants);
     }
 
-    /// <summary>
-    /// A budget of an enabled endpoint is checked as well, named with its key.
-    /// </summary>
     [Fact]
     public async Task AnEndpointBudgetReplacedAfterTheServer_IsRefusedAtStartup()
     {
@@ -261,10 +237,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(CallerRateLimiters.Introspection, await HostStartup.RefusalAsync(provider), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A limiter registered for one tenant's budget as a single instance would hand every tenant that instance, so
-    /// every tenant would spend one budget - startup refuses it before any tenant does.
-    /// </summary>
+    // A single instance would hand every tenant the same budget
     [Fact]
     public async Task ALimiterForOneTenantsBudgetThatIsOneInstance_IsRefusedAtStartup()
     {
@@ -281,10 +254,7 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// With the tenants coming from the settings alone, a server declaring none could serve no request, so it does
-    /// not start.
-    /// </summary>
+    // With no store to add one to, a server declaring no tenant could serve no request
     [Fact]
     public async Task NoTenantDeclared_AndNoStoreToAddOneTo_RefusesTheStart()
     {
@@ -295,11 +265,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(nameof(OidcOptions.Tenants), await HostStartup.RefusalAsync(provider), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A tenant store writer beside the tenants of the settings writes where the server never reads, so every tenant
-    /// the tenant manager reported created, changed or removed would be one the server does not serve as told: the
-    /// server does not start, naming the writer - also when the writer cannot be built yet.
-    /// </summary>
+    // A tenant store writer beside the tenants of the settings writes where the server never reads
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -316,10 +282,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(nameof(ITenantStoreWriter), await HostStartup.RefusalAsync(provider), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A server whose tenants are kept in a store of the host's own starts with none, since they arrive while it
-    /// runs.
-    /// </summary>
+    // With a store of the host's own, tenants arrive while the server runs
     [Fact]
     public async Task NoTenantDeclared_WithAStoreToAddThemTo_Starts()
     {
@@ -328,10 +291,7 @@ public partial class MultiTenancyRegistrationTests
         await HostStartup.StartingAsync(provider);
     }
 
-    /// <summary>
-    /// A request that reached the server without a tenant has no tenant to serve it, so neither its issuer nor its
-    /// settings: answering with the host's would mint tokens every tenant on it accepts.
-    /// </summary>
+    // Answering with the host's issuer and settings would mint tokens every tenant on it accepts
     [Fact]
     public void WithoutATenant_TheTenantIsRefused()
     {
@@ -380,10 +340,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains("outside any tenant", refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A tenant created again under the id of one removed builds its own values, rather than taking over what was
-    /// built for the removed one.
-    /// </summary>
     [Fact]
     public void ATenantCreatedAgainUnderAnId_BuildsValuesOfItsOwn()
     {
@@ -399,11 +355,8 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotSame(former, local.GetOrCreate(Entered(provider), null, () => new object()));
     }
 
-    /// <summary>
-    /// The keys the server mints for a tenant are kept in a partition named by its id and generation, so a tenant
-    /// created again under the id of one removed mints keys of its own; a tenant the settings declare keeps the
-    /// partition named by its id alone.
-    /// </summary>
+    // The generation keeps a recreated tenant from its predecessor's keys; a tenant of the settings keeps the
+    // partition named by its id alone
     [Fact]
     public async Task TheKeyRing_KeepsAPartitionForEachCreationOfATenant()
     {
@@ -416,9 +369,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(["acme", "globex~2"], provider.GetRequiredService<IKeyRingPartitions>().Kept.Order());
     }
 
-    /// <summary>
-    /// A generation names the tenant's data and keys, so one holding what a store may refuse is refused at startup.
-    /// </summary>
+    // A generation names the tenant's data and keys, so one holding what a store may refuse is refused
     [Fact]
     public void AGenerationHoldingWhatAStoreMayRefuse_IsRefusedAtStartup()
     {
@@ -451,10 +402,8 @@ public partial class MultiTenancyRegistrationTests
         Assert.Null(await catalog.FindByAddressAsync("auth.example.com", "/connect/token", cancellationToken));
     }
 
-    /// <summary>
-    /// Resolution missing from the pipeline looks exactly like a request naming no tenant, so the refusal is
-    /// logged only in the first case: every OpenID endpoint answers 404 there, and the log names the missing call.
-    /// </summary>
+    // Missing resolution looks like a request naming no tenant: every OpenID endpoint answers 404, so the log
+    // names the missing call
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -486,12 +435,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(logged, logs.EventIds.Contains(LogEvents.MultiTenancy.ResolutionNotInPipeline));
     }
 
-    /// <summary>
-    /// A server serving its one tenant without resolution needs no call, so when one of its requests reaches no
-    /// tenant - under a path base, or while the catalog serves no tenant, as before its first reading - it is not
-    /// logged as missing the call. That the recorder catches the event is shown by
-    /// <see cref="ARefusalWithoutResolution_IsLogged_AndOneAfterIt_IsNot"/>.
-    /// </summary>
+    // A lone-tenant server needs no UseMultiTenancy() call, so a request reaching no tenant is not logged for it
     [Theory]
     [InlineData("/x")]
     [InlineData("")]
@@ -513,10 +457,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.DoesNotContain(LogEvents.MultiTenancy.ResolutionNotInPipeline, logs.EventIds);
     }
 
-    /// <summary>
-    /// On a server serving its one tenant without resolution, the step at the entry of the OpenID endpoints waits while
-    /// the tenants are still being loaded, and afterwards the request reaches the tenant.
-    /// </summary>
     [Fact]
     public async Task ALoneTenantStillLoading_IsWaitedFor_ThenReached()
     {
@@ -540,9 +480,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.False(TenantRequirement.IsUnmet(context));
     }
 
-    /// <summary>
-    /// A host telling the tenant of a request its own way is not held by the loading of the server's catalog.
-    /// </summary>
     [Fact]
     public async Task AHostsOwnTenantAccessor_IsNotHeldByTheLoad()
     {
@@ -557,9 +494,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.True(TenantLoad.AwaitAsync(new DefaultHttpContext { RequestServices = provider }).IsCompleted);
     }
 
-    /// <summary>
-    /// A preparation of the tenants that holds their load open until the test releases it.
-    /// </summary>
     private sealed class HeldPreparation : ITenantOpening
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -576,9 +510,6 @@ public partial class MultiTenancyRegistrationTests
         }
     }
 
-    /// <summary>
-    /// A host's own accessor that tells no tenant for any request.
-    /// </summary>
     private sealed class NoTenantAccessor : ITenantAccessor
     {
         public TenantContext? Current => null;
@@ -608,9 +539,6 @@ public partial class MultiTenancyRegistrationTests
             => EventIds.Add(eventId.Id);
     }
 
-    /// <summary>
-    /// A request that names no tenant is refused at the OpenID endpoints, and one resolved to a tenant is served.
-    /// </summary>
     [Fact]
     public void TheTenantRequirement_HoldsForARequestNamingNoTenant()
     {
@@ -623,10 +551,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.False(TenantRequirement.IsUnmet(new DefaultHttpContext { RequestServices = multiTenant }));
     }
 
-    /// <summary>
-    /// The tenant is asked of the accessor everywhere, so a host that resolves tenants its own way - setting
-    /// nothing on the request - is answered the same by the endpoints as by the issuer.
-    /// </summary>
+    // A host resolving tenants its own way sets nothing on the request, so the accessor is asked everywhere
     [Fact]
     public void AHostsOwnTenantAccessor_IsWhatEveryQuestionAsks()
     {

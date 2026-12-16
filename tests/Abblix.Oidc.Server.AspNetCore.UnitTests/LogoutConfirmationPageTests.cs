@@ -14,19 +14,13 @@ using Abblix.Oidc.Server.Model;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests;
 
-/// <summary>
-/// The address of the confirmation page carries everything the page sends back to the end-session endpoint, so the
-/// request the end user answers is the request they were asked about.
-/// </summary>
+// The confirmation page sends back what its address carries, so the request the end user answers is the one
+// they were asked about
 public class LogoutConfirmationPageTests
 {
     private static readonly Uri Page = new("https://auth.example.com/logout-confirmation?theme=dark");
 
-    /// <summary>
-    /// Every parameter of a logout request reaches the page, the issued value in place of any the request named, and
-    /// whatever query the page's own address has stays. A parameter the request model gains and this address leaves
-    /// out would be lost on the way back, and the answered request would differ from the one asked about.
-    /// </summary>
+    // A parameter the request model gains and this address leaves out would be lost on the way back
     [Fact]
     public void Address_CarriesEveryParameterOfTheRequestAndTheIssuedValue()
     {
@@ -59,9 +53,7 @@ public class LogoutConfirmationPageTests
         Assert.Equal("dark", carried["theme"]);
     }
 
-    /// <summary>
-    /// A parameter the request did not carry is not sent as an empty one, which the endpoint would read as stated.
-    /// </summary>
+    // The endpoint would read an empty parameter as stated
     [Fact]
     public void Address_LeavesOutWhatTheRequestDidNotCarry()
     {

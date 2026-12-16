@@ -17,10 +17,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <remarks>
-/// A host keeping the registrations of dynamic client registration in a store of its own, told the tenant of each
-/// call.
-/// </remarks>
 public partial class MultiTenancyRegistrationTests
 {
     private const string GlobexIssuer = "https://auth.example.com/tenants/globex";
@@ -41,9 +37,6 @@ public partial class MultiTenancyRegistrationTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// The host's store keeps the registrations whether the host registers it before or after the server's services.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -58,10 +51,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(("acme", "1", "APP"), Assert.Single(registrations.Held.Keys));
     }
 
-    /// <summary>
-    /// A host registering no store of its own finds none under the contract: the server keeps the registrations in
-    /// memory without offering that store as the host's.
-    /// </summary>
     [Fact]
     public async Task AHostWithoutAStore_FindsNoneUnderTheContract_AndRegistrationsAreKept()
     {
@@ -85,10 +74,6 @@ public partial class MultiTenancyRegistrationTests
 
     private static RegisteredClient Registration(string clientId) => new(new ClientInfo(clientId), "jti");
 
-    /// <summary>
-    /// A registration made at one tenant goes to the host's store under that tenant, is found there, and is not
-    /// found at another tenant.
-    /// </summary>
     [Fact]
     public async Task ARegistration_IsKeptInTheHostsStoreUnderItsTenant_AndUnknownToAnother()
     {
@@ -107,10 +92,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Null(await manager.TryFindRegisteredClientAsync(Entered(provider), "app"));
     }
 
-    /// <summary>
-    /// A host's store holding ids regardless of case answers a lookup under another spelling with the registration,
-    /// and the server takes it for none, leaving it held.
-    /// </summary>
+    // A host's store may compare ids regardless of case: a hit under another spelling is no hit
     [Fact]
     public async Task ARegistrationTheHostsStoreAnswersUnderAnotherSpelling_IsNotFound()
     {
@@ -127,9 +109,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.True((await clients.FindClientAsync(Entered(provider), "app")).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A tenant created again under an id finds none of the registrations made at the creation before it.
-    /// </summary>
     [Fact]
     public async Task ATenantCreatedAgain_FindsNoneOfTheEarlierCreationsRegistrations()
     {
@@ -144,10 +123,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.False((await clients.FindClientAsync(Entered(provider), "app")).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The definition's client is served over a registration under its id, which stays in the host's store until a
-    /// request meets it, and is then removed and not found.
-    /// </summary>
+    // The shadowed registration stays in the host's store until a request meets it
     [Fact]
     public async Task AConfiguredClient_IsServedOverARegistration_WhichIsRemovedFromTheHostsStoreWhenMet()
     {
@@ -168,10 +144,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Empty(registrations.Held);
     }
 
-    /// <summary>
-    /// A call to the host's store that never returns holds up no configured client: a configured client is served
-    /// without asking the store.
-    /// </summary>
     [Fact]
     public async Task AHostsStoreThatHangs_HoldsUpNoConfiguredClient()
     {
@@ -186,9 +158,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.True(found.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A registration is changed and removed in the host's store, under its tenant.
-    /// </summary>
     [Fact]
     public async Task ARegistration_IsChangedAndRemovedInTheHostsStore()
     {
@@ -207,10 +176,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Empty(registrations.Held);
     }
 
-    /// <summary>
-    /// The settings own the ids they configure, so an addition under one is answered as not made and not kept in the
-    /// host's store.
-    /// </summary>
+    // The settings own the ids they configure
     [Fact]
     public async Task ARegistrationUnderAConfiguredId_IsNotKeptInTheHostsStore()
     {

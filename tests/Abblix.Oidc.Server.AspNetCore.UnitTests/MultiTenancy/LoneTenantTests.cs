@@ -15,11 +15,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <summary>
-/// The one tenant of the options is served without <c>UseMultiTenancy()</c> only while it is one and at the root of
-/// its host: several tenants need the call even when each is at the root of a host of its own, since each request is
-/// matched to one by its address.
-/// </summary>
+// Several tenants need UseMultiTenancy() even each at its host's root: a request is matched by its address
 public class LoneTenantTests
 {
     [Theory]

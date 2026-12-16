@@ -12,12 +12,10 @@ using Moq;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests;
 
-/// <summary>
-/// The tenant a test's request is served by, where the test is about something other than the tenants.
-/// </summary>
+// For a test about something other than the tenants
 internal static class TestTenantAccess
 {
-    /// <summary>The id of the tenant, which is also the partition of its keys.</summary>
+    // Also the partition of the tenant's keys
     public const string Main = "main";
 
     private static readonly TenantContext MainContext = new()
@@ -25,6 +23,5 @@ internal static class TestTenantAccess
         Tenant = new TenantDefinition { Id = Main, Issuer = new Uri("https://auth.example.com") },
     };
 
-    /// <summary>Tells every request it is served by the tenant <see cref="Main"/>.</summary>
     public static ITenantAccessor UnderMain => Mock.Of<ITenantAccessor>(accessor => accessor.Current == MainContext);
 }

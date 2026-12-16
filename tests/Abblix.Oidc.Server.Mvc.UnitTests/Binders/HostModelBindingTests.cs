@@ -22,16 +22,13 @@ using TokenRequest = Abblix.Oidc.Server.Mvc.Model.TokenRequest;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Binders;
 
-/// <summary>
-/// The package is installed into a host's own MVC application, so it changes how its own request models bind and
-/// nothing else: a host's model binds as it would without the package.
-/// </summary>
+// The package is installed into a host's MVC application, so it must not change how the host's models bind
 public class HostModelBindingTests
 {
     private static readonly IServiceProvider Services =
         new ServiceCollection().AddLogging().AddOidcMvc().BuildServiceProvider();
 
-    /// <summary>The same application without this package.</summary>
+    // The same application without this package
     private static readonly IServiceProvider PlainMvc =
         new ServiceCollection().AddLogging().AddMvc().Services.BuildServiceProvider();
 
@@ -39,7 +36,6 @@ public class HostModelBindingTests
     public void ARequiredPropertyOfAHostModelIsNotMadeBindingRequired()
         => Assert.False(MetadataFor(typeof(HostModel), nameof(HostModel.Name)).IsBindingRequired);
 
-    /// <summary>Every required parameter of this package's models, each from its own generated model.</summary>
     [Theory]
     [InlineData(typeof(TokenRequest), nameof(TokenRequest.GrantType))]
     [InlineData(typeof(IntrospectionRequest), nameof(IntrospectionRequest.Token))]
@@ -53,10 +49,7 @@ public class HostModelBindingTests
             BinderFor(PlainMvc, typeof(HostModel), nameof(HostModel.Languages)).GetType(),
             BinderFor(Services, typeof(HostModel), nameof(HostModel.Languages)).GetType());
 
-    /// <summary>
-    /// ui_locales is "a space-separated list of BCP47 language tag values" (OIDC Core 1.0 section 3.1.2.1), which the
-    /// package's own culture binding reads into one culture per tag.
-    /// </summary>
+    // ui_locales is "a space-separated list of BCP47 language tag values" (OIDC Core 1.0 section 3.1.2.1)
     [Fact]
     public async Task UiLocalesOfAPackageModelIsReadAsASpaceSeparatedList()
     {
@@ -104,7 +97,6 @@ public class HostModelBindingTests
         });
     }
 
-    /// <summary>A model a host declares itself.</summary>
     public sealed class HostModel
     {
         [Required]

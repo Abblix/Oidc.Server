@@ -15,17 +15,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-/// <summary>
-/// Runs an <see cref="ActionResult"/> the way MVC does and reports what reached the wire.
-/// </summary>
-/// <remarks>
-/// Inspecting the returned object is not enough here: a header this adapter attaches lives in a decorator that
-/// only applies it while executing, so a test that reads the object sees the status and misses the header
-/// entirely. Executing also puts the decorator itself under test, which is where the header logic actually is.
-/// </remarks>
+// Executed rather than inspected: the headers are applied by a decorator only while the result executes
 internal static class ActionResultRunner
 {
-    /// <summary>What the client would have received: the status line, the headers and the body.</summary>
     internal sealed record Response(int StatusCode, IHeaderDictionary Headers, string Body);
 
     internal static async Task<Response> RunAsync(ActionResult result)
@@ -45,10 +37,7 @@ internal static class ActionResultRunner
         return Capture(context, body);
     }
 
-    /// <summary>
-    /// Runs a result through the synchronous <see cref="ActionResult.ExecuteResult"/> entry point instead of the
-    /// asynchronous one. Only results that write without awaiting can take this path.
-    /// </summary>
+    // Only results that write without awaiting can take the synchronous path
     internal static Response Run(ActionResult result)
     {
         var services = new ServiceCollection();

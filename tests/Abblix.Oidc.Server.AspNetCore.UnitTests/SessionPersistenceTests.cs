@@ -19,11 +19,6 @@ using Moq;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests;
 
-/// <summary>
-/// A host states at sign-in whether the session survives a browser restart, and the cookie is written so: a first
-/// sign-in stating nothing starts a browser session, a repeat sign-in of the same end user stating nothing keeps what
-/// the session had, and only an explicit choice changes it.
-/// </summary>
 public class SessionPersistenceTests
 {
     private const string Scheme = CookieAuthenticationDefaults.AuthenticationScheme;
@@ -78,7 +73,6 @@ public class SessionPersistenceTests
         AuthenticationTime: DateTimeOffset.FromUnixTimeSeconds(1_700_000_000),
         IdentityProvider: "TestProvider");
 
-    /// <summary>Starts the next request on the same cookie.</summary>
     private void NextRequest() => _httpContext.Items.Clear();
 
     [Fact]
@@ -98,10 +92,7 @@ public class SessionPersistenceTests
         Assert.Null(_cookieProperties.ExpiresUtc);
     }
 
-    /// <summary>
-    /// The persistence a session was written with is what the next request reads, with its authentication time, so
-    /// a check of the time since the last real sign-in treats a persistent session as it treats a browser one.
-    /// </summary>
+    // The authentication time comes back too, so a check of the time since sign-in treats both kinds alike
     [Fact]
     public async Task APersistentSession_IsReadBackWithItsExpiryAndAuthenticationTime()
     {
@@ -114,11 +105,8 @@ public class SessionPersistenceTests
         Assert.Equal(Session().AuthenticationTime, read.AuthenticationTime);
     }
 
-    /// <summary>
-    /// A re-authentication or a step-up page never shows the choice, so a sign-in of the same end user stating nothing
-    /// keeps the session persistent and as long as it was, counted from the repeat sign-in: kept with its old end and a
-    /// new issue time instead, a handler renewing it with activity would renew it only by what was left.
-    /// </summary>
+    // A re-authentication page never shows the choice. Counting from the repeat sign-in keeps a sliding handler
+    // from renewing only by what was left.
     [Fact]
     public async Task ARepeatSignInStatingNothing_KeepsTheSessionsLength()
     {
@@ -134,10 +122,7 @@ public class SessionPersistenceTests
         Assert.Equal(renewedUntil, Assert.IsType<SessionPersistence.Persistent>(result.Session.Persistence).ExpiresAt);
     }
 
-    /// <summary>
-    /// A handler that reports a persistent cookie with no expiry, as one keeping its tickets elsewhere may, is read as
-    /// nothing stated, and a repeat sign-in leaves the expiry to that handler again.
-    /// </summary>
+    // A handler keeping its tickets elsewhere may report a persistent cookie with no expiry
     [Fact]
     public async Task APersistentCookieWithNoExpiry_IsWrittenAgainWithNone()
     {
@@ -165,10 +150,6 @@ public class SessionPersistenceTests
         Assert.Null(_cookieProperties.ExpiresUtc);
     }
 
-    /// <summary>
-    /// Somebody else signing in over a persistent session starts their own: what the replaced end user chose is not
-    /// theirs to inherit.
-    /// </summary>
     [Fact]
     public async Task AnotherEndUserSigningInStatingNothing_StartsABrowserSession()
     {

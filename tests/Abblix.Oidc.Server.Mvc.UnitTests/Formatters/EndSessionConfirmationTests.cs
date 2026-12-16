@@ -20,11 +20,6 @@ using Microsoft.AspNetCore.Routing;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
-/// <summary>
-/// Where a logout the end user has to confirm sends the browser: to the tenant's confirmation page when it names one,
-/// a relative one resolved as the tenant's other pages are, and otherwise nowhere, the answer carrying the issued value
-/// for a page of the host's own.
-/// </summary>
 public class EndSessionConfirmationTests
 {
     private const string Issued = "issued-confirmation";
@@ -32,10 +27,6 @@ public class EndSessionConfirmationTests
 
     private static readonly EndSessionRequest Request = new() { ClientId = "the-client", State = "the-state" };
 
-    /// <summary>
-    /// A relative page is resolved by the adapter's resolver, an absolute one is used as it is, and the redirect
-    /// carries the request and the issued value, with no referrer.
-    /// </summary>
     [Theory]
     [InlineData("/logout-confirmation", TenantBase + "/logout-confirmation")]
     [InlineData("https://pages.example.com/confirm", "https://pages.example.com/confirm")]
@@ -59,9 +50,7 @@ public class EndSessionConfirmationTests
         Assert.Equal("no-referrer", sent.Headers["Referrer-Policy"].ToString());
     }
 
-    /// <summary>
-    /// A tenant naming no page gets the error a host's own page reads the issued value from.
-    /// </summary>
+    // Without a page, the host's own page reads the issued value from the error
     [Fact]
     public async Task WithoutAPage_TheAnswerCarriesTheIssuedValue()
     {
@@ -84,13 +73,11 @@ public class EndSessionConfirmationTests
             }),
             new UnderTheTenant());
 
-    /// <summary>Tells every request it is served by <paramref name="tenant"/>.</summary>
     private sealed class ServedBy(TenantDefinition tenant) : ITenantAccessor
     {
         public TenantContext Current { get; } = new() { Tenant = tenant };
     }
 
-    /// <summary>Resolves a relative page under the tenant's base, as the request's own address would.</summary>
     private sealed class UnderTheTenant : IUriResolver
     {
         public Uri Content(string path) => new(TenantBase + path);

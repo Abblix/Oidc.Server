@@ -26,18 +26,15 @@ public partial class MultiTenancyRegistrationTests
 {
     private const string KeyEncryptionKeyName = "kek";
 
-    /// <summary>
-    /// A key ring store keeping its entries in memory, shared by every ring of one container.
-    /// </summary>
+    // In memory and shared by every ring of one container
     private sealed class MemoryKeyRingStore : IKeyRingStore
     {
         private readonly Lock _entriesLock = new();
         private readonly List<StoredKey> _entries = [];
 
-        /// <summary>How many times the store was read.</summary>
         public int Loads { get; private set; }
 
-        /// <summary>The prefix of the entries whose removal fails, as a store losing them mid-way.</summary>
+        // The prefix of the entries whose removal fails
         public string? FailingRemovals { get; set; }
 
         public Task<IReadOnlyList<StoredKey>> LoadAsync(CancellationToken cancellationToken)
@@ -73,10 +70,7 @@ public partial class MultiTenancyRegistrationTests
         }
     }
 
-    /// <summary>
-    /// A container minting its keys for real: each ring seals what it mints to a key-encryption key a stub custodian
-    /// holds, and keeps it in a store in memory.
-    /// </summary>
+    // Each ring mints for real, sealing to a key-encryption key a stub custodian holds
     private static ServiceProvider MintingRealKeys(
         ChangingTenantStore? store,
         IReadOnlyDictionary<string, IReadOnlyList<JsonWebKey>>? adoptedKeys = null,
@@ -133,10 +127,7 @@ public partial class MultiTenancyRegistrationTests
         return rsa.Decrypt(encryptedKey, padding);
     }
 
-    /// <summary>
-    /// A tenant the host adds to its own store while the server runs signs with a key of its own once the store is
-    /// read again, with no restart: the server mints its first key before it starts serving the tenant.
-    /// </summary>
+    // The server mints a tenant's first key before it starts serving it
     [Fact]
     public async Task ATenantAddedToTheHostsStore_SignsWithAKeyOfItsOwn_OnceTheStoreIsReadAgain()
     {
@@ -158,10 +149,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotEqual(Assert.Single(atAcme).KeyId, Assert.Single(atGlobex).KeyId);
     }
 
-    /// <summary>
-    /// A tenant the host removes from its store is no longer rotated once the store is read again, while a request
-    /// that began before still finds its keys.
-    /// </summary>
     [Fact]
     public async Task ATenantRemovedFromTheHostsStore_IsNoLongerKept_OnceTheStoreIsReadAgain()
     {
@@ -185,10 +172,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Single(stillHeld);
     }
 
-    /// <summary>
-    /// The ring of a tenant the store no longer holds, its keys with it, is let go once the tenant is released; until
-    /// then a request still holding the tenant signs with it.
-    /// </summary>
     [Fact]
     public async Task TheRingOfAReleasedTenant_IsLetGo()
     {
@@ -207,10 +190,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Throws<InvalidOperationException>(() => rings.For("acme"));
     }
 
-    /// <summary>
-    /// The keys minted for a released tenant are deleted from the key ring's store when it is closed, while another
-    /// tenant's stay.
-    /// </summary>
     [Fact]
     public async Task TheKeysOfAReleasedTenant_AreDeletedFromTheStore()
     {
@@ -232,10 +211,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(left, IsOf("globex"));
     }
 
-    /// <summary>
-    /// A creation of a tenant released while a later creation under the same id is served loses its keys alone: each
-    /// creation mints into a partition of its own generation.
-    /// </summary>
+    // Each creation of a tenant mints into a partition of its own generation
     [Fact]
     public async Task TheKeysOfAReleasedCreation_AreDeleted_AndTheNextCreationsStay()
     {
@@ -258,10 +234,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(left, IsOf("acme~2"));
     }
 
-    /// <summary>
-    /// A tenant refused for an id that spells another tenant's partition is never opened, so releasing it deletes
-    /// nothing, and the tenant whose partition its id spells keeps its keys.
-    /// </summary>
+    // A tenant whose id spells another's partition is refused and never opened
     [Fact]
     public async Task ReleasingATenantWhoseIdSpellsAnothersPartition_LeavesThatPartitionsKeys()
     {
@@ -281,10 +254,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(await keyStore.LoadAsync(TestContext.Current.CancellationToken), IsOf("acme~1"));
     }
 
-    /// <summary>
-    /// The tenants one reading releases are deleted from the key ring's store with one read of it, however many they
-    /// are.
-    /// </summary>
     [Fact]
     public async Task TheTenantsOfOneReading_AreDeletedWithOneReadOfTheStore()
     {
@@ -305,10 +274,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Empty(await keyStore.LoadAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A partition whose entries cannot be removed is reported for its own tenant, and the other tenants' entries are
-    /// removed all the same.
-    /// </summary>
     [Fact]
     public async Task APartitionThatCannotBeDeleted_IsReportedForItsTenant_AndTheOthersDeleted()
     {
@@ -328,10 +293,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.DoesNotContain(left, IsOf("acme"));
     }
 
-    /// <summary>
-    /// A deletion stopped before it began asks the store nothing, so a store that ignores the token keeps every
-    /// partition, and each tenant is reported not closed.
-    /// </summary>
+    // A store may ignore the token, so a stopped deletion must not ask it at all
     [Fact]
     public async Task ADeletionAlreadyStopped_RemovesNothing_AndReportsEveryTenant()
     {
@@ -354,9 +316,6 @@ public partial class MultiTenancyRegistrationTests
     private static Predicate<StoredKey> IsOf(string partition)
         => entry => entry.Id.StartsWith(partition + ".", StringComparison.Ordinal);
 
-    /// <summary>
-    /// Keys adopted into the tenant's part of the ring are served by that tenant and no other.
-    /// </summary>
     [Fact]
     public async Task KeysAdoptedIntoATenantsPartition_AreServedByThatTenantAlone()
     {
@@ -379,10 +338,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.DoesNotContain(atGlobex, key => key.KeyId == adopted.KeyId);
     }
 
-    /// <summary>
-    /// Keys adopted into the unnamed part of the ring would be served by no tenant, so the server refuses to start
-    /// with them, its store empty or not.
-    /// </summary>
+    // No tenant is served from the unnamed partition, so keys adopted there refuse the start
     [Fact]
     public async Task KeysAdoptedIntoTheUnnamedPartition_RefuseTheStart()
     {
@@ -396,11 +352,7 @@ public partial class MultiTenancyRegistrationTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => StartLikeTheHostAsync(provider));
     }
 
-    /// <summary>
-    /// Keys adopted into a partition no tenant of the server's settings is kept in would be served by no tenant, so the
-    /// server refuses to start with them when its tenants are only those; adopted into a declared tenant's partition,
-    /// it starts.
-    /// </summary>
+    // With only declared tenants, a partition none of them is kept in would serve no one
     [Theory]
     [InlineData("initech")]
     [InlineData("acme~1")]
@@ -418,11 +370,7 @@ public partial class MultiTenancyRegistrationTests
     private static Dictionary<string, IReadOnlyList<JsonWebKey>> AdoptedInto(string partition)
         => new() { [partition] = [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)] };
 
-    /// <summary>
-    /// Keys adopted into a partition no tenant is kept in are refused before any tenant's partition mints its first
-    /// key, with the server registered before the key ring as well, so a host that fixes the adoption still has its
-    /// keys taken on the next start.
-    /// </summary>
+    // Refused before any partition mints, so a host fixing the adoption still has its keys taken on restart
     [Fact]
     public async Task KeysAdoptedIntoAPartitionNoTenantIsKeptIn_AreRefusedBeforeAnyKeyIsMinted()
     {
@@ -433,11 +381,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Empty(await provider.GetRequiredService<IKeyRingStore>().LoadAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A host that reads the catalog before it starts opens its tenants' partitions then, so keys adopted where no
-    /// partition will take them are refused at that read, before any partition mints a key: into a partition no tenant
-    /// of the settings is kept in, or into the unnamed one when the tenants come from a store of the host's own.
-    /// </summary>
+    // Reading the catalog before start opens the partitions, so a misplaced adoption is refused at that read
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -456,10 +400,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Empty(await provider.GetRequiredService<IKeyRingStore>().LoadAsync(ct));
     }
 
-    /// <summary>
-    /// Starts the hosted services as the host does: every one's <see cref="IHostedLifecycleService.StartingAsync"/>
-    /// before any one's <see cref="IHostedService.StartAsync"/>.
-    /// </summary>
+    // The host calls every StartingAsync before any StartAsync
     private static async Task StartLikeTheHostAsync(IServiceProvider provider)
     {
         var ct = TestContext.Current.CancellationToken;

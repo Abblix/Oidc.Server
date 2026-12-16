@@ -23,12 +23,6 @@ using UserInfoRequest = Abblix.Oidc.Server.Model.UserInfoRequest;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
-/// <summary>
-/// The status the UserInfo endpoint, a protected resource, gives each error code RFC 6750 section 3.1 defines.
-/// </summary>
-/// <remarks>
-/// The twin of the Minimal API suite's <c>UserInfoResponseFormatterTests</c>.
-/// </remarks>
 public class UserInfoResponseFormatterTests
 {
     private static async Task<ActionResultRunner.Response> FormatErrorAsync(string errorCode)
@@ -48,11 +42,8 @@ public class UserInfoResponseFormatterTests
         return await ActionResultRunner.RunAsync(await formatter.FormatResponseAsync(new UserInfoRequest(), response));
     }
 
-    /// <summary>
-    /// RFC 6750 section 3.1, invalid_token: "The access token provided is expired, revoked, malformed, or invalid for
-    /// other reasons". A response the token's client cannot be sent, its key set holding only keys its profile forbids,
-    /// is answered so with 401 rather than as a server error.
-    /// </summary>
+    // A response the client's key set cannot receive under its profile is invalid_token (RFC 6750 section
+    // 3.1), answered 401 rather than as a server error
     [Fact]
     public async Task A_response_the_clients_key_set_cannot_receive_is_an_invalid_token()
     {
@@ -85,10 +76,8 @@ public class UserInfoResponseFormatterTests
         Assert.DoesNotContain("error", dpop.Parameters.Keys);
     }
 
-    /// <summary>
-    /// RFC 6750 section 3.1: invalid_request is answered with 400, invalid_token with 401. A client answered 401 for
-    /// a token sent the way its security profile refuses would renew the token and send it the same way again.
-    /// </summary>
+    // RFC 6750 section 3.1: a client answered 401 for a token sent the way its security profile refuses would
+    // renew the token and send it the same way again
     [Theory]
     [InlineData(ErrorCodes.InvalidRequest, StatusCodes.Status400BadRequest)]
     [InlineData(ErrorCodes.InvalidToken, StatusCodes.Status401Unauthorized)]
@@ -99,11 +88,8 @@ public class UserInfoResponseFormatterTests
         Assert.Equal(expectedStatusCode, response.StatusCode);
     }
 
-    /// <summary>
-    /// OpenID Connect Core 1.0 section 5.3.2: "The response MAY be encrypted without also being signed", and "If the
-    /// UserInfo Response is signed and/or encrypted, then the Claims are returned in a JWT". A client that registered
-    /// userinfo_encrypted_response_alg alone is answered with a JWT, not the plain document.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 5.3.2: "The response MAY be encrypted without also being signed", and it
+    // is then a JWT
     [Fact]
     public async Task An_encrypted_only_response_is_a_jwt()
     {
@@ -133,12 +119,7 @@ public class UserInfoResponseFormatterTests
         Assert.Equal(MediaTypes.Jwt, content.ContentType);
     }
 
-    /// <summary>
-    /// The response a client that registered userinfo_encrypted_response_alg alone receives is the claims encrypted to
-    /// its key, as RFC 7519 section 3 has an encrypted JWT ("the JWT Claims Set being the plaintext encrypted by the
-    /// JWE"), with no unsigned JWS inside: the client opens it with its own key and reads the claims, and this
-    /// library's validator accepts it where signatures are not required.
-    /// </summary>
+    // RFC 7519 section 3: the claims set is the plaintext of an encrypted JWT, with no unsigned JWS inside
     [Fact]
     public async Task An_encrypted_only_response_opens_with_the_clients_key()
     {

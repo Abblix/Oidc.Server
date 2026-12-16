@@ -12,29 +12,10 @@ using Abblix.Oidc.Server.Mvc.Binders;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Binders;
 
-/// <summary>
-/// What the model binders do with a value they cannot turn into the model, and with the ordinary value they
-/// can.
-/// </summary>
-/// <remarks>
-/// Each of these binders converts one protocol parameter, and each has a path for a value it cannot use. Those
-/// paths had no test in either direction: neither that the binder refuses, nor that a good value still binds.
-/// Both halves matter and for opposite reasons - a binder that accepted an unusable value would hand the
-/// endpoint a half-built request to act on, and one that refused a good value would reject conforming clients.
-///
-/// Two distinct refusals live here, and they were easy to conflate. A parameter that arrives more than once -
-/// which OpenID Connect Core 1.0 section 3.1.2.1 forbids - does NOT reach the binder as an absent value:
-/// StringValues joins multiple entries with a comma, so "en-US" and "fr-FR" arrive as the single string
-/// "en-US,fr-FR" (measured), and the binder refuses it by failing to parse. The absent-value path is reached
-/// only by a value provider holding no entries at all. Asserting the first and claiming to have covered the
-/// second is exactly the mistake these tests were rewritten to stop making.
-/// </remarks>
+// A repeated parameter reaches the binder joined by a comma ("en-US,fr-FR"), not as absent: the absent path
+// needs a value provider with no entries at all.
 public class ModelBinderRefusalTests
 {
-    /// <summary>
-    /// The locale binder handles the parameter as a single culture, an array, or a list - three separate
-    /// conversions, each reached by the model type the endpoint declares.
-    /// </summary>
     [Fact]
     public async Task The_locale_binder_converts_a_single_culture_an_array_and_a_list()
     {
@@ -53,10 +34,7 @@ public class ModelBinderRefusalTests
         Assert.Equal(["en-US", "fr-FR"], Assert.IsType<List<CultureInfo>>(list.Model).Select(c => c.Name));
     }
 
-    /// <summary>
-    /// A tag naming no language, one .NET builds a nameless culture from or one it does not know, is recorded as a
-    /// failure, as the request object path refuses it.
-    /// </summary>
+    // .NET builds a nameless culture from some tags and does not know others; neither names a language
     [Theory]
     [InlineData("und")]
     [InlineData("en und")]
@@ -71,9 +49,6 @@ public class ModelBinderRefusalTests
         Assert.False(outcome.ModelState.IsValid);
     }
 
-    /// <summary>
-    /// A list of spaces alone names no tag and binds as an empty list, as the other two paths read it.
-    /// </summary>
     [Fact]
     public async Task The_locale_binder_binds_spaces_alone_as_an_empty_list()
     {
@@ -83,9 +58,6 @@ public class ModelBinderRefusalTests
         Assert.Empty(Assert.IsType<CultureInfo[]>(outcome.Model));
     }
 
-    /// <summary>
-    /// A single culture a host's own action binds is held to the same check as a list.
-    /// </summary>
     [Fact]
     public async Task The_locale_binder_records_a_failure_for_a_single_tag_naming_no_language()
     {
@@ -95,11 +67,7 @@ public class ModelBinderRefusalTests
         Assert.False(outcome.ModelState.IsValid);
     }
 
-    /// <summary>
-    /// Asking for one culture and receiving two: the two arrive joined, no culture is named "en-US,fr-FR", and
-    /// the binder records the failure instead of binding one of them. Which one it might have picked is the
-    /// point - a silent choice here decides the language the end user is shown.
-    /// </summary>
+    // Silently picking one of two would decide the language the end user is shown
     [Fact]
     public async Task The_locale_binder_records_a_failure_when_one_culture_is_expected_and_two_arrive()
     {
@@ -110,17 +78,7 @@ public class ModelBinderRefusalTests
         Assert.False(outcome.ModelState.IsValid);
     }
 
-    /// <summary>
-    /// With no value at all the binder leaves the model unset and records nothing - an omitted optional
-    /// parameter simply stays absent, and recording an error would turn every omission into a rejected request.
-    /// </summary>
-    /// <remarks>
-    /// The absence is handled by the base binder, before the parameter-specific conversion runs: it returns as
-    /// soon as the value provider reports nothing, so the conversion never sees an empty value. That is
-    /// asserted here through the model state, which stays untouched precisely because the value was never
-    /// recorded - and it is the reason each of these three binders carries an unreachable "no value" guard of
-    /// its own. Measured rather than assumed: with the guards in place, this case leaves them untaken.
-    /// </remarks>
+    // Recording an error for an absent value would turn every omitted optional parameter into a rejected request
     [Fact]
     public async Task A_binder_given_no_value_leaves_the_model_unset_and_records_nothing()
     {
@@ -139,11 +97,7 @@ public class ModelBinderRefusalTests
         }
     }
 
-    /// <summary>
-    /// The JSON-valued parameters - <c>claims</c> among them - go through a binder that deserializes. Two
-    /// values joined by a comma are not a JSON document, so the request is refused rather than acted on as a
-    /// claims request the client did not make.
-    /// </summary>
+    // Two values joined by a comma are not a JSON document, so a claims request the client never made is refused
     [Fact]
     public async Task The_json_binder_deserializes_one_value_and_records_a_failure_when_two_arrive()
     {
@@ -158,11 +112,7 @@ public class ModelBinderRefusalTests
         Assert.False(repeated.ModelState.IsValid);
     }
 
-    /// <summary>
-    /// The lifetime parameters arrive as a count of seconds. Two of them joined are not a number, and this
-    /// refusal matters beyond binding: a lifetime picked from two candidates is a token living longer than the
-    /// client asked for.
-    /// </summary>
+    // A lifetime picked from two candidates could make a token live longer than the client asked for
     [Fact]
     public async Task The_seconds_binder_converts_one_value_and_records_a_failure_when_two_arrive()
     {
@@ -177,11 +127,8 @@ public class ModelBinderRefusalTests
         Assert.False(repeated.ModelState.IsValid);
     }
 
-    /// <summary>
-    /// The authorization header binder keeps every line as received, a line the credentials grammar rejects
-    /// included: the field is not a list (RFC 9110 sections 11.6.2 and 5.3), so the lines are neither joined nor
-    /// judged here, and the core model reads credentials from a single line only.
-    /// </summary>
+    // The Authorization field is not a list (RFC 9110 sections 11.6.2 and 5.3), so lines are neither joined
+    // nor judged here
     [Theory]
     [InlineData("Bearer some-token")]
     [InlineData("=bad")]

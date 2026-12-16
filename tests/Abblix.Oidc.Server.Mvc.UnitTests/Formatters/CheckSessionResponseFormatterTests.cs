@@ -17,95 +17,63 @@ using Microsoft.AspNetCore.Routing;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
-/// <summary>
-/// Unit tests for <see cref="CheckSessionResponseFormatter"/> verifying Content Security Policy
-/// header generation and nonce handling for the check_session_iframe.
-/// </summary>
 public partial class CheckSessionResponseFormatterTests
 {
     private const string CookieName = "test_session";
     private const string NoncePlaceholder = "{{nonce}}";
 
-    /// <summary>
-    /// Verifies that executing the formatted result sets a Content-Security-Policy header.
-    /// CSP is required to protect the check session iframe from XSS attacks.
-    /// </summary>
     [Fact]
     public async Task FormatResponseAsync_WhenExecuted_SetsCspHeader()
     {
-        // Arrange
         var formatter = new CheckSessionResponseFormatter();
         var response = CreateCheckSessionResponse();
         var actionResult = await formatter.FormatResponseAsync(response);
         var context = CreateActionContext();
 
-        // Act
         await actionResult.ExecuteResultAsync(context);
 
-        // Assert
         Assert.True(context.HttpContext.Response.Headers.ContainsKey("Content-Security-Policy"));
     }
 
-    /// <summary>
-    /// Verifies that CSP header contains default-src 'none' directive.
-    /// This denies all resources by default, requiring explicit allowlisting.
-    /// </summary>
     [Fact]
     public async Task FormatResponseAsync_CspContainsDefaultSrcNone()
     {
-        // Arrange
         var formatter = new CheckSessionResponseFormatter();
         var response = CreateCheckSessionResponse();
         var actionResult = await formatter.FormatResponseAsync(response);
         var context = CreateActionContext();
 
-        // Act
         await actionResult.ExecuteResultAsync(context);
 
-        // Assert
         var csp = context.HttpContext.Response.Headers["Content-Security-Policy"].ToString();
         Assert.Contains("default-src 'none'", csp);
     }
 
-    /// <summary>
-    /// Verifies that CSP header contains script-src with nonce.
-    /// Nonce allows the inline script while blocking all other scripts.
-    /// </summary>
     [Fact]
     public async Task FormatResponseAsync_CspContainsScriptSrcWithNonce()
     {
-        // Arrange
         var formatter = new CheckSessionResponseFormatter();
         var response = CreateCheckSessionResponse();
         var actionResult = await formatter.FormatResponseAsync(response);
         var context = CreateActionContext();
 
-        // Act
         await actionResult.ExecuteResultAsync(context);
 
-        // Assert
         var csp = context.HttpContext.Response.Headers["Content-Security-Policy"].ToString();
         Assert.Matches(ScriptSrcNoncePattern(), csp);
     }
 
-    /// <summary>
-    /// Verifies that nonce in CSP matches nonce in HTML script tag.
-    /// Mismatch would cause the browser to block the script.
-    /// </summary>
     [Fact]
     public async Task FormatResponseAsync_NonceInCspMatchesNonceInHtml()
     {
-        // Arrange
         var htmlTemplate = $"<script nonce=\"{NoncePlaceholder}\">console.log('test');</script>";
         var formatter = new CheckSessionResponseFormatter();
         var response = new CheckSessionResponse(htmlTemplate, CookieName);
         var actionResult = await formatter.FormatResponseAsync(response);
         var context = CreateActionContext();
 
-        // Act
         await actionResult.ExecuteResultAsync(context);
 
-        // Assert
         var csp = context.HttpContext.Response.Headers["Content-Security-Policy"].ToString();
         var html = GetResponseBody(context);
 
@@ -117,25 +85,18 @@ public partial class CheckSessionResponseFormatterTests
         Assert.Equal(cspNonceMatch.Groups[1].Value, htmlNonceMatch.Groups[1].Value);
     }
 
-    /// <summary>
-    /// Verifies that different executions of the same ActionResult produce different nonces.
-    /// Nonce must be unique per request for security.
-    /// </summary>
     [Fact]
     public async Task FormatResponseAsync_GeneratesUniqueNoncePerExecution()
     {
-        // Arrange
         var formatter = new CheckSessionResponseFormatter();
         var response = CreateCheckSessionResponse();
         var actionResult = await formatter.FormatResponseAsync(response);
         var context1 = CreateActionContext();
         var context2 = CreateActionContext();
 
-        // Act
         await actionResult.ExecuteResultAsync(context1);
         await actionResult.ExecuteResultAsync(context2);
 
-        // Assert
         var csp1 = context1.HttpContext.Response.Headers["Content-Security-Policy"].ToString();
         var csp2 = context2.HttpContext.Response.Headers["Content-Security-Policy"].ToString();
 
@@ -145,68 +106,49 @@ public partial class CheckSessionResponseFormatterTests
         Assert.NotEqual(nonce1, nonce2);
     }
 
-    /// <summary>
-    /// Verifies that the nonce placeholder is replaced in HTML content.
-    /// The {{nonce}} placeholder must be replaced with actual nonce value.
-    /// </summary>
     [Fact]
     public async Task FormatResponseAsync_ReplacesNoncePlaceholder()
     {
-        // Arrange
         var htmlTemplate = $"<script nonce=\"{NoncePlaceholder}\">test</script>";
         var formatter = new CheckSessionResponseFormatter();
         var response = new CheckSessionResponse(htmlTemplate, CookieName);
         var actionResult = await formatter.FormatResponseAsync(response);
         var context = CreateActionContext();
 
-        // Act
         await actionResult.ExecuteResultAsync(context);
 
-        // Assert
         var html = GetResponseBody(context);
         Assert.DoesNotContain(NoncePlaceholder, html);
     }
 
-    /// <summary>
-    /// Verifies that nonce is base64-encoded.
-    /// Base64 encoding is required for CSP nonce values.
-    /// </summary>
     [Fact]
     public async Task FormatResponseAsync_NonceIsBase64Encoded()
     {
-        // Arrange
         var formatter = new CheckSessionResponseFormatter();
         var response = CreateCheckSessionResponse();
         var actionResult = await formatter.FormatResponseAsync(response);
         var context = CreateActionContext();
 
-        // Act
         await actionResult.ExecuteResultAsync(context);
 
-        // Assert
         var csp = context.HttpContext.Response.Headers["Content-Security-Policy"].ToString();
         var nonceMatch = Regex.Match(csp, @"'nonce-([A-Za-z0-9+/=]+)'");
         Assert.True(nonceMatch.Success);
 
         var nonce = nonceMatch.Groups[1].Value;
-        // Verify it's valid base64 by attempting to decode
         var bytes = Convert.FromBase64String(nonce);
-        Assert.Equal(16, bytes.Length); // 16 bytes = 128 bits of randomness
+        // 128 bits of randomness
+        Assert.Equal(16, bytes.Length);
     }
 
-    /// <summary>
-    /// Verifies that the same ActionResult can be executed multiple times.
-    /// This confirms caching compatibility - the ActionResult acts as a template.
-    /// </summary>
+    // The formatted result is cached, so it must execute more than once
     [Fact]
     public async Task FormatResponseAsync_ActionResultIsReusable()
     {
-        // Arrange
         var formatter = new CheckSessionResponseFormatter();
         var response = CreateCheckSessionResponse();
         var actionResult = await formatter.FormatResponseAsync(response);
 
-        // Act - Execute same result multiple times
         var context1 = CreateActionContext();
         var context2 = CreateActionContext();
         var context3 = CreateActionContext();
@@ -215,7 +157,6 @@ public partial class CheckSessionResponseFormatterTests
         await actionResult.ExecuteResultAsync(context2);
         await actionResult.ExecuteResultAsync(context3);
 
-        // Assert - All should succeed with different nonces
         Assert.Equal(200, context1.HttpContext.Response.StatusCode);
         Assert.Equal(200, context2.HttpContext.Response.StatusCode);
         Assert.Equal(200, context3.HttpContext.Response.StatusCode);
@@ -229,61 +170,43 @@ public partial class CheckSessionResponseFormatterTests
         Assert.NotEqual(nonce1, nonce3);
     }
 
-    /// <summary>
-    /// Verifies that response has status code 200 OK.
-    /// </summary>
     [Fact]
     public async Task FormatResponseAsync_SetsStatusCode200()
     {
-        // Arrange
         var formatter = new CheckSessionResponseFormatter();
         var response = CreateCheckSessionResponse();
         var actionResult = await formatter.FormatResponseAsync(response);
         var context = CreateActionContext();
 
-        // Act
         await actionResult.ExecuteResultAsync(context);
 
-        // Assert
         Assert.Equal(200, context.HttpContext.Response.StatusCode);
     }
 
-    /// <summary>
-    /// Verifies that response has content type text/html.
-    /// </summary>
     [Fact]
     public async Task FormatResponseAsync_SetsContentTypeHtml()
     {
-        // Arrange
         var formatter = new CheckSessionResponseFormatter();
         var response = CreateCheckSessionResponse();
         var actionResult = await formatter.FormatResponseAsync(response);
         var context = CreateActionContext();
 
-        // Act
         await actionResult.ExecuteResultAsync(context);
 
-        // Assert
         Assert.Equal("text/html", context.HttpContext.Response.ContentType);
     }
 
-    /// <summary>
-    /// Verifies that HTML content is written to response body.
-    /// </summary>
     [Fact]
     public async Task FormatResponseAsync_WritesHtmlToBody()
     {
-        // Arrange
         var htmlTemplate = "<!DOCTYPE html><html><body>Test</body></html>";
         var formatter = new CheckSessionResponseFormatter();
         var response = new CheckSessionResponse(htmlTemplate, CookieName);
         var actionResult = await formatter.FormatResponseAsync(response);
         var context = CreateActionContext();
 
-        // Act
         await actionResult.ExecuteResultAsync(context);
 
-        // Assert
         var html = GetResponseBody(context);
         Assert.Contains("<!DOCTYPE html>", html);
         Assert.Contains("Test", html);

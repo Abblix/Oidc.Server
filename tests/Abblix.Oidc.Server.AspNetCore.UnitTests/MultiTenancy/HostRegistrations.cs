@@ -13,17 +13,12 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <summary>
-/// A host's store of registrations, keeping each under the tenant id and generation it is told.
-/// </summary>
 internal sealed class HostRegistrations : ITenantClientRegistrationStore
 {
     public ConcurrentDictionary<(string TenantId, string Generation, string ClientId), RegisteredClient> Held { get; }
         = new();
 
-    /// <summary>
-    /// While set, every lookup waits forever, as a call over a dropped connection does.
-    /// </summary>
+    // While set, every lookup waits forever, as a call over a dropped connection does
     public bool Hanging { get; set; }
 
     private static (string, string, string) Key(TenantDefinition tenant, string clientId)

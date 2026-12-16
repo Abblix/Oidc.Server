@@ -66,18 +66,8 @@ public class ConfigurationResponseSerializationTests
         Assert.Contains("\"authorization_response_iss_parameter_supported\":true", json);
     }
 
-    /// <summary>
-    /// A provider that states only what OpenID Connect Discovery 1.0 section 3 makes REQUIRED produces a document
-    /// carrying exactly those fields, with the optional ones absent rather than empty.
-    /// </summary>
-    /// <remarks>
-    /// This guards the choice made when the eleven always-present members were split by the specification's own
-    /// markers: the optional ones became nullable rather than defaulting to an empty collection. The difference is
-    /// visible on the wire and it changes meaning. An omitted <c>grant_types_supported</c> tells a client to apply
-    /// the default that section defines, authorization code and implicit; an empty array tells it this provider
-    /// accepts no grant at all. Give those members an empty-collection initialiser and this test goes red on the
-    /// field it would start emitting.
-    /// </remarks>
+    // OpenID Connect Discovery 1.0 section 3: an omitted grant_types_supported means authorization code and
+    // implicit, an empty array means no grant at all, so an unset optional member is omitted
     [Fact]
     public void ConfigurationResponse_StatingOnlyTheRequiredFieldsOmitsTheOptionalOnes()
     {
@@ -107,7 +97,7 @@ public class ConfigurationResponseSerializationTests
     [Fact]
     public void MtlsAliases_NullableFieldsOmittedWhenNull()
     {
-        var aliases = new MtlsAliases(); // all properties null
+        var aliases = new MtlsAliases();
 
         var json = JsonSerializer.Serialize(aliases, BuildOptions());
 

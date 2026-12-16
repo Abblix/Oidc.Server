@@ -24,10 +24,6 @@ namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
 public partial class MultiTenancyRegistrationTests
 {
-    /// <summary>
-    /// A tenant whose definition changes while the server runs - read again from a store of tenants - is served
-    /// the clients the new definition declares: one it dropped no longer authenticates, one it added does.
-    /// </summary>
     [Fact]
     public async Task TenantsChangedDefinition_ServesClientsItNowDeclares()
     {
@@ -50,10 +46,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.True((await clients.FindClientAsync(Entered(provider), "after")).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// What was built for a tenant is kept while the tenant stays in the store, through one reading that no longer
-    /// finds it, and is let go once it is released: a request still holding the tenant builds it again.
-    /// </summary>
+    // Kept through one reading that misses the tenant; a request still holding a released tenant builds it again
     [Fact]
     public async Task WhatWasBuiltForATenant_IsLetGo_OnceTheTenantIsReleased()
     {
@@ -74,10 +67,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotSame(built, local.GetOrCreate(Entered(provider), null, () => new object()));
     }
 
-    /// <summary>
-    /// Multi-tenancy registers the manager of the tenants; over a store the host writes to by other means it says
-    /// the store has no writer rather than fail on something else.
-    /// </summary>
     [Fact]
     public async Task TheManagerOfTheTenants_IsRegistered_AndNamesAMissingWriter()
     {
@@ -90,9 +79,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(nameof(ITenantStoreWriter), refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A store of tenants whose listing changes between readings, as one the host edits while the server runs.
-    /// </summary>
     private sealed class ChangingTenantStore : ITenantStore
     {
         public IReadOnlyCollection<StoredTenant> Tenants { get; set; } = [];
@@ -101,10 +87,6 @@ public partial class MultiTenancyRegistrationTests
             => Task.FromResult(Tenants);
     }
 
-    /// <summary>
-    /// A catalog of the host's own: it passes on what the server's catalog serves until the host hands out a
-    /// definition of its own.
-    /// </summary>
     private sealed class HostCatalog(StoreTenantCatalog inner) : ITenantCatalog
     {
         public TenantDefinition? Own { get; set; }
@@ -137,10 +119,6 @@ public partial class MultiTenancyRegistrationTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// The definition the server serves once the store holds <paramref name="tenant"/> under
-    /// <paramref name="version"/> and has been read again.
-    /// </summary>
     private static async Task<TenantDefinition> Served(
         IServiceProvider provider,
         ChangingTenantStore store,
@@ -168,11 +146,6 @@ public partial class MultiTenancyRegistrationTests
         ],
     };
 
-    /// <summary>
-    /// A request begun before a tenant's definition changed holds the former one to its end; reaching the client
-    /// store then, it does not bring the former definition back and drop a client registered under an id the new
-    /// definition freed.
-    /// </summary>
     [Fact]
     public async Task RequestHoldingFormerDefinition_KeepsRegistrationMadeSince()
     {
@@ -196,10 +169,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotNull(await manager.TryFindRegisteredClientAsync(Entered(provider), "freed"));
     }
 
-    /// <summary>
-    /// A request holding a definition the store replaced twice since does not leave the tenant served the
-    /// definition between the two.
-    /// </summary>
     [Fact]
     public async Task RequestHoldingMiddleDefinition_IsAnsweredWithLatest()
     {
@@ -222,10 +191,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.False((await clients.FindClientAsync(Entered(provider), "between")).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A tenant whose clients are all removed stops serving them, although every definition declaring no clients
-    /// hands out one and the same empty list.
-    /// </summary>
     [Fact]
     public async Task TenantLeftWithoutClients_StopsServingThem()
     {
@@ -242,10 +207,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.False((await clients.FindClientAsync(Entered(provider), "removed")).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A store handing back, as a new version, a definition object it handed out before - a rollback to a kept
-    /// one - has that definition served again.
-    /// </summary>
     [Fact]
     public async Task DefinitionHandedBack_IsServedAgain()
     {
@@ -263,10 +224,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.True((await clients.FindClientAsync(Entered(provider), "kept")).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Clients a definition declares, whose reading, once armed, stops until the test lets it go on: it holds the
-    /// store mid-way through building them.
-    /// </summary>
+    // Once armed, reading these clients blocks until released, holding the store mid-way through building them
     private sealed class HeldClients(params ClientInfo[] clients) : IEnumerable<ClientInfo>
     {
         // How long a test waits for the other side of a held build before failing rather than hanging
@@ -292,11 +250,6 @@ public partial class MultiTenancyRegistrationTests
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    /// <summary>
-    /// A registration under an id the served definition configures, written by a request holding the former one
-    /// while the clients of the served one are being built, is answered as not made rather than kept and then
-    /// dropped by that build.
-    /// </summary>
     [Fact]
     public async Task RegistrationDuringClientsBuild_IsJudgedByServedDefinition()
     {
@@ -332,10 +285,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.True((await building).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A registration under an id the served definition configures is answered as not made, though the request
-    /// writing it holds the former definition and nobody has built the clients of the served one yet.
-    /// </summary>
     [Fact]
     public async Task RegistrationFromFormerDefinition_IsJudgedByServedOne()
     {
@@ -355,11 +304,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Null(await manager.TryFindRegisteredClientAsync(Entered(provider), "taken"));
     }
 
-    /// <summary>
-    /// A change to a registration under an id the served definition has come to configure is answered as not made,
-    /// though the request writing it holds the former definition and nobody has built the clients of the served one
-    /// yet.
-    /// </summary>
     [Fact]
     public async Task UpdateFromFormerDefinition_IsJudgedByServedOne()
     {
@@ -378,10 +322,6 @@ public partial class MultiTenancyRegistrationTests
             new RegisteredClient(new ClientInfo("taken") { ClientName = "changed" }, "token-id")));
     }
 
-    /// <summary>
-    /// A build of the former definition's clients, begun before the catalog moved on and ending after, does not
-    /// drop a registration made meanwhile under an id the served definition freed.
-    /// </summary>
     [Fact]
     public async Task BuildOfFormerDefinitionEndingLate_KeepsRegistrationMadeMeanwhile()
     {
@@ -418,10 +358,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotNull(await manager.TryFindRegisteredClientAsync(Entered(provider), "freed"));
     }
 
-    /// <summary>
-    /// A tenant the store dropped before anybody built the clients of its last definition serves a request holding
-    /// that definition its clients, not those of the definition before.
-    /// </summary>
     [Fact]
     public async Task TenantDroppedBeforeBuild_ServesClientsOfLastDefinition()
     {
@@ -440,10 +376,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.False((await clients.FindClientAsync(Entered(provider), "removed")).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A request holding a definition the served one replaced finds, under an id both configure, the configured
-    /// client rather than a registration made before either took the id.
-    /// </summary>
     [Fact]
     public async Task RequestHoldingReplacedDefinition_FindsConfiguredClientOverRegistration()
     {
@@ -466,10 +398,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotEqual("registrant", client.ClientName);
     }
 
-    /// <summary>
-    /// A request begun before the served definition took an id does not find, under it, a registration made
-    /// before: the lookup drops it, as the settings now configure the id.
-    /// </summary>
     [Fact]
     public async Task RequestBegunBeforeIdWasTaken_DoesNotFindRegistrationUnderIt()
     {
@@ -491,10 +419,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Null(await manager.TryFindRegisteredClientAsync(Entered(provider), "taken"));
     }
 
-    /// <summary>
-    /// A registration written by a request holding a definition that configures its id while the served one frees
-    /// it is made and kept: the definition in force decides, and it leaves the id free.
-    /// </summary>
+    // The definition in force decides, not the one the request holds
     [Fact]
     public async Task RegistrationUnderIdOnlyHeldDefinitionConfigures_IsMadeAndKept()
     {
@@ -515,10 +440,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotNull(await manager.TryFindRegisteredClientAsync(Entered(provider), "freed"));
     }
 
-    /// <summary>
-    /// A change to a registration, written by a request holding a definition that configured its id while the served
-    /// one frees it, is made and kept: the definition in force decides, and it leaves the id free.
-    /// </summary>
+    // The definition in force decides, not the one the request holds
     [Fact]
     public async Task UpdateUnderIdOnlyHeldDefinitionConfigures_IsMadeAndKept()
     {
@@ -542,11 +464,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Same(changed, await manager.TryFindRegisteredClientAsync(Entered(provider), "freed"));
     }
 
-    /// <summary>
-    /// A registration written while the tenant is refused or dropped, by a request holding a definition from before
-    /// the last one served, is judged by that last one: an id it configures is answered as not made rather than
-    /// kept and dropped once the tenant is served again.
-    /// </summary>
+    // A refused or dropped tenant's registrations are judged by the last definition served, not the one held
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -578,10 +496,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.False(await manager.TryAddClientAsync(Entered(provider), new RegisteredClient(new ClientInfo("taken"), "token-id")));
     }
 
-    /// <summary>
-    /// A registration written by a request holding a definition that configures its id is answered as not made while
-    /// the tenant is refused, rather than made and then dropped once the tenant is served again.
-    /// </summary>
     [Fact]
     public async Task RegistrationWhileTenantRefused_UnderIdItsDefinitionConfigures_IsNotMade()
     {
@@ -605,11 +519,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.False(await manager.TryAddClientAsync(Entered(provider), new RegisteredClient(new ClientInfo("taken"), "token-id")));
     }
 
-    /// <summary>
-    /// A store handing the former definition back in a reading the checks refuse leaves the tenant unserved, and a
-    /// request still holding the former definition, answered with what was built from it, does not drop a client
-    /// registered since under the id it configures.
-    /// </summary>
     [Fact]
     public async Task RefusedRollback_KeepsRegistrationMadeSince()
     {
@@ -642,10 +551,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotNull(await manager.TryFindRegisteredClientAsync(Entered(provider), "freed"));
     }
 
-    /// <summary>
-    /// A tenant the store no longer holds answers a request holding its former definition with what was built from
-    /// it, and drops no client registered since under the id that definition configures.
-    /// </summary>
     [Fact]
     public async Task DroppedTenant_KeepsRegistrationMadeSince()
     {
@@ -671,11 +576,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotNull(await manager.TryFindRegisteredClientAsync(Entered(provider), "freed"));
     }
 
-    /// <summary>
-    /// A tenant the store dropped after the clients of its last definition were built keeps that definition in
-    /// force, so a request still holding the definition before, building its clients back, does not drop a client
-    /// registered under an id only that earlier definition configures.
-    /// </summary>
     [Fact]
     public async Task TenantDroppedAfterBuild_KeepsRegistrationMadeSince()
     {
@@ -702,10 +602,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotNull(await manager.TryFindRegisteredClientAsync(Entered(provider), "freed"));
     }
 
-    /// <summary>
-    /// Under a catalog of the host's own, a tenant the host hands a definition of its own is served the clients it
-    /// declares, though the server's catalog, still reading the store, served another definition before.
-    /// </summary>
     [Fact]
     public async Task HostCatalogDefinition_IsServedItsClients()
     {
@@ -723,10 +619,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.True((await clients.FindClientAsync(Entered(provider), "own")).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The default client store follows each tenant's definition, whichever of the two calls comes first; the store
-    /// finding clients is the one keeping them.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -17,9 +17,7 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-/// <summary>
-/// A configuration section written for version 2.4 sets the endpoint paths it names, in the form 2.4 read them.
-/// </summary>
+// Configuration sections written for version 2.4 must keep working, read as 2.4 read them
 public class ConfigureRoutesTests
 {
     private const string Section = "Routes";
@@ -86,7 +84,6 @@ public class ConfigureRoutesTests
         Assert.Equal(new OidcRouteOptions().Token, routes.Token);
     }
 
-    /// <summary>Every version 2.4 key names the endpoint it named then.</summary>
     [Theory]
     [InlineData("authorize", nameof(OidcRouteOptions.Authorize))]
     [InlineData("par", nameof(OidcRouteOptions.PushedAuthorizationRequest))]
@@ -168,7 +165,7 @@ public class ConfigureRoutesTests
         Assert.Equal("plain/HostPlain/items", RouteOf<HostPlainController>(actions));
     }
 
-    /// <summary>The form version 2.4 resolved: a token in an action's route, under a route of the controller.</summary>
+    // The form version 2.4 resolved: a token in an action's route, under a route of the controller
     [Theory]
     [InlineData(null, "api/items/{id}")]
     [InlineData("things", "api/things/{id}")]
@@ -179,7 +176,7 @@ public class ConfigureRoutesTests
         Assert.Equal(expected, RouteOf<HostActionTokenController>(actions));
     }
 
-    /// <summary>A fallback ends at its own closing bracket, so what follows the token stays in the route.</summary>
+    // A fallback ends at its own closing bracket, so what follows the token stays in the route
     [Theory]
     [InlineData(null, "v1/HostBracket")]
     [InlineData("v2", "v2/HostBracket")]
@@ -217,7 +214,6 @@ public class ConfigureRoutesTests
         typeof(HostTwoTokensController),
     ];
 
-    /// <summary>The host's actions as MVC built them, after one call of ConfigureRoutes per section, in order.</summary>
     private static List<ControllerActionDescriptor> HostActions(params IConfigurationSection[] sections)
     {
         var services = new ServiceCollection().AddLogging();
@@ -236,7 +232,6 @@ public class ConfigureRoutesTests
     private static string? RouteOf<TController>(IEnumerable<ControllerActionDescriptor> actions)
         => Assert.Single(actions, action => action.ControllerTypeInfo == typeof(TController)).AttributeRouteInfo?.Template;
 
-    /// <summary>Keeps the host controllers of this assembly and no other type that might look like one.</summary>
     private sealed class OnlyHostControllers : IApplicationFeatureProvider<ControllerFeature>
     {
         public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)

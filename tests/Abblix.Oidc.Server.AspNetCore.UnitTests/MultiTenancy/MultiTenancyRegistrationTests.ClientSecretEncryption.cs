@@ -29,11 +29,8 @@ public partial class MultiTenancyRegistrationTests
             : null,
     };
 
-    /// <summary>
-    /// A server serving dynamic client registration gives a client reading its registration its secret back (RFC 7592
-    /// section 3), so a tenant the settings declare without the key its secret is kept encrypted with stops the start,
-    /// and the refusal names the tenant and the setting.
-    /// </summary>
+    // RFC 7592 section 3 returns the secret to a client reading its registration, so a tenant without the key
+    // that encrypts it stops the start
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -57,10 +54,6 @@ public partial class MultiTenancyRegistrationTests
         }
     }
 
-    /// <summary>
-    /// A tenant a store of tenants hands over without the key is refused as any tenant the checks refuse, and not
-    /// served, while the server serves dynamic client registration.
-    /// </summary>
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]

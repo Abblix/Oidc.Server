@@ -17,40 +17,23 @@ using Microsoft.Net.Http.Headers;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.ActionResults;
 
-/// <summary>
-/// The HTTP shape this adapter gives a protocol error: which status code, which
-/// <c>WWW-Authenticate</c> challenge, and whether the error travels in the body or only on the header
-/// (RFC 6750 section 3, RFC 6749 section 5.2, RFC 9449 sections 7.1 and 8).
-/// </summary>
-/// <remarks>
-/// The twin of the Minimal API suite's <c>OidcResultsErrorShapeTests</c>, case for case and assertion for
-/// assertion. The two adapters are meant to answer identically, so the cases are deliberately not divided
-/// between them: what a difference in coverage hides is precisely the arm where one adapter answers 403 and the
-/// other 401.
-///
-/// These arms are hard to reach end to end - a live <c>insufficient_scope</c> or a nonce challenge needs a
-/// deployment configured to produce one - while the mapping itself is a pure function of the error and the
-/// fallback status. So it is tested here directly, and executed rather than inspected, because the header a
-/// client keys on is applied by a decorator during execution.
-/// </remarks>
+// The HTTP shape of protocol errors: RFC 6750 section 3, RFC 6749 section 5.2, RFC 9449 sections 7.1 and 8.
+// Executed rather than inspected: a client keys on a header that a decorator applies during execution.
 public class ActionResultErrorShapeTests
 {
     private const string Realm = "https://auth.example.com";
     private static readonly string[] DPoPAlgs = [SigningAlgorithms.RS256, SigningAlgorithms.ES256];
 
-    /// <summary>A code carrying a character RFC 6750 section 3 keeps out of the <c>error</c> attribute.</summary>
+    // A character RFC 6750 section 3 keeps out of the error attribute
     private const string CodeOutsideTheChallengeSet = "host_defined_\u00e9rror";
 
-    /// <summary>A scope carrying a character RFC 6750 section 3 keeps out of the <c>scope</c> attribute.</summary>
+    // A character RFC 6750 section 3 keeps out of the scope attribute
     private const string ScopeOutsideTheChallengeSet = "openid caf\u00e9";
 
     private static string Challenge(ActionResultRunner.Response response)
         => response.Headers[HeaderNames.WWWAuthenticate].ToString();
 
-    /// <summary>
-    /// RFC 6750 section 3: a bad bearer token is answered on the challenge header, not in a body - the client
-    /// reads <c>error</c> off <c>WWW-Authenticate</c>, so a JSON body would be a second, redundant statement.
-    /// </summary>
+    // RFC 6750 section 3: the client reads error off WWW-Authenticate, so a JSON body would be redundant
     [Fact]
     public async Task Invalid_token_answers_401_on_the_header_with_no_body()
     {
@@ -65,10 +48,7 @@ public class ActionResultErrorShapeTests
         Assert.Empty(response.Body);
     }
 
-    /// <summary>
-    /// RFC 6750 section 3.1: the token is valid, so 401 would tell the client to re-authenticate for nothing.
-    /// The scope it lacks is a 403.
-    /// </summary>
+    // RFC 6750 section 3.1: the token is valid, so a 401 would send the client to re-authenticate for nothing
     [Fact]
     public async Task Insufficient_scope_answers_403_on_the_header_with_no_body()
     {
@@ -82,10 +62,7 @@ public class ActionResultErrorShapeTests
         Assert.Empty(response.Body);
     }
 
-    /// <summary>
-    /// RFC 6749 section 5.2: a client-authentication failure is a 401 with a Basic challenge, and the error stays
-    /// in the body because RFC 7617 gives the Basic scheme no error attributes to carry it on.
-    /// </summary>
+    // RFC 7617 gives the Basic scheme no error attributes, so the error stays in the body (RFC 6749 section 5.2)
     [Fact]
     public async Task Invalid_client_answers_401_with_a_basic_challenge_and_the_error_in_the_body()
     {
@@ -100,11 +77,8 @@ public class ActionResultErrorShapeTests
         Assert.Contains(ErrorCodes.InvalidClient, response.Body);
     }
 
-    /// <summary>
-    /// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.4: "Client authentication methods that do not use an HTTP
-    /// authentication scheme have no corresponding challenge", so a refusal owing no Basic challenge takes the status
-    /// its endpoint asks for without one: 400 at the token endpoint, 401 where the endpoint's specification names it.
-    /// </summary>
+    // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.4: "Client authentication methods that do not use an HTTP
+    // authentication scheme have no corresponding challenge"
     [Theory]
     [InlineData(StatusCodes.Status400BadRequest)]
     [InlineData(StatusCodes.Status401Unauthorized)]
@@ -119,11 +93,7 @@ public class ActionResultErrorShapeTests
         Assert.Contains(ErrorCodes.InvalidClient, response.Body);
     }
 
-    /// <summary>
-    /// Every other error takes the status the endpoint asked for and states itself in the body. The three
-    /// fallbacks are separate arms in the mapping, so each is driven: a 400 the token endpoint asks for, a 401
-    /// asked for without the client-authentication semantics, and anything else.
-    /// </summary>
+    // The three fallback statuses are separate arms in the mapping, so each is driven
     [Theory]
     [InlineData(ErrorCodes.InvalidRequest, StatusCodes.Status400BadRequest)]
     [InlineData(ErrorCodes.InvalidGrant, StatusCodes.Status401Unauthorized)]
@@ -140,10 +110,7 @@ public class ActionResultErrorShapeTests
         Assert.Contains("Something the client must read", response.Body);
     }
 
-    /// <summary>
-    /// RFC 9449 section 7.1: a rejected proof is answered under the DPoP scheme, advertising the algorithms the
-    /// server accepts, so the client knows what to sign the next proof with.
-    /// </summary>
+    // RFC 9449 section 7.1: the challenge lists the accepted algorithms, so the client knows what to sign with
     [Fact]
     public async Task A_rejected_dpop_proof_answers_401_under_the_dpop_scheme()
     {
@@ -159,11 +126,7 @@ public class ActionResultErrorShapeTests
         Assert.Empty(response.Body);
     }
 
-    /// <summary>
-    /// RFC 9449 section 8: the nonce the client must echo travels on its own header. Without it the retry
-    /// carries the same stale nonce and fails again, so this is the one arm where a missing header costs the
-    /// client the whole exchange.
-    /// </summary>
+    // RFC 9449 section 8: without the nonce on its own header the retry carries the stale one and fails again
     [Fact]
     public async Task A_nonce_challenge_carries_the_fresh_nonce_on_its_own_header()
     {
@@ -177,11 +140,8 @@ public class ActionResultErrorShapeTests
         Assert.Contains(ErrorCodes.UseDPoPNonce, Challenge(response));
     }
 
-    /// <summary>
-    /// When both schemes are advertised the DPoP line comes first, and a failure over DPoP leaves the Bearer line
-    /// bare: RFC 9449 section 7.2, "If the mechanism used to attempt authentication could be established
-    /// unambiguously, then the corresponding challenge SHOULD be used to deliver error information".
-    /// </summary>
+    // RFC 9449 section 7.2: "If the mechanism used to attempt authentication could be established unambiguously,
+    // then the corresponding challenge SHOULD be used to deliver error information"
     [Fact]
     public async Task Advertising_both_schemes_puts_dpop_first_and_leaves_the_bearer_line_bare()
     {
@@ -201,10 +161,6 @@ public class ActionResultErrorShapeTests
         Assert.DoesNotContain(ErrorCodes.InvalidDPoPProof, challenges[1]);
     }
 
-    /// <summary>
-    /// The DPoP-aware overload keeps the same status mapping as the plain one for errors that are not about the
-    /// proof: a bad token is still a 401 answered on the header, and a missing scope is still a 403.
-    /// </summary>
     [Theory]
     [InlineData(ErrorCodes.InvalidToken, StatusCodes.Status401Unauthorized)]
     [InlineData(ErrorCodes.InsufficientScope, StatusCodes.Status403Forbidden)]
@@ -220,10 +176,6 @@ public class ActionResultErrorShapeTests
         Assert.Empty(response.Body);
     }
 
-    /// <summary>
-    /// And an ordinary error under the DPoP overload still takes the requested status with a body, so a client
-    /// that sent a proof reads the same envelope as one that did not.
-    /// </summary>
     [Theory]
     [InlineData(ErrorCodes.InvalidRequest, StatusCodes.Status400BadRequest)]
     [InlineData(ErrorCodes.InvalidGrant, StatusCodes.Status401Unauthorized)]
@@ -241,12 +193,7 @@ public class ActionResultErrorShapeTests
         Assert.Contains(TokenTypes.DPoP, Challenge(response));
     }
 
-    /// <summary>
-    /// A caller over its budget of requests is answered 429 and told how long to wait, in whole seconds rounded
-    /// up: a client told to wait less than the server asked for comes back to the same refusal. The body stays
-    /// empty, because no registered error code means "you asked too often" and one that means something else
-    /// would have the client act on it.
-    /// </summary>
+    // Rounded up, so the client does not come back to the same refusal; no registered error code fits, so no body
     [Fact]
     public async Task A_caller_over_its_budget_answers_429_and_says_how_long_to_wait()
     {
@@ -263,11 +210,7 @@ public class ActionResultErrorShapeTests
         Assert.Empty(response.Body);
     }
 
-    /// <summary>
-    /// The refusal keeps its status through the overload that advertises DPoP as well. An endpoint whose errors
-    /// carry a scheme challenge would otherwise answer a spent budget with the status it uses for a bad request,
-    /// and the caller would read a refusal about its token.
-    /// </summary>
+    // Otherwise a spent budget would be answered with the status for a bad request, as if about the token
     [Fact]
     public async Task A_caller_over_its_budget_answers_429_under_the_dpop_overload_too()
     {
@@ -284,10 +227,7 @@ public class ActionResultErrorShapeTests
         Assert.False(response.Headers.ContainsKey(HeaderNames.WWWAuthenticate));
     }
 
-    /// <summary>
-    /// A limiter that names no interval leaves the header off entirely, rather than stating a wait of zero -
-    /// which would send every refused client straight back.
-    /// </summary>
+    // A wait of zero would send every refused client straight back
     [Fact]
     public async Task A_refusal_naming_no_interval_carries_no_retry_after_header()
     {
@@ -300,13 +240,8 @@ public class ActionResultErrorShapeTests
         Assert.False(response.Headers.ContainsKey(HeaderNames.RetryAfter));
     }
 
-    /// <summary>
-    /// The RFC 6750 section 3 character set is a rule about the Bearer challenge, so it holds where that challenge is
-    /// sent and nowhere else: "Values for the "error" and "error_description" attributes ... MUST NOT include
-    /// characters outside the set %x20-21 / %x23-5B / %x5D-7E", and the same of "scope". An error answered with no
-    /// challenge - the token endpoint's 400, introspection's 401, a client read's 404 - keeps its own status whatever
-    /// its code is made of, instead of failing as a 500 on a header it never sends.
-    /// </summary>
+    // The RFC 6750 section 3 character set binds the Bearer challenge only: an error sent without one keeps its
+    // status whatever its code is made of
     [Theory]
     [InlineData(StatusCodes.Status400BadRequest)]
     [InlineData(StatusCodes.Status401Unauthorized)]
@@ -324,11 +259,7 @@ public class ActionResultErrorShapeTests
             response.Headers[HeaderNames.WWWAuthenticate].Select(challenge => ChallengeReader.Parse(challenge).Scheme));
     }
 
-    /// <summary>
-    /// The two arms an error code cannot reach are reached by a scope: a client-authentication failure answered with
-    /// a Basic challenge, which carries no scope attribute (RFC 7617 section 2), and an invalid_request answered with
-    /// no challenge at all.
-    /// </summary>
+    // A scope reaches the two arms a code cannot; a Basic challenge carries no scope (RFC 7617 section 2)
     [Theory]
     [InlineData(ErrorCodes.InvalidClient, StatusCodes.Status401Unauthorized, null)]
     [InlineData(ErrorCodes.InvalidRequest, StatusCodes.Status400BadRequest, null)]
