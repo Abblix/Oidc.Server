@@ -12,24 +12,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.AuthorizationDetails;
 
-/// <summary>
-/// The one computation four comparisons share: which <c>authorization_details</c> types an array names.
-/// </summary>
 public class AuthorizationDetailTypesTests
 {
-    /// <summary>
-    /// Types are compared as text, so two spellings differing only in case are two types.
-    /// </summary>
-    /// <remarks>
-    /// RFC 9396 section 12: "All string comparisons in an authorization_details parameter are to be done
-    /// as defined by [RFC8259]. No additional transformation or normalization is to be done in evaluating
-    /// equivalence of string values."
-    ///
-    /// Pinned here rather than left to the comparer's default, because every caller of this uses the
-    /// result as a BASELINE: a case-insensitive set admits an entry of a type nobody requested whenever
-    /// the two differ only in case, and it admits it silently, in the direction that grants more. The
-    /// comparer is one identifier and nothing else in the flow would notice it changing.
-    /// </remarks>
+    // RFC 9396 section 12 compares strings without normalisation; ignoring case would silently admit, as a baseline,
+    // a type nobody requested
     [Fact]
     public void NamedBy_ComparesTypesAsText()
     {
@@ -43,14 +29,7 @@ public class AuthorizationDetailTypesTests
         Assert.DoesNotContain("PAYMENT_INITIATION", named);
     }
 
-    /// <summary>
-    /// An entry the conversion cannot read, and one carrying no type, are dropped rather than refused.
-    /// </summary>
-    /// <remarks>
-    /// Dropping narrows the baseline and therefore admits LESS wherever it is used as one, which is why
-    /// this side can be silent while the grant side of every comparison has to refuse instead - there the
-    /// same silence would admit more. Each caller owns that refusal.
-    /// </remarks>
+    // Dropping narrows a baseline and so admits less; the grant side of a comparison has to refuse instead
     [Fact]
     public void NamedBy_DropsWhatItCannotRead()
     {
@@ -63,14 +42,6 @@ public class AuthorizationDetailTypesTests
         Assert.Equal("account_information", Assert.Single(named));
     }
 
-    /// <summary>
-    /// A null array names nothing, which is what lets the callers decide what null MEANS.
-    /// </summary>
-    /// <remarks>
-    /// The two flows read it differently on purpose - CIBA treats a null member as a request that predates
-    /// the field and returns before asking, the device flow treats it as a request that asked for nothing -
-    /// and this answering the same for both is what makes it shareable rather than what makes it wrong.
-    /// </remarks>
     [Fact]
     public void NamedBy_NamesNothingForANullArray()
     {

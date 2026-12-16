@@ -16,14 +16,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.PairwiseIdentifiers;
 
-/// <summary>
-/// The comparison every endpoint uses to decide whether a session belongs to an end user a request named.
-/// </summary>
-/// <remarks>
-/// Three endpoints depend on this, and each of them mocks the converter as an identity when testing its own
-/// logic - which is right there and leaves this untested everywhere. What it decides is a refusal, so its
-/// edges are worth pinning once, here.
-/// </remarks>
 public class SubjectTypeConverterExtensionsTests
 {
     private const string ClientId = "client";
@@ -41,13 +33,7 @@ public class SubjectTypeConverterExtensionsTests
         return converter.Object;
     }
 
-    /// <summary>
-    /// A session is named when the set holds the subject as this client sees it.
-    /// </summary>
-    /// <remarks>
-    /// The conversion is what the comparison is about: a pairwise client is sent a pseudonym, so a set built
-    /// from what that client sent can only match the sealed form of a session's subject.
-    /// </remarks>
+    // A pairwise client is sent a pseudonym, so a set built from its values matches only the sealed subject
     [Fact]
     public void ASubjectSealedForThisClient_IsNamed()
     {
@@ -57,13 +43,7 @@ public class SubjectTypeConverterExtensionsTests
         Assert.False(converter.Names(SingleIssuer.Tenant, Session("alice"), ["alice"], new ClientInfo(ClientId)));
     }
 
-    /// <summary>
-    /// Subjects differing only in case are different end users.
-    /// </summary>
-    /// <remarks>
-    /// A subject is an opaque identifier compared octet for octet. Folding case here would let one end user
-    /// be answered for under another's name wherever a store happens to be case-insensitive.
-    /// </remarks>
+    // A subject is an opaque identifier compared octet for octet: folding case would let one user answer for another
     [Fact]
     public void ASubjectDifferingOnlyInCase_IsNotNamed()
     {
@@ -72,14 +52,7 @@ public class SubjectTypeConverterExtensionsTests
         Assert.False(converter.Names(SingleIssuer.Tenant, Session("alice"), ["Alice"], new ClientInfo(ClientId)));
     }
 
-    /// <summary>
-    /// An empty set names nobody.
-    /// </summary>
-    /// <remarks>
-    /// A request reaches this by naming a value outside its own list of values, which OpenID Connect Core
-    /// 1.0 Section 5.5.1 says "MUST cause the authentication to fail". Reading it as "no constraint" is the
-    /// one way this comparison could answer a request for an end user it explicitly ruled out.
-    /// </remarks>
+    // OpenID Connect Core 1.0 section 5.5.1: an unmatched requested value "MUST cause the authentication to fail"
     [Fact]
     public void AnEmptySet_NamesNobody()
     {
@@ -88,15 +61,7 @@ public class SubjectTypeConverterExtensionsTests
         Assert.False(converter.Names(SingleIssuer.Tenant, Session("alice"), [], new ClientInfo(ClientId)));
     }
 
-    /// <summary>
-    /// A converter that cannot seal reports no match rather than faulting.
-    /// </summary>
-    /// <remarks>
-    /// Sealing throws when a client is registered as pairwise and the deployment configured no pairwise
-    /// settings. That is a configuration fault rather than an answer about this end user, and the safe
-    /// reading is the refusing one: every caller here turns "no match" into a refusal, so a misconfigured
-    /// deployment stops answering rather than answering for anybody.
-    /// </remarks>
+    // Sealing throws for a pairwise client with no pairwise settings; callers refuse on no match, the safe reading
     [Fact]
     public void AConverterThatCannotSeal_NamesNobody()
     {

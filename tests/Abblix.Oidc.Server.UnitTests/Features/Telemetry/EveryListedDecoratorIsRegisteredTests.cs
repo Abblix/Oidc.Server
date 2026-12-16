@@ -28,10 +28,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// A server with every endpoint on applies the decorator of every service either list names, so a registration
-/// dropped from an endpoint's setup leaves its decorator unapplied and this test red.
-/// </summary>
 public sealed class EveryListedDecoratorIsRegisteredTests
 {
     [Fact]
@@ -56,10 +52,7 @@ public sealed class EveryListedDecoratorIsRegisteredTests
         Assert.All(listed, decorator => Assert.Contains(decorator, applied));
     }
 
-    /// <summary>
-    /// An enricher the host registers per request reaches the decorator the container builds for an endpoint's
-    /// handler, which lives as long, so validated scopes resolve it and the endpoint's recorded span is enriched.
-    /// </summary>
+    // The decorator lives as long as the handler, so a per-request enricher must survive validated scopes
     [Fact]
     public async Task AnEnricherRegisteredPerRequest_EnrichesTheSpanOfAContainerBuiltHandler()
     {

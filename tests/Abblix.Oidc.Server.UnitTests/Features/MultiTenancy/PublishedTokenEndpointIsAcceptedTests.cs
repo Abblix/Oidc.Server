@@ -33,12 +33,6 @@ using ModelResponse = Abblix.Oidc.Server.Model.ConfigurationResponse;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.MultiTenancy;
 
-/// <summary>
-/// The token endpoint discovery publishes and the one the JWT bearer grant accepts as an assertion's audience are the
-/// same value, both taken from <see cref="TenantEndpointAddresses"/>: with the transport resolving the endpoint on a
-/// host and port of the request's, the document publishes the owner's address, and the grant accepts exactly that
-/// address and refuses the request's spelling.
-/// </summary>
 public class PublishedTokenEndpointIsAcceptedTests
 {
     private static readonly Uri ResolvedOnTheRequestsHost = new("https://request-host.example.com:8443/connect/token");
@@ -61,16 +55,9 @@ public class PublishedTokenEndpointIsAcceptedTests
         Assert.False(await validateAudience([ResolvedOnTheRequestsHost.OriginalString]));
     }
 
-    /// <summary>
-    /// The token_endpoint member of the discovery document the MVC transport formats over <paramref name="resolver"/>.
-    /// </summary>
     private static async Task<Uri> PublishedTokenEndpointAsync(IOidcEndpointResolver resolver, TestIssuer issuer)
         => Assert.IsType<Uri>((await PublishedDocumentAsync(resolver, issuer)).TokenEndpoint);
 
-    /// <summary>
-    /// The discovery document the MVC transport formats for <paramref name="issuer"/> over <paramref name="resolver"/>,
-    /// from a handler response naming <paramref name="responseIssuer"/>, the tenant's own issuer where none is given.
-    /// </summary>
     internal static async Task<ModelResponse> PublishedDocumentAsync(
         IOidcEndpointResolver resolver, TestIssuer issuer, Uri? responseIssuer = null)
     {
@@ -100,10 +87,6 @@ public class PublishedTokenEndpointIsAcceptedTests
         return Assert.IsType<ModelResponse>(result.Value);
     }
 
-    /// <summary>
-    /// The audience check the JWT bearer grant validates an assertion presented at <paramref name="tenant"/> with,
-    /// over a transport resolving the token endpoint through <paramref name="resolver"/>.
-    /// </summary>
     private static ValidationParameters.ValidateAudienceDelegate AudienceCheck(
         IOidcEndpointResolver resolver, TenantDefinition tenant)
     {

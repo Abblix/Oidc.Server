@@ -28,24 +28,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DependencyInjection;
 
-/// <summary>
-/// Locks the dual-presence invariant of
-/// <see cref="AuthorizationGrantServiceCollectionExtensions.AddAuthorizationGrant{TImpl}"/>:
-/// every <see cref="IAuthorizationGrantHandler"/> registered through the helper must also be
-/// observable as <see cref="IGrantTypeInformer"/>, so the discovery endpoint and registration-time
-/// validators that aggregate <see cref="IGrantTypeInformer"/> see the same set the token endpoint
-/// will dispatch on. Silent regression of this invariant is the failure mode this suite catches.
-/// </summary>
+// Discovery and registration checks read IGrantTypeInformer, so every grant handler the token endpoint dispatches
+// on has to appear there too
 public class AddAuthorizationGrantTests
 {
-    /// <summary>
-    /// Mirrors <c>ServiceDescriptor.GetImplementationType()</c> (which is internal in
-    /// .NET): for factory-based descriptors registered via
-    /// <c>ServiceDescriptor.Singleton&lt;TService, TImpl&gt;(factory)</c>, the runtime type
-    /// of the factory is <c>Func&lt;IServiceProvider, TImpl&gt;</c> - its second generic
-    /// argument is the implementation type the dual-registration helper preserves for
-    /// dedup purposes.
-    /// </summary>
+    // Mirrors the internal GetImplementationType: a factory's second generic argument is the implementation type
     private static System.Type? ImplementationTypeOf(ServiceDescriptor d)
     {
         if (d.ImplementationType != null) return d.ImplementationType;
@@ -76,11 +63,6 @@ public class AddAuthorizationGrantTests
                 new OidcError(ErrorCodes.UnsupportedGrantType, "other"));
     }
 
-    /// <summary>
-    /// A single call places the grant handler under both <see cref="IAuthorizationGrantHandler"/>
-    /// and <see cref="IGrantTypeInformer"/> service types. This is the core of the invariant -
-    /// the rule the helper exists to enforce.
-    /// </summary>
     [Fact]
     public void AddAuthorizationGrant_RegistersUnderBothServiceTypes()
     {
@@ -101,13 +83,6 @@ public class AddAuthorizationGrantTests
         Assert.Equal(typeof(StubGrantHandler), ImplementationTypeOf(informerDescriptors[0]));
     }
 
-    /// <summary>
-    /// The dual-registration shares ONE concrete <c>TImpl</c> singleton between
-    /// both interface aliases - resolving <see cref="IAuthorizationGrantHandler"/> and
-    /// <see cref="IGrantTypeInformer"/> returns the same instance, not two separate ones. This
-    /// preserves the «handler is constructed once per host» invariant that the previous direct
-    /// dual-registration would have broken.
-    /// </summary>
     [Fact]
     public void AddAuthorizationGrant_BothInterfaceResolutions_ReturnSameInstance()
     {
@@ -127,11 +102,6 @@ public class AddAuthorizationGrantTests
         Assert.Same(asConcrete, asInformer);
     }
 
-    /// <summary>
-    /// <c>TryAddEnumerable</c> dedupes on <c>(ServiceType, ImplementationType)</c>. Calling the
-    /// helper twice with the same impl must not accumulate duplicate entries - repeated
-    /// invocations from extension methods that share a handler stay idempotent.
-    /// </summary>
     [Fact]
     public void AddAuthorizationGrant_CalledTwiceWithSameImpl_RegisteredOnce()
     {
@@ -148,11 +118,6 @@ public class AddAuthorizationGrantTests
             ImplementationTypeOf(d) == typeof(StubGrantHandler));
     }
 
-    /// <summary>
-    /// Distinct impl types both register cleanly. Each contributes its own grant types to the
-    /// aggregated <c>grant_types_supported</c> set the discovery endpoint advertises and the
-    /// registration validator gates against.
-    /// </summary>
     [Fact]
     public void AddAuthorizationGrant_DifferentImpls_RegisteredIndependently()
     {
@@ -176,24 +141,14 @@ public class AddAuthorizationGrantTests
         Assert.Contains(typeof(OtherStubGrantHandler), informerImpls);
     }
 
-    /// <summary>
-    /// <c>AddAuthorizationCodeGrant</c>, the default flow registration, routes through the
-    /// helper and dual-registers <see cref="AuthorizationCodeGrantHandler"/>.
-    /// </summary>
     [Fact]
     public void AddAuthorizationCodeGrant_RegistersHandlerAsBothServiceTypes()
         => AssertDualRegistered<AuthorizationCodeGrantHandler>(s => s.AddAuthorizationCodeGrant());
 
-    /// <summary>
-    /// <c>AddRefreshTokenGrant</c> routes through the helper.
-    /// </summary>
     [Fact]
     public void AddRefreshTokenGrant_RegistersHandlerAsBothServiceTypes()
         => AssertDualRegistered<RefreshTokenGrantHandler>(s => s.AddRefreshTokenGrant());
 
-    /// <summary>
-    /// <c>AddClientCredentialsGrant</c> routes through the helper.
-    /// </summary>
     [Fact]
     public void AddClientCredentialsGrant_RegistersHandlerAsBothServiceTypes()
         => AssertDualRegistered<ClientCredentialsGrantHandler>(s => s.AddClientCredentialsGrant());
@@ -212,12 +167,6 @@ public class AddAuthorizationGrantTests
             ImplementationTypeOf(d) == typeof(TImpl));
     }
 
-    /// <summary>
-    /// <c>EnablePasswordGrant</c> is the canonical opt-in route hosts use for ROPC.
-    /// Verifies it puts <see cref="PasswordGrantHandler"/> in BOTH service-type lists, so a
-    /// host that opts in gets the password grant advertised by discovery and accepted by the
-    /// registration-time gate without further wiring.
-    /// </summary>
     [Fact]
     public void EnablePasswordGrant_RegistersPasswordGrantAsBothServiceTypes()
     {
@@ -233,14 +182,7 @@ public class AddAuthorizationGrantTests
             ImplementationTypeOf(d) == typeof(PasswordGrantHandler));
     }
 
-    /// <summary>
-    /// Stock host bootstrap (<c>AddOidcServices</c> is the canonical entry point) registers
-    /// every built-in grant handler as <see cref="IGrantTypeInformer"/> via the helper, so the
-    /// discovery endpoint and registration-time validators see the same set the token endpoint
-    /// dispatches on. <c>Compose&lt;&gt;</c> removes leaves only from
-    /// <see cref="IAuthorizationGrantHandler"/> - leaves' <see cref="IGrantTypeInformer"/>
-    /// registrations survive composition.
-    /// </summary>
+    // Compose removes the leaves from IAuthorizationGrantHandler only, so their informer registrations survive
     [Fact]
     public void AddOidcServices_RegistersBuiltInGrantHandlersAsGrantTypeInformer()
     {
@@ -258,12 +200,6 @@ public class AddAuthorizationGrantTests
         Assert.Contains(typeof(JwtBearerGrantHandler), informerImpls);
     }
 
-    /// <summary>
-    /// Default <c>AddOidcServices</c> bootstrap does NOT call <c>EnablePasswordGrant()</c>, so
-    /// <see cref="PasswordGrantHandler"/> must not appear in the <see cref="IGrantTypeInformer"/>
-    /// descriptor list. Catches a regression where a future change registers
-    /// <see cref="PasswordGrantHandler"/> unconditionally.
-    /// </summary>
     [Fact]
     public void AddOidcServices_WithoutPasswordOptIn_ExcludesPasswordGrantFromInformer()
     {
@@ -278,13 +214,6 @@ public class AddAuthorizationGrantTests
         Assert.DoesNotContain(typeof(PasswordGrantHandler), informerImpls);
     }
 
-    /// <summary>
-    /// When the host opts into ROPC via <c>EnablePasswordGrant()</c> BEFORE <c>AddOidcServices</c>,
-    /// <see cref="PasswordGrantHandler"/> appears in the <see cref="IGrantTypeInformer"/> descriptor list - proving
-    /// the opt-in surfaces in the same registry discovery and the registration validator read. The opt-in must
-    /// precede <c>AddOidcCore</c> so the handler is included in the composite the token endpoint dispatches on;
-    /// registering it after is rejected by the ordering guard (see below).
-    /// </summary>
     [Fact]
     public void AddOidcServices_WithPasswordOptIn_IncludesPasswordGrantInInformer()
     {
@@ -301,12 +230,7 @@ public class AddAuthorizationGrantTests
         Assert.Contains(typeof(PasswordGrantHandler), informerImpls);
     }
 
-    /// <summary>
-    /// A grant handler registered AFTER the grant handlers were composed by <c>AddOidcCore</c> would land beside the
-    /// composite rather than inside it, so the token endpoint would silently not dispatch its grant type. The
-    /// ordering guard turns that latent misconfiguration into a loud startup error naming the offending handler and
-    /// pointing at the fix - call the opt-in before <c>AddOidcCore</c>.
-    /// </summary>
+    // Registered after AddOidcCore, the handler would land beside the composite and never be dispatched to
     [Fact]
     public void AddAuthorizationGrant_AfterOidcCore_ThrowsWithOrderingGuidance()
     {
@@ -320,10 +244,6 @@ public class AddAuthorizationGrantTests
         Assert.Contains("AddOidcCore", exception.Message);
     }
 
-    /// <summary>
-    /// The mirror of the guard: a grant handler registered BEFORE <c>AddOidcCore</c> - the correct order - is
-    /// accepted, and the subsequent composition does not throw. This is the path every opt-in feature method takes.
-    /// </summary>
     [Fact]
     public void AddAuthorizationGrant_BeforeOidcCore_IsAccepted()
     {
@@ -336,12 +256,6 @@ public class AddAuthorizationGrantTests
         Assert.Null(exception);
     }
 
-    /// <summary>
-    /// The guard fires through a real opt-in feature method, not only the low-level helper: calling
-    /// <c>EnablePasswordGrant()</c> after <c>AddOidcServices</c> - the exact misuse a host might commit - is rejected
-    /// with the grant handler named and the fix pointed at. This is the consumer-facing shape of the ordering
-    /// contract, and the regression that would return if the sentinel check were removed.
-    /// </summary>
     [Fact]
     public void EnablePasswordGrant_AfterOidcCore_IsRejectedByTheOrderingGuard()
     {

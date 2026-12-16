@@ -24,16 +24,9 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.TokenExchange;
 
-/// <summary>
-/// Covers the pairwise recovery path of <see cref="JwtSubjectTokenResolver"/>: when a subject_token was issued to a
-/// pairwise client, its <c>sub</c> is that client's per-sector pseudonym, and the resolver must look the client up
-/// and open the pseudonym back to the real subject. The general resolver tests exercise only the public pass-through
-/// path (no settings, no client), so this fills the gap. It runs in the License collection because the client lookup
-/// runs a license check.
-/// </summary>
+// In the License collection because the client lookup runs a license check
 public class JwtSubjectTokenResolverPairwiseTests
 {
-    /// <summary>The client requesting the exchange.</summary>
     private static readonly ClientInfo Requester = new("requester");
 
     private const string TokenWire = "header.payload.signature";
@@ -99,11 +92,6 @@ public class JwtSubjectTokenResolverPairwiseTests
         Assert.Equal(OriginalClientId, ctx.OriginalClientId);
     }
 
-    /// <summary>
-    /// A delegated token issued to a pairwise client carries its actors sealed for that client's sector, as its sub
-    /// is, so the resolver opens every act.sub of the chain back to the real party: the exchange then seals them for
-    /// the requesting client once, instead of sealing a pseudonym a second time.
-    /// </summary>
     [Fact]
     public async Task PairwiseDelegatedToken_OpensEveryActorBackToTheRealParty()
     {
@@ -121,10 +109,6 @@ public class JwtSubjectTokenResolverPairwiseTests
         Assert.Equal("prior-actor", opened[IanaClaimTypes.Act]![IanaClaimTypes.Sub]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// An actor that does not open for the client the token was issued to (a foreign-sector value) leaves the
-    /// delegation chain unknown, so the subject_token is refused rather than exchanged with a wrong actor.
-    /// </summary>
     [Fact]
     public async Task PairwiseDelegatedToken_WithAnActorThatDoesNotOpen_IsRefused()
     {

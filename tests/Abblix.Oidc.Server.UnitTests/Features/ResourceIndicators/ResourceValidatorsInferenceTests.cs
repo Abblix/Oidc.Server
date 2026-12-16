@@ -29,10 +29,6 @@ using TokenResourceValidator = Abblix.Oidc.Server.Endpoints.Token.Validation.Res
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ResourceIndicators;
 
-/// <summary>
-/// Each endpoint taking a resource indicator infers it from the scopes of a request naming none, when the issuer
-/// says so, and only then.
-/// </summary>
 public class ResourceValidatorsInferenceTests
 {
     private const string ClientId = "client";
@@ -44,10 +40,6 @@ public class ResourceValidatorsInferenceTests
 
     public static TheoryData<string> Endpoints => ["authorization", "back-channel", "device", "token"];
 
-    /// <summary>
-    /// The resources a request naming no resource is taken to be for at <paramref name="endpoint"/>, or the error
-    /// it is refused with.
-    /// </summary>
     private static Task<(string? Error, Uri[] Resources)> ValidateAsync(
         string endpoint,
         bool infer,
@@ -55,10 +47,6 @@ public class ResourceValidatorsInferenceTests
         params string[] scopes)
         => ValidateAsync(endpoint, infer, resources, scopes, defaultScope: null);
 
-    /// <summary>
-    /// The resources a request naming no resource is taken to be for at <paramref name="endpoint"/>, or the error
-    /// it is refused with, its client serving a request naming no scope with <paramref name="defaultScope"/>.
-    /// </summary>
     private static async Task<(string? Error, Uri[] Resources)> ValidateAsync(
         string endpoint,
         bool infer,
@@ -143,10 +131,6 @@ public class ResourceValidatorsInferenceTests
         Assert.Equal([Orders], resources);
     }
 
-    /// <summary>
-    /// A request naming no scope is taken to be for the resource its client's default scope belongs to, as the same
-    /// request naming that scope is.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Endpoints))]
     public async Task ARequestNamingNoScope_IsTakenToBeForTheResourceOfTheClientsDefault(string endpoint)
@@ -186,10 +170,7 @@ public class ResourceValidatorsInferenceTests
         Assert.Equal([Billing], resources);
     }
 
-    /// <summary>
-    /// A token exchange naming its target as an audience has nothing inferred, so the audience it named is the
-    /// token's whole audience (RFC 8693 section 2.1).
-    /// </summary>
+    // The audience the exchange names is the token's whole audience (RFC 8693 section 2.1)
     [Fact]
     public async Task ATokenExchangeNamingAnAudience_HasNothingInferred()
     {
@@ -210,10 +191,6 @@ public class ResourceValidatorsInferenceTests
         Assert.Null(context.Request.Resources);
     }
 
-    /// <summary>
-    /// A token request redeeming an authorization made earlier keeps the audience that authorization settled:
-    /// nothing is inferred for it, so scopes of several resources are not refused.
-    /// </summary>
     [Theory]
     [InlineData(GrantTypes.AuthorizationCode)]
     [InlineData(GrantTypes.RefreshToken)]

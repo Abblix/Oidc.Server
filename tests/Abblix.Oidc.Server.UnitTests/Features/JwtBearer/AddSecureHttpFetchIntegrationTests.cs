@@ -15,33 +15,24 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.JwtBearer;
 
-/// <summary>
-/// Integration test that reproduces the exact scenario from Oidc.Server:
-/// AddSecureHttpFetch() followed by AddJwtBearerServices() and JwtBearerIssuerProvider resolution.
-/// </summary>
 public class AddSecureHttpFetchIntegrationTests
 {
     [Fact]
     public void AddSecureHttpFetch_ThenAddJwtBearerServices_ShouldResolveJwtBearerIssuerProvider()
     {
-        // Arrange
         var services = new ServiceCollection();
 
-        // Add required dependencies
         services.AddMemoryCache();
         services.AddDistributedMemoryCache(); // Required by the replay cache
         services.AddSingleton(System.TimeProvider.System); // Required by the replay cache
         services.AddOptions();
         services.AddLogging();
 
-        // Act - Reproduce exact scenario from ServiceCollectionExtensions
-        services.AddSecureHttpFetch(); // Registers ISecureHttpFetcher as Transient
-        services.AddJwtBearerGrant(); // Calls DecorateKeyed with "JwtBearerJwks" key
+        services.AddSecureHttpFetch();
+        services.AddJwtBearerGrant();
 
-        // Build service provider
         var serviceProvider = services.BuildServiceProvider();
 
-        // Assert - JwtBearerIssuerProvider should resolve successfully with keyed ISecureHttpFetcher
         var exception = Record.Exception(() =>
         {
             var provider = serviceProvider.GetRequiredService<IJwtBearerIssuerProvider>();
@@ -54,7 +45,6 @@ public class AddSecureHttpFetchIntegrationTests
     [Fact]
     public void KeyedSecureHttpFetcher_ShouldBeCachingDecorator()
     {
-        // Arrange
         var services = new ServiceCollection();
         services.AddMemoryCache();
         services.AddDistributedMemoryCache();
@@ -62,13 +52,11 @@ public class AddSecureHttpFetchIntegrationTests
         services.AddOptions();
         services.AddLogging();
 
-        // Act
         services.AddSecureHttpFetch();
         services.AddJwtBearerGrant();
 
         var serviceProvider = services.BuildServiceProvider();
 
-        // Assert - Keyed service should be decorated with caching
         var keyedFetcher = serviceProvider.GetRequiredKeyedService<ISecureHttpFetcher>(
             KeySetOwners.Issuer);
 
@@ -76,11 +64,6 @@ public class AddSecureHttpFetchIntegrationTests
         Assert.IsType<CachingSecureHttpFetcherDecorator>(keyedFetcher);
     }
 
-    /// <summary>
-    /// Every consumer that fetches a key set gets a cached fetcher of its own, not just the JWT bearer grant.
-    /// Asserted per consumer because the defect this pins was precisely that they differed: caching hung off a
-    /// single service key, and the other three fetched over the network on every use.
-    /// </summary>
     [Theory]
     [InlineData(KeySetOwners.Client)]
     [InlineData(KeySetOwners.Resource)]
@@ -108,7 +91,6 @@ public class AddSecureHttpFetchIntegrationTests
     [Fact]
     public void NonKeyedSecureHttpFetcher_ShouldBeBaseImplementation()
     {
-        // Arrange
         var services = new ServiceCollection();
         services.AddMemoryCache();
         services.AddDistributedMemoryCache();
@@ -116,13 +98,11 @@ public class AddSecureHttpFetchIntegrationTests
         services.AddOptions();
         services.AddLogging();
 
-        // Act
         services.AddSecureHttpFetch();
         services.AddJwtBearerGrant();
 
         var serviceProvider = services.BuildServiceProvider();
 
-        // Assert - Non-keyed service should be base SecureHttpFetcher
         var baseFetcher = serviceProvider.GetRequiredService<ISecureHttpFetcher>();
 
         Assert.NotNull(baseFetcher);

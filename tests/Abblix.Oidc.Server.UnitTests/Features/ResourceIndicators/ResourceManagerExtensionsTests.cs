@@ -17,12 +17,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ResourceIndicators;
 
-/// <summary>
-/// Unit tests for <see cref="ResourceManagerExtensions"/> verifying OAuth 2.0 RFC 8707
-/// (Resource Indicators for OAuth 2.0) validation logic.
-/// Tests cover absolute URI requirements, fragment prohibition, unknown resource handling,
-/// and scope filtering.
-/// </summary>
 public class ResourceManagerExtensionsTests
 {
     private readonly IResourceManager _resourceManager;
@@ -48,21 +42,14 @@ public class ResourceManagerExtensionsTests
         _tenant = options.Value.ToTenant();
     }
 
-    /// <summary>
-    /// Verifies validation succeeds with valid absolute URI.
-    /// Per RFC 8707, resource URIs MUST be absolute URIs.
-    /// </summary>
     [Fact]
     public void Validate_WithValidAbsoluteUri_ShouldSucceed()
     {
-        // Arrange
         var resources = new[] { new Uri("https://api1.example.com") };
         var scopes = new[] { "api1:read" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);
@@ -70,84 +57,57 @@ public class ResourceManagerExtensionsTests
         Assert.Equal(new Uri("https://api1.example.com"), definitions[0].Resource);
     }
 
-    /// <summary>
-    /// Verifies validation fails with relative URI.
-    /// Per RFC 8707, resource parameter value MUST be an absolute URI.
-    /// </summary>
+    // RFC 8707 section 2: the resource MUST be an absolute URI and MUST NOT include a fragment
     [Fact]
     public void Validate_WithRelativeUri_ShouldFail()
     {
-        // Arrange
         var resources = new[] { new Uri("/api/resource", UriKind.Relative) };
         var scopes = new[] { "api:read" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.False(result);
         Assert.Null(definitions);
         Assert.NotNull(error);
         Assert.Equal("The resource must be absolute URI", error);
     }
 
-    /// <summary>
-    /// Verifies validation fails when URI contains fragment.
-    /// Per RFC 8707, the requested resource URI MUST NOT include a fragment component.
-    /// </summary>
     [Fact]
     public void Validate_WithFragment_ShouldFail()
     {
-        // Arrange
         var resources = new[] { new Uri("https://api1.example.com#fragment") };
         var scopes = new[] { "api1:read" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.False(result);
         Assert.Null(definitions);
         Assert.NotNull(error);
         Assert.Equal("The requested resource must not contain fragment part", error);
     }
 
-    /// <summary>
-    /// Verifies validation fails with unknown resource.
-    /// Per RFC 8707, authorization server should reject request if resource is unacceptable.
-    /// </summary>
     [Fact]
     public void Validate_WithUnknownResource_ShouldFail()
     {
-        // Arrange
         var resources = new[] { new Uri("https://unknown.example.com") };
         var scopes = new[] { "unknown:read" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.False(result);
         Assert.Null(definitions);
         Assert.NotNull(error);
         Assert.Equal("The requested resource is unknown", error);
     }
 
-    /// <summary>
-    /// Verifies scope filtering for single resource.
-    /// Only requested scopes should be included in resource definition.
-    /// </summary>
     [Fact]
     public void Validate_WithSingleScope_ShouldFilterScopes()
     {
-        // Arrange
         var resources = new[] { new Uri("https://api1.example.com") };
-        var scopes = new[] { "api1:read" }; // Only requesting read, not write
+        var scopes = new[] { "api1:read" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);
@@ -157,21 +117,14 @@ public class ResourceManagerExtensionsTests
         Assert.Equal("api1:read", definition.Scopes[0].Scope);
     }
 
-    /// <summary>
-    /// Verifies scope filtering with multiple scopes.
-    /// All requested scopes for resource should be included.
-    /// </summary>
     [Fact]
     public void Validate_WithMultipleScopes_ShouldFilterScopes()
     {
-        // Arrange
         var resources = new[] { new Uri("https://api1.example.com") };
-        var scopes = new[] { "api1:read", "api1:write" }; // Both scopes
+        var scopes = new[] { "api1:read", "api1:write" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);
@@ -182,14 +135,9 @@ public class ResourceManagerExtensionsTests
         Assert.Contains(definition.Scopes, s => s.Scope == "api1:write");
     }
 
-    /// <summary>
-    /// Verifies validation with multiple resources.
-    /// Each resource should be validated and scopes filtered independently.
-    /// </summary>
     [Fact]
     public void Validate_WithMultipleResources_ShouldValidateAll()
     {
-        // Arrange
         var resources = new[]
         {
             new Uri("https://api1.example.com"),
@@ -197,10 +145,8 @@ public class ResourceManagerExtensionsTests
         };
         var scopes = new[] { "api1:read", "api2:admin" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);
@@ -215,42 +161,28 @@ public class ResourceManagerExtensionsTests
         Assert.Equal("api2:admin", def2.Scopes[0].Scope);
     }
 
-    /// <summary>
-    /// Verifies validation with empty resources collection.
-    /// Edge case: no resources requested.
-    /// </summary>
     [Fact]
     public void Validate_WithEmptyResources_ShouldSucceed()
     {
-        // Arrange
         var resources = Enumerable.Empty<Uri>();
         var scopes = new[] { "api1:read" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);
         Assert.Empty(definitions);
     }
 
-    /// <summary>
-    /// Verifies validation with empty scopes collection.
-    /// Resource should be included but with no scopes filtered.
-    /// </summary>
     [Fact]
     public void Validate_WithEmptyScopes_ShouldReturnResourceWithNoScopes()
     {
-        // Arrange
         var resources = new[] { new Uri("https://api1.example.com") };
         var scopes = Enumerable.Empty<string>();
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);
@@ -259,37 +191,26 @@ public class ResourceManagerExtensionsTests
         Assert.Empty(definition.Scopes);
     }
 
-    /// <summary>
-    /// Verifies validation with scopes not belonging to resource.
-    /// Scopes should be filtered - only matching scopes included.
-    /// </summary>
     [Fact]
     public void Validate_WithNonMatchingScopes_ShouldReturnEmptyScopes()
     {
-        // Arrange
         var resources = new[] { new Uri("https://api1.example.com") };
-        var scopes = new[] { "api2:admin" }; // Scope from different resource
+        var scopes = new[] { "api2:admin" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);
         var definition = Assert.Single(definitions);
         Assert.Equal(new Uri("https://api1.example.com"), definition.Resource);
-        Assert.Empty(definition.Scopes); // No matching scopes
+        Assert.Empty(definition.Scopes);
     }
 
-    /// <summary>
-    /// Verifies validation with query parameters in URI.
-    /// Per RFC 8707, query component SHOULD NOT be included, but exceptions are allowed.
-    /// </summary>
+    // RFC 8707 section 2: a query component SHOULD NOT be included, but exceptions are allowed
     [Fact]
     public void Validate_WithQueryParameters_ShouldValidate()
     {
-        // Arrange
         var resourceWithQuery = new ResourceDefinition(
             new Uri("https://api.example.com?version=v1"),
             new ScopeDefinition("api:read"));
@@ -301,10 +222,8 @@ public class ResourceManagerExtensionsTests
         var resources = new[] { new Uri("https://api.example.com?version=v1") };
         var scopes = new[] { "api:read" };
 
-        // Act
         var result = manager.Validate(tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);
@@ -312,50 +231,36 @@ public class ResourceManagerExtensionsTests
         Assert.Equal("https://api.example.com/?version=v1", definition.Resource.AbsoluteUri);
     }
 
-    /// <summary>
-    /// Verifies first invalid resource stops validation.
-    /// Validation fails fast on first error.
-    /// </summary>
     [Fact]
     public void Validate_WithFirstResourceInvalid_ShouldFailImmediately()
     {
-        // Arrange
         var resources = new[]
         {
-            new Uri("https://unknown.example.com"), // Unknown
-            new Uri("https://api1.example.com")     // Valid
+            new Uri("https://unknown.example.com"),
+            new Uri("https://api1.example.com")
         };
         var scopes = new[] { "api1:read" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.False(result);
         Assert.Null(definitions);
         Assert.NotNull(error);
         Assert.Equal("The requested resource is unknown", error);
     }
 
-    /// <summary>
-    /// Verifies duplicate resources are processed.
-    /// Same resource may be requested multiple times.
-    /// </summary>
     [Fact]
     public void Validate_WithDuplicateResources_ShouldProcessBoth()
     {
-        // Arrange
         var resources = new[]
         {
             new Uri("https://api1.example.com"),
-            new Uri("https://api1.example.com") // Duplicate
+            new Uri("https://api1.example.com")
         };
         var scopes = new[] { "api1:read" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);
@@ -363,21 +268,14 @@ public class ResourceManagerExtensionsTests
         Assert.All(definitions, d => Assert.Equal(new Uri("https://api1.example.com"), d.Resource));
     }
 
-    /// <summary>
-    /// Verifies resource definition properties are preserved after filtering.
-    /// Filtered resource should maintain all properties except modified scopes.
-    /// </summary>
     [Fact]
     public void Validate_ShouldPreserveResourceDefinitionProperties()
     {
-        // Arrange
         var resources = new[] { new Uri("https://api1.example.com") };
         var scopes = new[] { "api1:read" };
 
-        // Act
         var result = _resourceManager.Validate(_tenant, resources, scopes, out var definitions, out _);
 
-        // Assert
         Assert.True(result);
         Assert.NotNull(definitions);
         var definition = Assert.Single(definitions);
@@ -390,14 +288,9 @@ public class ResourceManagerExtensionsTests
         Assert.Equal("read_claim", scope.ClaimTypes[0]);
     }
 
-    /// <summary>
-    /// Verifies validation with URI containing port number.
-    /// Port numbers should be handled correctly in resource matching.
-    /// </summary>
     [Fact]
     public void Validate_WithPort_ShouldValidate()
     {
-        // Arrange
         var resourceWithPort = new ResourceDefinition(
             new Uri("https://api.example.com:8443"),
             new ScopeDefinition("api:read"));
@@ -409,10 +302,8 @@ public class ResourceManagerExtensionsTests
         var resources = new[] { new Uri("https://api.example.com:8443") };
         var scopes = new[] { "api:read" };
 
-        // Act
         var result = manager.Validate(tenant, resources, scopes, out var definitions, out var error);
 
-        // Assert
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);

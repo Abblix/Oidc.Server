@@ -15,14 +15,8 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// A stage the library does not wrap, listed in this suite so the build generates its decorator as it does the
-/// library's own; its refusal is an error type the endpoint observation could not read, which a stage reads anyway.
-/// </summary>
+// A stage the library does not wrap; its refusal is an error type only a stage observation can read
 public interface IProbeStage
 {
-    /// <summary>
-    /// Checks a request.
-    /// </summary>
     Task<Result<string, int>> CheckAsync(string request);
 }

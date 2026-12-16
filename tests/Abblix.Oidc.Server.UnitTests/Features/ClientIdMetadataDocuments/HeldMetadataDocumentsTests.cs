@@ -20,10 +20,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// How long a fetched document is held and what is served when fetching it again fails
-/// (draft-ietf-oauth-client-id-metadata-document sections 6.1 and 6.2).
-/// </summary>
 public sealed class HeldMetadataDocumentsTests : IDisposable
 {
     private const string Url = "https://client.example.com/metadata.json";
@@ -40,11 +36,6 @@ public sealed class HeldMetadataDocumentsTests : IDisposable
             ? held
             : null;
 
-    /// <summary>
-    /// Section 10.7: the server "MUST NOT fetch a Client ID Metadata Document URL ... that resolve[s] to special-use IP
-    /// addresses as defined in [RFC6890]". A document whose host answers with the NAT64 prefix is not fetched, though
-    /// it carries a public address, while one answering with a public address is.
-    /// </summary>
     [Theory]
     [InlineData("2001:4860:4860::8888", true)]
     [InlineData("64:ff9b::808:808", false)]
@@ -72,10 +63,7 @@ public sealed class HeldMetadataDocumentsTests : IDisposable
         Assert.Equal(fetched ? 1 : 0, services.Origin.RequestsTo(Url));
     }
 
-    /// <summary>
-    /// Section 6.2: the server "MUST NOT cache error responses", so a lookup starting after a fetch failed fetches
-    /// again, even one of the same authorization request.
-    /// </summary>
+    // CIMD draft section 6.2: the server "MUST NOT cache error responses"
     [Fact]
     public async Task ARefusal_IsNotServedToALookupStartingAfterIt()
     {
@@ -87,10 +75,6 @@ public sealed class HeldMetadataDocumentsTests : IDisposable
         Assert.Equal(2, _services.Origin.RequestsTo(Url));
     }
 
-    /// <summary>
-    /// Lookups arriving while a fetch runs share it: one request reaches the client's server, and every lookup gets its
-    /// outcome.
-    /// </summary>
     [Fact]
     public async Task LookupsDuringAFetch_ShareIt()
     {
@@ -110,10 +94,7 @@ public sealed class HeldMetadataDocumentsTests : IDisposable
         Assert.Equal(1, _services.Origin.RequestsTo(Url));
     }
 
-    /// <summary>
-    /// Waits for <paramref name="condition"/>, failing the test should it not come to hold within a bound far past any
-    /// load: the bound ends a test gone wrong and never orders one going right.
-    /// </summary>
+    // The bound only ends a test gone wrong, so it is far past any load
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -153,9 +134,6 @@ public sealed class HeldMetadataDocumentsTests : IDisposable
         Assert.Equal(2, _services.Origin.RequestsTo(Url));
     }
 
-    /// <summary>
-    /// A response forbidding its storage leaves nothing to fall back on when the next fetch fails.
-    /// </summary>
     [Fact]
     public async Task ADocumentThatMayNotBeHeld_IsNotServedWhenTheNextFetchFails()
     {
@@ -167,10 +145,7 @@ public sealed class HeldMetadataDocumentsTests : IDisposable
         Assert.Null(await GetAsync());
     }
 
-    /// <summary>
-    /// Section 6.1: "An authorization server SHOULD NOT discard previously cached valid client metadata on transient
-    /// failures", and section 6.2 bounds how long anything is held.
-    /// </summary>
+    // CIMD draft section 6.1: SHOULD NOT discard cached valid metadata on transient failures
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -191,10 +166,7 @@ public sealed class HeldMetadataDocumentsTests : IDisposable
         Assert.Null(await GetAsync());
     }
 
-    /// <summary>
-    /// Section 6.2: the server "MUST NOT cache error responses" and "MUST NOT cache documents which are invalid or
-    /// malformed", so a document refused on its next fetch is not served from what was held of it.
-    /// </summary>
+    // CIMD draft section 6.2: MUST NOT cache documents which are invalid or malformed
     [Fact]
     public async Task ADocumentRefusedOnItsNextFetch_IsNoLongerServed()
     {

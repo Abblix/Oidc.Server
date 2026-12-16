@@ -52,18 +52,11 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DependencyInjection;
 
-/// <summary>
-/// Verifies that library extension methods honour host pre-registrations: a host that registers
-/// a singular contract BEFORE calling an Abblix extension method must still have its implementation
-/// win, and an enumerable strategy set must not accumulate duplicate default implementations
-/// across repeated invocations.
-/// </summary>
 public class ServiceCollectionOverrideTests
 {
     [Fact]
     public void AddAuthServiceJwt_HostPreregisteredKeysProvider_Wins()
     {
-        // Issue #50 canonical example: host pre-registers IAuthServiceKeysProvider.
         var services = new ServiceCollection();
         var stub = new Mock<IAuthServiceKeysProvider>().Object;
         services.AddSingleton<IAuthServiceKeysProvider>(stub);
@@ -95,9 +88,7 @@ public class ServiceCollectionOverrideTests
     [Fact]
     public void AddClientAuthentication_InvokedTwice_FailsLoudInsteadOfRecomposing()
     {
-        // A compose-family method composes its pipeline exactly once. Invoking it a second time would rebuild a
-        // self-referential composite that deadlocks on the first resolve, so the shared Compose guard rejects the
-        // second invocation loudly at registration time rather than letting the latent deadlock ship.
+        // A second call would rebuild a self-referential composite that deadlocks on the first resolve
         var services = new ServiceCollection();
 
         services.AddClientAuthentication();
@@ -109,11 +100,8 @@ public class ServiceCollectionOverrideTests
     [Fact]
     public void AddClientAuthentication_ThrottlingIsOutermost()
     {
-        // A source past its budget of failed authentications is refused before anything below looks at what it
-        // sent, which is what makes the refusal cheap - so the throttle is what the singular contract resolves
-        // to. Directly beneath it sits the profile decorator, the only place a client already in the store
-        // meets its profile, itself outside the composite so that the credential form cannot decide whether
-        // the profile is applied at all.
+        // The throttle is outermost so a refusal is cheap. The profile decorator sits beneath it, outside the
+        // composite, so the credential form cannot decide whether the profile is applied.
         var services = new ServiceCollection();
 
         services.AddClientAuthentication();
@@ -144,11 +132,7 @@ public class ServiceCollectionOverrideTests
         Assert.IsType<ThrottledClientAuthenticator>(authenticator);
     }
 
-    /// <summary>
-    /// And the profile decorator is still in the chain underneath, which the type of the outermost layer cannot
-    /// say. Without this, removing that decoration leaves every suite green while a deployment holding its
-    /// clients to a profile silently stops holding them to anything.
-    /// </summary>
+    // The outermost layer's type cannot show that the profile decorator is still beneath it
     [Fact]
     public async Task AddClientAuthentication_AClientThatCannotSatisfyTheProfile_IsStillRefused()
     {
@@ -196,10 +180,6 @@ public class ServiceCollectionOverrideTests
         Assert.False(authenticated.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The composed authenticator, decorators included, hands the tenant it is given to the authenticator that looks
-    /// the client up: a client registered only at another tenant is refused, and found at its own.
-    /// </summary>
     [Fact]
     public async Task AddClientAuthentication_AClientRegisteredOnlyAtAnotherTenant_IsRefused()
     {
@@ -273,9 +253,7 @@ public class ServiceCollectionOverrideTests
     [Fact]
     public async Task AddDPoP_HostRegisteredItsOwnReplayCache_StaysInCharge()
     {
-        // The seam exists so a host can decide where replay state lives - a strictly atomic
-        // backend, usually. The server applies its own policy by decorating whatever it finds, so
-        // a store the host registered has to keep deciding rather than be quietly replaced.
+        // A host picks where replay state lives and the server only decorates it, so the host's store keeps deciding
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDistributedMemoryCache();
@@ -306,9 +284,8 @@ public class ServiceCollectionOverrideTests
     [Fact]
     public void AddDPoP_AndClientAuthentication_RegisterOneReplayCache()
     {
-        // Three feature registrations wire replay prevention, and the server's policy is applied
-        // by decoration - so a second call must not wrap the cache again, which would skew the
-        // retention window twice over and log every reservation twice.
+        // The server's policy is applied by decoration, so wrapping the cache twice would skew retention
+        // and log every reservation twice
         var services = new ServiceCollection();
 
         services.AddDPoP();
@@ -321,8 +298,7 @@ public class ServiceCollectionOverrideTests
     [Fact]
     public void AddClientInformation_HostPreregisteredClientInfoProvider_Wins()
     {
-        // Issue #226: the alias registrations must honor a host pre-registration the same
-        // way TryAdd* seams do - "store clients in your own database" is the flagship case.
+        // A host storing clients in its own database needs alias registrations to honor its pre-registration
         var services = new ServiceCollection();
         var stub = new Mock<IClientInfoProvider>().Object;
         services.AddSingleton<IClientInfoProvider>(stub);
@@ -354,9 +330,7 @@ public class ServiceCollectionOverrideTests
         Assert.Same(stub, descriptors[0].ImplementationInstance);
     }
 
-    /// <summary>
-    /// The host's handler is the one that handles the request; the library only wraps it in its endpoint span.
-    /// </summary>
+    // The library wraps the host's handler in its endpoint span, so the resolved instance is not the stub itself
     [Fact]
     public async Task AddAuthorizationEndpoint_HostPreregisteredAuthorizationHandler_Wins()
     {
@@ -377,8 +351,6 @@ public class ServiceCollectionOverrideTests
     [Fact]
     public async Task AddAuthServiceJwt_HostStub_ResolvesToStub()
     {
-        // End-to-end check: after the library's extension method runs, resolving the contract
-        // via the provider returns the host's pre-registered instance.
         var services = new ServiceCollection();
         var stub = new Mock<IAuthServiceKeysProvider>().Object;
         services.AddSingleton<IAuthServiceKeysProvider>(stub);
@@ -394,9 +366,8 @@ public class ServiceCollectionOverrideTests
     [Fact]
     public void AddOidcMinimalApi_RegistersDefaultAuthSessionService()
     {
-        // The MVC transport registers AuthenticationSchemeAdapter as the default IAuthSessionService;
-        // the Minimal API transport must mirror it, or a host without its own implementation fails
-        // at request time on every endpoint that touches the authentication session.
+        // As MVC does, this transport must register a default session service, or a host without its own fails
+        // at request time
         var services = new ServiceCollection();
 
         services.AddOidcMinimalApi();
@@ -419,12 +390,7 @@ public class ServiceCollectionOverrideTests
         Assert.Same(stub, descriptor.ImplementationInstance);
     }
 
-    /// <summary>
-    /// The per-caller budget is the platform's own type under a published key, so a host counting requests its
-    /// own way - across several nodes, on a sliding window - registers that and the endpoint spends it. Without
-    /// this, the settings would be the only policy available and a deployment needing another would have to do
-    /// without one.
-    /// </summary>
+    // A host counting requests its own way, across nodes or on a sliding window, registers its limiter under the key
     [Theory]
     [InlineData(CallerRateLimiters.Introspection)]
     [InlineData(CallerRateLimiters.Revocation)]
@@ -445,10 +411,7 @@ public class ServiceCollectionOverrideTests
         Assert.Same(hostLimiter, descriptor.KeyedImplementationInstance);
     }
 
-    /// <summary>
-    /// The two endpoints get budgets of their own, so a client flooding introspection can still revoke a token
-    /// it believes is stolen - the one request that must not be refused because of the caller's other traffic.
-    /// </summary>
+    // A client flooding introspection must still be able to revoke a token it believes is stolen
     [Fact]
     public void TheTwoEndpoints_EachSpendTheirOwnBudget()
     {
@@ -478,10 +441,7 @@ public class ServiceCollectionOverrideTests
         Assert.NotSame(introspection, revocation);
     }
 
-    /// <summary>
-    /// A host that keeps no users, as one serving client credentials alone, registers no provider of user information,
-    /// and the services issuing tokens are still built: one that knows no user stands in.
-    /// </summary>
+    // A host keeping no users, as one serving client credentials alone, registers no user information provider
     [Fact]
     public async Task WithoutAProviderOfUserInformation_TheTokenServicesAreBuilt_AndKnowNoUser()
     {
@@ -499,10 +459,7 @@ public class ServiceCollectionOverrideTests
             .GetUserInfoAsync(SingleIssuer.Tenant, new AuthSession("alice", "s", DateTimeOffset.UnixEpoch, "local"), []));
     }
 
-    /// <summary>
-    /// Each question the stand-in is asked is a warning under an id of its own, since a host serving end users that
-    /// forgot its provider learns of it only from the log.
-    /// </summary>
+    // A host serving end users that forgot its provider learns of it only from the log
     [Fact]
     public async Task TheStandInForAProviderOfUserInformation_WarnsWhenAskedAboutAUser()
     {
@@ -523,9 +480,6 @@ public class ServiceCollectionOverrideTests
         Assert.Equal(LogLevel.Warning, record.Level);
     }
 
-    /// <summary>
-    /// The stand-in is a default like the others: a provider the host registers, before or after, is the one used.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -553,10 +507,8 @@ public class ServiceCollectionOverrideTests
     [Fact]
     public void AddOidcMinimalApi_EveryEndpointOptedIn_GraphValidates()
     {
-        // The full-surface host: every optional endpoint enabled, and the only contract the host
-        // itself implements is IUserInfoProvider. ValidateOnBuild constructs every registered
-        // descriptor, so a missing default registration anywhere in the adapter or the core
-        // fails here instead of surfacing as an HTTP 500 at request time.
+        // The host implements IUserInfoProvider alone, so ValidateOnBuild finds any default the adapter or core
+        // fails to register, which would otherwise be an HTTP 500 at request time
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddRouting();
@@ -573,10 +525,8 @@ public class ServiceCollectionOverrideTests
         services.AddCheckSession();
         services.AddDynamicClientRegistration();
 
-        // Both logout channels, or the full-surface host would be the one host serving neither, and the
-        // descriptors a channel adds - the notifiers and the logout token service - would have their call
-        // sites validated nowhere. The outbound client the back channel registers is not among them: a
-        // typed-client factory has no dependency graph for this to walk.
+        // Both logout channels, or no host validates the call sites of what a channel adds. The back channel's
+        // typed client has no dependency graph for ValidateOnBuild to walk.
         services.AddFrontChannelLogout();
         services.AddBackChannelLogout();
 
@@ -596,8 +546,7 @@ public class ServiceCollectionOverrideTests
     [Fact]
     public void AddJsonWebTokens_HostPreregisteredKeyedSigner_Wins()
     {
-        // Issue #224: a host pre-registers an alternative signer (e.g. HSM-backed) under a built-in
-        // algorithm key. The library registration must not shadow it.
+        // A host's own signer, such as an HSM-backed one, under a built-in algorithm key must not be shadowed
         var services = new ServiceCollection();
         var stub = new HostRsaSigner();
         services.AddKeyedSingleton<ISignatureAlgorithm<RsaJsonWebKey>>(SigningAlgorithms.RS256, stub);
@@ -676,8 +625,8 @@ public class ServiceCollectionOverrideTests
     [Fact]
     public void AddJsonWebTokens_HostRegisteredSigningAlgorithm_IsAdvertised()
     {
-        // Issue #224: an algorithm the host registers under its own 'alg' key participates in signing,
-        // so discovery must advertise it in the *_signing_alg_values_supported lists.
+        // An algorithm under a host's own 'alg' key takes part in signing, so discovery must advertise it in
+        // *_signing_alg_values_supported
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
@@ -712,12 +661,7 @@ public class ServiceCollectionOverrideTests
             provider.GetRequiredService<IJsonWebTokenValidator>().EncryptionAlgorithmsSupported);
     }
 
-    /// <summary>
-    /// PBES2 is deliberately absent from the <c>AddJsonWebTokens</c> defaults (the 'p2c' header of an
-    /// inbound token dictates pre-authentication PBKDF2 work - the CVE-2022-36083 class of denial of
-    /// service), and a host that opts in via <c>AddPbes2KeyManagement</c> gets the family registered
-    /// and advertised.
-    /// </summary>
+    // PBES2 is off by default: an inbound p2c header dictates PBKDF2 work before authentication (CVE-2022-36083 class)
     [Fact]
     public void AddPbes2KeyManagement_OptsInPbes2Algorithms()
     {
@@ -736,11 +680,7 @@ public class ServiceCollectionOverrideTests
         Assert.Contains(EncryptionAlgorithms.KeyManagement.Pbes2HmacSha512Aes256KW, advertised);
     }
 
-    /// <summary>
-    /// RSA1_5 is deliberately absent from the <c>AddJsonWebTokens</c> defaults (NIST SP 800-131A Rev. 2
-    /// disallows PKCS#1 v1.5 key transport), and a host interoperating with a legacy peer opts in via
-    /// <c>AddRsaPkcs1KeyManagement</c>.
-    /// </summary>
+    // RSA1_5 is off by default: NIST SP 800-131A Rev. 2 disallows PKCS#1 v1.5 key transport
     [Fact]
     public void AddRsaPkcs1KeyManagement_OptsInRsa1_5()
     {

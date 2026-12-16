@@ -17,14 +17,8 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// A handler handed its tenant after its request, listed in this suite so the build generates its decorator, which
-/// has to find the tenant wherever it stands.
-/// </summary>
+// Takes its tenant after the request, so the generated decorator has to find the tenant wherever it stands
 public interface IProbeTenantLastHandler
 {
-    /// <summary>
-    /// Handles a request at a tenant.
-    /// </summary>
     Task<Result<string, OidcError>> HandleAsync(string request, TenantDefinition tenant);
 }

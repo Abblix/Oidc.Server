@@ -25,12 +25,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.AuthorizationDetails;
 
-/// <summary>
-/// Unit tests for the composite <see cref="IAuthorizationDetailsPolicy"/> registered via
-/// <c>AddRichAuthorizationRequests()</c>. Covers dispatch by <c>type</c>, RFC 9396 section 5 unknown-type
-/// rejection, per-type-validator failure propagation, and the graceful-degradation contract
-/// (server boots cleanly with zero per-type validators registered).
-/// </summary>
 public class AuthorizationDetailsPolicyTests
 {
     private static readonly ClientInfo TestClient = new("test-client");
@@ -75,16 +69,7 @@ public class AuthorizationDetailsPolicyTests
         Assert.Contains("type", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// An authorization_details array whose entries are not JSON objects is refused, not quietly reduced
-    /// to nothing.
-    /// </summary>
-    /// <remarks>
-    /// The conversion drops what it cannot read, and the emptiness it leaves behind is indistinguishable
-    /// from the client having sent no authorization_details at all - so the request used to be authorized
-    /// with its RAR grant discarded, which neither the client nor the resource server can detect. RFC 9396
-    /// section 2 defines the entries as JSON objects, so this is a malformed request and has a named answer.
-    /// </remarks>
+    // RFC 9396 section 2 defines entries as objects; dropping one would authorize the request without its grant
     [Theory]
     [InlineData("payment_initiation")]
     [InlineData(7)]
@@ -100,19 +85,7 @@ public class AuthorizationDetailsPolicyTests
         Assert.Equal(ErrorCodes.InvalidAuthorizationDetails, error.Error);
     }
 
-    /// <summary>
-    /// A 'type' member carrying something other than a string is refused in protocol language, not by an
-    /// exception escaping the endpoint.
-    /// </summary>
-    /// <remarks>
-    /// The regression test for an HTTP 500 reachable before authentication: authorization_details is
-    /// carried as schemaless JSON, so this entry survives every earlier shape check, and reading its type
-    /// used to throw straight out of the accessor. RFC 9396 section 5 already names the answer, and the
-    /// entry ends up refused for the same reason a missing type is - it states none.
-    /// The assertion is the refusal rather than the absence of a throw. A test that only required "does
-    /// not throw" would pass just as well against a version that quietly authorized the request with the
-    /// authorization_details dropped, which is the other way this could have been got wrong.
-    /// </remarks>
+    // Asserts the refusal, not just no exception: quietly dropping the entry would not throw either
     [Theory]
     [InlineData(123)]
     [InlineData(true)]
@@ -208,7 +181,6 @@ public class AuthorizationDetailsPolicyTests
     [Fact]
     public async Task Lookup_resolves_in_constant_time_by_type_key()
     {
-        // Three validators, three keyed lookups; each dispatch finds the matching impl in O(1).
         var sp = BuildProvider(registerValidators: services => services
             .AddAuthorizationDetailValidator<PaymentValidator>("payment_initiation")
             .AddAuthorizationDetailValidator<AccountValidator>("account_information")
@@ -292,23 +264,13 @@ public class AuthorizationDetailsPolicyTests
         Assert.Equal(raw.ToJsonString(), validated.ToJsonString());
     }
 
-    // ───────────────────────────────────────────────────────────────────────
-    // RFC 9396 section 7.1 validator-side mutation pipeline. Per-type validators see
-    // one entry at a time and may narrow or normalise it; mutations propagate
-    // through ApplyAsync's rebuild from the validated typed list. Cross-entry
-    // policy (drop-entry, total-amount cap across the whole list) is the
-    // consent layer's responsibility (#142) -- IUserConsentsProvider sees the
-    // full Granted.AuthorizationDetails and can subset / cap arbitrarily.
-    // ───────────────────────────────────────────────────────────────────────
+    // RFC 9396 section 7.1: a per-type validator may narrow or normalise its own entry; dropping entries
+    // and capping across the whole list belong to the consent layer
 
     [Fact]
     public async Task Scenario1_consent_slider_narrows_amount_from_500_to_200()
     {
-        // Client requests "transfer 500 EUR"; user moves the slider on the consent
-        // UI to 200; the per-type validator narrows the entry to amount=200, the
-        // composite rebuilds the raw array with the narrowed shape, the access
-        // token carries 200 - not 500. Without this, the AS would have to either
-        // emit 500 (over-grant, vulnerability) or reject the whole request.
+        // Without narrowing, the server would have to over-grant 500 or reject the whole request
         var sp = BuildProvider(registerValidators: services => services
             .AddAuthorizationDetailValidator<NarrowToTwoHundredValidator>("payment_initiation"));
         var composite = sp.GetRequiredService<IAuthorizationDetailsPolicy>();
@@ -328,11 +290,7 @@ public class AuthorizationDetailsPolicyTests
     [Fact]
     public async Task Scenario2_client_tier_cap_narrows_5000_to_1000_when_request_exceeds_limit()
     {
-        // Client belongs to a "basic" tier with a per-transaction cap of 1000 EUR.
-        // It requests 5000. Without mutation the AS would have to reject - but the
-        // client doesn't know the tier limit, so it can't retry meaningfully. With
-        // mutation the validator narrows to 1000; user sees a single consent screen
-        // with "approved up to 1000 instead of 5000" and the token carries 1000.
+        // The client does not know its tier limit, so a rejection would give it nothing to retry with
         var sp = BuildProvider(registerValidators: services => services
             .AddAuthorizationDetailValidator<TierCap1000Validator>("payment_initiation"));
         var composite = sp.GetRequiredService<IAuthorizationDetailsPolicy>();
@@ -351,11 +309,7 @@ public class AuthorizationDetailsPolicyTests
     [Fact]
     public async Task Scenario4_canonicalisation_dedupes_and_lowercases_actions()
     {
-        // Client sends actions: ["initiate", "Initiate", "INITIATE"] (mixed-case
-        // duplicates). Without mutation the AS would either reject ("duplicate
-        // action") or accept ambiguously, leaving the resource server to deal with
-        // multiple representations of the same action. With mutation the validator
-        // normalises to a canonical lowercase deduped list.
+        // Normalising mixed-case duplicates spares the resource server several spellings of one action
         var sp = BuildProvider(registerValidators: services => services
             .AddAuthorizationDetailValidator<CanonicalisingActionsValidator>("payment_initiation"));
         var composite = sp.GetRequiredService<IAuthorizationDetailsPolicy>();
@@ -367,10 +321,8 @@ public class AuthorizationDetailsPolicyTests
 
         Assert.True(result.TryGetSuccess(out var validated));
         var wire = validated.ToJsonString();
-        // Still an array, though only one action survived deduplication. The single-or-array
-        // convention belongs to JWT claims such as aud (RFC 7519 Section 4.1.3); RFC 9396
-        // Section 2.2 defines actions as an array of strings and canonicalisation is precisely
-        // the path that reduces one to a single element.
+        // RFC 9396 section 2.2 makes actions an array, so one action stays an array, unlike the single-or-array
+        // form of JWT aud (RFC 7519 section 4.1.3)
         Assert.Contains("\"actions\":[\"initiate\"]", wire);
     }
 
@@ -427,10 +379,8 @@ public class AuthorizationDetailsPolicyTests
     [InlineData("not-an-object")]
     public async Task ApplyGrantedAsync_keeps_every_check_outside_the_per_type_question(string shape)
     {
-        // The granted phase changes ONE question. The claim that everything around it still binds is
-        // otherwise carried by prose alone, and prose does not fail when an implementation stops
-        // honouring it: a granted path that skipped these would take a type the client may not use,
-        // a type nobody implements, or an entry that is not an object at all.
+        // The granted phase changes one question only: the client's allowed types, a registered validator
+        // and the entry's shape still bind
         var sp = BuildProvider(registerValidators: services => services
             .AddAuthorizationDetailValidator<PaymentValidator>("payment_initiation"));
         var composite = sp.GetRequiredService<IAuthorizationDetailsPolicy>();
@@ -469,10 +419,7 @@ public class AuthorizationDetailsPolicyTests
         Assert.Contains(expected, error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Each per-type validator is handed the requested entries of its own type, every one of them, so it
-    /// can hold the granted entry to what was asked: RFC 9396 section 6.1 leaves that comparison to the type.
-    /// </summary>
+    // RFC 9396 section 6.1 leaves comparing a granted entry with the requested ones to the type
     [Fact]
     public async Task ApplyGrantedAsync_hands_each_validator_the_requested_entries_of_its_type()
     {
@@ -515,9 +462,6 @@ public class AuthorizationDetailsPolicyTests
         Assert.Contains("access is required", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Each validator is asked at the tenant the policy is handed, in the request phase and the granted phase alike.
-    /// </summary>
     [Fact]
     public async Task EachValidator_IsAskedAtTheTenantThePolicyIsHanded()
     {
@@ -533,15 +477,11 @@ public class AuthorizationDetailsPolicyTests
         Assert.True(requested.TryGetSuccess(out _));
         Assert.True(granted.TryGetSuccess(out _));
 
-        // And refused when the policy is handed another tenant, which is what makes the cases above mean anything
+        // A validator ignoring its tenant would pass both acceptances above, so another tenant must be refused
         var elsewhere = await composite.ApplyAsync(new TenantDefinition { Id = "globex", Issuer = new Uri("https://globex.example.com") }, Raw(), TestClient, TestContext.Current.CancellationToken);
         Assert.True(elsewhere.TryGetFailure(out _));
     }
 
-    /// <summary>
-    /// The policy stand-in the grant and validator tests share refuses at a tenant the tests do not serve, which is what
-    /// lets those tests notice a caller handing over the wrong tenant.
-    /// </summary>
     [Fact]
     public async Task TheSharedPolicyStandIn_RefusesAtATenantTheTestsDoNotServe()
     {
@@ -639,10 +579,7 @@ public class AuthorizationDetailsPolicyTests
             => ValidateAsync(tenant, detail, client, token);
     }
 
-    /// <summary>
-    /// An enrichable type, in the shape of RFC 9396 section 7.1 Figures 16 and 17: the client sends empty
-    /// placeholders, and the server writes the identifiers the user picked into them.
-    /// </summary>
+    // The shape of RFC 9396 section 7.1 Figures 16 and 17: the client sends placeholders, the server fills them in
     private sealed class EnrichableAccountValidator : IAuthorizationDetailValidator
     {
         public string Type => "account_information";
@@ -674,9 +611,6 @@ public class AuthorizationDetailsPolicyTests
             => new OidcError(ErrorCodes.InvalidAuthorizationDetails, description);
     }
 
-    /// <summary>
-    /// Accepts every entry and keeps the requested ones the granted phase handed it.
-    /// </summary>
     private sealed class RecordingValidator : IAuthorizationDetailValidator
     {
         public IReadOnlyList<AuthorizationDetail> Requested { get; private set; } = [];
@@ -706,7 +640,6 @@ public class AuthorizationDetailsPolicyTests
         public void Increment() => Count++;
     }
 
-    /// <summary>Scenario 1: narrow amount 500 -> 200 to model a consent-UI slider.</summary>
     private sealed class NarrowToTwoHundredValidator : IAuthorizationDetailValidator
     {
         public string Type => "payment_initiation";
@@ -729,7 +662,6 @@ public class AuthorizationDetailsPolicyTests
             => ValidateAsync(tenant, detail, client, token);
     }
 
-    /// <summary>Scenario 2: enforce a per-transaction client-tier cap of 1000.</summary>
     private sealed class TierCap1000Validator : IAuthorizationDetailValidator
     {
         public string Type => "payment_initiation";
@@ -758,7 +690,6 @@ public class AuthorizationDetailsPolicyTests
             => ValidateAsync(tenant, detail, client, token);
     }
 
-    /// <summary>Scenario 4: dedupe + lowercase actions for canonical output.</summary>
     private sealed class CanonicalisingActionsValidator : IAuthorizationDetailValidator
     {
         public string Type => "payment_initiation";
@@ -808,12 +739,6 @@ public class AuthorizationDetailsPolicyTests
             CancellationToken token)
             => ValidateAsync(tenant, detail, client, token);
     }
-
-    // ───────────────────────────────────────────────────────────────────────
-    // BuildConsentDescriptorAsync - default interface method on the validator
-    // returns null (#142 acceptance: hosts that opt out fall back to JSON
-    // dump). Validators that opt in override and supply a structured shape.
-    // ───────────────────────────────────────────────────────────────────────
 
     [Fact]
     public async Task BuildConsentDescriptorAsync_default_implementation_returns_null()

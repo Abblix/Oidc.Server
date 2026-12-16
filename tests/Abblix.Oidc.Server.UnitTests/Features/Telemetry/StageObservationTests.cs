@@ -29,10 +29,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// A stage runs in a span of its own under the endpoint's span, closed with the status its outcome tells, and starts
-/// none outside an endpoint's handling.
-/// </summary>
 public sealed class StageObservationTests : IDisposable
 {
     private readonly ConcurrentBag<Activity> _stopped = [];
@@ -58,10 +54,6 @@ public sealed class StageObservationTests : IDisposable
         return new ObservedProbeStage(inner.Object);
     }
 
-    /// <summary>
-    /// Runs <paramref name="act"/> under an endpoint span of the server, and returns that span and the stage spans of
-    /// its trace.
-    /// </summary>
     private async Task<(Activity Endpoint, Activity[] Stages)> UnderAnEndpointSpan(Func<Task> act)
     {
         Activity endpoint;
@@ -113,9 +105,7 @@ public sealed class StageObservationTests : IDisposable
         Assert.Equal(ActivityStatusCode.Error, stage.Status);
     }
 
-    /// <summary>
-    /// Reading the host's consents runs as a consent stage at the call, so a host replacing its provider keeps it.
-    /// </summary>
+    // The stage is at the call rather than on the provider, so a host replacing its provider keeps it
     [Fact]
     public async Task ReadingTheConsents_RunsAsAConsentStage()
     {

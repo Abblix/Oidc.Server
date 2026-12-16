@@ -31,14 +31,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
 
-// The tenant a span names comes from the multi-tenancy feature
-
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// An endpoint's handling runs in a span named after the endpoint, closed with the status its outcome tells and
-/// carrying only attributes from their closed sets.
-/// </summary>
 public sealed class EndpointSpanTests : IDisposable
 {
     private const string TestSourceName = "Abblix.Oidc.Server.UnitTests.Telemetry";
@@ -70,9 +64,6 @@ public sealed class EndpointSpanTests : IDisposable
         _services.Dispose();
     }
 
-    /// <summary>
-    /// Runs <paramref name="act"/> under a span of this test, and returns the one endpoint span it started.
-    /// </summary>
     private async Task<Activity> SpanOf(Func<Task> act)
     {
         ActivityTraceId trace;
@@ -234,10 +225,7 @@ public sealed class EndpointSpanTests : IDisposable
         Assert.Equal("code id_token", span.GetTagItem(TelemetryTags.ResponseType));
     }
 
-    /// <summary>
-    /// A pushed request refused by its status is recorded by the error it is answered with, not by the OAuth error
-    /// carried for a formatter that does not answer by status.
-    /// </summary>
+    // The OAuth error carried alongside is for a formatter that does not answer by status, so it is not recorded
     [Fact]
     public async Task APushedRequestRefusedByItsStatus_ClosesTheSpanWithTheRefusalsCode()
     {

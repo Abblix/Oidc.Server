@@ -28,11 +28,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// The request object and back-channel logout fetches of a client resolved from its metadata document hold to the
-/// special-purpose address registries as written (draft-ietf-oauth-client-id-metadata-document section 10.7): a name
-/// answering with NAT64 of a public address is refused for such a client and reached for any other.
-/// </summary>
 public class SpecialPurposeFetchSitesTests
 {
     private static readonly TenantDefinition Tenant = new() { Id = "tenant", Issuer = new Uri("https://issuer.example.com/") };
@@ -78,10 +73,6 @@ public class SpecialPurposeFetchSitesTests
         Assert.Equal(posted, origin.Reached);
     }
 
-    /// <summary>
-    /// The server's SSRF validation with every name answering NAT64 of 8.8.8.8, and <paramref name="origin"/> in place of
-    /// the network behind it.
-    /// </summary>
     private static SsrfValidatingHttpMessageHandler Behind(Origin origin)
     {
         var options = Options.Create(new SecureHttpFetchOptions());

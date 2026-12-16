@@ -22,25 +22,12 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ReplayPrevention;
 
-/// <summary>
-/// A reservation must outlive the window in which the thing it names could still be accepted. A
-/// reservation expiring first is a replay hole rather than a tidy cache, and it is silent: the
-/// second presentation is accepted and nothing records that the first one existed.
-/// </summary>
-/// <remarks>
-/// Two acceptance windows exist and they are reached by different paths. The JWT-bearer grant
-/// honours this deployment's own setting; a client assertion is accepted on the security profile's
-/// window and never reads that setting at all. So the retention has to cover the LARGER of the two,
-/// and this class exists because taking whichever one happens to be set is indistinguishable from
-/// covering both until the two disagree.
-/// </remarks>
+// A reservation expiring first is a silent replay hole. The bearer grant follows the deployment's setting and a
+// client assertion the profile's window, so retention has to cover the larger of the two
 public class ConfiguredReplayCacheTests
 {
     private static readonly DateTimeOffset Expiry = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
-    /// <summary>
-    /// Records the deadline it was handed and the identifier it was asked to release.
-    /// </summary>
     private sealed class RecordingCache : IReplayCache
     {
         public DateTimeOffset? Reserved { get; private set; }
@@ -77,11 +64,8 @@ public class ConfiguredReplayCacheTests
         return inner.Reserved!.Value;
     }
 
-    /// <summary>
-    /// A release reaches the store. A host running this server beside a back-channel logout receiver
-    /// shares this cache with it, and a release stopped here leaves every Logout Token the application
-    /// failed on refused as a replay when the provider sends it again.
-    /// </summary>
+    // A back-channel logout receiver can share this cache, and a swallowed release leaves a failed Logout Token
+    // refused as a replay when the provider sends it again
     [Fact]
     public async Task AReleaseReachesTheStore()
     {
@@ -102,19 +86,9 @@ public class ConfiguredReplayCacheTests
                      && entry.Message.Contains("token-released", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// The window a client assertion is accepted in, which no deployment setting can shorten because
-    /// that path never reads the setting. This is the case that goes red if the retention is
-    /// resolved from the configured value alone.
-    /// </summary>
     private static TimeSpan AssertionWindow
         => SecurityProfileRequirements.Resolve(ClientSecurityProfile.None).DefaultClockSkew.Past;
 
-    /// <summary>
-    /// A deployment naming a window SHORTER than the assertion path accepts still retains for the
-    /// longer one. Resolving from the setting alone would retain for the shorter window and leave
-    /// the assertion replayable in the gap between the two.
-    /// </summary>
     [Fact]
     public async Task AShorterConfiguredWindow_DoesNotShortenTheRetention()
     {
@@ -128,11 +102,6 @@ public class ConfiguredReplayCacheTests
             + $"{Expiry + AssertionWindow:O}");
     }
 
-    /// <summary>
-    /// And a deployment naming a LONGER one is not cut down to the profile's window, without which
-    /// <see cref="AShorterConfiguredWindow_DoesNotShortenTheRetention"/> would be satisfied by ignoring the
-    /// setting entirely.
-    /// </summary>
     [Fact]
     public async Task ALongerConfiguredWindow_IsHonoured()
     {
@@ -143,12 +112,6 @@ public class ConfiguredReplayCacheTests
         Assert.Equal(Expiry + configured, reserved);
     }
 
-    /// <summary>
-    /// Setting nothing leaves the profile's window, which is what the bearer grant resolves to as
-    /// well. Without this case both <see cref="AShorterConfiguredWindow_DoesNotShortenTheRetention"/> and
-    /// <see cref="ALongerConfiguredWindow_IsHonoured"/> could be satisfied by a class that always adds the
-    /// configured value and treats its absence as zero.
-    /// </summary>
     [Fact]
     public async Task NothingConfigured_RetainsForTheProfilesWindow()
     {
@@ -157,10 +120,6 @@ public class ConfiguredReplayCacheTests
         Assert.Equal(Expiry + AssertionWindow, reserved);
     }
 
-    /// <summary>
-    /// And the window this is measured against is not zero, or every case here would be satisfied by
-    /// a class that retains for exactly the expiry it was handed.
-    /// </summary>
     [Fact]
     public void TheAssertionWindow_IsNotZero()
     {

@@ -15,10 +15,7 @@ using Abblix.Oidc.Server.Features.Telemetry;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// Records what the server's instruments measure, from the meters of one factory only, so tests running in
-/// parallel do not see each other's measurements.
-/// </summary>
+// Listens to the meters of one factory only, so tests running in parallel do not see each other's measurements
 internal sealed class MeasurementRecorder : IDisposable
 {
     private readonly MeterListener _listener = new();
@@ -39,21 +36,12 @@ internal sealed class MeasurementRecorder : IDisposable
     private void Add(Instrument instrument, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
         => _recorded.Enqueue((instrument.Name, value, new Dictionary<string, object?>(tags.ToArray())));
 
-    /// <summary>
-    /// The attributes of each measurement <paramref name="instrument"/> recorded, in order.
-    /// </summary>
     public IReadOnlyList<Dictionary<string, object?>> Of(string instrument)
         => _recorded.Where(m => m.Instrument == instrument).Select(m => m.Tags).ToList();
 
-    /// <summary>
-    /// The value of each measurement <paramref name="instrument"/> recorded, in order.
-    /// </summary>
     public IReadOnlyList<double> ValuesOf(string instrument)
         => _recorded.Where(m => m.Instrument == instrument).Select(m => m.Value).ToList();
 
-    /// <summary>
-    /// Every attribute of every measurement recorded, with its instrument.
-    /// </summary>
     public IEnumerable<(string Instrument, string Key, object? Value)> AllTags
         => _recorded.SelectMany(m => m.Tags.Select(tag => (m.Instrument, tag.Key, tag.Value)));
 

@@ -21,20 +21,14 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.MultiTenancy;
 
-/// <summary>
-/// The server reads the store of tenants before serving and again every period, and an outage of the store after
-/// startup costs only how current the tenants are.
-/// </summary>
 public class TenantCatalogRefreshServiceTests
 {
     private static readonly TimeSpan Period = TimeSpan.FromMinutes(1);
 
-    /// <summary>How long a wait on the refresh loop's thread sleeps between looks.</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
     private const int MaxPolls = 100;
 
-    /// <summary>A store whose tenants a test changes between readings, and can make unreadable.</summary>
     private sealed class FakeStore : ITenantStore
     {
         private int _readings;
@@ -54,7 +48,6 @@ public class TenantCatalogRefreshServiceTests
         }
     }
 
-    /// <summary>Counts the errors the service records.</summary>
     private sealed class RecordingLogger : ILogger<TenantCatalogRefreshService>
     {
         private int _errors;
@@ -97,9 +90,7 @@ public class TenantCatalogRefreshServiceTests
     private static StoredTenant Stored(string id)
         => new(new TenantDefinition { Id = id, Issuer = new Uri($"https://{id}.example.com") }, "1");
 
-    /// <summary>
-    /// A store that cannot be read at startup stops the process: there is nobody yet to serve.
-    /// </summary>
+    // There is nobody to serve yet, so the process stops
     [Fact]
     public async Task AStoreUnreadableAtStartup_StopsTheServer()
     {
@@ -109,9 +100,6 @@ public class TenantCatalogRefreshServiceTests
             () => Service().StartAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// Every period the store is read again, so a tenant it gained is served without a restart.
-    /// </summary>
     [Fact]
     public async Task EveryPeriod_TheStoreIsReadAgain()
     {
@@ -136,10 +124,6 @@ public class TenantCatalogRefreshServiceTests
         await service.StopAsync(ct);
     }
 
-    /// <summary>
-    /// A reading that fails after startup is logged and leaves the tenants of the last one served, and the next
-    /// period reads again.
-    /// </summary>
     [Fact]
     public async Task AFailedReadingAfterStartup_IsLogged_AndTheTenantsStayServed()
     {
@@ -158,10 +142,7 @@ public class TenantCatalogRefreshServiceTests
         await service.StopAsync(ct);
     }
 
-    /// <summary>
-    /// Advances the clock a period at a time until the store has been read <paramref name="readings"/> times, so
-    /// the test does not race the loop arming its timer.
-    /// </summary>
+    // Advances a period at a time, so the test does not race the loop arming its timer
     private async Task AdvanceUntilReadAsync(int readings)
     {
         for (var polls = 0; _store.Readings < readings && polls < MaxPolls; polls++)

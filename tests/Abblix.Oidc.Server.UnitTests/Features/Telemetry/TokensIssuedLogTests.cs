@@ -29,11 +29,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// Each token request answered with tokens, whatever its grant, is recorded at Information under one event id: the
-/// tenant, the client, the subject by its fingerprint, the grant type and family, and the scope and audiences of the
-/// access token, and never a token value or the raw subject. A request refused records nothing.
-/// </summary>
 public sealed class TokensIssuedLogTests : IDisposable
 {
     private const string ClientId = "client-handed-tokens";
