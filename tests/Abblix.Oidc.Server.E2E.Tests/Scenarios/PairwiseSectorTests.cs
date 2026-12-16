@@ -8,6 +8,7 @@
 
 using System.Net;
 using System.Net.Mime;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -22,6 +23,8 @@ using Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
+using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.DeviceAuthorization;
 using Abblix.Oidc.Server.Features.DeviceAuthorization.Interfaces;
 using Abblix.Oidc.Server.Features.LogoutNotification;
 using Abblix.Oidc.Server.Features.MultiTenancy;
@@ -34,12 +37,12 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
 using Xunit;
+using BackChannelRequest = Abblix.Oidc.Server.Features.BackChannelAuthentication.BackChannelAuthenticationRequest;
+using DeviceRequest = Abblix.Oidc.Server.Model.DeviceAuthorizationRequest;
+using StoredDeviceRequest = Abblix.Oidc.Server.Features.DeviceAuthorization.DeviceAuthorizationRequest;
 using CibaParameters = Abblix.Oidc.Server.Model.BackChannelAuthenticationRequest.Parameters;
-using DeviceResponse = Abblix.Oidc.Server.Model.DeviceAuthorizationResponse.Parameters;
 using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.Parameters;
-using RegistrationResponse = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Parameters;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
@@ -47,126 +50,119 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
 {
     private const string EndUser = ReachableUserDeviceHandler.Subject;
+    private const string Secret = TestConstants.ConfidentialClientSecret;
 
     // The first client's host, which the second client names in its metadata but does not serve
+    private const string SectorHost = "client.example.com";
     private const string SectorRedirectUri = TestConstants.RedirectUri;
     private const string OtherPathInTheSector = "https://client.example.com/second/cb";
     private const string SectorKeysUri = "https://client.example.com/second/keys";
     private const string SectorDocumentUri = "https://client.example.com/sector.json";
     private static readonly Uri LogoutUriOutsideTheSector = new("https://elsewhere.example.net/logout");
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_backchannel_authentication_releases_no_identifier_outside_the_sector(bool withRedirectUri)
+    public enum Shape
     {
-        await using var host = CreateHost();
+        CibaWithARedirectUri,
+        CibaWithAKeySetUri,
+        DeviceWithASectorDocument,
+        DeviceWithARedirectUri,
+        LogoutOutsideTheSector,
+    }
+
+    [Theory]
+    [InlineData(Shape.CibaWithARedirectUri)]
+    [InlineData(Shape.CibaWithAKeySetUri)]
+    [InlineData(Shape.DeviceWithASectorDocument)]
+    [InlineData(Shape.DeviceWithARedirectUri)]
+    [InlineData(Shape.LogoutOutsideTheSector)]
+    public async Task The_registration_that_would_obtain_the_identifier_is_refused(Shape shape)
+    {
+        var fetches = new SectorDocument();
+        await using var host = CreateHost(fetches);
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
-        var first = await SubjectOfTheFirstClientAsync(client, discovery);
+        await SubjectOfTheFirstClientAsync(client, discovery);
 
-        var metadata = new JsonObject
-        {
-            [RegistrationMembers.ResponseTypes] = withRedirectUri ? new JsonArray(ResponseTypes.Code) : new JsonArray(),
-            [RegistrationMembers.GrantTypes] = withRedirectUri
-                ? new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.Ciba)
-                : new JsonArray(GrantTypes.Ciba),
-            [RegistrationMembers.BackChannelTokenDeliveryMode] = BackchannelTokenDeliveryModes.Poll,
-        };
-        if (withRedirectUri)
-            metadata[RegistrationMembers.RedirectUris] = new JsonArray(OtherPathInTheSector);
-        else
-            metadata[RegistrationMembers.JwksUri] = SectorKeysUri;
+        var metadata = RegistrationOf(shape);
+        metadata[RegistrationMembers.ClientName] = $"sector-{Guid.NewGuid():N}";
+        metadata[RegistrationMembers.SubjectType] = SubjectTypes.Pairwise;
+        metadata[RegistrationMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost;
 
-        var second = await RegisterPairwiseAsync(client, discovery, metadata);
+        using var response = await client.PostAsync(
+            discovery.RegistrationEndpoint,
+            new StringContent(metadata.ToJsonString(), Encoding.UTF8, MediaTypeNames.Application.Json),
+            TestContext.Current.CancellationToken);
 
-        var started = await PostAsync(client, discovery.BackChannelAuthenticationEndpoint!, second, new()
+        await AssertRefusedAsync(response, ErrorCodes.InvalidClientMetadata);
+        Assert.Empty(fetches.Requested);
+    }
+
+    // A client the server stored before refusing its registration is refused where it asks for the identifier
+    [Theory]
+    [InlineData(Shape.CibaWithARedirectUri)]
+    [InlineData(Shape.CibaWithAKeySetUri)]
+    public async Task A_stored_client_starts_and_redeems_no_backchannel_authentication(Shape shape)
+    {
+        await using var host = CreateHost(new SectorDocument());
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        await SubjectOfTheFirstClientAsync(client, discovery);
+        var second = await StoreAsync(host, StoredClientOf(shape));
+
+        using var started = await PostAsync(client, discovery.BackChannelAuthenticationEndpoint!, second, new()
         {
             [CibaParameters.Scope] = Scopes.OpenId,
             [CibaParameters.LoginHint] = EndUser,
         });
-        var authRequestId = started[BackChannelAuthenticationSuccess.Parameters.AuthenticationRequestId]!
-            .GetValue<string>();
+        await AssertRefusedAsync(started, ErrorCodes.UnauthorizedClient);
 
-        await ApproveBackChannelRequestAsync(host, authRequestId);
-
-        var tokens = await PostAsync(client, discovery.TokenEndpoint, second, new()
+        var approved = await StoreApprovedBackChannelRequestAsync(host, second);
+        using var redeemed = await PostAsync(client, discovery.TokenEndpoint, second, new()
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.Ciba,
-            [TokenRequest.Parameters.AuthenticationRequestId] = authRequestId,
+            [TokenRequest.Parameters.AuthenticationRequestId] = approved,
         });
-
-        Assert.NotEqual(first, SubjectOf(tokens));
+        await AssertRefusedAsync(redeemed, ErrorCodes.UnauthorizedClient);
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_device_grant_releases_no_identifier_outside_the_sector(bool withSectorIdentifierUri)
+    [InlineData(Shape.DeviceWithASectorDocument)]
+    [InlineData(Shape.DeviceWithARedirectUri)]
+    public async Task A_stored_client_starts_and_redeems_no_device_grant(Shape shape)
     {
-        await using var host = CreateHost();
+        await using var host = CreateHost(new SectorDocument());
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
-        var first = await SubjectOfTheFirstClientAsync(client, discovery);
+        await SubjectOfTheFirstClientAsync(client, discovery);
+        var second = await StoreAsync(host, StoredClientOf(shape));
 
-        var metadata = new JsonObject
+        using var started = await PostAsync(client, discovery.DeviceAuthorizationEndpoint!, second, new()
         {
-            [RegistrationMembers.ResponseTypes] = withSectorIdentifierUri
-                ? new JsonArray()
-                : new JsonArray(ResponseTypes.Code),
-            [RegistrationMembers.GrantTypes] = withSectorIdentifierUri
-                ? new JsonArray(GrantTypes.DeviceAuthorization)
-                : new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.DeviceAuthorization),
-        };
-        if (withSectorIdentifierUri)
-            metadata[RegistrationMembers.SectorIdentifierUri] = SectorDocumentUri;
-        else
-            metadata[RegistrationMembers.RedirectUris] = new JsonArray(OtherPathInTheSector);
-
-        var second = await RegisterPairwiseAsync(client, discovery, metadata);
-
-        var started = await PostAsync(client, discovery.DeviceAuthorizationEndpoint!, second, new()
-        {
-            [DeviceAuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
+            [DeviceRequest.Parameters.Scope] = Scopes.OpenId,
         });
+        await AssertRefusedAsync(started, ErrorCodes.UnauthorizedClient);
 
-        using (TestTenant.Enter(host.Services))
-        {
-            using var scope = host.Services.CreateScope();
-            Assert.True(await scope.ServiceProvider.GetRequiredService<IUserCodeVerificationService>().ApproveAsync(
-                TestTenant.Of(host.Services),
-                started[DeviceResponse.UserCode]!.GetValue<string>(),
-                new AuthorizedGrant(
-                    Session(scope.ServiceProvider),
-                    new AuthorizationContext(second.ClientId, [Scopes.OpenId], null, []))));
-        }
-
-        var tokens = await PostAsync(client, discovery.TokenEndpoint, second, new()
+        var approved = await StoreApprovedDeviceCodeAsync(host, second);
+        using var redeemed = await PostAsync(client, discovery.TokenEndpoint, second, new()
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.DeviceAuthorization,
-            [TokenRequest.Parameters.DeviceCode] = started[DeviceResponse.DeviceCode]!.GetValue<string>(),
+            [TokenRequest.Parameters.DeviceCode] = approved,
         });
-
-        Assert.NotEqual(first, SubjectOf(tokens));
+        await AssertRefusedAsync(redeemed, ErrorCodes.UnauthorizedClient);
     }
 
     [Fact]
-    public async Task A_logout_token_sent_outside_the_sector_names_no_identifier()
+    public async Task A_stored_clients_logout_token_outside_the_sector_names_no_identifier()
     {
         var deliveries = new LogoutRecorder();
 
         // The grant types a new client gets unless the host widens them
-        await using var host = CreateHost(deliveries, options =>
+        await using var host = CreateHost(new SectorDocument(), deliveries, options =>
             options.NewClientOptions = options.NewClientOptions with { AllowedGrantTypes = null });
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
-        var first = await SubjectOfTheFirstClientAsync(client, discovery);
-
-        var second = await RegisterPairwiseAsync(client, discovery, new JsonObject
-        {
-            [RegistrationMembers.RedirectUris] = new JsonArray(OtherPathInTheSector),
-            [RegistrationMembers.BackChannelLogoutUri] = LogoutUriOutsideTheSector.OriginalString,
-        });
+        await SubjectOfTheFirstClientAsync(client, discovery);
+        var second = await StoreAsync(host, StoredClientOf(Shape.LogoutOutsideTheSector));
 
         // The end user's browser visits the second client's authorization request; the code goes to the sector's host
         var (_, challenge) = GeneratePkcePair();
@@ -184,100 +180,198 @@ public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
             }),
             TestContext.Current.CancellationToken);
 
-        var logoutToken = Assert.Single(deliveries.Received);
-        var payload = DecodeJwtPayload(logoutToken);
+        var payload = DecodeJwtPayload(Assert.Single(deliveries.Received));
         Assert.NotNull(payload[IanaClaimTypes.Sid]);
-        Assert.NotEqual(first, payload[IanaClaimTypes.Sub]?.GetValue<string>());
+        Assert.Null(payload[IanaClaimTypes.Sub]);
     }
 
-    private sealed record Registered(string ClientId, string ClientSecret);
-
-    private static async Task<Registered> RegisterPairwiseAsync(
-        HttpClient client, DiscoveryDocument discovery, JsonObject metadata)
+    private static JsonObject RegistrationOf(Shape shape) => shape switch
     {
-        metadata[RegistrationMembers.ClientName] = $"sector-{Guid.NewGuid():N}";
-        metadata[RegistrationMembers.SubjectType] = SubjectTypes.Pairwise;
-        metadata[RegistrationMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost;
+        Shape.CibaWithARedirectUri => new()
+        {
+            [RegistrationMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.Ciba),
+            [RegistrationMembers.RedirectUris] = new JsonArray(OtherPathInTheSector),
+            [RegistrationMembers.BackChannelTokenDeliveryMode] = BackchannelTokenDeliveryModes.Poll,
+        },
+        Shape.CibaWithAKeySetUri => new()
+        {
+            [RegistrationMembers.ResponseTypes] = new JsonArray(),
+            [RegistrationMembers.GrantTypes] = new JsonArray(GrantTypes.Ciba),
+            [RegistrationMembers.JwksUri] = SectorKeysUri,
+            [RegistrationMembers.BackChannelTokenDeliveryMode] = BackchannelTokenDeliveryModes.Poll,
+        },
+        Shape.DeviceWithASectorDocument => new()
+        {
+            [RegistrationMembers.ResponseTypes] = new JsonArray(),
+            [RegistrationMembers.GrantTypes] = new JsonArray(GrantTypes.DeviceAuthorization),
+            [RegistrationMembers.SectorIdentifierUri] = SectorDocumentUri,
+        },
+        Shape.DeviceWithARedirectUri => new()
+        {
+            [RegistrationMembers.GrantTypes] =
+                new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.DeviceAuthorization),
+            [RegistrationMembers.RedirectUris] = new JsonArray(OtherPathInTheSector),
+        },
+        Shape.LogoutOutsideTheSector => new()
+        {
+            [RegistrationMembers.RedirectUris] = new JsonArray(OtherPathInTheSector),
+            [RegistrationMembers.BackChannelLogoutUri] = LogoutUriOutsideTheSector.OriginalString,
+        },
+        _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
+    };
 
-        var registered = await RegisterClientAsync(client, discovery, metadata);
-        return new Registered(
-            registered[RegistrationResponse.ClientId]!.GetValue<string>(),
-            registered[RegistrationResponse.ClientSecret]!.GetValue<string>());
+    // What a registration of each shape left in the store: the sector it computed beside the metadata it kept
+    private static ClientInfo StoredClientOf(Shape shape)
+    {
+        var client = new ClientInfo($"stored-{Guid.NewGuid():N}")
+        {
+            ClientSecrets = [new ClientSecret { Sha512Hash = SHA512.HashData(Encoding.UTF8.GetBytes(Secret)) }],
+            TokenEndpointAuthMethod = ClientAuthenticationMethods.ClientSecretPost,
+            SubjectType = SubjectTypes.Pairwise,
+            SectorIdentifier = SectorHost,
+            PkceRequired = true,
+        };
+
+        return shape switch
+        {
+            Shape.CibaWithARedirectUri => client with
+            {
+                AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.Ciba],
+                RedirectUris = [new Uri(OtherPathInTheSector)],
+                BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll,
+            },
+            Shape.CibaWithAKeySetUri => client with
+            {
+                AllowedGrantTypes = [GrantTypes.Ciba],
+                JwksUri = new Uri(SectorKeysUri),
+                BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll,
+            },
+            Shape.DeviceWithASectorDocument => client with
+            {
+                AllowedGrantTypes = [GrantTypes.DeviceAuthorization],
+                SectorIdentifierUri = new Uri(SectorDocumentUri),
+            },
+            Shape.DeviceWithARedirectUri => client with
+            {
+                AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.DeviceAuthorization],
+                RedirectUris = [new Uri(OtherPathInTheSector)],
+            },
+            Shape.LogoutOutsideTheSector => client with
+            {
+                AllowedGrantTypes = [GrantTypes.AuthorizationCode],
+                RedirectUris = [new Uri(OtherPathInTheSector)],
+                BackChannelLogout = new BackChannelLogoutOptions(LogoutUriOutsideTheSector),
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
+        };
+    }
+
+    private static async Task<ClientInfo> StoreAsync(WebApplicationFactory<Program> host, ClientInfo client)
+    {
+        using var tenant = TestTenant.Enter(host.Services);
+        using var scope = host.Services.CreateScope();
+        var clients = scope.ServiceProvider.GetRequiredService<IClientInfoManager>();
+        Assert.True(await clients.TryAddClientAsync(
+            TestTenant.Of(host.Services), new RegisteredClient(client, Guid.NewGuid().ToString("N"))));
+        return client;
     }
 
     // The identifier the first client receives for the end user through the code flow
     private static async Task<string> SubjectOfTheFirstClientAsync(HttpClient client, DiscoveryDocument discovery)
     {
-        var first = await RegisterPairwiseAsync(client, discovery, new JsonObject
+        var registered = await RegisterClientAsync(client, discovery, new JsonObject
         {
             [RegistrationMembers.RedirectUris] = new JsonArray(SectorRedirectUri),
+            [RegistrationMembers.SubjectType] = SubjectTypes.Pairwise,
+            [RegistrationMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost,
         });
+        var clientId = registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>();
 
         var (verifier, challenge) = GeneratePkcePair();
-        var code = await AuthorizeAndExtractCodeAsync(client, discovery, CodeFlowParameters(first.ClientId, challenge));
+        var code = await AuthorizeAndExtractCodeAsync(client, discovery, CodeFlowParameters(clientId, challenge));
 
-        var tokens = await PostAsync(client, discovery.TokenEndpoint, first, new()
+        var tokens = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
             [TokenRequest.Parameters.Code] = code,
             [TokenRequest.Parameters.RedirectUri] = SectorRedirectUri,
             [TokenRequest.Parameters.CodeVerifier] = verifier,
+            [ClientRequest.Parameters.ClientId] = clientId,
+            [ClientRequest.Parameters.ClientSecret] =
+                registered[ClientRegistrationResponse.Parameters.ClientSecret]!.GetValue<string>(),
         });
 
-        var subject = SubjectOf(tokens);
+        var subject = DecodeJwtPayload(tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>())
+            [IanaClaimTypes.Sub]!.GetValue<string>();
         Assert.NotEqual(EndUser, subject);
         return subject;
     }
 
-    private static string SubjectOf(JsonObject tokens)
-        => DecodeJwtPayload(tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>())[IanaClaimTypes.Sub]!
-            .GetValue<string>();
-
-    private static async Task<JsonObject> PostAsync(
-        HttpClient client, Uri endpoint, Registered registered, Dictionary<string, string> form)
+    private static Task<HttpResponseMessage> PostAsync(
+        HttpClient client, Uri endpoint, ClientInfo authenticating, Dictionary<string, string> form)
     {
-        form[ClientRequest.Parameters.ClientId] = registered.ClientId;
-        form[ClientRequest.Parameters.ClientSecret] = registered.ClientSecret;
+        form[ClientRequest.Parameters.ClientId] = authenticating.ClientId;
+        form[ClientRequest.Parameters.ClientSecret] = Secret;
+        return FormPostHelpers.PostFormAsync(client, endpoint, form);
+    }
 
-        using var response = await FormPostHelpers.PostFormAsync(client, endpoint, form);
+    private static async Task AssertRefusedAsync(HttpResponseMessage response, string error)
+    {
         var body = await ReadJsonAsync(response);
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{endpoint}: {(int)response.StatusCode} {body}");
-        return body;
+        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{(int)response.StatusCode}: {body}");
+        Assert.Equal(error, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
     private static async Task<JsonObject> ReadJsonAsync(HttpResponseMessage response) =>
         JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
 
-    private static AuthSession Session(IServiceProvider services) => new(
-        Subject: EndUser,
-        SessionId: Guid.NewGuid().ToString("N"),
-        AuthenticationTime: services.GetRequiredService<TimeProvider>().GetUtcNow(),
-        IdentityProvider: "e2e-test");
+    private static AuthorizedGrant GrantTo(IServiceProvider services, ClientInfo client) => new(
+        new AuthSession(
+            Subject: EndUser,
+            SessionId: Guid.NewGuid().ToString("N"),
+            AuthenticationTime: services.GetRequiredService<TimeProvider>().GetUtcNow(),
+            IdentityProvider: "e2e-test"),
+        new AuthorizationContext(client.ClientId, [Scopes.OpenId], null, []));
 
-    // What a host does when the end user approves the request on their device
-    private static async Task ApproveBackChannelRequestAsync(
-        WebApplicationFactory<Program> host, string authenticationRequestId)
+    private static async Task<string> StoreApprovedBackChannelRequestAsync(
+        WebApplicationFactory<Program> host, ClientInfo client)
     {
         using var tenant = TestTenant.Enter(host.Services);
         using var scope = host.Services.CreateScope();
-        var storage = scope.ServiceProvider.GetRequiredService<IBackChannelRequestStorage>();
+        var services = scope.ServiceProvider;
 
-        var stored = await storage.TryGetAsync(TestTenant.Of(host.Services), authenticationRequestId);
-        Assert.NotNull(stored);
-
-        var completed = stored with
+        var request = new BackChannelRequest(
+            GrantTo(services, client), services.GetRequiredService<TimeProvider>().GetUtcNow().AddMinutes(5))
         {
-            AuthorizedGrant = new AuthorizedGrant(Session(scope.ServiceProvider), stored.AuthorizedGrant.Context),
+            Status = BackChannelAuthenticationStatus.Authenticated,
         };
-        completed.Status = BackChannelAuthenticationStatus.Authenticated;
 
-        await scope.ServiceProvider
-            .GetRequiredService<IAuthenticationCompletionHandler>()
-            .CompleteAsync(TestTenant.Of(host.Services), authenticationRequestId, completed, TimeSpan.FromMinutes(5));
+        return await services.GetRequiredService<IBackChannelRequestStorage>()
+            .StoreAsync(TestTenant.Of(host.Services), request, TimeSpan.FromMinutes(5));
+    }
+
+    private static async Task<string> StoreApprovedDeviceCodeAsync(
+        WebApplicationFactory<Program> host, ClientInfo client)
+    {
+        using var tenant = TestTenant.Enter(host.Services);
+        using var scope = host.Services.CreateScope();
+        var services = scope.ServiceProvider;
+
+        var deviceCode = Guid.NewGuid().ToString("N");
+        var request = new StoredDeviceRequest(
+            client.ClientId, [Scopes.OpenId], null, Guid.NewGuid().ToString("N"))
+        {
+            Status = DeviceAuthorizationStatus.Authorized,
+            AuthorizedGrant = GrantTo(services, client),
+        };
+
+        await services.GetRequiredService<IDeviceAuthorizationStorage>()
+            .StoreAsync(TestTenant.Of(host.Services), deviceCode, request, TimeSpan.FromMinutes(5));
+        return deviceCode;
     }
 
     private WebApplicationFactory<Program> CreateHost(
-        LogoutRecorder? deliveries = null, Action<OidcOptions>? configure = null)
+        SectorDocument fetches, LogoutRecorder? deliveries = null, Action<OidcOptions>? configure = null)
         => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.PostConfigure<TestTenantSettings>(tenant => tenant.PairwiseSubject =
@@ -290,7 +384,7 @@ public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
                 .Scoped<IUserDeviceAuthenticationHandler, ReachableUserDeviceHandler>());
 
             services.AddHttpClient(SecureFetchTransport.HttpClientName)
-                .ConfigurePrimaryHttpMessageHandler(() => new SectorDocument());
+                .ConfigurePrimaryHttpMessageHandler(() => fetches);
             if (deliveries != null)
             {
                 services.AddHttpClient(BackChannelLogoutTransport.HttpClientName)
@@ -298,10 +392,7 @@ public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
             }
 
             if (configure != null)
-            {
-                services.AddSingleton<IPostConfigureOptions<OidcOptions>>(
-                    new PostConfigureOptions<OidcOptions>(Options.DefaultName, configure));
-            }
+                services.PostConfigure(configure);
         }));
 
     private static HttpClient CreateClientFor(WebApplicationFactory<Program> host)
@@ -321,9 +412,22 @@ public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
     // The sector document the first client's host publishes
     private sealed class SectorDocument : HttpMessageHandler
     {
+        private readonly List<Uri> _requested = [];
+
+        public IReadOnlyList<Uri> Requested
+        {
+            get
+            {
+                lock (_requested) return _requested.ToArray();
+            }
+        }
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(request.RequestUri!.AbsoluteUri == SectorDocumentUri
+        {
+            lock (_requested) _requested.Add(request.RequestUri!);
+
+            return Task.FromResult(request.RequestUri!.AbsoluteUri == SectorDocumentUri
                 ? new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(
@@ -332,6 +436,7 @@ public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
                         MediaTypeNames.Application.Json),
                 }
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
     }
 
     private sealed class LogoutRecorder : HttpMessageHandler
