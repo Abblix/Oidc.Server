@@ -144,9 +144,7 @@ public partial class SubjectTypeValidator(
     /// </remarks>
     private static IEnumerable<Uri> RequiredInSectorDocument(ClientRegistrationRequest request)
     {
-        // A client registering no redirect URIs satisfies the subset check with nothing to check: the
-        // rule is that everything it registered must appear in the sector document, and it registered
-        // nothing. Yielding nothing says that, where a null would only ask the question again.
+        // Registering no redirect URIs leaves nothing to check against the sector document, hence empty, not null.
         foreach (var redirectUri in request.RedirectUris ?? [])
             yield return redirectUri;
 
@@ -178,13 +176,8 @@ public partial class SubjectTypeValidator(
                 "Every URI in the sector identifier document must be an absolute https URI");
         }
 
-        // OIDC Core Section 8.1 / OIDC Registration Section 5: the registered values MUST be included in the elements
-        // of the sector identifier document - the subset check goes from the registration towards the
-        // document, not the other way around. The document is intentionally shareable across several
-        // clients of the same sector, so it may list URIs this client did not register. The inverted
-        // check (document minus registration) both rejected such legitimate shared documents and let a
-        // client register a URI absent from the document - i.e. claim a sector it does not belong to,
-        // breaking pairwise subject isolation.
+        // OpenID Connect Registration section 5: registered URIs must be in the sector document, not the reverse, as
+        // clients share it; the reverse would let a client claim a sector it does not belong to.
         var missingUris = requiredUris.Except(sectorIdentifierContent).ToArray();
         if (missingUris.Length > 0)
         {
@@ -209,11 +202,8 @@ public partial class SubjectTypeValidator(
         if (redirectUris is { Length: > 0 })
             return ValidateFromRedirectUris(context, redirectUris);
 
-        // A client asking only for a grant type that needs no redirection registers no redirect URI,
-        // which the redirect URI validator correctly permits, so it arrives here with the list absent
-        // or empty. CIBA Core 1.0 Section 4 says where its host comes from instead: "In CIBA Poll and
-        // Ping modes the jwks_uri is used in place of the redirect_uri. In CIBA Push mode the
-        // backchannel_client_notification_endpoint is used in place of the redirect_uri."
+        // CIBA Core 1.0 section 4: with no redirect URI, the sector host comes from the jwks_uri (poll, ping) or the
+        // notification endpoint (push).
         var sectorUri = SectorUriForDeliveryMode(context.Request);
         if (sectorUri == null)
         {
@@ -224,17 +214,8 @@ public partial class SubjectTypeValidator(
                 + "push mode. None of these was registered");
         }
 
-        // Absoluteness is checked rather than assumed, and both halves matter. A registration body
-        // is attacker-shaped JSON: [AbsoluteUri] is honoured by the form binder, not by the JSON
-        // deserializer, so a relative "/jwks" arrives intact and every Uri member below it - Scheme,
-        // Host - throws rather than returning anything. And the scheme is checked HERE because for
-        // poll and ping nothing else ever checks the jwks_uri's: BackChannelAuthenticationValidator
-        // enforces the specification's "It MUST be an HTTPS URL" for the notification endpoint alone,
-        // and is registered after this validator besides. Delete this and https stops being required
-        // of the value a poll client's whole sector is derived from.
-        //
-        // Through the same predicate as every other arm here, so that one edit moves them together:
-        // written out separately they drifted apart in exactly the way a shared predicate prevents.
+        // JSON ignores [AbsoluteUri], and a relative URI throws from Scheme or Host. For poll and ping nothing else
+        // requires https of the jwks_uri the sector comes from.
         if (!IsHttpsUri(sectorUri))
         {
             return ErrorFactory.InvalidClientMetadata(
@@ -282,9 +263,8 @@ public partial class SubjectTypeValidator(
         var hosts = redirectUris.Select(uri => uri.Host).Distinct().ToArray();
         if (hosts.Length > 1)
         {
-            // invalid_client_metadata, as for every other pairwise refusal here: the redirect URIs are valid, and what
-            // OIDC Core section 8.1 asks of this client is another field - "If there are multiple hostnames in the
-            // registered redirect_uris, the Client MUST register a sector_identifier_uri"
+            // OpenID Connect Core 1.0 section 8.1: what is missing is sector_identifier_uri, not the redirect URIs, hence
+            // invalid_client_metadata.
             return ErrorFactory.InvalidClientMetadata(
                 "The client specified pairwise subject type, but provides several redirect URIs with different hosts");
         }

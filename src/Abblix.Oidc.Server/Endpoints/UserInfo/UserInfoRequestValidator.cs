@@ -69,23 +69,8 @@ public class UserInfoRequestValidator(
 
 		var jwtAccessToken = tokenResult.GetSuccess();
 
-		// RFC 9068 Section 2.2 lists exp among the REQUIRED claims of a JWT access token, and
-		// Section 4 makes the consequence explicit: "The current time MUST be before the time
-		// represented by the exp claim." An access token without one would otherwise never expire.
-		//
-		// The audience is validated here because this endpoint is a protected resource
-		// (OpenID Connect Core 1.0 Section 1.2), so Section 4 binds it: "The resource server MUST validate
-		// that the aud claim contains a resource indicator value corresponding to an identifier the resource
-		// server expects for itself." The identifier this endpoint expects for itself is the issuer, which is
-		// what an access token carries when its request named no resource. Section 5 is why the check matters
-		// rather than being a formality: distinct audiences per resource exist to prevent cross-JWT confusion,
-		// and accepting a token minted for someone else's API here is that confusion.
-		//
-		// RFC 9068 Section 4: "The resource server MUST verify that the 'typ' header value is 'at+jwt' or
-		// 'application/at+jwt' and reject tokens carrying any other value."
-		//
-		// No client presents a bearer token, so the validator holds it to the profile of the client it names (FAPI 2.0
-		// section 5.4.1, "when creating or processing JWTs"), each JWE layer included.
+		// RFC 9068 sections 2.2 and 4: exp and typ at+jwt are required, and this protected resource accepts only its
+		// own audience, the issuer (section 5, cross-JWT confusion). Profiles follow the token's client.
 		var result = await jwtValidator.ValidateAsync(
 			tenant, client: null, clientInfoProvider, jwtAccessToken,
 			TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken),
@@ -96,9 +81,8 @@ public class UserInfoRequestValidator(
 
 		var token = result.GetSuccess();
 
-		// The client is named by the token, so it is known only once the token is trusted, and it is resolved here,
-		// before the proof: the lookup only reads, while the proof check spends the proof's jti. A pairwise access
-		// token's 'sub' is also opened back to the real subject with the client's sector further down.
+		// Resolved before the proof, as this lookup only reads while the proof check spends its jti; its sector also
+		// opens a pairwise 'sub' later.
 		var clientId = token.Payload.ClientId;
 		ClientInfo? clientInfo = null;
 		if (clientId is null ||
@@ -129,18 +113,13 @@ public class UserInfoRequestValidator(
 		ClientInfo clientInfo)
 	{
 
-		// RFC 9449 section 7.1 RS-side enforcement: when the access token carries cnf.jkt the
-		// request MUST present it via the DPoP scheme together with a valid DPoP proof
-		// whose key thumbprint matches cnf.jkt and whose ath claim matches the access
-		// token. Runs before AuthenticateByAccessTokenAsync so a bad-DPoP token never
-		// surfaces auth-session probes downstream. The proof is judged under the client's profile, as the token is.
+		// RFC 9449 section 7.1: cnf.jkt requires the DPoP scheme and a matching proof; checked before authentication,
+		// so a bad DPoP token never probes sessions.
 		var dpopError = await dpopValidator.ValidateAsync(tenant, clientInfo, clientRequest, token, jwtAccessToken);
 		if (dpopError is not null)
 			return dpopError;
 
-		// RFC 8705 section 3 RS-side enforcement: when the access token carries cnf.x5t#S256 the
-		// certificate presented on the mutual-TLS connection MUST hash to the bound value.
-		// Independent of the DPoP binding above - a token carrying both must satisfy each.
+		// RFC 8705 section 3: cnf.x5t#S256 must match the mutual-TLS certificate, independently of DPoP.
 		var mtlsError = mtlsValidator.Validate(clientRequest, token);
 		if (mtlsError is not null)
 			return mtlsError;
@@ -200,17 +179,13 @@ public class UserInfoRequestValidator(
 		UserInfoRequest userInfoRequest,
 		ClientRequest clientRequest)
 	{
-		// RFC 6750 section 3.1 names a request that "uses more than one method for including an access token" an
-		// invalid_request, and RFC 9449 Figure 19 answers one carrying the Authorization field twice with it. Decided
-		// first, so a token sent beside the repeated field is not read instead
+		// RFC 6750 section 3.1 and RFC 9449: two Authorization headers are invalid_request, decided first so a token
+		// sent beside them is not read instead.
 		if (clientRequest.HasMoreThanOneAuthorizationHeader)
 			return Common.Validation.ErrorFactory.MoreThanOneAuthorizationHeader;
 
-		// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 5.1: "resource servers MUST ignore access tokens in a URI query
-		// parameter", so the query is not bound at all: a token there neither authenticates the request nor counts as a
-		// second method beside another. RFC 9700 section 4.3.2 forbids clients to send it there, and FAPI 2.0 Security
-		// Profile section 5.3.4 and FAPI 1.0 Part 1 section 6.2.1 have a resource server "not accept access tokens in
-		// the query parameters"
+		// OAuth 2.1 draft section 5.1, RFC 9700 section 4.3.2, FAPI: a token in the query is ignored, so it is not
+		// even bound.
 		var parameter = userInfoRequest.AccessTokenInForm;
 		var authorizationHeader = clientRequest.AuthorizationHeader;
 		if (authorizationHeader == null)
@@ -225,20 +200,16 @@ public class UserInfoRequestValidator(
 				$"or '{Parameters.AccessToken}' parameter of the request body, but none of them specified");
 		}
 
-		// RFC 6750 section 3.1: the header and the body parameter together are "more than one method for including an
-		// access token", an invalid_request.
-		// Decided before the scheme, since a request carrying a token does not lack authentication information
-		// whatever its header names
+		// RFC 6750 section 3.1: a header and a body token together are invalid_request, decided before the scheme, as
+		// such a request does not lack authentication.
 		if (parameter != null)
 			return new OidcError(
 				ErrorCodes.InvalidRequest,
 				$"The access token must be passed via '{HttpRequestHeaders.Authorization}' header " +
 				$"or '{Parameters.AccessToken}' parameter, but not in both sources at the same time");
 
-		// RFC 9449 section 7.1: DPoP-bound access tokens are presented via the DPoP scheme. The actual scheme/binding
-		// compatibility check runs after JWT parse so we can inspect cnf.jkt - here we only reject unknown schemes.
-		// RFC 6750 section 3.1: a request "attempted using an unsupported authentication method" lacks authentication
-		// information, and the resource server "SHOULD NOT include an error code or other error information"
+		// Only unknown schemes are refused here, as lacking authentication (RFC 6750 section 3.1); the DPoP binding is
+		// checked after parsing (RFC 9449 section 7.1).
 		if (!authorizationHeader.HasScheme(TokenTypes.Bearer) && !authorizationHeader.HasScheme(TokenTypes.DPoP))
 			return new MissingAuthenticationError(
 				$"The scheme name '{authorizationHeader.Scheme}' is not supported");

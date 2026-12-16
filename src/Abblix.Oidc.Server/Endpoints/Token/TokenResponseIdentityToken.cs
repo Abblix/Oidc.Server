@@ -32,13 +32,8 @@ internal static class TokenResponseIdentityToken
         [Credential] string accessToken,
         [Credential] string? refreshToken)
     {
-        // The bindings exist only when the caller says it IS the push path. The mode could be read
-        // off clientInfo instead, and is not, so that this method does not have to know CIBA's
-        // delivery rules to serve every other grant type - see PushDeliveryBindings.
-        //
-        // The refresh token is read from the RESPONSE because it was minted in the step before. That order
-        // is load-bearing: assembling these bindings before the step that mints it silently drops
-        // rt_hash from every push notification that carries one.
+        // Bindings exist only on the push path, so this method need not know CIBA delivery rules. The refresh token is
+        // read from the response, minted first, or rt_hash is silently dropped.
         var pushBindings = request.PushDeliveryOf is { } authenticationRequestId
             ? new PushDeliveryBindings(authenticationRequestId, refreshToken)
             : null;

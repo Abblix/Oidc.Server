@@ -77,9 +77,8 @@ public class PostLogoutRedirectUrisValidator : SyncClientRegistrationContextVali
                         + $"{ClientAuthenticationMethods.None}");
 
                 case ApplicationTypes.Native when !RedirectUriSchemes.IsAllowed(uri, native: true):
-                    // The rule RFC 8252 section 8.4 sets for a redirect URI, "any private-use URI scheme that doesn't
-                    // contain a period character (".") SHOULD be rejected", held for this URI the user agent is sent to
-                    // as well: the javascript, data and vbscript schemes carry no period
+                    // RFC 8252 section 8.4 rejects a private-use scheme without a period, held here too: javascript, data and
+                    // vbscript have none.
                     return ErrorFactory.InvalidClientMetadata(
                         $"Native Clients MUST only register {Parameters.PostLogoutRedirectUris} using a private-use URI "
                         + "scheme based on a domain name in reverse order, such as com.example.app (RFC 8252 section 7.1)");

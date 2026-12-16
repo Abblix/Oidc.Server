@@ -31,9 +31,8 @@ public class ScopeValidator(IScopeManager scopeManager) : SyncClientRegistration
         if (scope.Length == 0)
             return ErrorFactory.InvalidClientMetadata("The scope names no value");
 
-        // RFC 7591 section 2 registers the scope values "that the client can use when requesting access tokens", and
-        // a request naming a resource of the tenant may carry the scopes that resource declares, so every resource
-        // counts: which resources the client may reach is settled on each request, not here
+        // RFC 7591 section 2 registers usable scopes, and a request naming a resource may carry that resource's
+        // scopes, so every resource counts here.
         return (from value in scope
             where !scopeManager.IsAvailable(tenant, value, tenant.Resources, out _)
             select ErrorFactory.InvalidClientMetadata($"Unknown scope: {value}")).FirstOrDefault();

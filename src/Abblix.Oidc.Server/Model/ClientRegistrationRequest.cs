@@ -423,7 +423,6 @@ public record ClientRegistrationRequest
     [JsonPropertyName(Parameters.TokenEndpointAuthSigningAlg)]
     public string? TokenEndpointAuthSigningAlg { get; init; }
 
-    // RFC 8705 - tls_client_auth metadata
     /// <summary>
     /// Exact Subject Distinguished Name the client certificate must present when using tls_client_auth.
     /// </summary>

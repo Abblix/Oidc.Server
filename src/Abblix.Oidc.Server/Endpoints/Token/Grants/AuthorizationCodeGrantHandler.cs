@@ -58,14 +58,12 @@ public class AuthorizationCodeGrantHandler(
     /// <param name="cancellationToken">Abandons the operation when the caller stops waiting.</param>
     public async Task<Result<AuthorizedGrant, OidcError>> AuthorizeAsync(TenantDefinition tenant, TokenRequest request, ClientInfo clientInfo, IClientInfoProvider clients, CancellationToken cancellationToken)
     {
-        // RFC 6749 section 5.2: a missing required parameter is the caller's protocol error (invalid_request),
-        // not a server fault - the previous throw-on-access surfaced it as HTTP 500.
+        // RFC 6749 section 5.2: a missing required parameter is invalid_request, not a server fault.
         if (!request.Code.HasValue())
         {
             return ErrorFactory.MissingParameter(TokenRequest.Parameters.Code);
         }
 
-        // Validates the authorization code and retrieves the authorization context associated with the code.
         var result = await authorizationCodeService.AuthorizeByCodeAsync(tenant, request.Code);
         if (result.TryGetFailure(out var error))
         {
@@ -74,10 +72,8 @@ public class AuthorizationCodeGrantHandler(
 
         var grant = result.GetSuccess();
 
-        // Verifies that the authorization code was issued for the requesting client.
-        // RFC 6749 section 5.2 lists "authorization code ... issued to another client" explicitly under
-        // invalid_grant; unauthorized_client (used before) means the client is barred from the
-        // grant type as such, which is a different failure.
+        // RFC 6749 section 5.2: a code issued to another client is invalid_grant; unauthorized_client would mean the
+        // grant type itself is barred.
         if (grant.Context.ClientId != clientInfo.ClientId)
         {
             return new OidcError(
@@ -111,24 +107,20 @@ public class AuthorizationCodeGrantHandler(
 
         if (context.CodeChallenge == null)
         {
-            // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 4.1.3: the code_verifier "MUST NOT be used" where no
-            // code_challenge was sent, and section 3.2.4 names a request that "contains a code_verifier although no
-            // code_challenge was sent in the authorization request" invalid_request. RFC 9700 section 2.1.1 reads it as
-            // a PKCE downgrade or code injection attempt, so it is refused rather than ignored while tokens are issued
+            // OAuth 2.1 draft sections 4.1.3 and 3.2.4, RFC 9700 section 2.1.1: a code_verifier with no code_challenge is
+            // a downgrade or injection attempt, refused as invalid_request.
             return new OidcError(
                 ErrorCodes.InvalidRequest,
                 "Code verifier was not expected for this authorization code");
         }
 
-        // Checks if PKCE is required but the code challenge method is missing from the request.
         if (string.IsNullOrEmpty(context.CodeChallengeMethod))
         {
             return new OidcError(ErrorCodes.InvalidGrant, "Code challenge method is required");
         }
 
-        // A missing verifier is answered as RFC 7636 section 4.6 answers one that does not match, invalid_grant, which
-        // the FAPI 2.0 certification tests require; OAuth 2.1 section 3.2.4 would name the missing parameter
-        // invalid_request
+        // A missing verifier is invalid_grant (RFC 7636 section 4.6), as FAPI 2.0 certification requires, though
+        // OAuth 2.1 section 3.2.4 would say invalid_request.
         if (string.IsNullOrEmpty(request.CodeVerifier))
         {
             return new OidcError(ErrorCodes.InvalidGrant, "Code verifier is required");
@@ -141,9 +133,7 @@ public class AuthorizationCodeGrantHandler(
             return new OidcError(ErrorCodes.InvalidRequest, "Code verifier is malformed");
         }
 
-        // Validates the code verifier against the stored code challenge using the appropriate method.
-        // base64url challenges (S256/S512) and the plain verifier are case-sensitive per RFC 7636 section 4.6,
-        // so the comparison is ordinal - case folding would widen the accepted set and weaken the plain method.
+        // RFC 7636 section 4.6: challenges and the plain verifier are case-sensitive, so the comparison is ordinal.
         if (!string.Equals(
                 context.CodeChallenge,
                 CodeChallenge.Calculate(context.CodeChallengeMethod, request.CodeVerifier),
@@ -161,15 +151,8 @@ public class AuthorizationCodeGrantHandler(
     /// </summary>
     private static OidcError? RedirectUriRefusal(AuthorizationContext context, TokenRequest request)
     {
-        // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 10.2: a server serving OAuth 2.0 clients too "MUST allow clients
-        // to send the redirect_uri parameter in the token request (Section 4.1.3), and MUST enforce the parameter as
-        // described in [RFC6749]", whose section 4.1.3 has the server "ensure that the "redirect_uri" parameter is
-        // present if the "redirect_uri" parameter was included in the initial authorization request ... and if
-        // included ensure that their values are identical". One sent is compared with the URI the code was issued at,
-        // the single registered one where the authorization request named none. Only this grant has an authorization
-        // request to compare with; every other grant ignores the parameter, as section 3.2 has the server ignore
-        // unrecognized request parameters. Identical as written, as RFC 9700 section 4.1.3 has redirect URIs compared,
-        // not as URIs equal once normalized
+        // OAuth 2.1 draft section 10.2 and RFC 6749 section 4.1.3: a redirect_uri sent must equal, as written (RFC 9700
+        // section 4.1.3), the one the code was issued at. Other grants ignore it.
         if (request.RedirectUri is not null &&
             !RedirectUriComparison.AreIdentical(context.RedirectUri, request.RedirectUri))
         {
@@ -178,11 +161,8 @@ public class AuthorizationCodeGrantHandler(
                 "The redirect Uri value does not match to the value used before");
         }
 
-        // OAuth 2.1 section 4.1.3 asks the token request for no redirect_uri, section 10.2 explaining that
-        // "authorization code injection is prevented by the code_challenge and code_verifier parameters, so including
-        // the redirect_uri parameter in the token request serves no purpose". A code issued without PKCE keeps the RFC
-        // 6749 rule: required where the authorization request included it, and section 3.2.4 names a request
-        // "missing a required parameter" invalid_request
+        // OAuth 2.1 drops this parameter only because PKCE prevents code injection, so a code without PKCE keeps the
+        // RFC 6749 rule: missing where the authorization request had it is invalid_request.
         if (request.RedirectUri is null &&
             context is { CodeChallenge: null, ClientNamedNoRedirectUri: false, RedirectUri: not null })
         {

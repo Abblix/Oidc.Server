@@ -219,18 +219,14 @@ internal sealed class ClientInfoBuilder(string clientId, ClientRegistrationReque
         clientInfo.AllowedResponseModes = model.ResponseModes;
         clientInfo.AllowedGrantTypes = model.GrantTypes;
 
-        // A client that registers none has none: the flows that redirect are the ones that require
-        // them, and a device-flow or CIBA client runs neither. Empty rather than null so every reader
-        // downstream - the authorization endpoint's redirect check among them - sees a set to compare
-        // against instead of having to ask whether there is one. RFC 7592 section 2 replaces the whole
-        // metadata set, so a client dropping its redirect URIs on update ends up with an empty set too.
+        // Empty rather than null so the redirect check always has a set: a device or CIBA client registers none, and
+        // an RFC 7592 update dropping them empties it too.
         clientInfo.RedirectUris = model.RedirectUris ?? [];
         clientInfo.PostLogoutRedirectUris = model.PostLogoutRedirectUris;
         clientInfo.RequestUris = model.RequestUris ?? [];
 
-        // RFC 7592 update is a full replacement: the scope must be re-applied, or an update omitting it
-        // would revert the client to "any scope" (null = unrestricted) and defeat per-client scope enforcement.
-        // Metadata naming none takes the host's default set, RFC 7591 section 2.
+        // RFC 7592 update replaces everything, so an omitted scope takes the host default (RFC 7591 section 2), not
+        // null, which would allow any scope.
         clientInfo.AllowedScopes = model.Scope ?? _defaultScope;
         clientInfo.OfflineAccess = model.StatedOfflineAccess ?? _defaultOfflineAccess;
         clientInfo.AllowOfflineAccessWithUserAgentAccessToken = _offlineAccessWithUserAgentAccessToken;

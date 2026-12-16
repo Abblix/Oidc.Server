@@ -49,19 +49,8 @@ internal sealed partial class DeviceGrantRedeemer(
         AuthorizedGrant authorizedGrant,
         CancellationToken cancellationToken)
     {
-        // Judged again, on what is actually being redeemed. IUserCodeVerificationService refuses a
-        // widened grant when the end user approves, but a host writes to that same storage through
-        // the public seam and can do so afterwards - a retried or corrected approval is the ordinary
-        // shape of that, not an attack. CIBA judges at both ends for the same reason.
-        //
-        // What this catches is a host that FORGOT, not one that lies: the baseline it compares
-        // against lives in the same host-owned record, so anything able to widen the grant can
-        // widen the baseline in the same write. Worth having anyway, because forgetting is what
-        // actually happens, and the record still carries what the client asked for, so the
-        // comparison costs no new state.
-        //
-        // The same computation as at approval, deliberately: a second, slightly different test here
-        // would disagree with the first on exactly the inputs nobody wrote a test for.
+        // Judged again, as a host can widen the grant in storage after approval; this catches a host that forgot, not
+        // one that lies. Deliberately the same computation as at approval, so the two cannot disagree.
         if (GrantedAuthorizationDetails.EscapedTypes(deviceRequest, authorizedGrant) is
             { Length: > 0 } escaped)
         {
@@ -76,10 +65,7 @@ internal sealed partial class DeviceGrantRedeemer(
                 + "did not ask for");
         }
 
-        // And what the type comparison above structurally cannot see: an entry of a type the
-        // request DID ask for, carrying content it did not - a raised amount, a widened set of
-        // accounts. RFC 9396 section 6.1 leaves that to the type's own validator, so this asks it.
-        // On a copy: the question must not rewrite its own subject.
+        // Content added within a requested type (RFC 9396 section 6.1) is the type validator's to judge, on a copy.
         if (await authorizationDetailsPolicy.RefuseAsync(
                 tenant,
                 authorizedGrant,
@@ -87,9 +73,7 @@ internal sealed partial class DeviceGrantRedeemer(
                 clientInfo,
                 cancellationToken) is { } refusal)
         {
-            // The reason goes to the log and a fixed string to the client, matching the gate
-            // above: a granted-phase rejection's text is written for whoever runs the host, not
-            // for the client.
+            // The reason goes to the log and a fixed string to the client.
             LogGrantedAuthorizationDetailsRefused(clientInfo.ClientId, refusal.Reason);
             await storage.RemoveAsync(tenant, deviceCode);
             return refusal.Error;

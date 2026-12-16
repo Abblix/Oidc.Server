@@ -40,11 +40,8 @@ public class AuthorizationResponseEncoder(
 		{
 			case SuccessfullyAuthenticated success:
 			{
-				// RFC 6749 section 4.2.2 defines the scope response parameter as "The scope of the access token", and
-				// OpenID Connect Core 1.0 sections 3.1.2.5, 3.2.2.5 and 3.3.2.5 list no scope for a response returning
-				// none, so it rides only a response carrying an access token: code id_token and the code flow get
-				// none. The value is the GRANTED scope (matching the issued token), not the requested set, so a
-				// consent-narrowed grant is advertised truthfully per RFC 6749 section 3.3.
+				// Only a response carrying an access token gets scope, the GRANTED one (RFC 6749 sections 3.3 and 4.2.2;
+				// OpenID Connect Core 1.0 sections 3.2.2.5 and 3.3.2.5).
 				var carriesTokens = success is { AccessToken: not null } or { IdToken: not null };
 				success.Issuer = IssuerOf(tenant);
 				success.Scope = success.AccessToken is not null ? string.Join(' ', success.GrantedScopes) : null;

@@ -38,9 +38,8 @@ public partial class RedirectUriValidator(ILogger<RedirectUriValidator> logger) 
     /// </returns>
     protected override AuthorizationRequestValidationError? Validate(TenantDefinition tenant, AuthorizationValidationContext context)
     {
-        // FAPI 1.0 Part 1 section 5.2.2: "shall require the value of redirect_uri to exactly match one of the
-        // pre-registered redirect URIs" and "shall require redirect URIs to use the https scheme". Refusing http is
-        // what leaves no room for the loopback port allowance of RFC 8252 section 7.3, which applies to http alone
+        // FAPI 1.0 Part 1 section 5.2.2: exact match of a pre-registered https redirect_uri, which leaves no room for
+        // the loopback port allowance of RFC 8252 section 7.3 (http only).
         var profile = SecurityProfileRequirements.For(context.ClientInfo, tenant.DefaultSecurityProfile);
         var exactHttps = profile.RequireExactHttpsRedirectUris;
         var uriValidator = UriValidatorFactory.CreateForRedirectUris(context.ClientInfo.RedirectUris);

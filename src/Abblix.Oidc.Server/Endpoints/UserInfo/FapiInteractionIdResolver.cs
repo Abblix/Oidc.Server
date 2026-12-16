@@ -42,10 +42,8 @@ public partial class FapiInteractionIdResolver(ILogger<FapiInteractionIdResolver
         if (IsUuid(received))
             return Answered(received);
 
-        // Section 6.2.2 has the client's value "be a RFC4122 UUID", and section 6.2.1 lets the resource answer with the
-        // client's value or a UUID of its own, so a value that is no UUID, a repeated header among them, is treated as
-        // not provided. Our choice: no clause has the resource refuse the request over it, and echoing it would hand
-        // back, and write to the log, text nothing has checked
+        // A non-UUID value is treated as not provided (sections 6.2.1, 6.2.2), our choice over refusing the request:
+        // echoing it would log unchecked text.
         var replacement = NewInteractionId();
         LogMalformedInteractionIdReplaced(replacement);
         return Answered(replacement);

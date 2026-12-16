@@ -49,19 +49,16 @@ public class RevocationRequestProcessor(
 		if (payload is { JwtId: {} jwtId, ExpiresAt: {} expiresAt })
 			await tokenRegistry.SetStatusAsync(tenant, jwtId, JsonWebTokenStatus.Revoked, expiresAt);
 
-		// A registration access token is revoked at its registration as well, which decides which token manages it
-		// for as long as the client exists: one issued without an expiry has no end a record in the registry could
-		// take, and the client configuration endpoint reads the registration
+		// A registration access token is revoked at its registration too: one issued without expiry has no end a
+		// registry record could take.
 		if (request.Token is { } registrationAccessToken &&
 		    JwtTypeName.Matches(registrationAccessToken.Header.Type, JwtTypes.RegistrationAccessToken))
 		{
 			await registrationAccessTokenRevocation.RevokeAsync(tenant, registrationAccessToken);
 		}
 
-		// RFC 7009 section 2.1: "If the particular token is a refresh token and the authorization server supports the
-		// revocation of access tokens, then the authorization server SHOULD also invalidate all access tokens based on
-		// the same authorization grant". Revoking the grant does that, and refuses the other refresh tokens of a grant
-		// whose client reuses them. An access token's grant stays: the specification leaves that to the server.
+		// RFC 7009 section 2.1: revoking a refresh token revokes its grant, and so its access tokens. An access
+		// token's grant stays, as the specification leaves that to the server.
 		if (request.Token is { Header.Type: JwtTypes.RefreshToken } refreshToken)
 			await grantRevocation.RevokeAsync(tenant, refreshToken.Payload, request.ClientInfo);
 

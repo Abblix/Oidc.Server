@@ -49,10 +49,8 @@ public sealed class ConfigurationHandler(
 	Features.RichAuthorizationRequests.IAuthorizationDetailsMetadataProvider authorizationDetailsMetadata,
 	EncryptionAlgorithmsProvider encryptionAlgorithms) : IConfigurationHandler
 {
-	// CIBA metadata is advertised only when the CIBA feature is opted in (AddBackChannelAuthentication), the sole
-	// registrar of IAuthenticationCompletionHandler. Resolved from a collection so discovery - an always-on
-	// endpoint - still constructs under ValidateOnBuild when CIBA is off; null means CIBA is disabled, so the
-	// backchannel discovery fields are omitted rather than advertised.
+	// Only AddBackChannelAuthentication registers it, read as a collection so discovery still builds under
+	// ValidateOnBuild; null means CIBA is off and its metadata omitted.
 	private readonly IAuthenticationCompletionHandler? cibaCompletionHandler = cibaCompletionHandlers.FirstOrDefault();
 
 	/// <summary>
@@ -64,11 +62,8 @@ public sealed class ConfigurationHandler(
 		var requestObjectEncryption = await RequestObjectEncryptionAsync(tenant);
 		var canIssue = await IssuanceFilterAsync(tenant);
 
-		// The token, revocation and introspection endpoints authenticate their callers with this one authenticator,
-		// so each lists the methods the token endpoint does, the introspection endpoint's narrowed by the same rule
-		// that endpoint refuses a caller by. The assertion algorithms are the authenticator's too, and RFC 8414 section 2
-		// has each endpoint's algorithms present once a JWT-based method is listed for it. An endpoint that is not
-		// enabled accepts no caller at all, so nothing is said about it.
+		// One authenticator serves token, revocation and introspection, so each lists its methods and algorithms
+		// (RFC 8414 section 2); a disabled endpoint states nothing.
 		var authenticationMethods = tenant.AdmittedAuthenticationMethods(
 			clientAuthenticator.ClientAuthenticationMethodsSupported);
 		var assertionAlgorithms = Signing(tenant, jwtAlgorithms.TokenEndpointAuthSigningAlgValuesSupported)
@@ -136,9 +131,8 @@ public sealed class ConfigurationHandler(
 			IntrospectionEndpointAuthSigningAlgValuesSupported =
 				WhereAssertionMethod(introspectionMethods, assertionAlgorithms),
 
-			// RFC 8705 section 3.3: advertise certificate-bound access tokens only when a mutual-TLS client
-			// authentication method is available - the server then both issues bound tokens and
-			// enforces the binding at its protected resources (MtlsUserInfoValidator).
+			// RFC 8705 section 3.3: advertised only with a mutual-TLS client method, as the server then binds tokens and
+			// enforces the binding.
 			TlsClientCertificateBoundAccessTokens = authenticationMethods.Any(
 				method => method is ClientAuthenticationMethods.TlsClientAuth
 					or ClientAuthenticationMethods.SelfSignedTlsClientAuth)

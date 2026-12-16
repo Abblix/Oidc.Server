@@ -64,12 +64,8 @@ public partial class ClientValidator(
             return ErrorFactory.AbsentClient(found.GetFailure());
         }
 
-        // FAPI 1.0 Part 2 section 8.6, FAPI 2.0 section 5.4.1: the server signs only with the profile's algorithms,
-        // and this endpoint signs for the client with what the client is configured for - a front-channel ID token,
-        // a JWT authorization response. A client the startup check never saw, added to the store afterwards, is
-        // refused here before anything is signed for it
-        // So are the access and refresh tokens it would be issued, signed and encrypted with what the deployment
-        // configures, and each JWT it registered an encryption algorithm for that it has no key to be encrypted to under
+        // FAPI 1.0 Part 2 section 8.6, FAPI 2.0 section 5.4.1: refused here is a client added to the store after the
+        // startup check, whose algorithms or missing encryption keys break the profile.
         var requirements = SecurityProfileRequirements.For(clientInfo, tenant.DefaultSecurityProfile);
         IReadOnlyList<string> violations =
         [

@@ -87,26 +87,13 @@ public partial class RevocationRequestValidator(
 		RevocationRequest revocationRequest,
 		ClientRequest clientRequest)
 	{
-		// Authenticate the client making the revocation request. Public clients (auth method
-		// "none") are deliberately allowed through: RFC 7009 section 5 states a revocation request
-		// "must contain a valid client_id, in the case of a public client, or valid client
-		// credentials, in the case of a confidential client", and the spec's own security
-		// analysis dismisses the guessed-client_id threat - a guessed token is worth far more
-		// used than revoked. The protection the spec actually mandates is the token-ownership
-		// check below. Do not re-add a public-client rejection here: it slipped in once and
-		// left every SPA and native client unable to revoke its own refresh token on logout.
-		//
-		// RFC 7009 section 2.2.1 presents errors as RFC 6749 section 5.2 does, which names a request that "includes
-		// multiple credentials, utilizes more than one mechanism for authenticating the client" an invalid_request.
-		// Decided before the authenticator, which would count a failed attempt
+		// RFC 7009 section 5 allows public clients, which revoke at logout: token ownership below is the protection.
+		// Two credentials are invalid_request, decided before the authenticator counts a failed attempt.
 		if (clientRequest.HasMoreThanOneAuthorizationHeader)
 			return ErrorFactory.MoreThanOneAuthorizationHeader;
 
-		// One lookup of the clients for the whole request: the client authentication and the reading of the token find
-		// each client once. Only a failed authentication is answered as meeting a client that cannot be had for now: a
-		// token of the caller finds the answer the authentication received, and reading a token of another client may
-		// look that client up too, to hold the token to its profile, but such a token is answered alike whatever its
-		// client's document says
+		// One lookup per request. Only a failed authentication answers 503 for an unavailable client: another client's
+		// token is answered alike whatever that client's document says.
 		var clients = new RequestScopedClientInfoProvider(clientInfoProvider);
 		var authenticated = await clientAuthenticator.TryAuthenticateClientAsync(tenant, clientRequest, clients);
 		if (!authenticated.TryGetSuccess(out var clientInfo))
@@ -116,15 +103,13 @@ public partial class RevocationRequestValidator(
 			if (authenticated.GetFailure() is MoreThanOneClientAuthenticationMethodError moreThanOneMethod)
 				return moreThanOneMethod;
 
-			// RFC 7009 section 2.2.1: "If the server responds with HTTP status code 503, the client must assume the
-			// token still exists and may retry after a reasonable delay", which is what a client is told whose
-			// document could not be had for now (draft-ietf-oauth-client-id-metadata-document-03 section 6.1)
+			// RFC 7009 section 2.2.1: a 503 tells the client the token may still exist, the answer when its document cannot
+			// be had for now (CIMD draft section 6.1).
 			return clients.RefusalOf(BasicChallenge.InvalidClient(clientRequest, "The client is not authorized"));
 		}
 
-		// Charged after the caller has proven which client it is and before the token is read: reading it
-		// verifies a signature, which is what a looping client makes this server repeat. The budget is this
-		// endpoint's own, so a client flooding introspection can still revoke a token it believes is stolen.
+		// Charged after authentication and before the signature check; the budget is this endpoint's own, so a client
+		// flooding introspection can still revoke a token it believes stolen.
 		if (RevocationBudget.KeyFor(clientInfo, requestInfoProvider, unnamedSource) is not { } budgetKey)
 			return await ReadTokenAsync(tenant, clients, revocationRequest, clientInfo);
 
@@ -133,9 +118,7 @@ public partial class RevocationRequestValidator(
 		using var lease = rateLimiter.AttemptAcquire(budgetKey);
 		if (!lease.IsAcquired)
 		{
-			// The refusal names the budget that was spent rather than the request that met it: a budget one
-			// client holds everywhere is not the one it holds at a single address, and an operator reading
-			// the second has to know which address it was before the line means anything.
+			// Names the budget spent: one a client holds everywhere differs from one at a single address.
 			if (budgetKey.Source is { } source)
 			{
 				LogCallerAndSourceRateLimited(clientInfo.ClientId, source);
@@ -160,10 +143,8 @@ public partial class RevocationRequestValidator(
 		RevocationRequest revocationRequest,
 		ClientInfo clientInfo)
 	{
-		// The audience is deliberately not required to name this server. RFC 7009 Section 2.1 has the client
-		// revoke a token it holds, and what settles the request is whether the token belongs to that client -
-		// the check below. A token minted for a resource indicator names that resource in its audience, and
-		// demanding otherwise would leave the client unable to revoke exactly the tokens most worth revoking.
+		// The audience need not name this server: a resource-indicator token names its resource, and its client must
+		// still be able to revoke it.
 		var authentic = await jwtValidator.ReadAuthenticAsync(
 			tenant,
 			clientInfo,
@@ -175,12 +156,8 @@ public partial class RevocationRequestValidator(
 		if (!authentic.TryGetSuccess(out var token))
 			return Refused(revocationRequest, authentic.GetFailure());
 
-		// RFC 7009 Section 2.1: the server "verifies whether the token was issued to the client making the revocation
-		// request". Decided before the token's records are read, because reading them is not free of effect: a
-		// superseded refresh token found there revokes its whole grant, and a client holding another client's token
-		// would otherwise end that client's grant by presenting it here. Section 2.1 has such a request refused; it is
-		// answered here as Section 2.2 answers an invalid token, with 200 and nothing revoked, which tells the caller
-		// nothing about a token that is not its own.
+		// RFC 7009 section 2.1: decided before the records are read, which would revoke another client's grant on a
+		// superseded token. Answered 200 (section 2.2), revealing nothing.
 		if (!token.BelongsTo(clientInfo.ClientId))
 		{
 			if (token.OwnerOf() is { } owner)

@@ -45,10 +45,8 @@ public class InitialAccessTokenValidator(
         if (authorizationHeaderLines is { Count: > 1 })
             return Common.Validation.ErrorFactory.MoreThanOneBearerAuthorizationHeader;
 
-        // RFC 6750 section 3.1: a request that "lacks any authentication information (e.g., the client was unaware that
-        // authentication is necessary or attempted using an unsupported authentication method)" gets no error code, so
-        // the typed marker has the challenge builder leave the error attributes out. A token in the query is not read
-        // here at all, so the request carrying one lacks it alike
+        // RFC 6750 section 3.1: a request with no authentication information gets no error code; a token in the query
+        // is not read here, so it counts as none.
         var header = AuthenticationHeaderValueExtensions.FromSingleLine(authorizationHeaderLines);
         if (header == null)
         {
@@ -67,10 +65,7 @@ public class InitialAccessTokenValidator(
                 $"The access token must be specified via '{HttpRequestHeaders.Authorization}' header");
         }
 
-        // The audience is required and checked. An initial access token authorizes registration at this
-        // server, so this server is its audience, and the shared validator accepts exactly that. The check
-        // used to be off because the token carried no 'aud' at all - a token with no stated recipient, and
-        // the one exception to the rule every other token here follows.
+        // This server is the audience of an initial access token, and the shared validator accepts exactly that.
         var result = await jwtValidator.ValidateAsync(
             tenant,
             client: null,

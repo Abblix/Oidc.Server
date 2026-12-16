@@ -71,14 +71,10 @@ public class ClientCredentialsGrantHandler(
 	/// <param name="cancellationToken">Abandons the operation when the caller stops waiting.</param>
 	public Task<Result<AuthorizedGrant, OidcError>> AuthorizeAsync(TenantDefinition tenant, TokenRequest request, ClientInfo clientInfo, IClientInfoProvider clients, CancellationToken cancellationToken)
 	{
-		// Extract the requested scope from the request (may be null/empty)
 		var scope = request.Scope;
 
-		// Create an authorization context for the client with the requested scope.
-		// client_credentials is a direct grant: the token request itself IS the authorization, so
-		// the RFC 8707 resource indicators are the authorized audience and are passed to the context
-		// so they reach the issued token's aud claim. The resource validator has already rejected
-		// any unregistered target with invalid_target before this handler runs.
+		// A direct grant: the token request is the authorization, so its RFC 8707 resources, already validated, are
+		// the audience.
 		var context = new AuthorizationContext(clientInfo.ClientId, scope, null, request.Resources);
 
 		// Create an authentication session representing the client (not a user)
@@ -89,7 +85,6 @@ public class ClientCredentialsGrantHandler(
 			AuthenticationTime: timeProvider.GetUtcNow(),
 			IdentityProvider: ClientCredentialsSession.IdentityProvider);
 
-		// Create and return the authorized grant
 		var grant = new AuthorizedGrant(authSession, context);
 		return Task.FromResult<Result<AuthorizedGrant, OidcError>>(grant);
 	}

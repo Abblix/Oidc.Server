@@ -69,10 +69,8 @@ public static class WwwAuthenticateBuilder
         string? realm,
         IEnumerable<string> algs,
         bool includeError = true)
-        // RFC 6750 section 3.1 applies to the DPoP line too: an unauthenticated request gets a bare
-        // challenge advertising the scheme, without error attributes. "algs" is DPoP's own parameter
-        // (RFC 9449 Section 7.1) and is passed through the same grammar as the rest - the figure there prints
-        // it as the FIRST parameter of a challenge with no realm, where the separator is a space.
+        // RFC 6750 section 3.1's bare challenge applies to DPoP too; "algs" (RFC 9449 section 7.1) goes through the
+        // same grammar as the rest.
         => includeError && error is not MissingAuthenticationError
             ? WwwAuthenticate.Challenge(
                 TokenTypes.DPoP,

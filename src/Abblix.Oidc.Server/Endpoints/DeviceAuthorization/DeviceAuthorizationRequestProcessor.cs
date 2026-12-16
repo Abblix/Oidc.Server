@@ -61,14 +61,10 @@ public class DeviceAuthorizationRequestProcessor(
         {
             Status = DeviceAuthorizationStatus.Pending,
 
-            // Nothing is written about when the device may first poll, and that absence IS the answer:
-            // the token endpoint reads no instant for this code and lets the first poll through. RFC 8628
-            // section 3.2 defines the interval as the minimum wait "between polling requests", so it
-            // bounds the gap between two polls and has nothing to say before the first one.
+            // No first-poll instant is recorded on purpose: the interval of RFC 8628 section 3.2 bounds only the gap
+            // between polls.
 
-            // RFC 9396 section 3: stash authorization_details on the persisted record so the
-            // host's user-verification step can read it (via ValidUserCode) and thread it
-            // onto the AuthorizedGrant's AuthorizationContext when approving.
+            // RFC 9396 section 3: kept so the host's user verification can read them and carry them onto the grant.
             AuthorizationDetails = request.AuthorizationDetails,
             ClientNamedNoScope = request.ClientNamedNoScope,
         };

@@ -59,7 +59,6 @@ public static class BackChannelAuthenticationServiceCollectionExtensions
     /// <returns>The modified service collection with the registered back-channel authentication context validators.</returns>
     public static IServiceCollection AddBackChannelAuthenticationContextValidators(this IServiceCollection services)
     {
-        // compose BackChannelAuthenticationValidationContext validation as a pipeline of several IBackChannelAuthenticationContextValidator
         services.TryAddEnumerable([
             ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator, BackChannelAuthentication.Validation.ResourceValidator>(),
             ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator, BackChannelAuthentication.Validation.ScopeValidator>(),

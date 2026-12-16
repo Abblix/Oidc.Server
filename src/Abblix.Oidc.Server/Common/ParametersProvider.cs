@@ -23,10 +23,8 @@ public class ParametersProvider : IParametersProvider
             .Select(property => (property.Name, ToParameterValue(property.Value)))
             .ToArray();
 
-    // A parameter value is a string on the wire, but a property may serialize to any JSON kind - for example
-    // expires_in serializes as a number. JsonElement.GetString() only accepts String and Null and throws on every
-    // other kind, so non-string values render through their raw JSON text instead (a number as its digits, a boolean
-    // as true/false). JSON null maps to a null value that downstream query/fragment/form encoders drop.
+    // JsonElement.GetString() throws on non-string kinds (expires_in is a number), so they render as raw JSON text;
+    // a JSON null maps to null, which the encoders drop.
     private static string? ToParameterValue(JsonElement value)
         => value.ValueKind switch
         {

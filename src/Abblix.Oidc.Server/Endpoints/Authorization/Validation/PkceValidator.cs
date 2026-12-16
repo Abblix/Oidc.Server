@@ -51,11 +51,8 @@ public class PkceValidator(
 	/// </returns>
 	public async Task<AuthorizationRequestValidationError?> ValidateAsync(TenantDefinition tenant, AuthorizationValidationContext context)
 	{
-		// RFC 7636 section 4.4.1: "If the server supporting PKCE does not support the requested transformation, the
-		// authorization endpoint MUST return the authorization error response with "error" value set to
-		// "invalid_request"" - an error response, so at the redirect URI rather than a 400 in the browser. Checked
-		// whatever the code_challenge holds, so a request naming a transformation the server cannot apply is refused
-		// rather than issued a code, and only where a code is issued, the one thing PKCE protects
+		// RFC 7636 section 4.4.1: an unsupported code_challenge_method is invalid_request at the redirect URI.
+		// Checked whatever the challenge holds, and only where a code is issued.
 		if (context.Request.ResponseType.HasFlag(ResponseTypes.Code) &&
 		    context.Request.CodeChallengeMethod is { } method &&
 		    !SupportedMethods.Contains(method))
@@ -80,24 +77,18 @@ public class PkceValidator(
 		SecurityProfileRequirements profile,
 		string codeChallenge)
 	{
-		// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 4.1.1 and RFC 7636 section 4.2: "code-challenge =
-		// 43*128unreserved". A challenge of another syntax could never be matched by a well-formed verifier, so it is
-		// refused here, where the client still learns why, rather than issued a code no token request can redeem. A request
-		// issuing no code has nothing for the challenge to protect, as with its method above
+		// OAuth 2.1 draft section 4.1.1, RFC 7636 section 4.2: a malformed challenge no verifier could match is
+		// refused here, where the client learns why; only where a code is issued.
 		if (context.Request.ResponseType.HasFlag(ResponseTypes.Code) && !CodeChallenge.IsWellFormed(codeChallenge))
 			return context.InvalidRequest("The PKCE code challenge is malformed");
 
-		// RFC 7636 section 4.3: code_challenge_method "defaults to "plain" if not present in the request". Written into
-		// the request that goes on, so the plain rules below apply to it and the code it is issued is verified at the
-		// token endpoint by the method it was validated under. A request issuing no code has no code for the method to
-		// verify, so it is left without one
+		// RFC 7636 section 4.3: the method defaults to plain, written into the request so the checks below and the
+		// token endpoint use the same one. Only where a code is issued.
 		if (context.Request.CodeChallengeMethod is null && context.Request.ResponseType.HasFlag(ResponseTypes.Code))
 			context.Request = context.Request with { CodeChallengeMethod = CodeChallengeMethods.Plain };
 
-		// Under a profile that pins the method (FAPI 2.0 names S256), anything other than S256 is
-		// rejected - including plain and the non-standard S512 - before the per-client plain check,
-		// so the profile cannot be loosened by PlainPkceAllowed. A missing code_challenge_method
-		// defaults to plain (RFC 7636 section 4.3), which fails this S256 comparison as it should.
+		// Before the per-client plain check, so a profile pinning S256 (FAPI 2.0) cannot be loosened by
+		// PlainPkceAllowed; an omitted method is plain and fails here too.
 		if (profile.RequireS256CodeChallenge &&
 		    context.Request.CodeChallengeMethod != CodeChallengeMethods.S256)
 		{
@@ -139,10 +130,7 @@ public class PkceValidator(
 	{
 		var pkceRequired = profile.RequirePkce || context.ClientInfo.EffectivePkceRequired;
 
-		// PKCE (RFC 7636) protects the authorization code exchange, so a missing code_challenge is
-		// only a failure when the response_type actually yields a code (authorization code or hybrid).
-		// A pure implicit request (token / id_token, no code) has nothing for a code_challenge to
-		// protect, so it must not be rejected for the absence of one.
+		// A pure implicit request has no code for a code_challenge to protect, so its absence fails only with a code.
 		if (pkceRequired && context.Request.ResponseType.HasFlag(ResponseTypes.Code))
 			return context.InvalidRequest("The client requires PKCE code challenge");
 

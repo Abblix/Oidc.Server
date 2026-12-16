@@ -50,15 +50,8 @@ public class BackChannelAuthenticationHandler(
         BackChannelAuthenticationRequest request,
         ClientRequest clientRequest)
     {
-        // CIBA Core 1.0 section 7.2: the server "MUST validate the request received as follows: Authenticate the
-        // Client per the authentication method registered or configured for its client_id", then "If the
-        // authentication request is signed, validate the JWT sent with the request parameter". Done before the request
-        // object is read, so the object is held to the authenticated client's security profile before any layer of it
-        // is decrypted, and a caller that does not authenticate has nothing of its own decrypted.
-        //
-        // CIBA Core 1.0 section 13: invalid_request is a request that "includes a parameter more than once ... or is
-        // otherwise malformed", and RFC 9110 section 5.3 forbids generating the Authorization field twice. Decided
-        // before the authenticator, which has only invalid_client to say and would count a failed attempt
+        // CIBA Core 1.0 section 7.2: authenticate before reading the request object, so nothing is decrypted for an
+        // unauthenticated caller. A repeated Authorization header is invalid_request first, not a failed attempt.
         if (clientRequest.HasMoreThanOneAuthorizationHeader)
             return ErrorFactory.MoreThanOneAuthorizationHeader;
 
@@ -99,10 +92,8 @@ public class BackChannelAuthenticationHandler(
     /// </summary>
     private static OidcError? WhyNotOpenToTheFlow(ClientInfo clientInfo)
     {
-        // CIBA Core 1.0 section 7.1: "The Client MUST authenticate to the Backchannel Authentication Endpoint using the
-        // authentication method registered for its client_id". A client registered with the method "none" authenticates
-        // nobody, so the flow is not open to it. Section 13: unauthorized_client, "The Client is not authorized to use
-        // this authentication flow"
+        // CIBA Core 1.0 sections 7.1 and 13: a client registered with method "none" authenticates nobody, so the flow
+        // is closed to it with unauthorized_client.
         if (!clientInfo.MayUseGrantType(GrantTypes.Ciba) ||
             ConfidentialGrantTypes.Refuses(clientInfo.TokenEndpointAuthMethod, GrantTypes.Ciba))
         {

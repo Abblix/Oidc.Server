@@ -41,25 +41,16 @@ public class NonceValidator(IAuthorizationValueReuseDetector reuseDetector) : IA
         var request = context.Request;
         var responseType = request.ResponseType.NotNull(nameof(request.ResponseType));
 
-        // The nonce is REQUIRED exactly when the response_type delivers an id_token from the
-        // authorization endpoint, i.e. when it contains id_token (OIDC Core 1.0 section 3.2.2.1 for
-        // implicit, section 3.3.2.11 for hybrid, as clarified by the Core errata "Nonce Implementation
-        // Notes" and OIDC issues 972 and 1052): the nonce binds the front-channel id_token to the
-        // client session. The "code token" combination is nominally a hybrid flow, yet it returns
-        // NO id_token from the authorization endpoint, so the nonce stays OPTIONAL for it exactly
-        // as in pure code flow (section 3.1.2.1). Do not re-add a blanket "every hybrid combination
-        // requires nonce" clause: that reading slipped in once and breaks OIDF certification,
-        // whose module oidcc-ensure-request-without-nonce-succeeds-for-code-flow sends
-        // response_type=code token without a nonce and requires the authorization to succeed.
+        // Nonce is required only when an id_token returns from this endpoint (OpenID Connect Core 1.0 sections 3.2.2.1
+        // and 3.3.2.11); "code token" leaves it optional, which OIDF certification depends on.
         if (responseType.Contains(ResponseTypes.IdToken) && string.IsNullOrEmpty(request.Nonce))
         {
             return context.InvalidRequest(
                 $"Nonce is required for the requested {Parameters.ResponseType}, as specified in OpenID Connect Core 1.0.");
         }
 
-        // FAPI 1.0 Part 1 section 5.2.2.2, taken in by Part 2 section 5.2.2: "If the client requests the openid
-        // scope, the authorization server shall require the nonce parameter" - the scope the client names, not a
-        // default it is served
+        // FAPI 1.0 Part 1 section 5.2.2.2: nonce is required when the client names the openid scope, not when it is a
+        // default.
         if (string.IsNullOrEmpty(request.Nonce) &&
             SecurityProfileRequirements.For(context.ClientInfo, tenant.DefaultSecurityProfile).RequireNonceWithOpenIdScope &&
             context.ClientRequestsOpenId())

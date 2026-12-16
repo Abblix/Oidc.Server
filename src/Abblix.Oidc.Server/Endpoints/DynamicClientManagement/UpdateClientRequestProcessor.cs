@@ -61,9 +61,8 @@ public class UpdateClientRequestProcessor(
         var existingClient = request.Client.ClientInfo;
         var newClientOptions = options.CurrentValue.NewClientOptions;
 
-        // RFC 7592 section 2.2 replaces the metadata but not the credentials, so the client's secrets are kept
-        // rather than updated here; the sector identifier the pairwise subjects hang on is kept too, and so is what
-        // the host set on the client beyond its metadata, the security profile it is held to among them.
+        // RFC 7592 section 2.2 replaces metadata, not credentials: secrets, the sector identifier and host-set
+        // settings (the security profile included) are kept.
         var updatedClient = new ClientInfoBuilder(existingClient.ClientId, request.RegistrationRequest)
             .WithSectorIdentifier(existingClient.SectorIdentifier)
             .WithSoftwareStatement(existingClient.SoftwareStatement)
@@ -78,19 +77,11 @@ public class UpdateClientRequestProcessor(
             .WithClientSecrets(existingClient.ClientSecrets)
             .Build();
 
-        // The response echoes the post-update registered state, so what the store now holds is the
-        // answer - RFC 7592 section 3 asks the client to be able to verify that the full replacement
-        // took effect.
-        // RFC 7592 section 5: rotate the registration access token on update. Recording a fresh jti
-        // invalidates every token issued before this update, limiting the exposure window of a
-        // leaked token to the period between rotations. The replacement takes effect only on the
-        // registration this request was authenticated against: one rotated or removed meanwhile is
-        // left as it is, and the token that decided the change no longer manages anything.
+        // RFC 7592 sections 3 and 5: echo the stored state and rotate the token, so leaked predecessors die; only the
+        // registration this request authenticated against is replaced.
         var registrationAccessTokenId = tokenIdGenerator.GenerateTokenId();
 
-        // The new registration_access_token, embedding the freshly rotated jti, is issued before the
-        // rotation is stored: issuing stores nothing, so a failure to issue leaves the token the client
-        // holds working rather than rotating it away for one never delivered.
+        // Issued before the rotation is stored, so a failed issue leaves the client's current token working.
         var issuedAt = clock.GetUtcNow();
         var registrationAccessToken = await registrationAccessTokenService.IssueTokenAsync(
             tenant,

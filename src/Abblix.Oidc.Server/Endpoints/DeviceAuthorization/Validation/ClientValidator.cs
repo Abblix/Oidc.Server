@@ -26,9 +26,8 @@ public class ClientValidator(IClientAuthenticator clientAuthenticator, IClientIn
     /// <inheritdoc />
     public async Task<OidcError?> ValidateAsync(TenantDefinition tenant, DeviceAuthorizationValidationContext context)
     {
-        // RFC 8628 section 3.2 answers an error the way the token endpoint does, and RFC 6749 section 5.2 names a
-        // request that "includes multiple credentials, utilizes more than one mechanism for authenticating the
-        // client" an invalid_request. Decided before the authenticator, which would count a failed attempt
+        // RFC 6749 section 5.2 (via RFC 8628 section 3.2): two credentials are invalid_request, decided before the
+        // authenticator would count a failed attempt.
         if (context.ClientRequest.HasMoreThanOneAuthorizationHeader)
             return ErrorFactory.MoreThanOneAuthorizationHeader;
 

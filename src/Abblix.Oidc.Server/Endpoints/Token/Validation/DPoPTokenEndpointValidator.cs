@@ -85,14 +85,8 @@ public partial class DPoPTokenEndpointValidator(
                 "DPoP proof is required for this client.");
         }
 
-        // A high-assurance profile (FAPI 2.0) requires a sender-constrained token, satisfied by a DPoP proof or
-        // a certificate-bound token over mutual TLS (RFC 8705 section 3). Without a proof the requirement is met
-        // only when the token will be certificate-bound, and that is decided by the client's registration and
-        // the certificate on this request, not by the grant. So the answer is given here, before the grant is
-        // resolved. A grant bound to a certificate for a client not bound as
-        // the registration now stands - one issued while authenticating with mutual TLS bound by itself - is
-        // therefore refused here on refresh without a proof, although the evaluator would keep its binding. The
-        // profile tightens, and the granular RequireDPoP toggle cannot weaken it.
+        // FAPI 2.0: DPoP or a certificate-bound token, judged before the grant by the current registration, so a grant
+        // certificate-bound only by mTLS authentication is refused on refresh without a proof.
         if (profile.RequireSenderConstrainedTokens && !WillIssueCertificateBoundToken(context, profile))
         {
             // A client whose tokens are certificate-bound gets here only without a certificate - calling the token
