@@ -13,15 +13,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.DocSamples.Samples;
 
-/// <summary>
-/// The compiled copy of the sample documenting how a host replaces the CIBA stub with its own handler.
-/// </summary>
-/// <remarks>
-/// <c>MyDeviceAuthHandler</c> is the integrator's own half and cannot come from the library, so it is a
-/// stub here. That is the weak seam of the gate: a stub carrying the name of something the library
-/// really ships would satisfy the compiler while hiding the rename this exists to catch, which is why
-/// <c>DocSampleTests.NoStubShadowsATypeTheLibraryShips</c> exists.
-/// </remarks>
 internal static class BackChannelHandlerSample
 {
     internal static void Configure(IServiceCollection services)

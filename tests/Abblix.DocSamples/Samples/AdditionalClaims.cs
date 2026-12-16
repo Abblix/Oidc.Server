@@ -11,14 +11,7 @@ using Abblix.Oidc.Server.Features.UserAuthentication;
 
 namespace Abblix.DocSamples.Samples;
 
-/// <summary>
-/// The compiled copy of the sample documenting what a host may hang off an authentication session.
-/// </summary>
-/// <remarks>
-/// The sample is an object-initializer fragment, so the wrapper is the object it initialises. It goes
-/// LAST in the initializer, because the fragment carries no trailing comma of its own and adding one
-/// here would put a character in the compiled copy that the documentation does not have.
-/// </remarks>
+// The sample goes last in the initializer: it has no trailing comma, and the copy must not add one
 internal static class AdditionalClaimsSample
 {
     internal static AuthSession Build() => new(

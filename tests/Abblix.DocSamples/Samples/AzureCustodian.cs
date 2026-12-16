@@ -13,9 +13,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.DocSamples.Samples;
 
-/// <summary>
-/// The compiled copy of the sample documenting how a host puts its signing key in Azure Key Vault.
-/// </summary>
 internal static class AzureCustodianSample
 {
     internal static void Configure(IServiceCollection services, IConfiguration configuration)

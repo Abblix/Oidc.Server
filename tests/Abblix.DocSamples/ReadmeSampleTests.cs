@@ -10,24 +10,9 @@ using Xunit;
 
 namespace Abblix.DocSamples;
 
-/// <summary>
-/// The gate over the code samples that ship inside the packages, in the READMEs.
-/// </summary>
-/// <remarks>
-/// The same bargain as <see cref="DocSampleTests"/>: the compiler is the assertion, and it has already
-/// run by the time any row here does. What these rows add is what the compiler cannot see - that the
-/// compiled copy still says what the README says, that the copy leans only on names the reader's own
-/// project would have, and that the uncompiled remainder has not quietly grown.
-/// </remarks>
+// The build is the compile assertion; these rows check what the compiler cannot see
 public class ReadmeSampleTests
 {
-    /// <summary>
-    /// Every enrolled README sample and its copy carry the same lines, in the same order.
-    /// </summary>
-    /// <remarks>
-    /// Without this the copy compiles on happily while the README is edited around it, which is the
-    /// state every README in the repository was in until this project reached them.
-    /// </remarks>
     [Fact]
     public void EveryEnrolledSampleMatchesTheCopyTheCompilerChecked()
     {
@@ -50,22 +35,7 @@ public class ReadmeSampleTests
         Assert.Empty(drifted);
     }
 
-    /// <summary>
-    /// A copy imports what its README shows, plus only what the web template would have imported anyway.
-    /// </summary>
-    /// <remarks>
-    /// The row that catches the defect this whole file was written for. A snippet compiles here because
-    /// the test project references every library at once; the reader has the packages the README told
-    /// them to install and the template's implicit usings, and nothing else. An import the copy adds
-    /// silently is an import the reader does not have, so the copy would build and their paste would
-    /// not - and an import the README shows but the copy drops is the mirror of it, a directive nobody
-    /// ever resolved.
-    /// <para>
-    /// Which is not a hypothetical: the quick-start carried <c>using Microsoft.IdentityModel.Tokens;</c>
-    /// for a constant that had moved into this library, and <c>Abblix.Jwt</c> states in its own package
-    /// description that it depends on no such package.
-    /// </para>
-    /// </remarks>
+    // An import only the copy has is one the reader lacks: the copy would build while their paste would not
     [Fact]
     public void ACopyImportsWhatTheReadmeShowsAndOnlyAmbientNamesBesides()
     {
@@ -104,24 +74,13 @@ public class ReadmeSampleTests
         Assert.Empty(wrong);
     }
 
-    /// <summary>
-    /// The uncompiled remainder is the number the enrolment states, and no other.
-    /// </summary>
-    /// <remarks>
-    /// A snippet added to a README is a snippet nobody has decided about, and this is what makes that
-    /// decision arrive: enrolling one without moving the number fails just as loudly as adding one.
-    /// </remarks>
     [Fact]
     public void TheUncompiledRemainderIsWhatTheEnrolmentSays()
     {
         var root = RepositoryRoot();
         var files = ReadmeSampleReader.Files(root);
 
-        // Two controls, and each answers a different way of reading nothing. The repository's own
-        // README is listed only if it is really there, so the first row falls when the root is found
-        // wrong - which otherwise reads as a repository whose READMEs carry no code. The second is
-        // about the walk: src/ unread leaves exactly one file, and one file passes any assertion
-        // phrased as "some were found".
+        // Two controls: a wrong root or an unread src/ would otherwise pass as READMEs with no code
         Assert.Contains("README.md", files);
         Assert.True(files.Count > 1, "only the repository's own README was found, so src/ went unread");
 
@@ -131,13 +90,7 @@ public class ReadmeSampleTests
         Assert.Equal(Enrolment.ReadmeUnenrolled, total - Enrolment.ReadmeCompiled.Count);
     }
 
-    /// <summary>
-    /// The lines of a copy between a pair of markers.
-    /// </summary>
-    /// <remarks>
-    /// A copy without the markers is a copy nothing can check, so their absence is a failure rather than
-    /// an empty region - which would compare equal to nothing and pass.
-    /// </remarks>
+    // Missing markers throw: an empty region would compare equal to nothing and pass
     private static IReadOnlyList<string> Region(string copyPath, string marker)
     {
         var lines = File.ReadAllLines(copyPath);
@@ -150,16 +103,9 @@ public class ReadmeSampleTests
         return lines[(begin + 1)..end];
     }
 
-    /// <summary>
-    /// The lines that carry meaning: trimmed, with blank ones dropped.
-    /// </summary>
     private static IReadOnlyList<string> Meaningful(IEnumerable<string> lines)
         => lines.Select(line => line.Trim()).Where(line => line.Length > 0).ToArray();
 
-    /// <summary>
-    /// Whatever stands among a block's imports is kept for the body, so the comparison with the copy
-    /// sees it; only imports with nothing around them are taken as imports.
-    /// </summary>
     [Theory]
     [InlineData("using A;\nusing B;\nCall();", "A,B", "Call();")]
     [InlineData("using A; // why\nusing B;\nCall();", "", "using A; // why|using B;|Call();")]
@@ -177,15 +123,9 @@ public class ReadmeSampleTests
         Assert.Equal(body.Split('|'), Meaningful(rest));
     }
 
-    /// <summary>
-    /// Where the compiled copy of a README sample lives.
-    /// </summary>
     private static string CopyOf(string repositoryRoot, ReadmeSample sample) => Path.Combine(
         repositoryRoot, "tests", "Abblix.DocSamples", "Samples", sample.Copy);
 
-    /// <summary>
-    /// The repository root, found by walking up from the test assembly until the sources are underneath.
-    /// </summary>
     private static string RepositoryRoot()
     {
         var directory = new DirectoryInfo(
