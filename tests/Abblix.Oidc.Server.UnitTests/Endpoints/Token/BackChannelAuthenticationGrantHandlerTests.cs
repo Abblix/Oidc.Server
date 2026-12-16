@@ -896,7 +896,7 @@ public partial class BackChannelAuthenticationGrantHandlerTests
 
     // CIBA Core 1.0 section 11: a push-mode client must not call the token endpoint with the CIBA grant.
     [Fact]
-    public async Task AuthenticatedRequest_PushMode_ReturnsInvalidGrantError()
+    public async Task AuthenticatedRequest_PushMode_ReturnsUnauthorizedClientError()
     {
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -918,7 +918,7 @@ public partial class BackChannelAuthenticationGrantHandlerTests
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
         _storage.Verify(s => s.TryRemoveAsync(It.IsAny<TenantDefinition>(), It.IsAny<string>()), Times.Never);
     }
 
