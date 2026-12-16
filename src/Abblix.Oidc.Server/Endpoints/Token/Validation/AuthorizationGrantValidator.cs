@@ -67,8 +67,7 @@ public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler
                 "The grant type is only for a client that authenticates itself");
         }
 
-        // A pairwise client is given an end user's identifier only through a URI or a key within its sector, which a
-        // client the host stored, or one registered before the sector was checked, may not have
+        // A pairwise client is given an end user's identifier only through a URI or a key within its sector
         if (!PairwiseSectors.Admits(context.ClientInfo, context.Request.GrantType))
         {
             return new OidcError(
@@ -90,7 +89,17 @@ public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler
             return error;
         }
 
-        context.AuthorizedGrant = result.GetSuccess();
+        var grant = result.GetSuccess();
+
+        // The identifier a code names is sealed for the client at redemption, so a code delivered to a URI the client no
+        // longer holds is not redeemed
+        if (context.Request.GrantType == GrantTypes.AuthorizationCode &&
+            !PairwiseSectors.AdmitsCodeDeliveredTo(context.ClientInfo, grant.Context.RedirectUri))
+        {
+            return new OidcError(ErrorCodes.InvalidGrant, "The authorization code was not delivered to a redirect URI of this client");
+        }
+
+        context.AuthorizedGrant = grant;
         return null;
     }
 }

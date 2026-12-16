@@ -8,6 +8,7 @@
 
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.UriValidation;
 using Abblix.Oidc.Server.Model;
 
 namespace Abblix.Oidc.Server.Features.PairwiseIdentifiers;
@@ -186,8 +187,10 @@ internal static class PairwiseSectors
             ? null
             : "The jwks_uri of a pairwise client must be on a host of its sector";
 
+    // The scheme of a logout URI is the business of BackChannelLogoutUriValidator; here only its host decides
     private static string? WhyLogoutOutside(Metadata metadata, string sector)
-        => metadata.BackChannelLogoutUri is { } logoutUri && !IsWithin(logoutUri, HostsWithin(metadata, sector))
+        => metadata.BackChannelLogoutUri is { } logoutUri &&
+           !(IsWebUri(logoutUri) && HostsWithin(metadata, sector).Contains(logoutUri.Host, StringComparer.OrdinalIgnoreCase))
             ? "The backchannel logout URI of a pairwise client must be on a host of its sector"
             : null;
 
@@ -249,6 +252,24 @@ internal static class PairwiseSectors
         var metadata = Metadata.From(client) with { GrantTypes = [grantType] };
         return WhyKeyUnproven(metadata) is null && WhyGrantsOutside(metadata, sector.Identifier) is null;
     }
+
+    /// <summary>
+    /// Whether the stored client may redeem an authorization code delivered to <paramref name="redirectUri"/>: the
+    /// identifier it names is sealed for the sector the client has now, so the URI must still be one of its own.
+    /// </summary>
+    public static bool AdmitsCodeDeliveredTo(ClientInfo client, Uri? redirectUri)
+        => IsHeldToNoSector(client) ||
+           redirectUri is not null && UriValidatorFactory.CreateForRedirectUris(client.RedirectUris).IsValid(redirectUri);
+
+    /// <summary>
+    /// Whether the stored client may be sent the tokens of a push request taken for <paramref name="endpoint"/>.
+    /// </summary>
+    public static bool AdmitsPushDeliveredTo(ClientInfo client, Uri? endpoint)
+        => IsHeldToNoSector(client) ||
+           endpoint is not null && endpoint == client.BackChannelClientNotificationEndpoint;
+
+    private static bool IsHeldToNoSector(ClientInfo client)
+        => client.SubjectType != SubjectTypes.Pairwise || Of(client).IsClientIdFallback;
 
     /// <summary>
     /// Whether the stored client may be told the identifier of an end user in a token issued to another client, which

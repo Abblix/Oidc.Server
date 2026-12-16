@@ -502,8 +502,8 @@ public class RegisterClientHandlerIntegrationTests
         var request = PairwiseDeviceRequest(
             ClientAuthenticationMethods.PrivateKeyJwt,
             redirectUri: null,
-            jwksUri: new Uri("https://victim.example/keys"),
-            sectorIdentifierUri: new Uri("https://victim.example/sector.json"));
+            jwksUri: new Uri("https://app.b.example/keys"),
+            sectorIdentifierUri: new Uri("https://app.b.example/sector.json"));
 
         await provider.GetRequiredService<IRegisterClientHandler>().HandleAsync(
             provider.GetRequiredService<ITenantAccessor>().CurrentTenant(), request);
@@ -523,7 +523,7 @@ public class RegisterClientHandlerIntegrationTests
             ClientAuthenticationMethods.ClientSecretBasic,
             redirectUri: null,
             jwksUri: null,
-            sectorIdentifierUri: new Uri("https://victim.example/sector.json"));
+            sectorIdentifierUri: new Uri("https://app.b.example/sector.json"));
 
         var result = await provider.GetRequiredService<IRegisterClientHandler>().HandleAsync(
             provider.GetRequiredService<ITenantAccessor>().CurrentTenant(), request);

@@ -627,7 +627,7 @@ public class SubjectTypeValidatorTests
         var context = Registration(
             [GrantTypes.DeviceAuthorization],
             authMethod: ClientAuthenticationMethods.None,
-            sectorIdentifierUri: On("victim.example", "sector.json"));
+            sectorIdentifierUri: On("app.b.example", "sector.json"));
 
         await AssertRefusedAsync(context);
 
@@ -729,6 +729,19 @@ public class SubjectTypeValidatorTests
     public async Task ValidateAsync_ALogoutUriWithinTheSector_Registers()
     {
         var context = Registration([GrantTypes.AuthorizationCode], redirectUris: [On(A)], logoutUri: On(A, "logout"));
+
+        Assert.Null(await _validator.ValidateAsync(SingleIssuer.Tenant, context));
+        Assert.Equal(A, context.SectorIdentifier);
+    }
+
+    // The scheme of a logout URI is judged by its own validator; here only its host is
+    [Fact]
+    public async Task ValidateAsync_ALogoutUriOnAHostOfTheSectorWithAnotherScheme_Registers()
+    {
+        var context = Registration(
+            [GrantTypes.AuthorizationCode],
+            redirectUris: [On(A)],
+            logoutUri: new Uri($"http://{A}/logout"));
 
         Assert.Null(await _validator.ValidateAsync(SingleIssuer.Tenant, context));
         Assert.Equal(A, context.SectorIdentifier);

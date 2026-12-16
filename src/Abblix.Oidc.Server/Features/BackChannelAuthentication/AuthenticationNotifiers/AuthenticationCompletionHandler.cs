@@ -371,6 +371,13 @@ public abstract partial class AuthenticationCompletionHandler(
     }
 
     /// <summary>
+    /// Whether the tokens of <paramref name="request"/> may be sent to the notification endpoint it was taken for: the
+    /// identifier they carry is sealed for the client as it is now, so the client has to hold that endpoint still.
+    /// </summary>
+    protected static bool HoldsTheEndpointOf(BackChannelAuthenticationRequest request, ClientInfo clientInfo)
+        => PairwiseSectors.AdmitsPushDeliveredTo(clientInfo, request.ClientNotificationEndpoint);
+
+    /// <summary>
     /// Marks the authentication request as denied and persists the status to storage.
     /// This is used when configuration errors or token generation failures prevent successful authentication.
     /// </summary>

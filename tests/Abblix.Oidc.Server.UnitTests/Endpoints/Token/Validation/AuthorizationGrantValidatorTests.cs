@@ -121,6 +121,34 @@ public class AuthorizationGrantValidatorTests
         Assert.NotEqual(ErrorCodes.UnauthorizedClient, error?.Error);
     }
 
+    // The identifier a code names is sealed for the client at redemption, so the code is redeemed only when it was delivered
+    // to a redirect URI the client holds
+    [Theory]
+    [InlineData(SubjectTypes.Pairwise, "https://client.example.com/cb", null)]
+    [InlineData(SubjectTypes.Pairwise, "https://own.example.org/cb", ErrorCodes.InvalidGrant)]
+    [InlineData(SubjectTypes.Public, "https://own.example.org/cb", null)]
+    public async Task ACodeDeliveredToAURI_IsRedeemedByAPairwiseClientOnlyWhileItHoldsIt(
+        string subjectType, string deliveredTo, string? refusal)
+    {
+        var context = CreateContext();
+        context.ClientInfo = context.ClientInfo with
+        {
+            SubjectType = subjectType,
+            SectorIdentifier = "client.example.com",
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+            TokenEndpointAuthMethod = ClientAuthenticationMethods.ClientSecretPost,
+        };
+        _grantHandler
+            .Setup(h => h.AuthorizeAsync(TestTenant.Matched, It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(), It.IsAny<IClientInfoProvider>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Result<AuthorizedGrant, OidcError>)CreateAuthorizedGrant(new Uri(deliveredTo)));
+
+        var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(refusal, error?.Error);
+        if (refusal is null)
+            Assert.Equal(new Uri(deliveredTo), context.AuthorizedGrant.Context.RedirectUri);
+    }
+
     private static TokenValidationContext CreateContext(
         string grantType = GrantTypes.AuthorizationCode,
         Uri? redirectUri = null,

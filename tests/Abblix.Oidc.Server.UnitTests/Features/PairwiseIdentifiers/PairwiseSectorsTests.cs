@@ -162,7 +162,8 @@ public class PairwiseSectorsTests
     [Theory]
     [InlineData("https://app.a.example/logout", false)]
     [InlineData("https://other.example/logout", true)]
-    [InlineData("http://app.a.example/logout", true)]
+    [InlineData("http://app.a.example/logout", false)]
+    [InlineData("http://other.example/logout", true)]
     public void WhyOutside_TheBackchannelLogoutUri_IsOnAHostOfTheSector(string logoutUri, bool outside)
         => Assert.Equal(outside, PairwiseSectors.WhyOutside(
             Of([GrantTypes.AuthorizationCode], logoutUri: new Uri(logoutUri)), Sector) != null);
@@ -227,7 +228,66 @@ public class PairwiseSectorsTests
         Assert.False(PairwiseSectors.Admits(outside, GrantTypes.Ciba));
     }
 
-    // A client whose sector is its own id shares it with nobody, so no way of reaching it can leak an identifier
+    [Theory]
+    [InlineData("https://app.a.example/cb", true)]
+    [InlineData("http://127.0.0.1:5001/cb", true)]
+    [InlineData("https://other.example/cb", false)]
+    [InlineData(null, false)]
+    public void AdmitsCodeDeliveredTo_NeedsAnURIOfTheClientStillHeld(string? deliveredTo, bool admitted)
+        => Assert.Equal(admitted, PairwiseSectors.AdmitsCodeDeliveredTo(
+            Stored(
+                [GrantTypes.AuthorizationCode],
+                redirectUris: [new Uri("https://app.a.example/cb"), new Uri("http://127.0.0.1/cb")]),
+            deliveredTo is null ? null : new Uri(deliveredTo)));
+
+    [Fact]
+    public void AdmitsCodeDeliveredTo_ADeliveryToAnyURI_IsAdmittedForAClientOfNoSector()
+    {
+        var publicClient = Stored([GrantTypes.AuthorizationCode]) with { SubjectType = SubjectTypes.Public };
+        var ownSector = Stored([GrantTypes.AuthorizationCode], sector: null);
+
+        Assert.True(PairwiseSectors.AdmitsCodeDeliveredTo(publicClient, new Uri("https://other.example/cb")));
+        Assert.True(PairwiseSectors.AdmitsCodeDeliveredTo(ownSector, new Uri("https://other.example/cb")));
+    }
+
+    [Theory]
+    [InlineData("https://app.a.example/notify", true)]
+    [InlineData("https://app.a.example/other", false)]
+    [InlineData(null, false)]
+    public void AdmitsPushDeliveredTo_NeedsTheEndpointTheClientStillHolds(string? takenFor, bool admitted)
+    {
+        var client = Stored([GrantTypes.Ciba]);
+        client.BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push;
+        client.BackChannelClientNotificationEndpoint = new Uri("https://app.a.example/notify");
+
+        Assert.Equal(admitted, PairwiseSectors.AdmitsPushDeliveredTo(client, takenFor is null ? null : new Uri(takenFor)));
+    }
+
+    [Fact]
+    public void AdmitsPushDeliveredTo_ADeliveryToAnyEndpoint_IsAdmittedForAClientOfNoSector()
+    {
+        var ownSector = Stored([GrantTypes.Ciba], sector: null);
+        ownSector.BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push;
+
+        Assert.True(PairwiseSectors.AdmitsPushDeliveredTo(ownSector, new Uri("https://other.example/notify")));
+    }
+
+    [Fact]
+    public void Admits_APollClientWithItsKeysOnAnotherHost_NeedsTheSectorDocumentItIsStoredWith()
+    {
+        var withoutDocument = Stored(
+            [GrantTypes.Ciba],
+            authMethod: ClientAuthenticationMethods.PrivateKeyJwt,
+            jwksUri: new Uri("https://keys.b.example/keys"));
+        withoutDocument.BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll;
+
+        var withDocument = withoutDocument with { SectorIdentifierUri = new Uri("https://app.a.example/sector.json") };
+
+        Assert.False(PairwiseSectors.Admits(withoutDocument, GrantTypes.Ciba));
+        Assert.True(PairwiseSectors.Admits(withDocument, GrantTypes.Ciba));
+    }
+
+    // A client whose sector is its own id shares it with nobody, so every way of reaching it is admitted
     [Theory]
     [InlineData(GrantTypes.Ciba)]
     [InlineData(GrantTypes.DeviceAuthorization)]

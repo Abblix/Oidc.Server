@@ -297,6 +297,7 @@ public class LogoutTokenServiceTests
     // the session alone
     [Theory]
     [InlineData("https://client.example.com/logout", true)]
+    [InlineData("http://client.example.com/logout", true)]
     [InlineData("https://elsewhere.example.net/logout", false)]
     public async Task CreateLogoutTokenAsync_ForAPairwiseClient_NamesTheUserOnlyWithinItsSector(
         string logoutUri, bool namesTheUser)

@@ -52,7 +52,7 @@ public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
     private const string EndUser = ReachableUserDeviceHandler.Subject;
     private const string Secret = TestConstants.ConfidentialClientSecret;
 
-    // The first client's host, which the second client names in its metadata but does not serve
+    // The host of the sector the clients are registered in
     private const string SectorHost = "client.example.com";
     private const string SectorRedirectUri = TestConstants.RedirectUri;
     private const string OtherPathInTheSector = "https://client.example.com/second/cb";
@@ -75,7 +75,7 @@ public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
     [InlineData(Shape.DeviceWithASectorDocument)]
     [InlineData(Shape.DeviceWithARedirectUri)]
     [InlineData(Shape.LogoutOutsideTheSector)]
-    public async Task The_registration_that_would_obtain_the_identifier_is_refused(Shape shape)
+    public async Task A_registration_with_a_URI_or_key_outside_its_sector_is_refused(Shape shape)
     {
         var fetches = new SectorDocument();
         await using var host = CreateHost(fetches);
@@ -97,7 +97,7 @@ public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
         Assert.Empty(fetches.Requested);
     }
 
-    // A client the server stored before refusing its registration is refused where it asks for the identifier
+    // A client stored with a URI or key outside its sector is refused at the grant
     [Theory]
     [InlineData(Shape.CibaWithARedirectUri)]
     [InlineData(Shape.CibaWithAKeySetUri)]
@@ -164,7 +164,7 @@ public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
         await SubjectOfTheFirstClientAsync(client, discovery);
         var second = await StoreAsync(host, StoredClientOf(Shape.LogoutOutsideTheSector));
 
-        // The end user's browser visits the second client's authorization request; the code goes to the sector's host
+        // The end user's browser visits the authorization request of a client with a URI on the sector's host
         var (_, challenge) = GeneratePkcePair();
         var parameters = CodeFlowParameters(second.ClientId, challenge);
         parameters[AuthorizationRequest.Parameters.RedirectUri] = OtherPathInTheSector;
@@ -276,7 +276,7 @@ public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
         return client;
     }
 
-    // The identifier the first client receives for the end user through the code flow
+    // The identifier a client of the sector receives for the end user through the code flow
     private static async Task<string> SubjectOfTheFirstClientAsync(HttpClient client, DiscoveryDocument discovery)
     {
         var registered = await RegisterClientAsync(client, discovery, new JsonObject
@@ -409,7 +409,7 @@ public class PairwiseSectorTests(TestFactory factory) : TestBase(factory)
             => Task.FromResult<JsonObject?>(new JsonObject());
     }
 
-    // The sector document the first client's host publishes
+    // The sector document the sector's host publishes
     private sealed class SectorDocument : HttpMessageHandler
     {
         private readonly List<Uri> _requested = [];

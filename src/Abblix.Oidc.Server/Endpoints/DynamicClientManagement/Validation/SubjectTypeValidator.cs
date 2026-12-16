@@ -54,7 +54,7 @@ public partial class SubjectTypeValidator(
                 $"{Parameters.SubjectType} {SubjectTypes.Pairwise} is not supported by this issuer");
         }
 
-        // Before the sector document is fetched: no document makes a client with no key of its own the owner of a sector
+        // Before the sector document is fetched: the document names the sector and the key shows the client belongs to it
         var metadata = PairwiseSectors.Metadata.From(request);
         if (PairwiseSectors.WhyKeyUnproven(metadata) is { } unproven)
             return ErrorFactory.InvalidClientMetadata(unproven);

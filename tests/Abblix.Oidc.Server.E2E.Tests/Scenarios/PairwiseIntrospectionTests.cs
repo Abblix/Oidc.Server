@@ -297,7 +297,7 @@ public class PairwiseIntrospectionTests(TestFactory factory) : TestBase(factory)
             => Task.FromResult<JsonObject?>(new JsonObject());
     }
 
-    // The sector document the first client's host publishes
+    // The sector document the sector's host publishes
     private sealed class SectorDocument : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
