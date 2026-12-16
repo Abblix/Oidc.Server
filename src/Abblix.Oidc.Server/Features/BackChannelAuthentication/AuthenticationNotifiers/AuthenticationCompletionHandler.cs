@@ -95,6 +95,8 @@ public abstract partial class AuthenticationCompletionHandler(
         // onto that copy, which the checks below and the token endpoint judge.
         request.RequestedSubjects = stored.RequestedSubjects;
         request.RequestedAuthorizationDetails = stored.RequestedAuthorizationDetails;
+        // A request stored before the levels were recorded reads them from its grant, which still holds what the
+        // client asked for until the host completes it.
         request.RequiredAuthContextClassRefs = stored.RequiredAuthContextClassRefs
             ?? stored.AuthorizedGrant.Context.RequestedClaims.RequiredAuthContextClassRefs()
                 .Match<string[]?>(levels => levels, _ => null);

@@ -68,8 +68,8 @@ internal sealed class AuthSessionSelector(
 			case (_, Prompts.Create):
 				return new RegistrationRequired(PromptPages.Stamped(model, Prompts.Create, clock.GetUtcNow()));
 
-			// An unmet essential acr with interaction forbidden gets unmet_authentication_requirements (OpenID Connect
-			// Core 1.0 section 5.5.1.1), not login_required, which would send the client to retry in vain.
+			// An unmet essential acr (OpenID Connect Core 1.0 section 5.5.1.1) with interaction forbidden gets the code of
+			// the OpenID unmet_authentication_requirements spec: login_required would send the client to retry in vain.
 			case (0, Prompts.None) when authenticationLevelUnmet:
 				return new AuthorizationError(
 					model,
@@ -255,7 +255,7 @@ internal sealed class AuthSessionSelector(
 			authSessions = WithinMaxAge(model, maxAge, authSessions);
 
 		// Filter by required ACR values. When the request omits acr_values, fall back to the client's
-		// registered default_acr_values (OIDC Core section 2).
+		// registered default_acr_values (OpenID Connect Dynamic Client Registration 1.0 section 2).
 		var acrValues = model.AcrValues is { Length: > 0 } requestedAcrValues
 			? requestedAcrValues
 			: clientInfo.DefaultAcrValues;

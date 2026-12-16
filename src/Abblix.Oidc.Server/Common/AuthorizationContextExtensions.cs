@@ -78,6 +78,7 @@ public static class AuthorizationContextExtensions
             audienceParts.AddRange(Array.ConvertAll(context.Resources, res => res.OriginalString));
         if (context.Audiences is { Length: > 0 })
             audienceParts.AddRange(context.Audiences);
+        // The issuer is read off the payload, so callers set it first; a parameter would break the shipped signature.
         payload.Audiences = audienceParts.Count > 0
             ? audienceParts.ToArray()
             : [payload.Issuer.NotNull(nameof(payload.Issuer))];
@@ -127,8 +128,8 @@ public static class AuthorizationContextExtensions
     {
         var audiences = payload.Audiences.ToArray();
 
-        // A lone audience naming this server or the client is the write side's fallback, not a requested resource;
-        // reading it back would narrow a refresh. Tokens naming the client id stay valid until they expire.
+        // A lone audience naming this server is the write side's fallback, not a requested resource: reading it back
+        // would narrow a refresh. The client id is matched too, as older tokens carry it there.
         Uri[]? resources = null;
         if (audiences.Length != 1 || (audiences[0] != payload.Issuer && audiences[0] != payload.ClientId))
         {
