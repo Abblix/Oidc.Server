@@ -73,6 +73,7 @@ public class BackChannelAuthenticationOptionsValidatorTests
             () => provider.GetRequiredService<IOptions<OidcOptions>>().Value);
     }
 
+    // The control for ADefaultTheServerCannotServeIsRefusedNamingIt.
     [Theory]
     [InlineData(5, 30)]
     [InlineData(30, 30)]
@@ -108,6 +109,7 @@ public class BackChannelAuthenticationOptionsValidatorTests
         Assert.Contains(nameof(BackChannelAuthenticationOptions.MaximumBindingMessageLength), failure.Message);
     }
 
+    // The control for ALongestBindingMessageOfNoLengthIsRefusedNamingIt.
     [Fact]
     public void TheShortestPositiveLongestBindingMessageIsAccepted()
     {

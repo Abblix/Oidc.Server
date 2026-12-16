@@ -83,6 +83,7 @@ public class TenantIssuerCheckTests
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<OidcOptions>>().Value);
     }
 
+    // The control for TheServerRefusesTheIssuer_WhenItsSettingsAreRead.
     [Fact]
     public void TheServerReadsAnHttpsIssuer_WithoutARefusal()
     {

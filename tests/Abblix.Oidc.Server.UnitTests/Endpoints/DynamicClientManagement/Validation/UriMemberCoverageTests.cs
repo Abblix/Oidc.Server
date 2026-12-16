@@ -70,6 +70,7 @@ public class UriMemberCoverageTests
     private static bool NamesTheMember(string description, string member)
         => Regex.IsMatch(description, $@"(?<!\w){Regex.Escape(member)}(?!\w)");
 
+    // The control for EveryUriMemberIsRefusedWhenRelative.
     [Fact]
     public async Task AnAbsoluteValueInEveryMemberIsAccepted()
     {

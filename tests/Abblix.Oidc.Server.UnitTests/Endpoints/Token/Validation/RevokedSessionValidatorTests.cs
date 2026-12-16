@@ -63,6 +63,7 @@ public class RevokedSessionValidatorTests
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
     }
 
+    // The control for AGrantRedeemingARevokedSession_IsRefused.
     [Theory]
     [InlineData(GrantTypes.AuthorizationCode)]
     [InlineData(GrantTypes.RefreshToken)]

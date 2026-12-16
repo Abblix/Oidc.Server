@@ -36,6 +36,7 @@ public class ClockSkewCeilingCheckTests
             ],
             new OidcOptions { JwtBearer = new JwtBearerOptions { ClockSkew = skew } }).ToList();
 
+    // The control for AboveTheCeiling_Refuses and TheLibraryDefault_SetExplicitly_Refuses.
     [Theory]
     [InlineData(0)]
     [InlineData(10)]
@@ -149,6 +150,7 @@ public class ClockSkewCeilingCheckTests
         Assert.Equal(requirements.MaxClockSkew, resolved.Future);
     }
 
+    // The control for AValueAboveTheCeiling_ComesBackBounded.
     [Fact]
     public void WithNoCeiling_TheValueIsUntouched()
     {
@@ -162,6 +164,7 @@ public class ClockSkewCeilingCheckTests
         Assert.Equal(asked, resolved.Future);
     }
 
+    // The control for AValueAboveTheCeiling_ComesBackBounded.
     [Fact]
     public void AValueUnderTheCeiling_IsKept()
     {
@@ -236,6 +239,7 @@ public class ClockSkewCeilingCheckTests
         Assert.DoesNotContain(nameof(OidcOptions.JwtBearer), refusal.Message);
     }
 
+    // The control for TheInstanceDriftAboveTheCeiling_Refuses_NamingIt.
     [Fact]
     public void TheInstanceDriftAtTheCeilingOrWithNoProfile_Passes()
     {

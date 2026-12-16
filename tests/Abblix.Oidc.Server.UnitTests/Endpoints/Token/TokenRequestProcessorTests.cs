@@ -311,6 +311,7 @@ public partial class TokenRequestProcessorTests
         Assert.Equal(refreshToken.EncodedJwt, captured.RefreshToken);
     }
 
+    // The control for ProcessAsync_ForAPushDelivery_BindsTheRefreshTokenThatWasJustMinted.
     [Fact]
     public async Task ProcessAsync_WithoutAPushDelivery_PassesNoBindings()
     {

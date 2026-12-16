@@ -28,6 +28,7 @@ public class ClockSkewValidatorTests
         Assert.True(Validate(TimeSpan.FromSeconds(-1)).Failed);
     }
 
+    // The control for Negative_Fails.
     [Theory]
     [InlineData(0)]
     [InlineData(60)]

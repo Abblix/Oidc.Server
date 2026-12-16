@@ -631,6 +631,7 @@ public class ScopeValidatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, result?.Error);
     }
 
+    // The control for AnIdTokenRequest_NotNamingOpenId_IsRefusedAsMissingARequiredParameter.
     [Fact]
     public async Task AnIdTokenRequest_NamingOpenId_IsServed()
     {

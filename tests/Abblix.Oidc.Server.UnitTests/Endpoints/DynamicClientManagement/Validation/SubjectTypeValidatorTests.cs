@@ -346,6 +346,7 @@ public class SubjectTypeValidatorTests
         Assert.Null(context.SectorIdentifier);
     }
 
+    // The control for ValidateAsync_ARelativeRedirectUri_IsRefusedRatherThanFaulting.
     [Fact]
     public async Task ValidateAsync_AnAbsoluteHttpsRedirectUri_StillGivesItsHost()
     {
@@ -532,6 +533,7 @@ public class SubjectTypeValidatorTests
         Assert.Contains("sector identifier document", error.ErrorDescription, StringComparison.Ordinal);
     }
 
+    // The control for ValidateAsync_ARelativeUriInTheSectorDocument_IsRefusedRatherThanFaulting.
     [Fact]
     public async Task ValidateAsync_ASectorDocumentOfAbsoluteHttpsUris_Registers()
     {

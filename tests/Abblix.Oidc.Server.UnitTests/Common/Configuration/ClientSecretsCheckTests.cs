@@ -68,6 +68,7 @@ public class ClientSecretsCheckTests
         Assert.Contains(refusals, refusal => refusal.Message.Contains("20 bytes"));
     }
 
+    // The control for Check_SecretAuthenticationWithoutSecrets_Refuses and Check_HashOfWrongLength_Refuses.
     [Fact]
     public void Check_WellFormedSecret_Passes()
     {
@@ -123,6 +124,7 @@ public class ClientSecretsCheckTests
         Assert.Contains(refusals, refusal => refusal.Message.Contains("HMAC"));
     }
 
+    // The control for Check_ClientSecretJwtWithHashOnlySecrets_Refuses.
     [Fact]
     public void Check_ClientSecretJwtWithRawValue_Passes()
     {
