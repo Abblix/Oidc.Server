@@ -13,10 +13,6 @@ using Xunit;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// The login client's contract with the lifecycle loop: every call answers with a verdict, and the
-/// request it sends is the one the auth method's mount expects.
-/// </summary>
 public sealed class LoginClientTests : IDisposable
 {
     private readonly List<IDisposable> _disposables = [];
@@ -115,10 +111,7 @@ public sealed class LoginClientTests : IDisposable
             transport.LastRequest.Options.TryGetValue(TokenHandler.SelfAuthenticated, out var marked) && marked);
     }
 
-    /// <summary>
-    /// A lease Vault states in a number of seconds no duration can have runs for no time at all, so the token is
-    /// renewed at once rather than trusted for a negative or overflowing lease.
-    /// </summary>
+    // A lease no duration can hold runs for no time, so the token is renewed at once rather than trusted
     [Theory]
     [InlineData(-5L)]
     [InlineData(long.MaxValue)]

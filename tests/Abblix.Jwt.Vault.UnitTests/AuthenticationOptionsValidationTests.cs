@@ -14,11 +14,8 @@ using Xunit;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// The authentication section is optional, but a present one must name exactly one auth method,
-/// complete enough to log in with - refused at startup, where the message names the option, rather
-/// than at the first login, where a retry loop would chew on it forever.
-/// </summary>
+// A bad authentication section is refused at startup, naming the option, not at the first login, where a
+// retry loop would chew on it forever.
 public sealed class AuthenticationOptionsValidationTests
 {
     private static VaultTransitOptions Resolve(Action<VaultTransitOptions> configure)
@@ -37,10 +34,6 @@ public sealed class AuthenticationOptionsValidationTests
         Assert.Null(options.Authentication);
     }
 
-    /// <summary>
-    /// A server address with no scheme and host cannot be the base of a request, so it is refused at startup rather
-    /// than at the first call to the server.
-    /// </summary>
     [Fact]
     public void ARelativeAddress_IsRefused()
     {
@@ -111,16 +104,12 @@ public sealed class AuthenticationOptionsValidationTests
         Assert.NotNull(options.Authentication?.Kubernetes);
     }
 
-    /// <summary>
-    /// The feature's off switch is the binder leaving the section null when the file does not
-    /// mention it. This is a fact about Microsoft.Extensions.Configuration, not about our code, so
-    /// it is pinned here: if a binder change ever materializes absent sections, every token-only
-    /// host would start failing validation, and this test names the culprit.
-    /// </summary>
+    // Pins a fact of Microsoft.Extensions.Configuration: were absent sections materialized, every token-only
+    // host would start failing validation.
     [Theory]
-    [InlineData(null, null, false)]                                     // absent
-    [InlineData("Vault:Authentication", "", false)]                     // named but empty
-    [InlineData("Vault:Authentication:Kubernetes:Role", "signer", true)] // a real child creates it
+    [InlineData(null, null, false)]
+    [InlineData("Vault:Authentication", "", false)]
+    [InlineData("Vault:Authentication:Kubernetes:Role", "signer", true)]
     public void Binder_CreatesTheSection_OnlyWhenItHasContent(string? key, string? value, bool expectCreated)
     {
         var values = new Dictionary<string, string?>();
@@ -134,11 +123,7 @@ public sealed class AuthenticationOptionsValidationTests
         Assert.Equal(expectCreated, options.Authentication is not null);
     }
 
-    /// <summary>
-    /// The token source is registered once however many of the package's registrations run - the
-    /// transport guard covers it - and no hosted service is registered at all: refresh-on-use needs
-    /// no background actor, so the package works under a bare ServiceProvider as well as a host.
-    /// </summary>
+    // Refresh-on-use needs no hosted service, so the package works under a bare ServiceProvider too
     [Fact]
     public void BothRegistrations_WireOneTokenSource_AndNoHostedService()
     {
