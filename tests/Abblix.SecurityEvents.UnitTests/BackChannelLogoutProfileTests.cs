@@ -20,19 +20,8 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// The Back-Channel Logout profile as a host gets it, resolved from the registration rather than
-/// composed here: a profile that disagrees with the security-event default on two
-/// security-critical points - its own rule for "typ", a REQUIRED "exp" - and adds three checks of
-/// its own, without one line of the security-event package changing.
-/// </summary>
-/// <remarks>
-/// Driven through
-/// <see cref="Infrastructure.BackChannelLogoutServiceCollectionExtensions.AddBackChannelLogoutReceiver"/>
-/// on purpose. A suite that composed the same profile itself would prove the composite can be
-/// reshaped and say nothing about whether the shipped registration reshapes it that way, which is
-/// the only question a host's token depends on.
-/// </remarks>
+// Driven through AddBackChannelLogoutReceiver on purpose: a profile composed here would say nothing about whether
+// the shipped registration reshapes the security-event default that way.
 public class BackChannelLogoutProfileTests
 {
     private const string Issuer = "https://op.example.com";
@@ -40,10 +29,7 @@ public class BackChannelLogoutProfileTests
 
     private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1754040000);
 
-    /// <summary>
-    /// A verifier that accepts everything, returning the compact token's own parsed claims: this
-    /// suite proves composition, and the cryptography is proven by the integration tests.
-    /// </summary>
+    // Accepts everything and returns the token's own claims: what is under test is composition, not cryptography.
     private sealed class AcceptingVerifier : ISecurityEventTokenVerifier
     {
         public Task<Result<JsonWebToken, SecurityEventTokenValidationError>> VerifyAsync(
@@ -124,12 +110,8 @@ public class BackChannelLogoutProfileTests
         Assert.Equal("user_456", validated.Token.Subject);
     }
 
-    /// <summary>
-    /// OpenID Connect Back-Channel Logout 1.0 Section 4.1: "requiring explicitly typed Logout
-    /// Tokens will break most existing deployments, as existing OPs and RPs are already commonly
-    /// using untyped Logout Tokens". So the untyped token is the conformant one this receiver
-    /// would refuse if its type rule were written as a requirement rather than a refusal.
-    /// </summary>
+    // Back-Channel Logout 1.0 Section 4.1: "requiring explicitly typed Logout Tokens will break most existing
+    // deployments", so the type rule must refuse other kinds rather than require this one.
     [Fact]
     public async Task AnUntypedLogoutToken_PassesTheLogoutProfile()
     {
@@ -167,11 +149,8 @@ public class BackChannelLogoutProfileTests
         Assert.Equal(SecurityEventTokenErrorCode.Custom, error.Code);
     }
 
-    /// <summary>
-    /// Section 2.6 step 4 validates "exp" as an ID Token's is validated, so a token whose expiry
-    /// has passed is refused - the presence check alone would leave a captured token usable for as
-    /// long as anyone kept it.
-    /// </summary>
+    // Section 2.6 step 4 validates "exp" as in an ID Token: a presence check alone would leave a captured token
+    // usable for as long as anyone kept it.
     [Fact]
     public async Task AnExpiredLogoutToken_IsRefused()
     {
@@ -229,23 +208,8 @@ public class BackChannelLogoutProfileTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(SecurityEventTokenErrorCode.Custom, error.Code);
     }
-    /// <summary>
-    /// The signature algorithm policy reaches a Logout Token, because the verifier is shared - so the
-    /// default admits RS256 and refuses ES256 until a host widens it.
-    /// </summary>
-    /// <remarks>
-    /// Every other row in this class substitutes an accepting verifier, which is right for what they
-    /// measure and is exactly why none of them can see this: the policy lives in the real one. Driven
-    /// through the whole profile with a REAL key and a real signature, because the claim is about what a
-    /// deployment meets, not about what a step does when asked directly.
-    /// <para>
-    /// RS256 is the case that must keep working without anybody configuring anything, and it is not a
-    /// coincidence: Back-Channel Logout 1.0 Section 2.6 names RS256 as the default for a Logout Token,
-    /// this server's own logout tokens carry it unless a client registered otherwise, and the security
-    /// event default is the same value. ES256 is the case that must be REFUSED and must say why - a host
-    /// whose provider signs that way widens the set, and the refusal is the only place it learns to.
-    /// </para>
-    /// </remarks>
+    // The algorithm policy lives in the real verifier, hence a real key and signature. RS256, the default under
+    // Back-Channel Logout 1.0 Section 2.6, must pass unconfigured.
     [Theory]
     [InlineData(SigningAlgorithms.RS256, true)]
     [InlineData(SigningAlgorithms.ES256, false)]
@@ -270,23 +234,16 @@ public class BackChannelLogoutProfileTests
         // and the one this receiver would have taken, which is the whole of what the host must change.
         Assert.True(result.TryGetFailure(out var error));
 
-        // The code by name. This row previously asserted only that it was NOT SignatureInvalid, and when
-        // that was deleted it asserted nothing about the code at all - on the one path the ledger records
-        // as the source of a shipped-behavior regression.
         Assert.Equal(SecurityEventTokenErrorCode.SignatureInvalid, error.Code);
         Assert.Contains(algorithm, error.Description, StringComparison.Ordinal);
         Assert.Contains(SigningAlgorithms.RS256, error.Description, StringComparison.Ordinal);
 
-        // And widening admits it, which is what the documentation tells such a host to do.
         var widened = await RealVerifierProfile(key, [algorithm]).ValidateAsync(
             compact, ReceiverOptions(), cancellationToken);
 
         Assert.True(widened.TryGetSuccess(out _), $"{algorithm} was refused after widening.");
     }
 
-    /// <summary>
-    /// A Logout Token signed for real, the way a provider emits one.
-    /// </summary>
     private static async Task<string> SignedLogoutTokenAsync(
         JsonWebKey key, string algorithm, CancellationToken cancellationToken)
     {
@@ -317,9 +274,6 @@ public class BackChannelLogoutProfileTests
             .SignAsync(built, cancellationToken);
     }
 
-    /// <summary>
-    /// The logout profile with the REAL verifier, and the algorithm set a host would have.
-    /// </summary>
     private static ISecurityEventTokenValidator RealVerifierProfile(
         JsonWebKey key, string[]? allowedAlgorithms = null)
     {

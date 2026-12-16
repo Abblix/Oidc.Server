@@ -14,19 +14,10 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Rebuilds every JWT Claims Set RFC 8417 Section 2.1 prints through the builder and requires the
-/// result to be the same JSON document. The figures were written by the specification's authors,
-/// so agreement with them is evidence about conformance rather than self-report.
-/// </summary>
+// The expected documents are the RFC 8417 Section 2.1 figures, written by the specification's authors.
 public class SecurityEventTokenRfcFixtureTests
 {
-    /// <summary>
-    /// Compares two claims sets as JSON values, with one equivalence on top: a single-audience
-    /// "aud" is the same claim whether spelled as a string or as a one-element array
-    /// (RFC 7519 Section 4.1.3 permits both spellings for one audience), and which spelling a
-    /// writer picks is not a conformance fact worth failing over.
-    /// </summary>
+    // RFC 7519 Section 4.1.3 permits one audience as a string or a one-element array, so the two compare as equal.
     private static void AssertSameClaimsSet(string expectedJson, JsonObject actual)
     {
         var expected = JsonNode.Parse(expectedJson);
@@ -101,9 +92,8 @@ public class SecurityEventTokenRfcFixtureTests
         Justification = "The RFC 8417 Figure 2 fixture is quoted verbatim; its event identifier is a name compared as a string, not an address.")]
     public void LogoutExample_Figure2_IsRebuiltVerbatim()
     {
-        // RFC 8417 Section 2.1.2: the Back-Channel Logout token - an event with no payload
-        // claims, carried as the empty JSON object, plus the profile-specific "sid" envelope
-        // claim, which is exactly what WithClaim exists for.
+        // RFC 8417 Section 2.1.2: an event with no payload claims, carried as the empty JSON object, plus the
+        // profile-specific "sid" envelope claim that WithClaim exists for.
         var token = new SecurityEventTokenBuilder()
             .WithIssuer("https://server.example.com")
             .WithSubject("248289761001")
@@ -134,9 +124,8 @@ public class SecurityEventTokenRfcFixtureTests
     [Fact]
     public void ConsentExample_Figure3_IsRebuiltVerbatim()
     {
-        // RFC 8417 Section 2.1.3: the payload's own "iss" names the issuer of the security
-        // subject while the envelope's "iss" names the issuer of the event - the distinction the
-        // figure exists to illustrate.
+        // RFC 8417 Section 2.1.3: the payload's own "iss" names the issuer of the security subject while the
+        // envelope's "iss" names the issuer of the event.
         var token = new SecurityEventTokenBuilder()
             .WithIssuer("https://my.med.example.org")
             .WithIssuedAt(DateTimeOffset.FromUnixTimeSeconds(1458496025))
@@ -178,10 +167,8 @@ public class SecurityEventTokenRfcFixtureTests
     [Fact]
     public void RiscExample_Figure4_IsRebuiltVerbatim()
     {
-        // RFC 8417 Section 2.1.4: an account-disabled event whose subject sits inside the event
-        // payload. The figure predates RFC 9493 - its "subject_type"/"iss-sub" spelling is the
-        // old RISC one - so the payload rides through as data, exactly as a receiver of history
-        // must accept it.
+        // RFC 8417 Section 2.1.4: the figure predates RFC 9493, so its "subject_type"/"iss-sub" spelling is the old
+        // RISC one and the payload rides through as data.
         var token = new SecurityEventTokenBuilder()
             .WithIssuer("https://idp.example.com/")
             .WithJwtId("756E69717565206964656E746966696572")
@@ -226,8 +213,6 @@ public class SecurityEventTokenRfcFixtureTests
     [Fact]
     public void ModelView_ReadsTheScimFigureBack()
     {
-        // The same figure through the reading door: a token whose payload arrived as JSON, viewed
-        // through the typed accessors.
         var payload = JsonNode.Parse(
             """
             {

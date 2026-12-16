@@ -22,13 +22,8 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.E2E.Tests;
 
-/// <summary>
-/// A pushed SET is read as JWS compact serialization is everywhere else: RFC 7515 section 5.2 decodes each part
-/// "following the restriction that no line breaks, whitespace, or other additional characters have been used", and
-/// section 4 has the JOSE header's member names unique. A SET breaking either is a malformed transmission, which
-/// RFC 8935 section 2.3 answers with 400 and section 2.4 names "invalid_request": "The request body cannot be parsed as
-/// a SET".
-/// </summary>
+// RFC 7515 section 5.2 forbids whitespace in a JWS part and section 4 duplicate header names. A SET breaking
+// either cannot be parsed, which RFC 8935 sections 2.3 and 2.4 answer with 400 "invalid_request".
 public sealed class PushDeliveryParsingTests : IAsyncLifetime
 {
     private const string Route = "/push";

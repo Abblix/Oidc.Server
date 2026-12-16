@@ -21,23 +21,15 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// A Logout Token whose session the application did not end can be delivered again, and the
-/// second delivery reaches the application.
-/// </summary>
-/// <remarks>
-/// The token is reserved while it is validated, which is before the application sees it. Section
-/// 2.5 lets a provider retransmit when it suspects the first attempt failed, and a reservation that
-/// outlived the failure answers that retransmission as a replay: the session then stays open until
-/// the user ends it.
-/// </remarks>
+// The token is reserved during validation, before the application sees it. Section 2.5 lets a provider retransmit,
+// and a reservation outliving a failure answers that as a replay, leaving the session open.
 public class BackChannelLogoutRetryTests
 {
     private const string Issuer = "https://op.example.com";
     private const string ClientId = "client_123";
     private const string Body = "logout_token=header.payload.signature";
 
-    /// <summary>A profile that accepts whatever it is handed, so the case is about what follows it.</summary>
+    // A profile that accepts whatever it is handed, so the case is about what follows it.
     private sealed class AcceptingProfile(SecurityEventToken token) : ISecurityEventTokenValidator
     {
         public ValueTask<SecurityEventTokenValidationError?> ValidateAsync(
@@ -56,7 +48,6 @@ public class BackChannelLogoutRetryTests
         IsCanceled,
     }
 
-    /// <summary>Fails its first call in the way it was told to and ends the sessions on every later one.</summary>
     private sealed class SinkFailingOnce(Failure failure, CancellationTokenSource request) : ILogoutNotificationSink
     {
         public int Calls { get; private set; }
@@ -99,11 +90,8 @@ public class BackChannelLogoutRetryTests
         return new SecurityEventToken(token);
     }
 
-    /// <summary>
-    /// The handler as the receiver's registration wires it, apart from the profile: the real
-    /// validator reserving into the real cache, so the reservation the handler has to answer for
-    /// is the one a deployment makes.
-    /// </summary>
+    // The real validator reserving into the real cache, so the reservation the handler has to answer for is the
+    // one a deployment makes.
     private static BackChannelLogoutHandler Handler(ILogoutNotificationSink sink)
     {
         var options = new BackChannelLogoutValidationOptions
@@ -157,10 +145,7 @@ public class BackChannelLogoutRetryTests
         Assert.Equal(2, sink.Calls);
     }
 
-    /// <summary>
-    /// And a token the sink acted on stays reserved, so what a failure gives back is not given on
-    /// success too - nor by a replay refused at validation, which never reserved anything to give.
-    /// </summary>
+    // The second replay shows that refusing the first released nothing: a replay never reserved anything.
     [Fact]
     public async Task ATokenTheSinkActedOn_IsRefusedWhenDeliveredAgain()
     {

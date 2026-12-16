@@ -12,14 +12,10 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.CAEP.UnitTests;
 
-/// <summary>
-/// Pins the payload models to the specification's own examples: every fixture here is the event
-/// payload of a figure from CAEP 1.0, verbatim, so a drifted wire name or a mistyped member fails
-/// against the text both sides of the wire read.
-/// </summary>
+// Every fixture here is the event payload of a CAEP 1.0 figure, verbatim: never adjust one to fit a model.
 public class CaepEventFixtureTests
 {
-    /// <summary>The moment every example in CAEP 1.0 stamps into event_timestamp.</summary>
+    // The moment every example in CAEP 1.0 stamps into event_timestamp.
     private static readonly DateTimeOffset FixtureTimestamp = DateTimeOffset.FromUnixTimeSeconds(1615304991);
 
     private static IEventPayload Deserialize(string eventType, string payloadJson) =>
@@ -260,8 +256,6 @@ public class CaepEventFixtureTests
     [Fact]
     public void TypedWrite_ReproducesTheFigure6Payload()
     {
-        // The transmitter direction against the same fixture: what a receiver reads back from the
-        // model must be the specification's own JSON, byte-for-byte in content.
         var written = JsonSerializer.SerializeToNode(new TokenClaimsChangePayload
         {
             EventTimestamp = FixtureTimestamp,
