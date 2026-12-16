@@ -36,11 +36,33 @@ public class IntrospectionActorTests
     private readonly SubjectTypeConverter _converter =
         new(new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) });
 
-    private static ClientInfo Client(string clientId, bool pairwise) => new(clientId)
+    // A pairwise client proves its sector by publishing its keys within it, which is what lets it be told the identifier
+    // of an end user who authorized another client
+    private static ClientInfo Client(string clientId, bool pairwise, bool provenSector = true) => new(clientId)
     {
         SubjectType = pairwise ? SubjectTypes.Pairwise : SubjectTypes.Public,
         SectorIdentifier = $"{clientId}.example.com",
+        TokenEndpointAuthMethod = provenSector
+            ? ClientAuthenticationMethods.PrivateKeyJwt
+            : ClientAuthenticationMethods.ClientSecretBasic,
+        JwksUri = provenSector ? new Uri($"https://{clientId}.example.com/keys") : null,
     };
+
+    // The sector of a client that proves none is only a name it chose, which no end user's identifier is given for
+    [Fact]
+    public async Task APairwiseCallerWithNoProofOfItsSector_LearnsOfTheDelegation_WithoutAnyIdentifier()
+    {
+        var owner = Client(OwnerId, pairwise: true);
+        var caller = Client(CallerId, pairwise: true, provenSector: false);
+
+        var response = await IntrospectAsync(owner, caller);
+
+        var act = Assert.IsType<JsonObject>(response[IanaClaimTypes.Act]);
+        Assert.Null(act[IanaClaimTypes.Sub]);
+        Assert.Null(Assert.IsType<JsonObject>(act[IanaClaimTypes.Act])[IanaClaimTypes.Sub]);
+        Assert.Null(response[IanaClaimTypes.Sub]);
+        Assert.True(response.ContainsKey(IanaClaimTypes.ClientId));
+    }
 
     // Each actor is opened against the owner first, then sealed for the caller's own sector
     [Theory]

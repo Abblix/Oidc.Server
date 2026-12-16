@@ -86,6 +86,14 @@ partial class PushModeCompletionHandler
                   "client was sent access_denied and no tokens were issued")]
     private partial void LogGrantRevoked(Fingerprint AuthReqId, string ClientId);
 
+    // Warning: the client was registered again with another notification endpoint while the request was pending
+    [LoggerMessage(
+        EventId = LogEvents.Device.PushModeCompletionHandler.EndpointNotTheOneRequested,
+        Level = LogLevel.Warning,
+        Message = "Client {ClientId} no longer holds the notification endpoint auth_req_id {AuthReqId} was taken for, " +
+                  "so the request was answered with transaction_failed and no tokens were issued")]
+    private partial void LogEndpointNotTheOneRequested(Fingerprint AuthReqId, string ClientId);
+
     // Warning: the host raised the tenant's or the client's profile while the request was pending, and the client
     // has to move to the poll or ping mode
     [LoggerMessage(

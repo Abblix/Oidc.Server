@@ -152,7 +152,7 @@ public partial class TlsMetadataClientAuthenticator(
     /// false if any required entry is missing or the certificate has no SAN extension.
     /// </returns>
     /// <remarks>
-    /// SAN matching is case-insensitive for DNS names and emails.
+    /// SAN matching is case-insensitive for DNS names.
     /// All configured SAN entries must be present in the certificate for validation to succeed.
     /// </remarks>
     private static bool MatchSans(TlsClientAuthOptions options, X509Certificate2 cert)
@@ -189,8 +189,18 @@ public partial class TlsMetadataClientAuthenticator(
             yield return san => ips.All(ip => IPAddress.TryParse(ip, out var address) && san.Ips.Contains(address));
 
         if (options.SanEmails is { Length: > 0 } emails)
-            yield return san => emails.All(e => san.Emails.Contains(e));
+            yield return san => emails.All(e => san.Emails.Any(presented => IsSameMailbox(e, presented)));
     }
+
+    private static bool IsSameMailbox(string registered, string presented)
+    {
+        var hostStart = registered.LastIndexOf('@') + 1;
+
+        return presented.StartsWith(registered[..hostStart], StringComparison.Ordinal)
+            && presented.Skip(hostStart).Select(LowerAscii).SequenceEqual(registered.Skip(hostStart).Select(LowerAscii));
+    }
+
+    private static char LowerAscii(char c) => char.IsAsciiLetterUpper(c) ? char.ToLowerInvariant(c) : c;
 
     /// <summary>
     /// Represents parsed Subject Alternative Name entries from a certificate.
@@ -216,9 +226,8 @@ public partial class TlsMetadataClientAuthenticator(
 
         /// <summary>
         /// Gets the collection of email addresses from the SAN extension.
-        /// Comparison is case-insensitive per email standards.
         /// </summary>
-        public HashSet<string> Emails { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> Emails { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>

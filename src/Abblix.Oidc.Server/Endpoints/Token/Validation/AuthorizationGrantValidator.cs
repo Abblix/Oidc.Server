@@ -11,6 +11,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Grants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.MultiTenancy;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 
 namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 
@@ -21,7 +22,8 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 /// <remarks>
 /// This validator interacts with the <see cref="IAuthorizationGrantHandler"/> to perform the necessary checks
 /// on the authorization grant. The checks a grant type owns, such as the redirect URI of the authorization code
-/// grant, live in its handler. If the grant is valid and authorized, it updates the validation context
+/// grant, live in its handler; the sector of a pairwise client is judged here by <c>PairwiseSectors</c>,
+/// whichever handler authorizes the grant. If the grant is valid and authorized, it updates the validation context
 /// </remarks>
 /// <param name="grantHandler">The handler responsible for authorizing the grant.</param>
 public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler): ITokenContextValidator
@@ -66,6 +68,14 @@ public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler
                 "The grant type is only for a client that authenticates itself");
         }
 
+        // A pairwise client is given an end user's identifier only through a URI or a key within its sector
+        if (!PairwiseSectors.Admits(context.ClientInfo, context.Request.GrantType))
+        {
+            return new OidcError(
+                ErrorCodes.UnauthorizedClient,
+                "The grant type is not allowed for this client, whose sector is not proven for it");
+        }
+
         // A grant starting from the client alone builds its context from the request's scope, so it is handed the
         // request with the scope it is served with
         var result = await grantHandler.AuthorizeAsync(
@@ -80,7 +90,17 @@ public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler
             return error;
         }
 
-        context.AuthorizedGrant = result.GetSuccess();
+        var grant = result.GetSuccess();
+
+        // The identifier a code names is sealed for the client at redemption, so a code delivered to a URI the client no
+        // longer holds is not redeemed
+        if (context.Request.GrantType == GrantTypes.AuthorizationCode &&
+            !PairwiseSectors.AdmitsCodeDeliveredTo(context.ClientInfo, grant.Context.RedirectUri))
+        {
+            return new OidcError(ErrorCodes.InvalidGrant, "The authorization code was not delivered to a redirect URI of this client");
+        }
+
+        context.AuthorizedGrant = grant;
         return null;
     }
 }

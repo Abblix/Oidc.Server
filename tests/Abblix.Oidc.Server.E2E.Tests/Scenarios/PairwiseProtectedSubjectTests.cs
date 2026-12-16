@@ -6,9 +6,12 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Mime;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
@@ -19,6 +22,7 @@ using Abblix.Oidc.Server.Features;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Endpoints.Introspection.Interfaces;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
+using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Oidc.Server.Features.UserInfo;
 using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -83,12 +87,10 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         var refreshToken = tokens[TokenResponse.Parameters.RefreshToken]!.GetValue<string>();
 
         // Refreshing opens the refresh token's pairwise sub to recover the real subject and re-issue against it.
-        var refreshed = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
+        var refreshed = await ExchangeAsPairwiseAsync(client, discovery, PairwiseClientId, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
             [TokenRequest.Parameters.RefreshToken] = refreshToken,
-            [ClientRequest.Parameters.ClientId] = PairwiseClientId,
-            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
 
         var accessToken = refreshed[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
@@ -122,13 +124,11 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
 
         // Presenting the pairwise access token as an RFC 8693 subject_token forces the resolver to look the
         // pairwise client up and open the pseudonym in its sub back to the real subject before building the grant.
-        var exchanged = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
+        var exchanged = await ExchangeAsPairwiseAsync(client, discovery, PairwiseClientId, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.TokenExchange,
             [TokenRequest.Parameters.SubjectToken] = subjectToken,
             [TokenRequest.Parameters.SubjectTokenType] = TokenExchangeTokenTypes.AccessToken,
-            [ClientRequest.Parameters.ClientId] = PairwiseClientId,
-            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
 
         var exchangedToken = exchanged[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
@@ -206,8 +206,8 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         var actorToken = await PairwiseAccessTokenAsync(client, discovery);
         var delegated = await ExchangeAsync(client, discovery, PairwiseClientId, subjectToken, actorToken);
 
-        var byOwner = await IntrospectAsync(client, discovery, delegated, PairwiseClientId);
-        var byOther = await IntrospectAsync(client, discovery, delegated, OtherSectorClientId);
+        var byOwner = await IntrospectBySignedCallerAsync(client, discovery, delegated, PairwiseClientId);
+        var byOther = await IntrospectBySignedCallerAsync(client, discovery, delegated, OtherSectorClientId);
 
         Assert.Equal(ExpectedPseudonym(), byOwner[IanaClaimTypes.Act]?[IanaClaimTypes.Sub]?.GetValue<string>());
         Assert.Equal(
@@ -231,8 +231,6 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
             [TokenRequest.Parameters.GrantType] = GrantTypes.TokenExchange,
             [TokenRequest.Parameters.SubjectToken] = subjectToken,
             [TokenRequest.Parameters.SubjectTokenType] = TokenExchangeTokenTypes.AccessToken,
-            [ClientRequest.Parameters.ClientId] = clientId,
-            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         };
         if (actorToken is not null)
         {
@@ -240,7 +238,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
             form[TokenRequest.Parameters.ActorTokenType] = TokenExchangeTokenTypes.AccessToken;
         }
 
-        var response = await ExchangeCodeForTokensAsync(client, discovery, form);
+        var response = await ExchangeAsPairwiseAsync(client, discovery, clientId, form);
         return response[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
     }
 
@@ -260,10 +258,19 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         => new SubjectTypeConverter(new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) })
             .Convert(RealSubject, client);
 
+    // Both clients hold the grants that name an end user with no redirect, so each proves its sector by publishing
+    // the key it authenticates with on a host of that sector
+    private static readonly RsaJsonWebKey ClientKey =
+        JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.PS256);
+
+    private static readonly Uri PairwiseKeysUri = new($"https://{new Uri(TestConstants.RedirectUri).Host}/keys");
+    private static readonly Uri OtherSectorKeysUri = new($"https://{OtherSector}/keys");
+
     private static ClientInfo OtherSectorClient() => new(OtherSectorClientId)
     {
-        ClientSecrets = [ConfidentialSecret()],
-        TokenEndpointAuthMethod = ClientAuthenticationMethods.ClientSecretPost,
+        TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
+        TokenEndpointAuthSigningAlgorithm = SigningAlgorithms.PS256,
+        JwksUri = OtherSectorKeysUri,
         AllowedGrantTypes = [GrantTypes.TokenExchange],
         SubjectType = SubjectTypes.Pairwise,
         SectorIdentifier = OtherSector,
@@ -271,10 +278,47 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         AllowCrossClientIntrospection = true,
     };
 
-    private static ClientSecret ConfidentialSecret() => new()
+    private static async Task<JsonObject> ExchangeAsPairwiseAsync(
+        HttpClient client, DiscoveryDocument discovery, string clientId, Dictionary<string, string> form)
     {
-        Sha512Hash = SHA512.HashData(Encoding.UTF8.GetBytes(TestConstants.ConfidentialClientSecret)),
-    };
+        form[ClientRequest.Parameters.ClientAssertionType] = ClientAssertionTypes.JwtBearer;
+        form[ClientRequest.Parameters.ClientAssertion] =
+            await ClientSecretJwtAssertion.IssueWithKeyAsync(clientId, ClientKey, discovery.Issuer.OriginalString);
+        return await ExchangeCodeForTokensAsync(client, discovery, form);
+    }
+
+    private static async Task<JsonObject> IntrospectBySignedCallerAsync(
+        HttpClient client, DiscoveryDocument discovery, string token, string callerClientId)
+    {
+        Assert.NotNull(discovery.IntrospectionEndpoint);
+        var response = await FormPostHelpers.PostFormAsync(client, discovery.IntrospectionEndpoint,
+            new Dictionary<string, string>
+            {
+                [ClientRequest.Parameters.ClientAssertionType] = ClientAssertionTypes.JwtBearer,
+                [ClientRequest.Parameters.ClientAssertion] = await ClientSecretJwtAssertion.IssueWithKeyAsync(
+                    callerClientId, ClientKey, discovery.Issuer.OriginalString),
+                [IntrospectionRequest.Parameters.Token] = token,
+            });
+        var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, $"introspect failed: {(int)response.StatusCode} {raw}");
+        return JsonNode.Parse(raw)!.AsObject();
+    }
+
+    // The keys the two clients publish
+    private sealed class PublishedKeys : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(request.RequestUri == PairwiseKeysUri || request.RequestUri == OtherSectorKeysUri
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        JsonSerializer.Serialize(new JsonWebKeySet([ClientKey.Sanitize(includePrivateKeys: false)])),
+                        Encoding.UTF8,
+                        MediaTypeNames.Application.Json),
+                }
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
+    }
 
     private static async Task<JsonObject> ObtainPairwiseTokensAsync(
         HttpClient client,
@@ -295,14 +339,12 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
             [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
         });
 
-        return await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
+        return await ExchangeAsPairwiseAsync(client, discovery, PairwiseClientId, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
             [TokenRequest.Parameters.Code] = code,
             [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
             [TokenRequest.Parameters.CodeVerifier] = verifier,
-            [ClientRequest.Parameters.ClientId] = PairwiseClientId,
-            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
     }
 
@@ -321,7 +363,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         var accessToken = tokens[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
         Assert.Equal(RealSubject, DecodeJwtPayload(accessToken)[IanaClaimTypes.Sub]!.GetValue<string>());
 
-        var body = await IntrospectAsync(client, discovery, accessToken, PairwiseClientId);
+        var body = await IntrospectBySignedCallerAsync(client, discovery, accessToken, PairwiseClientId);
 
         Assert.True(
             body[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>(),
@@ -334,14 +376,11 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
 
     private WebApplicationFactory<Program> CreateHost()
     {
-        var secret = new ClientSecret
-        {
-            Sha512Hash = SHA512.HashData(Encoding.UTF8.GetBytes(TestConstants.ConfidentialClientSecret)),
-        };
         var pairwiseClient = new ClientInfo(PairwiseClientId)
         {
-            ClientSecrets = [secret],
-            TokenEndpointAuthMethod = ClientAuthenticationMethods.ClientSecretPost,
+            TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
+            TokenEndpointAuthSigningAlgorithm = SigningAlgorithms.PS256,
+            JwksUri = PairwiseKeysUri,
             AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken, GrantTypes.TokenExchange],
             PkceRequired = true,
             RedirectUris = [new Uri(TestConstants.RedirectUri, UriKind.Absolute)],
@@ -372,6 +411,9 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
                             options.ServiceTokens.AccessToken.Encrypt = false;
                             options.ServiceTokens.RefreshToken.Encrypt = false;
                         }));
+
+                services.AddHttpClient(SecureFetchTransport.HttpClientName)
+                    .ConfigurePrimaryHttpMessageHandler(() => new PublishedKeys());
 
                 services.PostConfigure<TestTenantSettings>(tenant =>
                 {

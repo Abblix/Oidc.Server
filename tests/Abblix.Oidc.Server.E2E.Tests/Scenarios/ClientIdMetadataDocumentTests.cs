@@ -477,6 +477,42 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(accepted, _origin.RequestsTo(sectorUri) > 0);
     }
 
+    // A document is judged by the rules a registration is: a pairwise client with a grant that names an end user and has
+    // no redirect is known only by a key it publishes on a host of its sector
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.None, null, false)]
+    [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, "https://keys.elsewhere.example.net/jwks", false)]
+    [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, "https://client.example.com/jwks", true)]
+    public async Task ADocumentWithTheDeviceGrantAndPairwiseSubjects_IsKnownOnlyByKeysWithinItsSector(
+        string method, string? jwksUri, bool resolves)
+    {
+        var document = PublicClientDocument();
+        document[RegistrationMembers.SubjectType] = SubjectTypes.Pairwise;
+        document[RegistrationMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.DeviceAuthorization);
+        document[RegistrationMembers.TokenEndpointAuthMethod] = method;
+        if (jwksUri is not null)
+            document[RegistrationMembers.JwksUri] = jwksUri;
+
+        Serve(document);
+        await using var host = CreateHost(
+            options => options.ClientIdMetadataDocuments = options.ClientIdMetadataDocuments with
+            {
+                AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.DeviceAuthorization],
+            },
+            services => services.PostConfigure<TestTenantSettings>(tenant =>
+                tenant.PairwiseSubject = new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) }));
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        using var response = await client.GetAsync(
+            QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, CodeFlowParameters(ClientId, GeneratePkcePair().Challenge)),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(resolves, response.StatusCode != HttpStatusCode.BadRequest);
+        if (!resolves)
+            Assert.Equal(ErrorCodes.InvalidClient, await ErrorResponseReader.ErrorCodeOf(response));
+    }
+
     // A ping or push notification cannot be held to section 10.7, so the mode and endpoint go with the
     // grant: a client authenticating with none that kept a mode would fail the registration checks.
     [Theory]

@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System;
 using System.Threading.Tasks;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
@@ -84,6 +85,65 @@ public class BackChannelAuthenticationHandlerTests
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
+    }
+
+    // A pairwise client is given an end user's identifier only through the URI of its delivery mode within its sector,
+    // and by a key it publishes there in poll and ping, so the flow is closed to one with neither, before any user is
+    // asked. The strict fetcher, validator and processor fail the test if called.
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Poll, "https://elsewhere.example.net/keys", ClientAuthenticationMethods.PrivateKeyJwt, null)]
+    [InlineData(BackchannelTokenDeliveryModes.Poll, "https://client.example.com/keys", ClientAuthenticationMethods.ClientSecretBasic, null)]
+    [InlineData(BackchannelTokenDeliveryModes.Ping, "https://client.example.com/keys", ClientAuthenticationMethods.ClientSecretBasic, null)]
+    [InlineData(BackchannelTokenDeliveryModes.Push, null, ClientAuthenticationMethods.ClientSecretBasic, "https://elsewhere.example.net/notify")]
+    public async Task APairwiseClientWithNoProofOfItsSector_IsUnauthorized_BeforeTheRequestIsRead(
+        string deliveryMode, string? jwksUri, string authenticationMethod, string? notificationEndpoint)
+    {
+        _clientAuthenticator
+            .Setup(a => a.TryAuthenticateClientAsync(TestTenant.Matched, _clientRequest, It.IsAny<IClientInfoProvider>()))
+            .ReturnsAsync(CibaClient() with
+            {
+                SubjectType = SubjectTypes.Pairwise,
+                SectorIdentifier = "client.example.com",
+                TokenEndpointAuthMethod = authenticationMethod,
+                BackChannelTokenDeliveryMode = deliveryMode,
+                JwksUri = jwksUri is null ? null : new Uri(jwksUri),
+                BackChannelClientNotificationEndpoint = notificationEndpoint is null ? null : new Uri(notificationEndpoint),
+            });
+
+        var result = await Handler().HandleAsync(SingleIssuer.Tenant, _request, _clientRequest);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
+    }
+
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Poll, "https://client.example.com/keys", ClientAuthenticationMethods.PrivateKeyJwt, null)]
+    [InlineData(BackchannelTokenDeliveryModes.Push, null, ClientAuthenticationMethods.ClientSecretBasic, "https://client.example.com/notify")]
+    public async Task APairwiseClientWithItsSectorProven_IsHandedToTheFetcher(
+        string deliveryMode, string? jwksUri, string authenticationMethod, string? notificationEndpoint)
+    {
+        var client = CibaClient() with
+        {
+            SubjectType = SubjectTypes.Pairwise,
+            SectorIdentifier = "client.example.com",
+            TokenEndpointAuthMethod = authenticationMethod,
+            BackChannelTokenDeliveryMode = deliveryMode,
+            JwksUri = jwksUri is null ? null : new Uri(jwksUri),
+            BackChannelClientNotificationEndpoint = notificationEndpoint is null ? null : new Uri(notificationEndpoint),
+        };
+        var refusal = new OidcError(ErrorCodes.InvalidScope, "refused");
+        _clientAuthenticator
+            .Setup(a => a.TryAuthenticateClientAsync(TestTenant.Matched, _clientRequest, It.IsAny<IClientInfoProvider>()))
+            .ReturnsAsync(client);
+        _fetcher.Setup(f => f.FetchAsync(TestTenant.Matched, client, _request)).ReturnsAsync(_request);
+        _validator
+            .Setup(v => v.ValidateAsync(TestTenant.Matched, client, _request, _clientRequest))
+            .ReturnsAsync(refusal);
+
+        var result = await Handler().HandleAsync(SingleIssuer.Tenant, _request, _clientRequest);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Same(refusal, error);
     }
 
     [Fact]

@@ -20,16 +20,17 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 
 /// <summary>
 /// Validates the OIDC Core Section 8 <c>subject_type</c> metadata and computes the pairwise sector
-/// identifier. When <c>pairwise</c> is requested, a supplied <c>sector_identifier_uri</c> (HTTPS) is
-/// dereferenced and every URI the registration is required to have listed there is checked against
-/// its contents; otherwise the host is taken from the registered redirect URIs, which must agree on
-/// one (OIDC Core Section 8.1). A backchannel client that registered NO redirect URI takes its host
-/// instead from the URI CIBA Core 1.0 Section 4 puts in their place - the <c>jwks_uri</c> in poll and
-/// ping, the <c>backchannel_client_notification_endpoint</c> in push. Registering both is allowed and
-/// they need not agree: the redirect URIs decide, and the backchannel URI is only ever the sector of a
-/// client that has none.
-/// The resolved host is stored on the context for later persistence.
+/// identifier. A pairwise client is given an end user's identifier only through a URI within its sector, or through a
+/// key it publishes there, so what the client registers has to show that sector as its own.
 /// </summary>
+/// <remarks>
+/// The sector is the host of the URIs the identifiers are delivered through: the redirect URIs, and the URI CIBA Core
+/// 1.0 Section 4 puts in their place for the delivery mode - the <c>jwks_uri</c> in poll and ping, the
+/// <c>backchannel_client_notification_endpoint</c> in push. They all lie on one host (OIDC Core Section 8.1), or a
+/// supplied <c>sector_identifier_uri</c> (HTTPS) is dereferenced and lists them all, and the document's host is the
+/// sector. The rules of which URIs and keys prove it are <see cref="PairwiseSectors"/>'s. The resolved host is stored
+/// on the context for later persistence.
+/// </remarks>
 /// <param name="logger">Logger used for warnings about sector-identifier mismatches.</param>
 /// <param name="secureHttpFetcher">SSRF-protected fetcher for the sector identifier document.</param>
 /// <param name="subjectTypeConverter">Tells which subject types the issuer can issue, as its discovery document
@@ -53,19 +54,32 @@ public partial class SubjectTypeValidator(
                 $"{Parameters.SubjectType} {SubjectTypes.Pairwise} is not supported by this issuer");
         }
 
-        var sectorIdentifierUri = request.SectorIdentifierUri;
-        if (sectorIdentifierUri != null)
-            return await Validate(context, sectorIdentifierUri);
+        // Before the sector document is fetched: the document names the sector and the key shows the client belongs to it
+        var metadata = PairwiseSectors.Metadata.From(request);
+        if (PairwiseSectors.WhyKeyUnproven(metadata) is { } unproven)
+            return ErrorFactory.InvalidClientMetadata(unproven);
 
-        return Validate(context);
+        var sectorResult = request.SectorIdentifierUri is { } sectorIdentifierUri
+            ? await SectorOfDocument(sectorIdentifierUri, metadata)
+            : SectorOfUris(metadata);
+
+        if (sectorResult.TryGetFailure(out var error))
+            return error;
+
+        var sector = sectorResult.GetSuccess();
+        if (PairwiseSectors.WhyOutside(metadata, sector) is { } outside)
+            return ErrorFactory.InvalidClientMetadata(outside);
+
+        context.SectorIdentifier = sector;
+        return null;
     }
 
     /// <summary>
-    /// Validates pairwise subject type when sector identifier URI is provided.
+    /// The host of a sector identifier document that lists every URI the registration is delivered through.
     /// </summary>
-    private async Task<OidcError?> Validate(
-        ClientRegistrationValidationContext context,
-        Uri sectorIdentifierUri)
+    private async Task<Result<string, OidcError>> SectorOfDocument(
+        Uri sectorIdentifierUri,
+        PairwiseSectors.Metadata metadata)
     {
         var validationError = ValidateSectorIdentifierUriFormat(sectorIdentifierUri);
         if (validationError != null)
@@ -79,13 +93,12 @@ public partial class SubjectTypeValidator(
         var error = ValidateSectorIdentifierContent(
             sectorIdentifierUri,
             contentResult.GetSuccess(),
-            RequiredInSectorDocument(context.Request));
+            PairwiseSectors.DocumentedUris(metadata));
 
         if (error != null)
             return error;
 
-        context.SectorIdentifier = sectorIdentifierUri.Host;
-        return null;
+        return sectorIdentifierUri.Host;
     }
 
     /// <summary>
@@ -127,42 +140,6 @@ public partial class SubjectTypeValidator(
     }
 
     /// <summary>
-    /// The URIs this registration must have listed in its sector identifier document.
-    /// </summary>
-    /// <remarks>
-    /// OIDC Core Section 8.1 puts the redirect URIs there. CIBA Core 1.0 Section 4 adds two more and
-    /// says which one by delivery mode: "In CIBA Poll and Ping modes the jwks_uri is used in place of
-    /// the redirect_uri. In CIBA Push mode the backchannel_client_notification_endpoint is used in
-    /// place of the redirect_uri", and the sector document "can contain jwks_uris and
-    /// backchannel_client_notification_endpoints as well as redirect_uri".
-    /// <para>
-    /// Each entry is conditional on the mode that names it, so a registration with no delivery mode
-    /// contributes exactly what it did before this existed. A URI the client did not register
-    /// contributes nothing - the subset check asks whether what was REGISTERED appears in the
-    /// document, so an absent value has nothing to be missing.
-    /// </para>
-    /// </remarks>
-    private static IEnumerable<Uri> RequiredInSectorDocument(ClientRegistrationRequest request)
-    {
-        // Registering no redirect URIs leaves nothing to check against the sector document, hence empty, not null.
-        foreach (var redirectUri in request.RedirectUris ?? [])
-            yield return redirectUri;
-
-        switch (request.BackChannelTokenDeliveryMode)
-        {
-            case BackchannelTokenDeliveryModes.Push
-                when request.BackChannelClientNotificationEndpoint is {} notificationEndpoint:
-                yield return notificationEndpoint;
-                break;
-
-            case BackchannelTokenDeliveryModes.Poll or BackchannelTokenDeliveryModes.Ping
-                when request.JwksUri is {} jwksUri:
-                yield return jwksUri;
-                break;
-        }
-    }
-
-    /// <summary>
     /// Validates the content fetched from sector identifier URI.
     /// </summary>
     private OidcError? ValidateSectorIdentifierContent(
@@ -194,18 +171,12 @@ public partial class SubjectTypeValidator(
     }
 
     /// <summary>
-    /// Validates pairwise subject type when no sector identifier URI is provided.
+    /// The host every URI the registration is delivered through lies on, which is the sector when there is no document.
     /// </summary>
-    private static OidcError? Validate(ClientRegistrationValidationContext context)
+    private static Result<string, OidcError> SectorOfUris(PairwiseSectors.Metadata metadata)
     {
-        var redirectUris = context.Request.RedirectUris;
-        if (redirectUris is { Length: > 0 })
-            return ValidateFromRedirectUris(context, redirectUris);
-
-        // CIBA Core 1.0 section 4: with no redirect URI, the sector host comes from the jwks_uri (poll, ping) or the
-        // notification endpoint (push).
-        var sectorUri = SectorUriForDeliveryMode(context.Request);
-        if (sectorUri == null)
+        var uris = PairwiseSectors.DocumentedUris(metadata).ToArray();
+        if (uris.Length == 0)
         {
             return ErrorFactory.InvalidClientMetadata(
                 "The client specified pairwise subject type without a sector identifier URI, so the host "
@@ -214,62 +185,23 @@ public partial class SubjectTypeValidator(
                 + "push mode. None of these was registered");
         }
 
-        // JSON ignores [AbsoluteUri], and a relative URI throws from Scheme or Host. For poll and ping nothing else
-        // requires https of the jwks_uri the sector comes from.
-        if (!IsHttpsUri(sectorUri))
+        // JSON ignores [AbsoluteUri], and a relative URI throws from Scheme or Host
+        if (!uris.All(IsHttpsUri))
         {
             return ErrorFactory.InvalidClientMetadata(
-                "The URI a pairwise sector identifier is taken from must be an absolute https URI");
+                "Every URI a pairwise sector identifier is taken from must be an absolute https URI");
         }
 
-        context.SectorIdentifier = sectorUri.Host;
-        return null;
-    }
-
-    /// <summary>
-    /// The URI whose host is the sector for a backchannel client that registered no redirect URI,
-    /// or <c>null</c> when the registration names none.
-    /// </summary>
-    /// <remarks>
-    /// A registration with no delivery mode yields null here and is refused, which is what this method
-    /// did before it could answer anything else. The absent-mode arm returns null rather than throwing
-    /// because an absent mode is a valid non-backchannel registration, not an unhandled case.
-    /// </remarks>
-    private static Uri? SectorUriForDeliveryMode(ClientRegistrationRequest request)
-        => request.BackChannelTokenDeliveryMode switch
-        {
-            BackchannelTokenDeliveryModes.Push => request.BackChannelClientNotificationEndpoint,
-
-            // Ping registers a notification endpoint too, and its sector is still the jwks_uri: Section 4
-            // groups ping with poll for this, and only push with the notification endpoint.
-            BackchannelTokenDeliveryModes.Poll or BackchannelTokenDeliveryModes.Ping => request.JwksUri,
-
-            _ => null,
-        };
-
-    /// <summary>
-    /// Takes the sector from the registered redirect URIs, which must be https and share one host.
-    /// </summary>
-    private static OidcError? ValidateFromRedirectUris(
-        ClientRegistrationValidationContext context,
-        Uri[] redirectUris)
-    {
-        if (redirectUris.Any(uri => !IsHttpsUri(uri)))
-        {
-            return ErrorFactory.InvalidClientMetadata(
-                "Every redirect URI must be an absolute https URI to take a sector host from");
-        }
-
-        var hosts = redirectUris.Select(uri => uri.Host).Distinct().ToArray();
+        var hosts = uris.Select(uri => uri.Host).Distinct().ToArray();
         if (hosts.Length > 1)
         {
             // OpenID Connect Core 1.0 section 8.1: what is missing is sector_identifier_uri, not the redirect URIs, hence
             // invalid_client_metadata.
             return ErrorFactory.InvalidClientMetadata(
-                "The client specified pairwise subject type, but provides several redirect URIs with different hosts");
+                "The client specified pairwise subject type, but its redirect URIs and the URI of its backchannel "
+                + "delivery mode are on different hosts");
         }
 
-        context.SectorIdentifier = hosts[0];
-        return null;
+        return hosts[0];
     }
 }

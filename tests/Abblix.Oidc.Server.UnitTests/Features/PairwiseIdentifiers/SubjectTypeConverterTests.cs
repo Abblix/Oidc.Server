@@ -303,6 +303,24 @@ public class SubjectTypeConverterTests
         Assert.Null(converter.ConvertBack("not valid base64url!!", client));
     }
 
+    // Frozen: each is an identifier an end user already holds, which a change to how the sector is taken would move
+    public static TheoryData<string, ClientInfo> SectorsOfStoredAndDeclaredClients => new()
+    {
+        { "ZqkqAeoFHC7RNlUZAs4gHg", CreatePairwiseClient("web", redirectUris: [new Uri("https://app.example.com/cb")]) },
+        { "o_cBNuPK5SY5A-WQi25lFg", CreatePairwiseClient("declared-without-uris") },
+        { "gUcj2z09-XBkAj3O-Z-dkw", CreatePairwiseClient("stored", sectorIdentifier: "sector.example.com", redirectUris: [new Uri("https://app.example.com/cb")]) },
+        { "o_OMQahtzoVrkv8yORgJ4A", CreatePairwiseClient("poll", deliveryMode: BackchannelTokenDeliveryModes.Poll, jwksUri: new Uri("https://keys.example.com/jwks")) },
+        { "teqppiLdHC5l34G_5A9jRw", CreatePairwiseClient("push", deliveryMode: BackchannelTokenDeliveryModes.Push, notificationEndpoint: new Uri("https://push.example.com/notify")) },
+        { "ttK0LDfJLognVHDg0OsBdA", CreatePairwiseClient("native", redirectUris: [new Uri("com.example.app:/oauth2redirect")]) },
+    };
+
+    [Theory]
+    [MemberData(nameof(SectorsOfStoredAndDeclaredClients))]
+    public void Convert_StoredAndDeclaredClients_GivesTheFrozenIdentifier(string identifier, ClientInfo client)
+    {
+        Assert.Equal(identifier, CreateConverter().Convert(VectorSubject, client));
+    }
+
     [Fact]
     public void Convert_NoSectorIdentifierNoRedirectUris_FallsBackToClientId()
     {

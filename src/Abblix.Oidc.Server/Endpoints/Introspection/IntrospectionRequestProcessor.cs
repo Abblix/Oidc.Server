@@ -99,12 +99,17 @@ public class IntrospectionRequestProcessor(ISubjectTypeConverter subjectTypeConv
 	/// identifiers, which is a statement about the tokens issued to it, not a license to learn the identity of
 	/// a user who authorized somebody else.
 	/// </para>
+	/// <para>
+	/// A pairwise caller gets it only where its sector is proven by a key it publishes there: no redirect carried
+	/// the token to it, so the sector it names says nothing about who it is.
+	/// </para>
 	/// Anything uncertain also yields nothing: an owner that no longer resolves, or a subject that will not
 	/// open, leaves the response as it would have been without this.
 	/// </remarks>
 	private TokenSubjects? SubjectsForCaller(TenantDefinition tenant, ValidIntrospectionRequest request)
 	{
-		if (request.ClientInfo.SubjectType != SubjectTypes.Pairwise)
+		if (request.ClientInfo.SubjectType != SubjectTypes.Pairwise ||
+		    !PairwiseSectors.AdmitsIdentifiersOfOtherClientsTokens(request.ClientInfo))
 			return null;
 
 		var token = request.Token.NotNull(nameof(request.Token));

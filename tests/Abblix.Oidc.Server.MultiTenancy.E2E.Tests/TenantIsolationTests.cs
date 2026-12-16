@@ -194,6 +194,10 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
     {
         var client = Client(PairwiseClientId);
         client.SubjectType = SubjectTypes.Pairwise;
+
+        // A sector of its own: the device grant gives a pairwise client an end user's identifier, which it may be given
+        // only through a URI or a key within its sector
+        client.RedirectUris = [];
         return client;
     }
 
