@@ -25,12 +25,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 8707 Resource Indicators end-to-end against the test OIDC provider. The client_credentials
-/// grant is the canonical resource-indicator scenario: it is a direct grant with no prior
-/// authorization step, so the requested resource is itself the authorized audience and must land
-/// in the issued access token's aud claim.
-/// </summary>
+// RFC 8707: client_credentials has no authorization step, so the requested resource is itself the authorized audience
 public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -50,7 +45,6 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         var payload = DecodeJwtPayload(tokens[TokenResponse.Parameters.AccessToken]!.GetValue<string>());
         var audiences = ExtractAudiences(payload);
 
-        // The requested resource is the audience; the client id is NOT folded in alongside it.
         Assert.Contains(TestConstants.ApiResource, audiences);
         Assert.DoesNotContain(TestConstants.ClientCredentialsClientId, audiences);
     }
@@ -71,19 +65,13 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         var payload = DecodeJwtPayload(tokens[TokenResponse.Parameters.AccessToken]!.GetValue<string>());
         var audiences = ExtractAudiences(payload);
 
-        // No resource indicator: the audience names this server, which is who consumes the token when no
-        // resource was asked for. RFC 9068 Section 4 has a resource server reject a token whose audience does
-        // not name it, so the client id - the party that asked rather than the one that reads - would be a
-        // value every conforming consumer must refuse.
+        // Without a resource the audience names this server: RFC 9068 Section 4 has a resource server reject a token
+        // not naming it, so the client id, the party asking, is refused by every conforming one.
         Assert.Contains(discovery.Issuer.OriginalString, audiences);
         Assert.DoesNotContain(TestConstants.ClientCredentialsClientId, audiences);
     }
 
-    /// <summary>
-    /// Introspection validates the audience of the token it is given, so a token minted for a named resource
-    /// has to be recognized there too - the resource is the consumer, and reporting the token inactive would
-    /// tell the caller it was never issued.
-    /// </summary>
+    // Introspection validates the audience, and calling a resource's own token inactive would deny it was ever issued
     [Fact]
     public async Task Access_token_for_a_named_resource_introspects_as_active()
     {
@@ -120,11 +108,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
             $"a token minted for {TestConstants.ApiResource} was reported inactive: {raw}");
     }
 
-    /// <summary>
-    /// The positive half of the audience check at UserInfo: a token whose request named no resource carries
-    /// the issuer, which is the identifier this endpoint expects for itself, and is accepted. Without this
-    /// the rejection below would also pass against an endpoint that simply refuses everything.
-    /// </summary>
+    // Control for UserInfo_rejects_a_token_minted_for_another_resource, against refusing everything
     [Fact]
     public async Task UserInfo_accepts_a_token_whose_audience_is_the_issuer()
     {
@@ -142,12 +126,8 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.True(response.IsSuccessStatusCode, $"/userinfo rejected an issuer-audienced token: {raw}");
     }
 
-    /// <summary>
-    /// RFC 9068 Section 4: "The JWT access token MUST be rejected if aud does not contain a resource indicator
-    /// of the current resource server as a valid audience." UserInfo is a protected resource
-    /// (OpenID Connect Core 1.0 Section 1.2), so a token minted for someone else's API does not open it -
-    /// which is the cross-JWT confusion Section 5 exists to prevent.
-    /// </summary>
+    // RFC 9068 Section 4: the token "MUST be rejected if aud does not contain a resource indicator of the current
+    // resource server as a valid audience", and UserInfo is a protected resource (OpenID Connect Core 1.0 Section 1.2).
     [Fact]
     public async Task UserInfo_rejects_a_token_minted_for_another_resource()
     {
@@ -167,10 +147,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    /// <summary>
-    /// Redeeming a refresh token of a grant for a named resource issues an access token for the same resource, as
-    /// RFC 8707 section 2.2 shows a refresh token being used.
-    /// </summary>
+    // RFC 8707 section 2.2 shows a refresh token redeemed for the resource of its grant
     [Fact]
     public async Task A_refresh_token_of_a_grant_for_a_resource_is_redeemed()
     {
@@ -191,9 +168,6 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.Equal([TestConstants.ApiResource], ExtractAudiences(payload));
     }
 
-    /// <summary>
-    /// The same refresh token is accepted as the subject token of a token exchange (RFC 8693 section 3).
-    /// </summary>
     [Fact]
     public async Task A_refresh_token_of_a_grant_for_a_resource_is_exchanged()
     {
@@ -214,10 +188,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.NotNull(exchanged[TokenResponse.Parameters.AccessToken]);
     }
 
-    /// <summary>
-    /// An access token of the same grant is still no refresh token: what tells them apart is the token type, which the
-    /// refresh token grant checks whatever the audience says.
-    /// </summary>
+    // Only the token type tells an access token of the grant from a refresh token, whatever the audience says
     [Fact]
     public async Task An_access_token_of_a_grant_for_a_resource_is_refused_as_a_refresh_token()
     {
@@ -239,10 +210,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidGrant, body?[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A client may get an access token only for a resource on its list: one inside it is the token's audience, one
-    /// outside it is refused with <c>invalid_target</c> (RFC 8707 section 2.2).
-    /// </summary>
+    // RFC 8707 section 2.2: a resource outside the client's list is refused with invalid_target
     [Theory]
     [InlineData(TestConstants.ApiResource, HttpStatusCode.OK)]
     [InlineData(TestConstants.OtherApiResource, HttpStatusCode.BadRequest)]
@@ -281,10 +249,6 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         return await client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// Drives the auth-code flow for the confidential client while naming the registered resource, so the
-    /// resulting access token belongs to a real end-user and is audience-restricted to that resource.
-    /// </summary>
     private static async Task<string> ObtainResourceScopedUserAccessTokenAsync(
         HttpClient client, DiscoveryDocument discovery)
     {
@@ -338,12 +302,8 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidTarget, error?[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// With a default resource indicator configured, a request naming no resource still gets an access token
-    /// whose <c>aud</c> names the API rather than the client. RFC 9068 section 3 requires that default, and
-    /// section 4 tells a resource server to reject a token whose <c>aud</c> does not name it - so a client
-    /// identifier there is a value no conforming resource server should accept.
-    /// </summary>
+    // RFC 9068 section 3 requires a default audience, and section 4 has a resource server reject an aud not naming it,
+    // so a client identifier there is a value no conforming resource server accepts.
     [Fact]
     public async Task ClientCredentials_without_resource_uses_the_configured_default_indicator()
     {
@@ -365,9 +325,6 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.DoesNotContain(TestConstants.ClientCredentialsClientId, audiences);
     }
 
-    /// <summary>
-    /// The default fills a gap rather than overriding a stated intent: a request naming a resource keeps it.
-    /// </summary>
     [Fact]
     public async Task ClientCredentials_with_resource_keeps_it_over_the_default()
     {
@@ -388,10 +345,6 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.Equal([TestConstants.ApiResource], ExtractAudiences(payload));
     }
 
-    /// <summary>
-    /// With inference on, a client asking for a scope only one resource declares gets a token for that resource,
-    /// carrying the scope (RFC 9068 section 3).
-    /// </summary>
     [Fact]
     public async Task ClientCredentials_asking_for_a_resources_scope_gets_a_token_for_it_when_inferring()
     {
@@ -417,9 +370,6 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.Contains(TestConstants.ApiScope, payload[IanaClaimTypes.Scope]!.GetValue<string>().Split(' '));
     }
 
-    /// <summary>
-    /// With inference off, a scope only a resource declares is refused when the request names no resource.
-    /// </summary>
     [Fact]
     public async Task ClientCredentials_asking_for_a_resources_scope_without_it_is_refused_when_not_inferring()
     {
@@ -438,10 +388,6 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidScope, JsonNode.Parse(raw)?[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// Builds an isolated host stating a default resource indicator, leaving the shared suite on the
-    /// issuer fallback that every existing deployment still gets.
-    /// </summary>
     private WebApplicationFactory<Program> CreateHostWithDefaultResource()
         => Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
@@ -450,12 +396,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
                         Options.DefaultName,
                         tenant => tenant.DefaultResourceIndicator = new Uri(TestConstants.ApiResource)))));
 
-    /// <summary>
-    /// A resource that publishes an encryption key gets its access token encrypted to that key, so the party
-    /// named in <c>aud</c> can read the token minted for it. The proof is the recipient: the JWE header names
-    /// the resource's own <c>kid</c>, not the server's, and a token encrypted to the server's key would be
-    /// unreadable by the resource, which holds only the published public half.
-    /// </summary>
+    // The JWE header must name the resource's own kid: it could not read a token encrypted to the server's key
     [Fact]
     public async Task ClientCredentials_with_resource_publishing_a_key_encrypts_the_token_to_it()
     {
@@ -484,11 +425,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(resourceKey.KeyId, header[JwtClaimTypes.KeyId]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// Builds an isolated host where the registered resource publishes the given encryption key, and the
-    /// server holds an encryption key of its own. Both being present is what makes the assertion meaningful:
-    /// the token could have been encrypted to either, and the header says which one was chosen.
-    /// </summary>
+    // The server holds an encryption key too, so the JWE header shows which of the two was chosen
     private WebApplicationFactory<Program> CreateHostWithResourceKey(JsonWebKey resourceKey)
         => Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>

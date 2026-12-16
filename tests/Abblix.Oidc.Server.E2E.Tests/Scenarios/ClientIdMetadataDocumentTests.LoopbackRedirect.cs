@@ -15,13 +15,8 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class ClientIdMetadataDocumentTests
 {
-    /// <summary>
-    /// Section 4.2 makes an exception to the exact match "for redirect URIs on the loopback network interface, which
-    /// allow for randomly assigned ports", and RFC 9700 section 4.1.3 has the server "allow variable port numbers" for
-    /// a native app "using a localhost URI". A document naming no application type and listing only loopback redirect
-    /// URIs without a port, as a command-line app publishes it, is served on the port the app listens on at sign-in,
-    /// under <c>localhost</c> as under <c>127.0.0.1</c>, and the code is redeemed there.
-    /// </summary>
+    // Section 4.2 and RFC 9700 section 4.1.3 let a loopback redirect URI vary its port, so a document
+    // listing none, and naming no application type, is served on the port the app listens on
     [Theory]
     [InlineData("http://localhost:53111/callback")]
     [InlineData("http://127.0.0.1:53111/callback")]

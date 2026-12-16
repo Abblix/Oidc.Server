@@ -27,11 +27,6 @@ using Abblix.Oidc.Server.Mvc;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A host starts and serves its tenant when its pipeline calls <c>UseMultiTenancy()</c>, and so does a host of one
-/// tenant at an issuer without a path that leaves the call out, under the minimal hosting model and under a
-/// <c>Startup</c> class alike; the hosts that still need the call are covered in the multi-tenancy suite.
-/// </summary>
 public sealed class MultiTenancyCallTests
 {
     [Theory]
@@ -50,10 +45,7 @@ public sealed class MultiTenancyCallTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// A host whose options declare one tenant at an issuer without a path has nothing to resolve, and serves it
-    /// without the call.
-    /// </summary>
+    // One tenant at an issuer without a path leaves nothing to resolve
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -70,9 +62,6 @@ public sealed class MultiTenancyCallTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// A host that tells the tenant of a request its own way does not need the call.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -89,10 +78,7 @@ public sealed class MultiTenancyCallTests
         Assert.True(host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStarted.IsCancellationRequested);
     }
 
-    /// <summary>
-    /// A host running no web server, such as a worker sharing the web application's registration, has no pipeline to
-    /// call it in and starts.
-    /// </summary>
+    // A worker sharing the web application's registration has no pipeline to make the call in
     [Fact]
     public async Task AHostRunningNoWebServer_StartsWithoutAPipeline()
     {
@@ -106,10 +92,6 @@ public sealed class MultiTenancyCallTests
         Assert.True(host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStarted.IsCancellationRequested);
     }
 
-    /// <summary>
-    /// A host registering the server's core and its tenant accessor itself, with no transport package, calls the
-    /// middleware and starts.
-    /// </summary>
     [Fact]
     public async Task AHostOfTheCoreAlone_CallsUseMultiTenancyAndStarts()
     {

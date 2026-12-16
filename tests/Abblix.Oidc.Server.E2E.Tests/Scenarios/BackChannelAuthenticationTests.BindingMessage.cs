@@ -14,11 +14,8 @@ using CibaParameters = Abblix.Oidc.Server.Model.BackChannelAuthenticationRequest
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// CIBA Core 1.0 section 7.1: "the binding_message value SHOULD be relatively short and use a limited set of plain text
-/// characters"; section 13 answers one "invalid or unacceptable for use in the context of the given request" with
-/// invalid_binding_message, under HTTP 400.
-/// </remarks>
+// CIBA Core 1.0 section 7.1: binding_message SHOULD be short plain text; section 13 answers
+// an unacceptable one with invalid_binding_message under HTTP 400
 public partial class BackChannelAuthenticationTests
 {
     public static TheoryData<string> UnacceptableBindingMessages => new()
@@ -28,10 +25,6 @@ public partial class BackChannelAuthenticationTests
         "Pay \u202E0001",
     };
 
-    /// <summary>
-    /// A binding message longer than the maximum, or one carrying a code point that is not plain visible text, is
-    /// refused with invalid_binding_message and 400.
-    /// </summary>
     [Theory]
     [MemberData(nameof(UnacceptableBindingMessages))]
     public async Task An_unacceptable_binding_message_is_refused(string bindingMessage)
@@ -48,9 +41,6 @@ public partial class BackChannelAuthenticationTests
         Assert.Equal(ErrorCodes.InvalidBindingMessage, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A short binding message in another script, with an emoji, is accepted.
-    /// </summary>
     [Fact]
     public async Task A_short_binding_message_in_any_script_is_accepted()
     {

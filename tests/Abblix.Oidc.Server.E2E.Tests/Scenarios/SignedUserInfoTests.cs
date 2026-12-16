@@ -21,26 +21,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A client that registers <c>userinfo_signed_response_alg</c> gets its claims as a signed JWT rather than as a
-/// JSON object (OpenID Connect Core 1.0 section 5.3.2).
-/// </summary>
-/// <remarks>
-/// The signing arm of the UserInfo formatter had no test through either adapter, in a response that carries a
-/// user's own claims. Every deployment reaching it is one that asked for cryptographic protection on exactly
-/// that data, and the two failures it can hide are silent: falling back to plain JSON, which drops the
-/// protection the client asked for without an error anywhere; and signing with the wrong key, issuer or
-/// audience, which a client validating the token would reject while the server reports success.
-///
-/// The client is created through dynamic registration rather than by reconfiguring the host, because the
-/// metadata that selects this arm is registration metadata, so registering is how a real deployment reaches it.
-/// </remarks>
+// OpenID Connect Core 1.0 section 5.3.2: a client registering userinfo_signed_response_alg gets a signed JWT. It is
+// registered dynamically, because the metadata selecting that arm is registration metadata.
 public class SignedUserInfoTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// Registers a confidential client asking for its UserInfo response to be signed, and returns its
-    /// credentials.
-    /// </summary>
     private static async Task<(string ClientId, string ClientSecret)> RegisterSigningClientAsync(
         HttpClient client, DiscoveryDocument discovery)
     {
@@ -69,15 +53,8 @@ public class SignedUserInfoTests(TestFactory factory) : TestBase(factory)
         return await client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// OpenID Connect Core 1.0 section 5.3.2: a signed UserInfo response is a JWT served as
-    /// <c>application/jwt</c>. The media type is asserted on its own because a client dispatches on it - told
-    /// <c>application/json</c>, it would try to parse the JWT as an object.
-    ///
-    /// The signature is then verified against the provider's published keys, with the issuer and audience
-    /// checked, rather than merely observed to be present: a well-formed JWT signed with the wrong key is
-    /// exactly what a client rejects in production and what a shape-only assertion would pass.
-    /// </summary>
+    // The media type is asserted on its own, since a client dispatches on it, and the signature is verified against the
+    // published keys: a JWT signed with the wrong key, issuer or audience would pass a shape-only check.
     [Fact]
     public async Task A_client_registering_a_signing_algorithm_gets_a_jwt_that_verifies_against_the_published_keys()
     {
@@ -122,11 +99,7 @@ public class SignedUserInfoTests(TestFactory factory) : TestBase(factory)
             "the signed response carried no subject, so the client cannot tell whose claims these are");
     }
 
-    /// <summary>
-    /// A client that registers no signing algorithm keeps getting a plain JSON object. Both arms live in one
-    /// branch, so this pins the side that every existing deployment is on: turning signing on by default would
-    /// break every client that never asked for it.
-    /// </summary>
+    // The side every existing deployment is on: signing by default would break the clients that never asked for it
     [Fact]
     public async Task A_client_without_a_signing_algorithm_still_gets_plain_json()
     {

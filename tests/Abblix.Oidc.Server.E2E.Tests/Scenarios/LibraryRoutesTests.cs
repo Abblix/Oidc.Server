@@ -26,10 +26,6 @@ using Abblix.Oidc.Server.Mvc.Features.ConfigurableRoutes;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// The routes the library maps: at the paths <see cref="OidcRouteOptions"/> gives them, under the prefix the host
-/// passes, and out of reach of the host's own routes.
-/// </summary>
 public class LibraryRoutesTests(TestFactory factory) : TestBase(factory)
 {
     private const string MovedIntrospectionPath = "/oauth2/introspect";
@@ -74,9 +70,6 @@ public class LibraryRoutesTests(TestFactory factory) : TestBase(factory)
             new Uri(document[ConfigurationResponse.Parameters.TokenEndpoint]!.GetValue<string>()).AbsolutePath);
     }
 
-    /// <summary>
-    /// A configured path written without its leading slash still lands one segment under the prefix.
-    /// </summary>
     [Fact]
     public async Task APathWithoutALeadingSlashLandsUnderThePrefix()
     {
@@ -97,9 +90,7 @@ public class LibraryRoutesTests(TestFactory factory) : TestBase(factory)
         Assert.NotEqual(HttpStatusCode.NotFound, introspection.StatusCode);
     }
 
-    /// <summary>
-    /// A client authenticating with HTTP Basic gets its token, so the token endpoint reads the Authorization header.
-    /// </summary>
+    // Basic authentication shows the token endpoint reads the Authorization header
     [Fact]
     public async Task ATokenRequestAuthenticatedWithBasicIsServed()
     {
@@ -124,10 +115,7 @@ public class LibraryRoutesTests(TestFactory factory) : TestBase(factory)
     }
 
 #if !MINIMAL_API_TRANSPORT
-    /// <summary>
-    /// A configuration section written for version 2.4 moves the endpoints it names, and the discovery document
-    /// names them where they now answer.
-    /// </summary>
+    // The key names and the [route:base] placeholder are the version 2.4 form of the section
     [Fact]
     public async Task ASectionInTheVersion24FormMovesTheEndpoints()
     {
@@ -146,10 +134,6 @@ public class LibraryRoutesTests(TestFactory factory) : TestBase(factory)
         Assert.NotEqual(HttpStatusCode.NotFound, introspection.StatusCode);
     }
 
-    /// <summary>
-    /// The host's own <c>{controller}/{action}</c> route reaches none of the library's actions: the test host maps
-    /// one beside the library's routes.
-    /// </summary>
     [Theory]
     [InlineData("GET", "/Discovery/ConfigurationAsync")]
     [InlineData("GET", "/Discovery/Configuration")]

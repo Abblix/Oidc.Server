@@ -11,19 +11,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// Proves that the discovery document omits what the provider does not have, rather than publishing it as null.
-/// </summary>
-/// <remarks>
-/// The two are not interchangeable to a reader. OpenID Connect Discovery and RFC 8414 describe optional members
-/// as absent when they do not apply, and a client decides what a provider supports by asking whether a member is
-/// there. A member published as <c>null</c> is present, so a client that checks for presence concludes the
-/// capability exists and then fails at the moment it tries to use it - a fault that surfaces far from its cause.
-///
-/// The omission is not a property of the model but of one line in each adapter's formatter, a serializer modifier
-/// that a later refactoring of how those options are built would drop without any compiler complaint. Asserting
-/// it on the wire is the only place the guarantee actually lives.
-/// </remarks>
+// A member published as null is still present, so a client that decides support by presence would
+// take the capability as offered and fail when it uses it
 public class DiscoveryNullOmissionTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]
@@ -45,10 +34,6 @@ public class DiscoveryNullOmissionTests(TestFactory factory) : TestBase(factory)
             + "An optional member the provider does not have must be absent, not null.");
     }
 
-    /// <summary>
-    /// Walks the whole document rather than its top level, because a null nested inside a published object
-    /// misleads a reader exactly as much as one at the root.
-    /// </summary>
     private static void CollectNullMembers(JsonElement element, string path, List<string> nullMembers)
     {
         switch (element.ValueKind)

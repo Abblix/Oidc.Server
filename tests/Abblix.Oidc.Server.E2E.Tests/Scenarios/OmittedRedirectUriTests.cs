@@ -24,12 +24,8 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 4.1.1: redirect_uri is "OPTIONAL if only one redirect URI is registered
-/// for this client", and section 10.2 removes it from the token request of a code issued with PKCE, while a code issued
-/// without PKCE keeps RFC 6749 section 4.1.3: required at the token endpoint where the authorization request included
-/// it. An OpenID Connect request keeps redirect_uri required (OpenID Connect Core 1.0 section 3.1.2.1).
-/// </summary>
+// OAuth 2.1 (draft-ietf-oauth-v2-1-17) sections 4.1.1 and 10.2 let redirect_uri be omitted; without PKCE RFC 6749
+// section 4.1.3 still applies, and OpenID Connect Core 1.0 section 3.1.2.1 keeps it required.
 public class OmittedRedirectUriTests(TestFactory factory) : TestBase(factory)
 {
     private const string WithoutPkceClientId = "e2e-oauth-without-pkce";
@@ -56,11 +52,7 @@ public class OmittedRedirectUriTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// A request pushed without redirect_uri (RFC 9126) is stored and fetched by its request_uri, and the code it is
-    /// issued still remembers that its client named none: without PKCE it is redeemed without redirect_uri, as RFC 6749
-    /// section 4.1.3 asks for none where the authorization request included none.
-    /// </summary>
+    // The code of a pushed request still remembers its client named no redirect_uri (RFC 6749 section 4.1.3)
     [Fact]
     public async Task APushedRequestNamingNoRedirectUri_IsServedAtTheSoleRegisteredOne_AndRedeemedWithoutIt()
     {
@@ -94,10 +86,7 @@ public class OmittedRedirectUriTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// OAuth 2.1 section 10.2: a client with several redirect URIs names one at the authorization endpoint and, with
-    /// PKCE, none at the token endpoint.
-    /// </summary>
+    // OAuth 2.1 section 10.2: with PKCE the token request needs no redirect_uri, even where authorization named one
     [Fact]
     public async Task ACodeIssuedWithPkce_ToARequestNamingTheRedirectUri_IsRedeemedWithoutIt()
     {
@@ -114,9 +103,7 @@ public class OmittedRedirectUriTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// RFC 6749 section 4.1.3: a code issued without PKCE to a request naming the redirect URI asks for it again.
-    /// </summary>
+    // RFC 6749 section 4.1.3: a code issued without PKCE to a request naming the redirect URI asks for it again
     [Fact]
     public async Task ACodeIssuedWithoutPkce_ToARequestNamingTheRedirectUri_IsNotRedeemedWithoutIt()
     {
@@ -135,11 +122,7 @@ public class OmittedRedirectUriTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// An OpenID Connect request, and a request of a client with several redirect URIs, naming none is refused
-    /// without a redirect (OAuth 2.1 section 4.1.2.1: the server "MUST NOT redirect the user agent to the invalid
-    /// redirect URI").
-    /// </summary>
+    // OAuth 2.1 section 4.1.2.1: the server "MUST NOT redirect the user agent to the invalid redirect URI"
     [Theory]
     [InlineData(TestConstants.UnrestrictedClientId, Scopes.OpenId)]
     [InlineData(TwoRedirectUrisClientId, Scopes.Profile)]
@@ -219,10 +202,6 @@ public class OmittedRedirectUriTests(TestFactory factory) : TestBase(factory)
             BaseAddress = TestServerAddress.BaseAddress,
         });
 
-    /// <summary>
-    /// The shared host with a client not required to use PKCE and a client registering two redirect URIs, both with
-    /// one secret and the code grant.
-    /// </summary>
     private WebApplicationFactory<Program> Host()
         => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.PostConfigure<TestTenantSettings>(tenant =>

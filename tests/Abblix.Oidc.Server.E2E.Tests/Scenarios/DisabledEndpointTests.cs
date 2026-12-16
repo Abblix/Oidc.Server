@@ -22,10 +22,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// An endpoint the host has not enabled answers 404 at the path it would have, on either host, whatever the method
-/// and the media type of the request, and whether the endpoint is one action or a whole controller.
-/// </summary>
 public class DisabledEndpointTests(TestFactory factory) : TestBase(factory)
 {
     public enum RequestShape

@@ -27,11 +27,8 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// The challenge the client configuration endpoint (RFC 7592 sections 2.1 to 2.3) and the registration endpoint that
-/// requires an initial access token (RFC 7591 section 3) answer a request without a usable token with: both send a
-/// token error "as described in" RFC 6750.
-/// </summary>
+// RFC 7592 sections 2.1 to 2.3 and RFC 7591 section 3 answer a request without a usable token
+// with a token error "as described in" RFC 6750
 public class ClientManagementChallengeTests(TestFactory factory) : TestBase(factory)
 {
     private const string RealmAttribute = "realm";
@@ -56,13 +53,8 @@ public class ClientManagementChallengeTests(TestFactory factory) : TestBase(fact
     private const string TokenInTheQuery = nameof(TokenInTheQuery);
     private const string BearerSchemeAlone = nameof(BearerSchemeAlone);
 
-    /// <summary>
-    /// RFC 6750 section 3.1: "If the request lacks any authentication information (e.g., the client was unaware that
-    /// authentication is necessary or attempted using an unsupported authentication method), the resource server SHOULD
-    /// NOT include an error code or other error information." Section 3: the scheme "MUST be followed by one or more
-    /// auth-param values", so the bare challenge carries the realm. A token in the query is not read here at all, so the
-    /// request carrying one lacks authentication information as one carrying nothing does.
-    /// </summary>
+    // RFC 6750 section 3.1: a request lacking authentication, one with a token in the unread query included,
+    // SHOULD get no error code; section 3 requires an auth-param, so the bare challenge carries the realm
     [Theory]
     [MemberData(nameof(RequestsLackingAuthentication))]
     public async Task A_request_lacking_authentication_gets_a_bare_bearer_challenge(string method, string credentials)
@@ -97,11 +89,8 @@ public class ClientManagementChallengeTests(TestFactory factory) : TestBase(fact
 
     public static TheoryData<string> Methods() => ["GET", "PUT", "DELETE", "POST"];
 
-    /// <summary>
-    /// RFC 6750 section 2.1: the credentials are "Bearer" 1*SP b64token, so the scheme alone is a malformed request,
-    /// which section 3.1 names invalid_request ("missing a required parameter ... or is otherwise malformed", "SHOULD
-    /// respond with the HTTP 400"), carried on the challenge section 3 requires.
-    /// </summary>
+    // RFC 6750 section 2.1 requires a b64token after Bearer, so the scheme alone is malformed, which
+    // section 3.1 names invalid_request with HTTP 400, on the challenge section 3 requires
     [Theory]
     [MemberData(nameof(Methods))]
     public async Task The_bearer_scheme_without_a_token_is_an_invalid_request(string method)

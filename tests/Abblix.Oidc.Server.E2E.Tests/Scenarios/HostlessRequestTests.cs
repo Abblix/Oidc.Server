@@ -14,12 +14,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// Kestrel passes on a request with no host, which HTTP/1.0 allows, and one whose Host header no URI can carry. No
-/// address of this server can be built for either, so each transport refuses it as an invalid request before an
-/// endpoint, or the HTTPS redirect of a cleartext request, builds one. Compiled into both E2E suites, so it drives
-/// the MVC host and the Minimal API host alike.
-/// </summary>
+// Kestrel passes on a request with no host or one no URI can carry, and no address of this server can
+// be built for it, so it is refused before an endpoint or the HTTPS redirect builds one
 public class HostlessRequestTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

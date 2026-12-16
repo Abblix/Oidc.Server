@@ -24,11 +24,8 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class DeviceAuthorizationTests
 {
-    /// <summary>
-    /// A device code approved for a tenant scope and a scope only its resource declares is issued both whatever scope
-    /// the poll names, one nobody declares included, since the poll defines no scope (RFC 8628 section 3.4) and the
-    /// server ignores a parameter it does not recognize (RFC 6749 section 3.2) rather than refuse the code it spends.
-    /// </summary>
+    // A poll defines no scope (RFC 8628 section 3.4), and an unrecognized parameter is ignored (RFC 6749
+    // section 3.2) rather than refusing the code the poll spends
     [Theory]
     [MemberData(nameof(ResourceScopeNarrowingTests.IgnoredRows), MemberType = typeof(ResourceScopeNarrowingTests))]
     public async Task A_poll_naming_a_scope_is_issued_its_grant(string named, bool namesResource)
@@ -52,10 +49,6 @@ public partial class DeviceAuthorizationTests
         AssertIssuedScope([Scopes.OpenId, TestConstants.ApiScope], await AssertAnsweredAsync(response));
     }
 
-    /// <summary>
-    /// A poll naming a scope is not refused for a token its grant leaves with none, as a poll naming none is not: the
-    /// scope it names is ignored, so it cannot refuse the device code the poll spends.
-    /// </summary>
     [Fact]
     public async Task A_poll_naming_a_scope_for_a_token_left_with_none_is_answered()
     {
@@ -81,10 +74,6 @@ public partial class DeviceAuthorizationTests
         await AssertAnsweredAsync(response);
     }
 
-    /// <summary>
-    /// A device code a registered client started for <paramref name="startScope"/> and the test resource, approved for
-    /// <paramref name="grantedScope"/> on that resource.
-    /// </summary>
     private async Task<(DeviceClient Device, string DeviceCode)> ApprovedDeviceCodeAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -127,8 +116,6 @@ public partial class DeviceAuthorizationTests
         return (device, started[DeviceResponse.Parameters.DeviceCode]!.GetValue<string>());
     }
 
-    /// <summary>A poll for <paramref name="deviceCode"/> as <paramref name="device"/>, carrying
-    /// <paramref name="parameters"/> too.</summary>
     private static Task<HttpResponseMessage> PollAsync(
         HttpClient client,
         DiscoveryDocument discovery,

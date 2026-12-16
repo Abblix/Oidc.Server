@@ -19,13 +19,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof of the RFC 9700 Section 2.1.1 constant-value detection against the real authorization
-/// endpoint and the real token store: with detection enabled, a client that reuses a PKCE code_challenge or an
-/// OpenID Connect nonce it already spent on an issued authorization code is rejected on its next authorization
-/// request. Detection is opt-in and off in the default test host, so these tests build an isolated host with it
-/// turned on rather than flipping it on for the whole suite.
-/// </summary>
+// RFC 9700 section 2.1.1: code_challenge and nonce are specific to one transaction.
+// Detection of their reuse is off by default, so these tests build a host with it on.
 public class AuthorizationValueReuseDetectionE2ETests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -68,10 +63,6 @@ public class AuthorizationValueReuseDetectionE2ETests(TestFactory factory) : Tes
         Assert.Equal(ErrorCodes.InvalidRequest, error);
     }
 
-    /// <summary>
-    /// Builds an isolated host with constant-value reuse detection turned on, leaving the shared default host
-    /// (and the rest of the suite) untouched.
-    /// </summary>
     private WebApplicationFactory<Program> CreateDetectingHost()
         => Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>

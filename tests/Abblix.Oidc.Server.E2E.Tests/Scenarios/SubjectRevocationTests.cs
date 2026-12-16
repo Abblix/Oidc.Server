@@ -24,22 +24,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof that a subject-level revocation reaches the real token endpoint: an administrator
-/// suspending an account stops the refresh tokens already in the wild, and the user signing in afterwards
-/// is unaffected.
-/// </summary>
-/// <remarks>
-/// The unit tests pin the decorator's arm against a mocked registry, which proves the comparison and
-/// nothing about whether the endpoint reaches it. Here the revocation is written through the same
-/// <see cref="ITokenRevoker"/> a host would call, into the same storage the running server reads, and the
-/// refusal is the one a client actually receives.
-/// <para>
-/// Each test runs on its own host. A cutoff is state the whole host shares, and every test in this suite
-/// authenticates the same user, so a revocation written against the shared factory refuses the tokens of
-/// everything that runs after it - which surfaces as unrelated suites failing, far from the cause.
-/// </para>
-/// </remarks>
+// Each test runs on its own host: a cutoff is state the whole host shares and every test signs in the same user,
+// so one written on the shared factory would fail unrelated suites.
 public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -70,11 +56,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         await AssertInvalidGrantAsync(afterRevocation);
     }
 
-    /// <summary>
-    /// A cutoff dated before the tokens were issued leaves them alone. This is the property that lets a
-    /// revoked user sign in again with nothing to clean up: the record stays, and the tokens minted after it
-    /// pass on their own.
-    /// </summary>
+    // This lets a revoked user sign in again with nothing to clean up: the record stays and newer tokens pass it
     [Fact]
     public async Task A_cutoff_older_than_the_token_leaves_it_working()
     {
@@ -95,10 +77,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             $"a cutoff older than the token should not refuse it, got {(int)response.StatusCode}");
     }
 
-    /// <summary>
-    /// Revoking one subject does not touch another's tokens. A cutoff is keyed by principal, and a key that
-    /// collided would sign out users nobody asked about - which no test built around a single user can see.
-    /// </summary>
+    // A cutoff key that collided would sign out users nobody asked about, unseen with a single user
     [Fact]
     public async Task Revoking_another_subject_leaves_this_one_alone()
     {
@@ -120,9 +99,6 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             $"another subject's revocation should not refuse this token, got {(int)response.StatusCode}");
     }
 
-    /// <summary>
-    /// Withdrawing consent from one client stops the refresh tokens that client already holds for the end user.
-    /// </summary>
     [Fact]
     public async Task Revoking_a_subject_at_a_client_stops_that_clients_refresh_tokens()
     {
@@ -150,10 +126,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         await AssertInvalidGrantAsync(afterRevocation);
     }
 
-    /// <summary>
-    /// The same end user revoked at another client keeps this client's tokens: the cutoff names the pair, and one
-    /// that reached past its client would sign the end user out of clients they never withdrew from.
-    /// </summary>
+    // The cutoff names the user and client pair: reaching further signs the user out of clients not withdrawn from
     [Fact]
     public async Task Revoking_a_subject_at_another_client_leaves_this_clients_tokens_alone()
     {
@@ -176,14 +149,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             $"a revocation at another client should not refuse this token, got {(int)response.StatusCode}");
     }
 
-    /// <summary>
-    /// Ending a session revokes the tokens issued in it, with no setting made.
-    /// </summary>
-    /// <remarks>
-    /// Both halves are asserted on the same host: the refresh works before the logout and fails after it,
-    /// because "the token stopped working" is indistinguishable from "this host refuses everything" when only
-    /// the second half is checked.
-    /// </remarks>
+    // Both halves on one host: "stopped working" is otherwise indistinguishable from a host that refuses everything
     [Fact]
     public async Task Ending_a_session_revokes_its_tokens_by_default()
     {
@@ -208,14 +174,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         await AssertInvalidGrantAsync(afterLogout);
     }
 
-    /// <summary>
-    /// And with the option turned off, the same logout leaves the same token working.
-    /// </summary>
-    /// <remarks>
-    /// The control <see cref="Ending_a_session_revokes_its_tokens_by_default"/> needs. Without it, a logout
-    /// that broke refresh for some unrelated reason - ending the session the grant hangs on, say - would read
-    /// as the option working.
-    /// </remarks>
+    // Control for Ending_a_session_revokes_its_tokens_by_default: logout must not break refresh otherwise
     [Fact]
     public async Task Ending_a_session_leaves_its_tokens_alone_when_the_option_is_off()
     {
@@ -235,17 +194,8 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             $"a logout should not revoke tokens with the option off, got {(int)afterLogout.StatusCode}");
     }
 
-    /// <summary>
-    /// A revocation reaches the browser session, not only the tokens issued from it.
-    /// </summary>
-    /// <remarks>
-    /// The gap this closes: a cutoff refuses tokens by their issue time, and every new authorization stamps
-    /// a fresh one, so a surviving session could mint a replacement that cleared the cutoff on the first
-    /// attempt and on every attempt after that. Driven through the real endpoint with <c>prompt=none</c>,
-    /// which is how a silent renewal asks, and asserted from both sides on the same host - "the request
-    /// stopped working" is indistinguishable from "this host refuses everything" when only one side is
-    /// checked.
-    /// </remarks>
+    // A cutoff compares issue times and every new authorization stamps a fresh one, so a surviving session could mint a
+    // replacement past it. prompt=none is how a silent renewal asks.
     [Fact]
     public async Task Revoking_a_subject_stops_its_session_from_minting_more()
     {
@@ -256,7 +206,6 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery);
         var subject = SubjectOf(tokens);
 
-        // The silent renewal works before the revocation.
         var codeBefore = await AuthorizeAndExtractCodeAsync(client, discovery, SilentRenewal());
         Assert.False(string.IsNullOrEmpty(codeBefore));
 
@@ -271,9 +220,6 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.LoginRequired, error);
     }
 
-    /// <summary>
-    /// And revoking one session stops that session, which is what the call named for it should mean.
-    /// </summary>
     [Fact]
     public async Task Revoking_a_session_stops_that_session_from_minting_more()
     {
@@ -296,15 +242,8 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.LoginRequired, error);
     }
 
-    /// <summary>
-    /// A cutoff older than the sign-in leaves the session alone, which is what lets a suspended user work
-    /// again once the suspension is lifted.
-    /// </summary>
-    /// <remarks>
-    /// The control that keeps <see cref="Revoking_a_subject_stops_its_session_from_minting_more"/> honest.
-    /// Written as a boolean rather than a comparison, the change would refuse here too - and since a fresh sign-in
-    /// carries the same subject, the refusal would repeat for as long as the record is kept.
-    /// </remarks>
+    // Control for Revoking_a_subject_stops_its_session_from_minting_more: a flag instead of a time comparison would
+    // refuse every later sign-in for as long as the record is kept.
     [Fact]
     public async Task A_cutoff_older_than_the_sign_in_leaves_the_session_working()
     {
@@ -323,15 +262,8 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         Assert.False(string.IsNullOrEmpty(code));
     }
 
-    /// <summary>
-    /// An authorization code outstanding when the revocation lands cannot be redeemed.
-    /// </summary>
-    /// <remarks>
-    /// The third door, and the one neither of the others reaches: the code was authorized before the
-    /// revocation, so the endpoint that judges sessions has already run, and the tokens it would mint are
-    /// new, so the cutoff that compares issue times would pass them. Redeeming it would produce a refresh
-    /// family permanently past the cutoff, since rotation carries the first issue time forward.
-    /// </remarks>
+    // The code predates the cutoff while the tokens it would mint are new, and rotation carries the first issue time
+    // forward, so the refresh family would outlive the revocation.
     [Fact]
     public async Task A_code_authorized_before_the_revocation_cannot_be_redeemed()
     {
@@ -339,14 +271,10 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
 
-        // Establish the session and learn the subject.
         var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery);
         var subject = SubjectOf(tokens);
 
-        // Two codes from the same session. The first is redeemed before the revocation and must work: a
-        // code that was never redeemable answers invalid_grant for reasons that have nothing to do with
-        // revocation - a drifted redirect URI, a mismatched verifier, a code consumed elsewhere - and this
-        // test would report the control working while measuring one of those.
+        // The first code, redeemed before revocation, shows these are redeemable, so the later refusal is revocation's
         var (firstVerifier, firstCode) = await TakeCodeAsync(client, discovery);
         var (secondVerifier, secondCode) = await TakeCodeAsync(client, discovery);
 
@@ -364,16 +292,11 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         await AssertInvalidGrantAsync(afterRevocation);
     }
 
-    /// <summary>
-    /// A code the end user approved before withdrawing consent from the client cannot be redeemed after it, so it
-    /// cannot found a refresh token family that outlives the revocation, while a code they approve again afterwards,
-    /// in the same session, is redeemed.
-    /// </summary>
+    // A code approved before the withdrawal must not found a family that outlives it; one approved after is redeemed
     [Fact]
     public async Task A_code_approved_before_a_revocation_at_its_client_cannot_be_redeemed_and_one_approved_after_can()
     {
-        // No clock tolerance, so the code approved right after the revocation is past it at once; the tolerance a
-        // grant gets is pinned by the checker's unit tests
+        // No clock tolerance, so the code approved right after the revocation is past it at once
         await using var host = CreateIsolatedHost(options => options.ReplicaClockSkew = TimeSpan.Zero);
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -396,10 +319,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             $"a code approved after the revocation should be redeemed, got {(int)redeemedAfter.StatusCode}");
     }
 
-    /// <summary>
-    /// An ID token the client received before the revocation cannot be exchanged for a new access token after it.
-    /// An ID token names its client only as its audience, so a check reading client_id alone would let it through.
-    /// </summary>
+    // An ID token names its client only as its audience, so a check reading client_id alone would let it through
     [Fact]
     public async Task An_id_token_issued_before_a_revocation_at_its_client_cannot_be_exchanged()
     {
@@ -425,10 +345,6 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.BadRequest, afterRevocation.StatusCode);
     }
 
-    /// <summary>
-    /// An ID token exchanged before its session was revoked cannot be exchanged after it: the session it names is
-    /// the one the revocation recorded.
-    /// </summary>
     [Fact]
     public async Task An_id_token_of_a_revoked_session_cannot_be_exchanged()
     {
@@ -452,10 +368,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.BadRequest, afterRevocation.StatusCode);
     }
 
-    /// <summary>
-    /// An ID token of a client that does not use the session at logout names no session, so a revocation of its
-    /// session could not refuse it, and it is not accepted for exchange at all.
-    /// </summary>
+    // It names no session, so revoking its session could not refuse it, hence it is not accepted for exchange at all
     [Fact]
     public async Task An_id_token_naming_no_session_cannot_be_exchanged()
     {
@@ -473,15 +386,8 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A token obtained by exchange belongs to the session of its subject token, so revoking that session refuses
-    /// it, however many exchanges stand between them and whichever kind of token the chain started from.
-    /// </summary>
-    /// <remarks>
-    /// The exchanged token is asked about at introspection, where a resource server asks, on both sides of the
-    /// revocation on the same host: "inactive after" alone is indistinguishable from a host that answers inactive
-    /// for everything.
-    /// </remarks>
+    // Asked at introspection, on both sides of the revocation on one host: "inactive after" alone is also what a host
+    // answering inactive for everything would give.
     [Theory]
     [InlineData(TokenExchangeTokenTypes.AccessToken, 1)]
     [InlineData(TokenExchangeTokenTypes.IdToken, 1)]
@@ -522,11 +428,8 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             "the exchanged token should be inactive once its subject token's session is revoked");
     }
 
-    /// <summary>
-    /// A refresh token the refresh grant refuses because its session was revoked is refused for exchange too, also
-    /// when the revocation is dated after the sign-in but before the refresh token was issued, where only the
-    /// session's authentication time, not the token's issue time, falls before it.
-    /// </summary>
+    // The cutoff falls between the sign-in and the refresh token's issue, so only the session's authentication time,
+    // not the token's issue time, is before it.
     [Fact]
     public async Task A_refresh_token_of_a_revoked_session_is_refused_for_exchange_as_at_the_refresh_grant()
     {
@@ -586,10 +489,6 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
 
-    /// <summary>
-    /// Takes an authorization code from the session this client already holds, and the verifier that
-    /// redeems it.
-    /// </summary>
     private static async Task<(string Verifier, string Code)> TakeCodeAsync(
         HttpClient client, DiscoveryDocument discovery)
     {
@@ -622,15 +521,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
 
-    /// <summary>
-    /// How a client asks for a silent renewal: no user interface, reuse whatever session is there.
-    /// </summary>
-    /// <remarks>
-    /// Carries a code challenge because this client is registered as requiring PKCE. Without it the endpoint
-    /// answers <c>invalid_request</c> before it looks at any session, which passes an assertion written for
-    /// <c>login_required</c> exactly as poorly as it sounds - the test would report the revocation working
-    /// while measuring a missing parameter.
-    /// </remarks>
+    // The code challenge matters: without it the PKCE client gets invalid_request before any session is looked at
     private static Dictionary<string, string> SilentRenewal()
     {
         var (_, challenge) = GeneratePkcePair();

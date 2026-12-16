@@ -24,12 +24,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A refresh token names the tenant and creation it was issued at, and every endpoint reading one back accepts it
-/// only there. A token naming none, as every refresh token issued before 3.0, is made here by re-signing a genuine
-/// one with the tenant's own key without that claim, so a refusal is about the claim alone; the same token
-/// re-signed unchanged is the control that proves the re-signing keeps it acceptable.
-/// </summary>
+// A token naming no tenant, as one issued before 3.0, is a genuine one re-signed with the tenant's key without the
+// claim; the same token re-signed unchanged is the control that the re-signing keeps it acceptable.
 public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
 {
     // The claim the server names the tenant under, which this project cannot reference
@@ -50,9 +46,6 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// A refresh token re-signed unchanged is renewed, and the renewed one names the tenant again.
-    /// </summary>
     [Fact]
     public async Task ARefreshTokenNamingTheTenant_IsRenewed_AndTheRenewedOneNamesIt()
     {
@@ -64,9 +57,6 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(TestTenantSettings.TenantId, DecodeJwtPayload(RefreshTokenOf(body!))[TenantClaim]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// The token endpoint refuses to renew a refresh token naming no tenant.
-    /// </summary>
     [Fact]
     public async Task ARefreshTokenNamingNoTenant_IsNotRenewed()
     {
@@ -78,10 +68,6 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidGrant, body![ErrorMember]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A refresh token naming no tenant is an invalid subject token for the token exchange, while the same token
-    /// naming it is exchanged.
-    /// </summary>
     [Fact]
     public async Task ARefreshTokenNamingNoTenant_IsNotExchanged()
     {
@@ -96,9 +82,6 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, body![ErrorMember]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A refresh token naming no tenant is introspected as inactive, while the same token naming it is active.
-    /// </summary>
     [Fact]
     public async Task ARefreshTokenNamingNoTenant_IsIntrospectedAsInactive()
     {
@@ -119,10 +102,7 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         Assert.False(withoutTenant[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
     }
 
-    /// <summary>
-    /// Revoking a refresh token naming no tenant records nothing, so the genuine token sharing its id still renews;
-    /// revoking the same token naming the tenant does stop it.
-    /// </summary>
+    // Revoking a token naming no tenant must record nothing, so the genuine one sharing its id still renews
     [Theory]
     [InlineData(false, HttpStatusCode.OK)]
     [InlineData(true, HttpStatusCode.BadRequest)]
@@ -147,10 +127,7 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(renewal, status);
     }
 
-    /// <summary>
-    /// The tenant a refresh token names stays in it: the access token issued for it carries no such claim to a
-    /// resource server, as the access token of the sign-in carries none.
-    /// </summary>
+    // The tenant claim stays in the refresh token and must not reach a resource server
     [Fact]
     public async Task TheAccessTokenIssuedForARefreshToken_DoesNotNameTheTenant()
     {
@@ -165,10 +142,6 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         Assert.Null(introspected[TenantClaim]);
     }
 
-    /// <summary>
-    /// At a tenant created again, a refresh token naming the tenant without its creation is not renewed, while the one
-    /// issued there, naming both, is.
-    /// </summary>
     [Fact]
     public async Task AtATenantCreatedAgain_ARefreshTokenNamingTheTenantAlone_IsNotRenewed()
     {
@@ -194,11 +167,7 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.OK, renewed);
     }
 
-    /// <summary>
-    /// A refresh token of a grant for a resource names this server as its audience, so a resource server checking the
-    /// audience of a token presented to it refuses it, and keeps the resource in the server's own claim, from which
-    /// the access token renewed from it is issued for that resource.
-    /// </summary>
+    // The audience names this server, so a resource server refuses this token; a claim keeps the resource
     [Fact]
     public async Task ARefreshTokenOfAResourceGrant_NamesThisServer_AndRenewsForTheResource()
     {
@@ -217,11 +186,8 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
             ExtractAudiences(DecodeJwtPayload(body![TokenResponse.Parameters.AccessToken]!.GetValue<string>())));
     }
 
-    /// <summary>
-    /// A refresh token holding its grant's resource in the audience and carrying no claim of the server's for it, as
-    /// one issued by 3.0, is renewed for that resource, and only under this server's issuer: its readers leave out the
-    /// audience check and no other.
-    /// </summary>
+    // A token as 3.0 issued it: the resource in the audience and no resources claim. Its readers skip the audience
+    // check only, so another issuer is still refused.
     [Theory]
     [InlineData(false, HttpStatusCode.OK)]
     [InlineData(true, HttpStatusCode.BadRequest)]
@@ -253,9 +219,6 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         }
     }
 
-    /// <summary>
-    /// The resources a refresh token keeps stay in it: the access token issued for it carries no such claim.
-    /// </summary>
     [Fact]
     public async Task TheAccessTokenIssuedForARefreshToken_DoesNotCarryTheServersResourcesClaim()
     {

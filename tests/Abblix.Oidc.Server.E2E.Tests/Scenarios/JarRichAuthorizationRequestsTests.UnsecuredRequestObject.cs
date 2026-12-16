@@ -27,19 +27,11 @@ using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// An unsecured request object (alg "none", RFC 7519 section 6) that carries no client_id claim. RFC 9101 section 5
-/// admits only a JWS signed object, so its rule that the two client IDs be identical (section 6.3) does not reach this
-/// one; OpenID Connect Core 1.0 section 6.1, which admits it ("The Request Object MAY be signed or unsigned"), has the
-/// outer client_id and response_type "match those in the Request Object, if present".
-/// </remarks>
+// An unsecured object without client_id: RFC 9101 section 5 admits only signed ones, so section 6.3 does not reach it;
+// OpenID Connect Core 1.0 section 6.1 admits it, outer client_id and response_type matching its own "if present".
 public partial class JarRichAuthorizationRequestsTests
 {
-    /// <summary>
-    /// The object carries every parameter but client_id, and the request outside it the client_id alone, or with the
-    /// response_type and scope OpenID Connect Core 1.0 section 6.1 has passed outside too. The object names its issuer
-    /// or not: section 6.1 asks for iss only "If signed".
-    /// </summary>
+    // OpenID Connect Core 1.0 section 6.1 lets response_type and scope travel outside too, iss only "If signed"
     [Theory]
     [InlineData("code id_token", null, Arrival.AuthorizeByValue, false, true)]
     [InlineData("code token", null, Arrival.AuthorizeByValue, false, true)]
@@ -104,12 +96,8 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.False(string.IsNullOrEmpty(callback[ResponseParameters.Code]));
     }
 
-    /// <summary>
-    /// Where a rule other than OpenID Connect Core 1.0 section 6.1 governs, the object without a client_id claim stays
-    /// refused: RFC 9126 section 3 step 3 has a pushed request rejected "if the authenticated "client_id" does not
-    /// match the "client_id" claim in the Request Object", and a host processing request objects strictly by RFC 9101
-    /// section 6.3 uses "only the parameters in the Request Object".
-    /// </summary>
+    // Refused where OpenID Connect Core 1.0 section 6.1 does not govern: a pushed request (RFC 9126 section 3 step 3)
+    // and strict processing, which uses only the object's parameters (RFC 9101 section 6.3).
     [Theory]
     [InlineData(Arrival.Pushed, false, true)]
     [InlineData(Arrival.AuthorizeByValue, true, true)]
@@ -138,12 +126,8 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// An unsecured object naming neither its issuer nor a client speaks for the client beside it, and so is held to
-    /// what that client committed to: RFC 9101 section 10.5 has a client registered with require_signed_request_object
-    /// send only signed objects, and OpenID Connect Dynamic Client Registration 1.0 section 2 has "All Request Objects
-    /// from this Client MUST be rejected, if not signed with this algorithm" of request_object_signing_alg.
-    /// </summary>
+    // Such an object speaks for the client beside it: RFC 9101 section 10.5 and OpenID Connect Dynamic Client
+    // Registration 1.0 section 2 (request_object_signing_alg) hold that client to signed objects.
     [Theory]
     [InlineData(true, null)]
     [InlineData(false, SigningAlgorithms.RS256)]
@@ -179,11 +163,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// The claims of an unsecured request object to <paramref name="audience"/>, issued by <paramref name="clientId"/>
-    /// when <paramref name="namesIssuer"/>: every parameter of an OpenID request with PKCE for
-    /// <paramref name="responseType"/>, but no client_id.
-    /// </summary>
+    // Deliberately no client_id claim
     private static JsonObject UnsecuredObjectClaims(string clientId, Uri audience, string responseType, bool namesIssuer)
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -207,9 +187,7 @@ public partial class JarRichAuthorizationRequestsTests
         return claims;
     }
 
-    /// <summary>
-    /// An Unsecured JWS (RFC 7515 appendix A.5) over <paramref name="claims"/>: alg "none" and an empty signature.
-    /// </summary>
+    // An Unsecured JWS: alg "none" and an empty signature (RFC 7515 appendix A.5)
     private static string Unsecured(JsonObject claims)
     {
         var header = new JsonObject
@@ -224,9 +202,6 @@ public partial class JarRichAuthorizationRequestsTests
             string.Empty);
     }
 
-    /// <summary>
-    /// Sends <paramref name="requestObject"/> by value in the request parameter, or serves it at the request_uri.
-    /// </summary>
     private static void Place(
         ServedRequestObject served,
         Dictionary<string, string> parameters,
@@ -251,10 +226,6 @@ public partial class JarRichAuthorizationRequestsTests
         }
     }
 
-    /// <summary>
-    /// A client of <paramref name="responseType"/> that authenticates with client_secret_basic, is not required to
-    /// sign its request objects and may serve them at <see cref="ServedRequestObject.Address"/>.
-    /// </summary>
     private static async Task<string> RegisterUnsecuredObjectClientAsync(
         HttpClient client,
         DiscoveryDocument discovery,

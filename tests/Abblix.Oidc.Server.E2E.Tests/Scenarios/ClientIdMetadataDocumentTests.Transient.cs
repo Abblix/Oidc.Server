@@ -25,13 +25,8 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class ClientIdMetadataDocumentTests
 {
-    /// <summary>
-    /// Section 6.1: "At the token endpoint or pushed authorization request endpoint, the authorization server MUST
-    /// return an invalid_client error, or for a transient failure, an HTTP 503 status code". A document whose server
-    /// answers 503 or cannot be reached is a transient failure, whatever credential the request presents for the
-    /// client the document would describe. The revocation endpoint answers it alike, as RFC 7009 section 2.2.1 has a
-    /// client "assume the token still exists and may retry", and so does the introspection endpoint.
-    /// </summary>
+    // Section 6.1: a transient failure is HTTP 503 at the token and PAR endpoints; introspection and
+    // revocation (RFC 7009 section 2.2.1: the client may retry) answer alike
     [Theory]
     [InlineData(Endpoint.Token, Credential.None, Outage.ServiceUnavailable)]
     [InlineData(Endpoint.Token, Credential.None, Outage.Unreachable)]
@@ -69,10 +64,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Empty(body);
     }
 
-    /// <summary>
-    /// The other half of section 6.1 at the same endpoints: a document that was had and refused is a terminal failure,
-    /// answered invalid_client.
-    /// </summary>
+    // Section 6.1: a document that was had and refused is a terminal failure, not a transient one
     [Theory]
     [InlineData(Endpoint.Token, Credential.None)]
     [InlineData(Endpoint.Token, Credential.PrivateKeyAssertion)]
@@ -90,12 +82,8 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Contains(ErrorCodes.InvalidClient, body);
     }
 
-    /// <summary>
-    /// A name the resolver cannot answer for now (SocketError.TryAgain) is a network error, the transient failure of
-    /// section 6.1, though the server's SSRF validation refuses the send it cannot judge: a request is answered 503
-    /// without a valid copy of the document, and with one past its lifetime the copy serves it, as section 6.1 has the
-    /// server "SHOULD NOT discard previously cached valid client metadata on transient failures".
-    /// </summary>
+    // SocketError.TryAgain is transient (section 6.1) though SSRF validation refuses the send: 503, or
+    // the expired copy, as the server "SHOULD NOT discard previously cached valid client metadata"
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -145,10 +133,6 @@ public partial class ClientIdMetadataDocumentTests
 
     private static readonly TimeSpan CopyLifetime = TimeSpan.FromMilliseconds(300);
 
-    /// <summary>
-    /// Sends a request for <see cref="ClientId"/> to <paramref name="endpoint"/>, authenticated the way
-    /// <paramref name="credential"/> names, and returns the status and the body it is answered with.
-    /// </summary>
     private async Task<(int Status, string Body)> SendAuthenticatedAsync(Endpoint endpoint, Credential credential)
     {
         await using var host = CreateHost();

@@ -20,41 +20,27 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// RFC 9101 section 4: ""request" and "request_uri" parameters MUST NOT be included in Request Objects." Section 7
-/// names the error for an object that breaks it: "invalid_request_object The request parameter contains an invalid
-/// Request Object." At the pushed authorization request endpoint the rule applies through RFC 9126 section 2.1 step 3,
-/// "Validate the pushed request as it would an authorization request sent to the authorization endpoint", and
-/// section 3, "The rules for processing, signing, and encryption of the Request Object as defined in JAR [RFC9101]
-/// apply".
-/// </remarks>
+// RFC 9101 section 4 forbids request and request_uri inside a Request Object, invalid_request_object by section 7;
+// RFC 9126 section 2.1 step 3 and section 3 carry the rule to the pushed authorization request endpoint.
 public partial class JarRichAuthorizationRequestsTests
 {
-    /// <summary>Where the request object arrives.</summary>
     public enum Arrival
     {
-        /// <summary>At the authorization endpoint, passed by value in the request parameter.</summary>
         AuthorizeByValue,
 
-        /// <summary>At the authorization endpoint, fetched from the request_uri.</summary>
         AuthorizeByReference,
 
-        /// <summary>At the pushed authorization request endpoint, in the request parameter, validated as at the
-        /// authorization endpoint (RFC 9126 section 2.1 step 3).</summary>
         Pushed,
     }
 
-    /// <summary>Which member forbidden by RFC 9101 section 4 the request object carries.</summary>
     public enum NestedMember
     {
         None,
         Request,
         RequestUri,
 
-        /// <summary>The request member present with a JSON null value.</summary>
         NullRequest,
 
-        /// <summary>The request_uri member present with a JSON null value.</summary>
         NullRequestUri,
     }
 
@@ -73,11 +59,6 @@ public partial class JarRichAuthorizationRequestsTests
         return rows;
     }
 
-    /// <summary>
-    /// A request object including request or request_uri is refused with invalid_request_object on arrival, at the
-    /// authorization endpoint before any end-user interaction and at the pushed authorization request endpoint, merged
-    /// over the outer parameters and processed strictly; the same object without either member is served.
-    /// </summary>
     [Theory]
     [MemberData(nameof(NestedMemberRows))]
     public async Task ARequestObjectIncludingRequestOrRequestUri_IsAnInvalidRequestObjectOnArrival(
@@ -125,11 +106,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// The rows just outside RFC 9101 section 4: request_uri sent beside the object rather than inside it is the
-    /// request's own fault, which keeps its invalid_request (RFC 9126 section 2.1 at the pushed authorization request
-    /// endpoint, RFC 9101 section 5 at the authorization endpoint).
-    /// </summary>
+    // request_uri beside the object is the request's fault: invalid_request (RFC 9126 section 2.1, RFC 9101 section 5)
     [Theory]
     [InlineData(Arrival.AuthorizeByValue)]
     [InlineData(Arrival.Pushed)]
@@ -154,11 +131,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidRequest, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// An object fetched from a request_uri whose signature does not verify is answered with the same code as one
-    /// including a forbidden member: both are an invalid Request Object (RFC 9101 sections 6.2 and 7), whichever way
-    /// the object arrived.
-    /// </summary>
+    // RFC 9101 sections 6.2 and 7: a broken signature makes an invalid Request Object, however the object arrived
     [Fact]
     public async Task ARequestObjectFetchedByReferenceWithABrokenSignature_IsAnInvalidRequestObject()
     {

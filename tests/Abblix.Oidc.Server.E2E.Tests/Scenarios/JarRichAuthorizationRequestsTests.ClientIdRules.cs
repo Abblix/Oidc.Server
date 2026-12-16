@@ -23,13 +23,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// The client_id rules of a pushed authorization request and of a request object, pinned on both sides of each
-/// exemption, so a repair wider than the clause that justifies it fails a row.
-/// </remarks>
+// Each client_id exemption is pinned on both sides, so a repair wider than the clause that justifies it
+// fails a row
 public partial class JarRichAuthorizationRequestsTests
 {
-    /// <summary>Which client a value names: the one that authenticated, another one, or none.</summary>
+    // Poster is the client that authenticated
     public enum Named
     {
         Nobody,
@@ -37,10 +35,8 @@ public partial class JarRichAuthorizationRequestsTests
         Other,
     }
 
-    /// <summary>
-    /// RFC 9126 section 2.1 requires client_id in a pushed request; section 3 exempts only a form carrying "request",
-    /// whose step 3 compares the authenticated client with "the "client_id" claim in the Request Object".
-    /// </summary>
+    // RFC 9126 section 2.1 requires client_id in a pushed request; section 3 exempts only a form carrying
+    // "request", whose step 3 compares the authenticated client with the object's client_id claim
     [Theory]
     // Section 2.1: client_id "is similarly required in a pushed authorization request"
     [InlineData(false, Named.Nobody, false, Named.Nobody, Named.Nobody, HttpStatusCode.BadRequest, ErrorCodes.UnauthorizedClient)]
@@ -62,9 +58,8 @@ public partial class JarRichAuthorizationRequestsTests
     // Section 3: the object beside a client_id of another client than the one that authenticated, refused as the
     // client is authenticated
     [InlineData(false, Named.Other, true, Named.Poster, Named.Poster, HttpStatusCode.Unauthorized, ErrorCodes.InvalidClient)]
-    // Section 2.1 step 3, validated as at the authorization endpoint, where RFC 9101 section 6.3 has "The client ID
-    // values in the "client_id" request parameter and in the Request Object "client_id" claim MUST be identical":
-    // the object naming no client beside the client_id of the one that authenticated, merged over the outer parameters
+    // RFC 9101 section 6.3: the client_id parameter and claim "MUST be identical", here with an object
+    // naming no client, merged over the outer parameters
     [InlineData(false, Named.Poster, true, Named.Nobody, Named.Poster, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequestObject)]
     // The same, processed strictly
     [InlineData(true, Named.Poster, true, Named.Nobody, Named.Poster, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequestObject)]
@@ -115,11 +110,8 @@ public partial class JarRichAuthorizationRequestsTests
             Assert.Equal(expectedError, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// RFC 9101 section 5: "client_id REQUIRED. OAuth 2.0 [RFC6749] "client_id". The value MUST match the "request" or
-    /// "request_uri" Request Object's (Section 2.1) "client_id"." At the authorization endpoint a request object by
-    /// value or by reference without a client_id beside it is an invalid_request.
-    /// </summary>
+    // RFC 9101 section 5: client_id is REQUIRED beside a request object, by value or by reference, so the
+    // authorization endpoint answers invalid_request without it
     [Theory]
     // Section 5: "request" without client_id beside it
     [InlineData(true)]
@@ -145,10 +137,6 @@ public partial class JarRichAuthorizationRequestsTests
         await AssertInvalidRequestAsync(client, QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters));
     }
 
-    /// <summary>
-    /// The positive control of the rows above: the same request object with the client_id it names beside it is
-    /// served, ending in an authorization code.
-    /// </summary>
     [Fact]
     public async Task ARequestObjectWithItsClientIdBesideIt_IsServedAtTheAuthorizationEndpoint()
     {
@@ -166,13 +154,8 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.False(string.IsNullOrEmpty(code));
     }
 
-    /// <summary>
-    /// RFC 9101 section 6.3: "The client ID values in the "client_id" request parameter and in the Request Object
-    /// "client_id" claim MUST be identical", and section 4 has the object "contain all the parameters ... used to
-    /// process the OAuth 2.0 [RFC6749] authorization request except the "request" and "request_uri" parameters". An
-    /// object naming no client, or another one, beside a client_id is one section 7 calls "invalid_request_object":
-    /// "The request parameter contains an invalid Request Object."
-    /// </summary>
+    // RFC 9101 section 6.3: the two client_id values "MUST be identical", so an object naming no client or
+    // another one beside a client_id is an invalid_request_object
     [Theory]
     // Section 6.3 and section 4: the object naming no client, merged over the outer parameters
     [InlineData(false, Named.Nobody, false)]
@@ -225,19 +208,13 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(byReference ? (new Uri(ServedRequestObject.Address), false) : null, served.Fetched);
     }
 
-    /// <summary>
-    /// Answers the server's fetch of a request_uri with the request object the test sets, standing in for the
-    /// client's own web server.
-    /// </summary>
+    // Stands in for the client's web server behind request_uri
     private sealed class ServedRequestObject : ISecureHttpFetcher
     {
         public const string Address = "https://client.example.com/request.jwt";
 
         public string? Content { get; set; }
 
-        /// <summary>
-        /// The address the server last fetched a request object from, and whether it asked past a cached copy.
-        /// </summary>
         public (Uri Uri, bool Refetch)? Fetched { get; private set; }
 
         public Task<Result<T, OidcError>> FetchAsync<T>(Uri uri, bool refetch = false)
@@ -247,11 +224,6 @@ public partial class JarRichAuthorizationRequestsTests
         }
     }
 
-    /// <summary>
-    /// A request object signed with <paramref name="signer"/>'s key and issued by it, carrying a code flow request
-    /// whose client_id claim is <paramref name="claimClientId"/>, or none where that is null, with whatever
-    /// <paramref name="amend"/> adds to its claims.
-    /// </summary>
     private static async Task<string> SignNamingAsync(
         DiscoveryDocument discovery,
         SigningClient signer,

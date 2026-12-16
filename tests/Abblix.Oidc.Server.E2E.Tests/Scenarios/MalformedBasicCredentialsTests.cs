@@ -16,10 +16,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// Basic credentials that are not base64 are a malformed client authentication, which RFC 6749 section 5.2 answers
-/// with invalid_client, not a failure of the server.
-/// </summary>
+// RFC 6749 section 5.2: a malformed client authentication is invalid_client, not a failure of the server
 public class MalformedBasicCredentialsTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]

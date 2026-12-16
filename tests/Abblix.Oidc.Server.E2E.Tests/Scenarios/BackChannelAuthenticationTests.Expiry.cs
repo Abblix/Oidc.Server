@@ -26,23 +26,15 @@ using CibaResponse = Abblix.Oidc.Server.Model.BackChannelAuthenticationSuccess.P
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// Driven against the real request storage and the real clock, since what decides the answer is whether the store
-/// still holds the request once its expires_in has passed.
-/// </remarks>
+// Real request storage and the real clock: the answer depends on whether the store
+// still holds the request once expires_in has passed
 public partial class BackChannelAuthenticationTests
 {
-    /// <summary>
-    /// The lifetime the request asks for, short enough to wait out.
-    /// </summary>
+    // Short enough to wait out
     private static readonly TimeSpan ShortRequestedExpiry = TimeSpan.FromSeconds(3);
 
-    /// <summary>
-    /// CIBA Core 1.0 section 11: expired_token, "The auth_req_id has expired. The Client will need to make a new
-    /// Authentication Request". A request polled after its expires_in is answered so, while the same expired
-    /// auth_req_id polled by another client is still invalid_grant: "If the auth_req_id is invalid or was issued to
-    /// another Client, an invalid_grant error MUST be returned".
-    /// </summary>
+    // CIBA Core 1.0 section 11: an expired auth_req_id is answered expired_token,
+    // while the same one polled by another client is still invalid_grant
     [Fact]
     public async Task An_auth_req_id_polled_after_its_expiry_is_answered_expired_token()
     {
@@ -67,12 +59,8 @@ public partial class BackChannelAuthenticationTests
         Assert.Equal(ErrorCodes.ExpiredToken, initiatorBody[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// The answer to an expired auth_req_id does not depend on how late the poll comes. A ping client polls when it is
-    /// notified, and CIBA Core 1.0 section 10.2 needs no notification sent for an expired request, so its last poll can
-    /// come well after a short expiry: polled at more than twice its expires_in, the request is still answered
-    /// expired_token rather than as one never issued. That answer is given once, and the request is gone after it.
-    /// </summary>
+    // CIBA Core 1.0 section 10.2 requires no ping for an expired request, so a poll can come long
+    // after a short expiry; it is still answered expired_token, and only once
     [Fact]
     public async Task An_auth_req_id_polled_long_after_a_short_expiry_is_answered_expired_token()
     {
@@ -103,12 +91,8 @@ public partial class BackChannelAuthenticationTests
         Assert.Equal(ErrorCodes.InvalidGrant, againBody[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// CIBA Core 1.0 section 7.3, on expires_in: "A Client calling the token endpoint with an expired auth_req_id will
-    /// receive an error". The end user approving in time does not stretch that lifetime: a request approved at once,
-    /// with the host keeping the approval readable for minutes and naming a later expiry on its own copy, and polled
-    /// after its expires_in, is answered expired_token and issues no token.
-    /// </summary>
+    // CIBA Core 1.0 section 7.3: an expired auth_req_id receives an error, so approval in time
+    // does not stretch the lifetime, whatever later expiry the host names on its copy
     [Fact]
     public async Task An_auth_req_id_approved_in_time_and_polled_after_its_expiry_issues_no_token()
     {
@@ -129,14 +113,9 @@ public partial class BackChannelAuthenticationTests
         Assert.Null(body[TokenResponse.Parameters.AccessToken]);
     }
 
-    /// <summary>
-    /// How long the host keeps an approval readable, far past the request's own expiry.
-    /// </summary>
+    // Far past the request's own expiry, so the approval is still readable after it
     private static readonly TimeSpan ApprovalKeptFor = TimeSpan.FromMinutes(5);
 
-    /// <summary>
-    /// Starts a backchannel authentication asking for <see cref="ShortRequestedExpiry"/>, asserting it was granted.
-    /// </summary>
     private static async Task<string> InitiateShortLivedAsync(
         HttpClient client, DiscoveryDocument discovery, CibaClient ciba)
     {
@@ -160,10 +139,6 @@ public partial class BackChannelAuthenticationTests
         return acknowledgement[CibaResponse.AuthenticationRequestId]!.GetValue<string>();
     }
 
-    /// <summary>
-    /// The end user approving the request as asked, through the completion seam a host calls, with a host copy that
-    /// names its own later expiry.
-    /// </summary>
     private static async Task ApproveAsync(WebApplicationFactory<Program> host, string authenticationRequestId)
     {
         using var tenant = TestTenant.Enter(host.Services);

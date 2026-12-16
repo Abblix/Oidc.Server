@@ -20,10 +20,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A client credentials request naming no scope is served with the client's default scope, or refused with
-/// <c>invalid_scope</c> for a client required to name one: the two answers RFC 6749 section 3.3 allows a server.
-/// </summary>
+// RFC 6749 section 3.3 allows a server these two answers to a request naming no scope
 public class ClientDefaultScopeTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -38,10 +35,7 @@ public class ClientDefaultScopeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(Scopes.Profile, payload[IanaClaimTypes.Scope]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A client with no default, asking for no scope, is issued a token with no scope, and the response leaves the
-    /// member out: RFC 6749 section 3.3 defines a scope value as one or more characters, so an empty one is not a value.
-    /// </summary>
+    // RFC 6749 section 3.3 defines a scope value as one or more characters, so an empty one is left out
     [Fact]
     public async Task ARequestNamingNoScope_OfAClientWithNoDefault_IsAnsweredWithNoScopeMember()
     {
@@ -68,10 +62,6 @@ public class ClientDefaultScopeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidScope, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A default made of a scope a resource declares serves a request naming that resource and no scope, as the same
-    /// request naming the scope is served: the token carries the scope.
-    /// </summary>
     [Fact]
     public async Task ARequestNamingAResourceAndNoScope_IsIssuedATokenWithTheResourcesDefaultScope()
     {
@@ -86,10 +76,6 @@ public class ClientDefaultScopeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(TestConstants.ApiScope, payload[IanaClaimTypes.Scope]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// The device authorization endpoint serves the same request, a resource and no scope, with the client's default,
-    /// which the device code's stored request then carries.
-    /// </summary>
     [Fact]
     public async Task ADeviceRequestNamingAResourceAndNoScope_IsServedWithTheResourcesDefaultScope()
     {
@@ -117,10 +103,8 @@ public class ClientDefaultScopeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(TestConstants.ApiScope, Assert.Single(stored?.Scope ?? []));
     }
 
-    /// <summary>
-    /// The token endpoint authenticates the client before it reads the resources, since a request naming no scope is
-    /// judged with the client's default: a request failing both is refused as from a client that cannot authenticate.
-    /// </summary>
+    // The client is authenticated before the resources are read,
+    // as a request naming no scope is judged with the client's default
     [Fact]
     public async Task ARequestOfAClientFailingToAuthenticate_IsRefusedForThatBeforeItsResource()
     {

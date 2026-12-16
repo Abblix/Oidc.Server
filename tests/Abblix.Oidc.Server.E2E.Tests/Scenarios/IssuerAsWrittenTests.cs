@@ -14,11 +14,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A relying party requires the issuer of discovery to "exactly match the value of the iss (issuer) Claim" (OpenID
-/// Connect Core 1.0 section 3.1.3.7), so the issuer is written as it is configured. The server here is configured with
-/// a bare host, which reading the issuer as a normalized URI would write with a trailing slash.
-/// </summary>
+// OpenID Connect Core 1.0 section 3.1.3.7: the issuer MUST "exactly match the value of the iss (issuer)
+// Claim", and a bare host read as a normalized URI would gain a trailing slash
 public class IssuerAsWrittenTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]

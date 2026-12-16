@@ -30,12 +30,8 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 9700 section 4.15.1: dynamic registration assigns every client_id unless the host accepts proposals, a token
-/// the client credentials grant issues carries <c>idp</c> set to <c>client_credentials</c> in the token and in the
-/// introspection response, and the user information endpoint answers only tokens issued for an end user (OpenID
-/// Connect Core 1.0 section 5.3).
-/// </summary>
+// RFC 9700 section 4.15.1: a client must not pass for an end user, so the server assigns client_ids and marks a client
+// credentials token with idp, and UserInfo answers end-user tokens only (OpenID Connect Core 1.0 section 5.3).
 public class RegisteredClientIdentifierTests(TestFactory factory) : TestBase(factory)
 {
     private const string ProposedClientId = "e2e-subject";
@@ -56,9 +52,7 @@ public class RegisteredClientIdentifierTests(TestFactory factory) : TestBase(fac
         Assert.NotEmpty(clientId);
     }
 
-    /// <summary>
-    /// The proposal is ignored rather than judged, so one naming a client the server already holds is not refused.
-    /// </summary>
+    // The proposal is ignored rather than judged, so one naming a client already held is not refused
     [Fact]
     public async Task AProposedClientIdAnotherClientHolds_IsIgnoredRatherThanRefused()
     {
@@ -113,9 +107,6 @@ public class RegisteredClientIdentifierTests(TestFactory factory) : TestBase(fac
         Assert.NotEqual(PairwiseClientId, subject);
     }
 
-    /// <summary>
-    /// The endpoint refuses a client credentials token granted the openid scope.
-    /// </summary>
     [Fact]
     public async Task UserInfo_RefusesAClientCredentialsToken()
     {
@@ -131,9 +122,7 @@ public class RegisteredClientIdentifierTests(TestFactory factory) : TestBase(fac
         await AssertRefusedAtUserInfoAsync(client, discovery, token);
     }
 
-    /// <summary>
-    /// RFC 8693 section 2.1: an exchanged token is about the subject token's subject, so it stays the client's own.
-    /// </summary>
+    // RFC 8693 section 2.1: an exchanged token is about the subject token's subject, so it stays the client's own
     [Fact]
     public async Task AnExchangedClientCredentialsToken_KeepsIdp_AndUserInfoRefusesIt()
     {
@@ -157,10 +146,6 @@ public class RegisteredClientIdentifierTests(TestFactory factory) : TestBase(fac
         await AssertRefusedAtUserInfoAsync(client, discovery, token);
     }
 
-    /// <summary>
-    /// A caller other than the token's client is shown no claim about an end user, and <c>idp</c> for a client
-    /// credentials token alone.
-    /// </summary>
     [Theory]
     [InlineData(TestConstants.UnrestrictedClientId)]
     [InlineData(PairwiseClientId)]
@@ -233,11 +218,7 @@ public class RegisteredClientIdentifierTests(TestFactory factory) : TestBase(fac
         [RequestMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost,
     };
 
-    /// <summary>
-    /// A host whose access tokens are signed only, so the test reads their claims, holding beside the configured
-    /// clients a pairwise client_credentials client, which may also introspect other clients' tokens, and a
-    /// client_credentials client that may exchange its own tokens.
-    /// </summary>
+    // Access tokens are signed only, so the test reads their claims
     private WebApplicationFactory<Program> HostAccepting(bool proposals)
     {
         var secret = new ClientSecret

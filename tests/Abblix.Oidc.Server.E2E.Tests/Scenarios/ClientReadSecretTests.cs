@@ -18,12 +18,8 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 7592 section 3: a read "MUST return all registered metadata about this client", and Appendix A.1: "The client's
-/// current registration access token and client credentials (if applicable) MUST be included in the client information
-/// response". A server serving registration holds the client secret encryption key of every tenant, so the secret
-/// issued at registration is returned on a read and an update alike.
-/// </summary>
+// RFC 7592 section 3 and Appendix A.1: a read MUST return all registered metadata and the current
+// client credentials, so the issued secret comes back on a read and an update alike
 public class ClientReadSecretTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -55,10 +51,6 @@ public class ClientReadSecretTests(TestFactory factory) : TestBase(factory)
         return (await RegisterClientAsync(client, discovery, metadata), metadata);
     }
 
-    /// <summary>
-    /// Sends a request to the client configuration endpoint with the registration access token
-    /// <paramref name="tokenHolder"/> carries, at the address it names or <paramref name="uri"/>.
-    /// </summary>
     private static async Task<JsonObject> SendAsync(
         HttpClient client, JsonObject tokenHolder, HttpMethod method, HttpContent? content, JsonNode? uri = null)
     {

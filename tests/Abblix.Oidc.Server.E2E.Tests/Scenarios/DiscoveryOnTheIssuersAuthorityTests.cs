@@ -13,12 +13,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A tenant is found by its host alone, so a discovery request naming the issuer's host with another port or in
-/// another case reaches it. Every endpoint the document lists is still published on the issuer's scheme, host and
-/// port, the spelling the JWT bearer grant and client authentication accept, so a client following the document is
-/// never sent to an address those checks refuse. Compiled into both E2E suites, so both adapters answer it.
-/// </summary>
+// A tenant is found by its host alone, yet endpoints stay on the issuer's scheme, host and port: the
+// spelling the JWT bearer grant and client authentication accept
 public class DiscoveryOnTheIssuersAuthorityTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

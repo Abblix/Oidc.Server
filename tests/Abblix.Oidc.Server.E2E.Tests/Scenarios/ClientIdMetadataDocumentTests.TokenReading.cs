@@ -23,10 +23,6 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class ClientIdMetadataDocumentTests
 {
-    /// <summary>
-    /// A request reading a token of a client resolved from its document finds that client once, for its authentication
-    /// and for every step reading the token: the document no cache holds is fetched once per request.
-    /// </summary>
     [Theory]
     [InlineData(TokenReader.Refresh, Caller.Owner)]
     [InlineData(TokenReader.Revocation, Caller.Owner)]
@@ -43,11 +39,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId) - before);
     }
 
-    /// <summary>
-    /// A token of a client whose document cannot be had for now, introspected by a client authorized to introspect any
-    /// token, is not judged on a client the server could not find: the request is answered 503, as a failed
-    /// authentication of such a client is, rather than reporting the token inactive.
-    /// </summary>
+    // With its client's document unavailable a token cannot be judged: 503, not reported inactive
     [Fact]
     public async Task ATokenOfAClientWhoseDocumentCannotBeHadForNow_IsAnswered503()
     {
@@ -61,12 +53,8 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Empty(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A token that is not the caller's is answered as it is without the outage, since nothing its client's document
-    /// would say changes the answer: a refresh is invalid_grant (RFC 6749 section 6), revocation revokes nothing with
-    /// 200 (RFC 7009 section 2.1), and introspection by a client not authorized to introspect another's token reports it
-    /// inactive. None tells the caller anything about a token that is not its own, its client's outage included.
-    /// </summary>
+    // A token that is not the caller's is answered as without the outage, which its client's document
+    // could not change and must not leak (RFC 6749 section 6, RFC 7009 section 2.1)
     [Theory]
     [InlineData(TokenReader.Refresh, Caller.Introspector)]
     [InlineData(TokenReader.Revocation, Caller.Introspector)]
@@ -101,10 +89,6 @@ public partial class ClientIdMetadataDocumentTests
         }
     }
 
-    /// <summary>
-    /// The tokens of an authorization code grant with offline access, issued to the public client of a document no cache
-    /// holds.
-    /// </summary>
     private async Task<(WebApplicationFactory<Program> Host, HttpClient Client, DiscoveryDocument Discovery, JsonObject Tokens)>
         IssueOfflineTokensAsync()
     {
@@ -128,9 +112,6 @@ public partial class ClientIdMetadataDocumentTests
         return (host, client, discovery, tokens);
     }
 
-    /// <summary>
-    /// Reads a token of <paramref name="tokens"/> the way <paramref name="reader"/> names, as <paramref name="who"/>.
-    /// </summary>
     private static Task<HttpResponseMessage> ReadAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -168,9 +149,6 @@ public partial class ClientIdMetadataDocumentTests
         }
     }
 
-    /// <summary>
-    /// A client of the host's store, authenticating with the secret every confidential test client carries.
-    /// </summary>
     private static Dictionary<string, string> StoreClient(string clientId) => new()
     {
         [ClientRequest.Parameters.ClientId] = clientId,
@@ -184,10 +162,7 @@ public partial class ClientIdMetadataDocumentTests
         Introspection,
     }
 
-    /// <summary>
-    /// Who reads the token: the client it was issued to, a store client authorized to introspect any token, or a store
-    /// client that is not.
-    /// </summary>
+    // Introspector is a store client authorized to introspect any token, Stranger one that is not
     public enum Caller
     {
         Owner,

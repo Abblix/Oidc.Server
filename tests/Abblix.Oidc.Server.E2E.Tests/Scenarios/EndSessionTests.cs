@@ -29,38 +29,20 @@ using RegistrationResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationR
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof of RP-initiated logout (OpenID Connect RP-Initiated Logout 1.0) through the MVC adapter,
-/// driven against the real end-session endpoint.
-/// </summary>
-/// <remarks>
-/// The endpoint is live in the test host but nothing walked it, so the whole logout leg went unexercised.
-/// The property under test is where the user agent lands afterwards, not what the response looks like.
-/// The end-session endpoint takes a URI from whoever calls it and sends the browser there, which makes it the
-/// one place in the protocol where a redirect target arrives unauthenticated. If the server honours a target
-/// the client never registered, a trusted issuer domain becomes a bounce pad to an attacker's page, and the
-/// user reaches it having just been shown a real logout on a real domain.
-///
-/// None of the statically configured clients in the test host register a post_logout_redirect_uri, so these
-/// tests mint their own client through dynamic registration. That keeps the registered set explicit in the
-/// test and leaves the shared host configuration alone.
-/// </remarks>
+// The end-session endpoint sends the browser to a URI the caller names, so following a target the
+// client never registered would make the issuer's domain an open redirector
 public class EndSessionTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>The post-logout landing page the test client registers, and the only one it may be sent to.</summary>
     [SuppressMessage("Minor Code Smell", "S1075",
         Justification = "Canonical test post_logout_redirect_uri for the dynamically registered client; not a deployment URL.")]
     private const string RegisteredPostLogoutUri = "https://client.example.com/after-logout";
 
-    /// <summary>A target the client never registered, standing in for whatever an attacker would name.</summary>
     [SuppressMessage("Minor Code Smell", "S1075",
         Justification = "Stand-in for an attacker-controlled target in the open-redirect test; not a deployment URL.")]
     private const string UnregisteredPostLogoutUri = "https://attacker.example.com/harvest";
 
-    /// <summary>The tenant's page asking the end user whether to log out, under its issuer.</summary>
     private const string LogoutConfirmationPath = "/logout-confirmation";
 
-    /// <summary>The client's own logout endpoint, which the OP's page loads in a frame.</summary>
     [SuppressMessage("Minor Code Smell", "S1075",
         Justification = "Canonical test frontchannel_logout_uri for the dynamically registered client; not a deployment URL.")]
     private static readonly Uri FrontChannelLogoutUri = new("https://client.example.com/front-channel-logout");
@@ -68,11 +50,6 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task A_post_logout_redirect_uri_the_client_never_registered_is_refused()
     {
-        // The open-redirect boundary. The end-session endpoint accepts a redirect target from an unauthenticated
-        // caller, so anyone can craft a logout link on the issuer's own domain. If the server followed the target
-        // it was handed, that link would carry the user from a genuine logout straight to a page the attacker
-        // controls, with the issuer's domain in the address bar right up to the jump - the setup a credential
-        // harvesting page wants. The registered set is the only thing standing between the two.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
         var clientId = await RegisterLogoutClientAsync(client, discovery);
@@ -92,10 +69,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A post-logout redirect target that is not a URI is an invalid value, refused rather than dropped, which would
-    /// end the session as if no target had been named.
-    /// </summary>
+    // Refused rather than dropped: dropping it would end the session as if no target had been named
     [Fact]
     public async Task A_post_logout_redirect_uri_that_is_not_a_uri_is_refused()
     {
@@ -117,9 +91,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task A_registered_post_logout_redirect_uri_is_honoured()
     {
-        // Proving the accept side, so the rejection above means something. Without this, a server that redirected
-        // nowhere at all - endpoint broken, logout leg dead - would pass the open-redirect test just as happily,
-        // and the suite would report a security property it never checked.
+        // The accept side: a server that redirected nowhere at all would pass the rejection tests too
         await using var host = CreateOwnHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -141,11 +113,8 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task State_is_echoed_back_to_the_post_logout_redirect_target()
     {
-        // State is how the client tells its own logout apart from one somebody else started. The landing page is
-        // a plain GET that anyone can request directly, so without the value it sent back in hand the client has
-        // to take the arrival on faith and clear the session for whoever knocks. That is a logout CSRF: an
-        // attacker-embedded link signs the user out repeatedly, and worse, a forged arrival is indistinguishable
-        // from a real one at exactly the moment the client is deciding what local state to tear down.
+        // Without the echoed state a client cannot tell its own logout from a forged arrival at the landing
+        // page, which is a logout CSRF
         await using var host = CreateOwnHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -225,12 +194,6 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.ConfirmationRequired, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// With a confirmation page set for the tenant, a logout the end user has to confirm sends the browser to that
-    /// page rather than showing it an error body, and the page has what it needs: the request's own parameters and the
-    /// value that makes the answer an answer. Sending them back, as the page does once the end user agrees, ends the
-    /// session and returns to the client.
-    /// </summary>
     [Fact]
     public async Task A_logout_to_confirm_is_sent_to_the_confirmation_page_whose_answer_ends_the_session()
     {
@@ -271,28 +234,12 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task The_end_session_endpoint_is_published_in_discovery()
     {
-        // A relying party wires up its logout button from discovery metadata. An endpoint that is served but
-        // unadvertised is one no conforming client will ever call, which leaves sessions alive on the OP after
-        // the user believes they signed out.
+        // A conforming client never calls an unadvertised endpoint, which leaves sessions alive on the OP
         var discovery = await FetchDiscoveryAsync(CreateClient());
 
         Assert.NotNull(discovery.EndSessionEndpoint);
     }
 
-    /// <summary>
-    /// A client that registered a front-channel logout URI is signed out through a browser page rather than a
-    /// redirect: the OP answers HTML that loads that URI in a frame, so the client's own site clears its
-    /// cookies (OpenID Connect Front-Channel Logout 1.0 section 2).
-    /// </summary>
-    /// <remarks>
-    /// This arm had no test through either adapter, and the thing it emits is a page that deliberately frames
-    /// third-party URLs - so its Content-Security-Policy is the only thing standing between "load the logout
-    /// endpoints of the clients in this session" and "load whatever the page happens to contain". A missing or
-    /// weakened policy here would not fail any other assertion, because the logout still works.
-    ///
-    /// The client only receives a front-channel notice if the session knows it, which happens when it
-    /// authorizes - so the flow runs first, and the logout follows on the same client.
-    /// </remarks>
     [Fact]
     public async Task A_client_with_a_front_channel_logout_uri_is_signed_out_through_a_framed_page()
     {
@@ -308,9 +255,8 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
 
         var policy = response.Headers.GetValues(HeaderNames.ContentSecurityPolicy).Single();
 
-        // The page frames a third party, so the policy has to name that origin and nothing wider, and it has to
-        // deny everything it does not name - "default-src 'none'" is what makes the rest of it a whitelist.
-        // A policy names origins rather than paths, so the origin is what is asserted here.
+        // The page frames a third party: the policy denies by default and names that origin, as policies
+        // name origins and never paths
         Assert.Contains("default-src 'none'", policy);
         Assert.Contains(FrontChannelLogoutUri.GetLeftPart(UriPartial.Authority), policy);
         Assert.DoesNotContain("frame-src *", policy);
@@ -320,12 +266,6 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         Assert.Equal("DENY", response.Headers.GetValues(HeaderNames.XFrameOptions).Single());
     }
 
-    /// <summary>
-    /// A logout with nowhere to return to and nobody to notify answers 204: no body, no redirect. RP-Initiated
-    /// Logout 1.0 makes <c>post_logout_redirect_uri</c> optional, so this is what an ordinary client that does
-    /// not ask to be sent anywhere receives - the arm neither suite reached, and the one where a regression
-    /// would surface to the user as a failed logout rather than as a wrong page.
-    /// </summary>
     [Fact]
     public async Task A_logout_with_nowhere_to_return_to_answers_no_content()
     {
@@ -344,12 +284,8 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         Assert.Empty(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A logout naming a return address but no client, as a client library sends when its caller passes no ID token,
-    /// still ends the session once the end user confirms it, and sends nobody to the address: nothing confirms it,
-    /// and OpenID Connect RP-Initiated Logout 1.0 section 3 says the OP "MUST NOT perform post-logout redirection"
-    /// then.
-    /// </summary>
+    // OpenID Connect RP-Initiated Logout 1.0 section 3: with nothing to confirm the address, the OP
+    // "MUST NOT perform post-logout redirection", yet the confirmed logout still ends the session
     [Fact]
     public async Task A_logout_naming_no_client_ends_the_session_and_redirects_nowhere()
     {
@@ -367,10 +303,6 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         Assert.Null(response.Headers.Location);
     }
 
-    /// <summary>
-    /// With nobody signed in there is no session to end and nobody to ask, and the address no client confirms is still
-    /// not where the end user is sent: the answer is 204 with no Location.
-    /// </summary>
     [Fact]
     public async Task A_logout_naming_no_client_with_no_session_answers_no_content()
     {
@@ -394,10 +326,6 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         Assert.Null(response.Headers.Location);
     }
 
-    /// <summary>
-    /// A client signed in to the session is still told of the logout through the framed page, and the page sends the
-    /// end user nowhere afterwards, since the request named no client to confirm the address it gave.
-    /// </summary>
     [Fact]
     public async Task A_logout_naming_no_client_notifies_through_a_page_that_navigates_nowhere()
     {
@@ -411,13 +339,8 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         Assert.DoesNotContain(RegisteredPostLogoutUri, body);
     }
 
-    /// <summary>
-    /// An ID token is the one type this server issues that names a client in its audience - OpenID Connect
-    /// Core 1.0 Section 2: the aud claim "MUST contain the OAuth 2.0 client_id of the Relying Party as an
-    /// audience value". The shared token validator accepts only the issuer, so this endpoint checks the ID
-    /// token's own rule itself; without a case driving the real flow, moving that check would look harmless
-    /// while leaving logout by hint broken.
-    /// </summary>
+    // An ID token names the client in aud (OpenID Connect Core 1.0 section 2), so logout by hint depends
+    // on this endpoint accepting an audience other than the issuer
     [Fact]
     public async Task A_logout_identifies_the_client_from_the_id_token_hint_alone()
     {
@@ -441,12 +364,8 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
             $"/end_session refused a valid id_token_hint: {(int)response.StatusCode} {body}");
     }
 
-    /// <summary>
-    /// A client registered with neither front-channel nor back-channel logout receives ID tokens naming no session,
-    /// and its own hint still ends the session it signed in to without a question: RP-Initiated Logout 1.0 section 2
-    /// has the OP accept a hint when "the RP identified by the ID Token's aud claim and/or sid claim has a current
-    /// session", and the end user is asked only about a hint that does not belong to it.
-    /// </summary>
+    // RP-Initiated Logout 1.0 section 2: a hint of an RP with a current session is accepted unasked, here
+    // for a client whose ID tokens name no session
     [Fact]
     public async Task A_hint_of_a_client_without_logout_notifications_ends_its_session_unasked()
     {
@@ -470,13 +389,8 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
             $"the hint should end the session unasked, got {(int)response.StatusCode} {body}");
     }
 
-    /// <summary>
-    /// A hint naming no session is held to the session signed in now by its end user, its authentication and its
-    /// client. Each of them changed alone leaves the hint unproven to belong to that session, and section 2 says the
-    /// OP "MUST ask the End-User this question ... if the supplied ID Token does not belong to the current OP session
-    /// with the RP and/or currently logged in End-User". The same hint with the session restored ends it unasked, so
-    /// each question below is owed to the one thing changed.
-    /// </summary>
+    // RP-Initiated Logout 1.0 section 2: the OP "MUST ask the End-User" about a hint not of the current
+    // session. Each case changes one thing, and the restored session at the end shows each was owed to it
     [Fact]
     public async Task A_hint_naming_no_session_that_does_not_match_the_current_one_is_asked_about()
     {
@@ -514,16 +428,11 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
-    /// <summary>
-    /// Signs a client with a front-channel logout address in to the session and logs the session out with the
-    /// parameters given for that client, confirmed; returns the answer and its body.
-    /// </summary>
     private async Task<(HttpResponseMessage Response, string Body)> LogOutAFrontChannelClientAsync(
         Func<string, Dictionary<string, string>> logoutParameters)
     {
-        // On its own host: authorizing adds this client to the session the test host keeps for the whole
-        // process, and that addition never goes away - a shared host would hand every later end-session test a
-        // client to notify through the front channel, turning their redirects into this page.
+        // A host of its own: authorizing adds the client to the host's session for good, and later logout
+        // tests on a shared host would get this framed page instead of a redirect
         await using var host = CreateOwnHost();
         var client = CreateClientFor(host);
 
@@ -538,15 +447,8 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         return (response, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// Starts a host of the test's own, for a logout the end user confirms.
-    /// </summary>
-    /// <remarks>
-    /// The test host signs every request in as one and the same session, and the question is kept per session. On
-    /// the shared host another test class's request to this endpoint, arriving together with this test's question,
-    /// replaces the value issued for it, and the answer carrying that value is then asked again rather than obeyed.
-    /// A host of its own has no other caller.
-    /// </remarks>
+    // The logout question is kept per session, so on a shared host another request could replace the value
+    // this test's answer carries
     private WebApplicationFactory<Program> CreateOwnHost() => Factory.WithWebHostBuilder(_ => { });
 
     private static HttpClient CreateClientFor(WebApplicationFactory<Program> host)
@@ -556,9 +458,6 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
             BaseAddress = TestServerAddress.BaseAddress,
         });
 
-    /// <summary>
-    /// Registers a client that additionally asks to be signed out through the front channel.
-    /// </summary>
     private static async Task<string> RegisterFrontChannelLogoutClientAsync(
         HttpClient client, DiscoveryDocument discovery)
     {
@@ -575,10 +474,6 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         return registered[RegistrationResponseMembers.ClientId]!.GetValue<string>();
     }
 
-    /// <summary>
-    /// Registers a fresh client whose only registered post-logout landing page is
-    /// <see cref="RegisteredPostLogoutUri"/>, and returns its client_id.
-    /// </summary>
     private static async Task<string> RegisterLogoutClientAsync(HttpClient client, DiscoveryDocument discovery)
     {
         var registered = await RegisterClientAsync(client, discovery, new JsonObject
@@ -593,10 +488,6 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         return registered[RegistrationResponseMembers.ClientId]!.GetValue<string>();
     }
 
-    /// <summary>
-    /// Logs out the way a deployment's own page does: the first request is answered with the question, and the
-    /// second carries the answer the server issued for this session. Returns the answer to the second request.
-    /// </summary>
     private static async Task<HttpResponseMessage> EndSessionConfirmedAsync(
         HttpClient client, DiscoveryDocument discovery, Dictionary<string, string> queryParams)
     {
@@ -608,9 +499,6 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         });
     }
 
-    /// <summary>
-    /// Asserts that the request is answered with the logout question, and returns the value the answer must carry.
-    /// </summary>
     private static async Task<string> AskedForConfirmationAsync(
         HttpClient client, DiscoveryDocument discovery, Dictionary<string, string> queryParams)
     {
@@ -631,10 +519,6 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         return await client.GetAsync(uri, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// Asserts the response redirects to <paramref name="expectedTarget"/> ignoring any query the OP appended,
-    /// and returns the parsed Location so the caller can inspect that query.
-    /// </summary>
     private static Uri AssertRedirectedTo(HttpResponseMessage response, string expectedTarget)
     {
         var location = response.Headers.Location;

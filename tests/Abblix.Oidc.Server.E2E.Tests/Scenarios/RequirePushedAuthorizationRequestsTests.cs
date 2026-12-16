@@ -15,12 +15,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 9126 section 6 per-client <c>require_pushed_authorization_requests</c> end-to-end: a flagged
-/// client can only start an authorization flow via PAR. The critical property locked here is that
-/// the PAR endpoint itself accepts the flagged client - the requirement must not deadlock the only
-/// entry point the client is allowed to use - while a plain /authorize request is rejected.
-/// </summary>
+// RFC 9126 section 6 require_pushed_authorization_requests: the requirement must not shut the pushed authorization
+// request endpoint too, which is the only way in such a client has.
 public class RequirePushedAuthorizationRequestsTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -29,7 +25,6 @@ public class RequirePushedAuthorizationRequestsTests(TestFactory factory) : Test
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
-        // 1. Register a client committed to PAR; the flag must round-trip in the DCR response.
         var registered = await RegisterClientAsync(client, discovery, new JsonObject
         {
             [ClientRegistrationRequest.Parameters.RedirectUris] = new JsonArray { TestConstants.RedirectUri },
@@ -44,8 +39,7 @@ public class RequirePushedAuthorizationRequestsTests(TestFactory factory) : Test
         Assert.True(
             registered[ClientRegistrationRequest.Parameters.RequirePushedAuthorizationRequests]!.GetValue<bool>());
 
-        // 2. The PAR endpoint accepts the flagged client and issues a request_uri - the per-client
-        // requirement is enforced only at the authorization endpoint.
+        // The per-client requirement is enforced only at the authorization endpoint
         var (_, challenge) = GeneratePkcePair();
         var parResponse = await PushAuthorizationRequestAsync(client, discovery, new Dictionary<string, string>
         {
@@ -61,7 +55,6 @@ public class RequirePushedAuthorizationRequestsTests(TestFactory factory) : Test
         });
         var requestUri = parResponse[PushedAuthorizationResponse.Parameters.RequestUri]!.GetValue<string>();
 
-        // 3. /authorize with the PAR-issued request_uri completes and yields a code.
         var code = await AuthorizeAndExtractCodeAsync(client, discovery, new Dictionary<string, string>
         {
             [AuthorizationRequest.Parameters.ClientId] = clientId,
@@ -69,9 +62,7 @@ public class RequirePushedAuthorizationRequestsTests(TestFactory factory) : Test
         });
         Assert.NotEmpty(code);
 
-        // 4. A plain /authorize request from the same client is rejected: no code may be issued
-        // outside PAR. The rejection happens at the fetch stage, before redirect validation, so
-        // it surfaces as a direct error response rather than an error redirect.
+        // Rejected at the fetch stage, before redirect validation, so a direct error response rather than a redirect
         var (_, plainChallenge) = GeneratePkcePair();
         var plainAuthorizeUri = QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, new Dictionary<string, string>
         {

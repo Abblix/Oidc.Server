@@ -30,31 +30,16 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof of OpenID Connect Core 1.0, section 11, through the real authorization and token endpoints: a
-/// request for offline access gets a refresh token when it asks for consent with <c>prompt=consent</c> and the end
-/// user gives it on the consent page, and has its <c>offline_access</c> ignored, with no refresh token, when it does
-/// not ask and the host has not configured the client to receive offline access without it.
-/// </summary>
-/// <remarks>
-/// A client registering itself cannot state those conditions, so under the host's default for new clients a
-/// dynamically registered client is the one the host has not configured; a host granting more is proven by
-/// <see cref="NewClientOfflineAccessTests"/>.
-/// </remarks>
+// OpenID Connect Core 1.0 section 11: without prompt=consent and the user's consent offline_access is ignored, unless
+// the host has configured the client otherwise, which a client registering itself cannot state.
 public class OfflineAccessTests(TestFactory factory) : TestBase(factory)
 {
     private const string ConsentPath = "/consent";
 
-    /// <summary>
-    /// The consent the host keeps: everything the request asks, given once the end user answers the consent page.
-    /// </summary>
     private sealed class ConsentGivenOnThePage : IUserConsentsProvider
     {
         private DateTimeOffset? _givenAt;
 
-        /// <summary>
-        /// The scopes the end user was last asked to consent to.
-        /// </summary>
         public string[] Asked { get; private set; } = [];
 
         public Task<UserConsents> GetUserConsentsAsync(
@@ -89,10 +74,6 @@ public class OfflineAccessTests(TestFactory factory) : TestBase(factory)
         Assert.Null(tokens[TokenResponse.Parameters.RefreshToken]);
     }
 
-    /// <summary>
-    /// The request asking for consent goes to the consent page, comes back with the request it left with once the
-    /// end user gives consent, and its code is exchanged for a refresh token.
-    /// </summary>
     [Fact]
     public async Task OfflineAccessWithConsentPrompt_ComesBackFromTheConsentPage_AndARefreshTokenIsIssued()
     {
@@ -104,12 +85,8 @@ public class OfflineAccessTests(TestFactory factory) : TestBase(factory)
         Assert.NotNull(tokens[TokenResponse.Parameters.RefreshToken]);
     }
 
-    /// <summary>
-    /// A client registered without the refresh token grant - grant_types omitted, which RFC 7591 section 2 reads as
-    /// authorization_code alone, or stated without it - is issued no refresh token even with consent given: the token
-    /// endpoint would refuse it with unauthorized_client the moment the client presented it. Its offline_access is
-    /// ignored at the authorization step, so the end user is not asked to consent to it.
-    /// </summary>
+    // RFC 7591 section 2 reads omitted grant_types as authorization_code alone. The token endpoint would refuse a
+    // refresh token as unauthorized_client, so authorization ignores offline_access and asks no consent for it.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -131,10 +108,6 @@ public class OfflineAccessTests(TestFactory factory) : TestBase(factory)
         Assert.Null(tokens[TokenResponse.Parameters.RefreshToken]);
     }
 
-    /// <summary>
-    /// The tokens a client registered with <paramref name="registration"/> is issued for an OpenID request for offline
-    /// access with prompt=consent, once the end user gives consent on the consent page.
-    /// </summary>
     private async Task<JsonObject> TokensWithConsentAsync(JsonObject registration, ConsentGivenOnThePage consents)
     {
         using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(
@@ -170,10 +143,6 @@ public class OfflineAccessTests(TestFactory factory) : TestBase(factory)
         return await ExchangeAsync(client, discovery, clientId, code, verifier);
     }
 
-    /// <summary>
-    /// A client registering itself without saying what offline access it asks for is registered with offline access
-    /// that requires prompt=consent, and its registration says so.
-    /// </summary>
     [Fact]
     public async Task AClientRegisteringItself_ReceivesOfflineAccessWithConsentPrompt_WhenItDoesNotSay()
     {
@@ -187,18 +156,12 @@ public class OfflineAccessTests(TestFactory factory) : TestBase(factory)
             registered[RequestMembers.OfflineAccess].Deserialize<OfflineAccess>());
     }
 
-    /// <summary>
-    /// Waiving prompt=consent is the host's statement about a client, so a client asking for it at registration is
-    /// refused with invalid_client_metadata.
-    /// </summary>
+    // Waiving prompt=consent is the host's statement about a client, not the client's own
     [Fact]
     public Task AClientRegisteringItself_AskingForOfflineAccessWithoutConsentPrompt_IsRefused()
         => AssertRegistrationRefusedAsync(JsonSerializer.SerializeToNode(OfflineAccess.Allowed));
 
-    /// <summary>
-    /// A number, or a list of names, reads into a value the enumeration does not name, and the registration is
-    /// refused with invalid_client_metadata rather than failing on the server.
-    /// </summary>
+    // A number or a list of names reads into a value the enumeration does not name
     [Theory]
     [InlineData("7")]
     [InlineData("\"7\"")]
@@ -247,10 +210,7 @@ public class OfflineAccessTests(TestFactory factory) : TestBase(factory)
             [ClientRequest.Parameters.ClientId] = clientId,
         });
 
-    /// <summary>
-    /// Where the endpoint at <paramref name="uri"/> redirects the browser, resolved against the test server, so a
-    /// page on the server and the client's redirect URI read the same way.
-    /// </summary>
+    // Resolved against the test server, so a page on it and the client's redirect URI read the same way
     private static async Task<Uri> RedirectOf(HttpClient client, Uri uri)
     {
         var response = await client.GetAsync(uri, TestContext.Current.CancellationToken);

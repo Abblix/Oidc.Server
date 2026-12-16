@@ -28,22 +28,14 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 8705 section 3.4: tls_client_certificate_bound_access_tokens conveys "the client's intention to use mutual-TLS
-/// client certificate-bound access tokens. If omitted, the default value is false." A client authenticating with
-/// mutual TLS that did not register it and sender-constrains its tokens with DPoP gets a token bound to its proof key
-/// alone, so it calls a protected resource with the proof and no certificate; one that registered it gets a token
-/// bound to its certificate as well, which the resource refuses without that certificate (RFC 8705 section 3).
-/// </summary>
+// RFC 8705 section 3.4: a token is bound to the certificate only for a client registered for it
+// (default false), so an unregistered DPoP client uses its token with the proof alone
 public class CertificateBoundAccessTokenTests(TestFactory factory) : DPoPTestBase(factory)
 {
     private const string SubjectDn = "CN=e2e-mutual-tls-client";
     private const string UnregisteredClientId = "e2e-mutual-tls-dpop";
     private const string RegisteredClientId = "e2e-mutual-tls-certificate-bound";
 
-    /// <summary>
-    /// The authority the tenant trusts for tls_client_auth, which issues the clients' certificate.
-    /// </summary>
     private static readonly TestCertificateAuthority Authority = TestCertificateAuthority.Create();
 
     [Fact]
@@ -95,10 +87,6 @@ public class CertificateBoundAccessTokenTests(TestFactory factory) : DPoPTestBas
         Assert.True(served.StatusCode == HttpStatusCode.OK, $"{(int)served.StatusCode}: {body}");
     }
 
-    /// <summary>
-    /// The shared host with two clients authenticating with tls_client_auth by the same subject, one of them
-    /// registered for certificate-bound access tokens.
-    /// </summary>
     private WebApplicationFactory<Program> HostWithMutualTlsClients()
         => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.PostConfigure<TestTenantSettings>(tenant =>
@@ -122,19 +110,12 @@ public class CertificateBoundAccessTokenTests(TestFactory factory) : DPoPTestBas
         RedirectUris = [new Uri(TestConstants.RedirectUri, UriKind.Absolute)],
     };
 
-    /// <summary>
-    /// A client of <paramref name="host"/> whose every connection carries <paramref name="certificate"/>, or none.
-    /// </summary>
     private static HttpClient ClientPresenting(WebApplicationFactory<Program> host, X509Certificate2? certificate)
         => new(host.Server.CreateHandler(context => context.Connection.ClientCertificate = certificate))
         {
             BaseAddress = TestServerAddress.BaseAddress,
         };
 
-    /// <summary>
-    /// Drives PAR, the authorization endpoint and the token endpoint for <paramref name="clientId"/>, authenticated by
-    /// the certificate <paramref name="client"/> carries, with a DPoP proof at the token endpoint.
-    /// </summary>
     private static async Task<string> ObtainAccessTokenAsync(
         HttpClient client, DiscoveryDocument discovery, string clientId, DPoPProofGenerator proofKey)
     {

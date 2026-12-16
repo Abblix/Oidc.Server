@@ -26,13 +26,8 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class ClientIdMetadataDocumentTests
 {
-    /// <summary>
-    /// One request names the client at several steps - the per-client pushed request rule, the request object or
-    /// request_uri it arrives with, the client validation, the client authentication of a pushed request - and a refused
-    /// document is fetched once for all of them. Section 6.2 has the server "MUST NOT cache error responses" and "MUST
-    /// NOT cache documents which are invalid", which a refusal held by the request that judged it does not do, and
-    /// "MAY implement rate limiting or other measures to avoid repeatedly fetching".
-    /// </summary>
+    // One request looks the client up at several steps yet fetches a refused document once: section 6.2
+    // forbids caching errors and invalid documents, not holding the refusal for the request that judged it
     [Theory]
     [InlineData(Arrival.Query, Unavailable.NotFound)]
     [InlineData(Arrival.Query, Unavailable.AnotherClientId)]
@@ -54,10 +49,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId));
     }
 
-    /// <summary>
-    /// The refusal dies with the request that judged it: section 6.2 has the server "MUST NOT cache error responses",
-    /// so the next request asks the client's server again.
-    /// </summary>
+    // Section 6.2 "MUST NOT cache error responses", so the refusal dies with the request
     [Theory]
     [InlineData(Unavailable.NotFound)]
     [InlineData(Unavailable.AnotherClientId)]
@@ -75,11 +67,8 @@ public partial class ClientIdMetadataDocumentTests
             Assert.Equal(2, _origin.RequestsTo(ClientId));
     }
 
-    /// <summary>
-    /// A valid document its server marks "no-store" is held by no cache, so the server asks for it at each lookup
-    /// (section 6.2 has it "respect HTTP cache headers"); one request still asks once, up to the response JWT it is
-    /// answered with (JARM section 2.1), and the next request asks again.
-    /// </summary>
+    // A no-store document is fetched at each lookup (section 6.2 respects HTTP cache headers),
+    // yet once per request, up to the response JWT that answers it (JARM section 2.1)
     [Fact]
     public async Task AValidDocumentNoCacheHolds_IsFetchedOncePerRequest_UpToItsResponseJwt()
     {
@@ -104,10 +93,7 @@ public partial class ClientIdMetadataDocumentTests
         }
     }
 
-    /// <summary>
-    /// A pushed request authenticated with a private_key_jwt assertion is offered to both assertion methods, and a
-    /// refused document is still fetched once: both find the client through the lookup the request shares.
-    /// </summary>
+    // Both assertion methods find the client through the lookup the request shares
     [Fact]
     public async Task ARefusedDocument_IsFetchedOnceByAPushedRequestWithAPrivateKeyAssertion()
     {
@@ -129,10 +115,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId));
     }
 
-    /// <summary>
-    /// A pushed request is judged on the client its authentication found, so a valid document no cache holds is
-    /// fetched once by the push, client authentication included.
-    /// </summary>
+    // A pushed request is judged on the client its authentication found, so the push fetches once
     [Fact]
     public async Task AValidDocumentNoCacheHolds_IsFetchedOnceByAPushedRequest()
     {
@@ -147,10 +130,6 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId));
     }
 
-    /// <summary>
-    /// The mirror of <see cref="ARefusedDocument_IsFetchedOnceByAPushedRequestWithAPrivateKeyAssertion"/> for an
-    /// assertion signed with a shared secret: the document is fetched once for both assertion methods.
-    /// </summary>
     [Fact]
     public async Task ARefusedDocument_IsFetchedOnceByAPushedRequestWithASecretAssertion()
     {
@@ -172,10 +151,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId));
     }
 
-    /// <summary>
-    /// A client certificate on the connection offers the push to the mutual TLS methods too, and each of them finds
-    /// the client the request names: the document is still fetched once, whether its client is refused or valid.
-    /// </summary>
+    // A certificate on the connection offers the push to the mutual TLS methods too
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -204,10 +180,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId));
     }
 
-    /// <summary>
-    /// Posts <paramref name="form"/> over a connection carrying a fresh self-signed TLS client certificate, which an
-    /// HTTP client of the test server cannot present, and returns the status and the body it is answered with.
-    /// </summary>
+    // The test server's HTTP client cannot present a TLS client certificate, so the context is built directly
     private static async Task<(int Status, string Body)> PostWithCertificateAsync(
         WebApplicationFactory<Program> host, Uri endpoint, Dictionary<string, string> form)
     {
@@ -234,11 +207,8 @@ public partial class ClientIdMetadataDocumentTests
         return (context.Response.StatusCode, await reader.ReadToEndAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A document that cannot be had for now, with no valid copy held, is asked for once by the request that needed it
-    /// and again by the next one: section 6.2 has the server "MUST NOT cache error responses". The request is refused
-    /// without a redirect (section 6.1).
-    /// </summary>
+    // An unavailable document is not cached either (section 6.2), so each request asks once;
+    // it is refused without a redirect (section 6.1)
     [Fact]
     public async Task ADocumentUnavailableForNow_IsFetchedOncePerRequest()
     {
@@ -258,9 +228,6 @@ public partial class ClientIdMetadataDocumentTests
         }
     }
 
-    /// <summary>
-    /// Sends one authorization request for <paramref name="clientId"/> the way <paramref name="arrival"/> names.
-    /// </summary>
     private static Task<HttpResponseMessage> SendAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -301,9 +268,6 @@ public partial class ClientIdMetadataDocumentTests
         }
     }
 
-    /// <summary>
-    /// An Unsecured JWS (RFC 7515 appendix A.5) carrying <paramref name="parameters"/> as its claims.
-    /// </summary>
     private static string Unsecured(Dictionary<string, string> parameters)
     {
         var claims = new JsonObject();

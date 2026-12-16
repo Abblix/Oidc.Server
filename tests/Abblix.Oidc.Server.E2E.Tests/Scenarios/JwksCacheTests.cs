@@ -10,13 +10,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end guard that the MVC adapter advertises the JWKS endpoint as cacheable with a lifetime equal to the
-/// key-rollover propagation window (<c>OidcOptions.KeyRolloverPropagation</c>, one hour by default). A client
-/// honouring the header is then never staler than that window, which is what makes a signing-key rotation
-/// zero-downtime: the new key's public half is cached before the server starts producing tokens with it. This
-/// pins the deliberate exception to the discovery controller's otherwise no-store metadata policy.
-/// </summary>
+// Unlike other metadata the JWKS is cacheable: a copy kept for KeyRolloverPropagation never outlives rotation
 public class JwksCacheTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -30,7 +24,8 @@ public class JwksCacheTests(TestFactory factory) : TestBase(factory)
         var cacheControl = response.Headers.CacheControl;
         Assert.NotNull(cacheControl);
         Assert.True(cacheControl.Public);
-        Assert.Equal(TimeSpan.FromHours(1), cacheControl.MaxAge); // the default KeyRolloverPropagation window
+        // The default KeyRolloverPropagation window
+        Assert.Equal(TimeSpan.FromHours(1), cacheControl.MaxAge);
         Assert.False(cacheControl.NoStore);
         Assert.False(cacheControl.NoCache);
     }

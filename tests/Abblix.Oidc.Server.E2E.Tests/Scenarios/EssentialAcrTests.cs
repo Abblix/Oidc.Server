@@ -25,24 +25,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// An <c>acr</c> claim marked essential with the values it accepts is a requirement on the authentication,
-/// not a preference: OpenID Connect Core 1.0 section 5.5.1.1 says the server "MUST return an acr Claim Value
-/// that matches one of the requested values", "MAY ask the End-User to re-authenticate with additional
-/// factors to meet this requirement", and where the requirement cannot be met "MUST treat that outcome as a
-/// failed authentication attempt".
-/// </summary>
-/// <remarks>
-/// Driven from out here because what the requirement costs is only visible at the endpoint: that the
-/// validator is registered and constructed at all, that a refusal over it is delivered the way a client can
-/// read, and that the session filter is what turns an unmet requirement into the login page rather than into
-/// an answer nobody asked for.
-/// <para>
-/// Every case runs twice, inline and through <c>request_uri</c>, because the qualifier arrives as a
-/// <see cref="JsonElement"/> on the first path and as a string after the pushed request was stored - the
-/// distinction the shared qualifier reader exists for, and the one a single path would leave unproven.
-/// </para>
-/// </remarks>
+// OpenID Connect Core 1.0 section 5.5.1.1: an unmet essential acr fails the authentication. Rows run
+// inline and through request_uri, as the qualifier is read from a different type on each path
 public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
 {
     private const string Alice = "e2e-alice";
@@ -67,11 +51,8 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(LoginPath, location.AbsolutePath);
     }
 
-    /// <summary>
-    /// The same request forbidding interaction is the failed authentication attempt the section requires, and
-    /// the OpenID Foundation gives that outcome a code of its own rather than leaving it as
-    /// <c>login_required</c>, which would send the client to retry what cannot change the answer.
-    /// </summary>
+    // The OpenID Foundation gives this outcome its own code: login_required would send the client to
+    // retry what cannot change the answer
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -89,10 +70,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.UnmetAuthenticationRequirements, error);
     }
 
-    /// <summary>
-    /// Nobody signed in is not an unmet authentication level, whatever the request requires: signing in is
-    /// exactly what would answer it, and <c>login_required</c> is what tells the client to try.
-    /// </summary>
+    // Nobody signed in is not an unmet level: signing in would answer it, so the client is told to try
     [Fact]
     public async Task No_session_at_all_is_still_login_required()
     {
@@ -110,11 +88,8 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.LoginRequired, error);
     }
 
-    /// <summary>
-    /// A session holding exactly the level the request requires, dropped by another condition, is not an
-    /// unmet level either. Reporting one would tell the client the authentication could not reach a level
-    /// it did reach, and stop it retrying the interaction that would succeed.
-    /// </summary>
+    // A level the session holds, dropped by another condition, is not unmet: reporting it so would stop
+    // the client retrying the interaction that would succeed
     [Fact]
     public async Task A_session_at_the_required_level_dropped_by_max_age_is_login_required()
     {
@@ -133,11 +108,8 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.LoginRequired, error);
     }
 
-    /// <summary>
-    /// Levels are matched by the equality section 5.5.1 prescribes, so a session differing only in case
-    /// does not hold the level asked for, and the request reaches the login page rather than completing
-    /// with a token the identity token service would then withhold.
-    /// </summary>
+    // Section 5.5.1 matches levels by exact equality, so a session differing only in case does not hold
+    // the level asked for
     [Fact]
     public async Task A_session_whose_level_differs_only_in_case_does_not_hold_it()
     {
@@ -155,11 +127,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.UnmetAuthenticationRequirements, error);
     }
 
-    /// <summary>
-    /// A host that records no level for its sessions cannot meet a request that names one, which is what
-    /// selection by <c>acr_values</c> already answers for the same session. The issue left this open; the
-    /// two mechanisms answering one question differently is what settles it.
-    /// </summary>
+    // A session recording no level meets no requirement, as selection by acr_values answers for it too
     [Fact]
     public async Task A_session_recording_no_level_meets_no_requirement()
     {
@@ -177,10 +145,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.UnmetAuthenticationRequirements, error);
     }
 
-    /// <summary>
-    /// The refusal names the code the OpenID Foundation defines, spelled the way a client reads it off the
-    /// wire - asserted as a literal, because every other row compares two copies of the same constant.
-    /// </summary>
+    // Asserted as a literal, because every other row compares two copies of the same constant
     [Fact]
     public async Task The_refusal_carries_the_code_the_specification_defines()
     {
@@ -198,10 +163,6 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.UnmetAuthenticationRequirements, error);
     }
 
-    /// <summary>
-    /// A single <c>value</c> the session does hold is met, which is the other half of the qualifier a
-    /// refusing row alone would leave unproven.
-    /// </summary>
     [Fact]
     public async Task A_single_requested_value_the_session_holds_completes()
     {
@@ -230,10 +191,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(Loa3, DecodeJwtPayload(idToken)[IanaClaimTypes.Acr]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A single <c>value</c> requires a level as much as a one-member <c>values</c> does, which is what
-    /// section 5.5.1 means by naming the two qualifiers together.
-    /// </summary>
+    // Section 5.5.1: a single value requires a level as much as a one-member values does
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -251,12 +209,8 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.UnmetAuthenticationRequirements, error);
     }
 
-    /// <summary>
-    /// Qualifiers with no level in common accept nothing, so the request is refused as malformed rather than
-    /// answered as a requirement nobody happens to meet - the same answer the requested end user gets. The
-    /// session holds the level <c>value</c> names, so what refuses this is the contradiction and not the
-    /// authentication.
-    /// </summary>
+    // The session holds the level value names, so the contradiction between the qualifiers is what
+    // refuses this, not the authentication
     [Fact]
     public async Task Qualifiers_naming_no_common_level_are_an_invalid_request()
     {
@@ -274,10 +228,6 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, error);
     }
 
-    /// <summary>
-    /// The same request pushed first never reaches the authorization endpoint: the pushed request endpoint
-    /// runs the same validators and refuses it there, which is where a client that pushed finds out.
-    /// </summary>
     [Fact]
     public async Task Qualifiers_naming_no_common_level_are_refused_when_the_request_is_pushed()
     {
@@ -303,14 +253,9 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>A request whose two qualifiers accept no level at all.</summary>
     private static string Contradictory() => JsonSerializer.Serialize(
         new { id_token = new { acr = new { essential = true, value = Loa3, values = new[] { Loa1 } } } });
 
-    /// <summary>
-    /// A requirement the session does meet is answered without asking anybody to sign in again, and the ID
-    /// Token states the level that satisfied it.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -347,10 +292,6 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
     private static string RequiringValue(string level) =>
         JsonSerializer.Serialize(new { id_token = new { acr = new { essential = true, value = level } } });
 
-    /// <summary>
-    /// Builds the authorization request, either carrying the claims parameter itself or pushing it first and
-    /// carrying the <c>request_uri</c> the server hands back.
-    /// </summary>
     private static async Task<Dictionary<string, string>> RequestAsync(
         HttpClient client,
         DiscoveryDocument discovery,

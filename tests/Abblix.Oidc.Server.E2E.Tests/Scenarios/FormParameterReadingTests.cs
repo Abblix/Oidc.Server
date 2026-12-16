@@ -15,16 +15,12 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// How the endpoints that read a posted form treat a parameter sent more than once, the same on both hosts: RFC 6749
-/// section 3.2 says "Request and response parameters MUST NOT be included more than once", and RFC 8707 lets
-/// <c>resource</c> repeat.
-/// </summary>
+// RFC 6749 section 3.2: "Request and response parameters MUST NOT be included more than once", while
+// RFC 8707 lets resource repeat
 public class FormParameterReadingTests(TestFactory factory) : TestBase(factory)
 {
     private const string UnregisteredResource = "https://unregistered.example.com/api";
 
-    /// <summary>The token request the other rows add to, accepted as it stands.</summary>
     [Fact]
     public async Task TokenRequest_AsItStands_IsAccepted()
     {
@@ -44,9 +40,6 @@ public class FormParameterReadingTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// Every entry of a repeated resource is read: an unregistered one is refused wherever it stands.
-    /// </summary>
     [Theory]
     [InlineData(TestConstants.ApiResource, UnregisteredResource)]
     [InlineData(UnregisteredResource, TestConstants.ApiResource)]
@@ -59,9 +52,7 @@ public class FormParameterReadingTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidTarget, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// The token endpoint reads the form, so a copy of a parameter in the query is not read and not counted.
-    /// </summary>
+    // The token endpoint reads the form, so a copy in the query is neither read nor counted
     [Fact]
     public async Task TokenParameter_AlsoInTheQuery_IsNotCounted()
     {
@@ -70,9 +61,7 @@ public class FormParameterReadingTests(TestFactory factory) : TestBase(factory)
         Assert.True(status == HttpStatusCode.OK, body.ToJsonString());
     }
 
-    /// <summary>
-    /// A form field named like a header is not the header, so sending it twice is not a repetition of anything read.
-    /// </summary>
+    // A form field named like a header is not the header, so repeating it repeats nothing that is read
     [Fact]
     public async Task FormFieldNamedLikeAHeader_SentTwice_IsNotCounted()
     {
@@ -81,9 +70,6 @@ public class FormParameterReadingTests(TestFactory factory) : TestBase(factory)
         Assert.True(status == HttpStatusCode.OK, body.ToJsonString());
     }
 
-    /// <summary>
-    /// A form past the server's form limits cannot be read, and is refused as a malformed request on both hosts.
-    /// </summary>
     [Fact]
     public async Task FormPastTheLimits_IsRefused()
     {

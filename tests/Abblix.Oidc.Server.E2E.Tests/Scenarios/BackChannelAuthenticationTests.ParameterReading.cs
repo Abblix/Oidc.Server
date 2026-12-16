@@ -15,15 +15,9 @@ using CibaParameters = Abblix.Oidc.Server.Model.BackChannelAuthenticationRequest
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// How the backchannel authentication endpoint reads its form, the same on both hosts.
-/// </remarks>
 public partial class BackChannelAuthenticationTests
 {
-    /// <summary>
-    /// A parameter that takes one value, sent twice in a request that is otherwise accepted, is refused with
-    /// invalid_request (RFC 6749 section 3.2).
-    /// </summary>
+    // RFC 6749 section 3.2: request parameters MUST NOT be included more than once
     [Theory]
     [InlineData(CibaParameters.LoginHint)]
     [InlineData(CibaParameters.BindingMessage)]
@@ -39,9 +33,6 @@ public partial class BackChannelAuthenticationTests
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A requested expiry that is not a number of seconds is an invalid value, refused with invalid_request.
-    /// </summary>
     [Theory]
     [InlineData(" ")]
     [InlineData("soon")]
@@ -57,9 +48,6 @@ public partial class BackChannelAuthenticationTests
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A requested expiry sent without a value is absent, so the request is accepted as one without it.
-    /// </summary>
     [Fact]
     public async Task A_requested_expiry_sent_empty_is_taken_as_absent()
     {
@@ -72,10 +60,7 @@ public partial class BackChannelAuthenticationTests
         Assert.True(response.IsSuccessStatusCode, (await ReadJsonAsync(response)).ToJsonString());
     }
 
-    /// <summary>
-    /// A client registered for CIBA and a form the endpoint accepts as it stands, so a refusal of the form with one
-    /// parameter added is about that parameter.
-    /// </summary>
+    // The form is accepted as it stands, so a refusal after adding one parameter is about that parameter
     private async Task<(WebApplicationFactory<Program> Host, HttpClient Client, DiscoveryDocument Discovery,
         List<KeyValuePair<string, string>> Form)>
         AcceptedRequestAsync()

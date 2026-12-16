@@ -16,13 +16,6 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// JWT Secured Authorization Response Mode (JARM). The client requests <c>response_mode=query.jwt</c>; the
-/// authorization server returns the authorization response parameters packed into a single signed
-/// <c>response</c> JWT carrying the JARM-mandated <c>iss</c>/<c>aud</c>/<c>exp</c> claims (JARM section 2.1). The
-/// end-to-end invariant: the authorization code lives inside the response JWT, not as a bare query parameter,
-/// and that code is still redeemable at the token endpoint.
-/// </summary>
 public class JwtSecuredAuthorizationResponseTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -32,8 +25,7 @@ public class JwtSecuredAuthorizationResponseTests(TestFactory factory) : TestBas
         var discovery = await FetchDiscoveryAsync(httpClient);
         var (verifier, challenge) = GeneratePkcePair();
 
-        // Register a code-flow client. No JARM-specific registration is required: the response is signed with
-        // the server's default algorithm (RS256, JARM section 3); the client opts in purely by the response mode.
+        // No JARM registration is needed: RS256 is the default response signing algorithm (JARM section 3)
         var dcrBody = new JsonObject
         {
             [RegistrationMembers.RedirectUris] = new JsonArray { TestConstants.RedirectUri },
@@ -47,7 +39,6 @@ public class JwtSecuredAuthorizationResponseTests(TestFactory factory) : TestBas
 
         var state = Guid.NewGuid().ToString("N");
 
-        // Drive /authorize requesting the JARM query.jwt response mode.
         var responseJwt = await AuthorizeAndExtractResponseJwtAsync(httpClient, discovery, new Dictionary<string, string>
         {
             [AuthorizationRequest.Parameters.ClientId] = clientId,
@@ -61,7 +52,6 @@ public class JwtSecuredAuthorizationResponseTests(TestFactory factory) : TestBas
             [AuthorizationRequest.Parameters.ResponseMode] = ResponseModes.QueryJwt,
         });
 
-        // The callback carries a 3-segment JWS, not bare query parameters.
         Assert.Equal(3, responseJwt.Split('.').Length);
 
         var payload = DecodeJwtPayload(responseJwt);
@@ -74,12 +64,10 @@ public class JwtSecuredAuthorizationResponseTests(TestFactory factory) : TestBas
         Assert.Equal(clientId, payload["aud"]!.GetValue<string>());
         Assert.NotNull(payload["exp"]);
 
-        // The authorization response parameters are inside the JWT, not on the wire.
         Assert.Equal(state, payload[ResponseParameters.State]!.GetValue<string>());
         var code = payload[ResponseParameters.Code]!.GetValue<string>();
         Assert.False(string.IsNullOrEmpty(code));
 
-        // The code extracted from the response JWT is a real, redeemable authorization code.
         var tokenResponse = await ExchangeCodeForTokensAsync(httpClient, discovery, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,

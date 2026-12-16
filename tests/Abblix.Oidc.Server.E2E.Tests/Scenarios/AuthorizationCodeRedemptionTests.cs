@@ -22,17 +22,8 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// An authorization code is spent only once tokens are issued for it: a request refused while its token is issued -
-/// for a resource the token cannot be encrypted to - leaves the code for the corrected request, a code tokens were
-/// issued for is refused the next time, and of requests redeeming one code at once exactly one is issued tokens.
-/// </summary>
 public class AuthorizationCodeRedemptionTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// A code granted for two resources, one of which publishes only a key no token can be encrypted to, is refused as
-    /// an invalid target when redeemed for both, then redeemed for the other one, and refused once tokens were issued.
-    /// </summary>
     [Fact]
     public async Task A_code_refused_a_resource_its_token_cannot_be_encrypted_to_is_redeemed_for_another()
     {
@@ -57,10 +48,6 @@ public class AuthorizationCodeRedemptionTests(TestFactory factory) : TestBase(fa
         await AssertRefusedAsync(reused, ErrorCodes.InvalidGrant);
     }
 
-    /// <summary>
-    /// Requests redeeming one code at once, each of which would be issued tokens alone, are issued exactly one set:
-    /// the others are refused as an invalid grant.
-    /// </summary>
     [Fact]
     public async Task A_code_redeemed_by_concurrent_requests_is_redeemed_once()
     {
@@ -86,10 +73,7 @@ public class AuthorizationCodeRedemptionTests(TestFactory factory) : TestBase(fa
         }
     }
 
-    /// <summary>
-    /// The test host with its API resource publishing one key, declaring a signing algorithm, so a token addressed to
-    /// it cannot be encrypted to it.
-    /// </summary>
+    // The API publishes one key declaring a signing algorithm, so its token cannot be encrypted to it
     private WebApplicationFactory<Program> CreateHostWhereTheApiPublishesASigningKey()
     {
         var key = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption);

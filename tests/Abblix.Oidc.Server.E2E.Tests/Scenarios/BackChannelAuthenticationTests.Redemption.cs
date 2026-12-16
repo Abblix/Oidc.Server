@@ -16,11 +16,6 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class BackChannelAuthenticationTests
 {
-    /// <summary>
-    /// A backchannel authentication request is spent only once tokens are issued for it: a token request refused for
-    /// naming a resource outside its grant leaves it for the one naming the granted resource, and a request tokens were
-    /// issued for is refused the next time.
-    /// </summary>
     [Fact]
     public async Task A_redemption_refused_a_resource_outside_its_grant_leaves_the_request_for_the_corrected_one()
     {
@@ -46,10 +41,6 @@ public partial class BackChannelAuthenticationTests
         Assert.Equal(ErrorCodes.InvalidGrant, (await ReadJsonAsync(reused))[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// Token requests redeeming one authenticated backchannel request at once, each of which would be issued tokens
-    /// alone, are issued exactly one set: the others are refused as an invalid grant.
-    /// </summary>
     [Fact]
     public async Task A_request_redeemed_by_concurrent_token_requests_is_redeemed_once()
     {

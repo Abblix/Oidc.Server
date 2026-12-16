@@ -24,18 +24,10 @@ using RegistrationResponse = Abblix.Oidc.Server.Model.ClientRegistrationResponse
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// A revocation recorded while a request waits for the end user refuses it in every delivery mode: a poll or ping
-/// client is refused at the token endpoint, and a push client, which never comes there, is told access_denied in the
-/// notification. Each case runs with a cutoff that does not reach the request as well, so a refusal is the
-/// revocation's and not the host failing to issue anything at all.
-/// </remarks>
+// Each case also runs with a cutoff that does not reach the request,
+// so a refusal is the revocation's and not a host failing to issue anything
 public partial class BackChannelAuthenticationTests
 {
-    /// <summary>
-    /// The end user revoked after the session the request completes with began is refused; a cutoff older than
-    /// that session leaves it alone.
-    /// </summary>
     [Theory]
     [InlineData(BackchannelTokenDeliveryModes.Poll, true)]
     [InlineData(BackchannelTokenDeliveryModes.Poll, false)]
@@ -64,10 +56,6 @@ public partial class BackChannelAuthenticationTests
         await AssertOutcomeAsync(mode, refused: cutoffAfterTheSession, deliveries, client, discovery, ciba, authRequestId);
     }
 
-    /// <summary>
-    /// Consent withdrawn from the client refuses a request the end user approved before the withdrawal, and not one
-    /// they approved after it, however old the session both complete with.
-    /// </summary>
     [Theory]
     [InlineData(BackchannelTokenDeliveryModes.Poll, true)]
     [InlineData(BackchannelTokenDeliveryModes.Poll, false)]
@@ -118,10 +106,6 @@ public partial class BackChannelAuthenticationTests
         }
     }
 
-    /// <summary>
-    /// Starts a request the way each mode's client does: a ping or push client presents the notification token the
-    /// server must send back, and a push client the authorization_details its registration allows.
-    /// </summary>
     private static Task<string> InitiateAsync(
         string mode, HttpClient client, DiscoveryDocument discovery, CibaClient ciba)
     {
@@ -141,10 +125,6 @@ public partial class BackChannelAuthenticationTests
         }
     }
 
-    /// <summary>
-    /// Answers the stored request with a session that began at <paramref name="sessionBegan"/>, keeping what was
-    /// requested as what is granted, and with the approval moment the host set, if any.
-    /// </summary>
     private static async Task CompleteWithSessionAsync(
         WebApplicationFactory<Program> host,
         string authenticationRequestId,
@@ -170,10 +150,6 @@ public partial class BackChannelAuthenticationTests
             .CompleteAsync(TestTenant.Of(host.Services), authenticationRequestId, completed, TimeSpan.FromMinutes(5));
     }
 
-    /// <summary>
-    /// Reads the answer where each mode's client reads it: the token endpoint for poll and ping, the notification for
-    /// push.
-    /// </summary>
     private static async Task AssertOutcomeAsync(
         string mode,
         bool refused,
@@ -221,9 +197,6 @@ public partial class BackChannelAuthenticationTests
         }
     }
 
-    /// <summary>
-    /// Registers a client that is told by a ping when its request completes and then redeems at the token endpoint.
-    /// </summary>
     private static async Task<CibaClient> RegisterPingCibaClientAsync(HttpClient client, DiscoveryDocument discovery)
     {
         var registered = await RegisterClientAsync(client, discovery, new JsonObject

@@ -18,19 +18,12 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A token request naming a resource its grant does not hold is refused with <c>invalid_target</c>, whatever else it
-/// names and whether the grant holds resources or none, and the refusal leaves an authorization code redeemable.
-/// </summary>
 public class ResourceOutsideTheGrantTests(TestFactory factory) : TestBase(factory)
 {
     private const string Code = "code";
     private const string Refresh = "refresh";
 
-    /// <summary>
-    /// A grant issued for one resource refuses a request naming another, alone or beside the granted one, rather than
-    /// issuing a token that leaves it out (RFC 8707 section 2.2).
-    /// </summary>
+    // RFC 8707 section 2.2: refused rather than issued a token that leaves the outside resource out
     [Theory]
     [InlineData(Code, false)]
     [InlineData(Code, true)]
@@ -49,9 +42,6 @@ public class ResourceOutsideTheGrantTests(TestFactory factory) : TestBase(factor
         await AssertRefusedAsync(response, ErrorCodes.InvalidTarget);
     }
 
-    /// <summary>
-    /// A grant issued for no resource refuses a request naming one, rather than issuing a token addressed elsewhere.
-    /// </summary>
     [Theory]
     [InlineData(Code)]
     [InlineData(Refresh)]
@@ -65,10 +55,7 @@ public class ResourceOutsideTheGrantTests(TestFactory factory) : TestBase(factor
         await AssertRefusedAsync(response, ErrorCodes.InvalidTarget);
     }
 
-    /// <summary>
-    /// A code redemption refused for reaching outside its grant, for a resource or for a scope, does not spend the code:
-    /// the client corrects the request and redeems it.
-    /// </summary>
+    // A refusal for reaching outside the grant must not spend the code
     [Theory]
     [InlineData(TokenRequest.Parameters.Resource, TestConstants.OtherApiResource, ErrorCodes.InvalidTarget)]
     [InlineData(TokenRequest.Parameters.Scope, Scopes.Profile, ErrorCodes.InvalidScope)]
@@ -95,10 +82,6 @@ public class ResourceOutsideTheGrantTests(TestFactory factory) : TestBase(factor
         Assert.Equal([TestConstants.ApiResource], ExtractAudiences(DecodeJwtPayload(tokens[TokenResponse.Parameters.AccessToken]!.GetValue<string>())));
     }
 
-    /// <summary>
-    /// A scope partly outside the grant is narrowed to the granted scopes rather than refused, and the response states
-    /// the scope the token carries.
-    /// </summary>
     [Fact]
     public async Task A_scope_partly_outside_its_grant_is_narrowed()
     {
@@ -122,10 +105,7 @@ public class ResourceOutsideTheGrantTests(TestFactory factory) : TestBase(factor
         Assert.Equal(Scopes.Profile, body[TokenResponse.Parameters.Scope]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A client whose access tokens each name one resource is told a resource outside its grant was not granted,
-    /// rather than that it named too many.
-    /// </summary>
+    // The refusal has to be about the grant, not about naming more resources than this client may
     [Fact]
     public async Task A_client_held_to_one_resource_is_told_the_resource_was_not_granted()
     {

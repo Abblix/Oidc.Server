@@ -20,17 +20,8 @@ using RegistrationResponse = Abblix.Oidc.Server.Model.ClientRegistrationResponse
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A request field that happens to carry the name of an MVC action's parameter, such as <c>tokenRequest</c>, is a
-/// parameter the server does not recognize. RFC 6749 sections 3.1 and 3.2, for the authorization and the token
-/// endpoint: "The authorization server MUST ignore unrecognized request parameters", so each endpoint answers the
-/// request with that field as it answers the request without it.
-/// </summary>
-/// <remarks>
-/// The field names below are the parameter names of the library's MVC actions. The Minimal API host has no such
-/// names and answers every row as the plain request; the rows are shared so both hosts are held to the same answer.
-/// The backchannel authentication rows live with the scenarios that build a host able to start one.
-/// </remarks>
+// RFC 6749 sections 3.1 and 3.2: unrecognized parameters are ignored, even one named like an MVC
+// action parameter. Minimal API has no such names, and both hosts owe the same answer.
 public class ActionParameterNamedFieldTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]
@@ -107,10 +98,8 @@ public class ActionParameterNamedFieldTests(TestFactory factory) : TestBase(fact
             HttpStatusCode.Created);
     }
 
-    /// <summary>
-    /// Every field of a device authorization request may be absent, so the request names a resource the client may
-    /// not have: refused when it is read, and answered with a code if a field hid it.
-    /// </summary>
+    // Every field may be absent here, so the resource is unregistered: the request is refused
+    // when the field is read, and answered with a code if the extra field hid it
     [Theory]
     [InlineData("deviceAuthorizationRequest")]
     [InlineData("clientRequest")]
@@ -143,9 +132,6 @@ public class ActionParameterNamedFieldTests(TestFactory factory) : TestBase(fact
             HttpStatusCode.BadRequest);
     }
 
-    /// <summary>
-    /// The authorization endpoint reads the query, so the field arrives there.
-    /// </summary>
     [Fact]
     public async Task Authorization_request_with_a_field_named_after_its_action_parameter_is_answered_as_without_it()
     {
@@ -160,9 +146,7 @@ public class ActionParameterNamedFieldTests(TestFactory factory) : TestBase(fact
             HttpStatusCode.SeeOther);
     }
 
-    /// <summary>
-    /// The userinfo request reads no client field, so only the name of its own model is a row here.
-    /// </summary>
+    // The userinfo request reads no client field, so only the name of its own model is a row
     [Fact]
     public async Task UserInfo_request_with_a_field_named_after_its_action_parameter_is_answered_as_without_it()
     {
@@ -181,10 +165,7 @@ public class ActionParameterNamedFieldTests(TestFactory factory) : TestBase(fact
             HttpStatusCode.OK);
     }
 
-    /// <summary>
-    /// A logout request carrying an id_token_hint that is no token is refused for it; a field hiding the hint would
-    /// turn the answer into a request for the end user's confirmation.
-    /// </summary>
+    // The hint is no token, so it is refused; a field hiding it would ask the user to confirm instead
     [Fact]
     public async Task End_session_request_with_a_field_named_after_its_action_parameter_is_answered_as_without_it()
     {
@@ -203,10 +184,6 @@ public class ActionParameterNamedFieldTests(TestFactory factory) : TestBase(fact
             HttpStatusCode.BadRequest);
     }
 
-    /// <summary>
-    /// The client configuration endpoint (RFC 7592 section 2) reads the client from the path and the token from the
-    /// header, and a query field named after the action's parameter is still a field of the request.
-    /// </summary>
     [Theory]
     [InlineData("GET", HttpStatusCode.OK)]
     [InlineData("PUT", HttpStatusCode.OK)]

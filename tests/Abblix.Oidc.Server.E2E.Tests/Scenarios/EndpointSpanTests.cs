@@ -25,10 +25,6 @@ using RegistrationResponse = Abblix.Oidc.Server.Model.ClientRegistrationResponse
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// Each endpoint request runs in a span of the server's source, a child of the host's HTTP server span, carrying only
-/// the attributes and values the server's table admits.
-/// </summary>
 public sealed class EndpointSpanTests(TestFactory factory) : TestBase(factory), IDisposable
 {
     private const string HostingSource = "Microsoft.AspNetCore";
@@ -127,12 +123,7 @@ public sealed class EndpointSpanTests(TestFactory factory) : TestBase(factory), 
         return false;
     }
 
-    /// <summary>
-    /// Every attribute is one of the server's, and every value one of its key's set: the endpoints, the stages, the grant types
-    /// the host serves, the response types, the library's error codes and the <paramref name="clients"/> the flow drives,
-    /// so no span of this flow, which runs no handler of the host's, names an error code as unknown, and none names the
-    /// end user. No span of a server without tenants names one, and none of this flow fails with an exception.
-    /// </summary>
+    // This flow runs no handler of the host's, so an error code outside the library's own fails here
     private void AssertOnlyAdmittedAttributes(Activity[] spans, string[] clients)
     {
         var endpoints = ConstantsOf(typeof(TelemetryEndpoints));
@@ -168,7 +159,6 @@ public sealed class EndpointSpanTests(TestFactory factory) : TestBase(factory), 
         .Select(field => (string)field.GetRawConstantValue()!)
         .ToHashSet(StringComparer.Ordinal);
 
-    /// <returns>The client_id of the client the flow registers.</returns>
     private static async Task<string> DriveFlowAsync(HttpClient client)
     {
         var discovery = await FetchDiscoveryAsync(client);

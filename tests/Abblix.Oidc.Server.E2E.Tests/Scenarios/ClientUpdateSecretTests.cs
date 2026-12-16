@@ -18,11 +18,7 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 7592 section 2.2: "If the client includes the "client_secret" field in the request, the value of this field
-/// MUST match the currently issued client secret for that client", so an update carrying another secret is refused
-/// with invalid_client_metadata, and one carrying the issued secret is applied.
-/// </summary>
+// RFC 7592 section 2.2: a client_secret in an update "MUST match the currently issued client secret"
 public class ClientUpdateSecretTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

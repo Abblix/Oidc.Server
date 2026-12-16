@@ -18,17 +18,10 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 8707 section 2.2: the server "should downscope the scope value associated with an access token to the value the
-/// respective resource is able to process", so an access token carries the scopes of the resources it names, and the
-/// token response states the scope the token carries.
-/// </summary>
+// RFC 8707 section 2.2: the server "should downscope the scope value associated with an access token to the value the
+// respective resource is able to process".
 public class ScopePerResourceTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// A grant for two resources, one scope each: the token naming both carries both scopes, and a token narrowed to
-    /// one resource carries that resource's scope alone, beside the scopes no resource declares.
-    /// </summary>
     [Fact]
     public async Task AnAccessToken_CarriesTheScopesOfTheResourcesItNames()
     {
@@ -47,10 +40,6 @@ public class ScopePerResourceTests(TestFactory factory) : TestBase(factory)
         AssertAddressed(one, [TestConstants.ApiResource], [Scopes.OpenId, TestConstants.ApiScope]);
     }
 
-    /// <summary>
-    /// An authorization code the confidential client is granted for both resources and <paramref name="scope"/>,
-    /// with the verifier that redeems it.
-    /// </summary>
     private static async Task<(string Code, string Verifier)> AuthorizeBothAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -72,11 +61,7 @@ public class ScopePerResourceTests(TestFactory factory) : TestBase(factory)
         return (code, verifier);
     }
 
-    /// <summary>
-    /// A client whose access tokens each name one resource is granted two, and gets a token for each by naming it at
-    /// the token endpoint; a token request naming none is refused with <c>invalid_target</c>, and leaves the code to
-    /// be redeemed naming one.
-    /// </summary>
+    // A client held to one resource per token: a request naming none is invalid_target and must not spend the code
     [Fact]
     public async Task AClientHeldToOneResource_GetsATokenForEachResourceItNames()
     {
@@ -105,9 +90,6 @@ public class ScopePerResourceTests(TestFactory factory) : TestBase(factory)
         AssertAddressed(payments, [TestConstants.OtherApiResource], [Scopes.OpenId, TestConstants.OtherApiScope]);
     }
 
-    /// <summary>
-    /// The token response to redeeming <paramref name="grant"/>, naming <paramref name="resource"/> when it is given.
-    /// </summary>
     private static Task<JsonObject> RedeemAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -115,10 +97,6 @@ public class ScopePerResourceTests(TestFactory factory) : TestBase(factory)
         string? resource)
         => ExchangeCodeForTokensAsync(client, discovery, RedeemForm(TestConstants.ConfidentialClientId, grant, resource));
 
-    /// <summary>
-    /// The token request redeeming <paramref name="grant"/> as <paramref name="clientId"/>, naming
-    /// <paramref name="resource"/> when it is given.
-    /// </summary>
     private static Dictionary<string, string> RedeemForm(
         string clientId,
         (string Code, string Verifier) grant,
@@ -139,10 +117,6 @@ public class ScopePerResourceTests(TestFactory factory) : TestBase(factory)
         return form;
     }
 
-    /// <summary>
-    /// The access token in <paramref name="response"/> names <paramref name="resources"/> and carries
-    /// <paramref name="scope"/>, and the response states that scope.
-    /// </summary>
     private static void AssertAddressed(JsonObject response, string[] resources, string[] scope)
     {
         var payload = DecodeJwtPayload(response[TokenResponse.Parameters.AccessToken]!.GetValue<string>());

@@ -17,15 +17,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof of the OAuth 2.0 Security BCP refresh-token rotation model (RFC 9700 Section 4.14.2)
-/// against the real token endpoint and the real token registry: a replay of a superseded refresh token
-/// revokes the entire token family, so the currently active token of the same authorization grant dies
-/// with it. This is the reuse-detection behavior that contains a stolen refresh token - a leaked token is
-/// directly replayable for a public client, which is exactly why RFC 9700 Section 2.2.2 mandates rotation
-/// there. The mechanism is client-type independent; the confidential client is used here as the most
-/// heavily-exercised transport path.
-/// </summary>
+// RFC 9700 Section 4.14.2: replaying a superseded refresh token revokes its whole family, whatever the client type
 public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -34,33 +26,24 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
-        // A legitimate auth-code flow with offline_access issues the first refresh token of a new family
-        // (rt1). The test client authenticates with client_secret_post, so the default policy rotates its tokens.
+        // This client authenticates with client_secret_post, so the default policy rotates its refresh tokens
         var initial = await ObtainConfidentialOfflineTokensAsync(client, discovery);
         var rt1 = initial[TokenResponse.Parameters.RefreshToken]!.GetValue<string>();
 
-        // A normal refresh rotates rt1 -> rt2: rt1 becomes superseded (marked Used) and rt2 is now the
-        // legitimately active token of the family. This also proves rotation works end-to-end.
         var rt2 = await RotateAsync(client, discovery, rt1);
-        Assert.NotEqual(rt1, rt2); // rotation actually minted a new token
+        Assert.NotEqual(rt1, rt2);
 
         // THEFT: the stolen rt1 is replayed after it was rotated. The AS cannot tell an attacker from a
         // lagging client, so it rejects the reuse AND revokes the whole family (RFC 9700 Section 4.14.2).
         var replay = await RefreshAsync(client, discovery, rt1);
         await AssertInvalidGrantAsync(replay);
 
-        // FAMILY CASCADE: rt2 was valid a moment ago, but the reuse of its sibling revoked the lineage, so
-        // rt2 is now rejected too. The active token an attacker would be holding dies with the family.
         var afterCascade = await RefreshAsync(client, discovery, rt2);
         await AssertInvalidGrantAsync(afterCascade);
     }
 
-    /// <summary>
-    /// Two requests renewing one rotated token at once: exactly one is served, and the other is treated as the replay
-    /// it cannot be told from, so the family the two would have forked into is revoked - the token just issued to the
-    /// winner included. Whichever order the two take, the outcome is the same; two at once is the order in which
-    /// both used to be served.
-    /// </summary>
+    // Two renewals of one token at once: one is served, the other cannot be told from a replay, so the whole family,
+    // the winner's new token included, is revoked.
     [Fact]
     public async Task Concurrent_renewals_of_one_token_serve_exactly_one()
     {
@@ -88,8 +71,6 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
-        // Build a three-generation lineage rt1 -> rt2 -> rt3. Each rotation supersedes its predecessor and
-        // carries the same grant_id forward, so rt1, rt2 and rt3 all belong to one family; rt3 is active.
         var initial = await ObtainConfidentialOfflineTokensAsync(client, discovery);
         var rt1 = initial[TokenResponse.Parameters.RefreshToken]!.GetValue<string>();
         var rt2 = await RotateAsync(client, discovery, rt1);
@@ -102,8 +83,6 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         // family, not merely the token replayed (RFC 9700 Section 4.14.2).
         await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, rt1));
 
-        // Every member of the lineage is now dead: the already-superseded rt2 and, crucially, the still-active
-        // rt3 - the token an attacker who had rotated forward would be holding.
         await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, rt2));
         await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, rt3));
     }
@@ -136,10 +115,7 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         Assert.Equal(HttpStatusCode.Unauthorized, (await SendUserInfoAsync(client, discovery, rotatedAccessToken)).StatusCode);
     }
 
-    /// <summary>
-    /// A token exchanged from a token of the family is authority derived from that grant, so revoking the family
-    /// refuses it as well. Without this the delegated token outlives the breach that killed everything it came from.
-    /// </summary>
+    // An exchanged token is authority derived from the grant, so revoking the family must refuse it as well
     [Fact]
     public async Task Revoking_the_family_also_refuses_a_token_exchanged_from_it()
     {
@@ -164,17 +140,13 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
 
         Assert.Equal(HttpStatusCode.OK, (await SendUserInfoAsync(client, discovery, delegated)).StatusCode);
 
-        // Rotate, then replay the superseded token: that is what revokes the family.
         await RotateAsync(client, discovery, rt1);
         await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, rt1));
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await SendUserInfoAsync(client, discovery, delegated)).StatusCode);
     }
 
-    /// <summary>
-    /// Revoking a refresh token at the revocation endpoint revokes its grant, so an access token of the same grant is
-    /// refused too (RFC 7009 section 2.1).
-    /// </summary>
+    // RFC 7009 section 2.1: revoking a refresh token revokes its grant, its access tokens included
     [Fact]
     public async Task Revoking_a_refresh_token_refuses_the_access_tokens_of_its_grant()
     {
@@ -196,10 +168,7 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         Assert.Equal(HttpStatusCode.Unauthorized, (await SendUserInfoAsync(client, discovery, accessToken)).StatusCode);
     }
 
-    /// <summary>
-    /// A reused authorization code revokes all tokens issued from it (RFC 6749 section 4.1.2, RFC 9700 section 4.2.4),
-    /// the refresh token the first redemption's token was rotated into and its access token included.
-    /// </summary>
+    // A reused code revokes every token issued from it (RFC 6749 section 4.1.2, RFC 9700 section 4.2.4)
     [Fact]
     public async Task Reusing_the_code_revokes_the_family_its_first_redemption_founded()
     {
@@ -241,11 +210,7 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         return await client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// A superseded refresh token presented by a client it was not issued to is refused for not being that client's
-    /// (RFC 6749 section 6), and the grant of the client it was issued to stays: only its own client's replay is the
-    /// theft signal that ends the family, as the revocation endpoint holds for such a token too.
-    /// </summary>
+    // RFC 6749 section 6 refuses another client's token; only its own client's replay is theft, so the family stays
     [Fact]
     public async Task Another_clients_superseded_refresh_token_is_refused_and_leaves_the_family()
     {
@@ -268,10 +233,6 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         await RotateAsync(client, discovery, rt2);
     }
 
-    /// <summary>
-    /// Refreshes with <paramref name="refreshToken"/>, asserts the rotation succeeded, and returns the newly
-    /// issued refresh token - the next member of the same grant family.
-    /// </summary>
     private static async Task<string> RotateAsync(HttpClient client, DiscoveryDocument discovery, string refreshToken)
     {
         var response = await RefreshAsync(client, discovery, refreshToken);

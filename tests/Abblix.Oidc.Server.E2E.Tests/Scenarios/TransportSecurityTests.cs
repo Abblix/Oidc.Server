@@ -13,13 +13,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end guard that the MVC adapter gates its public metadata endpoints on HTTPS. DiscoveryController
-/// (serving discovery and JWKS) carries <c>[RequireHttps]</c> like the credential-bearing controllers, so a
-/// cleartext GET is redirected to the https URL rather than served: over plain HTTP a man-in-the-middle could
-/// rewrite the advertised endpoints or signing keys and steer clients onto attacker infrastructure. This pins the
-/// MVC adapter to the same all-endpoints transport policy as the Minimal API adapter.
-/// </summary>
+// Metadata over plain HTTP would let a man in the middle rewrite the endpoints and signing keys, hence the redirect
 public class TransportSecurityTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

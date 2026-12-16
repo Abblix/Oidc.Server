@@ -24,24 +24,13 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// The revocation and introspection endpoints act on a token only for the client it belongs to, and decide that
-/// before anything recorded about the token is read: reading the records of a superseded refresh token revokes its
-/// whole grant, so a client presenting another client's token must not get that far.
-/// </summary>
-/// <remarks>
-/// The other client here is a confidential client of the same host with no permission to introspect tokens of
-/// others, so it is turned away by ownership alone.
-/// </remarks>
+// Ownership is decided before any record of a token is read, as reading a superseded refresh token revokes its grant.
+// The other client may not introspect tokens of others, so ownership alone turns it away.
 public class TokenOwnershipTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>The client that presents tokens which are not its own.</summary>
     private const string OtherClientId = TestConstants.EmptyAllowlistClientId;
 
-    /// <summary>
-    /// A client that exchanges tokens and may not present those of others: the token exchange grant is the one place
-    /// the token endpoint reads a token another client was issued.
-    /// </summary>
+    // May exchange but not present others' tokens; token exchange is the one place another client's token is read
     private const string ExchangingClientId = TestConstants.UnrestrictedClientId;
 
     [Fact]
@@ -85,10 +74,7 @@ public class TokenOwnershipTests(TestFactory factory) : TestBase(factory)
         Assert.True((await RefreshAsync(client, discovery, active)).IsSuccessStatusCode, "The owner's grant was revoked.");
     }
 
-    /// <summary>
-    /// Token exchange reads a refresh token presented as the subject or the actor the same way, so another client
-    /// presenting a superseded one is refused and the owner's grant stays.
-    /// </summary>
+    // Token exchange reads a refresh token presented as the subject or the actor the same way
     [Theory]
     [InlineData(TokenRequest.Parameters.SubjectToken, TokenRequest.Parameters.SubjectTokenType)]
     [InlineData(TokenRequest.Parameters.ActorToken, TokenRequest.Parameters.ActorTokenType)]
@@ -157,10 +143,6 @@ public class TokenOwnershipTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(JsonWebTokenStatus.Unknown, status);
     }
 
-    /// <summary>
-    /// A grant whose first refresh token was rotated: the superseded token, the active one, and an access token of
-    /// the grant.
-    /// </summary>
     private static async Task<(string Superseded, string Active, string AccessToken)> RotatedGrantAsync(
         HttpClient client, DiscoveryDocument discovery)
     {
