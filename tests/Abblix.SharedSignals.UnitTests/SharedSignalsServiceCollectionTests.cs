@@ -28,12 +28,6 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the wiring: each role resolves whole from one call over the Security Events core, a
-/// host pre-registration wins over the package default, the missing prerequisite fails loudly
-/// naming it, and the SSF profile steps actually RUN inside the composed pipeline - proven by
-/// a verdict only they produce, not by their registrations existing.
-/// </summary>
 public class SharedSignalsServiceCollectionTests
 {
     private static SharedSignalsTransmitterOptions TransmitterOptions => new()
@@ -42,7 +36,6 @@ public class SharedSignalsServiceCollectionTests
         PollEndpointFactory = streamId => new Uri($"https://tr.example.com/ssf/poll/{streamId}"),
     };
 
-    /// <summary>A signer that keeps what it was handed, so a test can read what was minted.</summary>
     private sealed class RecordingSigner : ISecurityEventTokenSigner
     {
         public List<SecurityEventToken> Signed { get; } = [];
@@ -54,22 +47,8 @@ public class SharedSignalsServiceCollectionTests
         }
     }
 
-    /// <summary>Every SET is signed with the issuer the CONTAINER holds, not the one this call was handed.</summary>
-    /// <remarks>
-    /// <para>
-    /// The registration takes options as an argument and hands them over with TryAddSingleton, so a host
-    /// that registered its own instance first keeps it - which is the whole of what the parameter
-    /// documentation promises. Capturing the argument into the dispatcher would therefore sign every
-    /// token with a value no other reader of the container sees.
-    /// </para>
-    /// <para>
-    /// That disagreement is the loudest one this package can produce and the hardest to trace. The
-    /// stream configuration and the discovery document both carry the container's issuer, so a
-    /// conforming receiver checks "iss" against them (SSF 1.0 Section 7.2.2, and this library's own
-    /// StreamIssuerStep) and refuses every token - while this side records each POST as delivered.
-    /// Two logs, no shared identifier, and both of them describing a healthy system.
-    /// </para>
-    /// </remarks>
+    // A host's options win (TryAddSingleton). Signing with the captured argument, a receiver checking "iss"
+    // against the stream (SSF 1.0 Section 7.2.2) would refuse every token this side records as delivered.
     [Fact]
     public async Task TheIssuerIsResolved_NotCaptured()
     {
@@ -129,10 +108,6 @@ public class SharedSignalsServiceCollectionTests
         Assert.Equal(stream.Configuration.Issuer, minted.Issuer);
     }
 
-    /// <summary>
-    /// A delivery proxy no transport can use stops the host from starting, judged on the decisions the container
-    /// holds, rather than failing the first delivery.
-    /// </summary>
     [Theory]
     [InlineData("ftp://proxy.example.com", true)]
     [InlineData("http://proxy.example.com:3128", false)]
@@ -149,10 +124,7 @@ public class SharedSignalsServiceCollectionTests
         Assert.Equal(refused, failure is not null);
     }
 
-    /// <summary>
-    /// The proxy judged at startup is the one the delivery guard uses: that of the address policy the container
-    /// holds, which a host may register itself with decisions of its own.
-    /// </summary>
+    // The delivery guard uses the container's address policy, which a host may register with its own proxy.
     [Fact]
     public async Task AnUnusableProxyOfAHostsOwnAddressPolicy_IsRefusedAtStartup()
     {
@@ -166,10 +138,7 @@ public class SharedSignalsServiceCollectionTests
             .ValidateAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// The Security Events core plus the two deployment-knowledge seams a real host wires with
-    /// keys - faked here, because these tests measure wiring, not cryptography.
-    /// </summary>
+    // The signer and key resolver a real host wires with keys are faked: these tests are about wiring.
     private static IServiceCollection SecurityEventsBase()
     {
         var services = new ServiceCollection();
@@ -197,11 +166,7 @@ public class SharedSignalsServiceCollectionTests
         Assert.Same(hostStore, provider.GetRequiredService<IStreamStore>());
     }
 
-    /// <summary>
-    /// The claim deciding which instance delivers a stream is a default like the stores, and it is
-    /// the one a scaled-out deployment MUST replace - so a host's own must win here for the same
-    /// reason and by the same rule.
-    /// </summary>
+    // A scaled-out deployment MUST replace the default claim, so a host's own has to win.
     [Fact]
     public void Transmitter_ClaimsStreams_AndAHostLeaseWins()
     {
@@ -224,11 +189,7 @@ public class SharedSignalsServiceCollectionTests
         Assert.Same(hostLease, provider.GetRequiredService<IDeliveryLease>());
     }
 
-    /// <summary>
-    /// A transmitter with no issuer is refused before the stream management service exists, so before it writes a
-    /// status change or a verification throttle the receiver would never be told about. The options the host
-    /// registered first are the ones refused, since they are the ones every reader sees.
-    /// </summary>
+    // Refused before the service exists, so it writes nothing the receiver would never be told about.
     [Fact]
     public void AnEmptyIssuer_IsRefusedBeforeAnythingIsWritten()
     {
@@ -254,10 +215,8 @@ public class SharedSignalsServiceCollectionTests
     [Fact]
     public async Task Receiver_RunsTheSharedSignalsSteps_InsideTheComposedPipeline()
     {
-        // The proof is behavioral: a token carrying "sub" earns the Section 4.1.2 verdict only
-        // ForbidSubStep produces, and it earns it BEFORE any signature work - the token below
-        // has no valid signature, so reaching a signature error instead would mean the step is
-        // ordered wrong, and reaching success would mean it is not wired at all.
+        // The token has no valid signature: a signature error would mean ForbidSubStep is ordered after that
+        // work, success that it is not wired at all.
         var services = SecurityEventsBase().AddSharedSignalsReceiver(new SharedSignalsValidationOptions
         {
             StreamIssuer = "https://tr.example.com",
@@ -266,8 +225,6 @@ public class SharedSignalsServiceCollectionTests
 
         await using var provider = services.BuildServiceProvider();
 
-        // Resolved from the receiver's own profile: no other validator family exists, and the
-        // profile's key is the token kind this receiver validates.
         var validator = provider.GetRequiredKeyedService<ISecurityEventTokenValidator>(
             ValidationProfileKeys.SecurityEvent);
 
@@ -323,10 +280,7 @@ public class SharedSignalsServiceCollectionTests
         }
     }
 
-    /// <summary>
-    /// A structurally valid, unsigned SET-shaped token: enough for the parse and the cheap
-    /// unverified checks, nothing for the signature step.
-    /// </summary>
+    // Enough for the parse and the unverified checks, nothing for the signature step.
     private static string UnsignedToken(string payload)
     {
         const string header = """{"typ": "secevent+jwt", "alg": "none"}""";

@@ -20,11 +20,8 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// A receiver's delivery address is judged by the guard on the delivery client and nowhere else, so these rows go
-/// through the transmitter as a host wires it: the registered client, its real transport, and an origin on the
-/// loopback standing for the receiver.
-/// </summary>
+// The delivery client's guard alone judges a receiver's address, so these go through the registered client and
+// its real transport to a loopback origin.
 public class PushDeliveryAddressTests
 {
     private static StreamState StreamTo(Uri endpoint) => new()
@@ -42,16 +39,8 @@ public class PushDeliveryAddressTests
         },
     };
 
-    /// <summary>
-    /// A receiver whose name stands for an address inside the network is never connected to, the refusal is logged,
-    /// and the event stays queued; the same name permitted by the operator is connected to, which is what makes the
-    /// refusal the guard's and not a delivery that never happens.
-    /// </summary>
-    /// <remarks>
-    /// The permitted row connects to the loopback origin, which speaks no TLS and never answers the handshake, so the
-    /// delivery is cut off at a short deadline once connected and the event stays queued there too; what it reads is
-    /// the connection.
-    /// </remarks>
+    // The permitted row shows the refusal is the guard's. The origin never answers the TLS handshake, so that
+    // row is cut off at the deadline and only the connection is read.
     [Theory]
     [InlineData(false, 0)]
     [InlineData(true, 1)]
@@ -104,11 +93,7 @@ public class PushDeliveryAddressTests
             log.Entries.Any(entry => entry.EventId == LogEvents.Transmitter.ReceiverAddressRefused));
     }
 
-    /// <summary>
-    /// The logged refusal names where the receiver is, not its whole endpoint: a secret a receiver carries in the
-    /// user information, the path or the query of its endpoint never reaches the operator's log, which is written
-    /// on every pass.
-    /// </summary>
+    // A secret in the endpoint's user info, path or query must not reach the log, written on every pass.
     [Theory]
     [InlineData("https://169.254.169.254/{0}/events?token={0}")]
     [InlineData("https://{0}@169.254.169.254/events")]

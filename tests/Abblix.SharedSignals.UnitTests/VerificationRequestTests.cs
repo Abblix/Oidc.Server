@@ -13,9 +13,6 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the trigger-verification request body (SSF 1.0 Section 8.1.4.2).
-/// </summary>
 public class VerificationRequestTests
 {
     [Fact]

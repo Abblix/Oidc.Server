@@ -14,9 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// The transmitter's instruments for a test whose subject is not what they record.
-/// </summary>
+// For a test whose subject is not what the instruments record.
 internal static class TestInstruments
 {
     private static readonly IMeterFactory Meters =
