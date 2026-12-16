@@ -161,19 +161,6 @@ public class RedirectUriValidatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
     }
 
-    [Fact]
-    public async Task ValidateAsync_WithFragment_RequiresExactMatch()
-    {
-        var registeredUri = new Uri("https://client.example.com/callback#section");
-        var redirectUri = new Uri("https://client.example.com/callback#section");
-        var context = CreateContext(redirectUri, registeredUri);
-
-        var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
-
-        Assert.Null(result);
-        Assert.Equal(redirectUri, context.ValidRedirectUri);
-    }
-
     // RFC 6749 section 3.1.2: "The endpoint URI MUST NOT include a fragment component."
     // A fragment the registered URI lacks is refused, and so is user information it lacks.
     [Theory]
@@ -527,6 +514,21 @@ public class RedirectUriValidatorTests
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
         Assert.Equal(accepted, result == null);
+    }
+
+    // RFC 6749 section 3.1.2: the redirection endpoint URI MUST NOT include a fragment, also for a client
+    // the host's own store supplies.
+    [Theory]
+    [InlineData(ApplicationTypes.Web, "https://client.example.com/callback#section")]
+    [InlineData(ApplicationTypes.Native, "http://127.0.0.1:8080/callback#section")]
+    public async Task ValidateAsync_ARegisteredRedirectUriWithAFragment_IsRefused(string applicationType, string uri)
+    {
+        var context = CreateContextFor(applicationType, new Uri(uri), new Uri(uri));
+
+        var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
+
+        Assert.Equal(ErrorCodes.InvalidRequest, result?.Error);
+        Assert.Null(context.ValidRedirectUri);
     }
 
     // RFC 8252 section 7.3 allows the port to vary for native apps only, so a web client gets no allowance.
