@@ -22,11 +22,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 
-/// <remarks>
-/// A pending request stays in the store past its expiry, so a poll arriving late is answered expired_token. Its
-/// presence therefore no longer says it may be answered: one whose expiry has come is refused as one that is gone,
-/// and nothing is written, so no expired request becomes one a poll could redeem.
-/// </remarks>
+// An expired request stays stored so a late poll gets expired_token, so presence alone must not make it
+// answerable.
 public partial class AuthenticationCompletionHandlerTests
 {
     [Fact]
@@ -54,10 +51,7 @@ public partial class AuthenticationCompletionHandlerTests
         Assert.Equal(BackChannelAuthenticationStatus.Pending, expired.Status);
     }
 
-    /// <summary>
-    /// A late answer is told to the operator as what it is, an answer that came after the request expired, and not as
-    /// the refusal of a request that is not pending: the record still reads pending.
-    /// </summary>
+    // The record still reads Pending, so the log must say it expired rather than that it was not pending.
     [Fact]
     public async Task CompleteAuthenticationAsync_WhenTheStoredRequestHasExpired_LogsTheExpiry()
     {
@@ -92,11 +86,8 @@ public partial class AuthenticationCompletionHandlerTests
             Times.Never);
     }
 
-    /// <summary>
-    /// The request's expiry is the stored record's, whatever the host's copy names: the token endpoint judges an
-    /// approved request by the instant the record it reads carries, and the client was told expires_in when the
-    /// request arrived.
-    /// </summary>
+    // The token endpoint judges the record by its expiry, and the client was told expires_in,
+    // so the host's copy must not move it.
     [Fact]
     public async Task CompleteAuthenticationAsync_KeepsTheStoredExpiryOverTheHostsCopy()
     {

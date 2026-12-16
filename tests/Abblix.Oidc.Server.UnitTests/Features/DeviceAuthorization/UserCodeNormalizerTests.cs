@@ -14,22 +14,16 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DeviceAuthorization;
 
-/// <summary>
-/// Verifies user code canonicalization per the input-processing guidance in RFC 8628 Section 6.1:
-/// readability punctuation and out-of-alphabet characters are stripped, and case is folded only
-/// when the configured alphabet is single-case.
-/// </summary>
+// RFC 8628 section 6.1: strip punctuation and characters outside the alphabet; fold case only if it is single-case.
 public class UserCodeNormalizerTests
 {
     private const string Consonants = "BCDFGHJKLMNPQRSTVWXZ";
     private const string Digits = "0123456789";
 
     [Theory]
-    // Consonant (upper-only) alphabet: lowercase folds up, dashes and spaces are dropped.
     [InlineData(Consonants, "wdjb-mjht", "WDJBMJHT")]
     [InlineData(Consonants, "WDJB-MJHT", "WDJBMJHT")]
     [InlineData(Consonants, " wdjb mjht ", "WDJBMJHT")]
-    // Numeric alphabet is caseless: only dashes/spaces are dropped, digits preserved.
     [InlineData(Digits, "019-450-730", "019450730")]
     [InlineData(Digits, "019 450 730", "019450730")]
     public void Normalize_StripsPunctuationAndFoldsCaseForSingleCaseAlphabets(
@@ -47,9 +41,7 @@ public class UserCodeNormalizerTests
         // normalizer must preserve case and only drop characters outside the set.
         var normalizer = CreateNormalizer("aB");
 
-        // 'a' and 'B' are in the set and kept; the dash is dropped.
         Assert.Equal("aB", normalizer.Normalize("a-B"));
-        // 'A' and 'b' are NOT in the set (no case folding) and are dropped; 'a' survives.
         Assert.Equal("a", normalizer.Normalize("A-a-b"));
     }
 

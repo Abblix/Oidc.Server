@@ -30,10 +30,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.PushedAuthorization;
 
-/// <summary>
-/// Unit tests for <see cref="PushedAuthorizationRequestProcessorDecorator"/> verifying single-use
-/// enforcement of a pushed authorization <c>request_uri</c> per RFC 9126 section 6.
-/// </summary>
 public class PushedAuthorizationRequestProcessorDecoratorTests
 {
     private readonly Mock<IAuthorizationRequestProcessor> _inner;
@@ -92,9 +88,6 @@ public class PushedAuthorizationRequestProcessorDecoratorTests
             SessionPersistence = Abblix.Oidc.Server.Features.UserAuthentication.SessionPersistence.BrowserSession,
         };
 
-    /// <summary>
-    /// On a terminal success originating from a pushed request, the request_uri is consumed exactly once.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_SuccessWithPushedRequestUri_ConsumesRequestUri()
     {
@@ -109,10 +102,7 @@ public class PushedAuthorizationRequestProcessorDecoratorTests
         _storage.Verify(s => s.TryGetAsync(TestTenant.Matched, requestUri, true), Times.Once);
     }
 
-    /// <summary>
-    /// A success reached through the login page consumes both the request_uri it came back with and the one the
-    /// client pushed the request under, which would otherwise outlive the code.
-    /// </summary>
+    // Left unconsumed, the pushed request_uri would outlive the code.
     [Fact]
     public async Task ProcessAsync_SuccessThroughLoginPage_ConsumesPushedRequestUriToo()
     {
@@ -131,10 +121,7 @@ public class PushedAuthorizationRequestProcessorDecoratorTests
             Times.Once);
     }
 
-    /// <summary>
-    /// A code issued on the request_uri the flow began with still records the end of the flow: a page that flow
-    /// was sent to before is one of its pages all the same.
-    /// </summary>
+    // A page the flow was sent to before is still one of its pages, so the end is recorded here too.
     [Fact]
     public async Task ProcessAsync_SuccessOnRequestUriFlowBeganWith_RecordsFlowEnded()
     {
@@ -150,10 +137,6 @@ public class PushedAuthorizationRequestProcessorDecoratorTests
             Times.Once);
     }
 
-    /// <summary>
-    /// A page of a flow that already ended with a code, as a refresh of the page makes, is answered with an error
-    /// instead of the code it was issued, and the flow's request_uri is left to the request that ended it.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_SuccessOnPageOfEndedFlow_ReturnsInvalidRequestUri()
     {
@@ -172,11 +155,7 @@ public class PushedAuthorizationRequestProcessorDecoratorTests
         _storage.Verify(s => s.TryGetAsync(It.IsAny<TenantDefinition>(), It.IsAny<Uri>(), It.IsAny<bool>()), Times.Never);
     }
 
-    /// <summary>
-    /// Two pages of one flow reaching a code together end it once: one is answered with its code, the other with an
-    /// error. The other page runs whole inside this one's step on the record, whether that step reads the record or
-    /// claims it, so a registry that reads and then writes lets both through.
-    /// </summary>
+    // The other page runs inside this one's step on the record, so a registry that reads then writes fails.
     [Fact]
     public async Task ProcessAsync_TwoPagesOfOneFlowTogether_OneIsAnsweredWithACode()
     {
@@ -219,9 +198,6 @@ public class PushedAuthorizationRequestProcessorDecoratorTests
         Assert.Single(responses, response => response is AuthorizationError { Error: ErrorCodes.InvalidRequestUri });
     }
 
-    /// <summary>
-    /// A success on a non-pushed request (no request_uri) leaves storage untouched.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_SuccessWithoutPushedRequestUri_DoesNotConsume()
     {
@@ -233,11 +209,7 @@ public class PushedAuthorizationRequestProcessorDecoratorTests
         _storage.Verify(s => s.TryGetAsync(It.IsAny<TenantDefinition>(), It.IsAny<Uri>(), It.IsAny<bool>()), Times.Never);
     }
 
-    /// <summary>
-    /// A request coming back from the login or account-creation page and moving on to another page leaves the
-    /// request_uri of the page it came back from behind: the next page has a request_uri of its own, and the one it
-    /// came back with would otherwise let the end user's browser skip signing in again until it expires.
-    /// </summary>
+    // Left behind, the old page's request_uri would let the browser skip signing in again until it expires.
     [Fact]
     public async Task ProcessAsync_ReturnFromPromptedPageSentOnward_ConsumesRequestUri()
     {
@@ -251,10 +223,7 @@ public class PushedAuthorizationRequestProcessorDecoratorTests
         _storage.Verify(s => s.TryGetAsync(TestTenant.Matched, requestUri, true), Times.Once);
     }
 
-    /// <summary>
-    /// An interactive continuation (login / consent / account selection) leaves the request_uri in place so
-    /// the user agent can re-enter the authorization endpoint with the same URN.
-    /// </summary>
+    // The user agent re-enters the authorization endpoint with the same request_uri.
     [Fact]
     public async Task ProcessAsync_InteractiveContinuation_DoesNotConsume()
     {

@@ -17,9 +17,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientInformation;
 
-/// <summary>
-/// A request names a client by its id exactly, while no tenant holds two clients under ids that differ only in case.
-/// </summary>
 public class ClientIdComparisonTests
 {
     private static ReloadableClientInfoStorage Store() => new(
@@ -77,10 +74,6 @@ public class ClientIdComparisonTests
         Assert.Equal(ClientAbsence.Unknown, (await store.FindClientAsync(tenant, "APP")).GetFailure());
     }
 
-    /// <summary>
-    /// The settings coming to configure an id drop a registration held under it in another case, as the store first
-    /// builds the clients they configure.
-    /// </summary>
     [Fact]
     public async Task ARegistrationUnderAnIdTheSettingsComeToConfigureInAnotherCase_IsDropped()
     {

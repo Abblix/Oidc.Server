@@ -25,10 +25,6 @@ namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 
 public partial class AuthenticationCompletionHandlerTests
 {
-    /// <summary>
-    /// The end user refusing on their device leaves a poll client a denied request to read, and wakes
-    /// whoever is waiting on it.
-    /// </summary>
     [Fact]
     public async Task DenyAuthenticationAsync_PollMode_LeavesTheRequestDenied()
     {
@@ -51,10 +47,6 @@ public partial class AuthenticationCompletionHandlerTests
         notifier.Verify(n => n.NotifyStatusChangeAsync(AuthReqId, BackChannelAuthenticationStatus.Denied), Times.Once);
     }
 
-    /// <summary>
-    /// A ping client is told to come and read the denial, as it would be told about an approval, and only
-    /// once the denial is there to read.
-    /// </summary>
     [Fact]
     public async Task DenyAuthenticationAsync_PingMode_DeniesAndPings()
     {
@@ -91,9 +83,6 @@ public partial class AuthenticationCompletionHandlerTests
             Times.Once);
     }
 
-    /// <summary>
-    /// A push client is sent access_denied and the request is removed, since it will never come to read it.
-    /// </summary>
     [Fact]
     public async Task DenyAuthenticationAsync_PushMode_RemovesAndSendsAccessDenied()
     {
@@ -109,9 +98,6 @@ public partial class AuthenticationCompletionHandlerTests
         _tokenRequestProcessor.Verify(p => p.ProcessAsync(TestTenant.Matched, It.IsAny<ValidTokenRequest>()), Times.Never);
     }
 
-    /// <summary>
-    /// A request already answered, or gone, cannot be denied either, and nothing is written or sent.
-    /// </summary>
     [Theory]
     [InlineData(BackChannelAuthenticationStatus.Authenticated)]
     [InlineData(BackChannelAuthenticationStatus.Denied)]
@@ -128,11 +114,7 @@ public partial class AuthenticationCompletionHandlerTests
             Times.Never);
     }
 
-    /// <summary>
-    /// A push refusal that finds the request already taken - a delivery or another refusal got there first -
-    /// sends nothing, so the client is never told both that it has tokens and that it was refused, and the
-    /// host is told its refusal did not go through rather than that it did.
-    /// </summary>
+    // A taken request has had its answer, so a refusal on top would tell the client two opposite things.
     [Fact]
     public async Task DenyAuthenticationAsync_PushMode_WhenTheRequestWasAlreadyTaken_SendsNothingAndRefuses()
     {

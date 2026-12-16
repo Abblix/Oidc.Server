@@ -23,13 +23,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientInformation;
 
-/// <summary>
-/// RFC 7592 section 3 has a read "return all registered metadata about this client", and Appendix A.1 has "The
-/// client's current registration access token and client credentials (if applicable) MUST be included in the client
-/// information response". A tenant with a client secret encryption key keeps each secret it issues encrypted for its
-/// client, so a read returns it; a value moved to another client or tenant, read under a replaced key, or kept by a
-/// tenant without a key returns no secret, and a stored client written before the member existed reads unchanged.
-/// </summary>
+// RFC 7592 Appendix A.1: a client read response returns its credentials, so an issued secret is kept encrypted.
 public class ClientSecretEncryptionTests
 {
     private const string ClientId = "client-1";
@@ -123,10 +117,6 @@ public class ClientSecretEncryptionTests
         Assert.Null(await ReadSecretAsync(tenant, ClientHolding(new byte[40])));
     }
 
-    /// <summary>
-    /// A server serving dynamic client registration refuses a tenant without the key, naming the setting, since a
-    /// client reading its registration is given its secret back; a server not serving it lets the tenant through.
-    /// </summary>
     [Theory]
     [InlineData(true, false, true)]
     [InlineData(true, true, false)]
@@ -148,9 +138,6 @@ public class ClientSecretEncryptionTests
             failure => failure.Contains(nameof(TenantDefinition.ClientSecretEncryption), StringComparison.Ordinal)));
     }
 
-    /// <summary>
-    /// A secret stored by 3.0 carries no encrypted value: its JSON reads unchanged, and a read answers without it.
-    /// </summary>
     [Fact]
     public async Task ASecretStoredBeforeTheMemberExisted_ReadsUnchangedAndIsNotReturned()
     {
