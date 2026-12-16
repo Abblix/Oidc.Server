@@ -21,11 +21,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.RequestFetching;
 
-/// <summary>
-/// Unit tests for <see cref="RequestObjectFetchAdapter"/> verifying the OIDC Core section 6.1 rule:
-/// response_type and client_id passed in the OAuth request syntax must match the values inside
-/// the request object when the object carries them.
-/// </summary>
 public class RequestObjectFetchAdapterTests
 {
     private const string ClientId = "client-1";
@@ -42,10 +37,8 @@ public class RequestObjectFetchAdapterTests
         _adapter = new RequestObjectFetchAdapter(_requestObjectFetcher.Object);
     }
 
-    /// <summary>
-    /// OpenID Connect Core section 6.1 has the client_id outside the request object too, so the object is fetched for
-    /// the client it names, whose profile then bounds every layer of the object before it is read.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 6.1 keeps client_id outside the object too, so it is fetched for
+    // that client, whose profile bounds every layer of the object before it is read.
     [Fact]
     public async Task FetchAsync_HandsTheFetcherTheClientTheRequestNames()
     {
@@ -60,10 +53,8 @@ public class RequestObjectFetchAdapterTests
             Times.Once);
     }
 
-    /// <summary>
-    /// The object is merged over the request as received, so an unsecured object that leaves its client_id out keeps
-    /// the one beside it, as OpenID Connect Core 1.0 section 6.1 admits ("if present").
-    /// </summary>
+    // OpenID Connect Core 1.0 section 6.1 lets an unsecured object omit client_id ("if present"),
+    // so it is merged over the request as received.
     [Fact]
     public async Task FetchAsync_MergesTheObjectOverTheRequestAsReceived()
     {
@@ -78,12 +69,8 @@ public class RequestObjectFetchAdapterTests
             Times.Once);
     }
 
-    /// <summary>
-    /// RFC 9101 section 6.3: "The client ID values in the "client_id" request parameter and in the Request Object
-    /// "client_id" claim MUST be identical", which reaches a signed object only: section 5 admits "JWS signed" objects
-    /// alone, and OpenID Connect Core 1.0 section 6.1 has the client_id outside an unsecured one "match those in the
-    /// Request Object, if present".
-    /// </summary>
+    // RFC 9101 section 6.3 requires identical client_id values, which binds signed objects only (section 5).
+    // OpenID Connect Core 1.0 section 6.1 asks an unsecured one to match only "if present".
     [Theory]
     [InlineData(SigningAlgorithms.RS256, false, true)]
     [InlineData(SigningAlgorithms.RS256, true, false)]
@@ -96,10 +83,8 @@ public class RequestObjectFetchAdapterTests
         Assert.Equal(refused, whyRefused(RequestObject(algorithm, namesClient)) is not null);
     }
 
-    /// <summary>
-    /// RFC 9126 section 3 step 3: a pushed request is rejected "if the authenticated "client_id" does not match the
-    /// "client_id" claim in the Request Object", an unsecured object included.
-    /// </summary>
+    // RFC 9126 section 3 step 3: a pushed request is rejected when the object's client_id does not match
+    // the authenticated one, an unsecured object included.
     [Theory]
     [InlineData(SigningAlgorithms.RS256, false, true)]
     [InlineData(SigningAlgorithms.RS256, true, false)]
@@ -114,9 +99,6 @@ public class RequestObjectFetchAdapterTests
         Assert.Equal(refused, whyRefused(RequestObject(algorithm, namesClient)) is not null);
     }
 
-    /// <summary>
-    /// The rule <paramref name="adapter"/> hands the fetcher to judge the validated request object by.
-    /// </summary>
     private async Task<Func<JsonWebToken, string?>> RuleHandedToTheFetcherAsync(RequestObjectFetchAdapter adapter)
     {
         Func<JsonWebToken, string?>? captured = null;
@@ -159,12 +141,8 @@ public class RequestObjectFetchAdapterTests
                 It.IsAny<Func<ClientInfo, string?>?>(), It.IsAny<string[]>(), It.IsAny<Func<JsonWebToken, string?>>()))
             .ReturnsAsync(merged);
 
-    /// <summary>
-    /// RFC 9101 section 5: "client_id REQUIRED. OAuth 2.0 [RFC6749] "client_id". The value MUST match the "request" or
-    /// "request_uri" Request Object's (Section 2.1) "client_id"." A request carrying an object but no client_id beside
-    /// it is refused with invalid_request before the object is read, as section 6.3 has a failed client ID check
-    /// answered under RFC 6749.
-    /// </summary>
+    // RFC 9101 section 5 makes client_id REQUIRED beside the object, and section 6.3 answers a failed
+    // client ID check under RFC 6749, hence invalid_request before the object is read.
     [Fact]
     public async Task FetchAsync_ARequestObjectWithoutAnOuterClientId_IsRefusedUnread()
     {
@@ -190,10 +168,7 @@ public class RequestObjectFetchAdapterTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// OIDC Core section 6.1: a request object carrying a different client_id than the OAuth request
-    /// syntax must be rejected - otherwise the object could silently swap the client identity.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 6.1: another client_id in the object would silently swap the client.
     [Fact]
     public async Task FetchAsync_ClientIdMismatch_ReturnsError()
     {
@@ -206,10 +181,7 @@ public class RequestObjectFetchAdapterTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// OIDC Core section 6.1: the same matching rule applies to response_type - a request object must not
-    /// silently switch the flow relative to what the plain OAuth parameters declared.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 6.1 covers response_type too: the object must not switch the flow.
     [Fact]
     public async Task FetchAsync_ResponseTypeMismatch_ReturnsError()
     {
@@ -222,9 +194,6 @@ public class RequestObjectFetchAdapterTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// A prompt value the request model does not declare is refused inside a request object as it is in the query.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_UnsupportedPrompt_ReturnsInvalidRequest()
     {
@@ -236,11 +205,8 @@ public class RequestObjectFetchAdapterTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// Strict request object processing (RFC 9101 section 6.3) rebuilds the request from the object alone, so the
-    /// fetcher returns it without the <c>request</c> parameter that carried the object. The result still names the
-    /// object it came from, or a client required to sign its request objects is refused for sending one.
-    /// </summary>
+    // RFC 9101 section 6.3 processing returns the request without "request"; the result must still name
+    // the object, or a client required to sign its request objects is refused.
     [Fact]
     public async Task FetchAsync_RequestRebuiltFromObjectAlone_KeepsTheRequestObject()
     {
@@ -252,9 +218,6 @@ public class RequestObjectFetchAdapterTests
         Assert.Equal(RequestJwt, fetched.Request);
     }
 
-    /// <summary>
-    /// The object carried on is the one the fetcher validated, never a <c>request</c> member inside its payload.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_RequestMemberInsideObject_KeepsTheValidatedObject()
     {
@@ -266,10 +229,8 @@ public class RequestObjectFetchAdapterTests
         Assert.Equal(RequestJwt, fetched.Request);
     }
 
-    /// <summary>
-    /// A request read back from storage had its object applied before it was stored, and carries what the server set
-    /// since, such as the DPoP key its code is bound to. It passes as stored, the object not applied again.
-    /// </summary>
+    // A stored request had its object applied already and carries what the server set since,
+    // such as the DPoP key its code is bound to, so it passes as stored.
     [Fact]
     public async Task FetchAsync_RequestReadBackFromStorage_PassesAsStored()
     {
@@ -286,10 +247,7 @@ public class RequestObjectFetchAdapterTests
         _requestObjectFetcher.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// A request object both rebinding the response type and carrying an unsupported prompt is refused for the
-    /// rebinding, the graver of the two faults.
-    /// </summary>
+    // Of the two faults, rebinding the response type is the graver one.
     [Fact]
     public async Task FetchAsync_ResponseTypeMismatchAndUnsupportedPrompt_ReturnsTheMismatch()
     {

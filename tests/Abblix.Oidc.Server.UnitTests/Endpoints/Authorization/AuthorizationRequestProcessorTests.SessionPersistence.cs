@@ -16,10 +16,7 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
 public partial class AuthorizationRequestProcessorTests
 {
-    /// <summary>
-    /// The response carries how the session it was issued under is kept, which the session management cookie written
-    /// beside it is given.
-    /// </summary>
+    // The session management cookie written beside the response is given how the session is kept.
     [Fact]
     public async Task ProcessAsync_CarriesHowTheSessionIsKept()
     {

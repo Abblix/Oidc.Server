@@ -34,10 +34,6 @@ using Abblix.Oidc.Server.Features.ReusePrevention;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
-/// <summary>
-/// Unit tests for <see cref="AuthorizationRequestProcessor"/> verifying authorization
-/// request processing logic per OAuth 2.0 and OIDC specifications.
-/// </summary>
 public partial class AuthorizationRequestProcessorTests
 {
     private readonly Mock<IAuthSessionService> _authSessionService;
@@ -62,10 +58,8 @@ public partial class AuthorizationRequestProcessorTests
         _identityTokenService = new Mock<IIdentityTokenService>(MockBehavior.Strict);
         _authorizationDetailsPolicy = new Mock<IAuthorizationDetailsPolicy>(MockBehavior.Strict);
 
-        // The processor reaches the policy only through the backstop, which asks the GRANTED-phase
-        // question (RFC 9396 section 7.1). For these tests the granted set is already a valid
-        // narrowing, so the policy passes it through unchanged; escalation and failure cases are
-        // covered in ConsentConstraintEnforcerTests against the real enforcer.
+        // The backstop asks the policy the granted-phase question (RFC 9396 section 7.1).
+        // Passing the set through unchanged stands for an already valid narrowing.
         _authorizationDetailsPolicy
             .Setup(p => p.ApplyGrantedAsync(
                 TestTenant.Matched,
@@ -79,20 +73,16 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(c => c.IsSessionRefusedAsync(TestTenant.Matched, It.IsAny<AuthSession>()))
             .ReturnsAsync(false);
 
-        // A real ConsentConstraintEnforcer (not a mock) so the anti-escalation backstop is
-        // exercised end-to-end through the processor - granted scopes/resources that exceed the
-        // request must throw before the grant is built.
         _sessionClients
             .Setup(r => r.GetClientsAsync(TestTenant.Matched, It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
+        // A real enforcer, not a mock, so a grant exceeding the request is refused
+        // through the processor before the grant is built.
         _processor = ProcessorWith(new ConsentConstraintEnforcer(
             NullLogger<ConsentConstraintEnforcer>.Instance, _authorizationDetailsPolicy.Object));
     }
 
-    /// <summary>
-    /// The processor over this fixture's collaborators and the consent backstop given.
-    /// </summary>
     private AuthorizationRequestProcessor ProcessorWith(IConsentConstraintEnforcer consentConstraintEnforcer)
         => ProcessorWith(
             consentConstraintEnforcer,
@@ -102,10 +92,7 @@ public partial class AuthorizationRequestProcessorTests
                 new IdTokenResponseBuilder(_identityTokenService.Object),
             ]);
 
-    /// <summary>
-    /// The processor over this fixture's collaborators, with the response builders in the order given, which is the
-    /// order a host's registrations put them in.
-    /// </summary>
+    // The builders run in the order given, which is the order of a host's registrations.
     private AuthorizationRequestProcessor ProcessorWith(
         IConsentConstraintEnforcer consentConstraintEnforcer,
         IAuthorizationResponseBuilder[] responseBuilders)

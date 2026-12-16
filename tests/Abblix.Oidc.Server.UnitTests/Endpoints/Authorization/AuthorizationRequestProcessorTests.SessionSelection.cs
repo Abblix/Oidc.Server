@@ -22,36 +22,21 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
 public partial class AuthorizationRequestProcessorTests
 {
-    /// <summary>
-    /// Verifies login_required error when no sessions exist and prompt=none.
-    /// Per OIDC, prompt=none forbids user interaction, so login cannot be prompted.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithNoSessionsAndPromptNone_ShouldReturnLoginRequired()
     {
-        // Arrange
         var request = CreateRequest(prompt: [Prompts.None]);
 
         _authSessionService
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(AsyncEnumerable.Empty<AuthSession>());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         var error = Assert.IsType<AuthorizationError>(result);
         Assert.Equal(ErrorCodes.LoginRequired, error.Error);
     }
 
-    /// <summary>
-    /// A hint naming one of several logged-in end users picks that one, instead of refusing the choice.
-    /// </summary>
-    /// <remarks>
-    /// This is the case the parameter exists for. Ignore the hint and two sessions leave the server unable
-    /// to choose, so it refuses with <c>account_selection_required</c> even though the request said which
-    /// end user it meant.
-    /// </remarks>
     [Fact]
     public async Task ProcessAsync_WithPromptNoneAndAHintNamingOneOfTwoSessions_UsesThatOne()
     {
@@ -61,18 +46,15 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { Session("user_1"), Session("user_2") }.ToAsyncEnumerable());
 
-        // Captured rather than asserted on the outcome. "Not an error" would hold equally if the server had
-        // picked the other session, which is the failure this test exists for - so what it asserts is which
-        // end user the request went on to be answered for.
+        // Captured rather than judged on the outcome: "not an error" would hold equally if the server had
+        // picked the other session.
         AuthSession? chosen = null;
         _consentsProvider
             .Setup(p => p.GetUserConsentsAsync(TestTenant.Matched, request, It.IsAny<AuthSession>()))
             .Callback((TenantDefinition _, ValidAuthorizationRequest _, AuthSession session) => chosen = session)
             .ReturnsAsync(new UserConsents
             {
-                // Pending consent stops the flow right after the session was chosen, which is all this
-                // test is about. Carrying on to a code would mean stubbing the rest of the pipeline to
-                // measure something none of it decides.
+                // Pending consent stops the flow right after the session is chosen, which is all this test is about
                 Pending = new ConsentDefinition([new ScopeDefinition(Scopes.OpenId)], []),
             });
 
@@ -86,15 +68,8 @@ public partial class AuthorizationRequestProcessorTests
         Assert.Equal(ErrorCodes.ConsentRequired, error.Error);
     }
 
-    /// <summary>
-    /// And a hint naming nobody who is logged in is refused rather than answered for somebody else.
-    /// </summary>
-    /// <remarks>
-    /// OpenID Connect Core 1.0 Section 3.1.2.1: if the end user the ID Token identifies is not already
-    /// logged in and is not logged in as a result of the request, the server "MUST return an error, such as
-    /// login_required". Ignore the hint and this request is answered instead - and with one of the two
-    /// sessions revoked, answered silently for the account the client never asked about.
-    /// </remarks>
+    // OpenID Connect Core 1.0 section 3.1.2.1: if the end user the ID Token identifies is not logged
+    // in, the server "MUST return an error, such as login_required".
     [Fact]
     public async Task ProcessAsync_WithPromptNoneAndAHintNamingNobodyLoggedIn_ShouldReturnLoginRequired()
     {
@@ -110,12 +85,7 @@ public partial class AuthorizationRequestProcessorTests
         Assert.Equal(ErrorCodes.LoginRequired, error.Error);
     }
 
-    /// <summary>
-    /// Without a hint the same two sessions still refuse, which is what says
-    /// <see cref="ProcessAsync_WithPromptNoneAndAHintNamingOneOfTwoSessions_UsesThatOne"/> and
-    /// <see cref="ProcessAsync_WithPromptNoneAndAHintNamingNobodyLoggedIn_ShouldReturnLoginRequired"/> measure the
-    /// hint and not some other change to how sessions are counted.
-    /// </summary>
+    // Control for the hint tests: without a hint the same two sessions still refuse.
     [Fact]
     public async Task ProcessAsync_WithPromptNoneAndNoHint_StillRefusesToChoose()
     {
@@ -131,14 +101,7 @@ public partial class AuthorizationRequestProcessorTests
         Assert.Equal(ErrorCodes.AccountSelectionRequired, error.Error);
     }
 
-    /// <summary>
-    /// A hint differing from a logged-in subject only in case names somebody else.
-    /// </summary>
-    /// <remarks>
-    /// A subject is an opaque identifier, compared octet for octet, and a host is free to mint two that
-    /// differ only in case. Nothing else in this suite visits the distinction, so relaxing the comparison to
-    /// ignore case would otherwise leave every test green.
-    /// </remarks>
+    // A subject is an opaque identifier compared exactly, and a host may mint two differing only in case
     [Fact]
     public async Task ProcessAsync_WithAHintDifferingOnlyInCase_ShouldReturnLoginRequired()
     {
@@ -157,58 +120,42 @@ public partial class AuthorizationRequestProcessorTests
     private static AuthSession Session(string subject)
         => new(subject, $"session-of-{subject}", TimeProvider.System.GetUtcNow(), "local");
 
-    /// <summary>
-    /// Initiating User Registration via OpenID Connect 1.0: prompt=create yields the registration signal
-    /// even when no session exists. Without its own arm the value falls through to the generic no-session
-    /// branch and the host sees an ordinary login request, losing the registration intent.
-    /// </summary>
+    // Initiating User Registration via OpenID Connect 1.0: without its own arm, prompt=create reads as
+    // an ordinary login and the registration intent is lost.
     [Fact]
     public async Task ProcessAsync_WithPromptCreate_NoSessions_ShouldReturnRegistrationRequired()
     {
-        // Arrange
         var request = CreateRequest(prompt: [Prompts.Create]);
 
         _authSessionService
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(AsyncEnumerable.Empty<AuthSession>());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.IsType<RegistrationRequired>(result);
     }
 
-    /// <summary>
-    /// Initiating User Registration via OpenID Connect 1.0: the registration experience is shown
-    /// regardless of whether the user is currently logged in - an existing session must not make
-    /// the request proceed as a normal authentication.
-    /// </summary>
+    // Initiating User Registration via OpenID Connect 1.0: registration is shown even with a session.
     [Fact]
     public async Task ProcessAsync_WithPromptCreate_ExistingSession_ShouldReturnRegistrationRequired()
     {
-        // Arrange
         var request = CreateRequest(prompt: [Prompts.Create]);
 
         _authSessionService
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { CreateAuthSession() }.ToAsyncEnumerable());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.IsType<RegistrationRequired>(result);
     }
 
-    /// <summary>
-    /// Verifies that when the request omits max_age, the client's registered default_max_age is
-    /// applied (OIDC Core section 2 / section 3.1.2.1): a session older than default_max_age is filtered out.
-    /// </summary>
+    // OpenID Connect Dynamic Client Registration 1.0 section 2: default_max_age applies when the
+    // request omits max_age.
     [Fact]
     public async Task ProcessAsync_WithoutMaxAge_AppliesClientDefaultMaxAge()
     {
-        // Arrange - request has no max_age; the client registered default_max_age = 5 minutes.
         var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         _timeProvider.SetUtcNow(now);
         var request = CreateRequest(prompt: [Prompts.None], defaultMaxAge: TimeSpan.FromMinutes(5));
@@ -218,22 +165,17 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { staleSession }.ToAsyncEnumerable());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert - the stale session is filtered by the default_max_age fallback, leaving none.
         var error = Assert.IsType<AuthorizationError>(result);
         Assert.Equal(ErrorCodes.LoginRequired, error.Error);
     }
 
-    /// <summary>
-    /// Verifies that when the request omits acr_values, the client's registered default_acr_values
-    /// is applied (OIDC Core section 2): a session whose ACR is not among them is filtered out.
-    /// </summary>
+    // OpenID Connect Dynamic Client Registration 1.0 section 2: default_acr_values apply when the
+    // request omits acr_values.
     [Fact]
     public async Task ProcessAsync_WithoutAcrValues_AppliesClientDefaultAcrValues()
     {
-        // Arrange - request has no acr_values; the client registered default_acr_values = ["high"].
         var request = CreateRequest(prompt: [Prompts.None], defaultAcrValues: ["high"]);
         var session = CreateAuthSession("s1", acr: "low");
 
@@ -241,22 +183,15 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { session }.ToAsyncEnumerable());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert - the session's ACR does not match the default, so it is filtered, leaving none.
         var error = Assert.IsType<AuthorizationError>(result);
         Assert.Equal(ErrorCodes.LoginRequired, error.Error);
     }
 
-    /// <summary>
-    /// Verifies account_selection_required error when multiple sessions exist and prompt=none.
-    /// Per OIDC, user cannot be prompted to select account when prompt=none.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithMultipleSessionsAndPromptNone_ShouldReturnAccountSelectionRequired()
     {
-        // Arrange
         var request = CreateRequest(prompt: [Prompts.None]);
         var sessions = new[] { CreateAuthSession("s1"), CreateAuthSession("s2") };
 
@@ -264,46 +199,33 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(sessions.ToAsyncEnumerable());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         var error = Assert.IsType<AuthorizationError>(result);
         Assert.Equal(ErrorCodes.AccountSelectionRequired, error.Error);
     }
 
-    /// <summary>
-    /// Verifies LoginRequired response when no sessions exist.
-    /// Per OIDC, user must authenticate when no valid session exists. The request is the one sent, stamped with the
-    /// moment the server sent the end user to log in, though it asks for no login.
-    /// </summary>
+    // The request comes back as sent, stamped with the moment the end user was sent to log in, though
+    // it asks for no login.
     [Fact]
     public async Task ProcessAsync_WithNoSessions_ShouldReturnLoginRequired()
     {
-        // Arrange
         var request = CreateRequest();
 
         _authSessionService
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(AsyncEnumerable.Empty<AuthSession>());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         var loginRequired = Assert.IsType<LoginRequired>(result);
         Assert.Equal(request.Model with { Prompted = loginRequired.Model.Prompted }, loginRequired.Model);
         Assert.Equal(_timeProvider.GetUtcNow(), loginRequired.Model.Prompted![Prompts.Login]);
     }
 
-    /// <summary>
-    /// Verifies LoginRequired response when prompt=login.
-    /// Per OIDC, prompt=login forces reauthentication even with existing session.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithPromptLogin_ShouldReturnLoginRequired()
     {
-        // Arrange
         var request = CreateRequest(prompt: [Prompts.Login]);
         var session = CreateAuthSession();
 
@@ -311,17 +233,12 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { session }.ToAsyncEnumerable());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.IsType<LoginRequired>(result);
     }
 
-    /// <summary>
-    /// Sending the end user to log in or to create an account stamps the request with the moment it did, so the
-    /// request coming back from that page can tell a session opened for it from one that was already there.
-    /// </summary>
+    // The stamp lets the returning request tell a session opened for it from one already there.
     [Theory]
     [InlineData(Prompts.Login)]
     [InlineData(Prompts.Create)]
@@ -337,10 +254,6 @@ public partial class AuthorizationRequestProcessorTests
         Assert.Equal(_timeProvider.GetUtcNow(), result.Model.Prompted![prompt]);
     }
 
-    /// <summary>
-    /// A request coming back from the login or account-creation page with a session opened after the server sent
-    /// the end user there proceeds with that session instead of sending the end user there again.
-    /// </summary>
     [Theory]
     [InlineData(Prompts.Login)]
     [InlineData(Prompts.Create)]
@@ -368,10 +281,6 @@ public partial class AuthorizationRequestProcessorTests
         Assert.IsType<SuccessfullyAuthenticated>(result);
     }
 
-    /// <summary>
-    /// Of two sessions, the one opened since the end user was sent away is the one the request proceeds with,
-    /// rather than the end user being asked to choose between it and one opened before.
-    /// </summary>
     [Fact]
     public async Task PromptLogin_WithSessionsOpenedBeforeAndSince_ProceedsWithSessionSince()
     {
@@ -399,11 +308,8 @@ public partial class AuthorizationRequestProcessorTests
         Assert.Equal(since.SessionId, Assert.IsType<SuccessfullyAuthenticated>(result).SessionId);
     }
 
-    /// <summary>
-    /// A session opened in the same second the end user was sent away counts as opened for the request: the
-    /// moment a session was authenticated is kept to the second, so a finer comparison would send back an end
-    /// user who logged in at once.
-    /// </summary>
+    // The moment of authentication is kept to the second, so a finer comparison would send back an end
+    // user who logged in at once.
     [Fact]
     public async Task PromptLogin_WithSessionOpenedInSameSecond_Proceeds()
     {
@@ -428,10 +334,6 @@ public partial class AuthorizationRequestProcessorTests
         Assert.IsType<SuccessfullyAuthenticated>(result);
     }
 
-    /// <summary>
-    /// A request coming back with only a session opened before the server sent the end user away still asks for
-    /// login or account creation: that session is not the one the client asked for.
-    /// </summary>
     [Theory]
     [InlineData(Prompts.Login, typeof(LoginRequired))]
     [InlineData(Prompts.Create, typeof(RegistrationRequired))]
@@ -449,14 +351,9 @@ public partial class AuthorizationRequestProcessorTests
         Assert.IsType(expected, result);
     }
 
-    /// <summary>
-    /// Verifies AccountSelectionRequired when multiple sessions exist.
-    /// User must select which session to use for authorization.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithMultipleSessions_ShouldReturnAccountSelectionRequired()
     {
-        // Arrange
         var request = CreateRequest();
         var sessions = new[] { CreateAuthSession("s1"), CreateAuthSession("s2"), CreateAuthSession("s3") };
 
@@ -464,23 +361,16 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(sessions.ToAsyncEnumerable());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         var accountSelection = Assert.IsType<AccountSelectionRequired>(result);
         Assert.Equal(3, accountSelection.Users.Length);
         Assert.Equal(sessions, accountSelection.Users);
     }
 
-    /// <summary>
-    /// Verifies AccountSelectionRequired when prompt=select_account.
-    /// Per OIDC, prompt=select_account forces account selection even with single session.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithPromptSelectAccount_ShouldReturnAccountSelectionRequired()
     {
-        // Arrange
         var request = CreateRequest(prompt: [Prompts.SelectAccount]);
         var session = CreateAuthSession();
 
@@ -488,22 +378,15 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { session }.ToAsyncEnumerable());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         var accountSelection = Assert.IsType<AccountSelectionRequired>(result);
         Assert.Single(accountSelection.Users);
     }
 
-    /// <summary>
-    /// Verifies session filtering by max_age parameter.
-    /// Per OIDC, sessions older than max_age must be excluded.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithMaxAge_ShouldFilterOldSessions()
     {
-        // Arrange
         var now = _timeProvider.GetUtcNow();
         var maxAge = TimeSpan.FromMinutes(30);
         var request = CreateRequest(maxAge: maxAge);
@@ -515,7 +398,6 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { oldSession, recentSession }.ToAsyncEnumerable());
 
-        // Act - should trigger LoginRequired because old session filtered out, leaving 1 recent session
         var consents = CreateConsents();
 
         _consentsProvider
@@ -531,19 +413,13 @@ public partial class AuthorizationRequestProcessorTests
 
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert - recent session should be used
         var success = Assert.IsType<SuccessfullyAuthenticated>(result);
         Assert.NotNull(success.Code);
     }
 
-    /// <summary>
-    /// Verifies session filtering by ACR values.
-    /// Per OIDC, only sessions matching requested ACR values should be used.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithAcrValues_ShouldFilterByAcr()
     {
-        // Arrange
         var request = CreateRequest(acrValues: ["acr:high", "acr:medium"]);
 
         var lowAcrSession = CreateAuthSession("low", acr: "acr:low");
@@ -566,22 +442,15 @@ public partial class AuthorizationRequestProcessorTests
                 request.ClientInfo.AuthorizationCodeExpiresIn))
             .ReturnsAsync("code");
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert - high ACR session should be used
         Assert.IsType<SuccessfullyAuthenticated>(result);
         _consentsProvider.Verify(p => p.GetUserConsentsAsync(TestTenant.Matched, request, highAcrSession), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies prompt=none with single valid session succeeds.
-    /// When prompt=none and exactly one session exists with all consents granted, authorization succeeds.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithPromptNoneAndSingleSession_ShouldSucceed()
     {
-        // Arrange
         var request = CreateRequest(prompt: [Prompts.None]);
         var session = CreateAuthSession();
         var consents = CreateConsents();
@@ -601,21 +470,14 @@ public partial class AuthorizationRequestProcessorTests
                 request.ClientInfo.AuthorizationCodeExpiresIn))
             .ReturnsAsync("code");
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.IsType<SuccessfullyAuthenticated>(result);
     }
 
-    /// <summary>
-    /// Verifies max_age parameter filters all sessions when all are too old.
-    /// When max_age excludes all sessions, LoginRequired should be returned.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithMaxAgeExcludingAllSessions_ShouldReturnLoginRequired()
     {
-        // Arrange
         var now = _timeProvider.GetUtcNow();
         var maxAge = TimeSpan.FromMinutes(30);
         var request = CreateRequest(maxAge: maxAge);
@@ -627,21 +489,14 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { oldSession1, oldSession2 }.ToAsyncEnumerable());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.IsType<LoginRequired>(result);
     }
 
-    /// <summary>
-    /// Verifies ACR filtering excludes all sessions when none match.
-    /// When requested ACR values don't match any session, LoginRequired should be returned.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithAcrValuesExcludingAllSessions_ShouldReturnLoginRequired()
     {
-        // Arrange
         var request = CreateRequest(acrValues: ["acr:high", "acr:medium"]);
 
         var lowAcrSession1 = CreateAuthSession("low1", acr: "acr:low");
@@ -651,10 +506,8 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { lowAcrSession1, lowAcrSession2 }.ToAsyncEnumerable());
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.IsType<LoginRequired>(result);
     }
 }
