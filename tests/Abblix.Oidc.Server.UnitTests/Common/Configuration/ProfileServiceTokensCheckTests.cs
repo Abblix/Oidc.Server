@@ -17,13 +17,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// FAPI 1.0 Part 2 section 8.6: "For JWS, both clients and authorization servers shall use PS256 or ES256 algorithms",
-/// and FAPI 2.0 section 5.4.1 has the server use PS256, ES256 or EdDSA "when creating or processing JWTs". The tokens
-/// the server signs for itself - access, refresh, registration access and initial access tokens - take the algorithm
-/// the deployment configures, so a tenant where such a profile is in force is refused at startup while one of those
-/// is signed with another.
-/// </summary>
+// FAPI 1.0 Part 2 section 8.6 (PS256 or ES256) and FAPI 2.0 section 5.4.1 (also EdDSA) bind the
+// tokens the server signs for itself, with the algorithm the deployment configures.
 public class ProfileServiceTokensCheckTests
 {
     private static OidcOptions OptionsSigningWith(string algorithm)
@@ -42,10 +37,6 @@ public class ProfileServiceTokensCheckTests
         Clients = clients,
     }.ToTenant();
 
-    /// <summary>
-    /// A tenant holding its clients to FAPI 1.0 Advanced at the RS256 default is refused, one naming each token's
-    /// algorithm, and the same tenant signing with PS256 is not.
-    /// </summary>
     [Fact]
     public void AFapiTenant_SigningItsOwnTokensRs256_IsRefused()
     {
@@ -55,10 +46,8 @@ public class ProfileServiceTokensCheckTests
         Assert.Empty(check.Check([Tenant(ClientSecurityProfile.Fapi1Advanced)], OptionsSigningWith(SigningAlgorithms.PS256)));
     }
 
-    /// <summary>
-    /// A tenant held to no profile is refused as well where one of its clients names one, since that client's access
-    /// tokens are signed with the deployment's algorithm; a tenant with no such client keeps RS256.
-    /// </summary>
+    // A client naming a profile has its access tokens signed with the deployment's algorithm, so it
+    // holds the tenant to that profile too.
     [Fact]
     public void AClientNamingAFapiProfile_HoldsTheTenantsOwnTokensToIt()
     {
@@ -69,12 +58,8 @@ public class ProfileServiceTokensCheckTests
         Assert.Empty(check.Check([Tenant(ClientSecurityProfile.None, new ClientInfo("plain"))], new OidcOptions()));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.6.1 forbids RSA1_5 for any JWE, and a service token is encrypted unless its Encrypt is
-    /// false: with the algorithm named RSA1_5 a FAPI tenant is refused; turning encryption off, or naming RSA-OAEP-256,
-    /// is not. A tenant key declaring RSA1_5 with no algorithm named is not this check's to refuse: the formatter passes
-    /// such a key over where the profile forbids it.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6.1 forbids RSA1_5 for any JWE. A tenant key declaring it with no
+    // algorithm named is left to the formatter, which passes such a key over.
     [Theory]
     [InlineData(null, EncryptionAlgorithms.KeyManagement.Rsa1_5, false, true)]
     [InlineData(true, EncryptionAlgorithms.KeyManagement.Rsa1_5, false, true)]

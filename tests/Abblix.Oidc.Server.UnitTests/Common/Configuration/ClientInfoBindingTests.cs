@@ -15,22 +15,13 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// Pins what a host needs in order to keep its client registry in configuration: what the file says
-/// is what the client gets. The configuration binder adds to a collection that already holds
-/// something instead of replacing it, so a permission stored in a property initializer arrives on
-/// every client whether or not the file names it - and it arrives silently, which is the part that
-/// makes it worth a test.
-/// </summary>
+// The configuration binder adds to a collection that already holds something instead of replacing
+// it, so a default held in a property initializer would silently reach every client.
 public class ClientInfoBindingTests
 {
     private static IConfiguration Configuration(Dictionary<string, string?> values)
         => new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 
-    /// <summary>
-    /// A client that names one grant type gets that one grant type. With the default held in the
-    /// property, the bound client also carries the authorization code grant nobody asked for.
-    /// </summary>
     [Fact]
     public void Bind_GrantTypes_ReplacesRatherThanExtends()
     {
@@ -48,10 +39,6 @@ public class ClientInfoBindingTests
         Assert.Equal([GrantTypes.RefreshToken], client.AllowedGrantTypes);
     }
 
-    /// <summary>
-    /// The same for response types, where the default is a nested collection and the appended member
-    /// is a whole response type combination.
-    /// </summary>
     [Fact]
     public void Bind_ResponseTypes_ReplacesRatherThanExtends()
     {
@@ -71,10 +58,6 @@ public class ClientInfoBindingTests
         Assert.Equal([ResponseTypes.Code, ResponseTypes.IdToken], responseTypes);
     }
 
-    /// <summary>
-    /// A file that says nothing about grant or response types leaves the client on the library's
-    /// defaults, which is what every host relied on before the registry could be bound at all.
-    /// </summary>
     [Fact]
     public void Bind_WithoutGrantOrResponseTypes_KeepsLibraryDefaults()
     {
@@ -92,11 +75,7 @@ public class ClientInfoBindingTests
         Assert.Equal([ResponseTypes.Code], responseTypes);
     }
 
-    /// <summary>
-    /// A secret is registered as a hash, and a settings file can hold one only as a single Base64
-    /// string: the binder treats a byte array as a collection to fill by index, so the natural
-    /// scalar has nowhere to bind without an alias for it.
-    /// </summary>
+    // The binder fills a byte array as a collection by index, so a Base64 string binds only via an alias.
     [Fact]
     public void Bind_ClientSecretHash_AcceptsBase64Scalar()
     {
@@ -117,12 +96,8 @@ public class ClientInfoBindingTests
         Assert.Equal(hash, secret.Sha256Hash);
     }
 
-    /// <summary>
-    /// An empty list is a statement, not an omission: it allows nothing, and it is how a client is
-    /// switched off without being removed from the registry. Reading it as "nothing stated, use the
-    /// default" would hand that client the authorization code grant it was denied, which is the same
-    /// silent widening this whole change exists to remove.
-    /// </summary>
+    // An empty list allows nothing and switches a client off; read as unstated, it would grant the
+    // authorization code grant the client was denied.
     [Fact]
     public void Bind_ExplicitlyEmptyGrantTypes_AllowNothing()
     {
@@ -145,10 +120,6 @@ public class ClientInfoBindingTests
         Assert.Empty(client.EffectiveResponseTypes);
     }
 
-    /// <summary>
-    /// The same statement made in code rather than in a file, because a host that builds its clients
-    /// in C# needs the identical guarantee.
-    /// </summary>
     [Fact]
     public void EmptyGrantTypes_SetInCode_AllowNothing()
     {
@@ -157,10 +128,7 @@ public class ClientInfoBindingTests
         Assert.Empty(client.EffectiveGrantTypes);
     }
 
-    /// <summary>
-    /// The hexadecimal notation binds the same way, because that is what a command-line digest tool
-    /// prints and therefore what most registries hold. Lower case is accepted as well as upper.
-    /// </summary>
+    // Hexadecimal is what command-line digest tools print; either case is accepted.
     [Fact]
     public void Bind_ClientSecretHash_AcceptsHexScalar()
     {
@@ -184,10 +152,7 @@ public class ClientInfoBindingTests
             fromUpperCase => Assert.Equal(hash, fromUpperCase.Sha512Hash));
     }
 
-    /// <summary>
-    /// Every alias binds from configuration, although JSON leaves all of them out: the binder reads
-    /// none of the serializer's attributes.
-    /// </summary>
+    // The binder reads none of the serializer's attributes, so aliases JSON leaves out still bind.
     [Theory]
     [InlineData(nameof(ClientSecret.Sha256HashBase64))]
     [InlineData(nameof(ClientSecret.Sha512HashBase64))]
@@ -224,10 +189,6 @@ public class ClientInfoBindingTests
         Assert.Equal(hash, bound);
     }
 
-    /// <summary>
-    /// Both notations describe the same bytes, so a hash set through one member reads back through
-    /// the other and neither can drift from <see cref="ClientSecret.Sha256Hash"/> itself.
-    /// </summary>
     [Fact]
     public void SecretHashNotations_AgreeWithEachOther()
     {
@@ -239,10 +200,6 @@ public class ClientInfoBindingTests
         Assert.Equal(Convert.ToHexString(hash), secret.Sha256HashHex);
     }
 
-    /// <summary>
-    /// Hosts that build clients in code keep the shape they had: an unset grant list still behaves
-    /// as the authorization code grant, and nothing about the positional identifier changes.
-    /// </summary>
     [Fact]
     public void ConstructedInCode_KeepsTheDefaultsItAlwaysHad()
     {

@@ -18,13 +18,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// Verifies that <see cref="ClientSecretsCheck"/> refuses a tenant's client that cannot
-/// authenticate with the secret it appears to carry. The case worth the test is the quiet one: the
-/// configuration binder discards an element whose binding threw, so a hash a settings file spells
-/// wrongly leaves the client with no secret rather than a bad one, and every request that client
-/// ever makes is refused with nothing said about why.
-/// </summary>
 public class ClientSecretsCheckTests
 {
     private readonly ClientSecretsCheck _check = new();
@@ -41,10 +34,6 @@ public class ClientSecretsCheckTests
     private List<TenantRefusal> RefusalsOf(params ClientInfo[] clients)
         => _check.Check([TenantWith(clients)], new OidcOptions()).ToList();
 
-    /// <summary>
-    /// A client that authenticates by shared secret and has none cannot ever succeed, so the host
-    /// hears about it while it is still starting, and the refusal names the tenant it belongs to.
-    /// </summary>
     [Fact]
     public void Check_SecretAuthenticationWithoutSecrets_Refuses()
     {
@@ -56,9 +45,6 @@ public class ClientSecretsCheckTests
         Assert.Contains("storefront", refusal.Message);
     }
 
-    /// <summary>
-    /// A public client has no secret by definition, so the same shape must pass.
-    /// </summary>
     [Fact]
     public void Check_PublicClientWithoutSecrets_Passes()
     {
@@ -68,10 +54,7 @@ public class ClientSecretsCheckTests
         Assert.Empty(refusals);
     }
 
-    /// <summary>
-    /// A digest pasted in the wrong notation decodes without complaint and to the wrong length, which
-    /// is the only trace it leaves before the client starts failing to authenticate.
-    /// </summary>
+    // A digest in the wrong notation decodes without complaint to the wrong length.
     [Fact]
     public void Check_HashOfWrongLength_Refuses()
     {
@@ -85,10 +68,6 @@ public class ClientSecretsCheckTests
         Assert.Contains(refusals, refusal => refusal.Message.Contains("20 bytes"));
     }
 
-    /// <summary>
-    /// A correctly sized hash on a client that uses it passes, which is the control that keeps the
-    /// two checks above meaningful.
-    /// </summary>
     [Fact]
     public void Check_WellFormedSecret_Passes()
     {
@@ -102,10 +81,6 @@ public class ClientSecretsCheckTests
         Assert.Empty(refusals);
     }
 
-    /// <summary>
-    /// The whole chain, from the settings file to the startup refusal: a hash the binder cannot read
-    /// leaves the client with no secrets at all, and that is what the check is here to notice.
-    /// </summary>
     [Fact]
     public void Check_ClientWhoseHashTheBinderCouldNotRead_Refuses()
     {
@@ -134,12 +109,7 @@ public class ClientSecretsCheckTests
         Assert.Contains(refusals, refusal => refusal.Message.Contains("Base64 or hexadecimal"));
     }
 
-    /// <summary>
-    /// client_secret_jwt signs with the raw secret as the HMAC key, and a hash cannot recover it, so
-    /// a client whose secrets are all hashes can never authenticate. Hashing the secret is exactly
-    /// what a careful operator does for the other secret methods, which is what makes this mistake
-    /// likely, and the authenticator skips such a secret with a debug log nobody reads.
-    /// </summary>
+    // client_secret_jwt uses the raw secret as the HMAC key, which a hash cannot recover.
     [Fact]
     public void Check_ClientSecretJwtWithHashOnlySecrets_Refuses()
     {
@@ -153,10 +123,6 @@ public class ClientSecretsCheckTests
         Assert.Contains(refusals, refusal => refusal.Message.Contains("HMAC"));
     }
 
-    /// <summary>
-    /// The same client with the raw value present is fine, which keeps the check above about the
-    /// form of the secret rather than its presence.
-    /// </summary>
     [Fact]
     public void Check_ClientSecretJwtWithRawValue_Passes()
     {
@@ -170,11 +136,7 @@ public class ClientSecretsCheckTests
         Assert.Empty(refusals);
     }
 
-    /// <summary>
-    /// The mirror image: client_secret_basic and client_secret_post compare the presented secret
-    /// against a stored hash and never read the raw value, so a client whose only secret is a raw
-    /// value can never authenticate either.
-    /// </summary>
+    // client_secret_basic and client_secret_post compare against a stored hash, never the raw value.
     [Fact]
     public void Check_HashComparedMethodWithRawValueOnlySecret_Refuses()
     {

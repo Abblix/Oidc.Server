@@ -16,11 +16,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// Verifies that <see cref="DefaultResourceIndicatorCheck"/> refuses a tenant's default that would put an unusable
-/// value in every access token's <c>aud</c> claim, rather than letting it surface later as a resource server
-/// rejecting tokens it cannot recognize.
-/// </summary>
 public class DefaultResourceIndicatorCheckTests
 {
     private static readonly Uri Api = new("https://api.example.com");
@@ -40,10 +35,6 @@ public class DefaultResourceIndicatorCheckTests
             ],
             new OidcOptions()).ToList();
 
-    /// <summary>
-    /// A tenant states no default unless told to, so a stock definition passes and the audience keeps falling
-    /// back to the issuer.
-    /// </summary>
     [Fact]
     public void Check_NoDefaultStated_Passes()
     {
@@ -53,19 +44,13 @@ public class DefaultResourceIndicatorCheckTests
         Assert.Empty(_check.Check([tenant], new OidcOptions()));
     }
 
-    /// <summary>
-    /// A default naming a registered resource is exactly the configuration this setting exists for.
-    /// </summary>
     [Fact]
     public void Check_DefaultNamesARegisteredResource_Passes()
     {
         Assert.Empty(RefusalsOf(Api, [new ResourceDefinition(Api)]));
     }
 
-    /// <summary>
-    /// A relative URI can never match a request either, so it would sit as a value nothing accepts
-    /// (RFC 8707 section 2 requires an absolute URI).
-    /// </summary>
+    // RFC 8707 section 2 requires an absolute URI.
     [Fact]
     public void Check_RelativeUri_Refuses()
     {
@@ -76,11 +61,8 @@ public class DefaultResourceIndicatorCheckTests
         Assert.Contains("absolute URI", refusal.Message);
     }
 
-    /// <summary>
-    /// A default naming a resource this tenant does not know produces tokens whose audience no resource server
-    /// recognizes - and the request that named the same identifier explicitly would be refused as
-    /// <c>invalid_target</c>, so the two paths would disagree about one value.
-    /// </summary>
+    // A request naming an unregistered resource is refused as invalid_target, so a default naming
+    // one would make the two paths disagree about one value.
     [Fact]
     public void Check_DefaultNotAmongRegisteredResources_Refuses()
     {
@@ -89,10 +71,6 @@ public class DefaultResourceIndicatorCheckTests
         Assert.Contains(refusals, refusal => refusal.Message.Contains(nameof(TenantDefinition.Resources)));
     }
 
-    /// <summary>
-    /// The same refusal applies when no resources are registered at all, which is the likeliest way to reach
-    /// this: setting the default and forgetting to declare the resource it names.
-    /// </summary>
     [Fact]
     public void Check_DefaultWithNoResourcesRegistered_Refuses()
     {

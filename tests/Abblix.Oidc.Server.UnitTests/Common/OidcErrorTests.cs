@@ -15,17 +15,13 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common;
 
-/// <summary>
-/// An error description reaches the client made only of the characters RFC 6749 (sections 4.1.2.1, 4.2.2.1 and 5.2)
-/// allows in error_description, %x20-21 / %x23-5B / %x5D-7E, whatever a refusal quoted from the request, and however
-/// the error carrying it was built.
-/// </summary>
+// RFC 6749 sections 4.1.2.1, 4.2.2.1 and 5.2 allow only %x20-21 / %x23-5B / %x5D-7E in
+// error_description.
 public class OidcErrorTests
 {
-    /// <summary>A tab, a NUL, a double quote, a backslash, a no-break space and a letter outside ASCII.</summary>
+    // A tab, a NUL, a double quote, a backslash, a no-break space and a letter outside ASCII.
     private const string Quoted = "a\tb\0c\"d\\e\u00A0f\u00E9";
 
-    /// <summary>Each of those replaced, and every allowed character kept.</summary>
     private const string Allowed = "a?b?c?d?e?f?";
 
     [Fact]

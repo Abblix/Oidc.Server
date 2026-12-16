@@ -12,25 +12,21 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// Verifies the configuration-time guards on <see cref="DeviceAuthorizationOptions"/>. RFC 8628
-/// Section 5.2 requires a very high entropy device code; since the device code carries no usability
-/// constraint (it is never shown to the user), the option rejects byte lengths below the 128-bit
-/// cryptographic floor rather than silently emitting a weak, guessable code.
-/// </summary>
+// RFC 8628 Section 5.2: the device code is never shown to the user, so a very high entropy code
+// SHOULD be used; a shorter one is rejected rather than silently issued.
 public class DeviceAuthorizationOptionsTests
 {
     [Theory]
-    [InlineData(8)]   // 64 bits
-    [InlineData(15)]  // 120 bits - just below the floor
+    [InlineData(8)]
+    [InlineData(15)]
     public void DeviceCodeLength_BelowEntropyFloor_Throws(int lengthInBytes)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => CreateOptions(lengthInBytes));
     }
 
     [Theory]
-    [InlineData(16)]  // 128 bits - the floor
-    [InlineData(32)]  // 256 bits - the documented default
+    [InlineData(16)]
+    [InlineData(32)]
     public void DeviceCodeLength_AtOrAboveEntropyFloor_IsAccepted(int lengthInBytes)
     {
         var options = CreateOptions(lengthInBytes);
@@ -38,16 +34,12 @@ public class DeviceAuthorizationOptionsTests
         Assert.Equal(lengthInBytes, options.DeviceCodeLength);
     }
 
-    /// <summary>
-    /// The user authenticates on the verification page, so an absolute address of it must use TLS.
-    /// </summary>
+    // The user authenticates on the verification page, so an absolute address of it must use TLS.
     [Fact]
     public void AnAbsoluteVerificationUri_WithoutTls_IsRefused()
         => Assert.Throws<ArgumentException>(() => CreateOptions(32).VerificationUri = new Uri("http://auth.example.com/device"));
 
-    /// <summary>
-    /// A relative one names a page under the issuer, which is how each tenant's users reach a page of their own.
-    /// </summary>
+    // A relative one names a page under the issuer, so each tenant's users reach a page of their own.
     [Fact]
     public void ARelativeVerificationUri_IsAccepted()
     {
@@ -58,10 +50,7 @@ public class DeviceAuthorizationOptionsTests
         Assert.Equal(new Uri("device", UriKind.Relative), options.VerificationUri);
     }
 
-    /// <summary>
-    /// A relative page that would leave the issuer's path - from the host's root, up out of it, or to another
-    /// host - is not a page of the issuer, and under multi-tenancy resolves no tenant; it is refused when set.
-    /// </summary>
+    // A page leaving the issuer's path is not the issuer's and resolves no tenant under multi-tenancy.
     [Theory]
     [InlineData("/device")]
     [InlineData("../device")]

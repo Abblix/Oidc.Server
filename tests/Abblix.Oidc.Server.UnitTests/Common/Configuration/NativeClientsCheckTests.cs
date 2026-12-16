@@ -16,26 +16,16 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A tenant declaring a native app RFC 8252 has an authorization server refuse does not start, and the refusal names
-/// the client.
-/// </summary>
 public class NativeClientsCheckTests
 {
     private const string ClientId = "desktop-app";
 
-    /// <summary>
-    /// A public native app redirecting to each of the three options RFC 8252 section 7 has offered to it starts.
-    /// </summary>
     [Fact]
     public void APublicNativeApp_UsingEachRedirectOption_Starts()
         => Assert.Empty(Check(NativeApp()));
 
-    /// <summary>
-    /// RFC 8252 section 8.4: "any private-use URI scheme that doesn't contain a period character (".") SHOULD be
-    /// rejected", and section 7.3 has loopback redirects use http on the loopback interface. Each holds for the
-    /// redirect URIs and for the post-logout ones.
-    /// </summary>
+    // RFC 8252 section 8.4 has private-use schemes without a period rejected, and section 7.3 has
+    // loopback redirects use http. Both rules cover the post-logout URIs too.
     [Theory]
     [InlineData("myapp:/oauth2redirect", false)]
     [InlineData("myapp:/oauth2redirect", true)]
@@ -52,12 +42,8 @@ public class NativeClientsCheckTests
         Assert.Contains($"'{ClientId}'", Assert.Single(Check(client)));
     }
 
-    /// <summary>
-    /// RFC 8252 section 8.2: "as the implicit flow cannot be protected by PKCE ... the use of the Implicit Flow with
-    /// native apps is NOT RECOMMENDED", and RFC 9700 section 2.1.2 has clients use a response type that issues its
-    /// tokens at the token endpoint. A native app may be allowed only response types that carry a code, which PKCE
-    /// protects, and no token.
-    /// </summary>
+    // RFC 8252 section 8.2 and RFC 9700 section 2.1.2: the implicit flow cannot be protected by PKCE,
+    // so a native app may be allowed only response types that carry a code and no token.
     [Theory]
     [InlineData(ResponseTypes.Token)]
     [InlineData(ResponseTypes.IdToken)]
@@ -72,9 +58,6 @@ public class NativeClientsCheckTests
         Assert.Contains($"'{ClientId}'", Assert.Single(Check(client)));
     }
 
-    /// <summary>
-    /// The hybrid response types carry a code, so a native app may be allowed them.
-    /// </summary>
     [Fact]
     public void ANativeApp_AllowedAResponseTypeWithACode_Starts()
     {
@@ -84,9 +67,6 @@ public class NativeClientsCheckTests
         Assert.Empty(Check(client));
     }
 
-    /// <summary>
-    /// The response type none issues nothing, so a native app may be allowed it as well.
-    /// </summary>
     [Fact]
     public void ANativeApp_AllowedTheResponseTypeNone_Starts()
     {
@@ -96,11 +76,8 @@ public class NativeClientsCheckTests
         Assert.Empty(Check(client));
     }
 
-    /// <summary>
-    /// RFC 8252 section 8.4 has native apps public except with per-instance secrets, and Appendix A item 4 has a server
-    /// "Not assume that native app clients can keep a secret": a native app declared once in the tenant settings serves
-    /// every installation, so it authenticates with none, whatever method it names.
-    /// </summary>
+    // RFC 8252 Appendix A item 4: "Not assume that native app clients can keep a secret"; one
+    // declaration serves every installation, so it authenticates with none.
     [Theory]
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic)]
     [InlineData(ClientAuthenticationMethods.ClientSecretPost)]
@@ -116,9 +93,6 @@ public class NativeClientsCheckTests
         Assert.Contains($"'{ClientId}'", Assert.Single(Check(client)));
     }
 
-    /// <summary>
-    /// A web client the host declares is held to neither rule.
-    /// </summary>
     [Fact]
     public void AConfidentialWebClient_RedirectingToAPrivateUseScheme_Starts()
     {

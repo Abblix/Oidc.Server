@@ -15,10 +15,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A caller budget that would refuse everybody is refused at startup, in front of whoever wrote the number,
-/// rather than at the first request anyone makes.
-/// </summary>
 public class CallerRateLimitOptionsValidatorTests
 {
     private static ValidateOptionsResult Validate(CallerRateLimitOptions rateLimit)
@@ -30,10 +26,6 @@ public class CallerRateLimitOptionsValidatorTests
         Assert.False(Validate(new CallerRateLimitOptions()).Failed);
     }
 
-    /// <summary>
-    /// No limit at all is a deliberate choice, not a misconfiguration: it is how a host keeps the behavior of
-    /// versions before this setting. The window is then not consulted, so nothing about it can refuse startup.
-    /// </summary>
     [Fact]
     public void No_limit_is_accepted_whatever_the_window_says()
     {
@@ -63,11 +55,6 @@ public class CallerRateLimitOptionsValidatorTests
         Assert.Contains(nameof(CallerRateLimitOptions.Window), refused.FailureMessage);
     }
 
-    /// <summary>
-    /// The budget counting failed authentications is checked by the same validator, and its own refusal is
-    /// reached only when the caller budget is sound - so it needs cases of its own or both its branches ship
-    /// unexercised.
-    /// </summary>
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -104,10 +91,6 @@ public class CallerRateLimitOptionsValidatorTests
         Assert.Contains(nameof(AuthenticationFailureLimitOptions.Window), refused.FailureMessage);
     }
 
-    /// <summary>
-    /// Off is the default for that budget, which is the opposite of the caller budget's, and nothing about an
-    /// unset limit may refuse a start.
-    /// </summary>
     [Fact]
     public void The_default_failure_budget_is_off_and_accepted()
     {
@@ -120,10 +103,7 @@ public class CallerRateLimitOptionsValidatorTests
                 .Failed);
     }
 
-    /// <summary>
-    /// The shipped composition refuses the value too, which a validator nobody registers would not. Both
-    /// endpoints register it, so the check is asked for through each of them.
-    /// </summary>
+    // A validator nobody registers refuses nothing; both endpoints register it, so each one is asked.
     [Fact]
     public void The_composition_refuses_a_limit_that_permits_nothing()
     {
