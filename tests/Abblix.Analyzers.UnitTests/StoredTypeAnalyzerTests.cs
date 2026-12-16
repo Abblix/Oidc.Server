@@ -11,15 +11,9 @@ using Xunit;
 
 namespace Abblix.Analyzers.UnitTests;
 
-/// <summary>
-/// A type handed to the entity storage without a protobuf codec is refused, and so is a member a codec's mapper
-/// leaves out of either direction, while a complete mapping and the marked exceptions pass.
-/// </summary>
 public class StoredTypeAnalyzerTests
 {
-    /// <summary>
-    /// The storage, the codec, the marks and a message interface, declared as the server declares them.
-    /// </summary>
+    // Stand-ins for the server's types, declared as the server declares them.
     private const string Infrastructure = """
         using System;
         using System.Threading.Tasks;
@@ -99,10 +93,7 @@ public class StoredTypeAnalyzerTests
 
     private static readonly string Registry = RegistryReading();
 
-    /// <summary>
-    /// The serializer's codecs: the codec of <c>Grant</c>, and the codecs of each registry field named, read the way
-    /// the server's serializer reads its registries.
-    /// </summary>
+    // Registries are read here the way the server's serializer reads its own.
     private static string RegistryReading(params string[] fields) => $$"""
         namespace Sample
         {
@@ -152,9 +143,6 @@ public class StoredTypeAnalyzerTests
                 diagnostic.Properties.GetValueOrDefault(StoredTypeAnalyzer.DirectionProperty)))
             .Order();
 
-    /// <summary>
-    /// A type with a codec whose mapper carries every member both ways, written and read, raises nothing.
-    /// </summary>
     [Fact]
     public async Task ACompleteMappingOfAStoredTypeIsAccepted()
     {
@@ -200,10 +188,8 @@ public class StoredTypeAnalyzerTests
         Assert.Empty(diagnostics);
     }
 
-    /// <summary>
-    /// A helper passing a type parameter to the storage hides the type it stores from the rule, so only a storage
-    /// wrapping another one may do it.
-    /// </summary>
+    // A helper passing a type parameter to the storage hides the stored type from the rule, so only a storage
+    // wrapping another one may do it.
     [Fact]
     public async Task ACallForATypeParameterOutsideAStorageIsReported()
     {
@@ -215,9 +201,6 @@ public class StoredTypeAnalyzerTests
         Assert.Equal([("T", null)], Reported(diagnostics, StoredTypeAnalyzer.CodecRule));
     }
 
-    /// <summary>
-    /// A call made on a storage implementation rather than the interface is a storage call all the same.
-    /// </summary>
     [Fact]
     public async Task ACallOnAStorageImplementationIsChecked()
     {
@@ -246,9 +229,7 @@ public class StoredTypeAnalyzerTests
         Assert.Equal([("Sample.Note", null)], Reported(diagnostics, StoredTypeAnalyzer.CodecRule));
     }
 
-    /// <summary>
-    /// The serializer takes its codecs from the registry only, so a codec built anywhere else serves nothing.
-    /// </summary>
+    // The serializer takes its codecs from the registry only, so a codec built anywhere else serves nothing.
     [Fact]
     public async Task ACodecBuiltOutsideTheRegistryDoesNotCount()
     {
@@ -270,9 +251,6 @@ public class StoredTypeAnalyzerTests
         Assert.Equal([("Sample.Grant", null)], Reported(diagnostics, StoredTypeAnalyzer.CodecRule));
     }
 
-    /// <summary>
-    /// A registry the serializer's own field reads counts, though it carries no mark itself.
-    /// </summary>
     [Fact]
     public async Task ARegistryTheSerializerReadsCounts()
     {
@@ -301,10 +279,8 @@ public class StoredTypeAnalyzerTests
         Assert.Empty(diagnostics);
     }
 
-    /// <summary>
-    /// Only one field is the serializer's, so a second one marked as if it were is refused, rather than a registry
-    /// nobody wired to the serializer being taken for one it reads.
-    /// </summary>
+    // Only one field is the serializer's: a second marked one would have a registry nobody wired to the
+    // serializer taken for one it reads.
     [Fact]
     public async Task ASecondMarkedFieldIsReported()
     {
@@ -324,9 +300,6 @@ public class StoredTypeAnalyzerTests
             Reported(diagnostics, StoredTypeAnalyzer.RegistryRule));
     }
 
-    /// <summary>
-    /// A registry kept in an auto-property is read by the serializer as surely as one kept in a field.
-    /// </summary>
     [Fact]
     public async Task ARegistryKeptInAnAutoPropertyCounts()
     {
@@ -355,10 +328,8 @@ public class StoredTypeAnalyzerTests
         Assert.Empty(diagnostics);
     }
 
-    /// <summary>
-    /// A value computed from a constructor parameter is owed a mapping like any other, since a rule telling it apart
-    /// from data would let data through unchecked; the type says it is recomputed with a mark and its reason.
-    /// </summary>
+    // A value computed from a constructor parameter is owed a mapping like any other, since a rule telling it
+    // apart from data would let data through unchecked.
     [Theory]
     [InlineData("", "Sample.Note.Length")]
     [InlineData("[Abblix.Oidc.Server.Features.Storages.NotStored(\"recomputed from the text\")]", null)]
@@ -421,9 +392,6 @@ public class StoredTypeAnalyzerTests
         Assert.Equal([("TValue", null)], Reported(diagnostics, StoredTypeAnalyzer.CodecRule));
     }
 
-    /// <summary>
-    /// A codec of the registry counts however it is built there, with a factory or its constructor.
-    /// </summary>
     [Fact]
     public async Task ACodecConstructedInTheRegistryCounts()
     {
@@ -446,9 +414,6 @@ public class StoredTypeAnalyzerTests
         Assert.Empty(diagnostics);
     }
 
-    /// <summary>
-    /// Another method of a type implementing the storage is not a storage call, generic as it may be.
-    /// </summary>
     [Fact]
     public async Task AnotherGenericMethodOfAStorageImplementationIsNotAStorageCall()
     {
@@ -472,10 +437,8 @@ public class StoredTypeAnalyzerTests
         Assert.Empty(diagnostics);
     }
 
-    /// <summary>
-    /// A written value is matched by its base type's codec, as the serializer matches it at run time, while a value
-    /// read back is asked for by exactly the type named.
-    /// </summary>
+    // A written value is matched by its base type's codec, as the serializer matches it at run time, while a
+    // value read back is asked for by exactly the type named.
     [Fact]
     public async Task ADerivedTypeIsWrittenByItsBaseTypesCodecButNotReadBack()
     {
@@ -519,10 +482,8 @@ public class StoredTypeAnalyzerTests
         Assert.Equal([("Sample.Derived", null)], Reported(diagnostics, StoredTypeAnalyzer.CodecRule));
     }
 
-    /// <summary>
-    /// A property a derived type adds is never written by its base type's codec, so writing the derived type that way
-    /// owes the property a mark.
-    /// </summary>
+    // A property a derived type adds is never written by its base type's codec, so writing the derived type
+    // that way owes the property a mark.
     [Fact]
     public async Task APropertyADerivedTypeAddsIsReportedWhenWrittenByTheBaseCodec()
     {
@@ -540,10 +501,7 @@ public class StoredTypeAnalyzerTests
         Assert.Equal([("Sample.Extended.Lost", StoredTypeAnalyzer.ToMessage)], Reported(diagnostics, StoredTypeAnalyzer.MappingRule));
     }
 
-    /// <summary>
-    /// A mapper that forgets a member on the way out leaves both the property and the field it would fill unmapped
-    /// in that direction.
-    /// </summary>
+    // A member forgotten on the way out leaves both the property and the message field it fills unmapped.
     [Fact]
     public async Task AMemberLeftOutOfTheWayToTheMessageIsReported()
     {
@@ -586,9 +544,6 @@ public class StoredTypeAnalyzerTests
             Reported(diagnostics, StoredTypeAnalyzer.MappingRule));
     }
 
-    /// <summary>
-    /// A property kept out of the message on purpose and marked so is not owed to either direction.
-    /// </summary>
     [Fact]
     public async Task AnUnmappedPropertyMarkedNotStoredIsAccepted()
     {
@@ -622,9 +577,7 @@ public class StoredTypeAnalyzerTests
         Assert.Empty(diagnostics);
     }
 
-    /// <summary>
-    /// A property set once for every instance holds nothing a record could lose, while one a constructor sets does.
-    /// </summary>
+    // A property set once for all instances holds nothing a record could lose; one a constructor sets does.
     [Fact]
     public async Task OnlyAGetOnlyPropertyAConstructorSetsIsOwed()
     {
@@ -670,11 +623,6 @@ public class StoredTypeAnalyzerTests
             Reported(diagnostics, StoredTypeAnalyzer.MappingRule));
     }
 
-    /// <summary>
-    /// A property that takes its value from a constructor parameter holds data however it does so, through its
-    /// initializer as it is or adjusted, through a getter reading the parameter, or through a field a constructor sets,
-    /// so a mapper leaving it out is reported.
-    /// </summary>
     [Theory]
     [InlineData("public string Extra { get; } = extra ?? \"\";")]
     [InlineData("public string Extra { get; } = extra?.Trim() ?? \"\";")]
@@ -714,10 +662,7 @@ public class StoredTypeAnalyzerTests
             Reported(diagnostics, StoredTypeAnalyzer.MappingRule));
     }
 
-    /// <summary>
-    /// Every instance field holds data whatever reads it, so one no stored property reads is owed a mapping of its
-    /// own: a public field, a field read through a method, and a field no property exposes at all.
-    /// </summary>
+    // Every instance field holds data whatever reads it, so one no stored property reads is owed a mapping.
     [Theory]
     [InlineData("public readonly string Extra = extra ?? \"\";", "Sample.Note.Extra")]
     [InlineData("private readonly string _extra = extra ?? \"\"; public string Extra => Read(); private string Read() => _extra;", "Sample.Note._extra")]
@@ -754,10 +699,8 @@ public class StoredTypeAnalyzerTests
         Assert.Equal([(reported, StoredTypeAnalyzer.ToMessage)], Reported(diagnostics, StoredTypeAnalyzer.MappingRule));
     }
 
-    /// <summary>
-    /// A field a stored property only computes from, rather than returning it as it is, is not mapped through that
-    /// property, since the property carries a part of the field's value at most.
-    /// </summary>
+    // A field a stored property only computes from is not mapped through that property, which carries a part
+    // of the field's value at most.
     [Fact]
     public async Task AFieldAPropertyOnlyComputesFromIsOwed()
     {
@@ -797,10 +740,7 @@ public class StoredTypeAnalyzerTests
             Reported(diagnostics, StoredTypeAnalyzer.MappingRule));
     }
 
-    /// <summary>
-    /// A type the way out reads is checked even when the way back builds it in an instance method the mapper is not
-    /// followed into.
-    /// </summary>
+    // The way back builds the type in an instance method, which the mapper is not followed into.
     [Fact]
     public async Task ATypeTheWayOutReadsIsCheckedWhereverItIsBuiltBack()
     {
@@ -843,9 +783,6 @@ public class StoredTypeAnalyzerTests
             Reported(diagnostics, StoredTypeAnalyzer.MappingRule));
     }
 
-    /// <summary>
-    /// A field mapped itself both ways, or marked as kept out of the message, is accepted.
-    /// </summary>
     [Theory]
     [InlineData(
         "public readonly string Extra = extra ?? \"\";",
@@ -890,9 +827,6 @@ public class StoredTypeAnalyzerTests
         Assert.Empty(diagnostics);
     }
 
-    /// <summary>
-    /// A field a constructor body sets, read by a property with no field of its own, holds data as well.
-    /// </summary>
     [Fact]
     public async Task APropertyReadingAFieldAConstructorSetsIsOwed()
     {
@@ -936,9 +870,6 @@ public class StoredTypeAnalyzerTests
             Reported(diagnostics, StoredTypeAnalyzer.MappingRule));
     }
 
-    /// <summary>
-    /// A record that declares a positional property again, adjusting its parameter, still holds it as data.
-    /// </summary>
     [Fact]
     public async Task ARecordPropertyDeclaredAgainFromItsParameterIsOwed()
     {
@@ -1021,10 +952,7 @@ public class StoredTypeAnalyzerTests
                 .ToString(field.Location.SourceSpan));
     }
 
-    /// <summary>
-    /// A finding about a property of a stored type is shown on the property, and one about a field of a message,
-    /// which protoc writes, on the codec writing that message.
-    /// </summary>
+    // protoc writes the message classes, so a finding about a message field is shown on the codec writing it.
     [Fact]
     public async Task AFindingIsShownOnThePropertyOrOnTheCodecOfTheMessage()
     {
@@ -1050,9 +978,6 @@ public class StoredTypeAnalyzerTests
                 .Order(StringComparer.Ordinal));
     }
 
-    /// <summary>
-    /// A nested mapper handed to a helper as a method group is followed as surely as one called.
-    /// </summary>
     [Fact]
     public async Task ANestedMapperHandedOnAsAMethodGroupIsChecked()
     {
@@ -1102,9 +1027,6 @@ public class StoredTypeAnalyzerTests
             Reported(diagnostics, StoredTypeAnalyzer.MappingRule));
     }
 
-    /// <summary>
-    /// A nested message built by a helper the mapper calls is held to the same rule as the outer one.
-    /// </summary>
     [Fact]
     public async Task ANestedMessageMappedByAHelperIsChecked()
     {
@@ -1150,10 +1072,8 @@ public class StoredTypeAnalyzerTests
             Reported(diagnostics, StoredTypeAnalyzer.MappingRule));
     }
 
-    /// <summary>
-    /// A project that only references the assembly declaring the codec sees none of its codecs, so it is not
-    /// checked, rather than having every storage call of its tests reported.
-    /// </summary>
+    // A project that only references the assembly declaring the codec sees none of its codecs, so it is not
+    // checked, rather than having every storage call of its tests reported.
     [Fact]
     public async Task ACompilationReferencingTheCodecIsNotChecked()
     {

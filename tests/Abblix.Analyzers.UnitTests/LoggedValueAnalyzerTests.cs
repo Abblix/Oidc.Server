@@ -11,16 +11,9 @@ using Xunit;
 
 namespace Abblix.Analyzers.UnitTests;
 
-/// <summary>
-/// A value a sender chose reaches the log only sanitized, and a credential only as its fingerprint, by whatever route
-/// it takes inside the method; a value the server owns, and one that cannot carry text, are left alone.
-/// </summary>
 public class LoggedValueAnalyzerTests
 {
-    /// <summary>
-    /// The types the rule asks for, under the names the real ones carry, and a request the way the server's models
-    /// are marked.
-    /// </summary>
+    // Stand-ins under the real types' names, by which the rule finds them.
     private const string Declarations = """
         namespace Microsoft.Extensions.Logging
         {
@@ -163,10 +156,7 @@ public class LoggedValueAnalyzerTests
     public async Task AValueFromOutside_LoggedSanitized_IsNotReported(string body)
         => Assert.Empty(await IdsOf(body));
 
-    /// <summary>
-    /// What the server looked up or computed, though by a value that was sent, is the server's own, and a count or an
-    /// age cannot carry the text a sender chose.
-    /// </summary>
+    // What the server looked up or computed by a sent value is its own; a count or age carries no sent text.
     [Theory]
     [InlineData("void M(Request request) { var client = Find(request.ClientId); LogText(client.ClientId); }")]
     [InlineData("void M(Request request) => LogText(Find(request.ClientId).ClientId);")]
@@ -177,10 +167,8 @@ public class LoggedValueAnalyzerTests
     public async Task AValueTheServerOwns_IsNotReported(string body)
         => Assert.Empty(await IdsOf(body));
 
-    /// <summary>
-    /// What the server observed of a value - whether it was sent, how long it is, a constant naming it, the type it
-    /// arrived as - keeps no character the sender chose, so a record may say it without wrapping it.
-    /// </summary>
+    // What the server observed of a value (whether sent, its length, type or a constant naming it) keeps no
+    // character the sender chose, so a record may say it unwrapped.
     [Theory]
     [InlineData("void M(Request request) => LogText(request.MaxAge.ToString());")]
     [InlineData("void M(Request request) => LogText($\"{request.Scope.Length} scopes\");")]
@@ -216,17 +204,12 @@ public class LoggedValueAnalyzerTests
     public async Task ACredential_LoggedAsItsFingerprint_IsNotReported(string body)
         => Assert.Empty(await IdsOf(body));
 
-    /// <summary>
-    /// A method without <c>[LoggerMessage]</c> writes no record, so what it is given is not the rule's business.
-    /// </summary>
     [Fact]
     public async Task ACallThatWritesNoRecord_IsNotReported()
         => Assert.Empty(await IdsOf("void M(Request request) => Trace(request.Code);"));
 
-    /// <summary>
-    /// The logging generator writes method bodies and never a call, so a generated file is not read; the same code in
-    /// a file somebody wrote is, which shows the silence is the file's kind and not the sample.
-    /// </summary>
+    // The logging generator writes method bodies and never a call, so a generated file is not read. The same
+    // code in a hand-written file is, which shows the silence is the file's kind and not the sample.
     [Fact]
     public async Task GeneratedCode_IsNotRead()
     {
@@ -237,9 +220,7 @@ public class LoggedValueAnalyzerTests
         Assert.NotEmpty(await AnalyzerRun.DiagnosticsOf(analyzer, ("Endpoint.cs", source)));
     }
 
-    /// <summary>
-    /// The generator declares a logging method as a partial pair; the mark sits on the part somebody wrote.
-    /// </summary>
+    // The generator declares a logging method as a partial pair; the mark sits on the part somebody wrote.
     [Fact]
     public async Task APartialLoggingMethod_IsJudgedByItsDeclaration()
     {
@@ -252,11 +233,8 @@ public class LoggedValueAnalyzerTests
         Assert.Equal([LoggedValueAnalyzer.ExternalInputRule.Id], ids);
     }
 
-    /// <summary>
-    /// A compilation that misses one of the types the rule asks for - here the credential mark - is not held to the
-    /// rule; the same sample with it is, which shows the silence is the missing type's and not a sample the rule
-    /// cannot read.
-    /// </summary>
+    // The same sample with the type present is reported, which shows the silence is the missing type's and
+    // not a sample the rule cannot read.
     [Fact]
     public async Task ACompilationWithoutTheCredentialMark_IsNotHeldToTheRule()
     {
@@ -269,10 +247,8 @@ public class LoggedValueAnalyzerTests
         Assert.NotEmpty(await IdsOf(body));
     }
 
-    /// <summary>
-    /// The rule finds the real types by the names it holds, so a type renamed or moved would switch the rule off with
-    /// every build still green.
-    /// </summary>
+    // The rule finds the real types by the names it holds, so a type renamed or moved would switch the rule
+    // off with every build still green.
     [Fact]
     public void TheNamesTheRuleLooksFor_AreTheRealTypes()
     {

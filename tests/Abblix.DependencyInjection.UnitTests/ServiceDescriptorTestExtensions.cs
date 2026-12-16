@@ -10,11 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.DependencyInjection.UnitTests;
 
-/// <summary>
-/// Reflection-based stand-in for the internal-in-.NET
-/// <c>ServiceDescriptor.GetImplementationType()</c>, used by tests that assert on the
-/// dedup key <c>TryAddEnumerable</c> compares.
-/// </summary>
+// Stands in for .NET's internal ServiceDescriptor.GetImplementationType(), the key TryAddEnumerable
+// compares when it deduplicates.
 internal static class ServiceDescriptorTestExtensions
 {
     public static Type? GetImplementationTypeOrDefault(this ServiceDescriptor d)

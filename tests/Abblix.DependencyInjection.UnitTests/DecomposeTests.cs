@@ -13,13 +13,6 @@ using Xunit;
 
 namespace Abblix.DependencyInjection.UnitTests;
 
-/// <summary>
-/// Locks the plain live-cursor family API: <see cref="ServiceCollectionExtensions.Compose{TInterface,TComposite}"/>
-/// folds a family into one composite; <see cref="ServiceCollectionExtensions.Decompose{TInterface}(IServiceCollection)"/>
-/// returns a live <see cref="IComposition{TInterface}"/> cursor whose edits reach the composite at resolve with no
-/// recompose; and the position-aware editing methods sit on that cursor itself, so a call site names only the
-/// anchor type. Mixed member lifetimes fail loudly.
-/// </summary>
 public class DecomposeTests
 {
     private static ServiceCollection ComposedFamily()
@@ -68,8 +61,6 @@ public class DecomposeTests
         var services = new ServiceCollection();
         services.AddSingleton<IPipelineStep, StepA>();
 
-        // A family that has not been composed is still a family, and editing its members is the only reason to
-        // ask for the cursor. Where the members live is the cursor's business, not the caller's.
         services.Decompose<IPipelineStep>().AddLast(Step<StepB>());
 
         using var provider = services.BuildServiceProvider();
@@ -98,9 +89,8 @@ public class DecomposeTests
 
         services.Decompose<IPipelineStep>().Clear();
 
-        // Nothing is left keyed, so the members no longer name the composite. Read from them, the family would
-        // look as if it had never been composed, and the composite - a plain registration of the interface -
-        // would be taken for a member of the family it heads.
+        // With nothing left keyed, a family read from its members alone would look never composed, and the
+        // composite, a plain registration of the interface, would count as a member of the family it heads.
         var composition = services.Decompose<IPipelineStep>();
         Assert.Empty(composition);
 
@@ -115,10 +105,8 @@ public class DecomposeTests
     {
         var services = ComposedFamily();
 
-        // Nothing in this API removes it. Should anything ever manage to, the members are still there and still
-        // keyed as members, so answering with a fresh cursor would read the family as never composed.
-        // The entry a composition leaves is keyed and is the only registration in the collection whose service
-        // type is neither the family interface nor the composite - its type is internal to the library.
+        // Composing leaves one keyed entry of a type internal to the library, so it is found as the only one
+        // whose service type is neither the family interface nor the composite.
         var entry = Assert.Single(
             services,
             descriptor => descriptor.IsKeyedService && descriptor.ServiceType != typeof(IPipelineStep));
@@ -173,19 +161,8 @@ public class DecomposeTests
         Assert.Equal("A,B", Resolve(services));
     }
 
-    /// <summary>
-    /// A canary, not a feature. The cursor needs the lifetime the composite was registered with, so that a
-    /// member shorter-lived than the composite is refused instead of being captured by it. That lifetime is not
-    /// stored anywhere: it is read back off the composite's own registration, which works only while
-    /// <see cref="ServiceCollectionExtensions.Decorate{TInterface,TDecorator}"/> keeps replacing that
-    /// registration in place with its lifetime intact.
-    /// </summary>
-    /// <remarks>
-    /// If this goes red, the derivation underneath it is already wrong: a decorated family reports whatever
-    /// lifetime the decorator was given, so the captive-member check silently starts judging against the wrong
-    /// one. Do not adjust the assertion. Either restore decoration's lifetime, or stop deriving - put the
-    /// lifetime back into <c>ComposedFamily</c>, which is where it lived before and costs one field.
-    /// </remarks>
+    // The cursor reads the composite's lifetime off its registration, so Decorate must keep it. If this
+    // fails, restore that or store the lifetime in ComposedFamily; do not adjust the assertion.
     [Fact]
     public void DecoratingAFamilyKeepsTheLifetimeItsMembersAreJudgedAgainst()
     {
@@ -213,9 +190,8 @@ public class DecomposeTests
     {
         var services = ComposedFamily();
 
-        // RemoveAll takes the registrations an unkeyed resolve would reach, which for a composed family is the
-        // composite alone. Answering with a cursor afterwards would accept members into a family nothing
-        // resolves any more, and report success for a registration that can never take effect.
+        // RemoveAll takes only what an unkeyed resolve reaches, the composite alone: a cursor answered
+        // afterwards would accept members into a family nothing resolves.
         services.RemoveAll<IPipelineStep>();
 
         var exception = Assert.Throws<InvalidOperationException>(() => services.Decompose<IPipelineStep>());
@@ -235,9 +211,8 @@ public class DecomposeTests
 
         target.Decompose<IPipelineStep>().AddLast(Step<StepC>());
 
-        // Descriptors are values and get copied between collections. A cursor is not: handed out ready-made it
-        // would carry the collection it was composed on, and the member would land there instead - in silence,
-        // with the cursor's count going up and the provider built from this collection missing it.
+        // Descriptors get copied between collections: a ready-made cursor would carry the collection it was
+        // composed on, and the member would land there in silence, missing from this one.
         Assert.Equal("A,B,C", Resolve(target));
         Assert.Equal("A,B", Resolve(source));
     }
@@ -273,7 +248,6 @@ public class DecomposeTests
         services.Compose<IPipelineStep, PipelineComposite>();
         services.Decompose<IPipelineStep>().AddLast(Step<StepC>());
 
-        // The same call adds a member before and after composition, and both land inside the family.
         Assert.Equal("A,B,C", Resolve(services));
     }
 
@@ -318,9 +292,8 @@ public class DecomposeTests
 
         using var provider = services.BuildServiceProvider();
 
-        // The whole contract in one assertion: the singular resolve yields the composite, and the composite holds
-        // the edited family as concrete instances in execution order. The sibling tests read the Name projection,
-        // which would still pass if two steps merely reported the same name.
+        // Concrete instances are asserted rather than the Name projection, which would still pass if two
+        // steps merely reported the same name.
         var composite = Assert.IsType<PipelineComposite>(provider.GetRequiredService<IPipelineStep>());
         Assert.Equal(
             [typeof(StepC), typeof(StepA), typeof(StepB)],
@@ -399,7 +372,6 @@ public class DecomposeTests
 
         services.Decompose<IPipelineStep>().AddLast(Step<StepA>());
 
-        // Not moved to the end, and not duplicated: it is already in the family, so there is nothing to add.
         Assert.Equal("A,B", Resolve(services));
     }
 
@@ -449,7 +421,7 @@ public class DecomposeTests
     [Fact]
     public void AddingAShorterLivedMemberThanTheComposite_Throws()
     {
-        var services = ComposedFamily(); // all singletons, so the composite is a singleton
+        var services = ComposedFamily();
 
         // A scoped member is shorter-lived than the singleton composite - it would be captured - so it is rejected.
         var exception = Assert.Throws<InvalidOperationException>(
@@ -464,7 +436,7 @@ public class DecomposeTests
         var services = new ServiceCollection();
         services.AddScoped<IPipelineStep, StepA>();
         services.AddScoped<IPipelineStep, StepB>();
-        services.Compose<IPipelineStep, PipelineComposite>(); // scoped composite
+        services.Compose<IPipelineStep, PipelineComposite>();
 
         // A singleton member is longer-lived than the scoped composite - safe, it is simply shared.
         services.Decompose<IPipelineStep>().AddLast(ServiceDescriptor.Singleton<IPipelineStep, StepC>());
@@ -478,8 +450,9 @@ public class DecomposeTests
     public void SingletonMemberInAScopedComposite_IsSharedAcrossScopes_NotRecreated()
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IPipelineStep, StepA>();   // singleton member
-        services.AddScoped<IPipelineStep, StepB>();      // scoped member makes the composite scoped
+        services.AddSingleton<IPipelineStep, StepA>();
+        // The scoped member makes the composite scoped.
+        services.AddScoped<IPipelineStep, StepB>();
         services.Compose<IPipelineStep, PipelineComposite>();
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
@@ -489,12 +462,9 @@ public class DecomposeTests
         var composite1 = (PipelineComposite)scope1.ServiceProvider.GetRequiredService<IPipelineStep>();
         var composite2 = (PipelineComposite)scope2.ServiceProvider.GetRequiredService<IPipelineStep>();
 
-        // Each scope gets its own scoped composite and its own scoped StepB...
         Assert.NotSame(composite1, composite2);
         Assert.NotSame(composite1.Steps.OfType<StepB>().Single(), composite2.Steps.OfType<StepB>().Single());
 
-        // ...but the singleton StepA is created once and shared - the SAME instance goes into both composites,
-        // not re-created per scoped composite.
         Assert.Same(composite1.Steps.OfType<StepA>().Single(), composite2.Steps.OfType<StepA>().Single());
     }
 
@@ -591,7 +561,6 @@ public class DecomposeTests
         var composition = services.Decompose<IPipelineStep>();
         composition.Clear();
 
-        // The composite still resolves; it simply has no steps left.
         Assert.Empty(composition);
         Assert.Equal("", Resolve(services));
     }

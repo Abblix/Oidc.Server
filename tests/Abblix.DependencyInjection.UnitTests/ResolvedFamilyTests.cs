@@ -12,10 +12,6 @@ using Xunit;
 
 namespace Abblix.DependencyInjection.UnitTests;
 
-/// <summary>
-/// Locks the resolve-time half of the family API: a caller asks what a family holds and gets the members the
-/// container will run, without saying - or knowing - whether the family was composed and under which key.
-/// </summary>
 public class ResolvedFamilyTests
 {
     private const string EmailKey = "email";
@@ -44,7 +40,6 @@ public class ResolvedFamilyTests
 
         using var provider = services.BuildServiceProvider();
 
-        // Same question, same answer: which arrangement the family is in is not the caller's business.
         Assert.Equal(["A", "B"], provider.Decompose<IPipelineStep>().Select(step => step.Name));
     }
 
@@ -68,9 +63,8 @@ public class ResolvedFamilyTests
 
         using var provider = services.BuildServiceProvider();
 
-        // The defect this refusal exists for: an empty answer is what a caller reading members by a key of its
-        // own gets when the key is out of date, and a consumer that judges a pipeline reads that as every step
-        // being absent. Silence would turn a question into a false report.
+        // An empty answer is also what an out-of-date key gets, and a consumer judging a pipeline would read
+        // it as every step being absent.
         var exception = Assert.Throws<InvalidOperationException>(() => provider.Decompose<IPipelineStep>());
         Assert.Contains(nameof(IPipelineStep), exception.Message);
     }

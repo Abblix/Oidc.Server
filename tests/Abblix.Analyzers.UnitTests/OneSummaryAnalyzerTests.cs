@@ -9,14 +9,9 @@ using Xunit;
 
 namespace Abblix.Analyzers.UnitTests;
 
-/// <summary>
-/// A declaration carrying a second summary is refused, and one carrying one summary with other tags is not.
-/// </summary>
 public class OneSummaryAnalyzerTests
 {
-    /// <summary>
-    /// Every summary of a declaration carrying more than one is reported, so each candidate to keep is shown.
-    /// </summary>
+    // Every summary is reported, not only the extra ones, so each candidate to keep is shown.
     [Theory]
     [InlineData("class A\n{\n    /// <summary>First.</summary>\n    /// <summary>Second.</summary>\n    void M() { }\n}", 2)]
     [InlineData("class A\n{\n    /// <summary>Old.</summary>\n\n    /// <summary>Inserted.</summary>\n    const int X = 1;\n\n    void M() { }\n}", 2)]
@@ -34,10 +29,8 @@ public class OneSummaryAnalyzerTests
         Assert.All(diagnostics, diagnostic => Assert.Equal(OneSummaryAnalyzer.Rule.Id, diagnostic.Id));
     }
 
-    /// <summary>
-    /// Each part of a partial method is a symbol of its own, read on its own: two summaries on the declaring part are
-    /// reported, though the compiler keeps only the implementing part's, since they are text nobody will see.
-    /// </summary>
+    // Each part of a partial method is read on its own: two summaries on the declaring part are reported,
+    // though the compiler keeps only the implementing part's, since they are text nobody will see.
     [Fact]
     public async Task TwoSummariesOnThePartialMethodsDeclaration_AreReported()
     {
@@ -48,9 +41,6 @@ public class OneSummaryAnalyzerTests
         Assert.Equal(2, (await AnalyzerRun.DiagnosticsOf(new OneSummaryAnalyzer(), source)).Length);
     }
 
-    /// <summary>
-    /// A diagnostic marks the summary itself, not the declaration it documents.
-    /// </summary>
     [Fact]
     public async Task ADiagnosticMarksItsSummary()
     {
@@ -64,10 +54,7 @@ public class OneSummaryAnalyzerTests
                 .Order());
     }
 
-    /// <summary>
-    /// A partial type documented in two parts carries both summaries, which the compiler joins in the documentation
-    /// file.
-    /// </summary>
+    // The compiler joins the summaries of a partial type's parts in the documentation file.
     [Fact]
     public async Task APartialTypeDocumentedInTwoParts_IsReportedInEach()
     {
@@ -79,10 +66,7 @@ public class OneSummaryAnalyzerTests
         Assert.Equal(["A.cs", "A.More.cs"], diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.FilePath).Order());
     }
 
-    /// <summary>
-    /// A generated part's summary counts, since the compiler joins it to the others, and the finding is reported on
-    /// the part somebody edits.
-    /// </summary>
+    // A generated part's summary counts, since the compiler joins it to the others.
     [Fact]
     public async Task AGeneratedPartsSummary_IsCounted_AndReportedOnTheEditedPart()
     {
@@ -106,9 +90,7 @@ public class OneSummaryAnalyzerTests
     public async Task OneSummaryIsNotReported(string source)
         => Assert.Empty(await AnalyzerRun.DiagnosticsOf(new OneSummaryAnalyzer(), source));
 
-    /// <summary>
-    /// A declaration written by a generator alone keeps whatever its generator wrote: nobody edits that output.
-    /// </summary>
+    // A declaration only a generator wrote keeps whatever it wrote: nobody edits that output.
     [Fact]
     public async Task GeneratedCodeIsNotReported()
         => Assert.Empty(await AnalyzerRun.DiagnosticsOf(
