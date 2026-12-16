@@ -107,7 +107,7 @@ public class TenantResolutionMiddlewareTests
         Assert.True(TenantResolutionMiddleware.HasRun(context));
     }
 
-    // A request can spell one host several ways; an issuer compared as written would miss all but one
+    // A request can spell one host several ways; an issuer compared as written would miss all but one.
     [Theory]
     [InlineData("ACME.example.com", "acme")]
     [InlineData("acme.example.com.", "acme")]
@@ -157,7 +157,7 @@ public class TenantResolutionMiddlewareTests
     }
 
     // Paths cover whole segments, exactly: a browser compares cookie paths so, and /Tenants/ would get no cookie
-    // set under /tenants/
+    // set under /tenants/.
     [Theory]
     [InlineData("/connect/token")]
     [InlineData("/tenants/globex2/connect/token")]
@@ -175,7 +175,7 @@ public class TenantResolutionMiddlewareTests
         Assert.Equal(new Seen("shared", string.Empty, path), seen);
     }
 
-    // The server decodes the path except an encoded slash, and the issuer's path is compared in that form
+    // The server decodes the path except an encoded slash, and the issuer's path is compared in that form.
     [Theory]
     [InlineData("/tenants/société/connect/token", "societe", "/tenants/société")]
     [InlineData("/tenants/a b/connect/token", "spaced", "/tenants/a b")]
@@ -194,7 +194,7 @@ public class TenantResolutionMiddlewareTests
         Assert.Equal(pathBase, seen?.PathBase);
     }
 
-    // A proxy forwarding a prefix can leave the path base ending in a slash
+    // A proxy forwarding a prefix can leave the path base ending in a slash.
     [Theory]
     [InlineData("proxy.example.com", "/idp/", "/connect/token", "proxied", "/idp", "/connect/token")]
     [InlineData("proxy.example.com", "/idp/", "", "proxied", "/idp", "/")]
@@ -209,7 +209,7 @@ public class TenantResolutionMiddlewareTests
         Assert.Equal(new Seen(tenantId, expectedPathBase, expectedPath), seen);
     }
 
-    // A host's catalog may match by its own rule; an issuer not covering the request's host and path is skipped
+    // A host's catalog may match by its own rule; an issuer not covering the request's host and path is skipped.
     [Theory]
     [InlineData("https://auth.example.com/tenants/acme", "/tenants")]
     [InlineData("https://other.example.org/tenants", "/tenants/connect/token")]
@@ -243,7 +243,7 @@ public class TenantResolutionMiddlewareTests
         Assert.Equal(new Seen(null, string.Empty, path), seen);
     }
 
-    // The client's spelling of an encoded slash is kept: a client assertion's audience is checked against it
+    // The client's spelling of an encoded slash is kept: a client assertion's audience is checked against it.
     [Fact]
     public async Task AnEncodedSlash_KeepsTheClientsSpelling_InThePathHandedOn()
     {
@@ -262,7 +262,7 @@ public class TenantResolutionMiddlewareTests
         Assert.Equal(new Seen("mounted", pathBase + "/mounted", "/connect/token"), seen);
     }
 
-    // A client may spell an IPv6 host in many ways, so address hosts compare in canonical form
+    // A client may spell an IPv6 host in many ways, so address hosts compare in canonical form.
     [Theory]
     [InlineData("[::1]:5000", "/connect/token", "loopback6")]
     [InlineData("[0:0::1]", "/connect/token", "loopback6")]
@@ -275,7 +275,7 @@ public class TenantResolutionMiddlewareTests
         Assert.Equal(tenantId, seen?.TenantId);
     }
 
-    // Mutual-TLS endpoint aliases keep the issuer path on the mutual-TLS host
+    // Mutual-TLS endpoint aliases keep the issuer path on the mutual-TLS host.
     [Fact]
     public async Task ARequestOnATenantsMutualTlsHost_UnderItsIssuerPath_ResolvesToIt()
     {
@@ -284,11 +284,11 @@ public class TenantResolutionMiddlewareTests
         Assert.Equal(new Seen("globex", "/tenants/globex", "/connect/token"), seen);
     }
 
-    // The mutual-TLS host is the declaring tenant's alone
+    // The mutual-TLS host is the declaring tenant's alone.
     [Theory]
-    // the path of the tenant served at the issuer host's root
+    // The path of the tenant served at the issuer host's root
     [InlineData("/connect/token")]
-    // the path of another tenant of the issuer's host
+    // The path of another tenant of the issuer's host
     [InlineData("/tenants/a%20b/connect/token")]
     public async Task ATenantsMutualTlsHost_ServesNoTenantThatDoesNotDeclareIt(string path)
     {
@@ -314,7 +314,7 @@ public class TenantResolutionMiddlewareTests
         Assert.Equal(new Seen("initech", "/idp/initech", "/connect/token"), seen);
     }
 
-    // An issuer above the application's path base names addresses this server is not reached at
+    // An issuer above the application's path base names addresses this server is not reached at.
     [Fact]
     public async Task AnIssuerAboveTheApplicationPathBase_ResolvesNothing()
     {
@@ -323,7 +323,7 @@ public class TenantResolutionMiddlewareTests
         Assert.Equal(new Seen(null, "/idp", "/connect/token"), seen);
     }
 
-    // RFC 8414 section 3.1 inserts the well-known suffix between the host and the issuer's path
+    // RFC 8414 section 3.1 inserts the well-known suffix between the host and the issuer's path.
     [Theory]
     [InlineData("/.well-known/oauth-authorization-server/tenants/globex", "globex", "/tenants/globex", "/.well-known/oauth-authorization-server")]
     [InlineData("/.well-known/openid-configuration/tenants/globex/eu", "globex-eu", "/tenants/globex/eu", "/.well-known/openid-configuration")]
@@ -337,7 +337,7 @@ public class TenantResolutionMiddlewareTests
         Assert.Equal(path, context.Request.Path.Value);
     }
 
-    // RFC 8414 places the inserted form at the root of the host; under a path base it is an ordinary path
+    // RFC 8414 places the inserted form at the root of the host; under a path base it is an ordinary path.
     [Fact]
     public async Task TheInsertedWellKnownForm_IsNotReadUnderAPathBase()
     {

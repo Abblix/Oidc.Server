@@ -10,12 +10,12 @@ using System;
 using Microsoft.Extensions.DependencyInjection;
 using Polly;
 
-// Linked into the test project of every package with an outbound client, so it has a namespace of its own
+// Linked into the test project of every package with an outbound client, so it has a namespace of its own.
 namespace Abblix.Tests.Shared;
 
 public static class HostResilienceProbe
 {
-    // The retry delay is removed so a test does not pay the production backoff
+    // The retry delay is removed so a test does not pay the production backoff.
     public static IHttpClientBuilder AddResilienceOfATypicalHost(this IHttpClientBuilder builder)
     {
         builder.AddStandardResilienceHandler(options =>

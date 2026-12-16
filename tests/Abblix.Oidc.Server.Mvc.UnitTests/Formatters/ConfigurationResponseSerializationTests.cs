@@ -67,7 +67,7 @@ public class ConfigurationResponseSerializationTests
     }
 
     // OpenID Connect Discovery 1.0 section 3: an omitted grant_types_supported means authorization code and
-    // implicit, an empty array means no grant at all, so an unset optional member is omitted
+    // implicit, an empty array means no grant at all, so an unset optional member is omitted.
     [Fact]
     public void ConfigurationResponse_StatingOnlyTheRequiredFieldsOmitsTheOptionalOnes()
     {

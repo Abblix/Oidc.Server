@@ -43,7 +43,7 @@ public sealed class VaultTransitClientTests : IDisposable
     }
 
 
-    // Transit decrypts under RSA-OAEP-256 alone and has no key agreement
+    // Transit decrypts under RSA-OAEP-256 alone and has no key agreement.
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256, true)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep, false)]
@@ -116,7 +116,7 @@ public sealed class VaultTransitClientTests : IDisposable
         Assert.Equal("pkcs1v15", root.GetProperty("signature_algorithm").GetString());
         Assert.Equal("sha2-256", root.GetProperty("hash_algorithm").GetString());
         Assert.False(root.GetProperty("prehashed").GetBoolean());
-        // the version the kid pins
+        // The version the kid pins
         Assert.Equal(2, root.GetProperty("key_version").GetInt32());
     }
 
@@ -138,7 +138,7 @@ public sealed class VaultTransitClientTests : IDisposable
         Assert.Equal("jws", root.GetProperty("marshaling_algorithm").GetString());
         Assert.Equal("sha2-256", root.GetProperty("hash_algorithm").GetString());
         Assert.Equal(4, root.GetProperty("key_version").GetInt32());
-        // EC has no signature_algorithm
+        // EC has no signature_algorithm.
         Assert.False(root.TryGetProperty("signature_algorithm", out _));
     }
 
@@ -172,7 +172,7 @@ public sealed class VaultTransitClientTests : IDisposable
     public async Task SignAsync_SendsTheTransitHashOfEveryEcAlgorithmItAccepts(
         string algorithm, string expectedHashAlgorithm)
     {
-        // On the EC side the algorithm is carried by the hash alone
+        // On the EC side the algorithm is carried by the hash alone.
         var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.Json(
             HttpStatusCode.OK, new { data = new { signature = "vault:v1:AQID" } }));
 
@@ -211,7 +211,7 @@ public sealed class VaultTransitClientTests : IDisposable
 
         Assert.Equal(plaintext, result);
         using var body = JsonDocument.Parse(handler.LastRequestBody!);
-        // the kid's version frames the ciphertext
+        // The kid's version frames the ciphertext.
         Assert.Equal("vault:v3:" + Convert.ToBase64String(ciphertext),
             body.RootElement.GetProperty("ciphertext").GetString());
     }
@@ -327,7 +327,7 @@ public sealed class VaultTransitClientTests : IDisposable
         Assert.Equal(LogLevel.Warning, entry.Level);
     }
 
-    // The algorithm is the sender's choice, so one Transit cannot serve reads as a token that does not open
+    // The algorithm is the sender's choice, so one Transit cannot serve reads as a token that does not open.
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.Rsa1_5)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep)]

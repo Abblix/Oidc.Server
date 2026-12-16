@@ -92,7 +92,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Null(await manager.TryFindRegisteredClientAsync(Entered(provider), "app"));
     }
 
-    // A host's store may compare ids regardless of case: a hit under another spelling is no hit
+    // A host's store may compare ids regardless of case: a hit under another spelling is no hit.
     [Fact]
     public async Task ARegistrationTheHostsStoreAnswersUnderAnotherSpelling_IsNotFound()
     {
@@ -123,7 +123,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.False((await clients.FindClientAsync(Entered(provider), "app")).TryGetSuccess(out _));
     }
 
-    // The shadowed registration stays in the host's store until a request meets it
+    // The shadowed registration stays in the host's store until a request meets it.
     [Fact]
     public async Task AConfiguredClient_IsServedOverARegistration_WhichIsRemovedFromTheHostsStoreWhenMet()
     {
@@ -176,7 +176,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Empty(registrations.Held);
     }
 
-    // The settings own the ids they configure
+    // The settings own the ids they configure.
     [Fact]
     public async Task ARegistrationUnderAConfiguredId_IsNotKeptInTheHostsStore()
     {

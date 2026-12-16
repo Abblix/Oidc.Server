@@ -32,13 +32,13 @@ using Abblix.Oidc.Server.MinimalApi.E2E.TestHost.TestInfrastructure;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 // Loaded before anything reads the license. It names only the test issuers, with issuer_limit=2, so it cannot
-// be lifted into a production host: an issuer it does not name throws at startup
+// be lifted into a production host: an issuer it does not name throws at startup.
 await LoadEmbeddedTestLicenseAsync();
 
 var builder = WebApplication.CreateBuilder(args);
 
 // The grant-bearing features - device authorization, CIBA, token exchange - MUST be registered BEFORE
-// AddOidcServices, or their grant handlers land beside the composite and the token endpoint misresolves them
+// AddOidcServices, or their grant handlers land beside the composite and the token endpoint misresolves them.
 builder.Services.AddDeviceAuthorization();
 builder.Services.AddBackChannelAuthentication();
 builder.Services.AddTokenExchangeGrant();
@@ -79,7 +79,7 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
 {
     tenant.Issuer = TestConstants.IssuerUri;
     // Every interaction destination, each distinct, so a test can tell which was chosen; an unconfigured one
-    // makes the response formatter throw instead of redirecting
+    // makes the response formatter throw instead of redirecting.
     tenant.LoginUri = new Uri("/login", UriKind.Relative);
     tenant.ConsentUri = new Uri("/consent", UriKind.Relative);
     tenant.AccountSelectionUri = new Uri("/select-account", UriKind.Relative);
@@ -123,7 +123,7 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
         },
 
         // The RFC 8707 resource indicator client, with no redirect URI or PKCE (RFC 6749 section 4.4). Its
-        // form POST is the path the generated TokenRequest and ClientRequest BindAsync must drive
+        // form POST is the path the generated TokenRequest and ClientRequest BindAsync must drive.
         new ClientInfo(TestConstants.ClientCredentialsClientId)
         {
             ClientSecrets = [secret],
@@ -189,7 +189,7 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
         },
 
         // The none response type (OAuth 2.0 Multiple Response Type Encoding Practices section 4) returns no
-        // code or token, so this client carries no grant type and requires no PKCE
+        // code or token, so this client carries no grant type and requires no PKCE.
         new ClientInfo(TestConstants.NoneResponseTypeClientId)
         {
             ClientSecrets = [secret],
@@ -200,7 +200,7 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
         },
 
         // Opts in to the response mode allow-list, pinned to form_post, so query, fragment and an omitted
-        // response_mode are rejected
+        // response_mode are rejected.
         new ClientInfo(TestConstants.ResponseModePinnedClientId)
         {
             ClientSecrets = [secret],
@@ -272,7 +272,7 @@ builder.Services.Replace(ServiceDescriptor.Singleton<IUserClaimsProvider, Static
 
 builder.Services.AddAuthentication().AddCookie();
 
-// Without MVC nothing else registers authorization; AddOidcMinimalApi registers the CORS policy UseCors needs
+// Without MVC nothing else registers authorization; AddOidcMinimalApi registers the CORS policy UseCors needs.
 builder.Services.AddAuthorization();
 
 // A cache of the host's own is optional, since the server falls back to an in-process one; this host registers one so
@@ -296,7 +296,7 @@ var routePrefix = app.Configuration[TestConstants.RoutePrefixConfigKey] ?? strin
 app.MapOidcEndpoints(routePrefix);
 
 // Probes IOidcEndpointResolver, which needs an ambient request; mapped outside MapOidcEndpoints, so it
-// carries none of the OIDC group's conventions
+// carries none of the OIDC group's conventions.
 app.MapGet(TestConstants.EndpointResolverProbePath + "/{endpoint}",
     (string endpoint, IOidcEndpointResolver resolver) =>
         Enum.TryParse<OidcEndpoints>(endpoint, ignoreCase: true, out var requested)
@@ -319,7 +319,7 @@ static async Task LoadEmbeddedTestLicenseAsync()
 }
 
 // Public and in the global namespace, so it completes the Program class the top-level statements generate,
-// which WebApplicationFactory<Program> binds to; the private constructor satisfies S1118
+// which WebApplicationFactory<Program> binds to; the private constructor satisfies S1118.
 public partial class Program
 {
     private Program() { }

@@ -21,7 +21,7 @@ using CorePushedAuthorizationResponse = Abblix.Oidc.Server.Endpoints.PushedAutho
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
-// RFC 9126 section 2.3: PAR is server-to-server, so errors are JSON and never redirect to a sign-in page
+// RFC 9126 section 2.3: PAR is server-to-server, so errors are JSON and never redirect to a sign-in page.
 public class PushedAuthorizationResponseFormatterTests
 {
     private readonly PushedAuthorizationResponseFormatter _formatter = new(
@@ -49,7 +49,7 @@ public class PushedAuthorizationResponseFormatterTests
     }
 
     // RFC 9126 section 2.3 answers errors as the token endpoint does: a client using or registered for HTTP
-    // Basic gets a 401 with the Basic challenge (OAuth 2.1 section 3.2.4), any other a 400 without one
+    // Basic gets a 401 with the Basic challenge (OAuth 2.1 section 3.2.4), any other a 400 without one.
     [Theory]
     [InlineData(true, StatusCodes.Status401Unauthorized)]
     [InlineData(false, StatusCodes.Status400BadRequest)]

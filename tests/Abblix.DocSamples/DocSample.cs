@@ -11,17 +11,17 @@ using System.Xml.Linq;
 
 namespace Abblix.DocSamples;
 
-// Keyed by the compiler's member identifier, not a line range: a rename then stops the enrolment matching
+// Keyed by the compiler's member identifier, not a line range: a rename then stops the enrolment matching.
 public sealed record DocSample(string Member, int Index, string Copy)
 {
     public override string ToString() => $"{Member}#{Index}";
 }
 
 // A doc-comment sample is compiled by nothing. Samples are read from the built XML documentation, not from
-// the sources, so that the compiler, not a hand-written parser, decides what a <code> block holds
+// the sources, so that the compiler, not a hand-written parser, decides what a <code> block holds.
 public static class DocSampleReader
 {
-    // A library this project does not reference puts no documentation here, so its samples go uncounted
+    // A library this project does not reference puts no documentation here, so its samples go uncounted.
     public static IReadOnlyList<XDocument> Documents()
     {
         var beside = Path.GetDirectoryName(typeof(DocSampleReader).Assembly.Location)!;
@@ -35,14 +35,14 @@ public static class DocSampleReader
     }
 
     // A removed reference can still arrive transitively, so the declared list comes from an assembly
-    // attribute MSBuild writes; parsing Include paths would meet separators that differ by platform
+    // attribute MSBuild writes; parsing Include paths would meet separators that differ by platform.
     public static IReadOnlyList<string> ReferencedProjects()
         => typeof(DocSampleReader).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
             .Where(metadata => metadata.Key == "ReferencedProjects")
             .SelectMany(metadata => (metadata.Value ?? string.Empty).Split(
                 ';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            // Distinct, so a repeated name cannot stand in for a missing one in the count
+            // Distinct, so a repeated name cannot stand in for a missing one in the count.
             .Distinct(StringComparer.Ordinal)
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToArray();
@@ -66,7 +66,7 @@ public static class DocSampleReader
     }
 
     // Roslyn copies a primary-constructor type's doc comment onto both T: and M:...#ctor. Only a wholly equal
-    // body is dropped: an explicit constructor may repeat the type's sample on purpose
+    // body is dropped: an explicit constructor may repeat the type's sample on purpose.
     public static int BlockCount()
     {
         var blocks = Documents()
@@ -109,7 +109,7 @@ public static class DocSampleReader
         return byName[declaringType].Any(type => string.Equals(type.Body, body, StringComparison.Ordinal));
     }
 
-    // The block's first and last lines are the newlines around the tag, not sample text
+    // The block's first and last lines are the newlines around the tag, not sample text.
     private static IReadOnlyList<string> Lines(XElement code)
         => code.Value
             .ReplaceLineEndings("\n")

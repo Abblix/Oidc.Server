@@ -24,10 +24,10 @@ using Moq;
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
 // A host's own formatter is kept. One closed over a result type MVC never resolves is refused rather than left
-// unused
+// unused.
 public class HostFormatterRegistrationTests
 {
-    // The two contracts left out are decorated, so they resolve to the adapter's decorator
+    // The two contracts left out are decorated, so they resolve to the adapter's decorator.
     public static TheoryData<Type> UndecoratedContracts()
     {
         Type[] decorated = [typeof(IEndSessionResponseFormatter<>), typeof(ICheckSessionResponseFormatter<>)];

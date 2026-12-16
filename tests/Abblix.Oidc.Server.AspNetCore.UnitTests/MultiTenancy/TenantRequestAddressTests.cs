@@ -46,12 +46,12 @@ public class TenantRequestAddressTests
     private static string RequestUriOf(HttpContext context)
         => new HttpRequestInfoProvider(new HttpContextAccessor { HttpContext = context }).RequestUri.OriginalString;
 
-    // DPoP htu and client assertion aud are checked against this address, so it must match discovery's
+    // DPoP htu and client assertion aud are checked against this address, so it must match discovery's.
     [Fact]
     public void UnderATenant_TheRequestAddressCarriesThePathBase()
         => Assert.Equal("https://auth.example.com/tenants/globex/connect/token", RequestUriOf(Request(underTenant: true)));
 
-    // A login page addressed from the root would run without the tenant; MVC route templates lack a leading slash
+    // A login page addressed from the root would run without the tenant; MVC route templates lack a leading slash.
     [Theory]
     [InlineData("/Auth/Login", "https://auth.example.com/tenants/globex/Auth/Login")]
     [InlineData("connect/token", "https://auth.example.com/tenants/globex/connect/token")]

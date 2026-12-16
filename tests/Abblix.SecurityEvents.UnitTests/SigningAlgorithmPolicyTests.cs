@@ -44,7 +44,7 @@ public class SigningAlgorithmPolicyTests
     }
 
     // The default is RS256, so a policy silently ignoring the configured set would still pass a round trip on it:
-    // the other rows are what catch that.
+    // the PS256 and ES256 rows are what catch that.
     [Theory]
     [InlineData(SigningAlgorithms.RS256)]
     [InlineData(SigningAlgorithms.PS256)]

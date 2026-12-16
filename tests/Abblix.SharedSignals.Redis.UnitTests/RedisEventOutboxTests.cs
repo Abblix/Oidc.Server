@@ -158,8 +158,8 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
             () => outbox.EnqueueAsync(ReceiverId, streamId, new OutboxItem("jti-1", "a.a.a"), ct));
     }
 
-    // This read IS the delivery pass, so throwing would wedge the stream. The second row parses yet lacks a
-    // jti, so it could be served and never acknowledged.
+    // This read IS the delivery pass, so throwing would wedge the stream. A token with no jti parses, yet
+    // it could be served and never acknowledged.
     [Theory]
     [InlineData("this is not json")]
     [InlineData("""{"token":"a.a.a"}""")]

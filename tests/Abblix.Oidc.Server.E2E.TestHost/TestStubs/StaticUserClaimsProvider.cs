@@ -15,7 +15,7 @@ using Abblix.Oidc.Server.Model;
 
 namespace Abblix.Oidc.Server.E2E.TestHost.TestStubs;
 
-// Returns the subject AutoAuthSessionService signs in, so id_token, userinfo and access token claims agree
+// Returns the subject AutoAuthSessionService signs in, so id_token, userinfo and access token claims agree.
 public sealed class StaticUserClaimsProvider : IUserClaimsProvider
 {
     public Task<JsonObject?> GetUserClaimsAsync(

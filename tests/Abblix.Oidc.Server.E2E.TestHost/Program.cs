@@ -31,7 +31,7 @@ using Abblix.Oidc.Server.Mvc;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 // Loaded before anything reads the license. It names only the test issuers, with issuer_limit=2, so it cannot
-// be lifted into a production host: an issuer it does not name throws at startup
+// be lifted into a production host: an issuer it does not name throws at startup.
 await LoadEmbeddedTestLicenseAsync();
 
 var builder = WebApplication.CreateBuilder(args);
@@ -39,7 +39,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllersWithViews();
 
 // The grant-bearing features - device authorization, CIBA, token exchange - MUST be registered BEFORE
-// AddOidcServices, or their grant handlers land beside the composite and the token endpoint misresolves them
+// AddOidcServices, or their grant handlers land beside the composite and the token endpoint misresolves them.
 builder.Services.AddDeviceAuthorization();
 builder.Services.AddBackChannelAuthentication();
 builder.Services.AddTokenExchangeGrant();
@@ -57,7 +57,7 @@ builder.Services.AddOidcServices((options, services) =>
     // The host serves one tenant at the issuer, built from settings a test may change for its own host.
     options.Tenants.Add(services.GetRequiredService<IOptions<TestTenantSettings>>().Value.ToTenant());
 
-    // Mandatory once AddDeviceAuthorization() enables the endpoint, though no client here drives the grant
+    // Mandatory once AddDeviceAuthorization() enables the endpoint, though no client here drives the grant.
     options.DeviceAuthorization = new DeviceAuthorizationOptions
     {
         VerificationUri = new Uri($"{TestConstants.Issuer}/device"),
@@ -79,7 +79,7 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
 {
     tenant.Issuer = TestConstants.IssuerUri;
     // Every interaction destination, each distinct, so a test can tell which was chosen; an unconfigured one
-    // makes the response formatter throw instead of redirecting
+    // makes the response formatter throw instead of redirecting.
     tenant.LoginUri = new Uri("/login", UriKind.Relative);
     tenant.ConsentUri = new Uri("/consent", UriKind.Relative);
     tenant.AccountSelectionUri = new Uri("/select-account", UriKind.Relative);
@@ -123,7 +123,7 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
         },
 
         // The RFC 8707 resource indicator client: client_credentials has no user agent, so it has no redirect
-        // URI and no PKCE (RFC 6749 section 4.4)
+        // URI and no PKCE (RFC 6749 section 4.4).
         new ClientInfo(TestConstants.ClientCredentialsClientId)
         {
             ClientSecrets = [secret],
@@ -189,7 +189,7 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
         },
 
         // The none response type (OAuth 2.0 Multiple Response Type Encoding Practices section 4) returns no
-        // code or token, so this client carries no grant type and requires no PKCE
+        // code or token, so this client carries no grant type and requires no PKCE.
         new ClientInfo(TestConstants.NoneResponseTypeClientId)
         {
             ClientSecrets = [secret],
@@ -200,7 +200,7 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
         },
 
         // Opts in to the response mode allow-list, pinned to form_post, so query, fragment and an omitted
-        // response_mode are rejected
+        // response_mode are rejected.
         new ClientInfo(TestConstants.ResponseModePinnedClientId)
         {
             ClientSecrets = [secret],
@@ -234,13 +234,13 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
         bool isPublic = false) => new(id)
     {
         // A public client has no secret: PKCE and the proof key gate it, and RFC 9449 section 5 binds its
-        // refresh token to the same key
+        // refresh token to the same key.
         ClientSecrets = isPublic ? [] : [secret],
         TokenEndpointAuthMethod = isPublic
             ? ClientAuthenticationMethods.None
             : ClientAuthenticationMethods.ClientSecretPost,
         // RFC 8693 token exchange over a token the code flow issued; a null
-        // TokenExchangeAllowedSubjectTokenTypes adds no per-client constraint
+        // TokenExchangeAllowedSubjectTokenTypes adds no per-client constraint.
         AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken, GrantTypes.TokenExchange],
         PkceRequired = true,
         RedirectUris = [redirect],
@@ -260,7 +260,7 @@ builder.Services.AddAuthorizationDetailValidator<PaymentInitiationValidator>(Tes
 // so the none-response-type client can drive the credential-less authorization flow end-to-end.
 builder.Services.EnableNoneFlow();
 
-// A non-interactive provider: it signs in the canonical e2e subject and grants every requested scope
+// A non-interactive provider: it signs in the canonical e2e subject and grants every requested scope.
 builder.Services.Replace(ServiceDescriptor.Singleton<IAuthSessionService, AutoAuthSessionService>());
 builder.Services.Replace(ServiceDescriptor.Singleton<IUserConsentsProvider, AutoConsentsProvider>());
 builder.Services.Replace(ServiceDescriptor.Singleton<IUserClaimsProvider, StaticUserClaimsProvider>());
@@ -286,7 +286,7 @@ app.MapOidcControllers(app.Configuration[TestConstants.RoutePrefixConfigKey] ?? 
 // check.
 app.MapDefaultControllerRoute();
 
-// Probes IOidcEndpointResolver, which needs an ambient request; both test hosts mount it at the same path
+// Probes IOidcEndpointResolver, which needs an ambient request; both test hosts mount it at the same path.
 app.MapGet(TestConstants.EndpointResolverProbePath + "/{endpoint}",
     (string endpoint, IOidcEndpointResolver resolver) =>
         Enum.TryParse<OidcEndpoints>(endpoint, ignoreCase: true, out var requested)
@@ -309,7 +309,7 @@ static async Task LoadEmbeddedTestLicenseAsync()
 }
 
 // Public and in the global namespace, so it completes the Program class the top-level statements generate,
-// which WebApplicationFactory<Program> binds to; the private constructor satisfies S1118
+// which WebApplicationFactory<Program> binds to; the private constructor satisfies S1118.
 public partial class Program
 {
     private Program() { }

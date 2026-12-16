@@ -69,7 +69,7 @@ public class IntrospectionResponseFormatterTests
         new JsonObject { [IanaClaimTypes.Sub] = "user_123" },
         new ClientInfo(ClientId) { IntrospectionSignedResponseAlgorithm = signedResponseAlgorithm });
 
-    // RFC 9701 section 6: "The default, if omitted, is RS256"
+    // RFC 9701 section 6: "The default, if omitted, is RS256".
     [Fact]
     public async Task FormatResponseAsync_WhenClientHasNoSignedAlgorithm_SignsWithRs256()
     {
@@ -85,7 +85,7 @@ public class IntrospectionResponseFormatterTests
         Assert.Equal(SigningAlgorithms.RS256, capturedToken?.Header.Algorithm);
     }
 
-    // RFC 7662 section 2.2 makes active a JSON boolean
+    // RFC 7662 section 2.2 makes active a JSON boolean.
     [Fact]
     public async Task FormatResponseAsync_WhenClientHasNoSignedAlgorithmAndAsksForJson_ReturnsPlainJson()
     {
@@ -101,7 +101,7 @@ public class IntrospectionResponseFormatterTests
     }
 
     // RFC 9701 section 5 answers a caller that authenticated with nothing with HTTP 400; a credential that is
-    // invalid gets 401 (RFC 7662 section 2.3, RFC 6749 section 5.2)
+    // invalid gets 401 (RFC 7662 section 2.3, RFC 6749 section 5.2).
     [Fact]
     public async Task FormatResponseAsync_AnUnauthenticatedCaller_Is400AndAFailedCredentialIsNot()
     {
@@ -112,7 +112,7 @@ public class IntrospectionResponseFormatterTests
         Assert.IsNotType<BadRequestObjectResult>(failed);
     }
 
-    // RFC 9110 section 15.5.7: a JWT the server cannot sign is answered 406 Not Acceptable
+    // RFC 9110 section 15.5.7: a JWT the server cannot sign is answered 406 Not Acceptable.
     [Fact]
     public async Task FormatResponseAsync_AJwtNoKeyProduces_Is406()
     {
@@ -152,7 +152,7 @@ public class IntrospectionResponseFormatterTests
         Assert.False(introspection[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
     }
 
-    // RFC 9110 section 12.4.2: a quality value of 0 "means 'not acceptable'"
+    // RFC 9110 section 12.4.2: a quality value of 0 "means 'not acceptable'".
     [Fact]
     public async Task FormatResponseAsync_WhenJwtIsNotAcceptable_ReturnsPlainJson()
     {
@@ -162,7 +162,7 @@ public class IntrospectionResponseFormatterTests
         Assert.IsType<JsonResult>(result);
     }
 
-    // ES256 under an RSA key alone: a caller accepting JSON too gets the document it named, otherwise 406
+    // ES256 under an RSA key alone: a caller accepting JSON too gets the document it named, otherwise 406.
     [Theory]
     [InlineData(MediaTypes.TokenIntrospectionJwt + ", " + System.Net.Mime.MediaTypeNames.Application.Json, typeof(JsonResult))]
     [InlineData(MediaTypes.TokenIntrospectionJwt, typeof(ObjectResult))]
@@ -216,7 +216,7 @@ public class IntrospectionResponseFormatterTests
     }
 
     // RFC 6749 section 5.2: with no key to encrypt under, the JWT is refused as unauthorized_client and the
-    // plain document is not sent in its place
+    // plain document is not sent in its place.
     [Theory]
     [InlineData(MediaTypes.TokenIntrospectionJwt)]
     [InlineData(MediaTypes.TokenIntrospectionJwt + ", " + System.Net.Mime.MediaTypeNames.Application.Json)]

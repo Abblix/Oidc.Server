@@ -43,7 +43,7 @@ public sealed class KeyVaultClientTests : IDisposable
             timeProvider ?? TimeProvider.System);
     }
 
-    // Key Vault decrypts under the RSA algorithms only and has no key agreement primitive
+    // Key Vault decrypts under the RSA algorithms only and has no key agreement primitive.
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256, true)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep, true)]
@@ -96,15 +96,15 @@ public sealed class KeyVaultClientTests : IDisposable
 
 
     [Theory]
-    // never answered at all, which the SDK reports as no status
+    // Never answered at all, which the SDK reports as no status
     [InlineData(0, true)]
-    // the service gave up waiting for a request, not one it disliked
+    // The service gave up waiting for a request, not one it disliked.
     [InlineData(408, true)]
-    // throttled per vault
+    // Throttled per vault
     [InlineData(429, true)]
     [InlineData(500, true)]
     [InlineData(503, true)]
-    // the request was wrong, and will be next time
+    // The request was wrong, and will be next time.
     [InlineData(400, false)]
     [InlineData(401, false)]
     [InlineData(403, false)]
@@ -412,6 +412,8 @@ public sealed class KeyVaultClientTests : IDisposable
             ? StubHttpMessageHandler.Json(HttpStatusCode.OK, AzureResponses.CryptoResult(VaultUri, keyName, signature))
             : StubHttpMessageHandler.Json(HttpStatusCode.OK, keyBundle));
 
+    // The wire algorithm name is not asserted: the SDK writes the body through its own pipeline, so this
+    // transport seam sees no content, and an arm naming the wrong algorithm still passes here.
     [Theory]
     [InlineData(SigningAlgorithms.RS256)]
     [InlineData(SigningAlgorithms.RS384)]

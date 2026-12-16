@@ -169,7 +169,7 @@ public sealed class TokenHandlerTests : IDisposable
         Assert.False(seen!.Headers.Contains(TokenHandler.TokenHeaderName));
     }
 
-    // An environment variable defined but empty is no token, not a token of length zero
+    // An environment variable defined but empty is no token, not a token of length zero.
     [Fact]
     public async Task WhitespaceToken_ReadsAsNoToken()
     {
@@ -186,7 +186,7 @@ public sealed class TokenHandlerTests : IDisposable
         Assert.False(seen!.Headers.Contains(TokenHandler.TokenHeaderName));
     }
 
-    // Configuring authentication replaces a configured Token, so a stale one is never sent
+    // Configuring authentication replaces a configured Token, so a stale one is never sent.
     [Fact]
     public async Task ConfiguredAuthentication_LogsInOnFirstUse_AndReplacesTheHostToken()
     {
@@ -218,7 +218,7 @@ public sealed class TokenHandlerTests : IDisposable
         Assert.Equal(["s.minted"], seen);
     }
 
-    // Asking the source back on its own login or renewal would recurse into the refresh that sent it
+    // Asking the source back on its own login or renewal would recurse into the refresh that sent it.
     [Fact]
     public async Task SelfAuthenticatedRequest_PassesThroughUntouched()
     {

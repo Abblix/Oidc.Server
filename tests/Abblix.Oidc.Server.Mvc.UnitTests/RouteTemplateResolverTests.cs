@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-// Route templates keep the token forms version 2.4 accepted
+// Route templates keep the token forms version 2.4 accepted.
 public class RouteTemplateResolverTests
 {
     private static RouteTemplateResolver Resolver(params (string Key, string Value)[] entries)
@@ -22,7 +22,7 @@ public class RouteTemplateResolverTests
             .Build()
             .GetSection("Routes"));
 
-    // A doubled bracket in a fallback is MVC's escaped literal, so it stays in the fallback for MVC to read
+    // A doubled bracket in a fallback is MVC's escaped literal, so it stays in the fallback for MVC to read.
     [Theory]
     [InlineData("[route:a?a]]b]/x", "a]]b/x")]
     [InlineData("[route:a?a[[b]/x", "a[[b/x")]
@@ -33,7 +33,7 @@ public class RouteTemplateResolverTests
     public void ATokenInsideAFallbackClosesBeforeTheTokenHoldingIt()
         => Assert.Equal("x/y", Resolver().Resolve("[route:a?[route:b?x]]/y").Template);
 
-    // A fallback whose brackets do not pair is no fallback, so the token is not read at all
+    // A fallback whose brackets do not pair is no fallback, so the token is not read at all.
     [Fact]
     public void AFallbackWithAnUnclosedBracketLeavesTheTemplateAsItIs()
         => Assert.Equal("[route:a?[x]", Resolver().Resolve("[route:a?[x]").Template);

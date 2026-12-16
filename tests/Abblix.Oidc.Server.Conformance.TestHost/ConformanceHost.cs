@@ -24,7 +24,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
 // The host runs on the suite's Docker network: the suite reaches it by one name, and it reaches the suite by
-// the name the suite writes into every URL it hands out
+// the name the suite writes into every URL it hands out.
 public static class ConformanceHost
 {
     public static async Task<ConformancePages> ConfigureAsync(
@@ -82,7 +82,7 @@ public static class ConformanceHost
         services.Decorate<IUserConsentsProvider, RefusedAuthorizations>();
 
         // The suite's key sets, request objects and logout endpoints sit at a private address on this network:
-        // name that one destination instead of lifting the refusal
+        // name that one destination instead of lifting the refusal.
         services.Configure<SecureHttpFetchOptions>(fetch => fetch.AllowedDestinations = [suite]);
         services.TrustSuiteCertificate(suite.Host);
 

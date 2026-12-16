@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Abblix.DocSamples;
 
-// The build is the compile assertion; these rows check what the compiler cannot see
+// The build is the compile assertion; these rows check what the compiler cannot see.
 public class ReadmeSampleTests
 {
     [Fact]
@@ -35,7 +35,7 @@ public class ReadmeSampleTests
         Assert.Empty(drifted);
     }
 
-    // An import only the copy has is one the reader lacks: the copy would build while their paste would not
+    // An import only the copy has is one the reader lacks: the copy would build while their paste would not.
     [Fact]
     public void ACopyImportsWhatTheReadmeShowsAndOnlyAmbientNamesBesides()
     {
@@ -80,7 +80,7 @@ public class ReadmeSampleTests
         var root = RepositoryRoot();
         var files = ReadmeSampleReader.Files(root);
 
-        // Two controls: a wrong root or an unread src/ would otherwise pass as READMEs with no code
+        // Two controls: a wrong root or an unread src/ would otherwise pass as READMEs with no code.
         Assert.Contains("README.md", files);
         Assert.True(files.Count > 1, "only the repository's own README was found, so src/ went unread");
 
@@ -90,7 +90,7 @@ public class ReadmeSampleTests
         Assert.Equal(Enrolment.ReadmeUnenrolled, total - Enrolment.ReadmeCompiled.Count);
     }
 
-    // Missing markers throw: an empty region would compare equal to nothing and pass
+    // Missing markers throw: an empty region would compare equal to nothing and pass.
     private static IReadOnlyList<string> Region(string copyPath, string marker)
     {
         var lines = File.ReadAllLines(copyPath);

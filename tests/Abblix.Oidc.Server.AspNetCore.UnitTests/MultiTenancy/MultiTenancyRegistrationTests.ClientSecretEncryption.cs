@@ -30,7 +30,7 @@ public partial class MultiTenancyRegistrationTests
     };
 
     // RFC 7592 section 3 returns the secret to a client reading its registration, so a tenant without the key
-    // that encrypts it stops the start
+    // that encrypts it stops the start.
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]

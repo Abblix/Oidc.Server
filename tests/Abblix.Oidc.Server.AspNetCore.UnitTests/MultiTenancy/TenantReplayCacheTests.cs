@@ -51,7 +51,7 @@ public sealed class TenantReplayCacheTests : IDisposable
     public void TheReplayCacheTheServerResolves_IsKeptPerTenant()
         => Assert.IsType<TenantReplayCache>(Cache);
 
-    // Two tenants' clients can present the same identifier
+    // Two tenants' clients can present the same identifier.
     [Fact]
     public async Task AnIdentifierSeenByOneTenant_IsFreshForAnother_AndAReplayForItself()
     {
@@ -83,7 +83,7 @@ public sealed class TenantReplayCacheTests : IDisposable
         Assert.False(await Cache.TryReserveAsync(Jti, ExpiresAt, cancellationToken));
     }
 
-    // A security event token receiver beside the server reserves outside any tenant, apart from every tenant's
+    // A security event token receiver beside the server reserves outside any tenant, apart from every tenant's.
     [Fact]
     public async Task OutsideAnyTenant_ReservationsWork_ApartFromTheTenants()
     {

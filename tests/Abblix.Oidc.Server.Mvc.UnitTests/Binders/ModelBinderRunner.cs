@@ -41,7 +41,7 @@ internal static class ModelBinderRunner
     }
 
     // For a binder reading request headers: fed through the value provider it binds nothing, and the test
-    // would report a refusal it never exercised
+    // would report a refusal it never exercised.
     internal static async Task<Outcome> BindHeaderAsync(
         IModelBinder binder, Type modelType, string headerName, params string[] headerValues)
     {

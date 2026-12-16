@@ -28,7 +28,7 @@ public partial class MultiTenancyRegistrationTests
             => ring.Get(PublicKeyUsages.Signature, includePrivateKeys).ToAsyncEnumerable();
     }
 
-    // Its tenant declares no key: the provider answers for each tenant's keys itself
+    // Its tenant declares no key: the provider answers for each tenant's keys itself.
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -89,7 +89,7 @@ public partial class MultiTenancyRegistrationTests
             Moq.Times.Never);
     }
 
-    // A keyed registration is not the provider the server serves
+    // A keyed registration is not the provider the server serves.
     [Fact]
     public void AKeyedKeyProviderOfTheHost_LeavesTheServersOwnProviderJudgingTheKeys()
     {
@@ -105,7 +105,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(["acme"], Assert.Single(refusals).TenantIds);
     }
 
-    // Tenants served without the token services register no key provider at all
+    // Tenants served without the token services register no key provider at all.
     [Fact]
     public void WithoutAnyKeyProvider_NoTenantsKeysAreJudged()
     {

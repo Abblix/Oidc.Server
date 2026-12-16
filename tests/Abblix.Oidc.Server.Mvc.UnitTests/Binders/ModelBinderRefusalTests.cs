@@ -34,7 +34,7 @@ public class ModelBinderRefusalTests
         Assert.Equal(["en-US", "fr-FR"], Assert.IsType<List<CultureInfo>>(list.Model).Select(c => c.Name));
     }
 
-    // .NET builds a nameless culture from some tags and does not know others; neither names a language
+    // .NET builds a nameless culture from some tags and does not know others; neither names a language.
     [Theory]
     [InlineData("und")]
     [InlineData("en und")]
@@ -67,7 +67,7 @@ public class ModelBinderRefusalTests
         Assert.False(outcome.ModelState.IsValid);
     }
 
-    // Silently picking one of two would decide the language the end user is shown
+    // Silently picking one of two would decide the language the end user is shown.
     [Fact]
     public async Task The_locale_binder_records_a_failure_when_one_culture_is_expected_and_two_arrive()
     {
@@ -78,7 +78,7 @@ public class ModelBinderRefusalTests
         Assert.False(outcome.ModelState.IsValid);
     }
 
-    // Recording an error for an absent value would turn every omitted optional parameter into a rejected request
+    // Recording an error for an absent value would turn every omitted optional parameter into a rejected request.
     [Fact]
     public async Task A_binder_given_no_value_leaves_the_model_unset_and_records_nothing()
     {
@@ -97,7 +97,7 @@ public class ModelBinderRefusalTests
         }
     }
 
-    // Two values joined by a comma are not a JSON document, so a claims request the client never made is refused
+    // Two values joined by a comma are not a JSON document, so a claims request the client never made is refused.
     [Fact]
     public async Task The_json_binder_deserializes_one_value_and_records_a_failure_when_two_arrive()
     {
@@ -112,7 +112,7 @@ public class ModelBinderRefusalTests
         Assert.False(repeated.ModelState.IsValid);
     }
 
-    // A lifetime picked from two candidates could make a token live longer than the client asked for
+    // A lifetime picked from two candidates could make a token live longer than the client asked for.
     [Fact]
     public async Task The_seconds_binder_converts_one_value_and_records_a_failure_when_two_arrive()
     {
@@ -128,7 +128,7 @@ public class ModelBinderRefusalTests
     }
 
     // The Authorization field is not a list (RFC 9110 sections 11.6.2 and 5.3), so lines are neither joined
-    // nor judged here
+    // nor judged here.
     [Theory]
     [InlineData("Bearer some-token")]
     [InlineData("=bad")]

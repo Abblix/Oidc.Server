@@ -67,7 +67,7 @@ public sealed class TenantScopeTests : IDisposable
         Assert.Null(accessor.Current);
     }
 
-    // Restoring the tenant again would end a later scope's
+    // Restoring the tenant again would end a later scope's.
     [Fact]
     public void ASecondDispose_ChangesNothing()
     {
@@ -88,7 +88,7 @@ public sealed class TenantScopeTests : IDisposable
         Assert.Null(TenantScope.Current);
     }
 
-    // Restoring the ended scope's tenant would run later work as a tenant whose scope is over
+    // Restoring the ended scope's tenant would run later work as a tenant whose scope is over.
     [Fact]
     public void AScopeDisposedBeforeTheOneInsideIt_IsPassedOverWhenThatOneEnds()
     {
@@ -107,7 +107,7 @@ public sealed class TenantScopeTests : IDisposable
         Assert.Null(TenantScope.Current);
     }
 
-    // The work a scope wraps was addressed to its tenant on purpose, whatever the request was resolved to
+    // The work a scope wraps was addressed to its tenant on purpose, whatever the request was resolved to.
     [Fact]
     public void WithinARequest_AScopeTakesPrecedence()
     {

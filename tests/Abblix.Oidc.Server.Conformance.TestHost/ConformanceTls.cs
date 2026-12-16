@@ -38,7 +38,7 @@ public static class ConformanceTls
     }
 
     // FAPI 2.0 section 5.2.2 and FAPI 1.0 Part 2 section 8.5 hold TLS 1.2 to the BCP 195 cipher suites, which the
-    // plans check. Only Linux takes a cipher suite policy, where the host runs; elsewhere defaults stay
+    // plans check. Only Linux takes a cipher suite policy, where the host runs; elsewhere defaults stay.
     private static HttpsConnectionAdapterOptions FapiTls(HttpsConnectionAdapterOptions options)
     {
         if (!OperatingSystem.IsLinux())

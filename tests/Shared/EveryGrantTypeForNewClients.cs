@@ -9,7 +9,7 @@ using Abblix.Oidc.Server.Common.Configuration;
 
 namespace Abblix.Tests.Shared;
 
-// New clients get only the code and refresh token grants by default, while these test hosts drive every flow
+// New clients get only the code and refresh token grants by default, while these test hosts drive every flow.
 public static class EveryGrantTypeForNewClients
 {
     public static readonly string[] GrantTypes =

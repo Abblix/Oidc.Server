@@ -15,7 +15,7 @@ using Abblix.Oidc.Server.Features.UserAuthentication;
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
 // Refusing grants nothing to every request of that session, which the client is told as access_denied (OpenID
-// Connect Core 1.0 section 3.1.2.6): the suite's later requests arrive with no login page
+// Connect Core 1.0 section 3.1.2.6): the suite's later requests arrive with no login page.
 public sealed class RefusedAuthorizations(IUserConsentsProvider inner, TimeProvider clock) : IUserConsentsProvider
 {
     private static readonly ConcurrentDictionary<string, bool> RefusingSessions = new(StringComparer.Ordinal);

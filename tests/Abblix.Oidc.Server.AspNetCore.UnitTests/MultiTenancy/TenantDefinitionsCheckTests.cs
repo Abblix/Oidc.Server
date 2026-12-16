@@ -56,13 +56,13 @@ public class TenantDefinitionsCheckTests
     public void AnIssuerThatIsNotAnHttpAddressWithoutQueryOrFragment_IsRefused(string issuer)
         => Assert.NotNull(FailureOf(allowHttp: true, Tenant("acme", issuer)));
 
-    // A Host header is ASCII, so a host with no IDNA form, here one with a zero-width joiner, is unreachable
+    // A Host header is ASCII, so a host with no IDNA form, here one with a zero-width joiner, is unreachable.
     [Fact]
     public void AnIssuerHostWithNoAsciiForm_IsRefused()
         => Assert.Contains("no ASCII form", FailureOf(Tenant("acme", "https://a\u200Db.example.com/")),
             StringComparison.Ordinal);
 
-    // Plain http is let through only for a server run locally for development
+    // Plain http is let through only for a server run locally for development.
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
@@ -75,7 +75,7 @@ public class TenantDefinitionsCheckTests
             Tenant("acme", "https://acme.example.com"),
             Tenant("acme", "https://auth.example.com/tenants/acme")), StringComparison.Ordinal);
 
-    // Requests resolve by host and path alone, and a relying party comparing loosely would accept either's tokens
+    // Requests resolve by host and path alone, and a relying party comparing loosely would accept either's tokens.
     [Theory]
     [InlineData("https://auth.example.com/tenants/acme", "https://auth.example.com/tenants/acme")]
     [InlineData("https://auth.example.com/tenants/acme", "https://auth.example.com/tenants/acme/")]
@@ -89,7 +89,7 @@ public class TenantDefinitionsCheckTests
         => Assert.Contains("served at the same address",
             FailureOf(allowHttp: true, Tenant("acme", first), Tenant("globex", second)), StringComparison.Ordinal);
 
-    // A browser sends the outer tenant's sign-in cookie to every path below it, signing its user in there
+    // A browser sends the outer tenant's sign-in cookie to every path below it, signing its user in there.
     [Theory]
     [InlineData("https://auth.example.com", "https://auth.example.com/tenants/acme")]
     [InlineData("https://auth.example.com/tenants/acme", "https://auth.example.com/tenants/acme/eu")]
@@ -99,14 +99,14 @@ public class TenantDefinitionsCheckTests
         => Assert.Contains("lies under", FailureOf(Tenant("acme", first), Tenant("globex", second)),
             StringComparison.Ordinal);
 
-    // A shared text prefix is not a path prefix, and tenants on other hosts share no cookie
+    // A shared text prefix is not a path prefix, and tenants on other hosts share no cookie.
     [Theory]
     [InlineData("https://auth.example.com/tenants/acme", "https://auth.example.com/tenants/acme2")]
     [InlineData("https://auth.example.com/tenants/acme", "https://other.example.com/tenants/acme/eu")]
     public void IssuersBesideEachOther_AreAccepted(string first, string second)
         => Assert.Null(FailureOf(Tenant("acme", first), Tenant("globex", second)));
 
-    // Both tenants are named, outer first in either order, so a list read from a store leaves both out
+    // Both tenants are named, outer first in either order, so a list read from a store leaves both out.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -120,7 +120,7 @@ public class TenantDefinitionsCheckTests
         Assert.Equal(["acme", "globex"], refusal.TenantIds);
     }
 
-    // The mutual-TLS host takes no end user's sign-in, so paths there do not nest
+    // The mutual-TLS host takes no end user's sign-in, so paths there do not nest.
     [Fact]
     public void TenantsSharingAMutualTlsHost_AreNotNested()
     {
@@ -131,10 +131,10 @@ public class TenantDefinitionsCheckTests
             new TenantDefinition { Id = "globex", Issuer = new Uri("https://globex.example.com/eu"), MtlsBaseUri = mtls }));
     }
 
-    // The store is read again by a timer, so a period it cannot keep is refused at startup
+    // The store is read again by a timer, so a period it cannot keep is refused at startup.
     [Theory]
     [InlineData(0)]
-    // longer than the timer reading the store accepts
+    // Longer than the timer reading the store accepts
     [InlineData(60)]
     public void ARefreshPeriodTheTimerCannotKeep_IsRefused(int days)
     {
@@ -144,7 +144,7 @@ public class TenantDefinitionsCheckTests
         Assert.Contains(nameof(OidcOptions.RefreshTenantsEvery), result.FailureMessage, StringComparison.Ordinal);
     }
 
-    // Naming exactly the tenants at fault lets a list read from a store leave those out
+    // Naming exactly the tenants at fault lets a list read from a store leave those out.
     [Fact]
     public void ARefusal_NamesTheTenantsItIsAbout()
     {
@@ -161,7 +161,7 @@ public class TenantDefinitionsCheckTests
         Assert.DoesNotContain(refusals, refusal => refusal.TenantIds.Contains("umbrella"));
     }
 
-    // Aliases keep the issuer's path, so a mutual-TLS address with a path, query or fragment cannot be honoured
+    // Aliases keep the issuer's path, so a mutual-TLS address with a path, query or fragment cannot be honoured.
     [Theory]
     [InlineData("https://mtls.example.com/base")]
     [InlineData("http://mtls.example.com")]
@@ -175,7 +175,7 @@ public class TenantDefinitionsCheckTests
             MtlsBaseUri = new Uri(mtls, UriKind.RelativeOrAbsolute),
         }), StringComparison.Ordinal);
 
-    // The mutual-TLS host under the issuer path is one of the tenant's addresses too
+    // The mutual-TLS host under the issuer path is one of the tenant's addresses too.
     [Fact]
     public void AMutualTlsAddressAnotherTenantIsServedAt_IsRefused()
         => Assert.Contains("served at the same address mtls.example.com/tenants/acme", FailureOf(
@@ -204,14 +204,14 @@ public class TenantDefinitionsCheckTests
                 MtlsBaseUri = new Uri("https://mtls.example.com"),
             }));
 
-    // A request's path is compared exactly
+    // A request's path is compared exactly.
     [Fact]
     public void IssuersDifferingInTheCaseOfTheirPaths_AreTwoAddresses()
         => Assert.Null(FailureOf(
             Tenant("acme", "https://auth.example.com/tenants/acme"),
             Tenant("globex", "https://auth.example.com/Tenants/acme")));
 
-    // Refused at startup as for a configured client, rather than failing every request of that client
+    // Refused at startup as for a configured client, rather than failing every request of that client.
     [Fact]
     public void ATenantClientWithAnUnnamedOfflineAccess_IsRefused_AndTheOthersAreNot()
     {
@@ -235,7 +235,7 @@ public class TenantDefinitionsCheckTests
     }
 
     // Id and generation name a tenant's data and keys, so other characters could spell another's; refused even
-    // when the host has replaced every check of the tenant list
+    // when the host has replaced every check of the tenant list.
     [Theory]
     [InlineData("acme:eu", "")]
     [InlineData("acme~eu", "")]

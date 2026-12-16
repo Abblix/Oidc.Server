@@ -25,7 +25,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Filters;
 
-// Carried by the package's own controllers, so the requirements reach no endpoint of the host's
+// Carried by the package's own controllers, so the requirements reach no endpoint of the host's.
 public class EntryRequirementsTests
 {
     [Fact]
@@ -75,7 +75,7 @@ public class EntryRequirementsTests
             Assert.Null(context.Result);
     }
 
-    // A request reaching no tenant has no issuer to ask, so it keeps the HTTPS requirement
+    // A request reaching no tenant has no issuer to ask, so it keeps the HTTPS requirement.
     [Fact]
     public void TheHttpsRequirement_StandsForARequestReachingNoTenant()
     {

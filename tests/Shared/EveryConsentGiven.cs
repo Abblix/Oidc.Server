@@ -17,7 +17,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Abblix.Tests.Shared;
 
 // With open registration the server does not start with AddConsentGrantedForEveryClient()'s provider, so a
-// test host answers consent through a provider of its own
+// test host answers consent through a provider of its own.
 public sealed class EveryConsentGiven : IUserConsentsProvider
 {
     private readonly NullConsentService _granted = new();

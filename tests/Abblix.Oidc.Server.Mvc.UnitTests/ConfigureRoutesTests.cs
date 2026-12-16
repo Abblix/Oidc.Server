@@ -17,7 +17,7 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-// Configuration sections written for version 2.4 must keep working, read as 2.4 read them
+// Configuration sections written for version 2.4 must keep working, read as 2.4 read them.
 public class ConfigureRoutesTests
 {
     private const string Section = "Routes";
@@ -165,7 +165,7 @@ public class ConfigureRoutesTests
         Assert.Equal("plain/HostPlain/items", RouteOf<HostPlainController>(actions));
     }
 
-    // The form version 2.4 resolved: a token in an action's route, under a route of the controller
+    // The form version 2.4 resolved: a token in an action's route, under a route of the controller.
     [Theory]
     [InlineData(null, "api/items/{id}")]
     [InlineData("things", "api/things/{id}")]
@@ -176,7 +176,7 @@ public class ConfigureRoutesTests
         Assert.Equal(expected, RouteOf<HostActionTokenController>(actions));
     }
 
-    // A fallback ends at its own closing bracket, so what follows the token stays in the route
+    // A fallback ends at its own closing bracket, so what follows the token stays in the route.
     [Theory]
     [InlineData(null, "v1/HostBracket")]
     [InlineData("v2", "v2/HostBracket")]

@@ -111,7 +111,7 @@ public sealed class LoginClientTests : IDisposable
             transport.LastRequest.Options.TryGetValue(TokenHandler.SelfAuthenticated, out var marked) && marked);
     }
 
-    // A lease no duration can hold runs for no time, so the token is renewed at once rather than trusted
+    // A lease no duration can hold runs for no time, so the token is renewed at once rather than trusted.
     [Theory]
     [InlineData(-5L)]
     [InlineData(long.MaxValue)]

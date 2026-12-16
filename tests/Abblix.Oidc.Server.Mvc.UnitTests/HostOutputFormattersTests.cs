@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-// The output formatters are the host's: one the host took away must not come back
+// The output formatters are the host's: one the host took away must not come back.
 public class HostOutputFormattersTests
 {
     [Fact]

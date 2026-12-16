@@ -66,7 +66,8 @@ public class SingleOrArrayConverterTests
         Assert.Throws<JsonException>(() =>
         {
             var reader = new Utf8JsonReader(new ReadOnlySpan<byte>(Encoding.UTF8.GetBytes(json)));
-            reader.Read();            return _converter.Read(ref reader, typeof(string[]), new JsonSerializerOptions());
+            reader.Read();
+            return _converter.Read(ref reader, typeof(string[]), new JsonSerializerOptions());
         });
     }
 

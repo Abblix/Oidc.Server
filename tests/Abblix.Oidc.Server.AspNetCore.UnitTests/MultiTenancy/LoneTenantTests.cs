@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-// Several tenants need UseMultiTenancy() even each at its host's root: a request is matched by its address
+// Several tenants need UseMultiTenancy() even each at its host's root: a request is matched by its address.
 public class LoneTenantTests
 {
     [Theory]

@@ -32,7 +32,7 @@ public class RefusalsCarryNoSynthesizedBodyTests
 
     private static readonly string[] DPoPAlgs = [SigningAlgorithms.RS256];
 
-    // The arm taken depends on the error, the way it is formatted and the fallback status together
+    // The arm taken depends on the error, the way it is formatted and the fallback status together.
     [Fact]
     public void NoFormattedError_IsAResultTheFrameworkWouldGiveABody()
     {
@@ -50,7 +50,7 @@ public class RefusalsCarryNoSynthesizedBodyTests
         }
     }
 
-    // The formatter tells some error shapes apart by type rather than by code
+    // The formatter tells some error shapes apart by type rather than by code.
     [Fact]
     public void NoErrorShape_IsAResultTheFrameworkWouldGiveABody()
     {
@@ -128,7 +128,7 @@ public class RefusalsCarryNoSynthesizedBodyTests
     private static void AssertNoBodyWouldBeAttached(IActionResult result, string whatWouldBeWrong)
         => Assert.False(result is IClientErrorActionResult, whatWouldBeWrong);
 
-    // A check that stopped refusing anything would read as a file of passing rows
+    // A check that stopped refusing anything would read as a file of passing rows.
     [Fact]
     public void TheCheckTheseRowsRun_RefusesAResultTheFrameworkWouldGiveABody()
     {

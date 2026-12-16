@@ -123,7 +123,7 @@ public sealed class AuthenticationOptionsValidationTests
         Assert.Equal(expectCreated, options.Authentication is not null);
     }
 
-    // Refresh-on-use needs no hosted service, so the package works under a bare ServiceProvider too
+    // Refresh-on-use needs no hosted service, so the package works under a bare ServiceProvider too.
     [Fact]
     public void BothRegistrations_WireOneTokenSource_AndNoHostedService()
     {

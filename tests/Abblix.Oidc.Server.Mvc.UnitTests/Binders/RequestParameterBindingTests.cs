@@ -37,7 +37,7 @@ public class RequestParameterBindingTests
     public void SingleValuedParameterOfThePackageNamesTheParameterBinder(string property)
         => Assert.True(IsParameterBinder(BinderTypeOf(typeof(AuthorizationRequest), property)));
 
-    // A repeatable parameter goes uncounted, yet a value of it that cannot be read is still named
+    // A repeatable parameter goes uncounted, yet a value of it that cannot be read is still named.
     [Fact]
     public void RepeatableParameterNamesTheParameterBinder()
         => Assert.Equal(
@@ -62,7 +62,7 @@ public class RequestParameterBindingTests
     public void ParameterOutsideTheQueryAndTheFormIsNotWrapped(Type container, string property)
         => Assert.False(IsParameterBinder(BinderTypeOf(container, property)));
 
-    // The value providers would read one copy in the query and one in the form as one value
+    // The value providers would read one copy in the query and one in the form as one value.
     [Theory]
     [InlineData("?state=a&state=b", null)]
     [InlineData("?state=a", "b")]
@@ -85,7 +85,7 @@ public class RequestParameterBindingTests
         Assert.Equal(0, outcome.ModelState.ErrorCount);
     }
 
-    // A failure left under the indexed key would carry the value
+    // A failure left under the indexed key would carry the value.
     [Theory]
     [InlineData("?resource=https://[%09")]
     [InlineData("?resource[0]=https://[%09")]
@@ -97,7 +97,7 @@ public class RequestParameterBindingTests
         Assert.Single(modelState[Parameters.Resource]!.Errors);
     }
 
-    // As many unreadable values as the model state takes errors, by index or repeated as RFC 8707 clients do
+    // As many unreadable values as the model state takes errors, by index or repeated as RFC 8707 clients do.
     [Theory]
     [InlineData("?resource[0]=https://[%09&resource[1]=https://[%09", 2)]
     [InlineData("?resource=https://[%09&resource=https://[%09&resource=https://[%09", 3)]

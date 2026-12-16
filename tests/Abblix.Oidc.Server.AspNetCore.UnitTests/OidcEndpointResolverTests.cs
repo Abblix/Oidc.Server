@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.Routing;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests;
 
-// A wrong route name does not fail loudly: LinkGenerator returns null or another endpoint's address
+// A wrong route name does not fail loudly: LinkGenerator returns null or another endpoint's address.
 public class OidcEndpointResolverTests
 {
     private sealed class RecordingLinkGenerator : LinkGenerator
@@ -86,7 +86,7 @@ public class OidcEndpointResolverTests
         Assert.Equal($"https://example.com/resolved/{expectedName}", resolved?.ToString());
     }
 
-    // A flag combination names a set: answering with a member would send users to an endpoint never asked for
+    // A flag combination names a set: answering with a member would send users to an endpoint never asked for.
     [Theory]
     [InlineData(OidcEndpoints.All)]
     [InlineData(OidcEndpoints.Base)]
@@ -98,7 +98,7 @@ public class OidcEndpointResolverTests
         Assert.Null(links.RequestedName);
     }
 
-    // Making a URL up, from a configured issuer say, would not match where the caller actually is
+    // Making a URL up, from a configured issuer say, would not match where the caller actually is.
     [Fact]
     public void Outside_a_request_nothing_resolves()
     {
@@ -108,7 +108,7 @@ public class OidcEndpointResolverTests
         Assert.Null(links.RequestedName);
     }
 
-    // Flag combinations name sets and are left out by design
+    // Flag combinations name sets and are left out by design.
     [Fact]
     public void Each_single_endpoint_has_entry()
     {

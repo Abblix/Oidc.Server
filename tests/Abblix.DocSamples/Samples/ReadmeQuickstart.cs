@@ -17,7 +17,7 @@ using Abblix.Oidc.Server.MinimalApi;
 
 namespace Abblix.DocSamples.Samples;
 
-// One copy backs the README.md quick-start and the Minimal API package's, so an edit to one goes to both
+// One copy backs the README.md quick-start and the Minimal API package's, so an edit to one goes to both.
 internal static class ReadmeQuickstartSample
 {
     internal static void Configure(string[] args)

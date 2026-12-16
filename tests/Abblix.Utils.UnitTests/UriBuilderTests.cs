@@ -579,7 +579,7 @@ public class UriBuilderTests
 
         var result = builder.Uri;
 
-        // .NET versions differ in URI encoding, so both the encoded and the unencoded form are accepted
+        // .NET versions differ in URI encoding, so both the encoded and the unencoded form are accepted.
         var resultString = result.ToString();
         Assert.True(
             resultString.Contains("name=Jos%C3%A9+Garc%C3%ADa") || resultString.Contains("name=José+García"),

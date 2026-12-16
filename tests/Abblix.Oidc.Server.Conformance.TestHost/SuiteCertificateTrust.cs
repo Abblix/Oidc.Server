@@ -14,7 +14,7 @@ using Microsoft.Extensions.Http;
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
 // The suite's certificate fails chain and name checks. Only its host is excused, through the guard's own TLS
-// options so address checks stay; an unknown primary handler fails by name rather than as a suite timeout
+// options so address checks stay; an unknown primary handler fails by name rather than as a suite timeout.
 public static class SuiteCertificateTrust
 {
     public static IServiceCollection TrustSuiteCertificate(this IServiceCollection services, string suiteHost)

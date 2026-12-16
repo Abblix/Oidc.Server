@@ -33,7 +33,7 @@ using CoreAuthorizationResponse = Abblix.Oidc.Server.Endpoints.Authorization.Int
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
-// Under multi-tenancy the pages a user is sent to are the tenant's own, not ones the whole server shares
+// Under multi-tenancy the pages a user is sent to are the tenant's own, not ones the whole server shares.
 public class AuthorizationResponseFormatterTests
 {
     private const string IssuerPages = "https://acme.example.com/";
@@ -82,7 +82,7 @@ public class AuthorizationResponseFormatterTests
         Assert.StartsWith(IssuerPages + "login?", sent.Headers.Location.ToString(), StringComparison.Ordinal);
     }
 
-    // Written as the session is kept, so a session surviving a browser restart is not reported as changed
+    // Written as the session is kept, so a session surviving a browser restart is not reported as changed.
     [Fact]
     public async Task TheSessionManagementCookie_IsWrittenAsTheSessionIsKept()
     {
@@ -177,7 +177,7 @@ public class AuthorizationResponseFormatterTests
         public Task<CheckSessionResponse> GetCheckSessionResponseAsync(TenantDefinition tenant) => throw new NotSupportedException();
     }
 
-    // Every page here is absolute, so nothing is resolved
+    // Every page here is absolute, so nothing is resolved.
     private sealed class ResolvesNothing : IUriResolver
     {
         public Uri Content(string path) => throw new NotSupportedException();

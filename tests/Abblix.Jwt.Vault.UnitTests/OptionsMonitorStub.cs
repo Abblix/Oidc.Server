@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-// A monitor whose value the test can change, standing in for configuration reload
+// A monitor whose value the test can change, standing in for configuration reload.
 internal sealed class OptionsMonitorStub(VaultTransitOptions options) : IOptionsMonitor<VaultTransitOptions>
 {
     public VaultTransitOptions CurrentValue { get; set; } = options;

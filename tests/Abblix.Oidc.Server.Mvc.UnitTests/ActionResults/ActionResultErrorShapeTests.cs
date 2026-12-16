@@ -33,7 +33,7 @@ public class ActionResultErrorShapeTests
     private static string Challenge(ActionResultRunner.Response response)
         => response.Headers[HeaderNames.WWWAuthenticate].ToString();
 
-    // RFC 6750 section 3: the client reads error off WWW-Authenticate, so a JSON body would be redundant
+    // RFC 6750 section 3: the client reads error off WWW-Authenticate, so a JSON body would be redundant.
     [Fact]
     public async Task Invalid_token_answers_401_on_the_header_with_no_body()
     {
@@ -48,7 +48,7 @@ public class ActionResultErrorShapeTests
         Assert.Empty(response.Body);
     }
 
-    // RFC 6750 section 3.1: the token is valid, so a 401 would send the client to re-authenticate for nothing
+    // RFC 6750 section 3.1: the token is valid, so a 401 would send the client to re-authenticate for nothing.
     [Fact]
     public async Task Insufficient_scope_answers_403_on_the_header_with_no_body()
     {
@@ -62,7 +62,7 @@ public class ActionResultErrorShapeTests
         Assert.Empty(response.Body);
     }
 
-    // RFC 7617 gives the Basic scheme no error attributes, so the error stays in the body (RFC 6749 section 5.2)
+    // RFC 7617 gives the Basic scheme no error attributes, so the error stays in the body (RFC 6749 section 5.2).
     [Fact]
     public async Task Invalid_client_answers_401_with_a_basic_challenge_and_the_error_in_the_body()
     {
@@ -78,7 +78,7 @@ public class ActionResultErrorShapeTests
     }
 
     // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.4: "Client authentication methods that do not use an HTTP
-    // authentication scheme have no corresponding challenge"
+    // authentication scheme have no corresponding challenge".
     [Theory]
     [InlineData(StatusCodes.Status400BadRequest)]
     [InlineData(StatusCodes.Status401Unauthorized)]
@@ -93,7 +93,7 @@ public class ActionResultErrorShapeTests
         Assert.Contains(ErrorCodes.InvalidClient, response.Body);
     }
 
-    // The three fallback statuses are separate arms in the mapping, so each is driven
+    // The three fallback statuses are separate arms in the mapping, so each is driven.
     [Theory]
     [InlineData(ErrorCodes.InvalidRequest, StatusCodes.Status400BadRequest)]
     [InlineData(ErrorCodes.InvalidGrant, StatusCodes.Status401Unauthorized)]
@@ -110,7 +110,7 @@ public class ActionResultErrorShapeTests
         Assert.Contains("Something the client must read", response.Body);
     }
 
-    // RFC 9449 section 7.1: the challenge lists the accepted algorithms, so the client knows what to sign with
+    // RFC 9449 section 7.1: the challenge lists the accepted algorithms, so the client knows what to sign with.
     [Fact]
     public async Task A_rejected_dpop_proof_answers_401_under_the_dpop_scheme()
     {
@@ -126,7 +126,7 @@ public class ActionResultErrorShapeTests
         Assert.Empty(response.Body);
     }
 
-    // RFC 9449 section 8: without the nonce on its own header the retry carries the stale one and fails again
+    // RFC 9449 section 8: without the nonce on its own header the retry carries the stale one and fails again.
     [Fact]
     public async Task A_nonce_challenge_carries_the_fresh_nonce_on_its_own_header()
     {
@@ -141,7 +141,7 @@ public class ActionResultErrorShapeTests
     }
 
     // RFC 9449 section 7.2: "If the mechanism used to attempt authentication could be established unambiguously,
-    // then the corresponding challenge SHOULD be used to deliver error information"
+    // then the corresponding challenge SHOULD be used to deliver error information".
     [Fact]
     public async Task Advertising_both_schemes_puts_dpop_first_and_leaves_the_bearer_line_bare()
     {
@@ -193,7 +193,7 @@ public class ActionResultErrorShapeTests
         Assert.Contains(TokenTypes.DPoP, Challenge(response));
     }
 
-    // Rounded up, so the client does not come back to the same refusal; no registered error code fits, so no body
+    // Rounded up, so the client does not come back to the same refusal; no registered error code fits, so no body.
     [Fact]
     public async Task A_caller_over_its_budget_answers_429_and_says_how_long_to_wait()
     {
@@ -210,7 +210,7 @@ public class ActionResultErrorShapeTests
         Assert.Empty(response.Body);
     }
 
-    // Otherwise a spent budget would be answered with the status for a bad request, as if about the token
+    // Otherwise a spent budget would be answered with the status for a bad request, as if about the token.
     [Fact]
     public async Task A_caller_over_its_budget_answers_429_under_the_dpop_overload_too()
     {
@@ -227,7 +227,7 @@ public class ActionResultErrorShapeTests
         Assert.False(response.Headers.ContainsKey(HeaderNames.WWWAuthenticate));
     }
 
-    // A wait of zero would send every refused client straight back
+    // A wait of zero would send every refused client straight back.
     [Fact]
     public async Task A_refusal_naming_no_interval_carries_no_retry_after_header()
     {
@@ -241,7 +241,7 @@ public class ActionResultErrorShapeTests
     }
 
     // The RFC 6750 section 3 character set binds the Bearer challenge only: an error sent without one keeps its
-    // status whatever its code is made of
+    // status whatever its code is made of.
     [Theory]
     [InlineData(StatusCodes.Status400BadRequest)]
     [InlineData(StatusCodes.Status401Unauthorized)]
@@ -259,7 +259,7 @@ public class ActionResultErrorShapeTests
             response.Headers[HeaderNames.WWWAuthenticate].Select(challenge => ChallengeReader.Parse(challenge).Scheme));
     }
 
-    // A scope reaches the two arms a code cannot; a Basic challenge carries no scope (RFC 7617 section 2)
+    // A scope reaches the two arms a code cannot; a Basic challenge carries no scope (RFC 7617 section 2).
     [Theory]
     [InlineData(ErrorCodes.InvalidClient, StatusCodes.Status401Unauthorized, null)]
     [InlineData(ErrorCodes.InvalidRequest, StatusCodes.Status400BadRequest, null)]

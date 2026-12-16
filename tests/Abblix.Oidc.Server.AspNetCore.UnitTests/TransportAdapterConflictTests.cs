@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests;
 
 // The adapter list is supplied rather than read from the AppDomain: loading the other adapter here is
-// irreversible and would trip every test that maps endpoints
+// irreversible and would trip every test that maps endpoints.
 public class TransportAdapterConflictTests
 {
     private const string Message = "remove one of the two packages";
@@ -34,7 +34,7 @@ public class TransportAdapterConflictTests
     }
 
     // A name merely starting or ending the same way is another assembly: refusing over it would fail a host that
-    // has done nothing wrong
+    // has done nothing wrong.
     [Theory]
     [InlineData("Abblix.Oidc.Server")]
     [InlineData("Abblix.Oidc.Server.MinimalApi")]
@@ -51,7 +51,7 @@ public class TransportAdapterConflictTests
         Assert.Null(exception);
     }
 
-    // The contract declared here stands in for one an adapter registers, with the guard pointed at this assembly
+    // The contract declared here stands in for one an adapter registers, with the guard pointed at this assembly.
     [Fact]
     public void An_application_that_registered_the_other_adapter_is_refused()
     {

@@ -16,7 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
 // A controller brought in after registering the package, named by no service registration, is created as plain
-// MVC creates it
+// MVC creates it.
 public class HostControllerActivationTests
 {
     [Fact]

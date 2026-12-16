@@ -18,7 +18,7 @@ using EndSessionRequest = Abblix.Oidc.Server.Model.EndSessionRequest;
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
 // The confirmation page posts the request back with the value the server issued for it, which is how the server
-// learns the end user agreed
+// learns the end user agreed.
 public abstract class EndSessionPages<TResult>(
     IEndSessionResponseFormatter<TResult> inner,
     IOidcEndpointResolver endpointResolver) : IEndSessionResponseFormatter<TResult>

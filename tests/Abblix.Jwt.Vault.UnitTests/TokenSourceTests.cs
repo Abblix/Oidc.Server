@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-// The fake clock only answers what time it is: there are no timers to race
+// The fake clock only answers what time it is: there are no timers to race.
 public sealed class TokenSourceTests : IDisposable
 {
     private readonly FakeTimeProvider _clock = new();
@@ -112,7 +112,7 @@ public sealed class TokenSourceTests : IDisposable
         var served = await source.GetTokenAsync(TestContext.Current.CancellationToken);
         Assert.Equal("s.minted-1", served);
 
-        // The stub answers synchronously, so the refresh that ran alongside has already finished
+        // The stub answers synchronously, so the refresh that ran alongside has already finished.
         Assert.Equal(1, Volatile.Read(ref _renewals));
         Assert.Equal(1, Volatile.Read(ref _logins));
         Assert.Equal("s.minted-1", _renewedTokenSeen);
@@ -181,7 +181,7 @@ public sealed class TokenSourceTests : IDisposable
         Assert.Equal(2, _logins);
     }
 
-    // A Vault batch token cannot be renewed and says so at login
+    // A Vault batch token cannot be renewed and says so at login.
     [Fact]
     public async Task NonRenewableToken_IsNeverRenewed_OnlyReplaced()
     {
@@ -214,7 +214,7 @@ public sealed class TokenSourceTests : IDisposable
         Assert.Equal(2, _logins);
     }
 
-    // Logging in again on a schedule would only hammer Vault for a token that cannot get any fresher
+    // Logging in again on a schedule would only hammer Vault for a token that cannot get any fresher.
     [Fact]
     public async Task NonExpiringToken_IsServedForever_WithoutRefreshes()
     {

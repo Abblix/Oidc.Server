@@ -20,7 +20,7 @@ using System.Threading.Tasks;
 namespace Abblix.Tests.Shared;
 
 // A real socket, since the connection the transport makes is what is under test. Loopback only: listening on
-// every interface makes the machine's firewall ask about each test host
+// every interface makes the machine's firewall ask about each test host.
 internal sealed class LoopbackOrigin : IDisposable
 {
     private const string EndOfHeaders = "\r\n\r\n";
@@ -32,7 +32,7 @@ internal sealed class LoopbackOrigin : IDisposable
     private int _connections;
     private int _requests;
 
-    // Each further header line in headers ends in CRLF
+    // Each further header line in headers ends in CRLF.
     public LoopbackOrigin(string status = "200 OK", string headers = "", X509Certificate2? certificate = null)
     {
         _certificate = certificate;

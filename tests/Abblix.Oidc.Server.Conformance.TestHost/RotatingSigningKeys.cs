@@ -14,7 +14,7 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
 // The suite's key rotation module expects a new key published beside the old one (OpenID Connect Core 1.0
-// section 10.1.1), so minted keys go first, to sign with, and the earlier ones stay
+// section 10.1.1), so minted keys go first, to sign with, and the earlier ones stay.
 public sealed class RotatingSigningKeys(IAuthServiceKeysProvider inner) : IAuthServiceKeysProvider
 {
     private static ImmutableArray<JsonWebKey> _minted = [];

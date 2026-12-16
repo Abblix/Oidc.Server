@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-// Carries a version 2.4 token in an action route, the form version 2.4 resolved
+// Carries a version 2.4 token in an action route, the form version 2.4 resolved.
 [Route("api")]
 public sealed class HostActionTokenController : ControllerBase
 {

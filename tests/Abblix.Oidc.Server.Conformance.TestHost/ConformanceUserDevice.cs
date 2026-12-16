@@ -17,7 +17,7 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-// A request naming the user stays pending until the suite answers it in the user's place
+// A request naming the user stays pending until the suite answers it in the user's place.
 public sealed class ConformanceUserDevice(
     ConformanceUser user,
     ISessionIdGenerator sessionIdGenerator,

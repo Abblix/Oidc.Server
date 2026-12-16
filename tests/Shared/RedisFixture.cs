@@ -15,9 +15,10 @@ using Xunit;
 namespace Abblix.Tests.Shared;
 
 // A real server: stand-ins differ in scripting, WATCH and transactions. Every test in the process shares it, so
-// each writes under keys of its own and never empties the server, since classes run in parallel
+// each writes under keys of its own and never empties the server, since classes run in parallel.
 public sealed class RedisFixture : IDisposable
 {
+    // The Redis version deployments run, pinned by digest so a retagged image cannot change what is measured.
     private const string Image =
         "redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483";
 
@@ -35,7 +36,7 @@ public sealed class RedisFixture : IDisposable
     }
 
     // Commands sharing one multiplexer do not interleave with its transactions, so a two-replica test opens
-    // a connection of its own
+    // a connection of its own.
     public ConnectionMultiplexer CreateConnection()
     {
         RedisContainer container;
@@ -51,7 +52,7 @@ public sealed class RedisFixture : IDisposable
         _container?.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 
-    // Started on first use, under the gate: most tests of a project linking this file need no Redis at all
+    // Started on first use, under the gate: most tests of a project linking this file need no Redis at all.
     private RedisContainer StartedContainer()
     {
         if (_container is not null)

@@ -92,7 +92,7 @@ public class SessionPersistenceTests
         Assert.Null(_cookieProperties.ExpiresUtc);
     }
 
-    // The authentication time comes back too, so a check of the time since sign-in treats both kinds alike
+    // The authentication time comes back too, so a check of the time since sign-in treats both kinds alike.
     [Fact]
     public async Task APersistentSession_IsReadBackWithItsExpiryAndAuthenticationTime()
     {
@@ -122,7 +122,7 @@ public class SessionPersistenceTests
         Assert.Equal(renewedUntil, Assert.IsType<SessionPersistence.Persistent>(result.Session.Persistence).ExpiresAt);
     }
 
-    // A handler keeping its tickets elsewhere may report a persistent cookie with no expiry
+    // A handler keeping its tickets elsewhere may report a persistent cookie with no expiry.
     [Fact]
     public async Task APersistentCookieWithNoExpiry_IsWrittenAgainWithNone()
     {

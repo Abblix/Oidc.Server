@@ -70,7 +70,7 @@ public partial class MultiTenancyRegistrationTests
         }
     }
 
-    // Each ring mints for real, sealing to a key-encryption key a stub custodian holds
+    // Each ring mints for real, sealing to a key-encryption key a stub custodian holds.
     private static ServiceProvider MintingRealKeys(
         ChangingTenantStore? store,
         IReadOnlyDictionary<string, IReadOnlyList<JsonWebKey>>? adoptedKeys = null,
@@ -127,7 +127,7 @@ public partial class MultiTenancyRegistrationTests
         return rsa.Decrypt(encryptedKey, padding);
     }
 
-    // The server mints a tenant's first key before it starts serving it
+    // The server mints a tenant's first key before it starts serving it.
     [Fact]
     public async Task ATenantAddedToTheHostsStore_SignsWithAKeyOfItsOwn_OnceTheStoreIsReadAgain()
     {
@@ -211,7 +211,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(left, IsOf("globex"));
     }
 
-    // Each creation of a tenant mints into a partition of its own generation
+    // Each creation of a tenant mints into a partition of its own generation.
     [Fact]
     public async Task TheKeysOfAReleasedCreation_AreDeleted_AndTheNextCreationsStay()
     {
@@ -234,7 +234,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(left, IsOf("acme~2"));
     }
 
-    // A tenant whose id spells another's partition is refused and never opened
+    // A tenant whose id spells another's partition is refused and never opened.
     [Fact]
     public async Task ReleasingATenantWhoseIdSpellsAnothersPartition_LeavesThatPartitionsKeys()
     {
@@ -293,7 +293,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.DoesNotContain(left, IsOf("acme"));
     }
 
-    // A store may ignore the token, so a stopped deletion must not ask it at all
+    // A store may ignore the token, so a stopped deletion must not ask it at all.
     [Fact]
     public async Task ADeletionAlreadyStopped_RemovesNothing_AndReportsEveryTenant()
     {
@@ -338,7 +338,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.DoesNotContain(atGlobex, key => key.KeyId == adopted.KeyId);
     }
 
-    // No tenant is served from the unnamed partition, so keys adopted there refuse the start
+    // No tenant is served from the unnamed partition, so keys adopted there refuse the start.
     [Fact]
     public async Task KeysAdoptedIntoTheUnnamedPartition_RefuseTheStart()
     {
@@ -352,7 +352,7 @@ public partial class MultiTenancyRegistrationTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => StartLikeTheHostAsync(provider));
     }
 
-    // With only declared tenants, a partition none of them is kept in would serve no one
+    // With only declared tenants, a partition none of them is kept in would serve no one.
     [Theory]
     [InlineData("initech")]
     [InlineData("acme~1")]
@@ -370,7 +370,7 @@ public partial class MultiTenancyRegistrationTests
     private static Dictionary<string, IReadOnlyList<JsonWebKey>> AdoptedInto(string partition)
         => new() { [partition] = [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)] };
 
-    // Refused before any partition mints, so a host fixing the adoption still has its keys taken on restart
+    // Refused before any partition mints, so a host fixing the adoption still has its keys taken on restart.
     [Fact]
     public async Task KeysAdoptedIntoAPartitionNoTenantIsKeptIn_AreRefusedBeforeAnyKeyIsMinted()
     {
@@ -381,7 +381,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Empty(await provider.GetRequiredService<IKeyRingStore>().LoadAsync(TestContext.Current.CancellationToken));
     }
 
-    // Reading the catalog before start opens the partitions, so a misplaced adoption is refused at that read
+    // Reading the catalog before start opens the partitions, so a misplaced adoption is refused at that read.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -400,7 +400,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Empty(await provider.GetRequiredService<IKeyRingStore>().LoadAsync(ct));
     }
 
-    // The host calls every StartingAsync before any StartAsync
+    // The host calls every StartingAsync before any StartAsync.
     private static async Task StartLikeTheHostAsync(IServiceProvider provider)
     {
         var ct = TestContext.Current.CancellationToken;

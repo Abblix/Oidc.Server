@@ -13,11 +13,11 @@ using Xunit;
 
 namespace Abblix.DocSamples;
 
-// The build is the compile assertion; these rows check what the compiler cannot see
+// The build is the compile assertion; these rows check what the compiler cannot see.
 public class DocSampleTests
 {
     // Each copy marks its sample, so the two line lists can be compared for equality: order and omissions
-    // count. Indentation and blank lines do not, since the wrapper indents what it encloses
+    // count. Indentation and blank lines do not, since the wrapper indents what it encloses.
     [Fact]
     public void EveryEnrolledSampleMatchesTheCopyTheCompilerChecked()
     {
@@ -40,7 +40,7 @@ public class DocSampleTests
         Assert.Empty(drifted);
     }
 
-    // Missing markers throw: an empty region would compare equal to nothing and pass
+    // Missing markers throw: an empty region would compare equal to nothing and pass.
     private static IReadOnlyList<string> MarkedRegion(string copyPath)
     {
         var lines = File.ReadAllLines(copyPath);
@@ -56,7 +56,7 @@ public class DocSampleTests
     private static IReadOnlyList<string> Meaningful(IEnumerable<string> lines)
         => lines.Select(line => line.Trim()).Where(line => line.Length > 0).ToArray();
 
-    // A copy nobody enrolled still compiles and looks like coverage, while nothing compares it to any text
+    // A copy nobody enrolled still compiles and looks like coverage, while nothing compares it to any text.
     [Fact]
     public void EveryCopyIsNamedByAnEnrolment()
     {
@@ -65,10 +65,10 @@ public class DocSampleTests
 
         var files = Directory.EnumerateFiles(directory, "*.cs").Select(Path.GetFileName).ToArray();
 
-        // Control: an unread directory must not pass as "no orphans"
+        // Control: an unread directory must not pass as "no orphans".
         Assert.NotEmpty(files);
 
-        // Both enrolments, because README copies and doc-comment copies share the directory
+        // Both enrolments, because README copies and doc-comment copies share the directory.
         var enrolled = Enrolment.Compiled.Select(sample => sample.Copy)
             .Concat(Enrolment.ReadmeCompiled.Select(sample => sample.Copy))
             .ToHashSet(StringComparer.Ordinal);
@@ -82,23 +82,23 @@ public class DocSampleTests
     public void TheUncompiledRemainderIsWhatTheEnrolmentSays()
     {
         // Every referenced project must have put its documentation here, or the gate silently reads less.
-        // A dropped reference that still arrives transitively is caught by the reference count
+        // A dropped reference that still arrives transitively is caught by the reference count.
         var documented = DocSampleReader.Documents()
             .Select(document => (string?)document.Root!.Element("assembly")!.Element("name")!)
             .ToHashSet(StringComparer.Ordinal);
 
         var referenced = DocSampleReader.ReferencedProjects();
 
-        // Control: a renamed key or a misplaced item group yields an empty list that Assert.All passes over
+        // Control: a renamed key or a misplaced item group yields an empty list that Assert.All passes over.
         Assert.Equal(Enrolment.References, referenced.Count);
 
-        // Bare names: a path written with backslashes would not split into a file name on Linux
+        // Bare names: a path written with backslashes would not split into a file name on Linux.
         Assert.All(referenced, project => Assert.DoesNotContain('/', project));
         Assert.All(referenced, project => Assert.DoesNotContain('\\', project));
 
         Assert.All(referenced, project => Assert.Contains(project, documented));
 
-        // The number of documentation files, so a library no longer built into this output fails
+        // The number of documentation files, so a library no longer built into this output fails.
         Assert.Equal(Enrolment.Libraries, documented.Count);
 
         var total = DocSampleReader.BlockCount();
@@ -108,12 +108,12 @@ public class DocSampleTests
     }
 
     // A stub named like a shipped type would satisfy the compiler and hide a rename. Read the assemblies
-    // beside this one, all types: GetReferencedAssemblies lists only what the code touches
+    // beside this one, all types: GetReferencedAssemblies lists only what the code touches.
     [Fact]
     public void NoStubShadowsATypeTheLibraryShips()
     {
         var beside = Path.GetDirectoryName(typeof(DocSampleTests).Assembly.Location)!;
-        // Neither test assembly ships, so neither can shadow a name a consumer sees
+        // Neither test assembly ships, so neither can shadow a name a consumer sees.
         string[] notLibraries = ["Abblix.DocSamples", "Abblix.DocSamples.WebTemplate"];
 
         var libraries = Directory
@@ -133,7 +133,7 @@ public class DocSampleTests
             .Select(type => type.Name)
             .ToArray();
 
-        // Controls: an empty stub set, or a shipped set that lost a library, would pass unnoticed
+        // Controls: an empty stub set, or a shipped set that lost a library, would pass unnoticed.
         Assert.NotEmpty(stubs);
         Assert.Equal(Enrolment.Libraries, libraries.Length);
         Assert.Contains(nameof(CustodianHeldKeys), shipped);
@@ -149,7 +149,7 @@ public class DocSampleTests
         "Samples",
         sample.Copy);
 
-    // By a landmark rather than a parent count, which changes with the target framework and configuration
+    // By a landmark rather than a parent count, which changes with the target framework and configuration.
     private static string RepositoryRoot()
     {
         var directory = new DirectoryInfo(

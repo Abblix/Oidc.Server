@@ -11,7 +11,7 @@ using Abblix.Oidc.Server.Features.UserAuthentication;
 
 namespace Abblix.DocSamples.Samples;
 
-// The sample goes last in the initializer: it has no trailing comma, and the copy must not add one
+// The sample goes last in the initializer: it has no trailing comma, and the copy must not add one.
 internal static class AdditionalClaimsSample
 {
     internal static AuthSession Build() => new(

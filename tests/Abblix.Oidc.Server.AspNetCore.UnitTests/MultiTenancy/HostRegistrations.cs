@@ -18,7 +18,7 @@ internal sealed class HostRegistrations : ITenantClientRegistrationStore
     public ConcurrentDictionary<(string TenantId, string Generation, string ClientId), RegisteredClient> Held { get; }
         = new();
 
-    // While set, every lookup waits forever, as a call over a dropped connection does
+    // While set, every lookup waits forever, as a call over a dropped connection does.
     public bool Hanging { get; set; }
 
     private static (string, string, string) Key(TenantDefinition tenant, string clientId)

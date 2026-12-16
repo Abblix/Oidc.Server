@@ -13,7 +13,7 @@ using Abblix.Jwt;
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
 // Minted at each host start, so no private key is kept in the repository. One key serves both credentials: a
-// self-signed client certificate is matched against the client's registered key set (RFC 8705 section 2.2)
+// self-signed client certificate is matched against the client's registered key set (RFC 8705 section 2.2).
 public sealed class ClientCredentials
 {
     private ClientCredentials(JsonWebKey privateKey, string certificatePem, string privateKeyPem)
@@ -33,7 +33,7 @@ public sealed class ClientCredentials
     // PEM-encoded as PKCS#8
     public string PrivateKeyPem { get; }
 
-    // The suite signs with the algorithm a key declares
+    // The suite signs with the algorithm a key declares.
     public static ClientCredentials Create(string clientId, string signingAlgorithm)
     {
         using var rsa = RSA.Create(2048);

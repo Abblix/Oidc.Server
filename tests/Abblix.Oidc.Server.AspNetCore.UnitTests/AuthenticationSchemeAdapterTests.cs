@@ -108,7 +108,7 @@ public class AuthenticationSchemeAdapterTests
 		_httpContext.RequestServices = new ServiceCollection().AddSingleton(authService.Object).AddSingleton<ITenantAccessor>(_servedTenant).BuildServiceProvider();
 	}
 
-	// One cookie across requests: each sign-in's principal is handed to the next read
+	// One cookie across requests: each sign-in's principal is handed to the next read.
 	private void SetupCookie()
 	{
 		ClaimsPrincipal? written = null;
@@ -125,7 +125,7 @@ public class AuthenticationSchemeAdapterTests
 		_httpContext.RequestServices = new ServiceCollection().AddSingleton(authService.Object).AddSingleton<ITenantAccessor>(_servedTenant).BuildServiceProvider();
 	}
 
-	// What a request remembers of its own writes does not carry over to the next one
+	// What a request remembers of its own writes does not carry over to the next one.
 	private void NextRequest() => _httpContext.Items.Clear();
 
 	[Fact]
@@ -157,7 +157,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal("bob-session", (await _adapter.AuthenticateAsync())!.SessionId);
 	}
 
-	// The replaced session is ended only once the new cookie is written, so a refused sign-in signs nobody out
+	// The replaced session is ended only once the new cookie is written, so a refused sign-in signs nobody out.
 	[Fact]
 	public async Task SignInAsync_TheSchemeRefuses_EndsNothing()
 	{
@@ -199,7 +199,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(("first-session", reauthenticatedAt), (written!.SessionId, written.AuthenticationTime));
 	}
 
-	// Subjects are identifiers compared exactly, so two differing only in case are two people
+	// Subjects are identifiers compared exactly, so two differing only in case are two people.
 	[Fact]
 	public async Task SignInAsync_OverASubjectDifferingOnlyInCase_EndsIt()
 	{
@@ -214,7 +214,7 @@ public class AuthenticationSchemeAdapterTests
 	}
 
 	// Within one request the scheme keeps answering with the cookie it arrived with, so a sign-in replaces the
-	// session this request wrote last
+	// session this request wrote last.
 	[Fact]
 	public async Task SignInAsync_TwiceInOneRequest_EndsWhatTheFirstWrote()
 	{
@@ -282,7 +282,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(["tenant"], read.AdditionalClaims!.Select(claim => claim.Key));
 	}
 
-	// A host carrying on from the sign-in result meets the same filtering as one carrying on from a read
+	// A host carrying on from the sign-in result meets the same filtering as one carrying on from a read.
 	[Fact]
 	public async Task SignInAsync_ReturnsTheSessionTheCookieHolds()
 	{
@@ -298,7 +298,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(["tenant"], result.Session.AdditionalClaims!.Select(claim => claim.Key));
 	}
 
-	// The cookie's own claim for the sign-in moment must not read back as an additional claim a token carries
+	// The cookie's own claim for the sign-in moment must not read back as an additional claim a token carries.
 	[Fact]
 	public async Task SignInAsync_StampsTheMomentTheSessionWasSignedIn()
 	{
@@ -457,7 +457,7 @@ public class AuthenticationSchemeAdapterTests
 	}
 
 	// A parsed number converts to every wide enough kind, so the order the formats are tried in, not the value,
-	// decides the CLR type a host gets back
+	// decides the CLR type a host gets back.
 	[Theory]
 	[InlineData("42", typeof(int))]
 	[InlineData("9000000000", typeof(long))]
@@ -473,7 +473,7 @@ public class AuthenticationSchemeAdapterTests
 	}
 
 	// Float and double accept longer numbers than they keep, so a parsed number must not be rounded to the
-	// narrowest kind that takes it
+	// narrowest kind that takes it.
 	[Theory]
 	[InlineData("1.23456789012")]
 	[InlineData("0.1")]
@@ -555,7 +555,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Null(await AtAcme().AuthenticateAsync());
 	}
 
-	// Only the adapter names a session's tenant, or a host claim could pass a tenantless session off as acme's
+	// Only the adapter names a session's tenant, or a host claim could pass a tenantless session off as acme's.
 	[Fact]
 	public async Task SignInAsync_DoesNotLetAnAdditionalClaimNameTheTenant()
 	{
@@ -651,7 +651,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(birthdate, result!.AdditionalClaims![IanaClaimTypes.Birthdate]!.GetValue<DateOnly>());
 	}
 
-	// Issued cookies may tag a DateTime claim written without an offset, which means UTC
+	// Issued cookies may tag a DateTime claim written without an offset, which means UTC.
 	[Theory]
 	[InlineData("2009-06-15T13:45:30.0000000Z")]
 	[InlineData("2009-06-15T13:45:30")]
@@ -689,7 +689,7 @@ public class AuthenticationSchemeAdapterTests
 	}
 
 	// Issued cookies may keep the session's clients in the authentication properties; upgrading must not sign
-	// their users out
+	// their users out.
 	[Fact]
 	public async Task AuthenticateAsync_CookieCarryingAClientListProperty_StillReadsTheSession()
 	{
@@ -728,7 +728,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.True(result.AdditionalClaims is null || !result.AdditionalClaims.ContainsKey(JwtClaimTypes.Subject));
 	}
 
-	// A foreign or malformed cookie under the same scheme is no session, not a 500
+	// A foreign or malformed cookie under the same scheme is no session, not a 500.
 
 	[Fact]
 	public async Task AuthenticateAsync_CookieWithoutSessionId_ReturnsNull()
@@ -786,7 +786,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Null(await _adapter.AuthenticateAsync());
 	}
 
-	// An empty IdentityProvider would produce an unreadable session: a silent login loop
+	// An empty IdentityProvider would produce an unreadable session: a silent login loop.
 
 	[Fact]
 	public async Task SignInAsync_EmptyIdentityProvider_Throws()

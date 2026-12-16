@@ -13,7 +13,7 @@ using Abblix.Oidc.Server.Features.UserInfo;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-// Carries every standard claim: the suite's scope and claims tests fail on a missing one
+// Carries every standard claim: the suite's scope and claims tests fail on a missing one.
 public sealed class ConformanceUser(string email, string secret) : IUserInfoProvider
 {
     public const string Subject = "conformance-user";
@@ -52,7 +52,7 @@ public sealed class ConformanceUser(string email, string secret) : IUserInfoProv
     public bool Matches(string typedEmail, string typedSecret)
         => string.Equals(typedEmail, email, StringComparison.OrdinalIgnoreCase) && typedSecret == secret;
 
-    // The suite's FAPI-CIBA configuration names the user by the address they sign in with
+    // The suite's FAPI-CIBA configuration names the user by the address they sign in with.
     public bool IsNamedBy(string? loginHint) => string.Equals(loginHint, email, StringComparison.OrdinalIgnoreCase);
 
     public Task<JsonObject?> GetUserInfoAsync(

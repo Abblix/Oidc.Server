@@ -9,7 +9,7 @@
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
 // The mutual-TLS flags mirror the plan variants client_auth_type=mtls and sender_constrain=mtls, the latter
-// set for every FAPI 1.0 and FAPI-CIBA plan
+// set for every FAPI 1.0 and FAPI-CIBA plan.
 public sealed record SuitePlan(
     string Alias,
     bool AuthenticatesByMutualTls,

@@ -18,7 +18,7 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.E2E.TestHost.TestStubs;
 
-// A granted entry keeps the requested currency and creditor account, with an amount no higher
+// A granted entry keeps the requested currency and creditor account, with an amount no higher.
 public sealed class PaymentInitiationValidator : IAuthorizationDetailValidator
 {
     private const string InstructedAmount = "instructedAmount";
@@ -47,7 +47,7 @@ public sealed class PaymentInitiationValidator : IAuthorizationDetailValidator
     }
 
     // RFC 9396 section 6.1 leaves comparing a grant with a request to the type. An entry breaking the type's
-    // rules is a fault in the host's decision code, so it throws rather than returning an error
+    // rules is a fault in the host's decision code, so it throws rather than returning an error.
     public async Task<Result<AuthorizationDetail, OidcError>> ValidateGrantedAsync(
         TenantDefinition tenant,
         AuthorizationDetail detail,

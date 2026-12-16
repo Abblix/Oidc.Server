@@ -17,8 +17,8 @@ using Moq;
 
 namespace Abblix.Tests.Shared;
 
-// Strict, so a storage member nobody forwards here throws rather than answering false or null like a real one.
-// A test overrides one call with a later Setup of its own, which Moq answers before the forwarding one
+// Strict, so a member not forwarded here throws rather than answering a default that reads as a real answer:
+// add new IEntityStorage members below. A test's later Setup of a call is answered before the forwarding one.
 public static class EntityStorageMock
 {
     private static readonly MethodInfo AroundOfResult = typeof(TypedCompletion)
@@ -78,7 +78,7 @@ public static class EntityStorageMock
             return result;
         }));
 
-    // Moq reports the closed method, so a generic member reaches the inner storage with its type argument
+    // Moq reports the closed method, so a generic member reaches the inner storage with its type argument.
     private static object Forward(IEntityStorage inner, IInvocation invocation)
     {
         try
@@ -101,13 +101,13 @@ public static class EntityStorageMock
         return AroundOfResult.MakeGenericMethod(returnType.GetGenericArguments()[0]).Invoke(null, [body])!;
     }
 
-    // Public inside a private type, so reflection finds it without crossing an access modifier
+    // Public inside a private type, so reflection finds it without crossing an access modifier.
     private static class TypedCompletion
     {
         public static async Task<T> AroundAsync<T>(Func<Task<object?>> body) => (T)(await body())!;
     }
 
-    // Read through the declared return type: the inner storage's task may be of a derived type
+    // Read through the declared return type: the inner storage's task may be of a derived type.
     private static async Task<object?> ResultOf(IInvocation invocation, object call)
     {
         var task = (Task)call;

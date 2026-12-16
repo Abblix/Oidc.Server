@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-// How many of each service a host ends up with, and whose registration wins, is silent at runtime when wrong
+// How many of each service a host ends up with, and whose registration wins, is silent at runtime when wrong.
 public class DiProbeTests
 {
     private static IServiceCollection Configure()

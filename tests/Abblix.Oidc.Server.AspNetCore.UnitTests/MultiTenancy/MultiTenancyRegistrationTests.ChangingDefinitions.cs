@@ -46,7 +46,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.True((await clients.FindClientAsync(Entered(provider), "after")).TryGetSuccess(out _));
     }
 
-    // Kept through one reading that misses the tenant; a request still holding a released tenant builds it again
+    // Kept through one reading that misses the tenant; a request still holding a released tenant builds it again.
     [Fact]
     public async Task WhatWasBuiltForATenant_IsLetGo_OnceTheTenantIsReleased()
     {
@@ -224,7 +224,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.True((await clients.FindClientAsync(Entered(provider), "kept")).TryGetSuccess(out _));
     }
 
-    // Once armed, reading these clients blocks until released, holding the store mid-way through building them
+    // Once armed, reading these clients blocks until released, holding the store mid-way through building them.
     private sealed class HeldClients(params ClientInfo[] clients) : IEnumerable<ClientInfo>
     {
         // How long a test waits for the other side of a held build before failing rather than hanging
@@ -419,7 +419,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Null(await manager.TryFindRegisteredClientAsync(Entered(provider), "taken"));
     }
 
-    // The definition in force decides, not the one the request holds
+    // The definition in force decides, not the one the request holds.
     [Fact]
     public async Task RegistrationUnderIdOnlyHeldDefinitionConfigures_IsMadeAndKept()
     {
@@ -440,7 +440,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotNull(await manager.TryFindRegisteredClientAsync(Entered(provider), "freed"));
     }
 
-    // The definition in force decides, not the one the request holds
+    // The definition in force decides, not the one the request holds.
     [Fact]
     public async Task UpdateUnderIdOnlyHeldDefinitionConfigures_IsMadeAndKept()
     {
@@ -464,7 +464,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Same(changed, await manager.TryFindRegisteredClientAsync(Entered(provider), "freed"));
     }
 
-    // A refused or dropped tenant's registrations are judged by the last definition served, not the one held
+    // A refused or dropped tenant's registrations are judged by the last definition served, not the one held.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

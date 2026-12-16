@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-// The mark keeps the Minimal API conflict check independent of which contracts this assembly declares
+// The mark keeps the Minimal API conflict check independent of which contracts this assembly declares.
 public class AdapterMarkerTests
 {
     [Fact]

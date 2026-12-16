@@ -14,18 +14,18 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Abblix.DocSamples;
 
 // Keyed by position, since a README block has no other name: a block inserted above re-points the
-// enrolment, and only the text comparison catches it
+// enrolment, and only the text comparison catches it.
 public sealed record ReadmeSample(string Readme, int Index, string Copy)
 {
     public override string ToString() => $"{Readme}#{Index}";
 }
 
 // A snippet must compile in the reader's web project: the packages plus the template's implicit usings,
-// which this test project lacks, so a copy declares those in its ambient region
+// which this test project lacks, so a copy declares those in its ambient region.
 public static class ReadmeSampleReader
 {
     // Computed by the SDK through the WebTemplate project: a frozen list would stay green after the
-    // template dropped an import a sample leans on
+    // template dropped an import a sample leans on.
     public static IReadOnlySet<string> TemplateImplicitUsings { get; } = ReadTemplateUsings();
 
     private static IReadOnlySet<string> ReadTemplateUsings()
@@ -39,7 +39,7 @@ public static class ReadmeSampleReader
         }
         catch (FileNotFoundException notFound)
         {
-            // Loaded by name, so the runtime resolves it like any other reference
+            // Loaded by name, so the runtime resolves it like any other reference.
             throw new InvalidOperationException(
                 $"{Companion} is not beside the tests, so the web template's imports cannot be read.",
                 notFound);
@@ -62,10 +62,10 @@ public static class ReadmeSampleReader
         return names;
     }
 
-    // Discovered rather than listed, so a new library's README is counted from the start
+    // Discovered rather than listed, so a new library's README is counted from the start.
     public static IReadOnlyList<string> Files(string repositoryRoot)
     {
-        // The root README passes the existence check too, or a row asserting it is listed measures nothing
+        // The root README passes the existence check too, or a row asserting it is listed measures nothing.
         var candidates = Directory
             .EnumerateDirectories(Path.Combine(repositoryRoot, "src"))
             .Select(directory => Path.Combine(directory, "README.md"))
@@ -78,7 +78,7 @@ public static class ReadmeSampleReader
             .ToArray();
     }
 
-    // Only csharp fences: shell and json blocks have no compiler here and would only inflate the remainder
+    // Only csharp fences: shell and json blocks have no compiler here and would only inflate the remainder.
     public static IReadOnlyList<IReadOnlyList<string>> Blocks(string path)
     {
         var blocks = new List<IReadOnlyList<string>>();
@@ -122,7 +122,7 @@ public static class ReadmeSampleReader
     public static int BlockCount(string repositoryRoot) => Files(repositoryRoot)
         .Sum(file => Blocks(Path.Combine(repositoryRoot, file)).Count);
 
-    // A fence may carry attributes after its language, so only the first word counts
+    // A fence may carry attributes after its language, so only the first word counts.
     private static string? LanguageOf(string trimmed)
     {
         const string Fence = "```";
@@ -151,7 +151,7 @@ public static class ReadmeSampleReader
         return Split(blocks[sample.Index]);
     }
 
-    // Read by the compiler's parser, so a using statement in code is not counted as an import
+    // Read by the compiler's parser, so a using statement in code is not counted as an import.
     public static IReadOnlyList<string> NamespacesIn(string source)
         => Directives(CSharpSyntaxTree.ParseText(source)).Select(Imported).ToArray();
 
@@ -169,7 +169,7 @@ public static class ReadmeSampleReader
     }
 
     // Imports end at the first directive with a comment or pragma around it; everything after stays in the
-    // body, where the comparison with the copy sees it
+    // body, where the comparison with the copy sees it.
     internal static (IReadOnlyList<string> Usings, IReadOnlyList<string> Body) Split(
         IReadOnlyList<string> block)
     {

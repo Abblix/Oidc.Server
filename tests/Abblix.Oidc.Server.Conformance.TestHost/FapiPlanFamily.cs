@@ -15,7 +15,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
 // Each client names its own profile: one tenant serves every family, since a server without a license serves a
-// single issuer
+// single issuer.
 public sealed record FapiPlanFamily(
     ClientSecurityProfile Profile,
     string Scope,
@@ -25,7 +25,7 @@ public sealed record FapiPlanFamily(
     private const string SuiteScope = "openid profile offline_access";
 
     // Under FAPI 2.0 the suite writes the issuer as the client assertion audience, all that section 5.3.2.1
-    // lets the server accept, so the clients keep the default
+    // lets the server accept, so the clients keep the default.
     public static FapiPlanFamily Fapi2SecurityProfile { get; } = new(
         ClientSecurityProfile.Fapi2,
         SuiteScope,
@@ -43,7 +43,7 @@ public sealed record FapiPlanFamily(
         });
 
     // The plan names the token or PAR endpoint, or an array, as assertion audience (RFC 9126 section 2, RFC 7523
-    // section 3), which RFC 10070 sections 4 and 5 refuse by default, so the family's clients are granted them
+    // section 3), which RFC 10070 sections 4 and 5 refuse by default, so the clients are granted what they send.
     public static FapiPlanFamily Fapi1Advanced { get; } = new(
         ClientSecurityProfile.Fapi1Advanced,
         SuiteScope,
@@ -67,7 +67,7 @@ public sealed record FapiPlanFamily(
         });
 
     // CIBA Core 1.0 section 7.1 has the server accept the issuer, token or backchannel endpoint URL as audience,
-    // while RFC 10070 section 4 refuses the endpoints for every other client, so these are granted them
+    // while RFC 10070 section 4 refuses the endpoints for every other client, so these are granted them.
     public static FapiPlanFamily Ciba { get; } = new(
         ClientSecurityProfile.Fapi1Advanced,
         SuiteScope,
@@ -94,7 +94,7 @@ public sealed record FapiPlanFamily(
 
     public static FapiPlanFamily[] All { get; } = [Fapi2SecurityProfile, Fapi2MessageSigning, Fapi1Advanced, Ciba];
 
-    // Stands in for the end user's device: the suite calls it with its answer (automated_ciba_approval_url)
+    // Stands in for the end user's device: the suite calls it with its answer (automated_ciba_approval_url).
     public const string CibaApprovalPath = "/conformance/ciba-approval";
 
     public (IReadOnlyList<ClientInfo> Clients, IReadOnlyDictionary<string, JsonObject> PlanConfigurations) Declare(

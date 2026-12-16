@@ -49,7 +49,7 @@ public class EndSessionResponseFormatterDecoratorTests
             Mock.Of<ITenantAccessor>(accessor => accessor.Current == new TenantContext { Tenant = served }));
     }
 
-    // A client's own page watches this cookie to learn that the session is over
+    // A client's own page watches this cookie to learn that the session is over.
     [Fact]
     public async Task ASessionThatEnded_ClearsTheCookie()
     {
@@ -60,7 +60,7 @@ public class EndSessionResponseFormatterDecoratorTests
         Assert.IsType<ActionResultDecorator>(result);
     }
 
-    // Clearing it on a mere question would tell every watching client that a live session is over
+    // Clearing it on a mere question would tell every watching client that a live session is over.
     [Fact]
     public async Task AQuestionForTheEndUser_LeavesTheCookieAlone()
     {

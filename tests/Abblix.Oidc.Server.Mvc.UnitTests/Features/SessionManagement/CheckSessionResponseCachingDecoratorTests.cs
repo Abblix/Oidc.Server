@@ -27,7 +27,7 @@ namespace Abblix.Oidc.Server.Mvc.UnitTests.Features.SessionManagement;
 
 public class CheckSessionResponseCachingDecoratorTests
 {
-    // A tenant gone for good leaves no page in memory, and one created again under its id gets its own
+    // A tenant gone for good leaves no page in memory, and one created again under its id gets its own.
     [Fact]
     public async Task APageCachedForATenant_IsFormattedAgainOnceTheTenantIsReleased()
     {

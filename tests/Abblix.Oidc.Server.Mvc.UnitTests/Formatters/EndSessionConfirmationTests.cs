@@ -50,7 +50,7 @@ public class EndSessionConfirmationTests
         Assert.Equal("no-referrer", sent.Headers["Referrer-Policy"].ToString());
     }
 
-    // Without a page, the host's own page reads the issued value from the error
+    // Without a page, the host's own page reads the issued value from the error.
     [Fact]
     public async Task WithoutAPage_TheAnswerCarriesTheIssuedValue()
     {

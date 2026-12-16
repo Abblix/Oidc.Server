@@ -43,7 +43,7 @@ public class UserInfoResponseFormatterTests
     }
 
     // A response the client's key set cannot receive under its profile is invalid_token (RFC 6750 section
-    // 3.1), answered 401 rather than as a server error
+    // 3.1), answered 401 rather than as a server error.
     [Fact]
     public async Task A_response_the_clients_key_set_cannot_receive_is_an_invalid_token()
     {
@@ -77,7 +77,7 @@ public class UserInfoResponseFormatterTests
     }
 
     // RFC 6750 section 3.1: a client answered 401 for a token sent the way its security profile refuses would
-    // renew the token and send it the same way again
+    // renew the token and send it the same way again.
     [Theory]
     [InlineData(ErrorCodes.InvalidRequest, StatusCodes.Status400BadRequest)]
     [InlineData(ErrorCodes.InvalidToken, StatusCodes.Status401Unauthorized)]
@@ -89,7 +89,7 @@ public class UserInfoResponseFormatterTests
     }
 
     // OpenID Connect Core 1.0 section 5.3.2: "The response MAY be encrypted without also being signed", and it
-    // is then a JWT
+    // is then a JWT.
     [Fact]
     public async Task An_encrypted_only_response_is_a_jwt()
     {
@@ -119,7 +119,7 @@ public class UserInfoResponseFormatterTests
         Assert.Equal(MediaTypes.Jwt, content.ContentType);
     }
 
-    // RFC 7519 section 3: the claims set is the plaintext of an encrypted JWT, with no unsigned JWS inside
+    // RFC 7519 section 3: the claims set is the plaintext of an encrypted JWT, with no unsigned JWS inside.
     [Fact]
     public async Task An_encrypted_only_response_opens_with_the_clients_key()
     {

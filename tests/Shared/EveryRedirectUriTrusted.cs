@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Abblix.Tests.Shared;
 
-// By default the server keeps error responses for an openly registered client; these test hosts want them sent
+// By default the server keeps error responses for an openly registered client; these test hosts want them sent.
 public sealed class EveryRedirectUriTrusted : IRedirectUriTrustPolicy
 {
     public static void Register(IServiceCollection services)

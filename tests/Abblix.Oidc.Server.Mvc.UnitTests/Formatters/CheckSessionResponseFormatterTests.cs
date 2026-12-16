@@ -141,7 +141,7 @@ public partial class CheckSessionResponseFormatterTests
         Assert.Equal(16, bytes.Length);
     }
 
-    // The formatted result is cached, so it must execute more than once
+    // The formatted result is cached, so it must execute more than once.
     [Fact]
     public async Task FormatResponseAsync_ActionResultIsReusable()
     {

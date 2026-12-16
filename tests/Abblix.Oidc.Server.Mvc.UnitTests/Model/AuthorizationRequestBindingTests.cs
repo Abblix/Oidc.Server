@@ -43,7 +43,7 @@ public class AuthorizationRequestBindingTests
     public void SystemTextJson_DeserializesAuthorizationDetailsIntoJsonArray()
     {
         // Pins what JsonSerializerModelBinder relies on: deserializing to JsonArray keeps member order and the
-        // type-specific members byte-exact
+        // type-specific members byte-exact.
         const string wireJson =
             """[{"type":"payment_initiation","actions":["initiate"],"locations":["https://api.bank.example"]},{"type":"account_information","identifier":"acct-001"}]""";
 

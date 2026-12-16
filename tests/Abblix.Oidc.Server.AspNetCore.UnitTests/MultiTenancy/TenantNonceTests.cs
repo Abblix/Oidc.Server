@@ -32,7 +32,7 @@ public sealed class TenantNonceTests : IDisposable
     private static TenantDefinition Tenant(string tenantId)
         => new() { Id = tenantId, Issuer = new Uri($"https://auth.example.com/tenants/{tenantId}") };
 
-    // Each tenant signs nonces with its own secret, so one tenant's nonce proves no freshness at another
+    // Each tenant signs nonces with its own secret, so one tenant's nonce proves no freshness at another.
     [Fact]
     public async Task ANonceIssuedByOneTenant_FailsAtAnother_AndHoldsAtItsOwn()
     {

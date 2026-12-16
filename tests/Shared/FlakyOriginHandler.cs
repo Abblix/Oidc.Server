@@ -14,7 +14,7 @@ using System.Threading.Tasks;
 
 namespace Abblix.Tests.Shared;
 
-// A retry shows here as a request count rather than being inferred from a handler being present
+// A retry shows here as a request count rather than being inferred from a handler being present.
 public sealed class FlakyOriginHandler(int failuresBeforeSuccess, string? successContent = null)
     : HttpMessageHandler
 {

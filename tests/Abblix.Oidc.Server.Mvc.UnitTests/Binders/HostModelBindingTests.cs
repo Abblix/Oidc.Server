@@ -22,7 +22,7 @@ using TokenRequest = Abblix.Oidc.Server.Mvc.Model.TokenRequest;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Binders;
 
-// The package is installed into a host's MVC application, so it must not change how the host's models bind
+// The package is installed into a host's MVC application, so it must not change how the host's models bind.
 public class HostModelBindingTests
 {
     private static readonly IServiceProvider Services =
@@ -49,7 +49,7 @@ public class HostModelBindingTests
             BinderFor(PlainMvc, typeof(HostModel), nameof(HostModel.Languages)).GetType(),
             BinderFor(Services, typeof(HostModel), nameof(HostModel.Languages)).GetType());
 
-    // ui_locales is "a space-separated list of BCP47 language tag values" (OIDC Core 1.0 section 3.1.2.1)
+    // ui_locales is "a space-separated list of BCP47 language tag values" (OIDC Core 1.0 section 3.1.2.1).
     [Fact]
     public async Task UiLocalesOfAPackageModelIsReadAsASpaceSeparatedList()
     {

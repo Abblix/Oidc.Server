@@ -8,7 +8,7 @@
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-// The engines rely on the factory only to resolve the named client, so every caller gets the same one
+// The engines rely on the factory only to resolve the named client, so every caller gets the same one.
 internal sealed class StubHttpClientFactory(HttpClient httpClient) : IHttpClientFactory
 {
     public HttpClient CreateClient(string name) => httpClient;

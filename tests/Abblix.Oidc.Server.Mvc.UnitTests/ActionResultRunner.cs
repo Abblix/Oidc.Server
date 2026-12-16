@@ -15,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-// Executed rather than inspected: the headers are applied by a decorator only while the result executes
+// Executed rather than inspected: the headers are applied by a decorator only while the result executes.
 internal static class ActionResultRunner
 {
     internal sealed record Response(int StatusCode, IHeaderDictionary Headers, string Body);
@@ -37,7 +37,7 @@ internal static class ActionResultRunner
         return Capture(context, body);
     }
 
-    // Only results that write without awaiting can take the synchronous path
+    // Only results that write without awaiting can take the synchronous path.
     internal static Response Run(ActionResult result)
     {
         var services = new ServiceCollection();

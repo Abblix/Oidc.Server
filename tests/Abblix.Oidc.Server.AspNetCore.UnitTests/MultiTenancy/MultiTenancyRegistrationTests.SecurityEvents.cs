@@ -57,7 +57,7 @@ public partial class MultiTenancyRegistrationTests
     private static void UseTenantSigner(IServiceCollection services)
         => services.Replace(ServiceDescriptor.Singleton<ISecurityEventTokenSigner, TenantSecurityEventTokenSigner>());
 
-    // One signing key would sign every tenant's events alike
+    // One signing key would sign every tenant's events alike.
     [Fact]
     public async Task ASigningKeyForTheWholeServer_IsRefusedAtStartup()
     {
@@ -71,7 +71,7 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    // A host's own signer signs every tenant's events alike
+    // A host's own signer signs every tenant's events alike.
     [Fact]
     public async Task AHostsOwnSigner_IsRefusedAtStartup()
     {
@@ -81,7 +81,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(nameof(TenantSecurityEventTokenSigner), await HostStartup.RefusalAsync(provider), StringComparison.Ordinal);
     }
 
-    // A scoped signer fails to resolve from the root under scope validation, which must not pass it
+    // A scoped signer fails to resolve from the root under scope validation, which must not pass it.
     [Fact]
     public async Task AHostsOwnSignerForEachRequest_IsRefusedAtStartup()
     {
@@ -115,7 +115,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(acme.SigningKeys.Last().KeyId, header[JwtClaimTypes.KeyId]?.GetValue<string>());
     }
 
-    // A receiver signs nothing, and the tenants' signer signs per tenant
+    // A receiver signs nothing, and the tenants' signer signs per tenant.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -126,7 +126,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Null(await Record.ExceptionAsync(() => HostStartup.StartingAsync(provider)));
     }
 
-    // With no signer there is nothing to sign every tenant's events alike
+    // With no signer there is nothing to sign every tenant's events alike.
     [Fact]
     public async Task ASigningKeyWithoutASigner_Starts()
     {
@@ -162,7 +162,7 @@ public partial class MultiTenancyRegistrationTests
     }
 
     // FAPI 1.0 Part 2 section 8.6: "For JWS, both clients and authorization servers shall use PS256 or ES256
-    // algorithms"; FAPI 2.0 section 5.4.1 limits them too
+    // algorithms"; FAPI 2.0 section 5.4.1 limits them too.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, SigningAlgorithms.PS256)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, SigningAlgorithms.PS256)]
@@ -188,7 +188,7 @@ public partial class MultiTenancyRegistrationTests
             header[JwtClaimTypes.KeyId]?.GetValue<string>());
     }
 
-    // An unset allowlist stands for RS256, which no FAPI profile permits
+    // An unset allowlist stands for RS256, which no FAPI profile permits.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, SigningAlgorithms.PS256)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, SigningAlgorithms.ES256)]
@@ -210,7 +210,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(expected, header[JwtClaimTypes.Algorithm]?.GetValue<string>());
     }
 
-    // A key taken from a certificate declares no algorithm
+    // A key taken from a certificate declares no algorithm.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, SigningAlgorithms.PS256)]
     [InlineData(ClientSecurityProfile.None, SigningAlgorithms.RS256)]
@@ -227,7 +227,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(expected, header[JwtClaimTypes.Algorithm]?.GetValue<string>());
     }
 
-    // Nothing signed with RS256 may leave a FAPI tenant, even where that leaves it unable to sign
+    // Nothing signed with RS256 may leave a FAPI tenant, even where that leaves it unable to sign.
     [Theory]
     [InlineData(new[] { SigningAlgorithms.RS256 }, SigningAlgorithms.PS256)]
     [InlineData(new[] { SigningAlgorithms.RS256, SigningAlgorithms.PS256 }, SigningAlgorithms.RS256)]
@@ -248,7 +248,7 @@ public partial class MultiTenancyRegistrationTests
             .SignAsync(new SecurityEventToken(new JsonWebToken()), TestContext.Current.CancellationToken));
     }
 
-    // A null allowlist sets none; the keys are given to acme in the order listed
+    // A null allowlist sets none; the keys are given to acme in the order listed.
     private static ServiceProvider SigningUnder(
         ClientSecurityProfile profile,
         string[]? allowed,

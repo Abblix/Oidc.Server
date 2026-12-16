@@ -12,7 +12,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-// The suite's registration modules check the page for the client's logo, policy and terms by element id
+// The suite's registration modules check the page for the client's logo, policy and terms by element id.
 public static class LoginPage
 {
     public static string Render(string requestUri, string? error, ClientInfo? client)

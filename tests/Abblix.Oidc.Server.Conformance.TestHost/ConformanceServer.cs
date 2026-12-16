@@ -46,7 +46,7 @@ public static class ConformanceServer
         options.RequireInitialAccessToken = false;
 
         // The OpenID Connect plans write the token endpoint as assertion audience (Core section 9) and ask offline
-        // access beside a browser-borne token, so clients keep both, against RFC 10070 and Core section 17.4
+        // access beside a browser-borne token, so clients keep both, against RFC 10070 and Core section 17.4.
         options.NewClientOptions = options.NewClientOptions with
         {
             ClientAssertionAudiences = ClientAssertionAudiences.Issuer | ClientAssertionAudiences.TokenEndpoint,

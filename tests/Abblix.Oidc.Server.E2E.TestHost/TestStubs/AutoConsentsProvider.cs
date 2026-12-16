@@ -15,7 +15,7 @@ using Abblix.Oidc.Server.Features.UserAuthentication;
 namespace Abblix.Oidc.Server.E2E.TestHost.TestStubs;
 
 // With no override, AuthorizationDetails stays null, so the request's validated ones are emitted. Overrides
-// travel in a request header: AsyncLocal set on the test thread does not reliably reach the handler thread
+// travel in a request header: AsyncLocal set on the test thread does not reliably reach the handler thread.
 public sealed class AutoConsentsProvider(IHttpContextAccessor httpContextAccessor) : IUserConsentsProvider
 {
     public Task<UserConsents> GetUserConsentsAsync(

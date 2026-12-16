@@ -15,12 +15,12 @@ using Abblix.Oidc.Server.Model;
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests;
 
 // The confirmation page sends back what its address carries, so the request the end user answers is the one
-// they were asked about
+// they were asked about.
 public class LogoutConfirmationPageTests
 {
     private static readonly Uri Page = new("https://auth.example.com/logout-confirmation?theme=dark");
 
-    // A parameter the request model gains and this address leaves out would be lost on the way back
+    // A parameter the request model gains and this address leaves out would be lost on the way back.
     [Fact]
     public void Address_CarriesEveryParameterOfTheRequestAndTheIssuedValue()
     {
@@ -53,7 +53,7 @@ public class LogoutConfirmationPageTests
         Assert.Equal("dark", carried["theme"]);
     }
 
-    // The endpoint would read an empty parameter as stated
+    // The endpoint would read an empty parameter as stated.
     [Fact]
     public void Address_LeavesOutWhatTheRequestDidNotCarry()
     {

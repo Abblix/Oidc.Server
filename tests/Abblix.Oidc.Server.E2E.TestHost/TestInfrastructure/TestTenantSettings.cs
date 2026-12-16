@@ -17,7 +17,7 @@ using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 
 namespace Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 
-// Kept apart from the immutable tenant definition, so a test can change a setting before the tenant is built
+// Kept apart from the immutable tenant definition, so a test can change a setting before the tenant is built.
 public sealed class TestTenantSettings
 {
     public const string TenantId = "e2e";

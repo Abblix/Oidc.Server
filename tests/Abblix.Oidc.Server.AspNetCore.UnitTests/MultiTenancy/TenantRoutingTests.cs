@@ -21,7 +21,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
 // A web application routes at the front of the pipeline, matching the full path before resolution moves the
-// issuer's path into the path base; only a running application shows that
+// issuer's path into the path base; only a running application shows that.
 public class TenantRoutingTests
 {
     [Fact]
@@ -46,7 +46,7 @@ public class TenantRoutingTests
         Assert.Equal("/tenants/globex|globex", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    // Resolution after the host's own routing comes too late: a route is already matched on the full path
+    // Resolution after the host's own routing comes too late: a route is already matched on the full path.
     [Fact]
     public void UseMultiTenancy_AfterTheHostsOwnRouting_IsRefused()
     {

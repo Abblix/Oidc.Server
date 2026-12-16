@@ -138,7 +138,7 @@ public class AddVaultCustodianTests
 
     private static readonly byte[] SignatureBytes = [9, 8, 7];
 
-    // Answers as Transit does, so the custodian completes rather than failing for a reason of its own
+    // Answers as Transit does, so the custodian completes rather than failing for a reason of its own.
     private sealed class StubVaultHandler : DelegatingHandler
     {
         public int Requests { get; private set; }
@@ -167,7 +167,7 @@ public class AddVaultCustodianTests
         }
     }
 
-    // Transit answers a sign request with the signature under a "vault:v<version>:" prefix
+    // Transit answers a sign request with the signature under a "vault:v<version>:" prefix.
     private static HttpResponseMessage SignResponse()
     {
         var body = $$$"""{"data":{"signature":"vault:v1:{{{Convert.ToBase64String(SignatureBytes)}}}"}}""";

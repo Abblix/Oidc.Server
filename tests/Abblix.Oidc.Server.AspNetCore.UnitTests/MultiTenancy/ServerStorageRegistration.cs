@@ -19,7 +19,7 @@ namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
 internal static class ServerStorageRegistration
 {
-    // The library's own registrations, not stand-ins: they are what keeps each tenant's data apart
+    // The library's own registrations, not stand-ins: they are what keeps each tenant's data apart.
     public static IServiceCollection AddServerStorage(this IServiceCollection services)
         => services
             .AddLogging()
@@ -31,7 +31,7 @@ internal static class ServerStorageRegistration
             .AddReplayPrevention()
             .AddClientAuthentication();
 
-    // An empty store: the test enters its tenants itself, and none is read from the settings
+    // An empty store: the test enters its tenants itself, and none is read from the settings.
     public static IServiceCollection ServeTenants(this IServiceCollection services)
     {
         services.TryAddSingleton<ITenantStore, NoStoredTenants>();

@@ -17,7 +17,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.ActionResults;
 
-// MVC itself calls ExecuteResultAsync; the synchronous override is a separate implementation a host can hit
+// MVC itself calls ExecuteResultAsync; the synchronous override is a separate implementation a host can hit.
 public class ActionResultDecoratorTests
 {
     private const string BearerChallenge = $"{TokenTypes.Bearer} realm=\"https://auth.example.com\"";
@@ -50,7 +50,7 @@ public class ActionResultDecoratorTests
             response.Headers[HeaderNames.XFrameOptions].ToString());
     }
 
-    // Dual-scheme challenges (RFC 9449 section 7.1) must append: overwriting would lose a scheme
+    // Dual-scheme challenges (RFC 9449 section 7.1) must append: overwriting would lose a scheme.
     [Fact]
     public void The_synchronous_path_appends_each_challenge_as_its_own_header_line()
     {
@@ -68,7 +68,7 @@ public class ActionResultDecoratorTests
         Assert.Equal(TokenTypes.Bearer, challenges[1]);
     }
 
-    // Losing the session-management cookie on this path would silently break session monitoring
+    // Losing the session-management cookie on this path would silently break session monitoring.
     [Fact]
     public void The_synchronous_path_applies_cookies()
     {

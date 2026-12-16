@@ -12,7 +12,7 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
 // The Core plans send a plain code request, and registration metadata has no standard member to ask for PKCE,
-// so a client that states nothing goes without it
+// so a confidential client that states nothing goes without it.
 public sealed class PkceOptionalForRegisteredClients(IClientInfoManager inner) : IClientInfoManager
 {
     public Task<bool> TryAddClientAsync(TenantDefinition tenant, RegisteredClient client)

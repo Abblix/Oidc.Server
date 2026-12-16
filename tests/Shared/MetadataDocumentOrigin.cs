@@ -39,7 +39,7 @@ public sealed class MetadataDocumentOrigin : HttpMessageHandler
     public void Answer(string url, Func<HttpResponseMessage> answer)
         => _answers[url] = () => Task.FromResult(answer());
 
-    // Asynchronous, so a test can hold a request open without holding a thread
+    // Asynchronous, so a test can hold a request open without holding a thread.
     public void AnswerAsync(string url, Func<Task<HttpResponseMessage>> answer) => _answers[url] = answer;
 
     public void Unreachable(string url) => Answer(url, () => throw new HttpRequestException("unreachable"));

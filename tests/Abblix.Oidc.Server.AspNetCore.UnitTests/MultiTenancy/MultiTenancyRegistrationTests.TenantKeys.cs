@@ -29,7 +29,7 @@ namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
 public partial class MultiTenancyRegistrationTests
 {
-    // Caught at startup rather than as a 500 when a client is first given a pairwise identifier
+    // Caught at startup rather than as a 500 when a client is first given a pairwise identifier.
     [Fact]
     public void ATenantsUnusablePairwiseKey_IsRefusedAtStartup()
     {
@@ -48,7 +48,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains("Tenant 'acme': The pairwise salt must decode to at least", refusal.Message, StringComparison.Ordinal);
     }
 
-    // A blank hash name is refused too, rather than read as the default
+    // A blank hash name is refused too, rather than read as the default.
     [Theory]
     [InlineData(nameof(HashAlgorithmName.MD5))]
     [InlineData("")]
@@ -75,7 +75,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(nameof(PairwiseSubjectSettings.HashAlgorithm), refusal.Message, StringComparison.Ordinal);
     }
 
-    // Both refusals at once, so the host does not find the hash only after fixing the salt
+    // Both refusals at once, so the host does not find the hash only after fixing the salt.
     [Fact]
     public void ATenantsUnusablePairwiseSaltAndHash_AreBothRefusedAtStartup()
     {
@@ -115,7 +115,7 @@ public partial class MultiTenancyRegistrationTests
         return services.BuildServiceProvider();
     }
 
-    // Otherwise it would issue no token and publish an empty JWKS
+    // Otherwise it would issue no token and publish an empty JWKS.
     [Fact]
     public void ATenantWithoutASigningKey_IsRefusedAtStartup()
     {
@@ -152,7 +152,7 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    // Under multi-tenancy the server's own settings carry no keys, and no check refuses that
+    // Under multi-tenancy the server's own settings carry no keys, and no check refuses that.
     [Fact]
     public void ATenantWithItsKeys_Starts()
     {
@@ -343,7 +343,7 @@ public partial class MultiTenancyRegistrationTests
     };
 
     // The custodian publishes under each key name a key whose id is that name, and serves one key management
-    // algorithm, as Vault Transit does
+    // algorithm, as Vault Transit does.
     private static ServiceProvider KeysInACustodian(
         IEnumerable<TenantDefinition> tenants,
         CustodianHeldKeys? serverWideKeys = null,
@@ -411,7 +411,7 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    // Shared, one tenant's trusted keys would verify the other's tokens
+    // Shared, one tenant's trusted keys would verify the other's tokens.
     [Fact]
     public void TwoTenantsNamingOneCustodianKey_AreRefusedAtStartup()
     {
@@ -432,7 +432,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.All(conflict.TenantIds, id => Assert.DoesNotContain(id, partyMessage, StringComparison.Ordinal));
     }
 
-    // One key in both roles is shared with no other tenant
+    // One key in both roles is shared with no other tenant.
     [Fact]
     public void ATenantNamingOneCustodianKeyForBothRoles_Starts()
     {
@@ -449,7 +449,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotEmpty(provider.GetRequiredService<IOptions<OidcOptions>>().Value.Tenants);
     }
 
-    // Under an algorithm the custodian does not serve, every token sent to the tenant would fail to open
+    // Under an algorithm the custodian does not serve, every token sent to the tenant would fail to open.
     [Fact]
     public void ATenantEncryptingUnderAnAlgorithmTheCustodianDoesNotServe_IsRefusedAtStartup()
     {
@@ -474,7 +474,7 @@ public partial class MultiTenancyRegistrationTests
     }
 
     // A key is tried on a JWE only under an algorithm the host registered, so one the custodian serves but the
-    // host did not, RSA1_5 without its opt-in, would open nothing
+    // host did not, RSA1_5 without its opt-in, would open nothing.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -512,7 +512,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(EncryptionAlgorithms.KeyManagement.Rsa1_5 + "'", refusal.Message, StringComparison.Ordinal);
     }
 
-    // Keys of a placement the server does not use are never read, yet look like the keys the tenant signs with
+    // Keys of a placement the server does not use are never read, yet look like the keys the tenant signs with.
     [Fact]
     public void CustodianKeysOfATenant_WhoseKeysComeFromItsSettings_AreRefusedAtStartup()
     {
@@ -556,7 +556,7 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    // Each tenant names its own custodian keys, so keys named for the whole server would be ignored
+    // Each tenant names its own custodian keys, so keys named for the whole server would be ignored.
     [Fact]
     public void CustodianKeysNamedForTheWholeServer_AreRefusedAtStartup()
     {
@@ -570,7 +570,7 @@ public partial class MultiTenancyRegistrationTests
             refusal.Message, StringComparison.Ordinal);
     }
 
-    // Each ring holds a key whose id is its partition
+    // Each ring holds a key whose id is its partition.
     private static ServiceProvider MintingKeys(params TenantDefinition[] tenants) => MintingKeys(_ => { }, tenants);
 
     private static ServiceProvider MintingKeys(Action<IServiceCollection> host, params TenantDefinition[] tenants)
@@ -625,7 +625,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal("globex~2", Assert.Single(atGlobex).KeyId);
     }
 
-    // Opening a tenant again must not pile up what is to be done at its release
+    // Opening a tenant again must not pile up what is to be done at its release.
     [Fact]
     public async Task ATenantOpenedAgainAndAgain_HasItsRingClosedOnce_WhenReleased()
     {
@@ -670,7 +670,7 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    // Whether the host's store also serves the settings' tenants is the host's composition
+    // Whether the host's store also serves the settings' tenants is the host's composition.
     [Fact]
     public void AStoreOfTheHostsOwn_BesideTenantsInTheSettings_Starts()
     {

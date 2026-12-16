@@ -66,7 +66,7 @@ public sealed class ConformancePages(TenantDefinition tenant)
                 }
 
                 // The server keeps only sessions at a requested level, so a sign-in recording none would be sent
-                // straight back here. The one factor, a password, is taken as the first level the client named
+                // straight back here. The one factor, a password, is taken as the first level the client named.
                 var pending = await services.PendingRequests.TryGetAsync(tenant, new Uri(form.RequestUri));
                 var sessionId = services.SessionIdGenerator.GenerateSessionId();
 

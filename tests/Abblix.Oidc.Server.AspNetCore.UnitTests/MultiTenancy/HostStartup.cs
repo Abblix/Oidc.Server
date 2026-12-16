@@ -16,7 +16,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-// The server checks itself when the host tells every started service it is about to start, before any starts
+// The server checks itself when the host tells every started service it is about to start, before any starts.
 internal static class HostStartup
 {
     public static async Task StartingAsync(IServiceProvider provider)

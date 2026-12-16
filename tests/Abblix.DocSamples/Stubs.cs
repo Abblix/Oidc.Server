@@ -16,14 +16,14 @@ using Abblix.Utils;
 namespace Abblix.DocSamples.Stubs;
 
 // Stubs stay in this namespace: NoStubShadowsATypeTheLibraryShips checks only it, so a stub elsewhere
-// could carry a shipped type's name unnoticed
+// could carry a shipped type's name unnoticed.
 internal sealed class MyDeviceAuthHandler : IUserDeviceAuthenticationHandler
 {
     public Task<Result<AuthSession, OidcError>> InitiateAuthenticationAsync(
         TenantDefinition tenant,
         ValidBackChannelAuthenticationRequest request)
     {
-        // Never invoked: the sample documents the registration, not what a handler does
+        // Never invoked: the sample documents the registration, not what a handler does.
         throw new NotSupportedException(
             $"{nameof(MyDeviceAuthHandler)} stands in for an integrator's handler and is never invoked.");
     }

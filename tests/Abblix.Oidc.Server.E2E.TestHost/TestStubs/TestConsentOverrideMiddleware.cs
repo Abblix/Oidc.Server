@@ -11,7 +11,7 @@ using System.Text.Json.Nodes;
 namespace Abblix.Oidc.Server.E2E.TestHost.TestStubs;
 
 // The header holds the authorization_details array the provider is to grant, or "null" for no opinion, which
-// keeps the request's value. No header means no override
+// keeps the request's value. No header means no override.
 public sealed class TestConsentOverrideMiddleware(RequestDelegate next)
 {
     public const string HeaderName = "X-Test-Consent-Override-AuthorizationDetails";

@@ -16,10 +16,10 @@ using Microsoft.Extensions.Options;
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Extensions;
 
 // The header's certificate becomes the mTLS client identity, so a different one would authenticate the wrong
-// client; exercised through the registered options, which are what the middleware calls
+// client; exercised through the registered options, which are what the middleware calls.
 public class CertificateForwardingExtensionsTests
 {
-    // A fixed validity window: nothing reads the dates, and a moving one could only fail on a slow machine
+    // A fixed validity window: nothing reads the dates, and a moving one could only fail on a slow machine.
     private static readonly DateTimeOffset NotBefore = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     private static X509Certificate2 CreateCertificate()

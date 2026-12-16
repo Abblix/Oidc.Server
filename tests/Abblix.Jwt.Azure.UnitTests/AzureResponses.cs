@@ -16,7 +16,7 @@ internal static class AzureResponses
     public static string Base64Url(byte[] bytes)
         => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    // The shape KeyClient.GetKey and the crypto client's just-in-time key download expect
+    // The shape KeyClient.GetKey and the crypto client's just-in-time key download expect.
     public static string KeyBundle(Uri vaultUri, string keyName, RSAParameters publicKey)
         => JsonSerializer.Serialize(new
         {
@@ -46,11 +46,11 @@ internal static class AzureResponses
             attributes = new { enabled = true },
         });
 
-    // Sign and decrypt results share this shape
+    // Sign and decrypt results share this shape.
     public static string CryptoResult(Uri vaultUri, string keyName, byte[] value)
         => JsonSerializer.Serialize(new { kid = $"{vaultUri}keys/{keyName}/v1", value = Base64Url(value) });
 
-    // The page shape KeyClient.GetPropertiesOfKeyVersions reads; creation times are Unix seconds
+    // The page shape KeyClient.GetPropertiesOfKeyVersions reads; creation times are Unix seconds.
     public static string KeyVersionsList(Uri vaultUri, string keyName, params (string Version, long CreatedUnix)[] versions)
         => KeyVersionsList(
             vaultUri, keyName, versions.Select(v => (v.Version, (long?)v.CreatedUnix, true)).ToArray());

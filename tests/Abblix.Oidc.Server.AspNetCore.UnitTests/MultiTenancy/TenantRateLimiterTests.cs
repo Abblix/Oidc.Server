@@ -22,7 +22,7 @@ namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
 public sealed class TenantRateLimiterTests : IDisposable
 {
-    // Serves no lone tenant, so the accessor reads only the tenant a request was resolved to
+    // Serves no lone tenant, so the accessor reads only the tenant a request was resolved to.
     private static readonly IServiceProvider NoLoneTenant = new ServiceCollection().BuildServiceProvider();
 
     private const string Address = "203.0.113.7";
@@ -80,7 +80,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.True(Failures.AttemptAcquire(Address).IsAcquired);
     }
 
-    // Two tenants' clients may share an id
+    // Two tenants' clients may share an id.
     [Fact]
     public void CallsOfOneTenantsClient_SpendOnlyThatTenantsBudget()
     {
@@ -103,7 +103,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.True(Introspection.AttemptAcquire((ClientId, null)).IsAcquired);
     }
 
-    // The server spends synchronously, but a host may wait for a permit or read what is left
+    // The server spends synchronously, but a host may wait for a permit or read what is left.
     [Fact]
     public async System.Threading.Tasks.Task WaitingForAPermit_AndReadingWhatIsLeft_AreThePerTenantBudget()
     {
@@ -127,7 +127,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => Introspection.AttemptAcquire((ClientId, null)));
     }
 
-    // Each tenant's limiter holds window timers, so it goes when the budget goes
+    // Each tenant's limiter holds window timers, so it goes when the budget goes.
     [Fact]
     public void DisposingTheBudget_DisposesEveryTenantsLimiter()
     {
@@ -148,7 +148,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.All(built, limiter => Assert.Throws<ObjectDisposedException>(() => limiter.AttemptAcquire(Address)));
     }
 
-    // A request still holding a released tenant spends against no limiter rather than build one again
+    // A request still holding a released tenant spends against no limiter rather than build one again.
     [Fact]
     public async Task TheLimiterOfAReleasedTenant_IsDisposed()
     {
@@ -191,7 +191,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.Single(built);
     }
 
-    // The request that built it spends against no limiter rather than fail on a disposed one
+    // The request that built it spends against no limiter rather than fail on a disposed one.
     [Fact]
     public async Task ATenantReleasedWhileItsLimiterIsBuilt_SpendsAgainstNoLimiter()
     {
@@ -253,7 +253,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         return (budget, built);
     }
 
-    // One shared limiter would see a key the host never produced, so each tenant gets a limiter of its own
+    // One shared limiter would see a key the host never produced, so each tenant gets a limiter of its own.
     [Fact]
     public void AHostsOwnLimiter_IsBuiltPerTenant_AndSeesTheAddressUnchanged()
     {
@@ -286,7 +286,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.All(seen, address => Assert.Equal(Address, address));
     }
 
-    // A factory handing out one limiter would let one tenant's callers spend another's budget
+    // A factory handing out one limiter would let one tenant's callers spend another's budget.
     [Fact]
     public void AHostsFactoryHandingOutOneLimiter_IsRefusedForTheSecondTenant()
     {
@@ -381,7 +381,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.Equal([Address, Address, Address], log.Seen);
     }
 
-    // A second limiter would be dropped with its window timers still running
+    // A second limiter would be dropped with its window timers still running.
     [Fact]
     public async System.Threading.Tasks.Task TwoFirstCallsOfOneTenant_BuildOneLimiter()
     {
@@ -408,7 +408,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.Equal(1, built);
     }
 
-    // A ready instance or a singleton is one limiter for every tenant
+    // A ready instance or a singleton is one limiter for every tenant.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

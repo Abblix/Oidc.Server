@@ -8,7 +8,7 @@
 
 namespace Abblix.DocSamples;
 
-// Unenrolled blocks are counted and asserted, so adding a sample to a library forces a decision
+// Unenrolled blocks are counted and asserted, so adding a sample to a library forces a decision.
 public static class Enrolment
 {
     public static IReadOnlyList<DocSample> Compiled { get; } =
@@ -37,16 +37,16 @@ public static class Enrolment
     ];
 
     // Asserted by equality, so a documentation file that stops reaching the output fails. The two source
-    // generators are not referenced: their assemblies cannot load here, so their samples are not checked
+    // generators are not referenced: their assemblies cannot load here, so their samples are not checked.
     public const int Libraries = 18;
 
-    // Asserted because the MSBuild-written list can arrive empty without anything else failing
+    // Asserted because the MSBuild-written list can arrive empty without anything else failing.
     public const int References = 18;
 
-    // Meant to fall: enrolling a sample takes one off, and a new library sample adds one
+    // Meant to fall: enrolling a sample takes one off, and a new library sample adds one.
     public const int Unenrolled = 9;
 
-    // A README ships inside its package, so its snippets reach consumers while no compiler reads them
+    // A README ships inside its package, so its snippets reach consumers while no compiler reads them.
     public static IReadOnlyList<ReadmeSample> ReadmeCompiled { get; } =
     [
         new("README.md", 0, "ReadmeQuickstart.cs"),
@@ -58,6 +58,6 @@ public static class Enrolment
         new("src/Abblix.Oidc.Server/README.md", 0, "ClientIdMetadataDocuments.cs"),
     ];
 
-    // Most of these are fragments, which need a wrapper supplying their ambient names to compile
+    // Most of these are fragments, which need a wrapper supplying their ambient names to compile.
     public const int ReadmeUnenrolled = 54;
 }
