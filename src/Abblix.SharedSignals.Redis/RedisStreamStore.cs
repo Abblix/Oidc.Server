@@ -170,11 +170,8 @@ public sealed class RedisStreamStore(IConnectionMultiplexer connection, SharedSi
 
         var entries = await _database.HashGetAllAsync(HashKey);
 
-        // An unreadable entry is skipped rather than thrown, and the asymmetry with FindAsync is the
-        // point. This list is the dispatcher's view of who to deliver to, read on EVERY event: one
-        // entry a newer or older version wrote in a shape this one cannot parse would otherwise stop
-        // every signal to every receiver. Losing one registration is the smaller failure, and it is
-        // the one confined to whoever owns the broken entry.
+        // Skipped, unlike in FindAsync: this list is read on EVERY event, and one unreadable entry would stop every
+        // signal to every receiver.
         var streams = new List<StreamState>(entries.Length);
         foreach (var entry in entries)
         {
@@ -191,25 +188,8 @@ public sealed class RedisStreamStore(IConnectionMultiplexer connection, SharedSi
         ArgumentNullException.ThrowIfNull(stream);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Replace-if-exists as one server-side script, and the script is what makes the answer mean
-        // what the interface says. The obvious alternative - a transaction conditioned on the field
-        // existing - watches the KEY, and this store keeps every stream under one key: a write by any
-        // other connection between the watch and the commit aborts it, and the abort is
-        // indistinguishable from "no such stream". The management service turns that into a 404 while
-        // the update is silently lost, and it happens exactly under the load this package exists for,
-        // a transmitter running more than one replica. Measured: unnoticeable from a single
-        // multiplexer, the majority of updates from two.
-        // The version is compared server-side, in the same script that writes: a caller may only
-        // replace the copy it read. Reading it here and comparing in C# would be the very
-        // read-modify-write this is meant to close.
-        // A caller whose copy carried no version replaces one that still carries none, and gains a
-        // version by doing so - the migration for registrations written before versions existed, and
-        // one that happens per stream on its first change rather than as a pass over the store. The
-        // condition runs in the same place and the same direction for both: any version on record
-        // means somebody has written since that read, which is the lost update this exists to refuse.
-        // Which needle, and which way it has to come out: one decision, because the two are one
-        // fact. Derived separately they disagree the day either is edited, and disagreeing means
-        // looking for a version marker while requiring it to be missing, which refuses every write.
+        // One script, not a transaction watching the key: all streams share it, so unrelated writes would abort it and
+        // read as a 404. It compares the version too, or an update is lost.
         var (needle, mustBeFound) = stream.Version is { } version
             ? (VersionMarkerOf(version), "1")
             : (AnyVersionMarker, "0");

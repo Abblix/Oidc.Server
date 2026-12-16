@@ -70,11 +70,8 @@ public static class BackChannelLogoutServiceCollectionExtensions
         // profile registration is what names the missing call.
         services.AddSecurityEventValidationProfileOnce(ValidationProfileKeys.LogoutToken, profile =>
         {
-            // The whole order a Logout Token is judged in. Two steps stand where the SET defaults
-            // put their own and answer the opposite question - the type rule of Section 4.1, the
-            // expiry of Section 2.6 - and three are this kind's alone. Written out rather than as
-            // edits to the SET order, because a reader of a profile that departs from the baseline
-            // twice should not have to reconstruct the baseline to see what it does.
+            // The whole Logout Token order, written out: the type (section 4.1) and expiry (section 2.6) rules replace SET
+            // defaults, and three steps are its own.
             profile
                 .Use<ParseStep>()
                 .Use<ForbidNonceStep>()

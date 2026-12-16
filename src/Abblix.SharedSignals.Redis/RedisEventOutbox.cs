@@ -155,11 +155,8 @@ public sealed class RedisEventOutbox(IConnectionMultiplexer connection, RedisOut
             }
             else
             {
-                // Unreadable is skipped rather than thrown, and its listing is dropped below. Throwing
-                // here would wedge the stream permanently: this read is the delivery pass, nothing else
-                // removes an item, and acknowledgement only ever names an identifier a consumer read.
-                // One entry a newer or older version wrote in a shape this one cannot parse would
-                // otherwise stop every event to this receiver, forever.
+                // Skipped, not thrown: this read is the delivery pass and nothing else removes items, so one unparseable entry
+                // would stop every event to this receiver.
                 unreadable.Add(listed[index]);
             }
         }
@@ -259,9 +256,7 @@ public sealed class RedisEventOutbox(IConnectionMultiplexer connection, RedisOut
         {
             var read = JsonSerializer.Deserialize<OutboxItem>((byte[]?)stored, SerializerOptions);
 
-            // A payload that parses but carries no identifier is unreadable too, and worse than
-            // unparseable: it would be served and could never be acknowledged, because acknowledgement
-            // addresses items by that very identifier.
+            // No jti is unreadable too: it would be served and could never be acknowledged.
             item = read!;
             return read is not null && !string.IsNullOrEmpty(read.JwtId);
         }

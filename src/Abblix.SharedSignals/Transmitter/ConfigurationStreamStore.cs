@@ -109,12 +109,8 @@ public sealed class ConfigurationStreamStore : IStreamStore
         {
             var stream = streams[index];
 
-            // Checked rather than trusted to the `required` markers, because the usual source of
-            // these is a settings file and the configuration binder does not honour `required` at
-            // all: a member the operator left out arrives as null, and nothing before this says so.
-            // A stream with no receiver is not merely incomplete - every management operation is
-            // scoped by that identity, so no receiver could ever reach it, while the delivery sweep
-            // would carry on minting and queueing events for it.
+            // The binder ignores `required`, so a missing member arrives null; a stream without a receiver is unreachable
+            // yet still queued for.
             RequireDeclared(stream.ReceiverId, nameof(ConfiguredStream.ReceiverId), index);
             RequireDeclared(stream.StreamId, nameof(ConfiguredStream.StreamId), index);
 
@@ -257,9 +253,8 @@ public sealed class ConfigurationStreamStore : IStreamStore
 
             var merged = declared with
             {
-                // Everything the receiver owns, listed rather than defaulted: a field added to
-                // StreamState and forgotten here is silently reset on the next start, and under
-                // SubjectsMode.None that costs the stream its whole coverage.
+                // Every receiver-owned member is listed: one forgotten is reset on restart, which under SubjectsMode.None
+                // costs the stream its coverage.
                 Status = stored.Status,
                 StatusReason = stored.StatusReason,
                 AddedSubjects = stored.AddedSubjects,
@@ -317,12 +312,8 @@ public sealed class ConfigurationStreamStore : IStreamStore
         }
         else if (pollEndpoints.IsOffered)
         {
-            // Poll delivery exists here and this stream still got no address, which leaves the
-            // identifier: whoever mints the address could not carry this one into it and said so on the
-            // way past. Separated from the refusal for a transmitter offering no poll delivery at all
-            // because the two are fixed differently - one by
-            // configuring an address for the transmitter, this one by renaming the stream - and a single
-            // message would send the operator to the wrong half.
+            // Poll exists, so only the identifier is left: one that cannot go into an address is renamed, not
+            // reconfigured.
             throw new InvalidOperationException(
                 $"The stream '{declared.StreamId}' is declared with poll delivery and this transmitter "
                 + "offers it, but no poll address could be composed for that identifier. The refusal "

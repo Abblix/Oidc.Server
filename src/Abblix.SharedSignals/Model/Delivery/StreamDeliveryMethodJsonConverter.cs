@@ -60,10 +60,7 @@ public sealed class StreamDeliveryMethodJsonConverter : JsonConverter<StreamDeli
         }
         catch (ArgumentException exception)
         {
-            // The subtype constructors enforce the member rules; here their verdict is only
-            // re-labeled for the wire, where "this document is invalid" is a JsonException by
-            // the serializer's own convention - so a transmitter mapping parse failures to a
-            // 400 answers 400, never 500, whatever the malformation.
+            // The subtype constructors enforce the member rules; a JsonException keeps a bad document a 400, not a 500.
             throw new JsonException(exception.Message, exception);
         }
     }

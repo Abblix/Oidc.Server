@@ -60,9 +60,8 @@ public static class SharedSignalsEventTypes
         static void Register<TPayload>(EventTypeRegistry registry, string eventType)
             where TPayload : IEventPayload
         {
-            // The same mapping already in place is this call running twice - one host wiring both
-            // roles. Anything else under one of these names is a host's own override, and the
-            // registry's refusal is the right answer to that rather than a silent skip.
+            // The same mapping means this call ran twice (both roles in one host); a different one is left to the
+            // registry's refusal.
             if (!registry.TryGetPayloadType(eventType, out var registered) || registered != typeof(TPayload))
                 registry.Register<TPayload>(eventType);
         }

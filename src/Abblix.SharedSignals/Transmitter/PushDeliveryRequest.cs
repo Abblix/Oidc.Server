@@ -35,9 +35,7 @@ internal static class PushDeliveryRequest
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypeNames.Application.Json));
 
-        // "If present, the Transmitter MUST provide this value with every HTTP request to the
-        // endpoint_url" (SSF 1.0 Section 6.1.1). The value is the receiver's whole header line,
-        // taken as given.
+        // SSF 1.0 section 6.1.1: sent with every request when present, as the receiver's whole header line.
         if (push.AuthorizationHeader is { } authorization)
         {
             request.Headers.TryAddWithoutValidation(

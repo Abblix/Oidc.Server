@@ -97,10 +97,8 @@ public sealed partial class PushDeliverySender(
             }
         }
 
-        // Once for the pass, naming the count and the first reason. The receiver owes a reason with a
-        // 400 (RFC 8935 Section 2.3) and it is read here to decide whether a retransmission could ever
-        // succeed; nothing else carries it onward, so without this the only thing this side holds about
-        // a stream refusing everything is a number that looks like a stream refusing nothing.
+        // Once per pass: the 400's reason (RFC 8935 section 2.3) goes nowhere else, so a stream refusing everything
+        // would look like one refusing nothing.
         if (tally.Rejected > 0)
         {
             LogSetsRefused(
@@ -189,9 +187,8 @@ public sealed partial class PushDeliverySender(
             var verdict = await ReceiverVerdict.ReadAsync(response, cancellationToken);
             if (!DeliveryErrorCodes.IsFinal(verdict?.Error))
             {
-                // The receiver objects to this transmitter, not to this event: leave it queued so a
-                // later pass can deliver it once the credentials or the grant are put right.
-                // Non-null by construction: IsFinal answers false only for a code it recognizes.
+                // The objection is to this transmitter, not the event, so keep it queued. Non-null: IsFinal is false only for
+                // a recognized code.
                 LogReceiverObjected(stream.StreamId, verdict!.Error, ReceiverVerdict.Readable(verdict.Description));
                 tally.RecordStop(response.Headers.RetryAfter);
                 return PushTransmission.Refused(continues: false);

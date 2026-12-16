@@ -44,11 +44,7 @@ public sealed class PollClient(HttpClient httpClient)
             Content = JsonContent.Create(request),
         };
 
-        // "When the SET Recipient includes one or more error responses in a request to the SET
-        // Transmitter, it must also include in the request a 'Content-Language' header field whose
-        // value indicates the language of the error descriptions included in the request"
-        // (RFC 8936 Section 2.6). Only then: a poll that reports nothing carries no descriptions
-        // for the header to describe.
+        // RFC 8936 section 2.6: Content-Language is required when the request carries error responses, and only then.
         if (request.Errors is { Count: > 0 })
             message.Content.Headers.ContentLanguage.Add(PushDeliveryResult.ErrorLanguage);
 

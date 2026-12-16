@@ -31,9 +31,7 @@ public sealed class IssuedAtWindowStep(TimeProvider clock) : ISecurityEventToken
     {
         context.Require(SecurityEventTokenValidationStates.SignatureVerified);
 
-        // The token was verified without lifetime handling, so nothing before this step has read
-        // the claim, and the accessor throws on a value it cannot read. A value the transmitter
-        // wrote is the transmitter's fault and is refused, never thrown at.
+        // Nothing has read the claim yet (no lifetime check) and the accessor throws, so a bad value is refused here.
         if (!context.Token!.Token.Payload.TryReadTimestamp(JwtClaimTypes.IssuedAt, out var issuedAtClaim, out var whyUnreadable))
         {
             return ValueTask.FromResult<SecurityEventTokenValidationError?>(

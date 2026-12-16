@@ -15,9 +15,8 @@ namespace Abblix.SharedSignals.Transmitter;
 /// <exception cref="ArgumentException">The options name no issuer.</exception>
 public sealed class OptionsTransmitterIdentity(SharedSignalsTransmitterOptions options) : ITransmitterIdentity
 {
-    // Refused when the identity is built, which the dispatcher and the stream management service need before they
-    // write anything: found at the first SET instead, a status change or a verification throttle would already be
-    // written and the receiver never told.
+    // Refused at construction, before anything is written: found at the first SET, a status change would be saved
+    // but never announced.
     private readonly string _issuer = !string.IsNullOrEmpty(options.Issuer)
         ? options.Issuer
         : throw new ArgumentException("A transmitter without an issuer identifier can sign nothing.", nameof(options));

@@ -219,20 +219,14 @@ public sealed class SecurityEventTokenBuilder(TimeProvider? clock = null)
     /// A second statement was added to a token declared to carry one.</exception>
     private SecurityEventTokenBuilder AddStatement(string eventType, JsonObject? payload)
     {
-        // Judged before anything else, because an identifier that is not one is not a second statement:
-        // without this the profile guard answers a null or empty argument with "this token already holds
-        // another event", which names the wrong rule and offers a remedy that does not fix the call. The
-        // collection refuses the same input on its own terms, and this only moves the refusal in front of
-        // a guard that would otherwise reach it first.
+        // First, or a null or empty identifier would be reported as a second statement, naming the wrong rule.
         ArgumentException.ThrowIfNullOrEmpty(eventType);
 
         // Read once and consumed by both the decision and the message, so the two cannot disagree about
         // which statement is already there.
         var present = _events.Count > 0 ? _events.First().Key : null;
 
-        // A repeat of the SAME identifier is RFC 8417 Section 2.2's rule, and the collection names that
-        // section when it refuses. Answering it here would point a caller at a profile with nothing to
-        // say about saying one thing twice.
+        // A repeat of the SAME identifier is RFC 8417 section 2.2's rule, which the collection names.
         if (SingleEventStatement && present is not null && present != eventType)
         {
             throw new InvalidOperationException(
@@ -366,9 +360,7 @@ public sealed class SecurityEventTokenBuilder(TimeProvider? clock = null)
 
         foreach (var (name, value) in _extraClaims)
         {
-            // DeepClone, because a JsonNode belongs to one document: without the copy the second
-            // Build would steal the node from the first token, and the builder's reusability
-            // promise would break exactly one call too late to notice.
+            // DeepClone: a JsonNode has one parent, so the second Build would steal it from the first token.
             payload.SetProperty(name, value?.DeepClone());
         }
 

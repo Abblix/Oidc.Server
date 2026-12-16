@@ -68,10 +68,8 @@ public sealed class CaepInteropProfilePolicy(params string[] claimedUseCases) : 
         if (claimedUseCases is not { Length: > 0 })
             return [.. UseCases];
 
-        // By INDEX, because the offending element can itself be null - a JSON array carrying a null, or
-        // a missing configuration key read straight into the array - and a search returning the element
-        // has no way to tell "found a null" from "found nothing". That sentinel collision is what let a
-        // null through the first version of this guard, taking any real typo behind it along.
+        // By index: the element can itself be null, which a search returning the element could not tell from nothing
+        // found.
         var unknown = Array.FindIndex(
             claimedUseCases,
             claimed => !UseCases.Contains(claimed, StringComparer.Ordinal));
@@ -111,9 +109,7 @@ public sealed class CaepInteropProfilePolicy(params string[] claimedUseCases) : 
         {
             true => null,
 
-            // Stated as what the member is NOT, rather than as a guess at which way it failed. Absent, an
-            // empty object, and a string where an object belongs are one verdict here, and enumerating
-            // them would send a host debugging a relay to grep upstream for a member that is right there.
+            // Says what the member is NOT: absent, empty and a string are one verdict, and naming one would mislead.
             false => $"'{CaepClaimNames.ReasonAdmin}' is not a non-empty object on '{eventType}'. The CAEP "
                 + "Interoperability Profile 1.0 Section 3 requires a transmitter to populate it with a "
                 + "non-empty object on every use case it claims, and CAEP 1.0 Section 2 requires the "
