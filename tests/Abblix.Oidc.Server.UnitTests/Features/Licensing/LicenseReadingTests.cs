@@ -14,15 +14,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Licensing;
 
-/// <summary>
-/// The license is verified without lifetime handling, so the loader is the first reader of its
-/// timestamps - and a license minted with one no date can hold failed the host at startup with
-/// the accessor's own exception rather than the message every other license fault produces.
-/// </summary>
-/// <remarks>
-/// Driven through the read alone: verification needs a license signed with the licensing key,
-/// which no test holds, and the read is what changed.
-/// </remarks>
+// The license is verified without lifetime handling, so the loader is the first to read its timestamps: one no date
+// can hold must fail with the same message as any other license fault
 public class LicenseReadingTests
 {
     [Theory]
