@@ -7,24 +7,13 @@
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// The <c>WWW-Authenticate</c> grammar, which two packages under two licenses now share.
-/// </summary>
-/// <remarks>
-/// The quoting is the part worth pinning. A realm or description carrying a quotation mark or a backslash
-/// produces a header that a client parses into something else entirely, and the failure surfaces at the
-/// client as a malformed challenge rather than here as a bad string.
-/// </remarks>
 public class WwwAuthenticateTests
 {
     [Fact]
     public void Challenge_SchemeAlone_IsJustTheScheme()
         => Assert.Equal("Bearer", WwwAuthenticate.Challenge("Bearer"));
 
-    /// <summary>
-    /// The form RFC 6750 Section 3.1 requires of a request that presented no credentials: the scheme and
-    /// the realm, and nothing a caller could mistake for a diagnosis of what it did wrong.
-    /// </summary>
+    // RFC 6750 Section 3.1: the challenge to a request with no credentials carries no error information.
     [Fact]
     public void Challenge_WithRealm_CarriesNoErrorAttributes()
     {
@@ -40,21 +29,14 @@ public class WwwAuthenticateTests
             "Bearer realm=\"r\", error=\"invalid_token\", error_description=\"expired\"",
             WwwAuthenticate.Challenge("Bearer", "r", "invalid_token", "expired"));
 
-    /// <summary>
-    /// An absent realm leaves the error first rather than emitting an empty parameter, so the delimiter
-    /// logic has to notice which parameter is actually first.
-    /// </summary>
+    // With no realm the error comes first, so the delimiter logic cannot assume the realm does.
     [Fact]
     public void Challenge_WithoutRealm_StartsAtTheError()
         => Assert.Equal(
             "Bearer error=\"insufficient_scope\"",
             WwwAuthenticate.Challenge("Bearer", null, "insufficient_scope", null));
 
-    /// <summary>
-    /// RFC 9110 Section 5.6.4: inside a quoted-string a quotation mark is backslash-escaped and a
-    /// backslash is doubled. Without this a value carrying either one closes the string early and the
-    /// rest of the header is read as something else.
-    /// </summary>
+    // RFC 9110 Section 5.6.4: inside a quoted-string a quotation mark and a backslash go as a quoted-pair.
     [Theory]
     [InlineData("a\"b", "a\\\"b")]
     [InlineData("a\\b", "a\\\\b")]
@@ -63,10 +45,7 @@ public class WwwAuthenticateTests
     public void Challenge_EscapesQuotedStringSpecials(string realm, string expected)
         => Assert.Equal($"Bearer realm=\"{expected}\"", WwwAuthenticate.Challenge("Bearer", realm));
 
-    /// <summary>
-    /// An empty value is omitted rather than emitted as <c>name=""</c>, which would be a parameter the
-    /// caller has to interpret and cannot.
-    /// </summary>
+    // An empty value is omitted: name="" would be a parameter the caller has to interpret and cannot.
     [Theory]
     [InlineData("")]
     [InlineData(null)]
@@ -78,25 +57,9 @@ public class WwwAuthenticateTests
         => Assert.Equal(
             "Bearer error=\"invalid_token\"",
             WwwAuthenticate.Challenge("Bearer", null, "invalid_token", ""));
-    /// <summary>
-    /// Only what the quoted-string grammar admits reaches the header value.
-    /// </summary>
-    /// <remarks>
-    /// RFC 9110 Section 5.6.4: <c>qdtext = HTAB / SP / %x21 / %x23-5B / %x5D-7E / obs-text</c>, and
-    /// <c>quoted-pair</c> carries DQUOTE and the backslash. So HTAB is legal and passes through -
-    /// an earlier version of this row asserted it was replaced, which pinned an alteration of a
-    /// value the grammar allows.
-    /// <para>
-    /// What is replaced is everything with no place in the grammar, and CR or LF most of all: either
-    /// ends the header field. Measured before this was closed, the builder emitted a raw CRLF while
-    /// the comment beside it said such a value was "rejected upstream" - it was not; the only thing
-    /// standing there was the HTTP server refusing the header, which is a fault, not a refusal.
-    /// </para>
-    /// <para>
-    /// Values reaching the builder are not always the library's own: an error description can quote
-    /// what a client put in a token, and a JSON string carries CR and LF perfectly well.
-    /// </para>
-    /// </remarks>
+
+    // RFC 9110 Section 5.6.4 admits HTAB but not CR or LF, and an error description can quote what a client put in a
+    // token, where a JSON string carries CR and LF perfectly well.
     [Theory]
     [InlineData("bad\r\nX-Injected: 1", "bad  X-Injected: 1")]
     [InlineData("bad\u0000nul", "bad nul")]
@@ -104,17 +67,8 @@ public class WwwAuthenticateTests
     [InlineData("keeps\ttab", "keeps\ttab")]
     [InlineData("keeps obs-text é", "keeps obs-text é")]
 
-    // Every END of every emitted range, because a row in the middle of a range says nothing about
-    // where it stops: measured, each bound could be moved by one with all 313 rows green, so the
-    // builder could go back to replacing a legal character - the defect this theory exists to close,
-    // one character along - or start emitting a forbidden one.
-    //
-    // The printable range's lower end takes TWO rows because its first character is unobservable: SP
-    // falling out of the range is replaced BY a space, so the output is identical either way. What is
-    // observable is U+0021 on one side and U+001F on the other, and they fail differently - one is a
-    // legal character silently replaced, the other a control character silently emitted. U+0080 is in
-    // the same position at the obs-text floor, and is also part of the run char.IsControl called
-    // control characters, which the previous version replaced.
+    // Every END of every admitted range has a row. SP replaced by a space looks the same as SP kept, so the printable
+    // range's lower end is watched by U+0021 and U+001F. char.IsControl also covers U+0080, which is obs-text.
     [InlineData("keeps tilde ~", "keeps tilde ~")]
     [InlineData("bang ! stays", "bang ! stays")]
     [InlineData("unit\u001fseparator", "unit separator")]
@@ -126,11 +80,8 @@ public class WwwAuthenticateTests
         Assert.Equal($"DPoP realm=\"{expected}\"", header);
     }
 
-    /// <summary>
-    /// RFC 6750 Section 3: the error_description value "MUST NOT include characters outside the set %x20-21 /
-    /// %x23-5B / %x5D-7E", narrower than the quoted-string a realm may be. A character outside it is replaced; each
-    /// end of each range is a row, so a bound moved by one fails one.
-    /// </summary>
+    // RFC 6750 Section 3: error_description "MUST NOT include characters outside the set %x20-21 / %x23-5B /
+    // %x5D-7E", narrower than the quoted-string a realm may be.
     [Theory]
     [InlineData("quote \" inside", "quote ? inside")]
     [InlineData("back \\ slash", "back ? slash")]
@@ -147,10 +98,8 @@ public class WwwAuthenticateTests
         Assert.Equal($"Bearer error=\"invalid_token\", error_description=\"{expected}\"", header);
     }
 
-    /// <summary>
-    /// RFC 6750 Section 3 holds the error and scope attributes to the same set. They are identifiers a client
-    /// compares, so a value outside the set is refused rather than emitted with a character changed.
-    /// </summary>
+    // RFC 6750 Section 3 holds error and scope to the same set; a client compares them, so a value outside it is
+    // refused rather than altered.
     [Theory]
     [InlineData("error", "a\"b")]
     [InlineData("error", "a\\b")]
@@ -166,9 +115,7 @@ public class WwwAuthenticateTests
     public void Challenge_ErrorOrScopeOutsideTheRfc6750Set_IsRefused(string attribute, string value)
         => Assert.Throws<ArgumentException>(() => WwwAuthenticate.Challenge("Bearer", (attribute, value)));
 
-    /// <summary>
-    /// The ends of the admitted ranges pass unchanged in an error code and a scope, the space included.
-    /// </summary>
+    // The ends of the admitted ranges pass unchanged in an error code and a scope, the space included.
     [Theory]
     [InlineData("error", "a !#[]~ b")]
     [InlineData("scope", "openid profile urn:example:channel=HBO&urn:example:rating=G,PG-13")]

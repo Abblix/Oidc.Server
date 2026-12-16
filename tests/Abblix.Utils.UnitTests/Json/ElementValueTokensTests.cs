@@ -10,11 +10,8 @@ using Abblix.Utils.Json;
 
 namespace Abblix.Utils.UnitTests.Json;
 
-/// <summary>
-/// Holds <see cref="ElementValueTokens"/> complete: every reader token is either handed to the element converter
-/// or named here as one the array converter answers on its own, so a token added to the reader fails this test
-/// until somebody decides which side it belongs to.
-/// </summary>
+// A token added to the reader fails here until it is placed on one side: handed to the element converter, or
+// answered by the array converter itself.
 public class ElementValueTokensTests
 {
     private static readonly JsonTokenType[] TokensAnsweredByArrayConverter =
