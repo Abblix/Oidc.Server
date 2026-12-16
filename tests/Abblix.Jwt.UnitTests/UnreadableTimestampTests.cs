@@ -58,6 +58,13 @@ public class UnreadableTimestampTests
     [InlineData("""{"exp": "tomorrow"}""", "exp")]
     [InlineData("""{"iat": {"seconds": 1}}""", "iat")]
     [InlineData("""{"exp": 1e30}""", "exp")]
+    // One second either side of the instants DateTimeOffset holds.
+    [InlineData("""{"exp": -62135596801}""", "exp")]
+    [InlineData("""{"exp": 253402300800}""", "exp")]
+    [InlineData("""{"iat": -62135596801}""", "iat")]
+    [InlineData("""{"iat": 253402300800}""", "iat")]
+    [InlineData("""{"nbf": -62135596801}""", "nbf")]
+    [InlineData("""{"nbf": 253402300800}""", "nbf")]
     public async Task ATimestampThePayloadCannotRead_IsRefusedAsMalformedNamingTheClaim(string payload, string claim)
     {
         var result = await Validate(payload);
