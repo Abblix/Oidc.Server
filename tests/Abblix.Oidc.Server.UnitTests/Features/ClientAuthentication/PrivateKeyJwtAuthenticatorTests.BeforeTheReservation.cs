@@ -34,17 +34,10 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-// What a client assertion is refused for before its jti is reserved: a client_id naming another client, and a
-// lifetime past the deployment's ceiling
 public partial class PrivateKeyJwtAuthenticatorTests
 {
-    /// <summary>
-    /// RFC 7523 section 3 item 4: the server "may reject JWTs with an "exp" claim value that is unreasonably far in
-    /// the future". An assertion valid for longer than the deployment's ceiling, from now or from its own iat, is
-    /// refused before its jti is reserved; one hour by default, as configured otherwise. Measured from now it allows the
-    /// forward clock skew, five minutes without a profile, so a client whose clock runs ahead may mint exactly the
-    /// ceiling.
-    /// </summary>
+    // RFC 7523 section 3 item 4 lets the server refuse an exp unreasonably far ahead: the ceiling applies from now,
+    // plus the forward skew so a client running ahead may mint exactly the ceiling, and from the assertion's iat
     [Theory]
     [InlineData(30, null, null, true)]
     [InlineData(66, null, null, false)]
@@ -78,11 +71,8 @@ public partial class PrivateKeyJwtAuthenticatorTests
             accepted ? Times.Once() : Times.Never());
     }
 
-    /// <summary>
-    /// RFC 7521 section 4.2: "If present, the value of the "client_id" parameter MUST identify the same client as is
-    /// identified by the client assertion", whatever profile the client is held to. A request naming another client is
-    /// refused before the assertion's jti is reserved, so the assertion stays usable by its client.
-    /// </summary>
+    // RFC 7521 section 4.2: a client_id parameter MUST identify the same client as the assertion; the refusal comes
+    // before the jti is reserved, so the assertion stays usable by its client
     [Theory]
     [InlineData("someone-else", false)]
     [InlineData(ClientId, true)]

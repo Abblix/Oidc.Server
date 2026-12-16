@@ -28,11 +28,8 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// client_secret_jwt through the JWT validator the server registers rather than a double of it. That
-/// validator resolves the signing keys before it checks the issuer, and resolving the keys is where the
-/// client is looked up, so only the real one shows which tenant that lookup is made at.
-/// </summary>
+// The real JWT validator rather than a double: it resolves the signing keys, which is where the client is looked
+// up, before it checks the issuer, so only it shows at which tenant that lookup is made
 public class ClientSecretJwtThroughTheValidatorTests
 {
     private const string ClientId = "client-a";
@@ -42,10 +39,6 @@ public class ClientSecretJwtThroughTheValidatorTests
     private static readonly TenantDefinition Acme = new() { Id = "acme", Issuer = new Uri("https://auth.example.com/acme") };
     private static readonly TenantDefinition Globex = new() { Id = "globex", Issuer = new Uri("https://auth.example.com/globex") };
 
-    /// <summary>
-    /// A signed assertion of a client registered only at one tenant authenticates it there and is refused at
-    /// another tenant.
-    /// </summary>
     [Fact]
     public async Task AClientRegisteredOnlyAtAnotherTenant_IsRefused()
     {
@@ -59,12 +52,7 @@ public class ClientSecretJwtThroughTheValidatorTests
         Assert.False((await authenticator.TryAuthenticateClientAsync(Acme, await RequestAsync(jwt, [Acme.Issuer.OriginalString]), clients)).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// RFC 10070 section 4: "the token endpoint URL of the authorization server MUST NOT be used as an audience
-    /// value", and an assertion without the issuer as its sole audience is refused, also when it carries no
-    /// audience at all. Driven through the real validator, since the authenticator hands it the audience
-    /// requirement and judges the value itself.
-    /// </summary>
+    // RFC 10070 section 4: the token endpoint URL must not be an audience value, and the issuer must be the sole one
     [Theory]
     [InlineData(TokenUri)]
     [InlineData(null)]
@@ -77,12 +65,8 @@ public class ClientSecretJwtThroughTheValidatorTests
         Assert.False((await authenticator.TryAuthenticateClientAsync(Globex, await RequestAsync(jwt, audiences), Clients().Object)).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The validation client_secret_jwt hands an assertion to refuses one signed with an algorithm a client secret does
-    /// not sign with before its issuer is looked up: a client named by a metadata document would otherwise be fetched
-    /// once there and again by private_key_jwt. The authenticator passes such a JWS over unvalidated, so this validation
-    /// is what a JWE, read by both methods, meets; it is driven directly for that reason.
-    /// </summary>
+    // Refused before the lookup, or a metadata-document client is fetched here and again by private_key_jwt.
+    // Driven directly, since the authenticator passes such a JWS over unvalidated and only a JWE reaches this
     [Fact]
     public async Task AnAssertionNotSignedWithASecret_IsRefusedWithoutLookingTheClientUp()
     {
@@ -111,9 +95,6 @@ public class ClientSecretJwtThroughTheValidatorTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// A store holding the client at one tenant alone.
-    /// </summary>
     private static Mock<IClientInfoProvider> Clients()
     {
         var client = new ClientInfo(ClientId)

@@ -15,10 +15,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// The JOSE header of a client assertion is read without verifying anything: the algorithm it names, null where it
-/// names none or does not read, and whether the assertion is a JWE.
-/// </summary>
 public class ClientAssertionSigningTests
 {
     private static readonly string Payload = Encode(new JsonObject());
@@ -36,9 +32,6 @@ public class ClientAssertionSigningTests
         Assert.False(ClientAssertionSigning.IsEncrypted(jws));
     }
 
-    /// <summary>
-    /// A header that is not base64url, or not of a JSON object, or names no algorithm, names none.
-    /// </summary>
     [Theory]
     [InlineData("not-base64!.payload.signature")]
     [InlineData("two.parts")]

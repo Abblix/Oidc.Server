@@ -16,12 +16,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.4: the Basic challenge is owed to a request whose client "attempted
-/// to authenticate via the Authorization request header field" with HTTP Basic, the server's one scheme for clients;
-/// "Client authentication methods that do not use an HTTP authentication scheme have no corresponding challenge". The
-/// answer reads the request alone, so it tells nothing of the client the request names.
-/// </summary>
+// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.4 owes the Basic challenge only to a request that attempted
+// HTTP Basic; the answer reads the request alone, so it tells nothing about the client the request names
 public class BasicChallengeTests
 {
     private static readonly string BasicCredentials =

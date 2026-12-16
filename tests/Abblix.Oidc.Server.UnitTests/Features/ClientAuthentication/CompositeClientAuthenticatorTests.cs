@@ -23,42 +23,24 @@ using Abblix.Oidc.Server.Common;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// Unit tests for <see cref="CompositeClientAuthenticator"/> verifying the composite pattern
-/// for aggregating multiple client authentication strategies.
-/// Tests cover authentication delegation, short-circuit behavior, and method aggregation.
-/// </summary>
 public class CompositeClientAuthenticatorTests
 {
-    /// <summary>The clients of the request, which the authenticators under test receive and pass on.</summary>
     private static readonly IClientInfoProvider Clients = new Mock<IClientInfoProvider>().Object;
 
-    /// <summary>
-    /// Verifies composite with no authenticators returns null.
-    /// Edge case: empty authenticator list.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithNoAuthenticators_ShouldReturnNull()
     {
-        // Arrange
         var composite = CreateCompositeAuthenticator();
         var request = new ClientRequest();
 
-        // Act
         var result = await composite.TryAuthenticateClientAsync(SingleIssuer.Tenant, request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies single authenticator that succeeds returns ClientInfo.
-    /// Basic success case with one authenticator.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithSingleSuccessfulAuthenticator_ShouldReturnClientInfo()
     {
-        // Arrange
         var clientInfo = new ClientInfo("test-client");
         var authenticator = Presenting();
         authenticator
@@ -68,23 +50,16 @@ public class CompositeClientAuthenticatorTests
         var composite = CreateCompositeAuthenticator(authenticator.Object);
         var request = new ClientRequest();
 
-        // Act
         var result = await composite.TryAuthenticateClientAsync(SingleIssuer.Tenant, request, Clients);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         Assert.Equal("test-client", result.GetSuccess().ClientId);
         authenticator.Verify(a => a.TryAuthenticateClientAsync(TestTenant.Matched, request, Clients), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies single authenticator that fails returns null.
-    /// Basic failure case with one authenticator.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithSingleFailingAuthenticator_ShouldReturnNull()
     {
-        // Arrange
         var authenticator = Presenting();
         authenticator
             .Setup(a => a.TryAuthenticateClientAsync(TestTenant.Matched, It.IsAny<ClientRequest>(), It.IsAny<IClientInfoProvider>()))
@@ -93,22 +68,15 @@ public class CompositeClientAuthenticatorTests
         var composite = CreateCompositeAuthenticator(authenticator.Object);
         var request = new ClientRequest();
 
-        // Act
         var result = await composite.TryAuthenticateClientAsync(SingleIssuer.Tenant, request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
         authenticator.Verify(a => a.TryAuthenticateClientAsync(TestTenant.Matched, request, Clients), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies first successful authenticator short-circuits the chain.
-    /// Per composite pattern, should not call subsequent authenticators after success.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithFirstSucceeding_ShouldNotCallSecond()
     {
-        // Arrange
         var clientInfo = new ClientInfo("test-client");
 
         var firstAuthenticator = Presenting();
@@ -117,29 +85,21 @@ public class CompositeClientAuthenticatorTests
             .ReturnsAsync(clientInfo);
 
         var secondAuthenticator = Presenting();
-        // Should NOT be called
 
         var composite = CreateCompositeAuthenticator(firstAuthenticator.Object, secondAuthenticator.Object);
         var request = new ClientRequest();
 
-        // Act
         var result = await composite.TryAuthenticateClientAsync(SingleIssuer.Tenant, request, Clients);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         Assert.Equal("test-client", result.GetSuccess().ClientId);
         firstAuthenticator.Verify(a => a.TryAuthenticateClientAsync(TestTenant.Matched, request, Clients), Times.Once);
         secondAuthenticator.Verify(a => a.TryAuthenticateClientAsync(TestTenant.Matched, It.IsAny<ClientRequest>(), It.IsAny<IClientInfoProvider>()), Times.Never);
     }
 
-    /// <summary>
-    /// Verifies second authenticator is tried when first fails.
-    /// Chain-of-responsibility pattern: try each in sequence until success.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithFirstFailingSecondSucceeding_ShouldReturnFromSecond()
     {
-        // Arrange
         var clientInfo = new ClientInfo("test-client-2");
 
         var firstAuthenticator = Presenting();
@@ -155,24 +115,17 @@ public class CompositeClientAuthenticatorTests
         var composite = CreateCompositeAuthenticator(firstAuthenticator.Object, secondAuthenticator.Object);
         var request = new ClientRequest();
 
-        // Act
         var result = await composite.TryAuthenticateClientAsync(SingleIssuer.Tenant, request, Clients);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         Assert.Equal("test-client-2", result.GetSuccess().ClientId);
         firstAuthenticator.Verify(a => a.TryAuthenticateClientAsync(TestTenant.Matched, request, Clients), Times.Once);
         secondAuthenticator.Verify(a => a.TryAuthenticateClientAsync(TestTenant.Matched, request, Clients), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies all authenticators tried when all fail.
-    /// Should exhaust all options before returning null.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithAllFailing_ShouldReturnNull()
     {
-        // Arrange
         var firstAuthenticator = Presenting();
         firstAuthenticator
             .Setup(a => a.TryAuthenticateClientAsync(TestTenant.Matched, It.IsAny<ClientRequest>(), It.IsAny<IClientInfoProvider>()))
@@ -194,24 +147,17 @@ public class CompositeClientAuthenticatorTests
             thirdAuthenticator.Object);
         var request = new ClientRequest();
 
-        // Act
         var result = await composite.TryAuthenticateClientAsync(SingleIssuer.Tenant, request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
         firstAuthenticator.Verify(a => a.TryAuthenticateClientAsync(TestTenant.Matched, request, Clients), Times.Once);
         secondAuthenticator.Verify(a => a.TryAuthenticateClientAsync(TestTenant.Matched, request, Clients), Times.Once);
         thirdAuthenticator.Verify(a => a.TryAuthenticateClientAsync(TestTenant.Matched, request, Clients), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies ClientAuthenticationMethodsSupported aggregates all methods.
-    /// Composite should expose all methods from all authenticators.
-    /// </summary>
     [Fact]
     public void ClientAuthenticationMethodsSupported_ShouldAggregateAllMethods()
     {
-        // Arrange
         var firstAuthenticator = new Mock<IClientAuthenticator>();
         firstAuthenticator
             .Setup(a => a.ClientAuthenticationMethodsSupported)
@@ -224,41 +170,27 @@ public class CompositeClientAuthenticatorTests
 
         var composite = CreateCompositeAuthenticator(firstAuthenticator.Object, secondAuthenticator.Object);
 
-        // Act
         var methods = composite.ClientAuthenticationMethodsSupported.ToArray();
 
-        // Assert
         Assert.Equal(3, methods.Length);
         Assert.Contains(ClientAuthenticationMethods.ClientSecretBasic, methods);
         Assert.Contains(ClientAuthenticationMethods.ClientSecretPost, methods);
         Assert.Contains(ClientAuthenticationMethods.PrivateKeyJwt, methods);
     }
 
-    /// <summary>
-    /// Verifies ClientAuthenticationMethodsSupported with no authenticators returns empty.
-    /// Edge case: empty authenticator list.
-    /// </summary>
     [Fact]
     public void ClientAuthenticationMethodsSupported_WithNoAuthenticators_ShouldReturnEmpty()
     {
-        // Arrange
         var composite = CreateCompositeAuthenticator();
 
-        // Act
         var methods = composite.ClientAuthenticationMethodsSupported.ToArray();
 
-        // Assert
         Assert.Empty(methods);
     }
 
-    /// <summary>
-    /// Verifies duplicate methods are included (not deduplicated).
-    /// Composite doesn't filter duplicates - that's acceptable.
-    /// </summary>
     [Fact]
     public void ClientAuthenticationMethodsSupported_WithDuplicateMethods_ShouldIncludeDuplicates()
     {
-        // Arrange
         var firstAuthenticator = new Mock<IClientAuthenticator>();
         firstAuthenticator
             .Setup(a => a.ClientAuthenticationMethodsSupported)
@@ -271,22 +203,15 @@ public class CompositeClientAuthenticatorTests
 
         var composite = CreateCompositeAuthenticator(firstAuthenticator.Object, secondAuthenticator.Object);
 
-        // Act
         var methods = composite.ClientAuthenticationMethodsSupported.ToArray();
 
-        // Assert
         Assert.Equal(2, methods.Length);
         Assert.All(methods, m => Assert.Equal(ClientAuthenticationMethods.ClientSecretBasic, m));
     }
 
-    /// <summary>
-    /// Verifies authentication order matches constructor order.
-    /// First authenticator in params should be tried first.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_ShouldRespectAuthenticatorOrder()
     {
-        // Arrange
         var callOrder = new System.Collections.Generic.List<int>();
 
         var firstAuthenticator = Presenting();
@@ -313,21 +238,14 @@ public class CompositeClientAuthenticatorTests
             thirdAuthenticator.Object);
         var request = new ClientRequest();
 
-        // Act
         await composite.TryAuthenticateClientAsync(SingleIssuer.Tenant, request, Clients);
 
-        // Assert
         Assert.Equal(new[] { 1, 2, 3 }, callOrder);
     }
 
-    /// <summary>
-    /// Verifies same ClientRequest instance passed to all authenticators.
-    /// Each authenticator should receive the original request object.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_ShouldPassSameRequestToAllAuthenticators()
     {
-        // Arrange
         var capturedRequests = new System.Collections.Generic.List<ClientRequest>();
 
         var firstAuthenticator = Presenting();
@@ -351,18 +269,13 @@ public class CompositeClientAuthenticatorTests
         var composite = CreateCompositeAuthenticator(firstAuthenticator.Object, secondAuthenticator.Object);
         var request = new ClientRequest { ClientId = "test-client" };
 
-        // Act
         await composite.TryAuthenticateClientAsync(SingleIssuer.Tenant, request, Clients);
 
-        // Assert
         Assert.Equal(2, capturedRequests.Count);
         Assert.Same(request, capturedRequests[0]);
         Assert.Same(request, capturedRequests[1]);
     }
 
-    /// <summary>
-    /// Creates CompositeClientAuthenticator instance using reflection to access internal constructor.
-    /// </summary>
     private static IClientAuthenticator CreateCompositeAuthenticator(params IClientAuthenticator[] authenticators)
     {
         var type = typeof(IClientAuthenticator).Assembly.GetTypes()
@@ -380,10 +293,6 @@ public class CompositeClientAuthenticatorTests
         return authenticator.Object;
     }
 
-    /// <summary>
-    /// The composite presents no credential only where every authenticator says none was presented to it; one that
-    /// refused a presented credential decides the refusal, and one that authenticates decides the answer.
-    /// </summary>
     [Fact]
     public async Task TheThreeAnswers_Combine()
     {
@@ -412,11 +321,8 @@ public class CompositeClientAuthenticatorTests
         return authenticator;
     }
 
-    /// <summary>
-    /// RFC 6749 section 2.3: "The client MUST NOT use more than one authentication method in each request". Credentials
-    /// in two places are refused as more than one method before any authenticator checks one: the strict mocks would
-    /// throw if authentication were attempted.
-    /// </summary>
+    // RFC 6749 section 2.3 forbids more than one authentication method in a request; the strict mocks would throw
+    // if authentication were attempted
     [Fact]
     public async Task CredentialsInTwoPlaces_AreRefusedBeforeAnyIsChecked()
     {
@@ -431,9 +337,6 @@ public class CompositeClientAuthenticatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, result.GetFailure().Error);
     }
 
-    /// <summary>
-    /// One credential read by two authenticators, as a client assertion is by both JWT ones, is one method.
-    /// </summary>
     [Fact]
     public async Task OnePlaceNamedByTwoAuthenticators_IsOneMethod()
     {
@@ -456,10 +359,7 @@ public class CompositeClientAuthenticatorTests
             await composite.FindPresentedCredentialsAsync(SingleIssuer.Tenant, new ClientRequest(), Clients));
     }
 
-    /// <summary>
-    /// A client registered for tls_client_auth presenting its certificate and a body secret uses two methods (RFC 8705
-    /// section 2 makes the certificate its credential).
-    /// </summary>
+    // RFC 8705 section 2 makes the certificate the credential of a tls_client_auth client
     [Fact]
     public async Task CertificateOfAMutualTlsClientBesideABodySecret_IsMoreThanOneMethod()
     {
@@ -490,10 +390,7 @@ public class CompositeClientAuthenticatorTests
         Assert.Same(ClientAuthenticationFailures.MoreThanOneMethod, result.GetFailure());
     }
 
-    /// <summary>
-    /// The client a public client's request names, with its secret authenticators and the none one composed in the
-    /// order the server registers them.
-    /// </summary>
+    // Composed in the order the server registers these authenticators, the none one first
     private static IClientAuthenticator PublicClientComposite(out ClientInfo publicClient, out IClientInfoProvider store)
     {
         var client = new ClientInfo("public-client") { TokenEndpointAuthMethod = ClientAuthenticationMethods.None };
@@ -517,12 +414,8 @@ public class CompositeClientAuthenticatorTests
             new TlsMetadataClientAuthenticator(NullLogger<TlsMetadataClientAuthenticator>.Instance, TimeProvider.System));
     }
 
-    /// <summary>
-    /// OpenID Connect Core 1.0 section 9 defines none as "a Public Client with no Client Secret or other authentication
-    /// mechanism", so a request naming a public client and presenting a credential uses a method the client is not
-    /// registered for, which RFC 6749 section 5.2 answers invalid_client ("unsupported authentication method"): the
-    /// refusal of the authenticator reading the credential stands, and the client_id alone does not authenticate.
-    /// </summary>
+    // A public client presenting a credential uses a method it is not registered for, which RFC 6749 section 5.2
+    // answers invalid_client, so the client_id alone does not authenticate it
     [Fact]
     public async Task PublicClientPresentingABodySecret_IsRefused()
     {
@@ -536,9 +429,6 @@ public class CompositeClientAuthenticatorTests
         Assert.Same(ClientAuthenticationFailures.InvalidCredential, result.GetFailure());
     }
 
-    /// <summary>
-    /// The same through the Authorization header, the client_id in the body naming the public client.
-    /// </summary>
     [Fact]
     public async Task PublicClientPresentingABasicHeader_IsRefused()
     {
@@ -558,10 +448,6 @@ public class CompositeClientAuthenticatorTests
         Assert.Same(ClientAuthenticationFailures.InvalidCredential, result.GetFailure());
     }
 
-    /// <summary>
-    /// The same for a credential of a host's own form: an authenticator naming no place where the request presents a
-    /// credential is not asked, whichever authenticator reads that credential.
-    /// </summary>
     [Fact]
     public async Task AuthenticatorShownNoPresentedCredential_DoesNotDecide()
     {
@@ -579,11 +465,8 @@ public class CompositeClientAuthenticatorTests
         Assert.Same(ClientAuthenticationFailures.InvalidCredential, result.GetFailure());
     }
 
-    /// <summary>
-    /// The control of the rows above: with no credential presented, the public client is served on its client_id, and a
-    /// TLS certificate on the connection is not a credential of a client registered for none (RFC 8705 section 4 has
-    /// certificate-bound tokens used without mutual-TLS client authentication), so it is served beside one too.
-    /// </summary>
+    // RFC 8705 section 4 binds tokens to a certificate without mutual-TLS client authentication, so a public client
+    // is served beside a certificate too
     [Fact]
     public async Task PublicClientPresentingNoCredential_IsServed()
     {
