@@ -83,7 +83,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The Build step's ceiling and about 1.5 minutes for the steps before it
+    timeout-minutes: 8
     permissions:
       contents: read
     steps:
@@ -138,7 +139,8 @@ jobs:
         # Release, matching what the dev-build publish compiles: a configuration-conditional
         # analyser or a Release-only warning-as-error must fail here rather than after the merge.
         run: dotnet build Abblix.Oidc.slnx --no-restore -c Release
-        timeout-minutes: 3
+        # Above the 3-minute step baseline: the whole solution builds here, and runs have taken the full 3 minutes
+        timeout-minutes: 6
 
   test:
     # Single required status check aggregating the shards and the multi-framework build: it succeeds
