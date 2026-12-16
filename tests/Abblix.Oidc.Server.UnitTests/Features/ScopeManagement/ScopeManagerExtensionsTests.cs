@@ -114,7 +114,7 @@ public class ScopeManagerExtensionsTests
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);
-        Assert.Equal(2, definitions.Length); // openid + custom:read (not resource:api)
+        Assert.Equal(2, definitions.Length);
         Assert.Contains(definitions, d => d.Scope == Scopes.OpenId);
         Assert.Contains(definitions, d => d.Scope == "custom:read");
     }
@@ -234,7 +234,7 @@ public class ScopeManagerExtensionsTests
         Assert.True(result);
         Assert.Null(error);
         Assert.NotNull(definitions);
-        Assert.Empty(definitions); // Resource scopes don't add to definitions
+        Assert.Empty(definitions);
     }
 
     [Fact]

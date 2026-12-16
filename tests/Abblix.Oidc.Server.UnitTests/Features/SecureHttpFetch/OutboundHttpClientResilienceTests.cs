@@ -23,9 +23,11 @@ namespace Abblix.Oidc.Server.UnitTests.Features.SecureHttpFetch;
 public class OutboundHttpClientResilienceTests
 {
     [Theory]
-    [InlineData(BackChannelNotificationTransport.HttpClientName)] // CIBA ping and push notifications
-    [InlineData(BackChannelLogoutTransport.HttpClientName)]                      // back-channel logout
-    [InlineData(SecureFetchTransport.HttpClientName)]                      // JWKS, request_uri, software statement
+    // CIBA ping and push notifications
+    [InlineData(BackChannelNotificationTransport.HttpClientName)]
+    [InlineData(BackChannelLogoutTransport.HttpClientName)]
+    // JWKS, request_uri, software statement
+    [InlineData(SecureFetchTransport.HttpClientName)]
     public async Task EveryOutboundClient_AcceptsAHostResiliencePipeline(string clientName)
     {
         var services = new ServiceCollection();

@@ -153,9 +153,9 @@ public class SecurityProfileTests
     // The rows under an empty default rule out a resolver that answers the strictest bundle whatever it is asked,
     // or one that answers the default's.
     [InlineData(null, ClientSecurityProfile.None, ClientSecurityProfile.None)]
-    [InlineData(null, ClientSecurityProfile.Fapi2, ClientSecurityProfile.Fapi2)] // unset takes the floor
-    [InlineData(ClientSecurityProfile.None, ClientSecurityProfile.Fapi2, ClientSecurityProfile.Fapi2)] // cannot step below it
-    [InlineData(ClientSecurityProfile.Fapi2, ClientSecurityProfile.None, ClientSecurityProfile.Fapi2)] // may rise above it
+    [InlineData(null, ClientSecurityProfile.Fapi2, ClientSecurityProfile.Fapi2)]
+    [InlineData(ClientSecurityProfile.None, ClientSecurityProfile.Fapi2, ClientSecurityProfile.Fapi2)]
+    [InlineData(ClientSecurityProfile.Fapi2, ClientSecurityProfile.None, ClientSecurityProfile.Fapi2)]
     [InlineData(null, ClientSecurityProfile.Fapi1Advanced, ClientSecurityProfile.Fapi1Advanced)]
     [InlineData(ClientSecurityProfile.None, ClientSecurityProfile.Fapi1Advanced, ClientSecurityProfile.Fapi1Advanced)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, ClientSecurityProfile.None, ClientSecurityProfile.Fapi1Advanced)]
@@ -174,7 +174,7 @@ public class SecurityProfileTests
     [Fact]
     public void For_UnsetClientInheritsServerDefault()
     {
-        var client = new ClientInfo(TestConstants.DefaultClientId); // SecurityProfile left unset (null)
+        var client = new ClientInfo(TestConstants.DefaultClientId);
 
         var requirements = SecurityProfileRequirements.For(client, ClientSecurityProfile.Fapi2);
 

@@ -712,7 +712,8 @@ public class RequestObjectFetcherTests
     {
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
-        var jwt = "eyJhbGciOiJub25lIn0.e30."; // JWT with empty payload
+        // JWT with empty payload
+        var jwt = "eyJhbGciOiJub25lIn0.e30.";
         var payload = new JsonObject();
         var token = new JsonWebToken
         {

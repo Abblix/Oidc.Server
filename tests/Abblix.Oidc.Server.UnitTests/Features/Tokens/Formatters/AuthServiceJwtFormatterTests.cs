@@ -180,7 +180,8 @@ public class AuthServiceJwtFormatterTests
     {
         var token = TokenWith();
         SetupSigningKeys(_signingKeyRS256);
-        SetupEncryptionKeys(_encryptionKey); // declares RSA-OAEP
+        // Declares RSA-OAEP
+        SetupEncryptionKeys(_encryptionKey);
 
         string? capturedAlg = null;
         JsonWebKey? capturedEncryptionKey = null;
@@ -248,7 +249,8 @@ public class AuthServiceJwtFormatterTests
     {
         var token = TokenWith();
         SetupSigningKeys(_signingKeyRS256);
-        SetupEncryptionKeys(_encryptionKey); // declares RSA-OAEP only
+        // Declares RSA-OAEP only
+        SetupEncryptionKeys(_encryptionKey);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await _formatter.FormatAsync(SingleIssuer.Tenant, token, client: null, Encrypt(EncryptionAlgorithms.KeyManagement.RsaOaep256)));
@@ -269,7 +271,8 @@ public class AuthServiceJwtFormatterTests
             Algorithm = EncryptionAlgorithms.KeyManagement.RsaOaep256,
         };
         SetupSigningKeys(_signingKeyRS256);
-        SetupEncryptionKeys(rsaOaepKey, rsaOaep256Key); // RSA-OAEP first, RSA-OAEP-256 second
+        // RSA-OAEP first, RSA-OAEP-256 second
+        SetupEncryptionKeys(rsaOaepKey, rsaOaep256Key);
 
         JsonWebKey? capturedEncryptionKey = null;
         _jwtCreator

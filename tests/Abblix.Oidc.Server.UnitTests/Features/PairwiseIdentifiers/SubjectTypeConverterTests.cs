@@ -325,7 +325,8 @@ public class SubjectTypeConverterTests
     {
         var converter = CreateConverter();
         var client = CreatePairwiseClient("client-a", sectorIdentifier: "sector.example.com");
-        var subject = new string('a', subjectByteLength); // ASCII, one byte per character
+        // ASCII, one byte per character
+        var subject = new string('a', subjectByteLength);
 
         var pairwise = converter.Convert(subject, client);
 

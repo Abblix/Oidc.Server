@@ -300,7 +300,8 @@ public class RefreshTokenServiceTests
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo(refreshTokenOptions: new RefreshTokenOptions
         {
-            AbsoluteExpiresIn = TimeSpan.FromHours(10),  // Long enough that -2h + 10h > now
+            // Long enough that -2h + 10h > now
+            AbsoluteExpiresIn = TimeSpan.FromHours(10),
             SlidingExpiresIn = null,
             ReusePolicy = RefreshTokenReusePolicy.Reuse,
         });
@@ -367,7 +368,8 @@ public class RefreshTokenServiceTests
         {
             AbsoluteExpiresIn = absoluteExpiry,
             SlidingExpiresIn = slidingExpiry,
-            ReusePolicy = RefreshTokenReusePolicy.Reuse, // this test isolates expiry math from the rotation status write
+            // This test isolates expiry math from the rotation status write
+            ReusePolicy = RefreshTokenReusePolicy.Reuse,
         });
 
         var oldToken = new JsonWebToken
@@ -409,7 +411,8 @@ public class RefreshTokenServiceTests
         {
             AbsoluteExpiresIn = absoluteExpiry,
             SlidingExpiresIn = slidingExpiry,
-            ReusePolicy = RefreshTokenReusePolicy.Reuse, // this test isolates expiry math from the rotation status write
+            // This test isolates expiry math from the rotation status write
+            ReusePolicy = RefreshTokenReusePolicy.Reuse,
         });
 
         var oldToken = new JsonWebToken
@@ -535,8 +538,9 @@ public class RefreshTokenServiceTests
                 SessionId = SessionId,
                 AuthenticationTime = authTime,
                 IdentityProvider = "okta",
-                ClientId = ClientId,  // Required for ToAuthorizationContext
-                Scope = [Scopes.OpenId],  // Required for ToAuthorizationContext
+                // Required for ToAuthorizationContext
+                ClientId = ClientId,
+                Scope = [Scopes.OpenId],
                 GrantId = GrantId,
             }
         };

@@ -23,8 +23,9 @@ public class AddSecureHttpFetchIntegrationTests
         var services = new ServiceCollection();
 
         services.AddMemoryCache();
-        services.AddDistributedMemoryCache(); // Required by the replay cache
-        services.AddSingleton(System.TimeProvider.System); // Required by the replay cache
+        // The replay cache requires the two registrations below.
+        services.AddDistributedMemoryCache();
+        services.AddSingleton(System.TimeProvider.System);
         services.AddOptions();
         services.AddLogging();
 

@@ -233,7 +233,8 @@ public class TokenStatusCheckTests
         _clients.Setup(p => p.FindClientAsync(TestTenant.Matched, ClientId)).ReturnsAsync(pairwiseClient);
 
         var pseudonym = SubjectConverter.Convert(SingleIssuer.Tenant, Subject, pairwiseClient);
-        Assert.NotEqual(Subject, pseudonym); // the fixture is only meaningful if the two actually differ
+        // The fixture is only meaningful if the two actually differ
+        Assert.NotEqual(Subject, pseudonym);
 
         Checking(new JsonWebToken
         {

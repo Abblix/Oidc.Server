@@ -121,9 +121,9 @@ public class ExternalKeysProviderTests
         var now = new DateTimeOffset(2026, 7, 16, 12, 0, 0, TimeSpan.Zero);
         var propagation = TimeSpan.FromMinutes(30);
 
-        var old = VersionAt("v1", now - TimeSpan.FromDays(2));       // long past propagation
-        var active = VersionAt("v2", now - TimeSpan.FromHours(1));   // past propagation, newest such
-        var fresh = VersionAt("v3", now - TimeSpan.FromMinutes(5));  // within the 30-minute window, still pending
+        var old = VersionAt("v1", now - TimeSpan.FromDays(2));
+        var active = VersionAt("v2", now - TimeSpan.FromHours(1));
+        var fresh = VersionAt("v3", now - TimeSpan.FromMinutes(5));
 
         // Custodian enumeration order is irrelevant; the provider imposes the produce-first order.
         var custodian = CustodianWith("sign-key", fresh, active, old);
@@ -131,9 +131,10 @@ public class ExternalKeysProviderTests
 
         var keys = await ToListAsync(provider.GetSigningKeys(tenant), TestContext.Current.CancellationToken);
 
-        Assert.Equal(3, keys.Count); // every version is published for verification and rotation overlap
-        Assert.Equal("v2", keys[0].KeyId); // the produce role signs with the newest version PAST propagation
-        Assert.Contains(keys, k => k.KeyId == "v3"); // the still-propagating version is announced, never leads
+        // Every version is published for verification and rotation overlap.
+        Assert.Equal(3, keys.Count);
+        Assert.Equal("v2", keys[0].KeyId);
+        Assert.Contains(keys, k => k.KeyId == "v3");
     }
 
     [Fact]

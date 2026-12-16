@@ -470,9 +470,10 @@ public class IdentityTokenServiceTests
 
     // OpenID Connect Core 1.0 section 3.1.3.6: the hash is the one matching the signing algorithm, left half.
     [Theory]
-    [InlineData(SigningAlgorithms.ES256, 16)] // SHA-256: 32-byte digest, left half 16
-    [InlineData(SigningAlgorithms.PS384, 24)] // SHA-384: 48-byte digest, left half 24
-    [InlineData(SigningAlgorithms.ES512, 32)] // SHA-512: 64-byte digest, left half 32
+    // The left half of the digest: 32, 48 and 64 bytes for SHA-256, SHA-384 and SHA-512.
+    [InlineData(SigningAlgorithms.ES256, 16)]
+    [InlineData(SigningAlgorithms.PS384, 24)]
+    [InlineData(SigningAlgorithms.ES512, 32)]
     public async Task CreateIdentityToken_NonRs256Algorithm_ProducesHashesOfCorrectSize(
         string signingAlgorithm, int expectedHalfDigestBytes)
     {

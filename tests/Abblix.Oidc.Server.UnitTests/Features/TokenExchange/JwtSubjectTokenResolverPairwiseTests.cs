@@ -65,7 +65,7 @@ public class JwtSubjectTokenResolverPairwiseTests
         // The subject_token's 'sub' is the pairwise pseudonym the original client's access token carries; the
         // resolver looks that client up and opens the pseudonym back to the real subject.
         var pairwiseSub = _converter.Convert(RealSubject, _pairwiseClient);
-        Assert.NotEqual(RealSubject, pairwiseSub); // the 'sub' really is sealed, not the raw subject
+        Assert.NotEqual(RealSubject, pairwiseSub);
 
         var now = _timeProvider.GetUtcNow();
         var jwt = new JsonWebToken

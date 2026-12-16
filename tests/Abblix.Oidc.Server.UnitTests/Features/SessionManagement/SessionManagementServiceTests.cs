@@ -221,7 +221,8 @@ public class SessionManagementServiceTests
             {
                 Name = CookieName,
                 Domain = CookieDomain,
-                Path = "", // Empty path should fall back to RequestInfoProvider.PathBase
+                // Empty path should fall back to RequestInfoProvider.PathBase
+                Path = "",
             }
         };
         var optionsSnapshot = new Mock<IOptionsSnapshot<OidcOptions>>(MockBehavior.Strict);
@@ -287,8 +288,9 @@ public class SessionManagementServiceTests
         Assert.Contains(".", sessionState);
         var parts = sessionState.Split('.');
         Assert.Equal(2, parts.Length);
-        Assert.NotEmpty(parts[0]); // hash
-        Assert.NotEmpty(parts[1]); // salt
+        // The hash, then the salt.
+        Assert.NotEmpty(parts[0]);
+        Assert.NotEmpty(parts[1]);
     }
 
     [Fact]
@@ -338,7 +340,8 @@ public class SessionManagementServiceTests
         var sessionState = service.GetSessionState(request, SessionId);
         var salt = sessionState.Split('.')[1];
 
-        Assert.Equal(32, salt.Length); // 16 bytes = 32 hex characters
+        // 16 bytes = 32 hex characters
+        Assert.Equal(32, salt.Length);
         Assert.All(salt, c => Assert.True(Uri.IsHexDigit(c)));
     }
 
