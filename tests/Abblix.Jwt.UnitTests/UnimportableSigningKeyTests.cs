@@ -12,11 +12,8 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// A verification key arrives from somebody else's JWK Set, so key material the platform cannot import is a key the
-/// signature does not verify under: the token gets a validation result, and a sibling key of the same set still
-/// verifies it.
-/// </summary>
+// A key from another party's JWK Set that the platform cannot import yields a validation result, and a
+// sibling key of the same set still verifies the token.
 public class UnimportableSigningKeyTests
 {
 	private const string KeyId = "shared-kid";

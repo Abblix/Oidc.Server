@@ -10,8 +10,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-// How several adopted keys of one role are ordered and retired: which of them signs, and how long each stays
-// published
 public sealed partial class KeyRingTests
 {
     private static JsonWebKey AdoptableSigningKey(string keyId)
@@ -20,11 +18,7 @@ public sealed partial class KeyRingTests
     private static IEnumerable<string?> Published(KeyRing ring, string usage)
         => ring.Get(usage, includePrivateKeys: false).Select(key => key.KeyId);
 
-    /// <summary>
-    /// Adopted keys of one role are not each other's successors: every one stays published until the first
-    /// minted key of its role has signed for the retention window, so the tokens each of them signed keep
-    /// verifying until they expire.
-    /// </summary>
+    // Adopted keys do not succeed one another: each stays published until a minted key has served the retention.
     [Fact]
     public async Task SeveralAdoptedKeysOfOneRole_StayPublished_UntilTheMintedKeyHasServedTheRetention()
     {
@@ -46,10 +40,7 @@ public sealed partial class KeyRingTests
         Assert.DoesNotContain(Published(afterRetention, PublicKeyUsages.Signature), id => id is "first" or "second" or "third");
     }
 
-    /// <summary>
-    /// A retention shorter than a rotation period does not remove an adopted key in the very refresh that adopts
-    /// it: its retention is counted from the minted key that replaces it, not from the other adopted keys.
-    /// </summary>
+    // Retention counts from the minted key that replaces an adopted one, not from the other adopted keys.
     [Fact]
     public async Task AShortRetention_KeepsEveryAdoptedKey_ThroughTheAdoptingRefresh()
     {
@@ -64,10 +55,7 @@ public sealed partial class KeyRingTests
         Assert.Contains("second", published);
     }
 
-    /// <summary>
-    /// A role nobody mints for keeps its adopted keys: no minted key ever takes over from them, so none of them
-    /// may be counted as replaced.
-    /// </summary>
+    // No minted key ever takes over a role nobody mints for, so none of its adopted keys is replaced.
     [Fact]
     public async Task AdoptedKeysOfARoleNobodyMintsFor_NeverRetire()
     {
@@ -88,10 +76,6 @@ public sealed partial class KeyRingTests
         Assert.Equal(["enc-first", "enc-second"], Published(later, PublicKeyUsages.Encryption).Order());
     }
 
-    /// <summary>
-    /// The ring signs with the first key the host listed, as it did before the move, whatever order its store
-    /// lists the entries in.
-    /// </summary>
     [Fact]
     public async Task TheFirstListedAdoptedKeySigns_WhateverOrderTheStoreListsIn()
     {
@@ -103,10 +87,7 @@ public sealed partial class KeyRingTests
         Assert.Equal("first", Published(ring, PublicKeyUsages.Signature).First());
     }
 
-    /// <summary>
-    /// The host's order survives a store that keeps creation times only to the millisecond, on a clock that is
-    /// not on a millisecond.
-    /// </summary>
+    // The ticks put the clock off the millisecond, so a store rounding creation times could reorder the keys.
     [Fact]
     public async Task TheFirstListedAdoptedKeySigns_InAStoreKeepingMilliseconds()
     {
@@ -119,10 +100,7 @@ public sealed partial class KeyRingTests
         Assert.Equal("first", Published(ring, PublicKeyUsages.Signature).First());
     }
 
-    /// <summary>
-    /// Pods adopting in the same rotation period date the set alike whatever their clocks read, so a set written
-    /// partly by one and partly by another keeps the host's order.
-    /// </summary>
+    // Pods adopting within one rotation period date the set alike, so a set written by two keeps one order.
     [Fact]
     public async Task PodsAdoptingInOnePeriod_DateTheSetAlike()
     {
@@ -139,11 +117,7 @@ public sealed partial class KeyRingTests
             ofOne.Entries.Where(entry => entry.Id.StartsWith("adopted-")).Select(entry => (entry.Id, entry.CreatedAt)));
     }
 
-    /// <summary>
-    /// A key without <c>use</c> serves both roles, so beside an adopted encryption key it puts two adopted keys in
-    /// the encryption role. With encryption keys minted, both stay until the minted encryption key has served the
-    /// retention window.
-    /// </summary>
+    // A key without use serves both roles, so beside an adopted encryption key the encryption role holds two.
     [Fact]
     public async Task AKeyWithoutUseBesideAnEncryptionKey_StaysUntilTheMintedEncryptionKeyHasServedTheRetention()
     {
@@ -169,10 +143,6 @@ public sealed partial class KeyRingTests
         Assert.DoesNotContain(Published(afterRetention, PublicKeyUsages.Encryption), id => id is "both" or "enc");
     }
 
-    /// <summary>
-    /// With nothing minted for encryption, a key without <c>use</c> and an encryption key adopted beside it both stay
-    /// in the encryption role for good.
-    /// </summary>
     [Fact]
     public async Task AKeyWithoutUseBesideAnEncryptionKey_NeverRetires_WhenNothingIsMintedForEncryption()
     {
@@ -194,10 +164,7 @@ public sealed partial class KeyRingTests
         => JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption, EncryptionAlgorithms.KeyManagement.RsaOaep256)
             with { KeyId = keyId };
 
-    /// <summary>
-    /// A set completed by a later refresh keeps the host's order: the key written later is not newer than the one
-    /// written first, so the first listed key still signs.
-    /// </summary>
+    // A key written by a later refresh is not dated newer, so the first listed key still signs.
     [Fact]
     public async Task AnAdoptedSetCompletedLater_StillSignsWithTheFirstListedKey()
     {

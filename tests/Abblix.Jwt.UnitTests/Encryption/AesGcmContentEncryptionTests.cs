@@ -12,11 +12,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests.Encryption;
 
-/// <summary>
-/// RFC 7518 section 5.3: "Use of an IV of size 96 bits is REQUIRED with this algorithm. The requested size of the
-/// Authentication Tag output MUST be 128 bits, regardless of the key size." A JWE whose IV or authentication tag
-/// has another length is refused as a validation result, whatever the length.
-/// </summary>
+// RFC 7518 section 5.3 requires a 96-bit IV and a 128-bit tag, regardless of the key size.
 public class AesGcmContentEncryptionTests
 {
 	private static readonly IServiceProvider ServiceProvider = CreateServiceProvider();
@@ -47,10 +43,7 @@ public class AesGcmContentEncryptionTests
 		Assert.True(result.TryGetSuccess(out _));
 	}
 
-	/// <summary>
-	/// A tag cut to its first octets still verifies under a GCM instance built for the shorter length, so the length
-	/// has to be checked rather than taken from the token.
-	/// </summary>
+	// A truncated tag still verifies under a GCM instance built for that length, so the length is checked.
 	[Theory]
 	[InlineData(12)]
 	[InlineData(13)]

@@ -20,10 +20,6 @@ public sealed partial class KeyRingTests
     private static readonly TimeSpan RotationAnnouncement = AnnouncementOf(RotationPropagation);
     private static readonly TimeSpan RotationKeepRetiredFor = TimeSpan.FromHours(2);
 
-    /// <summary>
-    /// One instance of a deployment: the rings of the unnamed partition over <paramref name="store"/>, which every
-    /// instance shares, read at <paramref name="time"/>.
-    /// </summary>
     private KeyRingParts Instance(
         FakeStore store,
         TimeProvider time,
@@ -70,9 +66,6 @@ public sealed partial class KeyRingTests
     private static JsonWebKey Signing(KeyRingParts rings)
         => rings.For(KeyRingOptions.DefaultPartition).Get(PublicKeyUsages.Signature, includePrivateKeys: false).First();
 
-    /// <summary>
-    /// A rotation adds one entry for each role the ring mints, under an id no period of the grid is named by.
-    /// </summary>
     [Fact]
     public async Task ARotation_AddsOneEntryPerRole_UnderAnIdNoPeriodIsNamedBy()
     {
@@ -102,10 +95,6 @@ public sealed partial class KeyRingTests
         });
     }
 
-    /// <summary>
-    /// The rotated key is published at once and signs only after its announcement, on the instance that
-    /// rotated and on every other one sharing the store from its next refresh.
-    /// </summary>
     [Fact]
     public async Task ARotatedKey_IsPublishedAtOnce_AndSignsOnlyAfterItsAnnouncement()
     {
@@ -144,12 +133,8 @@ public sealed partial class KeyRingTests
         Assert.Equal(published[1].KeyId, Signing(other).KeyId);
     }
 
-    /// <summary>
-    /// A key set another instance published just before it loaded the rotated key, held for the whole propagation
-    /// window, still names the key every instance signs with.
-    /// </summary>
-    /// <param name="refreshPeriods">How long the other instance goes without loading the ring: a period between two
-    /// rounds, one and a half for a partition opened before it is kept, two when a round fails.</param>
+    // refreshPeriods: how long the other instance goes without loading - one between two rounds, one and a half
+    // for a partition opened before it is kept, two when a round fails.
     [Theory]
     [InlineData(1)]
     [InlineData(1.5)]
@@ -183,11 +168,6 @@ public sealed partial class KeyRingTests
         Assert.Contains(Signing(other).ComputeJwkThumbprintBase64Url(), held);
     }
 
-    /// <summary>
-    /// A key minted while the first one is still being announced does not sign ahead of it: the first key signs
-    /// until the new one has been announced for its whole period.
-    /// </summary>
-    /// <param name="firstKeyAgeMinutes">How old the first key is when the second is minted.</param>
     [Theory]
     [InlineData(30)]
     [InlineData(90)]
@@ -211,10 +191,7 @@ public sealed partial class KeyRingTests
         Assert.NotEqual(first, Signing(rings).ComputeJwkThumbprintBase64Url());
     }
 
-    /// <summary>
-    /// The ids are written on the Gregorian calendar whatever the culture a host runs under, so a pod in a culture
-    /// counting years otherwise finds the period key the others minted rather than minting a second one.
-    /// </summary>
+    // Ids use the Gregorian calendar, so a pod whose culture counts years otherwise mints no second period key.
     [Fact]
     public async Task EntryIds_AreTheSame_UnderACultureCountingYearsOtherwise()
     {
@@ -239,9 +216,6 @@ public sealed partial class KeyRingTests
             $"{PublicKeyUsages.Signature}-{SigningAlgorithms.RS256}-20260717T120000Z-", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// A second rotation within one period mints another key, named apart from the first.
-    /// </summary>
     [Fact]
     public async Task ASecondRotationInOnePeriod_MintsAnotherKey()
     {
@@ -258,10 +232,6 @@ public sealed partial class KeyRingTests
         Assert.Equal(3, signing.Distinct(StringComparer.Ordinal).Count());
     }
 
-    /// <summary>
-    /// Two instances rotating at one instant each add one key for each role per call, neither losing its key to
-    /// the other nor adding more.
-    /// </summary>
     [Fact]
     public async Task TwoInstancesRotatingAtOneInstant_AddOneKeyPerRoleEach()
     {
@@ -278,10 +248,6 @@ public sealed partial class KeyRingTests
         Assert.Equal(3, IdsOf(store, PublicKeyUsages.Encryption).Length);
     }
 
-    /// <summary>
-    /// A rotation leaves the schedule as it was: an instance starting after it mints nothing, and the next period
-    /// of the grid still mints its key.
-    /// </summary>
     [Fact]
     public async Task ARotation_LeavesTheScheduleAsItWas()
     {
@@ -304,10 +270,6 @@ public sealed partial class KeyRingTests
             IdsOf(store, PublicKeyUsages.Signature));
     }
 
-    /// <summary>
-    /// The key a rotation replaces retires as any key does, once its successor, the rotated key, has signed for
-    /// as long as a retired key is kept.
-    /// </summary>
     [Fact]
     public async Task TheKeyARotationReplaces_RetiresMeasuredFromTheRotatedKey()
     {
@@ -330,10 +292,8 @@ public sealed partial class KeyRingTests
         Assert.Equal([rotated], IdsOf(store, PublicKeyUsages.Signature));
     }
 
-    /// <summary>
-    /// A partition holding no key is refused with nothing written: the store read is not the service's, or no issuer
-    /// was ever served from the partition, and keys minted there would be read by nobody.
-    /// </summary>
+    // An empty partition means a store the service does not read, or one never served: keys minted there
+    // would be read by nobody.
     [Fact]
     public async Task RotatingAPartitionHoldingNoKey_IsRefused_WithNothingWritten()
     {
@@ -345,10 +305,7 @@ public sealed partial class KeyRingTests
         Assert.Empty(store.Entries);
     }
 
-    /// <summary>
-    /// A rotation run with another key-encryption key than the one sealing what the partition holds is refused before
-    /// it writes anything, since every refresh of the partition would fail on the keys it stored.
-    /// </summary>
+    // Keys sealed by another key-encryption key would make every later refresh of the partition fail.
     [Fact]
     public async Task ARotationWhoseKeyEncryptionKeyOpensNothingStored_IsRefused_WithTheStoreUnchanged()
     {
@@ -367,10 +324,7 @@ public sealed partial class KeyRingTests
         Assert.Equal(before, store.Entries);
     }
 
-    /// <summary>
-    /// A rotation with another key-encryption key than the one sealing what the partition holds writes nothing even
-    /// where adoption has keys still to take: the proof that the partition opens comes before every write.
-    /// </summary>
+    // The proof that the partition opens comes before every write, pending adopted keys included.
     [Fact]
     public async Task ARotationWhoseKeyEncryptionKeyOpensNothingStored_TakesNoPendingAdoptedKey()
     {
@@ -393,10 +347,7 @@ public sealed partial class KeyRingTests
         Assert.Equal(before, store.Entries);
     }
 
-    /// <summary>
-    /// An adopted set whose writing stopped partway is completed by a rotation before its key, which would otherwise
-    /// end adoption with the rest of the set never taken.
-    /// </summary>
+    // The rotated key would end adoption, so a set written only partway has to be completed first.
     [Fact]
     public async Task ARotation_CompletesAnAdoptedSetWrittenPartway_BeforeItsKey()
     {
@@ -415,10 +366,7 @@ public sealed partial class KeyRingTests
         Assert.Equal(2, store.Entries.Count(entry => AdoptedEntries.IsAdopted(entry.Id)));
     }
 
-    /// <summary>
-    /// A rotation decides nothing the service's own refresh decides: it mints no period key, though the clock is in a
-    /// period the store has none for, and removes no key, though one is past its retention.
-    /// </summary>
+    // Period keys and retirement belong to the service's own refresh, not to a rotation.
     [Fact]
     public async Task ARotation_MintsNoPeriodKey_AndRetiresNothing()
     {
@@ -442,9 +390,6 @@ public sealed partial class KeyRingTests
         Assert.Equal(before.Length + 1, after.Length);
     }
 
-    /// <summary>
-    /// A partition named twice in one call is rotated once.
-    /// </summary>
     [Fact]
     public async Task APartitionNamedTwice_IsRotatedOnce()
     {
@@ -457,10 +402,6 @@ public sealed partial class KeyRingTests
         Assert.Equal(2, IdsOf(store, PublicKeyUsages.Signature).Length);
     }
 
-    /// <summary>
-    /// A store failing after the signing key was written reports the partition, while the key it wrote stays stored,
-    /// as the answer says it may.
-    /// </summary>
     [Fact]
     public async Task AFailureAfterTheSigningKeyIsWritten_ReportsThePartition_AndTheKeyStaysStored()
     {
@@ -475,10 +416,7 @@ public sealed partial class KeyRingTests
         Assert.Single(IdsOf(store, PublicKeyUsages.Encryption));
     }
 
-    /// <summary>
-    /// A rotation is refused for a name that cannot name a partition, which would otherwise write into another
-    /// partition's entries, and nothing is written.
-    /// </summary>
+    // Such a name would write into another partition's entries.
     [Theory]
     [InlineData("tenants/acme")]
     [InlineData("acme.eu")]
@@ -493,10 +431,7 @@ public sealed partial class KeyRingTests
         Assert.Empty(store.Entries);
     }
 
-    /// <summary>
-    /// Keys adopted where no partition takes them refuse a rotation before anything is minted, as they refuse the
-    /// start: the rotated key would end adoption in the partitions rotated.
-    /// </summary>
+    // The rotated key would end adoption, so keys no partition takes refuse the rotation before it mints.
     [Fact]
     public async Task KeysAdoptedIntoAPartitionNeverKept_RefuseTheRotation_WithNothingMinted()
     {
@@ -509,11 +444,7 @@ public sealed partial class KeyRingTests
         Assert.Empty(store.Entries);
     }
 
-    /// <summary>
-    /// A partition a ring of fixed partitions never keeps is refused, the unnamed one of a server whose issuers have
-    /// partitions of their own included, and nothing is written: a rotation reported done there would leave every
-    /// issuer signing with the key it was meant to replace.
-    /// </summary>
+    // A rotation reported done on a partition nobody serves would leave every issuer on the key to be replaced.
     [Theory]
     [InlineData("globex")]
     [InlineData(KeyRingOptions.DefaultPartition)]
@@ -528,10 +459,6 @@ public sealed partial class KeyRingTests
         Assert.Empty(store.Entries);
     }
 
-    /// <summary>
-    /// The unnamed partition of a ring whose partitions come and go is refused, as adoption into it is: no issuer is
-    /// served from it, and nothing is written.
-    /// </summary>
     [Fact]
     public async Task RotatingTheUnnamedPartition_OfARingWhosePartitionsComeAndGo_IsRefused()
     {
@@ -543,10 +470,7 @@ public sealed partial class KeyRingTests
         Assert.Empty(store.Entries);
     }
 
-    /// <summary>
-    /// A partition of a ring whose partitions come and go is rotated in the store though this instance does not keep
-    /// it, as a command run beside the service rotates one, and this instance does not start serving it.
-    /// </summary>
+    // A command run beside the service rotates a partition this instance does not keep, without serving it.
     [Fact]
     public async Task RotatingAPartitionNotKept_OfARingWhosePartitionsComeAndGo_WritesItsKeys_AndLeavesItUnserved()
     {
@@ -564,9 +488,6 @@ public sealed partial class KeyRingTests
         Assert.Throws<InvalidOperationException>(() => rings.For("globex"));
     }
 
-    /// <summary>
-    /// A rotation stopped before it starts mints nothing and reports every partition it was asked for as canceled.
-    /// </summary>
     [Fact]
     public async Task ACanceledRotation_MintsNothing_AndReportsEveryPartition()
     {
@@ -580,10 +501,7 @@ public sealed partial class KeyRingTests
         Assert.Empty(store.Entries);
     }
 
-    /// <summary>
-    /// A host's command reaches the rotation through the container it builds beside the service, with no refresh
-    /// service started.
-    /// </summary>
+    // A command builds its own container beside the service and starts no refresh service.
     [Fact]
     public async Task ARotation_ReachesTheStore_ThroughTheContainer_WithNoRefreshServiceStarted()
     {

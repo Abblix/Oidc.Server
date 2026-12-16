@@ -11,29 +11,13 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// The RSA key-size floor is a property of the deployment's keys, so it holds at BOTH doors into
-/// signing - neither of which is always present.
-/// </summary>
-/// <remarks>
-/// <c>CompositeSigner</c> is registered only when a custodian is wired; a deployment with nothing but
-/// <c>AddJsonWebTokens()</c> resolves <c>IDataSigner</c> to <c>LocalKeySigner</c> and this class does not
-/// exist in it. So neither guard is redundant, and deleting the one in <c>RsaSigner</c> because this test
-/// passes would open the configuration most deployments run.
-///
-/// What this door adds: a key whose private half lives with an external custodian is public-only, so
-/// <c>RsaSigner</c> never sees it FOR SIGNING - the composite routes it to the custodian backend instead.
-/// It does see that key for every VERIFICATION, which is always local. So without the floor here, such a
-/// deployment signs RS256 over an undersized modulus and then refuses to verify its own output.
-/// </remarks>
+// Not redundant with the RsaSigner guard: CompositeSigner exists only when a custodian is wired.
+// Without this floor a custodian-held key signs RS256 that RsaSigner then refuses to verify.
 public class CompositeSignerKeyFloorTests
 {
     private static readonly byte[] SampleData = "the quick brown fox"u8.ToArray();
 
-    /// <summary>
-    /// An undersized key that every RSA signing algorithm can still use, for the reason
-    /// <see cref="RsaSignerTests"/> gives: PSS with SHA-512 cannot sign with 1024 bits at all.
-    /// </summary>
+    // Undersized yet usable by every RSA signing algorithm: PSS with SHA-512 cannot sign with 1024 bits.
     private const int BelowTheFloor = 1536;
 
     [Fact]
@@ -49,9 +33,7 @@ public class CompositeSignerKeyFloorTests
         Assert.Contains(BelowTheFloor.ToString(), error.Message);
         Assert.Contains(KeySizeFloors.MinimumRsaKeyBits.ToString(), error.Message);
 
-        // The COMPOSED sentence, not the pieces. Two functions can each return something correct and
-        // still produce a message that says "per RFC 7518" twice, which is exactly what happened: the
-        // citation phrase carries those words and the sentence around it once wrote them as well.
+        // The composed sentence: two correct pieces can still print "per RFC 7518" twice.
         Assert.Contains("per RFC 7518 Section 3.3", error.Message);
         Assert.DoesNotContain("per RFC 7518 per", error.Message);
 
@@ -60,10 +42,7 @@ public class CompositeSignerKeyFloorTests
         Assert.False(custodian.WasAsked);
     }
 
-    /// <summary>
-    /// The control. Without it, a seam that refused every external key would pass
-    /// <see cref="SignAsync_AnExternalKeyBelowTheFloor_IsRefusedAtTheSeam"/>.
-    /// </summary>
+    // The control: a seam refusing every external key would pass the below-the-floor case.
     [Fact]
     public async Task SignAsync_AnExternalKeyAtTheFloor_ReachesTheCustodian()
     {
@@ -78,14 +57,7 @@ public class CompositeSignerKeyFloorTests
         Assert.NotEmpty(signature);
     }
 
-    /// <summary>
-    /// An RSA key carrying no <c>alg</c> resolves to <c>SigningAlgorithms.None</c>, which has no floor
-    /// section of its own. The seam must still refuse it for its SIZE, and say so.
-    /// </summary>
-    /// <remarks>
-    /// Building the citation by a method that throws on an unknown algorithm would replace this refusal
-    /// with a complaint about the citation, on the one path where the operator most needs the size.
-    /// </remarks>
+    // A key with no alg has no floor citation of its own; building one must not throw over the size refusal.
     [Fact]
     public async Task SignAsync_AnUndersizedKeyWithNoAlgorithm_IsStillRefusedForItsSize()
     {
@@ -99,9 +71,7 @@ public class CompositeSignerKeyFloorTests
         Assert.Contains(BelowTheFloor.ToString(), error.Message);
         Assert.Contains(KeySizeFloors.MinimumRsaKeyBits.ToString(), error.Message);
 
-        // The arm with no section of its own has to read as a sentence too - stated positively, because
-        // the negative form cannot fail here: this arm never begins with "per", so a doubled prefix
-        // upstream leaves it green while breaking the other one.
+        // Stated positively: this message never starts with "per", so a negative check could not fail.
         Assert.Contains("bits for RSA signatures", error.Message);
 
         Assert.False(custodian.WasAsked);
@@ -135,8 +105,6 @@ public class CompositeSignerKeyFloorTests
             return Task.FromResult(new byte[] { 1, 2, 3 });
         }
 
-        // The rest of the seam, which these tests do not exercise: a custodian that never answers them is
-        // still a custodian for the purpose of asking whether signing was reached.
         public Task<byte[]?> UnwrapKeyAsync(
             string keyId, string algorithm, JsonWebTokenHeader header, byte[] encryptedKey,
             CancellationToken cancellationToken)

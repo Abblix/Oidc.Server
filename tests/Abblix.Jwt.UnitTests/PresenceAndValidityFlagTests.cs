@@ -11,18 +11,8 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// <see cref="ValidationOptions.RequireIssuer"/> and <see cref="ValidationOptions.RequireAudience"/> ask
-/// whether a claim is present. Whether its value is acceptable is a different question, asked by
-/// <see cref="ValidationOptions.ValidateIssuer"/> and <see cref="ValidationOptions.ValidateAudience"/>.
-/// </summary>
-/// <remarks>
-/// The two used to be one: the validator ran the caller's delegate on either flag, and dereferenced it
-/// unconditionally. So the documented use of the presence flag on its own - "requires the issuer claim (iss)
-/// to be present" - threw <see cref="InvalidOperationException"/> from inside validation instead of
-/// validating, which on a request path reaches the host as a 500 rather than a refusal. The cases here are the
-/// shapes that used to throw or to run a check nobody asked for, and the controls beside them.
-/// </remarks>
+// RequireIssuer and RequireAudience ask whether a claim is present; ValidateIssuer and ValidateAudience
+// judge its value, and either may be set without the other.
 public class PresenceAndValidityFlagTests
 {
     private static readonly JsonWebKey SigningKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
@@ -60,10 +50,6 @@ public class PresenceAndValidityFlagTests
             });
     }
 
-    /// <summary>
-    /// Asking only that the issuer be present, and supplying no way to judge it, accepts a token that has
-    /// one. This is the case the documentation describes and the one that used to throw.
-    /// </summary>
     [Fact]
     public async Task RequiringThePresenceOfAnIssuerWithoutJudgingItAcceptsATokenThatHasOne()
     {
@@ -73,9 +59,6 @@ public class PresenceAndValidityFlagTests
         Assert.False(result.TryGetFailure(out _));
     }
 
-    /// <summary>
-    /// The same options refuse a token carrying no issuer at all, which is what the flag is for.
-    /// </summary>
     [Fact]
     public async Task RequiringThePresenceOfAnIssuerRefusesATokenWithoutOne()
     {
@@ -87,15 +70,8 @@ public class PresenceAndValidityFlagTests
         Assert.Contains("Missing issuer", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Asking for the issuer to be judged, and supplying nothing to judge it with, fails the token rather
-    /// than the process.
-    /// </summary>
-    /// <remarks>
-    /// A misconfiguration this token cannot survive, but the caller is a request handler and the token is
-    /// attacker-supplied: an exception here would be a 500 chosen by whoever sent the token, where a typed
-    /// failure is a refusal.
-    /// </remarks>
+    // A missing delegate is a misconfiguration, but throwing would hand whoever sent the token a 500 of their
+    // choosing, so it is a typed refusal.
     [Fact]
     public async Task AskingForTheIssuerToBeJudgedWithNothingToJudgeItWithIsAFailureNotAThrow()
     {
@@ -106,9 +82,6 @@ public class PresenceAndValidityFlagTests
         Assert.Contains("No issuer validator configured", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// A delegate supplied under the validity flag is called, and its refusal is the token's.
-    /// </summary>
     [Fact]
     public async Task TheIssuerDelegateIsCalledWhenTheValidityFlagIsSet()
     {
@@ -127,14 +100,6 @@ public class PresenceAndValidityFlagTests
         Assert.Contains("Invalid issuer", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// A delegate supplied WITHOUT the validity flag is not called, which is what clearing the flag asks for.
-    /// </summary>
-    /// <remarks>
-    /// The half that used to be impossible: a caller deriving its options by subtraction, as the registration
-    /// access token validator does with <c>Default &amp; ~ValidateAudience</c>, had its delegate run anyway
-    /// because the presence flag was still set. Clearing a flag now means what it says.
-    /// </remarks>
     [Fact]
     public async Task TheIssuerDelegateIsNotCalledWhenOnlyPresenceIsRequired()
     {
@@ -152,9 +117,6 @@ public class PresenceAndValidityFlagTests
         Assert.False(result.TryGetFailure(out _));
     }
 
-    /// <summary>
-    /// The audience flags behave the same way, because they carried the same defect one method down.
-    /// </summary>
     [Fact]
     public async Task TheAudienceFlagsSplitThePresenceFromTheJudgement()
     {

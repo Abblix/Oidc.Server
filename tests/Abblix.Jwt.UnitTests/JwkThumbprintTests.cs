@@ -10,28 +10,15 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Tests for <see cref="JsonWebKey.ComputeJwkThumbprint"/> and its base64url-encoded
-/// sibling, covering RFC 7638 section 3 JWK Thumbprint computation. The thumbprint is a
-/// SHA-256 hash over a canonical-JSON form of the JWK's required members
-/// (RFC 7638 section 3.2), encoded as base64url. Optional members (<c>use</c>, <c>alg</c>,
-/// <c>kid</c>, <c>x5c</c>, <c>x5t</c>, ...) MUST NOT enter the canonical form, so the
-/// same key with different metadata yields the same thumbprint.
-/// </summary>
+// RFC 7638 section 3.2: only the required members enter the canonical form, so metadata such as use, alg,
+// kid or x5c never changes the thumbprint.
 public class JwkThumbprintTests
 {
-    // RFC 9449 section 6.1 reference EC key Y coordinate. Reused across the canonical-vector
-    // test plus the «optional members are ignored» variants that derive the same key
-    // shape with use/alg/kid metadata bolted on.
+    // The Y coordinate of the RFC 9449 section 6.1 reference EC key.
     private const string EcReferenceY = "9VE4jf_Ok_o64zbTTlcuNJajHmt6v9TDVrU0CdvGRDA";
 
 
-    /// <summary>
-    /// RFC 7638 section 3.1 reference vector. The kid="2011-04-29" RSA key produces base64url
-    /// thumbprint <c>NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs</c>. The optional
-    /// members alg/kid/use are present in the spec example but MUST NOT influence the
-    /// result.
-    /// </summary>
+    // RFC 7638 section 3.1 reference vector; its alg, kid and use must not affect the result.
     [Fact]
     public void ComputeJwkThumbprintBase64Url_RsaRfc7638Section31_MatchesReferenceVector()
     {
@@ -56,12 +43,7 @@ public class JwkThumbprintTests
             key.ComputeJwkThumbprintBase64Url());
     }
 
-    /// <summary>
-    /// RFC 9449 section 6.1 reference vector for an EC P-256 key. The DPoP-spec access-token
-    /// example carries <c>cnf.jkt = "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"</c>,
-    /// computed over the JWK from section A.1. Acts as a cross-spec check that the
-    /// implementation produces the value relying parties expect.
-    /// </summary>
+    // RFC 9449 section 6.1 vector: the cnf.jkt of its DPoP example, over the key of its section A.1.
     [Fact]
     public void ComputeJwkThumbprintBase64Url_EcRfc9449Section61_MatchesReferenceVector()
     {
@@ -77,13 +59,8 @@ public class JwkThumbprintTests
             key.ComputeJwkThumbprintBase64Url());
     }
 
-    /// <summary>
-    /// Regression vector for an oct (symmetric) key. Neither RFC 7638 nor RFC 9449
-    /// publishes an oct test vector, so the expected value was computed independently
-    /// (SHA-256 of UTF-8 of <c>{"k":"GawgguFyGrWKav7AX4VKUg","kty":"oct"}</c>, then
-    /// base64url-encoded). The literal canonical-JSON above is the per-RFC 7638 section 3.2
-    /// canonical form for this key.
-    /// </summary>
+    // No oct vector is published in RFC 7638 or RFC 9449: this one is SHA-256 of the canonical JSON
+    // {"k":"GawgguFyGrWKav7AX4VKUg","kty":"oct"}, computed independently.
     [Fact]
     public void ComputeJwkThumbprintBase64Url_Oct_MatchesIndependentlyComputedVector()
     {

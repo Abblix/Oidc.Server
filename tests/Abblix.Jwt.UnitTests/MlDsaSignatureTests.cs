@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>RFC 9964 Appendix A.1, Figures 3 through 5, with the line wrapping removed.</summary>
+// RFC 9964 Appendix A.1, Figures 3 through 5, with the line wrapping removed.
 public class MlDsaSignatureTests
 {
     private static (AlgorithmKeyPair Key, string[] Jws) ReadVector(string algorithm)

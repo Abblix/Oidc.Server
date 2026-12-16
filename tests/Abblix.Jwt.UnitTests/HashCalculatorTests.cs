@@ -11,23 +11,11 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// <see cref="HashCalculator"/> against the worked examples printed in the specifications themselves.
-/// </summary>
-/// <remarks>
-/// These vectors are the point of the class. The issuing side and the verifying side compute this
-/// binding in different packages, and a shared implementation only helps if it is the one the rest of
-/// the world computes too - a self-consistent pair would agree with each other and with nobody else.
-/// So the expected values here are copied from OpenID Connect Core 1.0, not produced by running the
-/// code and recording what it said.
-/// </remarks>
+// Expected values are copied from the specifications, never recorded from this code: a self-consistent
+// issuer and verifier would agree with each other and with nobody else.
 public class HashCalculatorTests
 {
-    /// <summary>
-    /// OpenID Connect Core 1.0 section 3.3.2.11 works this one through: an authorization code of
-    /// "Qcb0Orv1zh30vL1MPRsbm-diHiMwcLyZvn1arpZv-Jxf_11jnpEX3Tgfvk" with an ID Token signed using
-    /// RS256 gives a c_hash of "LDktKdoQak3Pk0cnXxCltA".
-    /// </summary>
+    // The c_hash worked example of OpenID Connect Core 1.0 section 3.3.2.11.
     [Fact]
     public void CodeHash_MatchesTheSpecificationsWorkedExample()
     {
@@ -36,10 +24,7 @@ public class HashCalculatorTests
         Assert.Equal("LDktKdoQak3Pk0cnXxCltA", HashCalculator.Compute(SigningAlgorithms.RS256, code));
     }
 
-    /// <summary>
-    /// Section 3.3.2.11 prints the at_hash for the same example: an access token of
-    /// "jHkWEdUXMU1BwAsC4vtUsZwnNvTIxEl0z9K3vx5KF0Y" under RS256 gives "77QmUPtjPfzWtF2AnpK9RQ".
-    /// </summary>
+    // Section 3.3.2.11 prints the at_hash of the same example.
     [Fact]
     public void AccessTokenHash_MatchesTheSpecificationsWorkedExample()
     {
@@ -48,10 +33,6 @@ public class HashCalculatorTests
         Assert.Equal("77QmUPtjPfzWtF2AnpK9RQ", HashCalculator.Compute(SigningAlgorithms.RS256, accessToken));
     }
 
-    /// <summary>
-    /// The pairing is by digest size, not by signature family, so every algorithm ending in the same
-    /// three digits produces the same value.
-    /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.RS256, SigningAlgorithms.PS256)]
     [InlineData(SigningAlgorithms.RS256, SigningAlgorithms.ES256)]
@@ -65,9 +46,6 @@ public class HashCalculatorTests
         Assert.Equal(HashCalculator.Compute(first, value), HashCalculator.Compute(second, value));
     }
 
-    /// <summary>
-    /// And algorithms of different digest sizes must not, or the size would carry no information.
-    /// </summary>
     [Fact]
     public void DifferentDigestSizes_Differ()
     {
@@ -80,10 +58,6 @@ public class HashCalculatorTests
         Assert.Equal(3, new HashSet<string?> { sha256, sha384, sha512 }.Count);
     }
 
-    /// <summary>
-    /// The result is the left-most half of the digest, so its length follows the digest: 16 bytes of a
-    /// SHA-256, 24 of a SHA-384, 32 of a SHA-512.
-    /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.RS256, 16)]
     [InlineData(SigningAlgorithms.RS384, 24)]
@@ -95,9 +69,6 @@ public class HashCalculatorTests
         Assert.Equal(expectedBytes, System.Buffers.Text.Base64Url.DecodeFromChars(encoded).Length);
     }
 
-    /// <summary>
-    /// It really is the LEFT half, not the right one and not the whole digest.
-    /// </summary>
     [Fact]
     public void ResultIsTheLeftHalf_NotTheRight()
     {
@@ -109,10 +80,7 @@ public class HashCalculatorTests
         Assert.Equal(expected, HashCalculator.Compute(SigningAlgorithms.RS256, value));
     }
 
-    /// <summary>
-    /// An algorithm with no digest paired to it yields no value at all, rather than some fallback. The
-    /// caller decides what that means: an issuer omits the claim, a client refuses the binding.
-    /// </summary>
+    // Null rather than a fallback: an issuer then omits the claim and a client refuses the binding.
     [Theory]
     [InlineData(SigningAlgorithms.None)]
     [InlineData("EdDSA")]
@@ -122,10 +90,7 @@ public class HashCalculatorTests
         Assert.Null(HashCalculator.Compute(algorithm, "any-value"));
     }
 
-    /// <summary>
-    /// The OpenID Connect Token Hash Algorithm Implementer's Guide, draft 00, section 3
-    /// gives this at_hash for each of the ML-DSA parameter sets.
-    /// </summary>
+    // OpenID Connect Token Hash Algorithm Implementer's Guide draft 00 section 3 gives these values.
     [Theory]
     [InlineData(SigningAlgorithms.MLDsa44)]
     [InlineData(SigningAlgorithms.MLDsa65)]
@@ -137,9 +102,6 @@ public class HashCalculatorTests
         Assert.Equal("sB_U72jyb0WgtX8TsVoqJnm6CD295W9gfSDRxkilB3I", HashCalculator.Compute(algorithm, accessToken));
     }
 
-    /// <summary>
-    /// Every signed algorithm has a paired digest on a platform that supports it.
-    /// </summary>
     [Theory]
     [MemberData(nameof(SigningAlgorithmsWithDigest))]
     public void AlgorithmWithPairedDigest_YieldsValue(string algorithm)

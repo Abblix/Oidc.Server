@@ -11,21 +11,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests.Encryption;
 
-/// <summary>
-/// Known-answer tests for AES Key Wrap with Padding, against the two vectors RFC 5649 section 4
-/// publishes.
-/// </summary>
-/// <remarks>
-/// The vectors belong to the specification rather than to any implementation of it, which is why they
-/// outlived the transcription they were first written against. What they hold is that a value this
-/// library wraps is the value the standard says it should be - and therefore that a key ring written
-/// by an older version of this library, or by anything else implementing the same standard, still
-/// opens here.
-/// <para>
-/// The two are chosen for different paths through the algorithm: twenty octets is more than one
-/// semiblock and runs the RFC 3394 rounds, seven octets is a single padded semiblock and does not.
-/// </para>
-/// </remarks>
+// RFC 5649 section 4 vectors: a value wrapped by another implementation or an older version still opens.
 public class AesKeyWrapPaddedTests
 {
     // RFC 5649 section 4: the AES-192 key encryption key shared by both example vectors.
@@ -67,10 +53,6 @@ public class AesKeyWrapPaddedTests
         Assert.Equal(plaintext, recovered);
     }
 
-    /// <summary>
-    /// A wrapped value carries its own integrity check, so a changed byte does not decrypt to
-    /// something plausible - it is refused.
-    /// </summary>
     [Fact]
     public void TamperedValue_FailsToUnwrap()
     {
@@ -81,10 +63,6 @@ public class AesKeyWrapPaddedTests
         Assert.Null(recovered);
     }
 
-    /// <summary>
-    /// And the same for the right value under the wrong key, which is what a key ring entry looks like
-    /// after a rotation the reader does not know about.
-    /// </summary>
     [Fact]
     public void WrongKey_FailsToUnwrap()
     {
@@ -96,15 +74,13 @@ public class AesKeyWrapPaddedTests
         Assert.Null(recovered);
     }
 
-    /// <summary>
-    /// A value of a length no padded wrap can have is refused rather than thrown on: such values arrive from outside,
-    /// a client's pairwise pseudonym among them.
-    /// </summary>
+    // Refused, not thrown: such values arrive from outside, a client's pairwise pseudonym among them.
     [Theory]
-    [InlineData(0)]  // empty
-    [InlineData(8)]  // one semiblock - a padded wrap is at least two
-    [InlineData(17)] // not a multiple of 8
-    [InlineData(23)] // not a multiple of 8
+    [InlineData(0)]
+    // One semiblock - a padded wrap is at least two
+    [InlineData(8)]
+    [InlineData(17)]
+    [InlineData(23)]
     public void InvalidLength_FailsToUnwrap(int length)
     {
         Assert.False(TryUnwrap(Rfc5649Kek, new byte[length], out var recovered));

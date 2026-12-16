@@ -10,11 +10,8 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// A payload built in code holds the .NET primitive each claim was written as, and such a value
-/// answers a typed read only for its own type. A token off the wire never has this shape, so the
-/// suite that validates compact tokens cannot see a reader that stopped accepting one of them.
-/// </summary>
+// A payload built in code holds the .NET primitive each claim was written as, which answers a typed
+// read only for its own type. A token off the wire never has this shape.
 public class InMemoryTimestampTests
 {
     private static readonly DateTimeOffset Expected = DateTimeOffset.FromUnixTimeSeconds(1700000000);
@@ -43,10 +40,7 @@ public class InMemoryTimestampTests
         Assert.Equal(Expected, payload.IssuedAt);
     }
 
-    /// <summary>
-    /// The backings a list of primitives leaves off: a reader that names one type at a time reads
-    /// none of these, and the one a consumer writes is the one the list forgot.
-    /// </summary>
+    // A reader that names one type at a time is easy to write without the unsigned ones.
     [Fact]
     public void AnUnsignedIntegerLiteral_ReadsAsADate()
     {
