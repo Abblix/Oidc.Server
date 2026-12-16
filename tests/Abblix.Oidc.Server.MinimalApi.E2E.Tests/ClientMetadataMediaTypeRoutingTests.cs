@@ -6,7 +6,6 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-
 using Abblix.Oidc.Server.AspNetCore;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
@@ -17,11 +16,8 @@ using Abblix.Oidc.Server.E2E.Tests;
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// Beside each endpoint reading client metadata as JSON, another takes a body of any other media type, so routing does
-/// not refuse it before its token is read. That one reads no metadata, so the API description, which lists the
-/// endpoints a client calls, leaves it out and describes the JSON endpoint alone.
-/// </summary>
+// A twin endpoint takes other media types, so routing does not refuse them before the token is read. It reads
+// no metadata, so the API description leaves it out.
 public sealed class ClientMetadataMediaTypeRoutingTests(TestFactory factory) : IClassFixture<TestFactory>
 {
     [Theory]

@@ -29,27 +29,17 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// How the introspection endpoint answers a JWT response (RFC 9701) it cannot produce for the client.
-/// </summary>
-/// <remarks>
-/// The twin of the MVC suite's <c>IntrospectionResponseFormatterTests</c>.
-/// </remarks>
 public class IntrospectionResponseFormatterTests
 {
     private static readonly TenantDefinition Served = new() { Id = "main", Issuer = new Uri("https://auth.example.com") };
 
-    /// <summary>Tells every request it is served by <paramref name="tenant"/>.</summary>
     private sealed class ServedBy(TenantDefinition tenant) : ITenantAccessor
     {
         public TenantContext Current { get; } = new() { Tenant = tenant };
     }
 
-    /// <summary>
-    /// A client that registered introspection_encrypted_response_alg and has no key it can be encrypted to under it is
-    /// refused the JWT as unauthorized_client with HTTP 400 (RFC 6749 section 5.2), and the plain document is not
-    /// sent in its place, though the caller accepts it too.
-    /// </summary>
+    // With no key to encrypt to, the JWT is refused as unauthorized_client (RFC 6749 section 5.2); the plain
+    // document must not be sent in its place, though the caller accepts it too.
     [Theory]
     [InlineData(MediaTypes.TokenIntrospectionJwt)]
     [InlineData(MediaTypes.TokenIntrospectionJwt + ", " + System.Net.Mime.MediaTypeNames.Application.Json)]

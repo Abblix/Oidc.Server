@@ -13,12 +13,8 @@ using Xunit;
 
 namespace Abblix.Oidc.UnitTests;
 
-/// <summary>
-/// The server writes these values and most tests read them through the same constants, so a mistyped value would
-/// pass the whole suite while every client stopped understanding it. These tables write each value a second time,
-/// apart from its constant. A constant added to one of the classes below without a row fails that class's table, so
-/// a new value is spelled twice from the start.
-/// </summary>
+// Most tests read these values through the constants the server writes, so a typo would pass them. Each
+// value is spelled a second time here, and a constant without a row fails its class's table.
 public class VocabularySpellingTests
 {
     [Fact]
