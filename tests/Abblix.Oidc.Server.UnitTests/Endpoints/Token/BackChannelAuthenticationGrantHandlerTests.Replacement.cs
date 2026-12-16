@@ -24,15 +24,10 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
 public partial class BackChannelAuthenticationGrantHandlerTests
 {
-    /// <summary>The ways a host's replacement of a completed request can differ from the request as read.</summary>
     public static TheoryData<string> Replacements() => new("another end user", "a weaker authentication", "a narrower scope", "other resources");
 
-    /// <summary>
-    /// The tokens are issued from the grant as read, before the request is consumed, so a request a host replaced
-    /// between the read and the consume - with another end user, a weaker authentication, a narrower scope or other
-    /// resources, whether or not the request's own checks would refuse the replacement - is refused rather than
-    /// answered with tokens for the grant the host no longer stores (OpenID Connect Core 1.0 section 3.1.2.2).
-    /// </summary>
+    // Tokens are issued from the grant as read, so a replaced request is refused rather than answered with
+    // tokens for a grant no longer stored (OpenID Connect Core 1.0 section 3.1.2.2).
     [Theory]
     [MemberData(nameof(Replacements))]
     public async Task ARequestReplacedBeforeItIsConsumed_IsRefused(string replacement)
@@ -74,10 +69,7 @@ public partial class BackChannelAuthenticationGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
     }
 
-    /// <summary>
-    /// A host whose storage hands out the instance it holds replaces the grant on that instance, the one the token
-    /// request read, so the grant the tokens were issued from is compared as it was when they were issued.
-    /// </summary>
+    // Storage handing out its own instance is replaced in place, so the grant is compared as it was at issuance.
     [Fact]
     public async Task ARequestReplacedInPlaceBeforeItIsConsumed_IsRefused()
     {

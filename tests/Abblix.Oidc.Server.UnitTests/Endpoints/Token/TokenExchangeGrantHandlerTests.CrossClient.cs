@@ -25,11 +25,7 @@ public partial class TokenExchangeGrantHandlerTests
     private const string OwnLocation = "https://mcp.example.com/";
     private const string OtherLocation = "https://other.example.com/";
 
-    /// <summary>
-    /// Under AddressedToClient a subject token issued to another client, or to none that can be determined, is
-    /// exchanged only when its audience names one of the presenting client's locations, exactly as written there;
-    /// Refused exchanges none of them and Any every one.
-    /// </summary>
+    // Under AddressedToClient the audience must name one of the client's locations, exactly as written there.
     [Theory]
     [InlineData(CrossClientSubjectTokenExchange.AddressedToClient, "client-A", new[] { OwnLocation }, true)]
     [InlineData(CrossClientSubjectTokenExchange.AddressedToClient, "client-A", new[] { OtherLocation, OwnLocation }, true)]
@@ -68,10 +64,7 @@ public partial class TokenExchangeGrantHandlerTests
             Assert.Equal(ErrorCodes.InvalidRequest, result.GetFailure().Error);
     }
 
-    /// <summary>
-    /// The issuer is the audience of every access token whose request named no resource, so a client naming it among its
-    /// locations exchanges no such token of another client.
-    /// </summary>
+    // The issuer is the audience of every access token whose request named no resource.
     [Fact]
     public async Task UnderAddressedToClient_ATokenAddressedToTheIssuer_IsNotExchanged()
     {
@@ -96,10 +89,6 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// A client naming no location of its own exchanges no token of another client under AddressedToClient, whatever
-    /// the token's audience says.
-    /// </summary>
     [Fact]
     public async Task UnderAddressedToClient_AClientNamingNoLocation_ExchangesNoTokenOfAnotherClient()
     {
@@ -123,10 +112,7 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// An actor token is held to the presenting client under AddressedToClient, even one addressed to the client's own
-    /// location, and is exchanged from another client only under Any.
-    /// </summary>
+    // An actor token is held to the presenting client even when addressed to that client's own location.
     [Theory]
     [InlineData(CrossClientSubjectTokenExchange.AddressedToClient, "client-A", false)]
     [InlineData(CrossClientSubjectTokenExchange.AddressedToClient, ClientId, true)]
@@ -167,9 +153,6 @@ public partial class TokenExchangeGrantHandlerTests
             Assert.Equal(ErrorCodes.InvalidRequest, result.GetFailure().Error);
     }
 
-    /// <summary>
-    /// A client exchanges no token of another client unless its host says otherwise.
-    /// </summary>
     [Fact]
     public void AClient_RefusesTokensOfOtherClients_ByDefault()
         => Assert.Equal(CrossClientSubjectTokenExchange.Refused, new ClientInfo(ClientId).CrossClientSubjectTokenExchange);

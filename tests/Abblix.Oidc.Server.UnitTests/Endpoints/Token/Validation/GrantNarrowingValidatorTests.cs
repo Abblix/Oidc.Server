@@ -24,19 +24,12 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token.Validation;
 
-/// <summary>
-/// A token request may only narrow its grant: a resource it names outside the grant refuses it, whether the grant holds
-/// other resources or none, and so does a scope naming none of the granted scopes.
-/// </summary>
 public class GrantNarrowingValidatorTests
 {
     private const string ClientId = "client";
     private const string Orders = "https://orders.example.com";
     private const string Payments = "https://payments.example.com";
 
-    /// <summary>
-    /// Every resource the request names has to be one its grant holds.
-    /// </summary>
     [Theory]
     [InlineData(new[] { Orders }, new[] { Orders }, null)]
     [InlineData(new[] { Orders, Payments }, new[] { Orders }, null)]
@@ -59,9 +52,6 @@ public class GrantNarrowingValidatorTests
             Assert.Equal(ResourceRefusals.NotGranted, refusal?.ErrorDescription);
     }
 
-    /// <summary>
-    /// A request naming none of the granted scopes is refused, while one naming some of them is narrowed to those.
-    /// </summary>
     [Theory]
     [InlineData(new[] { Scopes.OpenId, Scopes.Profile }, new[] { Scopes.Email }, ErrorCodes.InvalidScope)]
     [InlineData(new string[0], new[] { Scopes.Email }, ErrorCodes.InvalidScope)]

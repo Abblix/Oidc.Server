@@ -38,10 +38,7 @@ public class AuthorizationCodeGrantHandlerTests
 			_authCodeService.Object);
 	}
 
-	/// <summary>
-	/// RFC 6749 section 5.2: a token request without the required code parameter is the caller's protocol
-	/// error and yields invalid_request - previously it threw and surfaced as HTTP 500.
-	/// </summary>
+	// RFC 6749 section 5.2: a token request without the required code parameter is invalid_request.
 	[Fact]
 	public async Task AuthorizeAsync_MissingCode_ReturnsInvalidRequest()
 	{
@@ -51,11 +48,8 @@ public class AuthorizationCodeGrantHandlerTests
 		Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
 	}
 
-	/// <summary>
-	/// RFC 6749 section 5.2 lists a code issued to another client explicitly under invalid_grant -
-	/// previously this case was reported as unauthorized_client, which describes a client barred
-	/// from the grant type itself.
-	/// </summary>
+	// RFC 6749 section 5.2 lists a code issued to another client under invalid_grant; unauthorized_client is
+	// for a client barred from the grant type.
 	[Fact]
 	public async Task AuthorizeAsync_CodeIssuedToAnotherClient_ReturnsInvalidGrant()
 	{
@@ -75,11 +69,6 @@ public class AuthorizationCodeGrantHandlerTests
 		Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
 	}
 
-	/// <summary>
-	/// Verifies that PKCE (Proof Key for Code Exchange) validation succeeds
-	/// when the code verifier correctly matches the code challenge using both S256 and Plain methods.
-	/// Tests RFC 7636 PKCE flow for OAuth 2.0 public clients.
-	/// </summary>
 	[Theory]
 	[InlineData(CodeChallengeMethods.S256, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")]
 	[InlineData(CodeChallengeMethods.Plain, PlainVerifier, PlainVerifier)]
@@ -87,39 +76,27 @@ public class AuthorizationCodeGrantHandlerTests
 	{
 		var result = await PkceTest(codeChallengeMethod, codeChallenge, codeVerifier);
 
-		// assert
 		Assert.True(result.TryGetSuccess(out var grant));
 		Assert.NotNull(grant);
 	}
 
-	/// <summary>
-	/// Verifies that PKCE validation fails and returns InvalidGrant error
-	/// when the code verifier doesn't match the code challenge or is missing.
-	/// This prevents authorization code interception attacks per RFC 7636.
-	/// </summary>
 	[Theory]
 	[InlineData(CodeChallengeMethods.S256, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", PlainVerifier)]
 	[InlineData(CodeChallengeMethods.S256, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", null)]
 	[InlineData(CodeChallengeMethods.Plain, PlainVerifier, "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")]
 	[InlineData(CodeChallengeMethods.Plain, PlainVerifier, null)]
-	// RFC 7636 section 4.6: the plain verifier is compared byte-for-byte, so a case flip must fail. This case
-	// would have passed under the previous case-insensitive comparison - it locks the ordinal comparison in.
+	// RFC 7636 section 4.6: the plain verifier is compared byte for byte, so a case flip must fail.
 	[InlineData(CodeChallengeMethods.Plain, PlainVerifier, "QWERTYUIOPASDFGHJKLZXCVBNMqwertyuiopasdfghj")]
 	public async Task PkceFailureChallengeTest(string codeChallengeMethod, string codeChallenge, string? codeVerifier)
 	{
 		var result = await PkceTest(codeChallengeMethod, codeChallenge, codeVerifier);
 
-		// assert
 		Assert.True(result.TryGetFailure(out var error));
 		Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
 	}
 
-	/// <summary>
-	/// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 4.1.3: the code_verifier "MUST NOT be used" where no
-	/// code_challenge was sent, and section 3.2.4 names a request that "contains a code_verifier although no
-	/// code_challenge was sent in the authorization request" invalid_request. RFC 9700 section 2.1.1 reads it as a PKCE
-	/// downgrade, so it is refused rather than ignored while tokens are issued.
-	/// </summary>
+	// OAuth 2.1 (draft-ietf-oauth-v2-1-17) sections 4.1.3 and 3.2.4: a code_verifier with no code_challenge sent
+	// is invalid_request; RFC 9700 section 2.1.1 reads it as a PKCE downgrade.
 	[Fact]
 	public async Task AuthorizeAsync_CodeVerifierWithoutCodeChallenge_ReturnsInvalidRequest()
 	{
@@ -139,11 +116,8 @@ public class AuthorizationCodeGrantHandlerTests
 		Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
 	}
 
-	/// <summary>
-	/// OAuth 2.1 section 4.1.1: "code-verifier = 43*128unreserved". A verifier outside that syntax is a malformed
-	/// request, invalid_request under section 3.2.4, rather than a grant the verifier fails to match; RFC 7636 section
-	/// 4.6 keeps invalid_grant for a well-formed verifier that does not match, and for a missing one.
-	/// </summary>
+	// OAuth 2.1 section 4.1.1: "code-verifier = 43*128unreserved". Outside it the request is malformed
+	// (section 3.2.4); RFC 7636 section 4.6 keeps invalid_grant for a well-formed mismatch or a missing one.
 	[Theory]
 	[InlineData("abc")]
 	[InlineData("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjX")]
@@ -157,10 +131,6 @@ public class AuthorizationCodeGrantHandlerTests
 		Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
 	}
 
-	/// <summary>
-	/// A code issued without a code_challenge and redeemed without a code_verifier is the ordinary
-	/// non-PKCE flow and must still succeed - the downgrade guard only fires when a verifier is present.
-	/// </summary>
 	[Fact]
 	public async Task AuthorizeAsync_NoCodeChallengeAndNoVerifier_Succeeds()
 	{
@@ -180,13 +150,8 @@ public class AuthorizationCodeGrantHandlerTests
 		Assert.NotNull(grant);
 	}
 
-	/// <summary>
-	/// RFC 6749 section 4.1.3: the server must "ensure that the "redirect_uri" parameter is present if the
-	/// "redirect_uri" parameter was included in the initial authorization request ... and if included ensure
-	/// that their values are identical". Identical means the very string: a loopback redirect on another port
-	/// (accepted at the authorization endpoint by RFC 8252 section 7.3), a path differing in case, and a spelling RFC
-	/// 3986 normalizes to the same URI (host case, a default port, an encoded unreserved character) all fail.
-	/// </summary>
+	// RFC 6749 section 4.1.3: redirect_uri must be "identical", so a loopback port that RFC 8252 section 7.3
+	// allowed at authorization, a path case or an RFC 3986 equivalent spelling all fail.
 	[Theory]
 	[InlineData("https://client.example.com/callback2", "https://client.example.com/callback1")]
 	[InlineData("http://127.0.0.1:51004/oauth2redirect", "http://127.0.0.1:51005/oauth2redirect")]
@@ -208,11 +173,8 @@ public class AuthorizationCodeGrantHandlerTests
 		}
 	}
 
-	/// <summary>
-	/// RFC 6749 section 4.1.3, which OAuth 2.1 section 10.2 keeps for a code issued without PKCE: the redirect URI is
-	/// "REQUIRED, if the "redirect_uri" parameter was included in the authorization request". A missing required
-	/// parameter is invalid_request (OAuth 2.1 section 3.2.4).
-	/// </summary>
+	// RFC 6749 section 4.1.3, kept by OAuth 2.1 section 10.2 without PKCE: redirect_uri is "REQUIRED" if the
+	// authorization request named it, and missing it is invalid_request (OAuth 2.1 section 3.2.4).
 	[Fact]
 	public async Task ACodeWithoutPkce_ItsAuthorizationRequestNamingTheRedirectUri_RequiresIt()
 	{
@@ -222,13 +184,8 @@ public class AuthorizationCodeGrantHandlerTests
 		Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
 	}
 
-	/// <summary>
-	/// OAuth 2.1 section 4.1.3 has the token request carry no redirect_uri, section 10.2 explaining that "authorization
-	/// code injection is prevented by the code_challenge and code_verifier parameters, so including the redirect_uri
-	/// parameter in the token request serves no purpose", so a code issued with PKCE is redeemed without it, whether or
-	/// not its authorization request named one. RFC 6749 section 4.1.3 asks for none where the authorization request
-	/// named none either.
-	/// </summary>
+	// OAuth 2.1 sections 4.1.3 and 10.2: with PKCE the token request carries no redirect_uri, and RFC 6749
+	// section 4.1.3 asks for none where the authorization request named none.
 	[Theory]
 	[InlineData(true, false)]
 	[InlineData(true, true)]
@@ -240,11 +197,8 @@ public class AuthorizationCodeGrantHandlerTests
 		Assert.True(result.TryGetSuccess(out _));
 	}
 
-	/// <summary>
-	/// OAuth 2.1 section 10.2: a server serving OAuth 2.0 clients too "MUST allow clients to send the redirect_uri
-	/// parameter in the token request", so one sent for a code of any kind is accepted when it is the URI the code was
-	/// issued at, the single registered one where the authorization request named none.
-	/// </summary>
+	// OAuth 2.1 section 10.2: a server serving OAuth 2.0 clients "MUST allow clients to send the redirect_uri
+	// parameter in the token request".
 	[Theory]
 	[InlineData(false, false)]
 	[InlineData(true, false)]
@@ -259,10 +213,7 @@ public class AuthorizationCodeGrantHandlerTests
 		Assert.True(result.TryGetSuccess(out _));
 	}
 
-	/// <summary>
-	/// A code stored without a redirect URI, as none of the authorization requests this server serves leaves, is
-	/// redeemed without one.
-	/// </summary>
+	// No authorization request this server serves stores a code without a redirect URI.
 	[Fact]
 	public async Task ACodeWithoutARedirectUri_IsRedeemedWithoutOne()
 	{
@@ -301,14 +252,11 @@ public class AuthorizationCodeGrantHandlerTests
 		return await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 	}
 
-	/// <summary>
-	/// A plain verifier, and so a plain challenge, of the syntax OAuth 2.1 section 4.1.1 gives both.
-	/// </summary>
+	// A plain verifier, and so a plain challenge, of the syntax OAuth 2.1 section 4.1.1 gives both.
 	private const string PlainVerifier = "qwertyuiopasdfghjklzxcvbnmQWERTYUIOPASDFGHJ";
 
 	private async Task<Result<AuthorizedGrant, OidcError>> PkceTest(string codeChallengeMethod, string codeChallenge, string? codeVerifier)
 	{
-		// arrange
 		var clientInfo = new ClientInfo("client1");
 		var tokenRequest = new TokenRequest { Code = "abc", CodeVerifier = codeVerifier };
 
@@ -323,7 +271,6 @@ public class AuthorizationCodeGrantHandlerTests
 						CodeChallengeMethod = codeChallengeMethod,
 					}));
 
-		// act
 		var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 		return result;
 	}

@@ -22,14 +22,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token.Validation;
 
-/// <summary>
-/// The order of the token endpoint's validators as the library composes them.
-/// </summary>
-/// <remarks>
-/// Resolving a password grant in <see cref="AuthorizationGrantValidator"/> asks the host to check the end user's
-/// credentials, so a refusal a client is expected to recover from by retrying comes before it. The DPoP nonce
-/// challenge is one: RFC 9449 section 8 answers it with the same request and a fresh proof.
-/// </remarks>
+// Resolving a password grant asks the host to check the end user's credentials, so a refusal the client recovers from
+// by retrying comes first, as the DPoP nonce challenge does (RFC 9449 section 8)
 public class TokenValidatorOrderTests
 {
     [Fact]
@@ -49,9 +43,8 @@ public class TokenValidatorOrderTests
 
     private static ITokenContextValidator[] ExtractComposedValidators(ITokenContextValidator composite)
     {
-        // Compose() removes the individual descriptors and captures them inside the composite's
-        // constructor-injected array, so the pipeline as composed is read back from that array, located by
-        // its type rather than by the compiler-generated field name.
+        // Compose() captures the validators inside the composite's array, so the composed order is read from that
+        // array, located by its type rather than by the compiler-generated field name
         var field = composite.GetType()
             .GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
             .Single(f => f.FieldType == typeof(ITokenContextValidator[]));

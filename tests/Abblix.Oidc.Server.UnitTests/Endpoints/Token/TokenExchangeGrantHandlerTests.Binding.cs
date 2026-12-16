@@ -25,9 +25,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
-// A bound subject token exchanged by the client it was issued to requires a proof of its key or certificate, and one
-// exchanged by another client through cross-client exchange requires neither. Each row runs the grant the handler
-// builds through DPoPBindingValidator, the token endpoint's check of the binding.
+// A bound subject token needs proof of its key or certificate from its own client and none from another.
+// Each row runs the built grant through DPoPBindingValidator, the token endpoint's check of the binding.
 public partial class TokenExchangeGrantHandlerTests
 {
     private const string BoundKey = "the-bound-dpop-key";
@@ -36,9 +35,6 @@ public partial class TokenExchangeGrantHandlerTests
 
     public enum Presented { Nothing, TheBoundOne, AnotherOne }
 
-    /// <summary>
-    /// DPoP binding: the client the token was issued to proves the bound key, and another client is not asked to.
-    /// </summary>
     [Theory]
     [InlineData(true, Presented.Nothing, ErrorCodes.InvalidDPoPProof)]
     [InlineData(true, Presented.TheBoundOne, null)]
@@ -69,10 +65,6 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(expectedError, error?.Error);
     }
 
-    /// <summary>
-    /// Certificate binding: the client the token was issued to presents the bound certificate, whether or not it
-    /// authenticates by mutual TLS, and another client is not asked to.
-    /// </summary>
     [Theory]
     [InlineData(true, false, Presented.Nothing, ErrorCodes.InvalidGrant)]
     [InlineData(true, false, Presented.TheBoundOne, null)]
@@ -117,10 +109,6 @@ public partial class TokenExchangeGrantHandlerTests
         Assert.Equal(expectedError, error?.Error);
     }
 
-    /// <summary>
-    /// The grant the handler builds for a subject token bound as given, exchanged by its own client or by another one
-    /// allowed to exchange tokens issued to others.
-    /// </summary>
     private static async Task<(AuthorizedGrant Grant, ClientInfo Requester)>
         ExchangeAsync(bool requesterIsTheOwner, string? proofKey, string? certificate)
     {
