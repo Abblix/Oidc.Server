@@ -24,15 +24,15 @@ public class PushModeGrantProcessor : IBackChannelGrantProcessor
 {
     /// <summary>
     /// Push mode delivers tokens directly to the client's notification endpoint, so any call to the
-    /// token endpoint with a push-mode <c>auth_req_id</c> is a protocol error and is rejected with
-    /// <c>invalid_grant</c>.
+    /// token endpoint with a push-mode <c>auth_req_id</c> is a protocol error. CIBA Core 1.0 section 11 answers it
+    /// with <c>unauthorized_client</c>.
     /// </summary>
     public OidcError ValidateTokenEndpointAccess() => new(
-        ErrorCodes.InvalidGrant,
+        ErrorCodes.UnauthorizedClient,
         "Push mode clients receive tokens via push delivery and must not poll the token endpoint");
 
     /// <summary>
-    /// Defensive fallback that returns <c>invalid_grant</c>. In practice this method is unreachable
+    /// Defensive fallback that returns <c>unauthorized_client</c>. In practice this method is unreachable
     /// because <see cref="ValidateTokenEndpointAccess"/> short-circuits push-mode token-endpoint requests.
     /// </summary>
     public Task<Result<AuthorizedGrant, OidcError>> ProcessAuthenticatedRequestAsync(
@@ -42,7 +42,7 @@ public class PushModeGrantProcessor : IBackChannelGrantProcessor
     {
         return Task.FromResult<Result<AuthorizedGrant, OidcError>>(
             new OidcError(
-                ErrorCodes.InvalidGrant,
+                ErrorCodes.UnauthorizedClient,
                 "Push mode clients receive tokens via push delivery and must not poll the token endpoint"));
     }
 }

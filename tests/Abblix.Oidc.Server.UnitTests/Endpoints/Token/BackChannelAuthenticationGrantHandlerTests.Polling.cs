@@ -309,7 +309,7 @@ public partial class BackChannelAuthenticationGrantHandlerTests
     }
 
     [Fact]
-    public async Task PushModeClient_AttemptsToPoll_ReturnsInvalidGrantError()
+    public async Task PushModeClient_AttemptsToPoll_ReturnsUnauthorizedClientError()
     {
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -322,7 +322,7 @@ public partial class BackChannelAuthenticationGrantHandlerTests
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
         Assert.Contains("push", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("must not poll", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
 

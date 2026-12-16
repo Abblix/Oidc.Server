@@ -61,22 +61,17 @@ public static class CertificateForwardingExtensions
 
                 try
                 {
-                    // PEM format (nginx with ssl_client_escaped_cert)
-                    if (headerValue.Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal))
+                    // nginx ssl_client_escaped_cert percent-encodes the PEM, and base64 never holds a percent sign
+                    var value = Uri.UnescapeDataString(headerValue);
+
+                    // PEM format
+                    if (value.Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal))
                     {
-                        return X509Certificate2.CreateFromPem(headerValue);
+                        return X509Certificate2.CreateFromPem(value);
                     }
 
-                    // Try URL-decoded then Base64 (common for nginx with ssl_client_cert)
-                    try
-                    {
-                        return LoadCertificate2(Uri.UnescapeDataString(headerValue));
-                    }
-                    catch
-                    {
-                        // Try raw Base64 (Envoy, HAProxy)
-                        return LoadCertificate2(headerValue);
-                    }
+                    // Base64 DER (Envoy, HAProxy)
+                    return LoadCertificate2(value);
                 }
                 catch
                 {

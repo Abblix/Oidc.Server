@@ -67,7 +67,7 @@ public partial class JwtBearerGrantHandlerTests
 	}
 
 	[Fact]
-	public async Task Request_WithoutAssertion_ShouldReturnInvalidGrant()
+	public async Task Request_WithoutAssertion_ShouldReturnInvalidRequest()
 	{
 		var (handler, _) = CreateHandler();
 		var clientInfo = new ClientInfo(ClientId);
@@ -81,11 +81,11 @@ public partial class JwtBearerGrantHandlerTests
 		var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
 		Assert.True(result.TryGetFailure(out var error));
-		Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+		Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
 	}
 
 	[Fact]
-	public async Task Request_WithEmptyAssertion_ShouldReturnInvalidGrant()
+	public async Task Request_WithEmptyAssertion_ShouldReturnInvalidRequest()
 	{
 		var (handler, _) = CreateHandler();
 		var clientInfo = new ClientInfo(ClientId);
@@ -99,11 +99,11 @@ public partial class JwtBearerGrantHandlerTests
 		var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
 		Assert.True(result.TryGetFailure(out var error));
-		Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+		Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
 	}
 
 	[Fact]
-	public async Task Request_WithWhitespaceAssertion_ShouldReturnInvalidGrant()
+	public async Task Request_WithWhitespaceAssertion_ShouldReturnInvalidRequest()
 	{
 		var (handler, _) = CreateHandler();
 		var clientInfo = new ClientInfo(ClientId);
@@ -117,7 +117,7 @@ public partial class JwtBearerGrantHandlerTests
 		var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
 		Assert.True(result.TryGetFailure(out var error));
-		Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+		Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
 	}
 
 	[Fact]

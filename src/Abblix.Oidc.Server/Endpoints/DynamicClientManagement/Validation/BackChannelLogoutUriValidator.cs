@@ -26,8 +26,8 @@ public class BackChannelLogoutUriValidator(ISecureUriValidator uriValidator)
     : SyncClientRegistrationContextValidator
 {
     /// <summary>
-    /// Returns an <c>invalid_client_metadata</c> error if <c>backchannel_logout_uri</c> is relative or
-    /// violates the SSRF policy; <c>null</c> when absent or compliant.
+    /// Returns an <c>invalid_client_metadata</c> error if <c>backchannel_logout_uri</c> may not
+    /// be registered; <c>null</c> when absent or compliant.
     /// </summary>
     protected override OidcError? Validate(TenantDefinition tenant, ClientRegistrationValidationContext context)
     {
@@ -38,6 +38,11 @@ public class BackChannelLogoutUriValidator(ISecureUriValidator uriValidator)
         if (!uri.IsAbsoluteUri)
             return ErrorFactory.InvalidClientMetadata(
                 $"The {Parameters.BackChannelLogoutUri} is not an absolute URI");
+
+        // Back-Channel Logout 1.0 section 2.2: the URI MUST NOT include a fragment.
+        if (uri.OriginalString.Contains('#'))
+            return ErrorFactory.InvalidClientMetadata(
+                $"The {Parameters.BackChannelLogoutUri} must not include a fragment");
 
         var rejection = uriValidator.Validate(uri);
         if (rejection != null)

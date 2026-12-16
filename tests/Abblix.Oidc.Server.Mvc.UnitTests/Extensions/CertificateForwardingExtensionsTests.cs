@@ -54,8 +54,7 @@ public class CertificateForwardingExtensionsTests
     [Fact]
     public void A_pem_header_yields_the_very_certificate_it_carried()
     {
-        // nginx ssl_client_escaped_cert emits PEM. Thumbprints are compared, since a different certificate would
-        // authenticate a different client.
+        // Thumbprints are compared, since a different certificate would authenticate a different client.
         using var certificate = CreateCertificate();
 
         var parsed = ConverterOf()(certificate.ExportCertificatePem());
@@ -83,6 +82,18 @@ public class CertificateForwardingExtensionsTests
         using var certificate = CreateCertificate();
 
         var parsed = ConverterOf()(Uri.EscapeDataString(Convert.ToBase64String(certificate.RawData)));
+
+        Assert.NotNull(parsed);
+        Assert.Equal(certificate.Thumbprint, parsed.Thumbprint);
+    }
+
+    [Fact]
+    public void A_url_encoded_pem_header_yields_the_very_certificate_it_carried()
+    {
+        // nginx ssl_client_escaped_cert percent-encodes the PEM, so the BEGIN marker has %20 for its space.
+        using var certificate = CreateCertificate();
+
+        var parsed = ConverterOf()(Uri.EscapeDataString(certificate.ExportCertificatePem()));
 
         Assert.NotNull(parsed);
         Assert.Equal(certificate.Thumbprint, parsed.Thumbprint);

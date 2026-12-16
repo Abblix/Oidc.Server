@@ -58,6 +58,18 @@ public class BackChannelLogoutUriValidatorTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
     }
 
+    // Back-Channel Logout 1.0 section 2.2: the URI MUST NOT include a fragment.
+    [Theory]
+    [InlineData("https://client.example.com/backchannel-logout#section")]
+    [InlineData("https://client.example.com/backchannel-logout#")]
+    public async Task ValidateAsync_WithFragment_ReturnsInvalidClientMetadata(string uri)
+    {
+        var result = await CreateValidator(SecureDefaults)
+            .ValidateAsync(SingleIssuer.Tenant, CreateContext(new Uri(uri)));
+        Assert.NotNull(result);
+        Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
+    }
+
     [Fact]
     public async Task ValidateAsync_WithHttpUri_UnderSecureDefaults_ReturnsInvalidClientMetadata()
     {

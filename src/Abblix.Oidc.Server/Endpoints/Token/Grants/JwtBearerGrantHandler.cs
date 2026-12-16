@@ -116,7 +116,7 @@ public partial class JwtBearerGrantHandler(
 		if (string.IsNullOrWhiteSpace(request.Assertion))
 		{
 			LogMissingAssertion(clientInfo.ClientId);
-			return new OidcError(ErrorCodes.InvalidGrant, "The 'assertion' parameter is required for JWT Bearer grant type");
+			return ErrorFactory.MissingParameter(TokenRequest.Parameters.Assertion);
 		}
 
 		if (request.Assertion.Length > options.MaxJwtSize)
