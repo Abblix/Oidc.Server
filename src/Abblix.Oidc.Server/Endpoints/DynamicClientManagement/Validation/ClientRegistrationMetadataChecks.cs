@@ -47,7 +47,6 @@ internal static class ClientRegistrationMetadataChecks
         // After the response and grant type gates, so their refusal is reported ahead of a profile's.
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, SecurityProfileValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, ScopeValidator>(),
-        ServiceDescriptor.Singleton<IClientRegistrationContextValidator, SubjectTypeValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, InitiateLoginUriValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, OfflineAccessValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, BackChannelLogoutUriValidator>(),
@@ -65,6 +64,9 @@ internal static class ClientRegistrationMetadataChecks
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, ConfidentialGrantTypeValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, PkceOptOutValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, CredentialsValidator>(),
+        // After the keys and the method are known to agree, and the URIs it reads have passed their own checks: it
+        // fetches, and judges the sector by all of them
+        ServiceDescriptor.Singleton<IClientRegistrationContextValidator, SubjectTypeValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, TlsClientAuthValidator>(),
         ServiceDescriptor.Singleton<IClientRegistrationContextValidator, AuthorizationDetailsTypesValidator>(),
     ];
