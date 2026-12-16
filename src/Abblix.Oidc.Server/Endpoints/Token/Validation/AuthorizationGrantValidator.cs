@@ -11,6 +11,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Grants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.MultiTenancy;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 
 namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 
@@ -64,6 +65,15 @@ public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler
             return new OidcError(
                 ErrorCodes.UnauthorizedClient,
                 "The grant type is only for a client that authenticates itself");
+        }
+
+        // A pairwise client is given an end user's identifier only through a URI or a key within its sector, which a
+        // client the host stored, or one registered before the sector was checked, may not have
+        if (!PairwiseSectors.Admits(context.ClientInfo, context.Request.GrantType))
+        {
+            return new OidcError(
+                ErrorCodes.UnauthorizedClient,
+                "The grant type is not allowed for this client, whose sector is not proven for it");
         }
 
         // A grant starting from the client alone builds its context from the request's scope, so it is handed the

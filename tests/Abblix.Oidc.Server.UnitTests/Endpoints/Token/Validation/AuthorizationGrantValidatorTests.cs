@@ -67,6 +67,60 @@ public class AuthorizationGrantValidatorTests
         _grantHandler.VerifyNoOtherCalls();
     }
 
+    // A pairwise client is given an end user's identifier only through a URI or a key within its sector, so a grant that
+    // names one and has neither is closed to it before the grant handler consumes anything
+    [Theory]
+    [InlineData(GrantTypes.Ciba)]
+    [InlineData(GrantTypes.TokenExchange)]
+    [InlineData(GrantTypes.Password)]
+    [InlineData(GrantTypes.JwtBearer)]
+    public async Task APairwiseClientWhoseSectorIsNotProvenForTheGrant_IsRefusedBeforeTheGrantHandler(string grantType)
+    {
+        var context = CreateContext(grantType);
+        context.ClientInfo = context.ClientInfo with
+        {
+            SubjectType = SubjectTypes.Pairwise,
+            SectorIdentifier = "client.example.com",
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+            TokenEndpointAuthMethod = ClientAuthenticationMethods.ClientSecretPost,
+        };
+
+        var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error?.Error);
+        _grantHandler.Verify(
+            h => h.AuthorizeAsync(
+                It.IsAny<TenantDefinition>(), It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(),
+                It.IsAny<IClientInfoProvider>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Theory]
+    [InlineData(GrantTypes.AuthorizationCode, ClientAuthenticationMethods.ClientSecretPost)]
+    [InlineData(GrantTypes.RefreshToken, ClientAuthenticationMethods.ClientSecretPost)]
+    [InlineData(GrantTypes.ClientCredentials, ClientAuthenticationMethods.ClientSecretPost)]
+    [InlineData(GrantTypes.TokenExchange, ClientAuthenticationMethods.PrivateKeyJwt)]
+    public async Task APairwiseClientWithItsSectorProvenForTheGrant_ReachesTheGrantHandler(
+        string grantType, string method)
+    {
+        var context = CreateContext(grantType);
+        context.ClientInfo = context.ClientInfo with
+        {
+            SubjectType = SubjectTypes.Pairwise,
+            SectorIdentifier = "client.example.com",
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+            TokenEndpointAuthMethod = method,
+            JwksUri = new Uri("https://client.example.com/keys"),
+        };
+        _grantHandler
+            .Setup(h => h.AuthorizeAsync(TestTenant.Matched, It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(), It.IsAny<IClientInfoProvider>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Result<AuthorizedGrant, OidcError>)CreateAuthorizedGrant());
+
+        var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
+
+        Assert.NotEqual(ErrorCodes.UnauthorizedClient, error?.Error);
+    }
+
     private static TokenValidationContext CreateContext(
         string grantType = GrantTypes.AuthorizationCode,
         Uri? redirectUri = null,

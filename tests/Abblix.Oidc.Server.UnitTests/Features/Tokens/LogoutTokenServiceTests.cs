@@ -293,6 +293,56 @@ public class LogoutTokenServiceTests
         Assert.Equal(SessionId, capturedToken.Payload.SessionId);
     }
 
+    // Back-Channel Logout 1.0 section 2.4 requires sub or sid, so a URI outside the sector of a pairwise client is told
+    // the session alone
+    [Theory]
+    [InlineData("https://client.example.com/logout", true)]
+    [InlineData("https://elsewhere.example.net/logout", false)]
+    public async Task CreateLogoutTokenAsync_ForAPairwiseClient_NamesTheUserOnlyWithinItsSector(
+        string logoutUri, bool namesTheUser)
+    {
+        var clientInfo = CreateClientInfo() with
+        {
+            SubjectType = SubjectTypes.Pairwise,
+            SectorIdentifier = "client.example.com",
+            BackChannelLogout = new BackChannelLogoutOptions(new Uri(logoutUri), true),
+        };
+        var logoutContext = CreateLogoutContext();
+
+        JsonWebToken? capturedToken = null;
+        SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
+
+        var result = await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
+
+        Assert.True(result.TryGetSuccess(out _));
+        Assert.NotNull(capturedToken);
+        Assert.Equal(namesTheUser ? SubjectId : null, capturedToken.Payload.Subject);
+        Assert.Equal(SessionId, capturedToken.Payload.SessionId);
+        _subjectTypeConverter.Verify(
+            c => c.Convert(TestTenant.Matched, SubjectId, clientInfo), namesTheUser ? Times.Once() : Times.Never());
+    }
+
+    // A client of public subject type is told the user wherever it listens
+    [Fact]
+    public async Task CreateLogoutTokenAsync_ForAPublicClient_NamesTheUserAtAnyUri()
+    {
+        var clientInfo = CreateClientInfo() with
+        {
+            SubjectType = SubjectTypes.Public,
+            SectorIdentifier = "client.example.com",
+            BackChannelLogout = new BackChannelLogoutOptions(new Uri("https://elsewhere.example.net/logout"), true),
+        };
+        var logoutContext = CreateLogoutContext();
+
+        JsonWebToken? capturedToken = null;
+        SetupMocks(clientInfo, logoutContext, token => capturedToken = token);
+
+        await _service.CreateLogoutTokenAsync(SingleIssuer.Tenant, clientInfo, logoutContext);
+
+        Assert.NotNull(capturedToken);
+        Assert.Equal(SubjectId, capturedToken.Payload.Subject);
+    }
+
     [Fact]
     public async Task CreateLogoutTokenAsync_ShouldIncludeBackChannelLogoutEvent()
     {
