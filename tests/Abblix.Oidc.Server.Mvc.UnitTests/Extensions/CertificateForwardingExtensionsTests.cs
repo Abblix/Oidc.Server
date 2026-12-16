@@ -54,8 +54,7 @@ public class CertificateForwardingExtensionsTests
     [Fact]
     public void A_pem_header_yields_the_very_certificate_it_carried()
     {
-        // nginx ssl_client_escaped_cert emits PEM. Thumbprints are compared, since a different certificate would
-        // authenticate a different client.
+        // Thumbprints are compared, since a different certificate would authenticate a different client.
         using var certificate = CreateCertificate();
 
         var parsed = ConverterOf()(certificate.ExportCertificatePem());

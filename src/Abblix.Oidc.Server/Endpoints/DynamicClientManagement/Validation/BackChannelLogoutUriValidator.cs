@@ -26,8 +26,8 @@ public class BackChannelLogoutUriValidator(ISecureUriValidator uriValidator)
     : SyncClientRegistrationContextValidator
 {
     /// <summary>
-    /// Returns an <c>invalid_client_metadata</c> error if <c>backchannel_logout_uri</c> is relative or
-    /// violates the SSRF policy; <c>null</c> when absent or compliant.
+    /// Returns an <c>invalid_client_metadata</c> error if <c>backchannel_logout_uri</c> may not
+    /// be registered; <c>null</c> when absent or compliant.
     /// </summary>
     protected override OidcError? Validate(TenantDefinition tenant, ClientRegistrationValidationContext context)
     {
