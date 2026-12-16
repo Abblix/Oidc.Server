@@ -17,11 +17,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// RFC 7592 section 2.2: a client_secret an update carries "MUST match the currently issued client secret for that
-/// client", so an update carrying another is refused with invalid_client_metadata, while one carrying the issued secret
-/// or none at all passes, and a new registration is not judged by it.
-/// </summary>
+// RFC 7592 section 2.2: a client_secret an update carries "MUST match the currently issued client secret for that
+// client"
 public class UpdateClientSecretValidatorTests
 {
     private const string IssuedSecret = "the-secret-issued-to-the-client";

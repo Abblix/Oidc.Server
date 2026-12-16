@@ -23,11 +23,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// Covers what a registration access token carries. RFC 7592 Section 3 has the client present it back to this
-/// server to manage its own registration, so the two questions it must answer are who reads it and which
-/// registration it is about - and those are different claims.
-/// </summary>
 public class RegistrationAccessTokenServiceTests
 {
     private static readonly string Issuer = TestConstants.DefaultIssuer.OriginalString;
@@ -62,11 +57,7 @@ public class RegistrationAccessTokenServiceTests
         return captured;
     }
 
-    /// <summary>
-    /// The audience names this server, because this server is what reads the token: the client presents it to
-    /// the registration endpoint and never opens it. That is the same answer every other token issued here for
-    /// its own consumption gives.
-    /// </summary>
+    // The audience names this server, which reads the token: the client presents it and never opens it.
     [Fact]
     public async Task IssueToken_ShouldSetAudienceToIssuer()
     {
@@ -75,10 +66,7 @@ public class RegistrationAccessTokenServiceTests
         Assert.Equal([Issuer], token.Payload.Audiences.ToArray());
     }
 
-    /// <summary>
-    /// Which registration the token is about is a separate question, and the subject is what answers it. That
-    /// is the claim the validator binds against, so a token cannot manage a registration other than its own.
-    /// </summary>
+    // The subject names the registration, and the validator binds against it, so a token manages no other.
     [Fact]
     public async Task IssueToken_ShouldNameTheManagedClientInTheSubject()
     {

@@ -26,11 +26,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// A client registered, a registration replaced and one removed are each recorded at Information under an event id of
-/// its own, once the store holds the outcome, with the tenant, the client and what it may do; an operation the store
-/// refused records nothing, and no secret or registration access token reaches a record.
-/// </summary>
 public sealed class ClientRegistrationsLogTests
 {
     private const string ClientId = "client-1";

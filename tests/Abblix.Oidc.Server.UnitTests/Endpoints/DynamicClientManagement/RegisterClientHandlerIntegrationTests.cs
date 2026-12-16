@@ -36,16 +36,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// End-to-end integration tests for the <see cref="IRegisterClientHandler"/> pipeline through
-/// the canonical <c>AddOidcServices</c> bootstrap. Locks the server-level support gates
-/// (<c>SupportedResponseTypeValidator</c>, <c>SupportedGrantTypeValidator</c>) at the
-/// resolved-via-DI layer rather than per-validator level - verifying not only that the
-/// validators exist, but that they participate in the registration pipeline a host actually
-/// invokes via <c>IRegisterClientHandler</c>. Construction of the registration request goes
-/// through the public DTO; resolution goes through DI; rejections come back as OidcError
-/// per OIDC DCR section 3.3, Client Registration Error Response.
-/// </summary>
+// Goes through the handler resolved from DI, proving the support-gate validators take part in the pipeline
+// a host invokes.
 public class RegisterClientHandlerIntegrationTests
 {
     private static IServiceProvider BuildProvider(
@@ -55,13 +47,8 @@ public class RegisterClientHandlerIntegrationTests
     {
         var services = new ServiceCollection();
 
-        // Host-level infrastructure prerequisites every real ASP.NET host registers - the DI
-        // analog of AddLogging. Oidc.Server's Storages depend on IDistributedCache; the
-        // CachingSecureHttpFetcherDecorator depends on IMemoryCache; the password grant
-        // handler depends on a host-supplied IUserCredentialsAuthenticator. The host chooses
-        // each implementation - memory-backed caches are the canonical unit-test choices,
-        // and the authenticator is stubbed because ROPC scenarios in this suite don't
-        // actually authenticate.
+        // Host-level prerequisites every real ASP.NET host registers: memory-backed caches, and a stubbed
+        // IUserCredentialsAuthenticator the password grant handler needs.
         services.AddDistributedMemoryCache();
         services.AddMemoryCache();
         services.AddSingleton(Mock.Of<IUserCredentialsAuthenticator>());
@@ -77,10 +64,6 @@ public class RegisterClientHandlerIntegrationTests
 
         services.AddOidcServices(opts =>
         {
-            // Generate an in-memory RS256 signing key for the registration access token the
-            // success-path test asserts on. Production hosts feed real certificates in this
-            // slot, but tests need only a freshly minted key. RsaJsonWebKey is a self-contained
-            // POCO, so this stays a simple Add without any further DI plumbing.
             opts.Tenants.Add(new TenantDefinition
             {
                 Id = TestIssuer.TenantId,
@@ -98,11 +81,7 @@ public class RegisterClientHandlerIntegrationTests
                 },
             });
 
-            // Anonymous registration: opt out of RFC 7591 section 3 initial access token gating so
-            // the test focuses on the response_types / grant_types support gates added by
-            // this PR. With RequireInitialAccessToken = true the InitialAccessTokenValidator
-            // fires first and short-circuits with «invalid_token» before any support gate
-            // sees the request - masking the very behavior we want to verify.
+            // Initial access token gating is off, or it refuses the request before any support gate sees it.
             opts.RequireInitialAccessToken = false;
 
             // A test that exercises the initial access token gate re-enables it here.
@@ -115,10 +94,7 @@ public class RegisterClientHandlerIntegrationTests
         return services.ResolveToTheDeclaredTenant().BuildServiceProvider();
     }
 
-    /// <summary>
-    /// Names the grant types new clients may request, which a client needs for any grant beyond the authorization
-    /// code and the refresh token of the default list, so a test reaches the gate it is about.
-    /// </summary>
+    // Grants beyond the default list must be named, or the request never reaches the gate under test.
     private static Action<OidcOptions> Granting(params string[] grantTypes)
         => opts => opts.NewClientOptions = opts.NewClientOptions with { AllowedGrantTypes = grantTypes };
 
@@ -139,10 +115,6 @@ public class RegisterClientHandlerIntegrationTests
         DpopBoundAccessTokens = true,
     };
 
-    /// <summary>
-    /// An initial access token is revoked by its identifier, recorded in the token registry: it registers a client
-    /// until then, and is refused from the moment it is recorded.
-    /// </summary>
     [Fact]
     public async Task AnInitialAccessTokenRevokedByItsIdentifier_IsRefusedAtRegistration()
     {
@@ -168,11 +140,6 @@ public class RegisterClientHandlerIntegrationTests
         Assert.Equal(ErrorCodes.InvalidToken, error.Error);
     }
 
-    /// <summary>
-    /// Default registration with the Code Flow defaults must succeed against a stock host:
-    /// no opt-ins required, <c>response_types=["code"]</c> + <c>grant_types=["authorization_code"]</c>
-    /// is supported by every OIDC server.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_DefaultCodeFlowRequest_ReturnsSuccess()
     {
@@ -185,13 +152,6 @@ public class RegisterClientHandlerIntegrationTests
             $"Expected success but got error: {(result.TryGetFailure(out var err) ? err.ErrorDescription : "<unknown>")}");
     }
 
-    /// <summary>
-    /// Without <c>EnableImplicitFlow()</c> the host advertises only the Code Flow. A client
-    /// trying to register with <c>response_types=["token"]</c> + <c>grant_types=["implicit"]</c>
-    /// must be rejected at registration time with <c>invalid_client_metadata</c> per OIDC DCR
-    /// section 3.2 - the gap <c>SupportedResponseTypeValidator</c> closes, surfaced through the
-    /// full handler pipeline.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_TokenResponseType_WithoutEnableImplicitFlow_RejectsAtRegistration()
     {
@@ -209,12 +169,6 @@ public class RegisterClientHandlerIntegrationTests
         Assert.Contains(ResponseTypes.Token, error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Once the host opts into Implicit Flow, the same registration that was rejected in
-    /// <see cref="HandleAsync_TokenResponseType_WithoutEnableImplicitFlow_RejectsAtRegistration"/>
-    /// must now succeed. Locks the symmetric «opt-in surface flows through to
-    /// registration-time gating» contract.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_TokenResponseType_WithEnableImplicitFlow_Succeeds()
     {
@@ -231,13 +185,6 @@ public class RegisterClientHandlerIntegrationTests
             $"Expected success but got error: {(result.TryGetFailure(out var err) ? err.ErrorDescription : "<unknown>")}");
     }
 
-    /// <summary>
-    /// The same opt-in story for ROPC: without <c>EnablePasswordGrant()</c>, registration
-    /// with <c>grant_types=["password"]</c> alongside the default Code Flow response_types
-    /// is rejected. The grant lives at the token endpoint and isn't tied to a response_type,
-    /// so this exercises <c>SupportedGrantTypeValidator</c> independently of the response-
-    /// type gate.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_PasswordGrant_WithoutEnablePasswordGrant_RejectsAtRegistration()
     {
@@ -254,11 +201,6 @@ public class RegisterClientHandlerIntegrationTests
         Assert.Contains(GrantTypes.Password, error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Symmetric to <see cref="HandleAsync_PasswordGrant_WithoutEnablePasswordGrant_RejectsAtRegistration"/>:
-    /// with the host opted into ROPC, the password grant is
-    /// supported and registration succeeds end-to-end through the full handler pipeline.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_PasswordGrant_WithEnablePasswordGrant_Succeeds()
     {
@@ -276,12 +218,7 @@ public class RegisterClientHandlerIntegrationTests
             $"Expected success but got error: {(result.TryGetFailure(out var err) ? err.ErrorDescription : "<unknown>")}");
     }
 
-    /// <summary>
-    /// RFC 9449 Section 5.2: a registration request carrying <c>dpop_bound_access_tokens=true</c>
-    /// must round-trip into the persisted
-    /// <see cref="Abblix.Oidc.Server.Features.ClientInformation.ClientInfo.RequireDPoP"/> flag and be echoed on the success
-    /// response (RFC 7591 Section 3.2.1) so the client can confirm the binding.
-    /// </summary>
+    // RFC 9449 section 5.2 defines dpop_bound_access_tokens, echoed back per RFC 7591 section 3.2.1.
     [Fact]
     public async Task HandleAsync_DpopBoundAccessTokensTrue_RoundTripsAndEchoes()
     {
@@ -302,10 +239,7 @@ public class RegisterClientHandlerIntegrationTests
         Assert.True(stored.RequireDPoP);
     }
 
-    /// <summary>
-    /// RFC 9449 section 5.2: when the client metadata omits <c>dpop_bound_access_tokens</c>, the
-    /// effective value is <c>false</c>. Locks the default-on-omission contract end-to-end.
-    /// </summary>
+    // RFC 9449 section 5.2: an omitted dpop_bound_access_tokens is false.
     [Fact]
     public async Task HandleAsync_DpopBoundAccessTokensOmitted_DefaultsFalse()
     {
@@ -323,14 +257,8 @@ public class RegisterClientHandlerIntegrationTests
         Assert.False(stored.RequireDPoP);
     }
 
-    /// <summary>
-    /// RFC 9700 section 2.1.1 requires an authorization server to enforce PKCE for public clients, and this server
-    /// requires it of every client that can receive a code. A registration request that says nothing about
-    /// <c>pkce_required</c> must therefore leave the stored client on the server's own default rather than
-    /// carrying a weaker one in from the request model: the flag is nullable precisely so that "not stated"
-    /// stays distinguishable from "stated false", and a non-null default on the request would be copied onto
-    /// the client and silently win.
-    /// </summary>
+    // RFC 9700 section 2.1.1 requires PKCE for public clients. pkce_required is nullable so that an omitted value
+    // is not copied onto the client over the server's default.
     [Fact]
     public async Task HandleAsync_PkceRequiredOmitted_StoredClientStillRequiresPkce()
     {
@@ -347,12 +275,6 @@ public class RegisterClientHandlerIntegrationTests
         Assert.True(stored.PkceRequired is null or true);
     }
 
-    /// <summary>
-    /// The counterpart of <see cref="HandleAsync_PkceRequiredOmitted_StoredClientStillRequiresPkce"/>: a
-    /// registration request that explicitly opts out still opts out,
-    /// so the nullable default restores the server's own value without taking the choice away from a client
-    /// that states one.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_PkceRequiredFalse_StoredClientOptsOut()
     {
@@ -372,13 +294,7 @@ public class RegisterClientHandlerIntegrationTests
         Assert.False(stored.PkceRequired);
     }
 
-    /// <summary>
-    /// RFC 7591 section 3.2.1: the registration response echoes registered client metadata so the
-    /// client can confirm what was stored without a follow-up read. Locks that the
-    /// extended echo (added alongside DPoP) actually surfaces a representative subset of
-    /// fields - <c>redirect_uris</c>, <c>token_endpoint_auth_method</c>, and the
-    /// DPoP-binding flag - rather than only the minimal pre-extension surface.
-    /// </summary>
+    // RFC 7591 section 3.2.1: the registration response echoes the registered client metadata.
     [Fact]
     public async Task HandleAsync_RegistrationResponse_EchoesRegisteredMetadata()
     {
@@ -396,10 +312,7 @@ public class RegisterClientHandlerIntegrationTests
         Assert.True(success.Metadata.DpopBoundAccessTokens);
     }
 
-    /// <summary>
-    /// RFC 9701 section 6: the registration response echoes a registered <c>introspection_signed_response_alg</c>, while a
-    /// client that did not register one (the implicit <c>none</c> default) gets no such field in the response.
-    /// </summary>
+    // RFC 9701 section 6: introspection_signed_response_alg is echoed only when registered, the default none omitted.
     [Fact]
     public async Task HandleAsync_RegistrationResponse_EchoesIntrospectionSignedResponseAlg()
     {
@@ -415,11 +328,7 @@ public class RegisterClientHandlerIntegrationTests
         Assert.Null(registeredDefault.Metadata.IntrospectionSignedResponseAlg);
     }
 
-    /// <summary>
-    /// RFC 9126 section 6 / RFC 9101 section 10.5 / RFC 8705 section 3.4: the per-client FAPI-grade enforcement flags
-    /// round-trip through registration into the stored ClientInfo and are echoed on the response
-    /// (RFC 7591 section 3.2.1).
-    /// </summary>
+    // RFC 9126 section 6, RFC 9101 section 10.5, RFC 8705 section 3.4: the per-client enforcement flags.
     [Fact]
     public async Task HandleAsync_FapiEnforcementFlags_RoundTripAndEcho()
     {
@@ -448,13 +357,6 @@ public class RegisterClientHandlerIntegrationTests
         Assert.True(stored.TlsClientCertificateBoundAccessTokens);
     }
 
-    /// <summary>
-    /// RFC 7591 section 3: with the initial access token gate enabled, a client presenting a token minted
-    /// by this server's own <see cref="IInitialAccessTokenService"/> must be allowed to register.
-    /// The minted token carries no <c>aud</c> (registration authorizes at the issuer itself), so this
-    /// exercises the mint-side and validate-side option sets composing end to end: the validator must
-    /// not require an audience the mint deliberately omits.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_WithMintedInitialAccessToken_Succeeds()
     {
@@ -484,10 +386,6 @@ public class RegisterClientHandlerIntegrationTests
         responseTypes: [],
         grantTypes: [GrantTypes.ClientCredentials]);
 
-    /// <summary>
-    /// A registration the host's grant types refuse costs the server no fetch of what it names: the sector identifier
-    /// document a pairwise client points at is not requested.
-    /// </summary>
     [Fact]
     public async Task ARegistrationTheHostsGrantTypesRefuse_MakesNoOutboundRequest()
     {
@@ -507,10 +405,7 @@ public class RegisterClientHandlerIntegrationTests
         Assert.Equal(0, fetches.Count);
     }
 
-    /// <summary>
-    /// The same registration within the host's grant types reaches the sector identifier fetch, so the test above
-    /// counts the fetch a refusal saves.
-    /// </summary>
+    // The control for ARegistrationTheHostsGrantTypesRefuse_MakesNoOutboundRequest: here the fetch happens.
     [Fact]
     public async Task ARegistrationWithinTheHostsGrantTypes_FetchesItsSectorIdentifier()
     {
@@ -530,9 +425,6 @@ public class RegisterClientHandlerIntegrationTests
         Assert.Equal(1, fetches.Count);
     }
 
-    /// <summary>
-    /// Counts the fetches asked of it and answers each with a refusal.
-    /// </summary>
     private sealed class CountingFetcher : ISecureHttpFetcher
     {
         private int _count;
@@ -547,10 +439,6 @@ public class RegisterClientHandlerIntegrationTests
         }
     }
 
-    /// <summary>
-    /// While anybody may register and the host keeps the default grant types, a client asking for a grant no end user
-    /// takes part in is refused by the pipeline a host invokes.
-    /// </summary>
     [Fact]
     public async Task AMachineClient_RegisteringOpenlyUnderTheDefaultGrantTypes_IsRefused()
     {
@@ -564,10 +452,6 @@ public class RegisterClientHandlerIntegrationTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, error.Error);
     }
 
-    /// <summary>
-    /// While the host lists no resources, a registered client may get an access token for no resource, and the
-    /// response says so.
-    /// </summary>
     [Fact]
     public async Task AClientRegisteringOpenlyUnderTheDefaultResources_IsAllowedNoResource()
     {
@@ -583,9 +467,6 @@ public class RegisterClientHandlerIntegrationTests
         Assert.False(client.MayGetTokenFor(new Uri("https://orders.example.com")));
     }
 
-    /// <summary>
-    /// A host naming the grant types decides them under open registration too.
-    /// </summary>
     [Fact]
     public async Task AMachineClient_RegisteringOpenlyWithinTheHostsSet_IsRegistered()
     {
@@ -600,9 +481,6 @@ public class RegisterClientHandlerIntegrationTests
             $"Expected success but got error: {(result.TryGetFailure(out var err) ? err.ErrorDescription : "<unknown>")}");
     }
 
-    /// <summary>
-    /// <paramref name="request"/> carrying an initial access token the tenant of <paramref name="provider"/> issued.
-    /// </summary>
     private static async Task<ClientRegistrationRequest> WithInitialAccessToken(
         IServiceProvider provider,
         ClientRegistrationRequest request)
@@ -618,18 +496,11 @@ public class RegisterClientHandlerIntegrationTests
         };
     }
 
-    /// <summary>
-    /// The settings for new clients have one place, <see cref="OidcOptions.NewClientOptions"/>: the server registers no
-    /// service of their own a host could set without effect.
-    /// </summary>
+    // A NewClientOptions service would let a host set values with no effect: OidcOptions holds the one place.
     [Fact]
     public void TheSettingsForNewClients_AreNoServiceOfTheirOwn()
         => Assert.Null(BuildProvider().GetService<NewClientOptions>());
 
-    /// <summary>
-    /// A client presenting an initial access token is held to the host's grant types as any other: under the default
-    /// list, the authorization code and the refresh token, a machine client is refused.
-    /// </summary>
     [Fact]
     public async Task AMachineClient_RegisteringWithAnInitialAccessTokenUnderTheDefaultGrantTypes_IsRefused()
     {
@@ -643,9 +514,6 @@ public class RegisterClientHandlerIntegrationTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, error.Error);
     }
 
-    /// <summary>
-    /// The same client registers with an initial access token once the host lists its grant.
-    /// </summary>
     [Fact]
     public async Task AMachineClient_RegisteringWithAnInitialAccessTokenWithinTheHostsSet_IsRegistered()
     {
@@ -663,10 +531,6 @@ public class RegisterClientHandlerIntegrationTests
             $"Expected success but got error: {(result.TryGetFailure(out var err) ? err.ErrorDescription : "<unknown>")}");
     }
 
-    /// <summary>
-    /// A client registering with an initial access token and naming no resource is given the host's list, empty by
-    /// default, so it may get an access token for no resource.
-    /// </summary>
     [Fact]
     public async Task AClientRegisteringWithAnInitialAccessTokenUnderTheDefaultResources_IsAllowedNoResource()
     {
@@ -683,11 +547,6 @@ public class RegisterClientHandlerIntegrationTests
         Assert.False(client.MayGetTokenFor(new Uri("https://orders.example.com")));
     }
 
-    /// <summary>
-    /// OIDC Core section 10.1: HS* signing keys on the client_secret, which this server stores only as a
-    /// hash - registration asking for an HMAC-signed id_token must be rejected at DCR time instead
-    /// of failing with a server error on the first issued token.
-    /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.HS256)]
     [InlineData(SigningAlgorithms.HS512)]
@@ -704,12 +563,8 @@ public class RegisterClientHandlerIntegrationTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, error.Error);
     }
 
-    /// <summary>
-    /// RFC 7591 section 3.2.1: the response carries grant_types, response_types and scope read back from
-    /// the stored registration. Without them a client cannot learn the server-assigned defaults
-    /// (authorization_code / code) when its request omitted these fields - the DCR conformance
-    /// profile checks exactly this.
-    /// </summary>
+    // RFC 7591 section 3.2.1: grant_types, response_types and scope are read back from the stored registration,
+    // so a client learns the server-assigned defaults.
     [Fact]
     public async Task HandleAsync_RegistrationResponse_EchoesGrantResponseTypesAndScope()
     {

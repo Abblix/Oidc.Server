@@ -20,10 +20,8 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// A removal (RFC 7592 section 2.3) takes the registration the request was authenticated against, and nothing
-/// else: one rotated or removed meanwhile is not reported as removed.
-/// </summary>
+// RFC 7592 section 2.3: a removal takes only the registration the request was authenticated against, so one
+// rotated or removed meanwhile is not reported as removed.
 public class RemoveClientRequestProcessorTests
 {
     private static readonly RegisteredClient Client = new(new ClientInfo("client-1"), "jti-current");

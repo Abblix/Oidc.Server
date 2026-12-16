@@ -18,12 +18,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// Locks <see cref="SupportedGrantTypeValidator"/> against the registration-time gap it
-/// closes: client registration must surface <c>invalid_client_metadata</c> when
-/// <c>grant_types</c> include grants the server doesn't support - including the
-/// <c>implicit</c> grant when <c>EnableImplicitFlow()</c> hasn't been called.
-/// </summary>
 public class SupportedGrantTypeValidatorTests
 {
     private static IGrantTypeInformer Informer(params string[] grantTypes) =>
@@ -42,10 +36,6 @@ public class SupportedGrantTypeValidatorTests
         return new ClientRegistrationValidationContext(request);
     }
 
-    /// <summary>
-    /// Default server (only Authorization Code Flow) accepts the default
-    /// <c>authorization_code</c> grant.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_DefaultServer_AcceptsAuthorizationCodeGrant()
     {
@@ -56,10 +46,6 @@ public class SupportedGrantTypeValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Without <c>EnableImplicitFlow()</c> no informer advertises <c>implicit</c> - a client
-    /// registering it must be rejected at registration time.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ImplicitFlowDisabled_RejectsImplicitGrant()
     {
@@ -72,10 +58,6 @@ public class SupportedGrantTypeValidatorTests
         Assert.Contains(GrantTypes.Implicit, result.ErrorDescription);
     }
 
-    /// <summary>
-    /// With <c>EnableImplicitFlow()</c> the authorization endpoint contributes
-    /// <c>implicit</c>; registration is accepted.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ImplicitFlowEnabled_AcceptsImplicitGrant()
     {
@@ -86,10 +68,6 @@ public class SupportedGrantTypeValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Without <c>EnablePasswordGrant()</c> the password grant is absent from the token
-    /// endpoint - registration must reject it. Symmetric to the implicit case.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_PasswordGrantNotEnabled_RejectsPasswordGrant()
     {
@@ -102,9 +80,6 @@ public class SupportedGrantTypeValidatorTests
         Assert.Contains(GrantTypes.Password, result.ErrorDescription);
     }
 
-    /// <summary>
-    /// When the token endpoint advertises a grant, registering it is accepted.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_PasswordGrantEnabled_AcceptsPasswordGrant()
     {
@@ -115,11 +90,7 @@ public class SupportedGrantTypeValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// The validator unions multiple <see cref="IGrantTypeInformer"/> contributions - exactly
-    /// the aggregate the discovery endpoint exposes. Implicit can come from one informer,
-    /// authorization_code from another, and both register cleanly.
-    /// </summary>
+    // The informers' grant types are unioned, the aggregate discovery publishes
     [Fact]
     public async Task ValidateAsync_MultipleInformers_UnionedAndAccepted()
     {
@@ -135,10 +106,6 @@ public class SupportedGrantTypeValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// A registration request with one supported and one unsupported grant is rejected, and
-    /// the error message names the unsupported one.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_MixedGrants_RejectsAndNamesUnsupported()
     {
@@ -154,10 +121,7 @@ public class SupportedGrantTypeValidatorTests
         Assert.DoesNotContain(GrantTypes.AuthorizationCode, result.ErrorDescription);
     }
 
-    /// <summary>
-    /// Empty <c>grant_types</c> array - nothing to gate - passes (other validators handle
-    /// the «must be specified» rule, this one is purely about server support).
-    /// </summary>
+    // An empty grant_types passes: this validator judges server support only
     [Fact]
     public async Task ValidateAsync_EmptyGrantTypes_Passes()
     {

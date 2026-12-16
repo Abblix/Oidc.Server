@@ -21,11 +21,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// Verifies <see cref="RegistrationAccessTokenValidator"/> answers with the jti of a registration access token
-/// valid for the client, which the endpoint then matches against its registration (RFC 7592 section 5), and
-/// refuses a token that names another client or carries no jti to match.
-/// </summary>
 public class RegistrationAccessTokenValidatorTests
 {
     private const string ClientId = "client-1";
@@ -68,10 +63,7 @@ public class RegistrationAccessTokenValidatorTests
         Assert.Equal("jti-current", tokenId);
     }
 
-    /// <summary>
-    /// RFC 9110 section 11.1 identifies the scheme by a case-insensitive token, so the scheme in another case
-    /// carries the same token.
-    /// </summary>
+    // RFC 9110 section 11.1: the authentication scheme is case-insensitive.
     [Fact]
     public async Task AValidToken_UnderTheSchemeInAnotherCase_AnswersWithItsJti()
     {
@@ -84,11 +76,8 @@ public class RegistrationAccessTokenValidatorTests
         Assert.Equal("jti-current", tokenId);
     }
 
-    /// <summary>
-    /// RFC 6750 section 3.1: a request that "lacks any authentication information (e.g., the client was unaware that
-    /// authentication is necessary or attempted using an unsupported authentication method)" is answered with no error
-    /// code, which the marker tells the challenge builder. Nothing is validated, so the strict validator is not called.
-    /// </summary>
+    // RFC 6750 section 3.1: a request that "lacks any authentication information" gets no error code, which the
+    // marker tells the challenge builder.
     [Theory]
     [InlineData(null, null)]
     [InlineData(TokenTypes.Basic, "credentials")]
@@ -104,10 +93,7 @@ public class RegistrationAccessTokenValidatorTests
         Assert.IsType<MissingAuthenticationError>(error);
     }
 
-    /// <summary>
-    /// RFC 6750 section 2.1: the scheme alone is not the credentials it defines, a malformed request section 3.1 names
-    /// invalid_request.
-    /// </summary>
+    // RFC 6750 section 3.1: the Bearer scheme without a token is a malformed request, invalid_request.
     [Fact]
     public async Task TheBearerSchemeWithoutAToken_IsAnInvalidRequest()
     {
@@ -120,9 +106,6 @@ public class RegistrationAccessTokenValidatorTests
         Assert.IsType<BearerRequestError>(error);
     }
 
-    /// <summary>
-    /// A token without a jti binds to no registration, so it manages none.
-    /// </summary>
     [Fact]
     public async Task ATokenWithoutAJti_IsRejected()
     {
@@ -134,12 +117,7 @@ public class RegistrationAccessTokenValidatorTests
         Assert.Equal(ErrorCodes.InvalidToken, error.Error);
     }
 
-    /// <summary>
-    /// The token is bound to the registration it names, and presenting it against another is refused. The
-    /// binding rests on the subject: the audience names this server and reads the same on every registration
-    /// access token, so it cannot say which registration this one is about. Nothing tested this before, so the
-    /// binding could have been dropped without a red run.
-    /// </summary>
+    // The binding rests on the subject: the audience is the same on every registration access token.
     [Fact]
     public async Task ATokenIssuedForAnotherClient_IsRejected()
     {
@@ -150,10 +128,6 @@ public class RegistrationAccessTokenValidatorTests
         Assert.True(result.TryGetFailure(out _));
     }
 
-    /// <summary>
-    /// Only a registration access token manages a registration: the validator is asked for exactly that type, and
-    /// its refusal of another one, such as an access token this server issued, reaches the caller.
-    /// </summary>
     [Fact]
     public async Task ATokenOfAnotherType_IsRejected()
     {

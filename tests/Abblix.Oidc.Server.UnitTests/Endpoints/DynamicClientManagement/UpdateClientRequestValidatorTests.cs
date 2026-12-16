@@ -21,9 +21,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// An update keeps the sector the pairwise subjects of the client's end users are computed under.
-/// </summary>
 public class UpdateClientRequestValidatorTests
 {
     private const string ClientId = "client";
@@ -48,10 +45,8 @@ public class UpdateClientRequestValidatorTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// RFC 7592 section 2.2: the body's client_id "MUST be the same as its currently issued client identifier". An
-    /// invalid field is answered with the RFC 7591 section 3.2.2 errors, which give a request as such no code.
-    /// </summary>
+    // RFC 7592 section 2.2: client_id "MUST be the same as its currently issued client identifier", and an
+    // invalid field is answered with the RFC 7591 section 3.2.2 errors, which give a request as such no code.
     [Theory]
     [InlineData("another-client")]
     [InlineData(null)]
@@ -67,11 +62,8 @@ public class UpdateClientRequestValidatorTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, error.Error);
     }
 
-    /// <summary>
-    /// The metadata is judged as an update of the very registration the request was authenticated against, the one
-    /// the update is built from and written over, so a change the host makes to the client meanwhile cannot have the
-    /// update judged under one security profile and stored under another.
-    /// </summary>
+    // Judged on the authenticated registration, so a host change meanwhile cannot have the update judged under one
+    // security profile and stored under another.
     [Fact]
     public async Task AnUpdate_IsJudgedOnTheRegistrationItWasAuthenticatedAgainst()
     {
@@ -85,10 +77,7 @@ public class UpdateClientRequestValidatorTests
         Assert.Same(valid.Client.ClientInfo, judged?.StoredClient);
     }
 
-    /// <summary>
-    /// The update is built from the metadata as the pipeline leaves it, the values a step completes where the client
-    /// named none included, not from the request as it arrived.
-    /// </summary>
+    // The update is built from the metadata as the pipeline leaves it, values a step completes included.
     [Fact]
     public async Task AnUpdate_CarriesTheMetadataAsThePipelineLeftIt()
     {
