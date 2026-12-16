@@ -89,6 +89,18 @@ public class CertificateForwardingExtensionsTests
     }
 
     [Fact]
+    public void A_url_encoded_pem_header_yields_the_very_certificate_it_carried()
+    {
+        // nginx ssl_client_escaped_cert percent-encodes the PEM, so the BEGIN marker has %20 for its space.
+        using var certificate = CreateCertificate();
+
+        var parsed = ConverterOf()(Uri.EscapeDataString(certificate.ExportCertificatePem()));
+
+        Assert.NotNull(parsed);
+        Assert.Equal(certificate.Thumbprint, parsed.Thumbprint);
+    }
+
+    [Fact]
     public void Base64_stripped_of_its_padding_is_still_accepted()
     {
         // Padding is routinely dropped in transit. Rejecting an unpadded value would lock out a correctly
