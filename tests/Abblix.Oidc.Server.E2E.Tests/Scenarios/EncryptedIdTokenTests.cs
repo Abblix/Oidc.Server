@@ -18,7 +18,7 @@ using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// PBES2 has no scenario here by construction: client metadata carries no password channel
+// PBES2 has no scenario here by construction: client metadata carries no password channel.
 public class EncryptedIdTokenTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

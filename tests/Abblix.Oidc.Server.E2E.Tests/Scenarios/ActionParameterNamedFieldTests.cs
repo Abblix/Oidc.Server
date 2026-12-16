@@ -99,7 +99,7 @@ public class ActionParameterNamedFieldTests(TestFactory factory) : TestBase(fact
     }
 
     // Every field may be absent here, so the resource is unregistered: the request is refused
-    // when the field is read, and answered with a code if the extra field hid it
+    // when the field is read, and answered with a code if the extra field hid it.
     [Theory]
     [InlineData("deviceAuthorizationRequest")]
     [InlineData("clientRequest")]
@@ -146,7 +146,7 @@ public class ActionParameterNamedFieldTests(TestFactory factory) : TestBase(fact
             HttpStatusCode.SeeOther);
     }
 
-    // The userinfo request reads no client field, so only the name of its own model is a row
+    // The userinfo request reads no client field, so only the name of its own model is a row.
     [Fact]
     public async Task UserInfo_request_with_a_field_named_after_its_action_parameter_is_answered_as_without_it()
     {
@@ -165,7 +165,7 @@ public class ActionParameterNamedFieldTests(TestFactory factory) : TestBase(fact
             HttpStatusCode.OK);
     }
 
-    // The hint is no token, so it is refused; a field hiding it would ask the user to confirm instead
+    // The hint is no token, so it is refused; a field hiding it would ask the user to confirm instead.
     [Fact]
     public async Task End_session_request_with_a_field_named_after_its_action_parameter_is_answered_as_without_it()
     {

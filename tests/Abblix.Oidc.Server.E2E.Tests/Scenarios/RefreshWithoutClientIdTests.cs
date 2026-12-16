@@ -130,7 +130,7 @@ public class RefreshWithoutClientIdTests(TestFactory factory) : TestBase(factory
             BaseAddress = TestServerAddress.BaseAddress,
         });
 
-    // OAuth 2.1 section 4.3.1 has a public client's refresh tokens rotated or sender-constrained, hence rotation here
+    // OAuth 2.1 section 4.3.1 has a public client's refresh tokens rotated or sender-constrained, hence rotation here.
     private WebApplicationFactory<Program> Host()
         => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.PostConfigure<TestTenantSettings>(tenant =>

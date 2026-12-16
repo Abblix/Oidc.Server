@@ -58,7 +58,7 @@ public class ClientMetadataBodyAfterTheTokenTests(TestFactory factory) : TestBas
         [
             NotJson, RedirectUrisNotAnArray, TextPlain, NoMediaType, NotAMediaType, UndecodableCharset,
 #if !MINIMAL_API_TRANSPORT
-            // The Minimal API host leaves the bound to the server, which the in-memory test server does not enforce
+            // The Minimal API host leaves the bound to the server, which the in-memory test server does not enforce.
             DeclaredOverTheBound, ChunkedOverTheBound,
 #endif
         ];
@@ -151,7 +151,7 @@ public class ClientMetadataBodyAfterTheTokenTests(TestFactory factory) : TestBas
 
             case InvalidToken:
                 // RFC 6750 section 3.1: an invalid token is answered 401 whatever the body beside it,
-                // with the error carried by the challenge alone
+                // with the error carried by the challenge alone.
                 Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{(int)response.StatusCode}: {raw}");
                 Assert.Empty(raw);
                 ChallengeAssert.Carries(
@@ -174,7 +174,7 @@ public class ClientMetadataBodyAfterTheTokenTests(TestFactory factory) : TestBas
     }
 
     // A media type the metadata is not read in is refused unread, even where the JSON reader takes it:
-    // read ahead of the token, it would be parsed for a caller with none
+    // read ahead of the token, it would be parsed for a caller with none.
     [Fact]
     public async Task A_body_of_another_media_type_is_never_read()
     {

@@ -54,7 +54,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, bearerError: ErrorCodes.InvalidToken);
     }
 
-    // RFC 6750 section 2.2 sends a bearer token in the body, so refusing that access_token is a Bearer failure
+    // RFC 6750 section 2.2 sends a bearer token in the body, so refusing that access_token is a Bearer failure.
     [Fact]
     public async Task A_bearer_token_in_the_body_failure_carries_the_error_on_the_bearer_challenge()
     {
@@ -86,7 +86,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, dpopError: ErrorCodes.InvalidDPoPProof);
     }
 
-    // RFC 9449 section 7.2: the resource "MUST reject a DPoP-bound access token received as a bearer token"
+    // RFC 9449 section 7.2: the resource "MUST reject a DPoP-bound access token received as a bearer token".
     [Fact]
     public async Task A_bound_token_sent_as_bearer_carries_the_error_on_the_bearer_challenge()
     {
@@ -100,7 +100,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, bearerError: ErrorCodes.InvalidToken);
     }
 
-    // RFC 6750 section 3.1: insufficient_scope "MAY include the "scope" attribute", which for UserInfo is openid
+    // RFC 6750 section 3.1: insufficient_scope "MAY include the "scope" attribute", which for UserInfo is openid.
     [Fact]
     public async Task A_token_without_openid_names_the_scope_on_the_bearer_challenge()
     {
@@ -118,7 +118,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, bearerError: ErrorCodes.InsufficientScope, bearerScope: Scopes.OpenId);
     }
 
-    // RFC 9449 section 7.2: a DPoP header beside an access_token parameter leaves the mechanism unestablished
+    // RFC 9449 section 7.2: a DPoP header beside an access_token parameter leaves the mechanism unestablished.
     [Fact]
     public async Task Two_schemes_at_once_carry_the_error_on_both_challenges()
     {
@@ -136,7 +136,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, dpopError: ErrorCodes.InvalidRequest, bearerError: ErrorCodes.InvalidRequest);
     }
 
-    // RFC 9449 Figure 19: a doubled Authorization header leaves the mechanism ambiguous, so both carry invalid_request
+    // RFC 9449 Figure 19: a doubled Authorization header leaves the mechanism ambiguous, so both carry invalid_request.
     [Theory]
     [InlineData(TokenTypes.Bearer, TokenTypes.DPoP, false)]
     [InlineData(TokenTypes.Bearer, TokenTypes.Bearer, false)]

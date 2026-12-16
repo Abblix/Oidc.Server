@@ -31,7 +31,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// RFC 9701 section 6: introspection_signed_response_alg defaults to RS256, and no key for it is answered 406
+// RFC 9701 section 6: introspection_signed_response_alg defaults to RS256, and no key for it is answered 406.
 public sealed class IntrospectionDefaultAlgorithmTests
 {
     private const string Host = "https://auth.example.com";
@@ -137,7 +137,7 @@ public sealed class IntrospectionDefaultAlgorithmTests
         Assert.Equal(SigningAlgorithms.RS256, header[JwtClaimTypes.Algorithm]!.GetValue<string>());
     }
 
-    // RFC 9701 section 6: no encryption by default, even for a client publishing a key that names no use
+    // RFC 9701 section 6: no encryption by default, even for a client publishing a key that names no use.
     [Fact]
     public async Task AClientPublishingAKey_WithoutRegisteredEncryption_GetsASignedJwt()
     {
@@ -181,7 +181,7 @@ public sealed class IntrospectionDefaultAlgorithmTests
             header[JwtClaimTypes.EncryptionAlgorithm]!.GetValue<string>());
     }
 
-    // RFC 9110 content negotiation: JSON is served where the caller accepts it; 406 is for a caller accepting JWT alone
+    // RFC 9110 content negotiation: JSON is served where the caller accepts it; 406 is for a caller accepting JWT alone.
     [Fact]
     public async Task ATenantWithoutAKeyForRs256_ServesJsonWhereTheCallerAcceptsIt()
     {
@@ -196,7 +196,7 @@ public sealed class IntrospectionDefaultAlgorithmTests
         Assert.Equal(System.Net.Mime.MediaTypeNames.Application.Json, response.Content.Headers.ContentType?.MediaType);
     }
 
-    // RFC 9110 section 12.4.2: the higher weight wins, and the JWT wins a tie
+    // RFC 9110 section 12.4.2: the higher weight wins, and the JWT wins a tie.
     [Theory]
     [InlineData(Json + ";q=1, " + Jwt + ";q=0.1", Json)]
     [InlineData(Jwt + ";q=1, " + Json + ";q=0.5", Jwt)]
@@ -236,7 +236,7 @@ public sealed class IntrospectionDefaultAlgorithmTests
         Assert.Equal(HttpStatusCode.NotAcceptable, response.StatusCode);
     }
 
-    // The server's own misconfiguration, so it is logged as an error although the caller is only answered 406
+    // The server's own misconfiguration, so it is logged as an error although the caller is only answered 406.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

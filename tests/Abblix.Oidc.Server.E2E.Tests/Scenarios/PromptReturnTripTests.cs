@@ -81,7 +81,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
             SignedInAt = AuthenticatedAt;
         }
 
-        // Picking a session signs it in again without authenticating: AuthenticatedAt stays
+        // Picking a session signs it in again without authenticating: AuthenticatedAt stays.
         public void PickAgain() => SignedInAt = TimeProvider.System.GetUtcNow();
     }
 
@@ -100,7 +100,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
 
         public void Give() => GivenAt = TimeProvider.System.GetUtcNow();
 
-        // A host records a refusal as an answer that grants nothing
+        // A host records a refusal as an answer that grants nothing.
         public void Refuse()
         {
             _refused = true;
@@ -114,7 +114,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         return (client, endUser, host);
     }
 
-    // Replaces the host's providers, as a host replacing its own does: prompt=consent keeps working over them
+    // Replaces the host's providers, as a host replacing its own does: prompt=consent keeps working over them.
     private (HttpClient Client, SignedInEndUser EndUser, RecordedConsents Consents, IDisposable Host) StartWithConsents()
     {
         var endUser = new SignedInEndUser();
@@ -198,7 +198,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         return idToken[IanaClaimTypes.AuthTime]!.GetValue<long>();
     }
 
-    // Unless told to answer at once, the end user first returns without answering and must reach the same page again
+    // Unless told to answer at once, the end user first returns without answering and must reach the same page again.
     private static Task<Uri> WalkPagesAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -262,7 +262,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         ($"{Prompts.Login} {Prompts.Login}", [LoginPath]),
     ];
 
-    // Half the rows return once without answering, alternating over walks and transports so each transport meets both
+    // Half the rows return once without answering, alternating over walks and transports so each transport meets both.
     public static TheoryData<string, string[], RequestTransport, bool> PromptWalksByTransport()
     {
         var data = new TheoryData<string, string[], RequestTransport, bool>();
@@ -389,7 +389,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(State, QueryValue(location, ResponseParameters.State));
     }
 
-    // PKCE is optional for this client, so the empty code_challenge is no challenge
+    // PKCE is optional for this client, so the empty code_challenge is no challenge.
     [Fact]
     public async Task EmptyCodeChallenge_InRequestObject_IssuesACodeExchangedWithoutAVerifier()
     {
@@ -438,7 +438,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
     }
 
-    // prompt order and repeats carry no meaning: the server shows account creation, then authentication, then consent
+    // prompt order and repeats carry no meaning: the server shows account creation, then authentication, then consent.
     [Theory]
     [InlineData($"{Prompts.Login} {Prompts.Login}", LoginPath)]
     [InlineData($"{Prompts.Login} {Prompts.Consent}", LoginPath)]
@@ -472,7 +472,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
     }
 
-    // OpenID Connect Core 1.0, section 3.1.2.1 refuses none beside another value
+    // OpenID Connect Core 1.0, section 3.1.2.1 refuses none beside another value.
     [Theory]
     [InlineData($"{Prompts.None} {Prompts.Login}")]
     [InlineData($"{Prompts.Consent} {Prompts.None}")]
@@ -490,7 +490,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(State, QueryValue(location, ResponseParameters.State));
     }
 
-    // Initiating User Registration via OpenID Connect 1.0, section 4.1: an unsupported value is a 400
+    // Initiating User Registration via OpenID Connect 1.0, section 4.1: an unsupported value is a 400.
     [Theory]
     [InlineData("unknown")]
     [InlineData("Login")]
@@ -509,7 +509,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Null(response.Headers.Location);
     }
 
-    // Pushed, the refusal comes from the pushed authorization endpoint itself (RFC 9126, section 2.3)
+    // Pushed, the refusal comes from the pushed authorization endpoint itself (RFC 9126, section 2.3).
     [Theory]
     [InlineData($"{Prompts.None} {Prompts.Login}")]
     [InlineData($"{Prompts.Consent} {Prompts.None}")]
@@ -565,7 +565,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
     }
 
-    // Without a session the end user still goes to account selection, where they reach one they are not signed in to
+    // Without a session the end user still goes to account selection, where they reach one they are not signed in to.
     [Fact]
     public async Task PromptSelectAccount_WithoutASession_SendsToSelectionThenIssuesCode()
     {
@@ -582,7 +582,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
     }
 
-    // Consent already granted does not answer prompt=consent
+    // Consent already granted does not answer prompt=consent.
     [Fact]
     public async Task PromptConsent_GivingConsentOnThePage_IssuesCode()
     {
@@ -657,7 +657,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, consent));
     }
 
-    // A new account is the one the end user picked, so creation answers account selection too
+    // A new account is the one the end user picked, so creation answers account selection too.
     [Fact]
     public async Task PromptCreateSelectAccount_IsAnsweredByCreation()
     {
@@ -738,7 +738,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         await WalkPagesAsync(client, discovery, sentTo, (LoginPath, endUser.SignInAgain));
     }
 
-    // Once the request moved on, the earlier request_uri must not let the browser come back past a later page
+    // Once the request moved on, the earlier request_uri must not let the browser come back past a later page.
     [Fact]
     public async Task PromptSelectAccountLogin_SelectionRequestUri_IsRefusedOnceRequestMovedOn()
     {
@@ -792,7 +792,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Null(response.Headers.Location);
     }
 
-    // RFC 7636, section 4.4.1 requires an authorization error response
+    // RFC 7636, section 4.4.1 requires an authorization error response.
     [Fact]
     public async Task UnsupportedCodeChallengeMethod_IsRefusedAtTheRedirectUri()
     {
@@ -850,7 +850,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidRequest, QueryValue(location, ResponseParameters.Error));
     }
 
-    // Pushed, it is refused by the pushed authorization endpoint itself (RFC 9126, section 2.3), issuing no request_uri
+    // Pushed, it is refused by the pushed authorization endpoint itself (RFC 9126, section 2.3), issuing no request_uri.
     [Fact]
     public async Task PromptNoneWithAnotherValue_InPushedRequestObject_IsRefusedWhenPushed()
     {
@@ -934,7 +934,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    // A trailing space separates no value, as in the query
+    // A trailing space separates no value, as in the query.
     [Fact]
     public async Task PromptWithTrailingSpaceInRequestObject_IsReadAsItsValueAlone()
     {
@@ -947,7 +947,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
             client, discovery, clientId, clientSecret, requestObject, pushed: false)));
     }
 
-    // RFC 9126 section 7.3: a pushed request_uri is used once
+    // RFC 9126 section 7.3: a pushed request_uri is used once.
     [Fact]
     public async Task PushedRequestObject_AfterCodeIsIssued_IsRefused()
     {
@@ -997,7 +997,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
     }
 
-    // A refresh of the login page makes a sibling request_uri, which ends with the flow
+    // A refresh of the login page makes a sibling request_uri, which ends with the flow.
     [Fact]
     public async Task PushedRequest_SiblingPageRequestUri_AfterCodeIsIssued_IsRefused()
     {
@@ -1021,7 +1021,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
     }
 
-    // A refresh or the back button presents the pushed request_uri again
+    // A refresh or the back button presents the pushed request_uri again.
     [Fact]
     public async Task PushedRequest_AfterReturnWithoutSigningIn_IsStillUsable()
     {
@@ -1038,7 +1038,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(LoginPath, PathOf(await RedirectOf(client, pushedUri)));
     }
 
-    // The pushed request_uri is carried across the merge of the request object and consumed with the code
+    // The pushed request_uri is carried across the merge of the request object and consumed with the code.
     [Fact]
     public async Task PushedRequestObject_ThroughLoginPage_AfterCodeIsIssued_IsRefused()
     {

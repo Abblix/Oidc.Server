@@ -43,7 +43,7 @@ public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
     public async Task UserInfo_dpop_bound_token_presented_as_bearer_is_rejected()
     {
         // RFC 9449 section 7.2: a DPoP-bound token received as bearer MUST be rejected, and section 7.1
-        // asks for a WWW-Authenticate: DPoP challenge
+        // asks for a WWW-Authenticate: DPoP challenge.
         using var proofKey = new DPoPProofGenerator();
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
@@ -60,7 +60,7 @@ public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
     public async Task UserInfo_unbound_token_presented_as_dpop_is_rejected()
     {
         // Not a spec MUST: a token with no cnf.jkt is refused over DPoP, so a Bearer-issued token cannot
-        // pass as DPoP and slip past policy keyed on the presentation mode
+        // pass as DPoP and slip past policy keyed on the presentation mode.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -93,7 +93,7 @@ public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
         var accessToken = await ObtainDPoPBoundAccessTokenAsync(client, discovery, bindingKey);
 
         // The attacker holds the token but not its private key. RFC 9449 section 7.1: the 401 SHOULD carry
-        // a WWW-Authenticate: DPoP challenge
+        // a WWW-Authenticate: DPoP challenge.
         var attackerProof = attackerKey.BuildProof(
             HttpMethods.Get, discovery.UserInfoEndpoint!, accessToken: accessToken);
 
@@ -104,7 +104,7 @@ public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
         Assert.Contains(response.Headers.WwwAuthenticate, h => h.Scheme == TokenTypes.DPoP);
     }
 
-    // UserInfo reads client parameters from the form only, so a repeated one in a GET query repeats nothing
+    // UserInfo reads client parameters from the form only, so a repeated one in a GET query repeats nothing.
     [Fact]
     public async Task UserInfo_client_parameters_in_the_query_are_not_read()
     {

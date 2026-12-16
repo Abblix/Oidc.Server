@@ -156,12 +156,12 @@ public class OfflineAccessTests(TestFactory factory) : TestBase(factory)
             registered[RequestMembers.OfflineAccess].Deserialize<OfflineAccess>());
     }
 
-    // Waiving prompt=consent is the host's statement about a client, not the client's own
+    // Waiving prompt=consent is the host's statement about a client, not the client's own.
     [Fact]
     public Task AClientRegisteringItself_AskingForOfflineAccessWithoutConsentPrompt_IsRefused()
         => AssertRegistrationRefusedAsync(JsonSerializer.SerializeToNode(OfflineAccess.Allowed));
 
-    // A number or a list of names reads into a value the enumeration does not name
+    // A number or a list of names reads into a value the enumeration does not name.
     [Theory]
     [InlineData("7")]
     [InlineData("\"7\"")]
@@ -210,7 +210,7 @@ public class OfflineAccessTests(TestFactory factory) : TestBase(factory)
             [ClientRequest.Parameters.ClientId] = clientId,
         });
 
-    // Resolved against the test server, so a page on it and the client's redirect URI read the same way
+    // Resolved against the test server, so a page on it and the client's redirect URI read the same way.
     private static async Task<Uri> RedirectOf(HttpClient client, Uri uri)
     {
         var response = await client.GetAsync(uri, TestContext.Current.CancellationToken);

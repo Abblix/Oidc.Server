@@ -15,7 +15,7 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 9700 response mode downgrade: a client pinned to form_post must never get its code through a browser URL
+// RFC 9700 response mode downgrade: a client pinned to form_post must never get its code through a browser URL.
 public class ResponseModeRestrictionTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

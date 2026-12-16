@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// A served tenant listed as a trusted issuer is never trusted, since its revoked tokens would pass
+// A served tenant listed as a trusted issuer is never trusted, since its revoked tokens would pass.
 public sealed class TrustedTenantIssuerTests
 {
     private const string Host = "https://auth.example.com";

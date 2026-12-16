@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 8414 section 3 lets the metadata also be published under the oauth-authorization-server well-known suffix
+// RFC 8414 section 3 lets the metadata also be published under the oauth-authorization-server well-known suffix.
 public class OAuthMetadataEndpointTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]

@@ -15,7 +15,7 @@ using OpenTelemetry.Logs;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-// Records are copied as each ends, since the logging bridge reuses a record once its processors have seen it
+// Records are copied as each ends, since the logging bridge reuses a record once its processors have seen it.
 public sealed class OwnTraceEvents(ActivityTraceId trace) : BaseProcessor<LogRecord>
 {
     private readonly ConcurrentQueue<Event> _events = new();

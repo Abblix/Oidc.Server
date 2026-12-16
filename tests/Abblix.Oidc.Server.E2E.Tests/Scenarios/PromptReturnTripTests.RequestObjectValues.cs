@@ -90,7 +90,7 @@ public partial class PromptReturnTripTests
         Assert.Equal(error, await ErrorOfAsync(viaObject));
     }
 
-    // Described by the parameter's name in the characters RFC 6749 allows, never by the value the client wrote
+    // Described by the parameter's name in the characters RFC 6749 allows, never by the value the client wrote.
     [Theory]
     [InlineData(AuthorizationRequest.Parameters.ResponseMode, "query\t")]
     [InlineData(AuthorizationRequest.Parameters.Prompt, "login\t")]

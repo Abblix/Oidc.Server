@@ -28,7 +28,7 @@ using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // The request does not name the client's method, so both assertion authenticators are asked,
-// and the assertion is answered by the one its signature belongs to
+// and the assertion is answered by the one its signature belongs to.
 public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase(factory)
 {
     private const string PrivateKeyJwtClient = "private_key_jwt";
@@ -75,7 +75,7 @@ public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase
         Assert.DoesNotContain(warnings, entry => entry.Category == otherCategory);
     }
 
-    // Were neither authenticator to answer it, the refusal would read as a request with no credential
+    // Were neither authenticator to answer it, the refusal would read as a request with no credential.
     [Theory]
     [InlineData(PrivateKeyJwtClient, OwnSecret)]
     [InlineData(ClientSecretJwtClient, OwnKey)]
@@ -89,7 +89,7 @@ public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase
             entry => entry.Category == PrivateKeyJwtCategory || entry.Category == ClientSecretJwtCategory);
     }
 
-    // private_key_jwt reads an algorithm neither method signs with: client_secret_jwt claims HS alone
+    // private_key_jwt reads an algorithm neither method signs with: client_secret_jwt claims HS alone.
     [Theory]
     [InlineData(PrivateKeyJwtClient, Unsigned)]
     [InlineData(PrivateKeyJwtClient, UnknownAlgorithm)]

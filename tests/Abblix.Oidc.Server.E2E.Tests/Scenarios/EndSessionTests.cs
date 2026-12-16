@@ -30,7 +30,7 @@ using RegistrationResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationR
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // The end-session endpoint sends the browser to a URI the caller names, so following a target the
-// client never registered would make the issuer's domain an open redirector
+// client never registered would make the issuer's domain an open redirector.
 public class EndSessionTests(TestFactory factory) : TestBase(factory)
 {
     [SuppressMessage("Minor Code Smell", "S1075",
@@ -69,7 +69,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    // Refused rather than dropped: dropping it would end the session as if no target had been named
+    // Refused rather than dropped: dropping it would end the session as if no target had been named.
     [Fact]
     public async Task A_post_logout_redirect_uri_that_is_not_a_uri_is_refused()
     {
@@ -91,7 +91,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task A_registered_post_logout_redirect_uri_is_honoured()
     {
-        // The accept side: a server that redirected nowhere at all would pass the rejection tests too
+        // The accept side: a server that redirected nowhere at all would pass the rejection tests too.
         await using var host = CreateOwnHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -113,7 +113,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     public async Task State_is_echoed_back_to_the_post_logout_redirect_target()
     {
         // Without the echoed state a client cannot tell its own logout from a forged arrival at the landing
-        // page, which is a logout CSRF
+        // page, which is a logout CSRF.
         await using var host = CreateOwnHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -233,7 +233,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task The_end_session_endpoint_is_published_in_discovery()
     {
-        // A conforming client never calls an unadvertised endpoint, which leaves sessions alive on the OP
+        // A conforming client never calls an unadvertised endpoint, which leaves sessions alive on the OP.
         var discovery = await FetchDiscoveryAsync(CreateClient());
 
         Assert.NotNull(discovery.EndSessionEndpoint);
@@ -255,7 +255,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         var policy = response.Headers.GetValues(HeaderNames.ContentSecurityPolicy).Single();
 
         // The page frames a third party: the policy denies by default and names that origin, as policies
-        // name origins and never paths
+        // name origins and never paths.
         Assert.Contains("default-src 'none'", policy);
         Assert.Contains(FrontChannelLogoutUri.GetLeftPart(UriPartial.Authority), policy);
         Assert.DoesNotContain("frame-src *", policy);
@@ -284,7 +284,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     }
 
     // OpenID Connect RP-Initiated Logout 1.0 section 3: with nothing to confirm the address, the OP
-    // "MUST NOT perform post-logout redirection", yet the confirmed logout still ends the session
+    // "MUST NOT perform post-logout redirection", yet the confirmed logout still ends the session.
     [Fact]
     public async Task A_logout_naming_no_client_ends_the_session_and_redirects_nowhere()
     {
@@ -339,7 +339,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     }
 
     // An ID token names the client in aud (OpenID Connect Core 1.0 section 2), so logout by hint depends
-    // on this endpoint accepting an audience other than the issuer
+    // on this endpoint accepting an audience other than the issuer.
     [Fact]
     public async Task A_logout_identifies_the_client_from_the_id_token_hint_alone()
     {
@@ -364,7 +364,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     }
 
     // RP-Initiated Logout 1.0 section 2: a hint of an RP with a current session is accepted unasked, here
-    // for a client whose ID tokens name no session
+    // for a client whose ID tokens name no session.
     [Fact]
     public async Task A_hint_of_a_client_without_logout_notifications_ends_its_session_unasked()
     {
@@ -389,7 +389,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     }
 
     // RP-Initiated Logout 1.0 section 2: the OP "MUST ask the End-User" about a hint not of the current
-    // session. Each case changes one thing, and the restored session at the end shows each was owed to it
+    // session. Each case changes one thing, and the restored session at the end shows each was owed to it.
     [Fact]
     public async Task A_hint_naming_no_session_that_does_not_match_the_current_one_is_asked_about()
     {
@@ -431,7 +431,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         Func<string, Dictionary<string, string>> logoutParameters)
     {
         // A host of its own: authorizing adds the client to the host's session for good, and later logout
-        // tests on a shared host would get this framed page instead of a redirect
+        // tests on a shared host would get this framed page instead of a redirect.
         await using var host = CreateOwnHost();
         var client = CreateClientFor(host);
 
@@ -447,7 +447,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
     }
 
     // The logout question is kept per session, so on a shared host another request could replace the value
-    // this test's answer carries
+    // this test's answer carries.
     private WebApplicationFactory<Program> CreateOwnHost() => Factory.WithWebHostBuilder(_ => { });
 
     private static HttpClient CreateClientFor(WebApplicationFactory<Program> host)

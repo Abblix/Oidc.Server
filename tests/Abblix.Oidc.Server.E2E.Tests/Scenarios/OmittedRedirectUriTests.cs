@@ -52,7 +52,7 @@ public class OmittedRedirectUriTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    // The code of a pushed request still remembers its client named no redirect_uri (RFC 6749 section 4.1.3)
+    // The code of a pushed request still remembers its client named no redirect_uri (RFC 6749 section 4.1.3).
     [Fact]
     public async Task APushedRequestNamingNoRedirectUri_IsServedAtTheSoleRegisteredOne_AndRedeemedWithoutIt()
     {
@@ -86,7 +86,7 @@ public class OmittedRedirectUriTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    // OAuth 2.1 section 10.2: with PKCE the token request needs no redirect_uri, even where authorization named one
+    // OAuth 2.1 section 10.2: with PKCE the token request needs no redirect_uri, even where authorization named one.
     [Fact]
     public async Task ACodeIssuedWithPkce_ToARequestNamingTheRedirectUri_IsRedeemedWithoutIt()
     {
@@ -103,7 +103,7 @@ public class OmittedRedirectUriTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    // RFC 6749 section 4.1.3: a code issued without PKCE to a request naming the redirect URI asks for it again
+    // RFC 6749 section 4.1.3: a code issued without PKCE to a request naming the redirect URI asks for it again.
     [Fact]
     public async Task ACodeIssuedWithoutPkce_ToARequestNamingTheRedirectUri_IsNotRedeemedWithoutIt()
     {
@@ -122,7 +122,7 @@ public class OmittedRedirectUriTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    // OAuth 2.1 section 4.1.2.1: the server "MUST NOT redirect the user agent to the invalid redirect URI"
+    // OAuth 2.1 section 4.1.2.1: the server "MUST NOT redirect the user agent to the invalid redirect URI".
     [Theory]
     [InlineData(TestConstants.UnrestrictedClientId, Scopes.OpenId)]
     [InlineData(TwoRedirectUrisClientId, Scopes.Profile)]

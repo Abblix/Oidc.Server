@@ -102,7 +102,7 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         Assert.False(withoutTenant[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
     }
 
-    // Revoking a token naming no tenant must record nothing, so the genuine one sharing its id still renews
+    // Revoking a token naming no tenant must record nothing, so the genuine one sharing its id still renews.
     [Theory]
     [InlineData(false, HttpStatusCode.OK)]
     [InlineData(true, HttpStatusCode.BadRequest)]
@@ -127,7 +127,7 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(renewal, status);
     }
 
-    // The tenant claim stays in the refresh token and must not reach a resource server
+    // The tenant claim stays in the refresh token and must not reach a resource server.
     [Fact]
     public async Task TheAccessTokenIssuedForARefreshToken_DoesNotNameTheTenant()
     {
@@ -167,7 +167,7 @@ public class RefreshTokenTenantTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.OK, renewed);
     }
 
-    // The audience names this server, so a resource server refuses this token; a claim keeps the resource
+    // The audience names this server, so a resource server refuses this token; a claim keeps the resource.
     [Fact]
     public async Task ARefreshTokenOfAResourceGrant_NamesThisServer_AndRenewsForTheResource()
     {

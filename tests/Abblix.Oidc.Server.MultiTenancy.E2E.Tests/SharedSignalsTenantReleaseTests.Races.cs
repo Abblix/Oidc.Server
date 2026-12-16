@@ -39,7 +39,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
     // How long a held write waits for the test to let it through, so a regression fails rather than hangs the run
     private static readonly TimeSpan HeldFor = TimeSpan.FromSeconds(30);
 
-    // A write still under way at release is missing from the listing the release deletes, so the writer deletes it
+    // A write still under way at release is missing from the listing the release deletes, so the writer deletes it.
     [Fact]
     public async Task AStreamWrittenWhileItsTenantIsReleased_IsLeftInNoStore()
     {
@@ -88,7 +88,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Empty(await streams.Store.ListAllAsync(ct));
     }
 
-    // The cleanup must not run on the cancelled caller's token
+    // The cleanup must not run on the cancelled caller's token.
     [Fact]
     public async Task AStreamWrittenWhileItsTenantIsReleased_IsDeleted_WhenItsCallerHasGivenUp()
     {
@@ -167,7 +167,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Equal(first.Issuer.OriginalString, await DeclaredIssuerAsync(app, moved, ct));
     }
 
-    // The store the move replaced is still writing and must not overwrite its replacement
+    // The store the move replaced is still writing and must not overwrite its replacement.
     [Fact]
     public async Task AStoreReplacedByAMoveMidWrite_LeavesTheIssuerTheTenantMovedTo()
     {
@@ -192,7 +192,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Equal(moved.Issuer.OriginalString, await DeclaredIssuerAsync(app, moved, ct));
     }
 
-    // With no generation the tenant returns under the same id, yet must not find the store of its released creation
+    // With no generation the tenant returns under the same id, yet must not find the store of its released creation.
     [Fact]
     public async Task ATenantReleasedAndServedAgain_HasItsDeclaredStreamsWrittenAgain()
     {
@@ -211,7 +211,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Single(await StreamsOfAsync(app, (await catalog.FindByIdAsync("acme", ct))!, ct));
     }
 
-    // The replaced store refuses the deletion, so it is made through the replacement
+    // The replaced store refuses the deletion, so it is made through the replacement.
     [Fact]
     public async Task AStreamDeletedWhileAMoveReplacesTheStore_IsDeleted()
     {
@@ -234,7 +234,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Empty(await StreamsOfAsync(app, moved, ct));
     }
 
-    // The move lands before the change mints its poll address, or after it while the write re-reads the stream
+    // The move lands before the change mints its poll address, or after it while the write re-reads the stream.
     [Theory]
     [InlineData(false, false, true, 0)]
     [InlineData(false, true, true, 0)]
@@ -380,7 +380,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Equal(moved.Issuer.OriginalString, claims[JwtClaimTypes.Issuer]?.GetValue<string>());
     }
 
-    // A catalog of the host's own keeps one transmitter across moves, so nothing rebuilds it with the new issuer
+    // A catalog of the host's own keeps one transmitter across moves, so nothing rebuilds it with the new issuer.
     [Fact]
     public async Task ADeclaredPollStreamOfAHostsCatalog_FollowsTheTenantToTheIssuerItMovedTo()
     {
@@ -425,7 +425,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Equal(catalog.Current.Issuer.OriginalString, claims[JwtClaimTypes.Issuer]?.GetValue<string>());
     }
 
-    // The replaced store refuses the write, so it is made through the replacement
+    // The replaced store refuses the write, so it is made through the replacement.
     [Fact]
     public async Task AStreamCreatedWhileAMoveReplacesTheStore_IsCreated()
     {
@@ -488,7 +488,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Empty(await StreamsOfAsync(app, back, ct));
     }
 
-    // A refusal by the store the tenant is served at ends the retries
+    // A refusal by the store the tenant is served at ends the retries.
     [Fact]
     public async Task AStreamNobodyHolds_IsAnsweredNotFound_InATenantDeclaringStreams()
     {
@@ -527,7 +527,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.StartsWith(moved.Issuer.OriginalString, await PolledAtAsync(app, moved, ct), StringComparison.Ordinal);
     }
 
-    // Events are signed when polled, so one queued before the rotation carries the new key too
+    // Events are signed when polled, so one queued before the rotation carries the new key too.
     [Fact]
     public async Task AKeyRotatedInTheStore_SignsTheEventsPolledAfterIt()
     {
@@ -626,7 +626,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
     };
 
     // Holds each of its first creates until told to apply it; its deletion honours its token, as a networked
-    // store's does
+    // store's does.
     private sealed class HeldStore
     {
         private readonly TaskCompletionSource[] _entered;
@@ -711,7 +711,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         public Task Entered(int create) => _entered[create].Task;
 
         // Holds the read after skip more reads once it has read the store, until ReleaseTheRead; completes when it
-        // is held
+        // is held.
         public Task HoldTheNextRead(int skip = 0)
         {
             var held = Signal();
@@ -730,7 +730,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    // The resend entry is logged once the serving transmitter is chosen, which makes it a point to act at
+    // The resend entry is logged once the serving transmitter is chosen, which makes it a point to act at.
     private sealed class SignallingLoggerProvider : ILoggerProvider
     {
         private readonly Lock _gate = new();

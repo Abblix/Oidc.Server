@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// A license read from a file, a mounted secret or a YAML block may end in a line break that is not part of the token
+// A license read from a file, a mounted secret or a YAML block may end in a line break that is not part of the token.
 public class LicenseLineBreakTests
 {
 	[Theory]

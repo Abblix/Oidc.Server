@@ -10,7 +10,7 @@ using System.Text.Json.Serialization;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Model;
 
-// Only the members the E2E tests read are declared
+// Only the members the E2E tests read are declared.
 public sealed record DiscoveryDocument
 {
     [JsonPropertyName("issuer")]

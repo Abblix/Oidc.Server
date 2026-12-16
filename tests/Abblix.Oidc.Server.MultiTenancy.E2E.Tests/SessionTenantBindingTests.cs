@@ -24,7 +24,7 @@ using Abblix.Oidc.Server.Features.Consents;
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
 // A sign-in cookie may reach another tenant through a shared cookie domain or a path a host widened, and is not a
-// session of that tenant's user of the same id
+// session of that tenant's user of the same id.
 public sealed class SessionTenantBindingTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -100,7 +100,7 @@ public sealed class SessionTenantBindingTests : IAsyncLifetime
         Assert.Null(await WhoIsSignedInAtAsync(string.Empty, cookie));
     }
 
-    // A sign-in outside every tenant would belong to none and be read by none
+    // A sign-in outside every tenant would belong to none and be read by none.
     [Fact]
     public async Task A_sign_in_outside_every_tenant_is_refused()
         => await Assert.ThrowsAsync<InvalidOperationException>(

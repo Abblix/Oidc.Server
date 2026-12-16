@@ -69,7 +69,7 @@ public partial class ClientManagementTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
     }
 
-    // OpenID Connect Dynamic Client Registration 1.0 section 2 holds a web client to https
+    // OpenID Connect Dynamic Client Registration 1.0 section 2 holds a web client to https.
     [Theory]
     [InlineData("javascript:alert(1)")]
     [InlineData(PrivateUseRedirectUri)]
@@ -88,7 +88,7 @@ public partial class ClientManagementTests
     }
 
     // RFC 8252 section 8.1 and RFC 9700 section 2.1.1: a native or public client is held to PKCE whatever
-    // it states, so asking to go without it is refused; a confidential web client may
+    // it states, so asking to go without it is refused; a confidential web client may.
     [Theory]
     [InlineData(ApplicationTypes.Native, ClientAuthenticationMethods.None, false, HttpStatusCode.BadRequest)]
     [InlineData(ApplicationTypes.Native, ClientAuthenticationMethods.None, true, HttpStatusCode.BadRequest)]
@@ -120,7 +120,7 @@ public partial class ClientManagementTests
     }
 
     // RFC 8252 section 7: private-use, loopback (any port; localhost per RFC 9700 section 4.1.3) and claimed
-    // https URIs, the last as a web client since OIDC DCR 1.0 section 2 limits native redirect_uris
+    // https URIs, the last as a web client since OIDC DCR 1.0 section 2 limits native redirect_uris.
     [Theory]
     [InlineData(ApplicationTypes.Native, PrivateUseRedirectUri)]
     [InlineData(ApplicationTypes.Native, "http://127.0.0.1:51004/oauth2redirect")]
@@ -172,7 +172,7 @@ public partial class ClientManagementTests
     }
 
     // RFC 8252 section 8.5: a native app's secret is not accepted "as proof of the client's identity",
-    // so a host declaring one with a secret does not start
+    // so a host declaring one with a secret does not start.
     [Theory]
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic, false)]
     [InlineData(ClientAuthenticationMethods.None, true)]
@@ -209,7 +209,7 @@ public partial class ClientManagementTests
         await FetchDiscoveryAsync(createClient());
     }
 
-    // The authorization endpoint holds a declared client to PKCE by its kind, whatever PkceRequired states
+    // The authorization endpoint holds a declared client to PKCE by its kind, whatever PkceRequired states.
     [Theory]
     [InlineData(ClientAuthenticationMethods.None, false)]
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic, true)]

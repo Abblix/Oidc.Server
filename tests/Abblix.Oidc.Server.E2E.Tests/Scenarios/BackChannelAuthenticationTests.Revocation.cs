@@ -25,7 +25,7 @@ using RegistrationResponse = Abblix.Oidc.Server.Model.ClientRegistrationResponse
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // Each case also runs with a cutoff that does not reach the request,
-// so a refusal is the revocation's and not a host failing to issue anything
+// so a refusal is the revocation's and not a host failing to issue anything.
 public partial class BackChannelAuthenticationTests
 {
     [Theory]

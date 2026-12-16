@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-// Reads the code itself (RFC 6749 section 5.2), since the description could also contain it as text
+// Reads the code itself (RFC 6749 section 5.2), since the description could also contain it as text.
 public static class ErrorResponseReader
 {
     public static async Task<string?> ErrorCodeOf(HttpResponseMessage response)

@@ -61,7 +61,7 @@ public class ScopePerResourceTests(TestFactory factory) : TestBase(factory)
         return (code, verifier);
     }
 
-    // A client held to one resource per token: a request naming none is invalid_target and must not spend the code
+    // A client held to one resource per token: a request naming none is invalid_target and must not spend the code.
     [Fact]
     public async Task AClientHeldToOneResource_GetsATokenForEachResourceItNames()
     {

@@ -21,7 +21,7 @@ public sealed class MutableAuthSessionService(TimeProvider clock) : IAuthSession
 
     public void SignedIn(params AuthSession[] sessions) => _sessions = sessions;
 
-    // A null Acr stands for a host that records no authentication level
+    // A null Acr stands for a host that records no authentication level.
     public void SignedInAtLevel(params (string Subject, string? Acr)[] sessions) =>
         _sessions = [..sessions.Select(session => Session(session.Subject, session.Acr))];
 
@@ -42,7 +42,7 @@ public sealed class MutableAuthSessionService(TimeProvider clock) : IAuthSession
         await Task.CompletedTask;
     }
 
-    // Only reached once a request is narrowed to one candidate, so which session it returns decides nothing
+    // Only reached once a request is narrowed to one candidate, so which session it returns decides nothing.
     public Task<AuthSession?> AuthenticateAsync() =>
         Task.FromResult(_sessions.Length > 0 ? _sessions[0] : null);
 

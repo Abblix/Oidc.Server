@@ -123,7 +123,7 @@ public sealed class EndpointSpanTests(TestFactory factory) : TestBase(factory), 
         return false;
     }
 
-    // This flow runs no handler of the host's, so an error code outside the library's own fails here
+    // This flow runs no handler of the host's, so an error code outside the library's own fails here.
     private void AssertOnlyAdmittedAttributes(Activity[] spans, string[] clients)
     {
         var endpoints = ConstantsOf(typeof(TelemetryEndpoints));

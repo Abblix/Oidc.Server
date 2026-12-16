@@ -45,7 +45,7 @@ public class DPoPRefreshTests(TestFactory factory) : DPoPTestBase(factory)
     public async Task Confidential_client_can_rebind_to_new_dpop_key_on_refresh()
     {
         // RFC 9449 section 5: a confidential client's refresh token is not bound to the DPoP key, since client
-        // authentication already sender-constrains it, so the key may rotate on refresh
+        // authentication already sender-constrains it, so the key may rotate on refresh.
         using var originalKey = new DPoPProofGenerator();
         using var rotatedKey = new DPoPProofGenerator();
         var client = CreateClient();
@@ -71,7 +71,7 @@ public class DPoPRefreshTests(TestFactory factory) : DPoPTestBase(factory)
     public async Task Public_client_refresh_with_same_dpop_key_yields_new_token_bound_to_same_jkt()
     {
         // RFC 9449 section 5: a public client has no secret, so its refresh token stays bound to the key;
-        // a proof at PAR commits dpop_jkt, which the code restores and the refresh token keeps
+        // a proof at PAR commits dpop_jkt, which the code restores and the refresh token keeps.
         using var proofKey = new DPoPProofGenerator();
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
@@ -119,7 +119,7 @@ public class DPoPRefreshTests(TestFactory factory) : DPoPTestBase(factory)
     public async Task Public_client_non_par_refresh_with_same_dpop_key_yields_new_token_bound_to_same_jkt()
     {
         // RFC 9449 section 5: a proof at /token alone binds the tokens, and without PAR the grant context holds
-        // no thumbprint, so the refresh token's binding has to come from the live proof
+        // no thumbprint, so the refresh token's binding has to come from the live proof.
         using var proofKey = new DPoPProofGenerator();
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
@@ -141,7 +141,7 @@ public class DPoPRefreshTests(TestFactory factory) : DPoPTestBase(factory)
     public async Task Public_client_non_par_refresh_with_different_dpop_key_is_rejected_per_rfc9449_section5()
     {
         // Without PAR the grant context carries no thumbprint: a refresh token bound from it would accept
-        // a rotated key, breaking RFC 9449 section 5
+        // a rotated key, breaking RFC 9449 section 5.
         using var originalKey = new DPoPProofGenerator();
         using var attackerKey = new DPoPProofGenerator();
         var client = CreateClient();
@@ -163,7 +163,7 @@ public class DPoPRefreshTests(TestFactory factory) : DPoPTestBase(factory)
     public async Task Public_client_refresh_with_different_dpop_key_is_rejected_per_rfc9449_section5()
     {
         // RFC 9449 section 5: a public client MUST refresh with the key that obtained the token, its only tie
-        // to the grant; the proof at PAR commits it
+        // to the grant; the proof at PAR commits it.
         using var originalKey = new DPoPProofGenerator();
         using var attackerKey = new DPoPProofGenerator();
         var client = CreateClient();

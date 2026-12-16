@@ -57,7 +57,7 @@ public partial class JarRichAuthorizationRequestsTests(TestFactory factory) : Te
         var clientId = registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>();
         var clientSecret = registered[ClientRegistrationResponse.Parameters.ClientSecret]!.GetValue<string>();
 
-        // aud is the issuer identifier byte-exact: AbsoluteUri appends a slash to a root URL
+        // aud is the issuer identifier byte-exact: AbsoluteUri appends a slash to a root URL.
         var now = TimeProvider.System.GetUtcNow();
         var requestJwt = new JsonWebToken
         {
@@ -83,7 +83,7 @@ public partial class JarRichAuthorizationRequestsTests(TestFactory factory) : Te
         var creator = JwtServices.GetRequiredService<IJsonWebTokenCreator>();
         var signedRequest = await creator.IssueAsync(requestJwt, clientKey);
 
-        // RFC 9101 section 5: parameters travel inside the JWT, client_id outside so its jwks is found first
+        // RFC 9101 section 5: parameters travel inside the JWT, client_id outside so its jwks is found first.
         var code = await AuthorizeAndExtractCodeAsync(httpClient, discovery, new Dictionary<string, string>
         {
             [AuthorizationRequest.Parameters.ClientId] = clientId,
@@ -106,7 +106,7 @@ public partial class JarRichAuthorizationRequestsTests(TestFactory factory) : Te
         Assert.Equal(PaymentInitiationWireJson, claim.ToJsonString());
     }
 
-    // The public half only: a private key must never reach a registration endpoint, even in a test
+    // The public half only: a private key must never reach a registration endpoint, even in a test.
     private static JsonWebKeySet PublicJwksFor(RsaJsonWebKey privateKey)
     {
         var publicJwk = new RsaJsonWebKey

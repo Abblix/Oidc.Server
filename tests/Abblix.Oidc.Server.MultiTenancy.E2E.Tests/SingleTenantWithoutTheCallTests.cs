@@ -117,11 +117,11 @@ public sealed class SingleTenantWithoutTheCallTests
     {
         Concurrent,
 
-        // The web host starts first and takes requests before the tenants are loaded
+        // The web host starts first and takes requests before the tenants are loaded.
         ServerAfterTheWebHost,
     }
 
-    // A root issuer does not cover a path base the host set, while a request at the root is still served
+    // A root issuer does not cover a path base the host set, while a request at the root is still served.
     [Fact]
     public async Task ARequestUnderAPathBase_IsNotServedAsTheTenant()
     {
@@ -135,7 +135,7 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.Equal(HttpStatusCode.OK, atTheRoot.StatusCode);
     }
 
-    // Without the call nothing compares the request's host name with the issuer's
+    // Without the call nothing compares the request's host name with the issuer's.
     [Fact]
     public async Task ARequestOnAnotherHost_IsServedAsTheOneTenant()
     {
@@ -150,7 +150,7 @@ public sealed class SingleTenantWithoutTheCallTests
     }
 
     // The published address, which the JWT bearer grant and client authentication accept, is the issuer's, never the
-    // name the document was fetched by
+    // name the document was fetched by.
     [Fact]
     public async Task ADocumentFetchedByAnInternalName_PublishesEveryEndpointOnTheIssuersAuthority()
     {
@@ -170,7 +170,7 @@ public sealed class SingleTenantWithoutTheCallTests
         });
     }
 
-    // The client reads, updates and deletes its registration at that address (RFC 7592 sections 2.1 to 2.3)
+    // The client reads, updates and deletes its registration at that address (RFC 7592 sections 2.1 to 2.3).
     [Theory]
     [InlineData(false, InternalName, "")]
     [InlineData(true, "https://auth.example.com:8443", "")]
@@ -251,7 +251,7 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.NotEqual(HttpStatusCode.OK, readAgain.StatusCode);
     }
 
-    // Minimal API discovery takes each endpoint's path from the IOidcEndpointResolver the host registers
+    // Minimal API discovery takes each endpoint's path from the IOidcEndpointResolver the host registers.
     [Fact]
     public async Task DiscoveryPublishesThePathTheHostsEndpointResolverAnswers()
     {
@@ -269,7 +269,7 @@ public sealed class SingleTenantWithoutTheCallTests
             (await ReadJsonAsync(response))[ConfigurationResponse.Parameters.TokenEndpoint]?.GetValue<string>());
     }
 
-    // Answers a foreign host, which discovery must not publish, and a path no route is mapped at
+    // Answers a foreign host, which discovery must not publish, and a path no route is mapped at.
     private sealed class TokenEndpointElsewhere : IOidcEndpointResolver
     {
         public const string Path = "/elsewhere/token";
@@ -302,7 +302,7 @@ public sealed class SingleTenantWithoutTheCallTests
         ConfigurationResponse.Parameters.PushedAuthorizationRequestEndpoint,
     ];
 
-    // A scope the host enters wins over the one tenant: the work it wraps addresses another tenant on purpose
+    // A scope the host enters wins over the one tenant: the work it wraps addresses another tenant on purpose.
     [Fact]
     public async Task AScopeTheHostEnters_TakesPrecedenceOverTheOneTenant()
     {
@@ -428,7 +428,7 @@ public sealed class SingleTenantWithoutTheCallTests
         Assert.Equal(Host, IssuerOf((await ReadJsonAsync(token))[TokenResponse.Parameters.IdToken]!.GetValue<string>()));
     }
 
-    // The license names one host, so no row has several tenants at the roots of hosts of their own
+    // The license names one host, so no row has several tenants at the roots of hosts of their own.
     [Theory]
     [InlineData("path")]
     [InlineData("several")]
@@ -459,7 +459,7 @@ public sealed class SingleTenantWithoutTheCallTests
         await app.DisposeAsync();
     }
 
-    // A writer beside the tenants of the options would write where the server never reads
+    // A writer beside the tenants of the options would write where the server never reads.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -477,7 +477,7 @@ public sealed class SingleTenantWithoutTheCallTests
         await app.DisposeAsync();
     }
 
-    // Without the call the server changes no tenant while it runs
+    // Without the call the server changes no tenant while it runs.
     [Fact]
     public async Task CreatingATenantWithoutTheCall_IsRefusedNamingIt()
     {

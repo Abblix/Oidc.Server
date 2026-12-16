@@ -29,7 +29,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // RFC 8705 section 3.4: a token is bound to the certificate only for a client registered for it
-// (default false), so an unregistered DPoP client uses its token with the proof alone
+// (default false), so an unregistered DPoP client uses its token with the proof alone.
 public class CertificateBoundAccessTokenTests(TestFactory factory) : DPoPTestBase(factory)
 {
     private const string SubjectDn = "CN=e2e-mutual-tls-client";

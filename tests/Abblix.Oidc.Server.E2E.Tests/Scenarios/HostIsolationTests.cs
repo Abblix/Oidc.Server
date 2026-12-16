@@ -170,7 +170,7 @@ public sealed class HostIsolationTests : IAsyncLifetime
         });
     }
 
-    // Adds the leading slash, which an attribute route template drops
+    // Adds the leading slash, which an attribute route template drops.
     private static string PathOf(RouteEndpoint endpoint)
         => "/" + (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
 
@@ -223,7 +223,7 @@ public sealed class HostIsolationTests : IAsyncLifetime
 
     private static readonly object FinalLibraryConvention = new();
 
-    // Two-segment paths of the library match this pattern of the host's too
+    // Two-segment paths of the library match this pattern of the host's too.
     private const string HostPagePattern = "/{section}/{page}";
 
     private static object OptionsOf(WebApplication app, Type options)

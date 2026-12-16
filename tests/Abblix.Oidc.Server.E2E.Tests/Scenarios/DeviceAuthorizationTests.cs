@@ -27,13 +27,13 @@ using RegistrationResponse = Abblix.Oidc.Server.Model.ClientRegistrationResponse
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // RFC 8628 device flow: the device code must stay worthless until a user approves it, and the poll
-// redeeming it must be tied to the client that asked for it
+// redeeming it must be tied to the client that asked for it.
 public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
     public async Task The_device_authorization_endpoint_is_published_in_discovery()
     {
-        // A constrained device learns the endpoint only from discovery, so an unadvertised one is unreachable
+        // A constrained device learns the endpoint only from discovery, so an unadvertised one is unreachable.
         var discovery = await FetchDiscoveryAsync(CreateClient());
 
         Assert.NotNull(discovery.DeviceAuthorizationEndpoint);
@@ -44,7 +44,7 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
     public async Task A_device_code_is_not_redeemable_before_the_user_approves_it()
     {
         // Tokens from a poll before approval would make approval decorative. The polling delay is zero on
-        // this host, so the throttle never answers in the approval gate's place
+        // this host, so the throttle never answers in the approval gate's place.
         await using var host = CreateHostWithoutPollingDelay();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -83,7 +83,7 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
     public async Task A_device_code_cannot_be_redeemed_by_a_different_client()
     {
         // Without the client binding, a client that saw a code in flight would get tokens for a grant the
-        // user approved for another
+        // user approved for another.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -102,7 +102,7 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
     public async Task Starting_a_device_flow_requires_the_client_to_authenticate()
     {
         // Client ids are not secret, so without authentication anyone could mint user codes and phish a user
-        // into approving tokens issued under this client
+        // into approving tokens issued under this client.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
         var device = await RegisterDeviceClientAsync(client, discovery, "wrong-secret");
@@ -159,7 +159,7 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
     [Fact]
     public async Task A_poll_that_arrives_before_the_advertised_interval_is_throttled()
     {
-        // Nothing human gates the poll loop, so the server has to enforce the interval it advertises
+        // Nothing human gates the poll loop, so the server has to enforce the interval it advertises.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
         var device = await RegisterDeviceClientAsync(client, discovery, "fast-poller");
@@ -170,7 +170,7 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
         Assert.True(authorization[DeviceResponse.Parameters.Interval]!.GetValue<int>() > 0);
 
         // The first poll is answered on its merits: the interval bounds the gap between polls, and there is
-        // no earlier poll yet
+        // no earlier poll yet.
         var first = await PollAsync(client, discovery, device, deviceCode);
         await AssertRefusedAsync(first, ErrorCodes.AuthorizationPending);
 
@@ -210,7 +210,7 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
             [RegistrationRequest.GrantTypes] = new JsonArray(GrantTypes.DeviceAuthorization),
 
             // No redirect_uris at all, as none is demanded from a client that can never use one;
-            // client_secret_post keeps the credentials in the form body
+            // client_secret_post keeps the credentials in the form body.
             [RegistrationRequest.ResponseTypes] = new JsonArray(),
             [RegistrationRequest.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost,
         });
@@ -220,7 +220,7 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
             registered[RegistrationResponse.ClientSecret]!.GetValue<string>());
     }
 
-    // Asserts success, so a negative test cannot pass against a flow that never started
+    // Asserts success, so a negative test cannot pass against a flow that never started.
     private static async Task<JsonObject> StartDeviceFlowAsync(
         HttpClient client, DiscoveryDocument discovery, DeviceClient device)
     {

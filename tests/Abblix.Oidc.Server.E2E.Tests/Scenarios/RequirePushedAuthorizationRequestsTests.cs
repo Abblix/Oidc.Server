@@ -39,7 +39,7 @@ public class RequirePushedAuthorizationRequestsTests(TestFactory factory) : Test
         Assert.True(
             registered[ClientRegistrationRequest.Parameters.RequirePushedAuthorizationRequests]!.GetValue<bool>());
 
-        // The per-client requirement is enforced only at the authorization endpoint
+        // The per-client requirement is enforced only at the authorization endpoint.
         var (_, challenge) = GeneratePkcePair();
         var parResponse = await PushAuthorizationRequestAsync(client, discovery, new Dictionary<string, string>
         {
@@ -62,7 +62,7 @@ public class RequirePushedAuthorizationRequestsTests(TestFactory factory) : Test
         });
         Assert.NotEmpty(code);
 
-        // Rejected at the fetch stage, before redirect validation, so a direct error response rather than a redirect
+        // Rejected at the fetch stage, before redirect validation, so a direct error response rather than a redirect.
         var (_, plainChallenge) = GeneratePkcePair();
         var plainAuthorizeUri = QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, new Dictionary<string, string>
         {

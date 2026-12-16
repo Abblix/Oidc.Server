@@ -16,7 +16,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 public partial class ClientIdMetadataDocumentTests
 {
     // Section 4.2 and RFC 9700 section 4.1.3 let a loopback redirect URI vary its port, so a document
-    // listing none, and naming no application type, is served on the port the app listens on
+    // listing none, and naming no application type, is served on the port the app listens on.
     [Theory]
     [InlineData("http://localhost:53111/callback")]
     [InlineData("http://127.0.0.1:53111/callback")]

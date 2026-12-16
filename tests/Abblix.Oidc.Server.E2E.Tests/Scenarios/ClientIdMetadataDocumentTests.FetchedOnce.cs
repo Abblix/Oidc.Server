@@ -27,7 +27,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 public partial class ClientIdMetadataDocumentTests
 {
     // One request looks the client up at several steps yet fetches a refused document once: section 6.2
-    // forbids caching errors and invalid documents, not holding the refusal for the request that judged it
+    // forbids caching errors and invalid documents, not holding the refusal for the request that judged it.
     [Theory]
     [InlineData(Arrival.Query, Unavailable.NotFound)]
     [InlineData(Arrival.Query, Unavailable.AnotherClientId)]
@@ -49,7 +49,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId));
     }
 
-    // Section 6.2 "MUST NOT cache error responses", so the refusal dies with the request
+    // Section 6.2 "MUST NOT cache error responses", so the refusal dies with the request.
     [Theory]
     [InlineData(Unavailable.NotFound)]
     [InlineData(Unavailable.AnotherClientId)]
@@ -68,7 +68,7 @@ public partial class ClientIdMetadataDocumentTests
     }
 
     // A no-store document is fetched at each lookup (section 6.2 respects HTTP cache headers),
-    // yet once per request, up to the response JWT that answers it (JARM section 2.1)
+    // yet once per request, up to the response JWT that answers it (JARM section 2.1).
     [Fact]
     public async Task AValidDocumentNoCacheHolds_IsFetchedOncePerRequest_UpToItsResponseJwt()
     {
@@ -93,7 +93,7 @@ public partial class ClientIdMetadataDocumentTests
         }
     }
 
-    // Both assertion methods find the client through the lookup the request shares
+    // Both assertion methods find the client through the lookup the request shares.
     [Fact]
     public async Task ARefusedDocument_IsFetchedOnceByAPushedRequestWithAPrivateKeyAssertion()
     {
@@ -115,7 +115,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId));
     }
 
-    // A pushed request is judged on the client its authentication found, so the push fetches once
+    // A pushed request is judged on the client its authentication found, so the push fetches once.
     [Fact]
     public async Task AValidDocumentNoCacheHolds_IsFetchedOnceByAPushedRequest()
     {
@@ -151,7 +151,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId));
     }
 
-    // A certificate on the connection offers the push to the mutual TLS methods too
+    // A certificate on the connection offers the push to the mutual TLS methods too.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -180,7 +180,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId));
     }
 
-    // The test server's HTTP client cannot present a TLS client certificate, so the context is built directly
+    // The test server's HTTP client cannot present a TLS client certificate, so the context is built directly.
     private static async Task<(int Status, string Body)> PostWithCertificateAsync(
         WebApplicationFactory<Program> host, Uri endpoint, Dictionary<string, string> form)
     {
@@ -208,7 +208,7 @@ public partial class ClientIdMetadataDocumentTests
     }
 
     // An unavailable document is not cached either (section 6.2), so each request asks once;
-    // it is refused without a redirect (section 6.1)
+    // it is refused without a redirect (section 6.1).
     [Fact]
     public async Task ADocumentUnavailableForNow_IsFetchedOncePerRequest()
     {

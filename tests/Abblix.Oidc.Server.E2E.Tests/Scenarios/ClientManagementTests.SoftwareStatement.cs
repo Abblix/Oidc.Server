@@ -33,7 +33,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // RFC 7591 sections 2, 3.1.1 and 3.2.1: a trusted statement's metadata wins over the body, is kept
-// through an RFC 7592 update, and the statement is returned unmodified
+// through an RFC 7592 update, and the statement is returned unmodified.
 public partial class ClientManagementTests
 {
     private const string LegitRedirectUri = "https://legit.example.com/cb";
@@ -122,7 +122,7 @@ public partial class ClientManagementTests
     }
 
     // RFC 7592 section 2.2 has an update carry back what was read, so a statement sent back is the
-    // stored one, not a new one to judge, even after it expires
+    // stored one, not a new one to judge, even after it expires.
     [Fact]
     public async Task An_update_sending_back_the_registered_statement_is_served_after_it_expires()
     {
@@ -199,7 +199,7 @@ public partial class ClientManagementTests
     }
 
     // Open registration requiring a statement admits only what a trusted issuer vouches for, and trusts
-    // the stored client, so its authorization error reaches the statement's address
+    // the stored client, so its authorization error reaches the statement's address.
     [Fact]
     public async Task A_registration_requiring_a_trusted_statement_stores_a_trusted_client_with_its_values()
     {
@@ -229,7 +229,7 @@ public partial class ClientManagementTests
         Assert.StartsWith(LegitRedirectUri, toLegit.Headers.Location?.OriginalString);
     }
 
-    // The host's grant types bind a statement's values as they bind the body's
+    // The host's grant types bind a statement's values as they bind the body's.
     [Fact]
     public async Task Under_open_registration_a_statement_adding_client_credentials_is_refused()
     {
@@ -249,7 +249,7 @@ public partial class ClientManagementTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
     }
 
-    // The statement sets the member to null, and the default empty list still leaves the client no resource
+    // The statement sets the member to null, and the default empty list still leaves the client no resource.
     [Fact]
     public async Task Under_open_registration_a_statement_naming_no_resource_leaves_the_client_with_none()
     {
@@ -282,7 +282,7 @@ public partial class ClientManagementTests
             };
         });
 
-    // Authenticating with a secret lets the client hold the client credentials grant
+    // Authenticating with a secret lets the client hold the client credentials grant.
     private static JsonObject ConfidentialStatementClientMetadata()
     {
         var metadata = StatementClientMetadata(LegitRedirectUri);
@@ -291,7 +291,7 @@ public partial class ClientManagementTests
     }
 
     // RFC 7636 section 4.4.1 answers an unsupported code_challenge_method with an authorization error
-    // at the client's redirect URI, where the server may send it there
+    // at the client's redirect URI, where the server may send it there.
     private const string UnsupportedChallengeMethod = "S384";
 
     private static async Task<ClientInfo> FindStoredClientAsync(WebApplicationFactory<Program> host, string clientId)

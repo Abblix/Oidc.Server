@@ -30,11 +30,11 @@ internal static class ClientSecretJwtAssertion
     public static Task<string> IssueAsync(params string[] audiences)
         => IssueAsAsync(TestConstants.ClientSecretJwtClientId, audiences);
 
-    // clientId has to share the secret of TestConstants.ClientSecretJwtClientId
+    // clientId has to share the secret of TestConstants.ClientSecretJwtClientId.
     public static Task<string> IssueAsAsync(string clientId, params string[] audiences)
         => IssueWithSecretAsync(clientId, TestConstants.ClientSecretJwtSecret, audiences);
 
-    // The client_secret_jwt assertion of OpenID Connect Core 1.0 section 9
+    // The client_secret_jwt assertion of OpenID Connect Core 1.0 section 9.
     public static Task<string> IssueWithSecretAsync(string clientId, string secret, params string[] audiences)
     {
         var now = TimeProvider.System.GetUtcNow();

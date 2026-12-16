@@ -17,7 +17,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 public partial class BackChannelAuthenticationTests
 {
     // RFC 6749 section 3.2 requires the token endpoint to ignore unrecognized parameters;
-    // the backchannel authentication endpoint is held to the same
+    // the backchannel authentication endpoint is held to the same.
     [Theory]
     [InlineData("authenticationRequest")]
     [InlineData("clientRequest")]

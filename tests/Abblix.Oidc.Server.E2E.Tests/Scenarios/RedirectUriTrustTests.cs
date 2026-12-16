@@ -24,7 +24,7 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 9700 section 4.11.2: with registration open, an error of a client the host does not trust is not redirected
+// RFC 9700 section 4.11.2: with registration open, an error of a client the host does not trust is not redirected.
 public class RedirectUriTrustTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

@@ -19,7 +19,7 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // RFC 7592 section 3 and Appendix A.1: a read MUST return all registered metadata and the current
-// client credentials, so the issued secret comes back on a read and an update alike
+// client credentials, so the issued secret comes back on a read and an update alike.
 public class ClientReadSecretTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]

@@ -19,7 +19,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 public partial class ClientIdMetadataDocumentTests
 {
     // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 2.3: a redirect URI query MUST NOT carry authorization
-    // response parameters, and a document is held to that rule as a registration is
+    // response parameters, and a document is held to that rule as a registration is.
     [Fact]
     public async Task ADocumentRedirectingToAUriNamingAResponseParameter_IsAnInvalidClient()
     {

@@ -47,7 +47,7 @@ public class JwtIntrospectionResponseTests(TestFactory factory) : TestBase(facto
             discovery.Issuer.AbsoluteUri.TrimEnd('/'),
             payload[IanaClaimTypes.Iss]!.GetValue<string>().TrimEnd('/'));
 
-        // RFC 7662 section 2.2 types active as a JSON boolean, so it is read as bool
+        // RFC 7662 section 2.2 types active as a JSON boolean, so it is read as bool.
         var introspection = payload[IanaClaimTypes.TokenIntrospection]!.AsObject();
         Assert.True(introspection[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
     }
@@ -71,7 +71,7 @@ public class JwtIntrospectionResponseTests(TestFactory factory) : TestBase(facto
         Assert.True(body[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
     }
 
-    // RFC 9701 section 6: introspection_signed_response_alg is OPTIONAL and "The default, if omitted, is RS256"
+    // RFC 9701 section 6: introspection_signed_response_alg is OPTIONAL and "The default, if omitted, is RS256".
     [Fact]
     public async Task Introspection_with_jwt_accept_signs_rs256_for_a_client_that_registered_no_algorithm()
     {
@@ -93,7 +93,7 @@ public class JwtIntrospectionResponseTests(TestFactory factory) : TestBase(facto
             .GetValue<bool>());
     }
 
-    // RFC 9701 section 5 requires 400 for an unauthenticated caller; RFC 6749 section 5.2 names it invalid_client
+    // RFC 9701 section 5 requires 400 for an unauthenticated caller; RFC 6749 section 5.2 names it invalid_client.
     [Fact]
     public async Task Introspection_without_client_authentication_is_answered_400()
     {
@@ -118,7 +118,7 @@ public class JwtIntrospectionResponseTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidClient, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    // RFC 7662 section 2.3: a credential that "is invalid" is answered 401, unlike a missing one
+    // RFC 7662 section 2.3: a credential that "is invalid" is answered 401, unlike a missing one.
     [Fact]
     public async Task Introspection_with_a_wrong_client_secret_is_answered_401()
     {
@@ -132,7 +132,7 @@ public class JwtIntrospectionResponseTests(TestFactory factory) : TestBase(facto
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    // The server holds an RSA key only, so ES256 cannot be produced: 406 (RFC 9110 section 15.5.7), not a server error
+    // The server holds an RSA key only, so ES256 cannot be produced: 406 (RFC 9110 section 15.5.7), not a server error.
     [Fact]
     public async Task Introspection_with_a_registered_algorithm_no_key_produces_is_answered_406()
     {

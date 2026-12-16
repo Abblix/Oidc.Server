@@ -15,7 +15,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // Kestrel passes on a request with no host or one no URI can carry, and no address of this server can
-// be built for it, so it is refused before an endpoint or the HTTPS redirect builds one
+// be built for it, so it is refused before an endpoint or the HTTPS redirect builds one.
 public class HostlessRequestTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

@@ -39,7 +39,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId) - before);
     }
 
-    // With its client's document unavailable a token cannot be judged: 503, not reported inactive
+    // With its client's document unavailable a token cannot be judged: 503, not reported inactive.
     [Fact]
     public async Task ATokenOfAClientWhoseDocumentCannotBeHadForNow_IsAnswered503()
     {
@@ -54,7 +54,7 @@ public partial class ClientIdMetadataDocumentTests
     }
 
     // A token that is not the caller's is answered as without the outage, which its client's document
-    // could not change and must not leak (RFC 6749 section 6, RFC 7009 section 2.1)
+    // could not change and must not leak (RFC 6749 section 6, RFC 7009 section 2.1).
     [Theory]
     [InlineData(TokenReader.Refresh, Caller.Introspector)]
     [InlineData(TokenReader.Revocation, Caller.Introspector)]
@@ -162,7 +162,7 @@ public partial class ClientIdMetadataDocumentTests
         Introspection,
     }
 
-    // Introspector is a store client authorized to introspect any token, Stranger one that is not
+    // Introspector is a store client authorized to introspect any token, Stranger one that is not.
     public enum Caller
     {
         Owner,

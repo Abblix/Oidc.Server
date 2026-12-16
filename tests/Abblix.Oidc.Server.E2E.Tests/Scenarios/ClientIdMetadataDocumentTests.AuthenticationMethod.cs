@@ -26,7 +26,7 @@ public partial class ClientIdMetadataDocumentTests
         """{"keys":[{"kty":"EC","crv":"P-256","x":"MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4","y":"4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM","use":"sig","kid":"1"}]}""";
 
     // Section 5: the server selects one declared method it supports; tls_client_auth only where the tenant
-    // lists an authority
+    // lists an authority.
     [Theory]
     [InlineData(new[] { ClientAuthenticationMethods.TlsClientAuth, ClientAuthenticationMethods.PrivateKeyJwt }, true,
         ClientAuthenticationMethods.TlsClientAuth)]
@@ -143,7 +143,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(hostNamesOne, found.MayGetTokenFor(resource));
     }
 
-    // One document is held for all tenants, and each judges it by the methods it admits
+    // One document is held for all tenants, and each judges it by the methods it admits.
     [Fact]
     public async Task ATenantAdmittingNoneOfTheMethods_RefusesTheClient_WhileAnotherServesIt()
     {
@@ -160,7 +160,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId));
     }
 
-    // FAPI 2.0 Security Profile section 5.3.2.1 refuses public clients, so none is never chosen there
+    // FAPI 2.0 Security Profile section 5.3.2.1 refuses public clients, so none is never chosen there.
     [Theory]
     [InlineData(new[] { ClientAuthenticationMethods.None, ClientAuthenticationMethods.PrivateKeyJwt },
         ClientAuthenticationMethods.PrivateKeyJwt)]

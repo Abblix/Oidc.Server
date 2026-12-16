@@ -47,7 +47,7 @@ public partial class ClientIdMetadataDocumentTests
     }
 
     // The request is judged again as authorization is processed (RFC 9126 section 4),
-    // so a document refused since the push refuses the request
+    // so a document refused since the push refuses the request.
     [Fact]
     public async Task AClientRefusedAfterItsRequestWasPushed_IsAnInvalidClient_WithoutARedirect()
     {
@@ -74,7 +74,7 @@ public partial class ClientIdMetadataDocumentTests
     }
 
     // RFC 9126 section 4: where pushing is required, an unpushed request is refused with invalid_request
-    // before the client is looked up, so no document is fetched
+    // before the client is looked up, so no document is fetched.
     [Fact]
     public async Task ARequestNotPushedWherePushingIsRequired_IsRefusedBeforeTheClientIsJudged()
     {
@@ -89,7 +89,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(0, _origin.RequestsTo(ClientId));
     }
 
-    // RFC 9126 section 4: an unknown request_uri is refused before its client is looked up
+    // RFC 9126 section 4: an unknown request_uri is refused before its client is looked up.
     [Fact]
     public async Task AnUnknownPushedRequest_IsRefusedBeforeTheClientIsJudged()
     {

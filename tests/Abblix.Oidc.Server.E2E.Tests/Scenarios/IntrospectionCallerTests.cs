@@ -16,11 +16,11 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // RFC 7662 section 4 requires a caller to be authenticated and only asks that it be "specifically
-// authorized to call the introspection endpoint", saying nothing of whose token it asks about
+// authorized to call the introspection endpoint", saying nothing of whose token it asks about.
 public class IntrospectionCallerTests(TestFactory factory) : TestBase(factory)
 {
     // Without the authorization of section 4 a caller is told the token is inactive, the answer section 2.2
-    // gives for a token it is not allowed to introspect
+    // gives for a token it is not allowed to introspect.
     [Fact]
     public async Task An_authorized_caller_may_introspect_a_token_issued_to_another_client()
     {
@@ -36,7 +36,7 @@ public class IntrospectionCallerTests(TestFactory factory) : TestBase(factory)
     }
 
     // RFC 7662 section 5: "measures MUST be taken to prevent disclosure of this information to unintended
-    // parties", and section 2.2 lets the server answer different resources differently
+    // parties", and section 2.2 lets the server answer different resources differently.
     [Fact]
     public async Task An_authorized_caller_does_not_receive_the_end_user_identifier()
     {
@@ -53,7 +53,7 @@ public class IntrospectionCallerTests(TestFactory factory) : TestBase(factory)
     }
 
     // The permission is all that differs here: without this case, an endpoint answering every
-    // authenticated client would pass too
+    // authenticated client would pass too.
     [Fact]
     public async Task A_caller_without_the_permission_may_not_introspect_another_clients_token()
     {
@@ -69,7 +69,7 @@ public class IntrospectionCallerTests(TestFactory factory) : TestBase(factory)
             $"a client with no introspection permission read another client's token: {body.ToJsonString()}");
     }
 
-    // The subject is the asking client's own to begin with, so returning it discloses nothing
+    // The subject is the asking client's own to begin with, so returning it discloses nothing.
     [Fact]
     public async Task The_tokens_own_client_still_receives_the_end_user_identifier()
     {

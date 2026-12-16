@@ -61,7 +61,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
             parameter.Name == HeaderNames.Authorization && parameter.Source == BindingSource.Header);
     }
 
-    // RFC 9110 section 11.6.2: Authorization holds one set of credentials, so a string, never a list
+    // RFC 9110 section 11.6.2: Authorization holds one set of credentials, so a string, never a list.
     [Theory]
     [InlineData("POST", "connect/token")]
     [InlineData("POST", "connect/register")]
@@ -80,7 +80,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
         Assert.False(parameter.IsRequired);
     }
 
-    // JSON alone is described, though another media type is taken in and refused once the token passes
+    // JSON alone is described, though another media type is taken in and refused once the token passes.
     private const string TextJson = "text/json";
 
     [Theory]
@@ -125,7 +125,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
             description.RelativePath == "connect/introspect");
     }
 
-    // A generator keys form fields by name, so a field described twice stops it building anything
+    // A generator keys form fields by name, so a field described twice stops it building anything.
     [Theory]
     [MemberData(nameof(SpecVersions))]
     public async Task SwashbuckleBuildsTheDocumentWithTheLibrarysEndpoints(OpenApiSpecVersion version)
@@ -140,7 +140,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
             await document.SerializeAsJsonAsync(version, TestContext.Current.CancellationToken));
     }
 
-    // Under another member name a generated client registers keys the server does not find
+    // Under another member name a generated client registers keys the server does not find.
     [Fact]
     public async Task SwashbuckleDescribesAKeySetWithItsKeysMember_WhateverTheHostsNamingPolicy()
     {
@@ -216,7 +216,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
             parameter.Name == TokenRequest.Parameters.GrantType).IsRequired);
     }
 
-    // The certificate comes from the connection, so no description asks the request for it
+    // The certificate comes from the connection, so no description asks the request for it.
     [Fact]
     public void TheClientCertificateIsNoParameter()
         => Assert.All(Descriptions(Factory.Services).Where(IsLibrarys), description =>
@@ -286,7 +286,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
         => description.ActionDescriptor is ControllerActionDescriptor action &&
            action.ControllerTypeInfo.Assembly == typeof(Abblix.Oidc.Server.Mvc.Controllers.TokenController).Assembly;
 
-    // A host of its own, so a convention can be applied to what the mapping call returns
+    // A host of its own, so a convention can be applied to what the mapping call returns.
     private static async Task<WebApplication> StartAsync(Action<IEndpointConventionBuilder> convention)
     {
         var builder = WebApplication.CreateBuilder();

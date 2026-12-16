@@ -36,7 +36,7 @@ using HttpRequestHeaders = Abblix.Oidc.Server.Common.Constants.HttpRequestHeader
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
 // A strict tenant declaring the plain client refuses the start, so the client is added after it, as one registered
-// before the profile was put in force
+// before the profile was put in force.
 public sealed class TenantSecurityProfileTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -147,7 +147,7 @@ public sealed class TenantSecurityProfileTests : IAsyncLifetime
     }
 
     // FAPI 2.0 Security Profile section 5.3.4: no access tokens in the query, answered as no token
-    // (RFC 6750 section 3.1)
+    // (RFC 6750 section 3.1).
     [Fact]
     public async Task AStrictProfile_RefusesTheAccessTokenInTheUserInfoQuery()
     {
@@ -187,7 +187,7 @@ public sealed class TenantSecurityProfileTests : IAsyncLifetime
     }
 
     // UserInfo serves tokens from OpenID Connect authentication (OpenID Connect Core 1.0 section 5.3), so one without
-    // the openid scope is insufficient (FAPI 2.0 Security Profile section 5.3.4)
+    // the openid scope is insufficient (FAPI 2.0 Security Profile section 5.3.4).
     [Fact]
     public async Task ATokenWithoutTheOpenIdScope_IsRefusedAtUserInfoForInsufficientScope()
     {
@@ -209,7 +209,7 @@ public sealed class TenantSecurityProfileTests : IAsyncLifetime
     }
 
     // FAPI 2.0 Security Profile section 5.4.1 covers DPoP proofs, so an ES384 proof RFC 9449 admits is refused for a
-    // client holding itself to FAPI 2.0, even at a tenant naming no profile
+    // client holding itself to FAPI 2.0, even at a tenant naming no profile.
     [Fact]
     public async Task ADPoPProofIsJudgedAtUserInfoByTheProfileOfTheTokensClient()
     {

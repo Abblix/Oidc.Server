@@ -23,7 +23,7 @@ using ConfigurationMembers = Abblix.Oidc.Server.Model.ConfigurationResponse.Para
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // RFC 9101 section 6.1: an encrypted request object is accepted only under an algorithm a published
-// tenant key opens, and discovery lists exactly those
+// tenant key opens, and discovery lists exactly those.
 public partial class JarRichAuthorizationRequestsTests
 {
     [Fact]
@@ -58,7 +58,7 @@ public partial class JarRichAuthorizationRequestsTests
     }
 
     // RFC 9101 section 10.5: a client with require_signed_request_object is refused an encrypted but
-    // unsigned object, claims as the JWE plaintext, and accepted when signed then encrypted
+    // unsigned object, claims as the JWE plaintext, and accepted when signed then encrypted.
     [Fact]
     public async Task EncryptedUnsignedRequestObject_IsRefusedForAClientCommittedToSigning()
     {
@@ -98,7 +98,7 @@ public partial class JarRichAuthorizationRequestsTests
     }
 
     // Encrypted but unsigned proves no more than an unsecured object, so its client_id may be left to the
-    // parameter beside it, as OpenID Connect Core 1.0 section 6.1 allows ("if present")
+    // parameter beside it, as OpenID Connect Core 1.0 section 6.1 allows ("if present").
     [Fact]
     public async Task EncryptedUnsignedRequestObjectWithoutClientId_IsServedForTheClientIdBesideIt()
     {
@@ -130,7 +130,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.False(string.IsNullOrEmpty(code));
     }
 
-    // RSA1_5 is opt-in, so a host that did not register it does not list it
+    // RSA1_5 is opt-in, so a host that did not register it does not list it.
     [Fact]
     public async Task Discovery_ListsTheRsaAlgorithms_ForAnRsaKeyDeclaringNone()
     {
@@ -148,7 +148,7 @@ public partial class JarRichAuthorizationRequestsTests
     }
 
     // The shared host configures no encryption key, so both members are omitted, as OpenID Connect
-    // Discovery 1.0 section 4.2 requires of a claim with zero elements
+    // Discovery 1.0 section 4.2 requires of a claim with zero elements.
     [Fact]
     public async Task Discovery_OmitsRequestObjectEncryption_WithoutAnEncryptionKey()
     {

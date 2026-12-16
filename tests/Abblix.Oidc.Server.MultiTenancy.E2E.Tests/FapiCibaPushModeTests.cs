@@ -143,7 +143,7 @@ public sealed class FapiCibaPushModeTests : IAsyncLifetime
             await _app.DisposeAsync();
     }
 
-    // Everything about this client is admitted by FAPI 2.0 except, for push, its delivery mode
+    // Everything about this client is admitted by FAPI 2.0 except, for push, its delivery mode.
     private static ClientInfo CibaClient(string clientId, string deliveryMode) => new(clientId)
     {
         TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
@@ -157,7 +157,7 @@ public sealed class FapiCibaPushModeTests : IAsyncLifetime
     };
 
     // Ping is the control, so the push refusal is the delivery mode's. The push client does not authenticate at the
-    // FAPI 2.0 tenant at all, so no request of it is stored and nothing is ever pushed
+    // FAPI 2.0 tenant at all, so no request of it is stored and nothing is ever pushed.
     [Theory]
     [InlineData(Globex, PushClientId, HttpStatusCode.OK, null)]
     [InlineData(Acme, PushClientId, HttpStatusCode.Unauthorized, ErrorCodes.InvalidClient)]
@@ -182,7 +182,7 @@ public sealed class FapiCibaPushModeTests : IAsyncLifetime
         Assert.Equal(expectedError, JsonNode.Parse(body)![ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    // CIBA Core 1.0 section 4 has the discovery document list "one or more of" the modes
+    // CIBA Core 1.0 section 4 has the discovery document list "one or more of" the modes.
     [Theory]
     [InlineData(Globex, true)]
     [InlineData(Acme, false)]
@@ -229,7 +229,7 @@ public sealed class FapiCibaPushModeTests : IAsyncLifetime
             Assert.Equal(ErrorCodes.InvalidClientMetadata, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    // FAPI 2.0 Security Profile section 5.3.2.1 requires the assertion's aud to be the issuer as a string
+    // FAPI 2.0 Security Profile section 5.3.2.1 requires the assertion's aud to be the issuer as a string.
     private async Task<string> AssertionAsync(string issuer, string clientId)
     {
         var now = TimeProvider.System.GetUtcNow();

@@ -22,7 +22,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class ClientManagementTests
 {
-    // The third row names the granted resource, which does not declare the registered scope
+    // The third row names the granted resource, which does not declare the registered scope.
     [Theory]
     [InlineData(TestConstants.OtherApiResource, false, ErrorCodes.InvalidTarget)]
     [InlineData(null, true, ErrorCodes.InvalidTarget)]

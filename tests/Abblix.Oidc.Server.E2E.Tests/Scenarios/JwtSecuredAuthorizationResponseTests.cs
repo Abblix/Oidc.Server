@@ -25,7 +25,7 @@ public class JwtSecuredAuthorizationResponseTests(TestFactory factory) : TestBas
         var discovery = await FetchDiscoveryAsync(httpClient);
         var (verifier, challenge) = GeneratePkcePair();
 
-        // No JARM registration is needed: RS256 is the default response signing algorithm (JARM section 3)
+        // No JARM registration is needed: RS256 is the default response signing algorithm (JARM section 3).
         var dcrBody = new JsonObject
         {
             [RegistrationMembers.RedirectUris] = new JsonArray { TestConstants.RedirectUri },

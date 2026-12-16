@@ -14,7 +14,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // A tenant is found by its host alone, yet endpoints stay on the issuer's scheme, host and port: the
-// spelling the JWT bearer grant and client authentication accept
+// spelling the JWT bearer grant and client authentication accept.
 public class DiscoveryOnTheIssuersAuthorityTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

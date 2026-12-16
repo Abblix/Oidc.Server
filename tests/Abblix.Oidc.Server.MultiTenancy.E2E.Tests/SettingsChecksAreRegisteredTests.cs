@@ -31,7 +31,7 @@ using Abblix.Oidc.Server.MinimalApi;
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
 // A check never registered still passes every test calling it directly, so every check found in the compiled packages
-// must be wired by the server with each feature that has a call of its own turned on
+// must be wired by the server with each feature that has a call of its own turned on.
 public class SettingsChecksAreRegisteredTests
 {
     private static readonly Assembly[] Packages =

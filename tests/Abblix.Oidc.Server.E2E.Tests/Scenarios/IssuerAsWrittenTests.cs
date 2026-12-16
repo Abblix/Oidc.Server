@@ -15,7 +15,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // OpenID Connect Core 1.0 section 3.1.3.7: the issuer MUST "exactly match the value of the iss (issuer)
-// Claim", and a bare host read as a normalized URI would gain a trailing slash
+// Claim", and a bare host read as a normalized URI would gain a trailing slash.
 public class IssuerAsWrittenTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]

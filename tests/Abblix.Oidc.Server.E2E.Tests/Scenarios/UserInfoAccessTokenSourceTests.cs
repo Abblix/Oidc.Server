@@ -33,7 +33,7 @@ public class UserInfoAccessTokenSourceTests(TestFactory factory) : TestBase(fact
     private static FormUrlEncodedContent TokenInForm(string accessToken)
         => new(new Dictionary<string, string> { [UserInfoRequest.Parameters.AccessToken] = accessToken });
 
-    // RFC 6750 section 3.1 answers a request with no token 401 and a bare Bearer challenge, no error code
+    // RFC 6750 section 3.1 answers a request with no token 401 and a bare Bearer challenge, no error code.
     [Fact]
     public async Task A_token_in_the_query_alone_is_answered_as_no_token()
     {
@@ -80,7 +80,7 @@ public class UserInfoAccessTokenSourceTests(TestFactory factory) : TestBase(fact
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    // RFC 6750 section 3.1: header and body "uses more than one method for including an access token", a 400
+    // RFC 6750 section 3.1: header and body "uses more than one method for including an access token", a 400.
     [Theory]
     [InlineData(TokenTypes.Bearer)]
     [InlineData(TokenTypes.Basic)]

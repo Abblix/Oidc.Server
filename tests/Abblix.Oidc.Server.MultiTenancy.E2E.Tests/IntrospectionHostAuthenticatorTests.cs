@@ -27,14 +27,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// RFC 9701 section 5 answers 400 to a caller that does not authenticate, and a host's own authenticators count
+// RFC 9701 section 5 answers 400 to a caller that does not authenticate, and a host's own authenticators count.
 public sealed class IntrospectionHostAuthenticatorTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
     private const string Acme = "/tenants/acme";
     private const string ClientId = "resource-server";
 
-    // No authenticator of the library reads this header
+    // No authenticator of the library reads this header.
     private const string ApiKeyHeader = "X-Resource-Server-Key";
 
     private const string ApiKey = "resource-server-key";
@@ -157,14 +157,14 @@ public sealed class IntrospectionHostAuthenticatorTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await IntrospectAsync(ApiKey)).StatusCode);
     }
 
-    // A key presented and refused is 401 (RFC 7662 section 2.3), not the 400 of RFC 9701 section 5 for presenting none
+    // A key presented and refused is 401 (RFC 7662 section 2.3), not the 400 of RFC 9701 section 5 for presenting none.
     [Fact]
     public async Task AWrongKeyInTheHostsHeader_Is401()
     {
         Assert.Equal(HttpStatusCode.Unauthorized, (await IntrospectAsync("not-the-key")).StatusCode);
     }
 
-    // The host's method counts, so its key beside a body secret is two methods (RFC 6749 sections 2.3 and 5.2)
+    // The host's method counts, so its key beside a body secret is two methods (RFC 6749 sections 2.3 and 5.2).
     [Fact]
     public async Task TheHostsKeyBesideABodySecret_IsAnInvalidRequest()
     {

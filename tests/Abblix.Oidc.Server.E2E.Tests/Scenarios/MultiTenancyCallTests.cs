@@ -45,7 +45,7 @@ public sealed class MultiTenancyCallTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    // One tenant at an issuer without a path leaves nothing to resolve
+    // One tenant at an issuer without a path leaves nothing to resolve.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -78,7 +78,7 @@ public sealed class MultiTenancyCallTests
         Assert.True(host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStarted.IsCancellationRequested);
     }
 
-    // A worker sharing the web application's registration has no pipeline to make the call in
+    // A worker sharing the web application's registration has no pipeline to make the call in.
     [Fact]
     public async Task AHostRunningNoWebServer_StartsWithoutAPipeline()
     {

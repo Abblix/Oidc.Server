@@ -10,7 +10,7 @@ using Abblix.Oidc.Server.Common.Constants;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-// Not a default header: a DPoP proof is bound to one method and URI, so each request needs its own
+// Not a default header: a DPoP proof is bound to one method and URI, so each request needs its own.
 internal static class HttpClientDPoPExtensions
 {
     public static HttpRequestMessage WithDPoPHeader(this HttpRequestMessage request, string proofJwt)

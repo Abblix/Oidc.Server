@@ -8,7 +8,7 @@
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// The RAR scenarios are split by concern so that each class runs as its own parallel xunit collection
+// The RAR scenarios are split by concern so that each class runs as its own parallel xunit collection.
 public abstract class RarTestBase(TestFactory factory) : TestBase(factory)
 {
     protected const string PaymentInitiationWireJson =

@@ -15,7 +15,7 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-// A host of its own: requiring the RFC 9449 section 8 nonce on the shared one would disturb unrelated tests
+// A host of its own: requiring the RFC 9449 section 8 nonce on the shared one would disturb unrelated tests.
 public sealed class NonceEnabledTestFactory : TestFactory
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)

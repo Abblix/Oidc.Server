@@ -18,7 +18,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 // while a unit test of a binder would pass with the binding silently fallen back to the default and left null.
 public class LocalisedAndTimedAuthorizationTests(TestFactory factory) : TestBase(factory)
 {
-    // Acceptance is all this test host surfaces: what the server does with the values afterwards is not observable
+    // Acceptance is all this test host surfaces: what the server does with the values afterwards is not observable.
     [Fact]
     public async Task Authorize_WithMaxAgeAndLocales_BindsAndProceeds()
     {
@@ -65,7 +65,7 @@ public class LocalisedAndTimedAuthorizationTests(TestFactory factory) : TestBase
         await AssertInvalidRequestAsync(client, uri);
     }
 
-    // MVC only: under Minimal API a binding throw reaches the in-memory caller instead of becoming a status
+    // MVC only: under Minimal API a binding throw reaches the in-memory caller instead of becoming a status.
 #if !MINIMAL_API_TRANSPORT
     [Fact]
     public async Task Authorize_WithAnUnparsableLocale_IsRefusedAsACallerError()

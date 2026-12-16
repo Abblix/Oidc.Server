@@ -14,7 +14,7 @@ using Abblix.Oidc.Server.Model;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// The same client id and secret authenticate at both tenants, so a refusal is of the token and not of the client
+// The same client id and secret authenticate at both tenants, so a refusal is of the token and not of the client.
 public sealed partial class TenantIsolationTests
 {
     private const string IntrospectionPath = "/connect/introspect";

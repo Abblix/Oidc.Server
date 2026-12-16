@@ -57,7 +57,7 @@ public class NewClientOfflineAccessTests(TestFactory factory) : TestBase(factory
         Assert.NotNull(tokens[TokenResponse.Parameters.RefreshToken]);
     }
 
-    // Without openid, issuing a refresh token is at the server's discretion (RFC 6749 section 1.5)
+    // Without openid, issuing a refresh token is at the server's discretion (RFC 6749 section 1.5).
     [Fact]
     public async Task APlainOAuthRequestForOfflineAccess_WithoutConsentPrompt_IsIssuedARefreshToken()
     {
@@ -108,7 +108,7 @@ public class NewClientOfflineAccessTests(TestFactory factory) : TestBase(factory
         Assert.Equal(ErrorCodes.InvalidClientMetadata, error?[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    // An RFC 7592 update builds the client anew, so an omitted member takes the host's grant again
+    // An RFC 7592 update builds the client anew, so an omitted member takes the host's grant again.
     [Fact]
     public async Task AnUpdateWithoutTheMember_KeepsTheHostsGrant()
     {
@@ -132,7 +132,7 @@ public class NewClientOfflineAccessTests(TestFactory factory) : TestBase(factory
         Assert.Equal(OfflineAccess.Allowed, OfflineAccessOf(updated!));
     }
 
-    // Configuration binds an undefined enum value from a number; the host must not start and fail registrations
+    // Configuration binds an undefined enum value from a number; the host must not start and fail registrations.
     [Fact]
     public void AnUndefinedOfflineAccessForNewClients_StopsTheHostStarting()
     {

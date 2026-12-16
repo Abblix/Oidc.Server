@@ -34,10 +34,10 @@ public sealed class CallerBudgetShapeTests
     // Long enough that the budget cannot replenish between the two requests of a test
     private static readonly TimeSpan LongerThanAnyTest = TimeSpan.FromMinutes(5);
 
-    // Well past one, so answering every request shows the caller was never counted
+    // Well past one, so answering every request shows the caller was never counted.
     private const int RequestsWellPastABudgetOfOne = 5;
 
-    // The test server sets no source address, and a public client is charged nothing without one
+    // The test server sets no source address, and a public client is charged nothing without one.
     private static HttpClient ClientWhoseBudgetIsOneRequest(
         TestFactory factory,
         string limiterKey,
@@ -118,7 +118,7 @@ public sealed class CallerBudgetShapeTests
         Assert.Equal(HttpStatusCode.OK, revocation.StatusCode);
     }
 
-    // Anyone can send a request under a public client's id, so its budget is named by id and address
+    // Anyone can send a request under a public client's id, so its budget is named by id and address.
     [Fact]
     public async Task APublicClientFloodingFromOneSourceIsRefusedThere()
     {
@@ -140,7 +140,7 @@ public sealed class CallerBudgetShapeTests
         await AssertNoBodyAsync(refused);
     }
 
-    // With no source address only the id is left, which a stranger can copy, so nothing is charged
+    // With no source address only the id is left, which a stranger can copy, so nothing is charged.
     [Fact]
     public async Task APublicClientIsAnsweredWhenNoSourceCanBeNamed()
     {
@@ -165,7 +165,7 @@ public sealed class CallerBudgetShapeTests
             clientSecret: null);
 
     // MVC, unlike Minimal API, can replace a plain status result on an API controller
-    // with a synthesized problem document, so the empty body is asserted
+    // with a synthesized problem document, so the empty body is asserted.
     private static async Task AssertNoBodyAsync(HttpResponseMessage response)
     {
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
@@ -191,7 +191,7 @@ public sealed class CallerBudgetShapeTests
         Assert.NotNull(second.Headers.RetryAfter?.Delta);
     }
 
-    // The budget sits around client authentication, so no endpoint has to ask for it
+    // The budget sits around client authentication, so no endpoint has to ask for it.
     [Fact]
     public async Task ASourceWhoseCredentialsKeepFailingIsRefusedAtTheTokenEndpointToo()
     {
@@ -211,10 +211,10 @@ public sealed class CallerBudgetShapeTests
         await AssertNoBodyAsync(second);
     }
 
-    // From the range RFC 5737 sets aside for documentation, so it can never be a real one
+    // From the range RFC 5737 sets aside for documentation, so it can never be a real one.
     private static readonly IPAddress SomeSource = IPAddress.Parse("203.0.113.7");
 
-    // The test server leaves no source address, and a budget nobody can be charged to refuses nothing
+    // The test server leaves no source address, and a budget nobody can be charged to refuses nothing.
     private static HttpClient ClientWhoseSourceMayFailOnce(TestFactory factory)
         => factory
             .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -282,7 +282,7 @@ public sealed class CallerBudgetShapeTests
     private static Task<HttpResponseMessage> RevokeAsync(HttpClient client, Uri endpoint)
         => PostTokenAsync(client, endpoint, RevocationRequest.Parameters.Token);
 
-    // Each endpoint names its token parameter in its own contract, so the caller supplies the name
+    // Each endpoint names its token parameter in its own contract, so the caller supplies the name.
     private static Task<HttpResponseMessage> PostTokenAsync(
         HttpClient client,
         Uri endpoint,

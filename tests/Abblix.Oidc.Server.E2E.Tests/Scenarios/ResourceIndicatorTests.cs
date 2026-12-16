@@ -25,7 +25,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 8707: client_credentials has no authorization step, so the requested resource is itself the authorized audience
+// RFC 8707: client_credentials has no authorization step, so the requested resource is itself the authorized audience.
 public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -71,7 +71,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.DoesNotContain(TestConstants.ClientCredentialsClientId, audiences);
     }
 
-    // Introspection validates the audience, and calling a resource's own token inactive would deny it was ever issued
+    // Introspection validates the audience, and calling a resource's own token inactive would deny it was ever issued.
     [Fact]
     public async Task Access_token_for_a_named_resource_introspects_as_active()
     {
@@ -108,7 +108,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
             $"a token minted for {TestConstants.ApiResource} was reported inactive: {raw}");
     }
 
-    // Control for UserInfo_rejects_a_token_minted_for_another_resource, against refusing everything
+    // Control for UserInfo_rejects_a_token_minted_for_another_resource, against refusing everything.
     [Fact]
     public async Task UserInfo_accepts_a_token_whose_audience_is_the_issuer()
     {
@@ -147,7 +147,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    // RFC 8707 section 2.2 shows a refresh token redeemed for the resource of its grant
+    // RFC 8707 section 2.2 shows a refresh token redeemed for the resource of its grant.
     [Fact]
     public async Task A_refresh_token_of_a_grant_for_a_resource_is_redeemed()
     {
@@ -188,7 +188,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.NotNull(exchanged[TokenResponse.Parameters.AccessToken]);
     }
 
-    // Only the token type tells an access token of the grant from a refresh token, whatever the audience says
+    // Only the token type tells an access token of the grant from a refresh token, whatever the audience says.
     [Fact]
     public async Task An_access_token_of_a_grant_for_a_resource_is_refused_as_a_refresh_token()
     {
@@ -210,7 +210,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidGrant, body?[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    // RFC 8707 section 2.2: a resource outside the client's list is refused with invalid_target
+    // RFC 8707 section 2.2: a resource outside the client's list is refused with invalid_target.
     [Theory]
     [InlineData(TestConstants.ApiResource, HttpStatusCode.OK)]
     [InlineData(TestConstants.OtherApiResource, HttpStatusCode.BadRequest)]
@@ -396,7 +396,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
                         Options.DefaultName,
                         tenant => tenant.DefaultResourceIndicator = new Uri(TestConstants.ApiResource)))));
 
-    // The JWE header must name the resource's own kid: it could not read a token encrypted to the server's key
+    // The JWE header must name the resource's own kid: it could not read a token encrypted to the server's key.
     [Fact]
     public async Task ClientCredentials_with_resource_publishing_a_key_encrypts_the_token_to_it()
     {
@@ -425,7 +425,7 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(resourceKey.KeyId, header[JwtClaimTypes.KeyId]?.GetValue<string>());
     }
 
-    // The server holds an encryption key too, so the JWE header shows which of the two was chosen
+    // The server holds an encryption key too, so the JWE header shows which of the two was chosen.
     private WebApplicationFactory<Program> CreateHostWithResourceKey(JsonWebKey resourceKey)
         => Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>

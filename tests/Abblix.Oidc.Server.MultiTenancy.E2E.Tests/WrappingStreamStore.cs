@@ -10,7 +10,7 @@ using Abblix.SharedSignals.Transmitter;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// Deliberately keeps no partitions of its own, as a logging or metrics wrapper might
+// Deliberately keeps no partitions of its own, as a logging or metrics wrapper might.
 internal sealed class WrappingStreamStore(IStreamStore inner) : IStreamStore
 {
     public Task<bool> TryCreateAsync(StreamState stream, CancellationToken cancellationToken = default)

@@ -36,7 +36,7 @@ public class CrossClientTokenExchangeTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.OK, status);
     }
 
-    // A token whose request named no resource is addressed to this server, not to the resource server
+    // A token whose request named no resource is addressed to this server, not to the resource server.
     [Fact]
     public async Task AnAccessTokenNamingNoResource_IsNotExchanged()
     {
@@ -51,7 +51,7 @@ public class CrossClientTokenExchangeTests(TestFactory factory) : TestBase(facto
     }
 
     // A client naming the issuer as its location would be the resource server of every token whose
-    // request named no resource, so the host does not start
+    // request named no resource, so the host does not start.
     [Fact]
     public async Task AHostWhoseClientNamesTheIssuerAsItsLocation_DoesNotStart()
     {

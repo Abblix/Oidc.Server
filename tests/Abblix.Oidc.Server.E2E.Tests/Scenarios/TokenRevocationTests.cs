@@ -16,7 +16,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 7009: a 200 that leaves the token usable is worse than no endpoint, so what is asserted is that it stops working
+// RFC 7009: a 200 that leaves the token usable is worse than no endpoint, so what is asserted is that it stops working.
 public class TokenRevocationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -107,7 +107,7 @@ public class TokenRevocationTests(TestFactory factory) : TestBase(factory)
             Strings(document, ConfigurationResponse.Parameters.RevocationEndpointAuthSigningAlgValuesSupported));
     }
 
-    // Introspection refuses a client authenticating with none, so it publishes every other token endpoint method
+    // Introspection refuses a client authenticating with none, so it publishes every other token endpoint method.
     [Fact]
     public async Task Discovery_names_the_methods_the_introspection_endpoint_accepts()
     {

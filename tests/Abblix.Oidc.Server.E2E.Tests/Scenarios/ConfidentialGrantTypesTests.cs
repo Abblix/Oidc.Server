@@ -18,7 +18,7 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 6749 section 4.4: the client credentials grant "MUST only be used by confidential clients"
+// RFC 6749 section 4.4: the client credentials grant "MUST only be used by confidential clients".
 public class ConfidentialGrantTypesTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]

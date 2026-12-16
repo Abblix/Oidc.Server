@@ -90,7 +90,7 @@ public class LibraryRoutesTests(TestFactory factory) : TestBase(factory)
         Assert.NotEqual(HttpStatusCode.NotFound, introspection.StatusCode);
     }
 
-    // Basic authentication shows the token endpoint reads the Authorization header
+    // Basic authentication shows the token endpoint reads the Authorization header.
     [Fact]
     public async Task ATokenRequestAuthenticatedWithBasicIsServed()
     {
@@ -115,7 +115,7 @@ public class LibraryRoutesTests(TestFactory factory) : TestBase(factory)
     }
 
 #if !MINIMAL_API_TRANSPORT
-    // The key names and the [route:base] placeholder are the version 2.4 form of the section
+    // The key names and the [route:base] placeholder are the version 2.4 form of the section.
     [Fact]
     public async Task ASectionInTheVersion24FormMovesTheEndpoints()
     {

@@ -34,7 +34,7 @@ public class PrivateKeyJwtAudienceTests(TestFactory factory) : TestBase(factory)
     private const string BackChannelAuthentication = "backchannel_authentication";
     private const string DeviceAuthorization = "device_authorization";
 
-    // Each refusal is paired with the same request naming the issuer alone, which is served: the audience is the fault
+    // Each refusal is paired with the same request naming the issuer alone, which is served: the audience is the fault.
     [Theory]
     [InlineData(Introspection)]
     [InlineData(Revocation)]
@@ -97,7 +97,7 @@ public class PrivateKeyJwtAudienceTests(TestFactory factory) : TestBase(factory)
         _ => throw new ArgumentOutOfRangeException(nameof(endpointName), endpointName, null),
     };
 
-    // Registered as any new client is, so held to the issuer alone as its audience
+    // Registered as any new client is, so held to the issuer alone as its audience.
     private static async Task<string> RegisterAsync(HttpClient http, DiscoveryDocument discovery, RsaJsonWebKey clientKey)
     {
         var registered = await RegisterClientAsync(http, discovery, new JsonObject
@@ -116,7 +116,7 @@ public class PrivateKeyJwtAudienceTests(TestFactory factory) : TestBase(factory)
         return registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>();
     }
 
-    // A fresh jti each time, so no assertion is refused as a replay
+    // A fresh jti each time, so no assertion is refused as a replay.
     private static async Task<HttpResponseMessage> PostAsync(
         WebApplicationFactory<Program> host,
         HttpClient http,

@@ -49,7 +49,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         Assert.Equal(ErrorCodes.InvalidRequest, JsonNode.Parse(raw)![ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    // RFC 6750 section 3 requires WWW-Authenticate on the refusal, carrying the section 3.1 error code
+    // RFC 6750 section 3 requires WWW-Authenticate on the refusal, carrying the section 3.1 error code.
     private static void AssertBearerChallengeCarriesInvalidRequest(HttpResponseMessage response)
     {
         ChallengeAssert.Carries(
@@ -67,7 +67,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         return (client, discovery.UserInfoEndpoint!, tokens[TokenResponse.Parameters.AccessToken]!.GetValue<string>());
     }
 
-    // RFC 9449 Figure 19 shows the Bearer and DPoP pair
+    // RFC 9449 Figure 19 shows the Bearer and DPoP pair.
     [Theory]
     [InlineData(TokenTypes.Bearer, TokenTypes.DPoP)]
     [InlineData(TokenTypes.Bearer, TokenTypes.Bearer)]
@@ -100,7 +100,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         await AssertInvalidRequestAsync(response);
     }
 
-    // An empty line is a line too, so a credential behind it is not read as the only one
+    // An empty line is a line too, so a credential behind it is not read as the only one.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -209,7 +209,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    // RFC 6749 section 3.1: an unrecognized parameter "MUST be ignored", even one sharing a name with the host's model
+    // RFC 6749 section 3.1: an unrecognized parameter "MUST be ignored", even one sharing a name with the host's model.
     [Fact]
     public async Task Token_endpoint_with_one_basic_line_and_an_unrecognized_field_is_answered()
     {
@@ -231,7 +231,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    // One line beside the same credentials in the body is still two methods (RFC 6749 section 2.3)
+    // One line beside the same credentials in the body is still two methods (RFC 6749 section 2.3).
     [Fact]
     public async Task Token_endpoint_with_one_basic_line_and_a_body_secret_is_an_invalid_request()
     {
@@ -249,7 +249,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         await AssertInvalidRequestAsync(response);
     }
 
-    // These authenticate the client as the token endpoint does (RFC 7662, 7009, 9126 and 8628, OpenID CIBA Core)
+    // These authenticate the client as the token endpoint does (RFC 7662, 7009, 9126 and 8628, OpenID CIBA Core).
     [Theory]
     [InlineData(nameof(DiscoveryDocument.IntrospectionEndpoint))]
     [InlineData(nameof(DiscoveryDocument.RevocationEndpoint))]
@@ -368,7 +368,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         return response;
     }
 
-    // The lines are refused before either token is read, so neither has to be valid (RFC 6750 section 3.1)
+    // The lines are refused before either token is read, so neither has to be valid (RFC 6750 section 3.1).
     [Fact]
     public async Task Registration_with_two_bearer_lines_is_an_invalid_request()
     {

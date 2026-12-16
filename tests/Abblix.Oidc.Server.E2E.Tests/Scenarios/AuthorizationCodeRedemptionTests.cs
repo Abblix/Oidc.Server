@@ -73,7 +73,7 @@ public class AuthorizationCodeRedemptionTests(TestFactory factory) : TestBase(fa
         }
     }
 
-    // The API publishes one key declaring a signing algorithm, so its token cannot be encrypted to it
+    // The API publishes one key declaring a signing algorithm, so its token cannot be encrypted to it.
     private WebApplicationFactory<Program> CreateHostWhereTheApiPublishesASigningKey()
     {
         var key = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption);

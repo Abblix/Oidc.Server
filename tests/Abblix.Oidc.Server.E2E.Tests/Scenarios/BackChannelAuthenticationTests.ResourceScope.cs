@@ -27,7 +27,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 public partial class BackChannelAuthenticationTests
 {
     // The redemption defines no scope (CIBA Core 1.0 section 10.1), so one named there is ignored
-    // (RFC 6749 section 3.2) and cannot refuse the backchannel request the redemption spends
+    // (RFC 6749 section 3.2) and cannot refuse the backchannel request the redemption spends.
     [Theory]
     [MemberData(nameof(ResourceScopeNarrowingTests.IgnoredRows), MemberType = typeof(ResourceScopeNarrowingTests))]
     public async Task A_redemption_naming_a_scope_is_issued_its_grant(string named, bool namesResource)

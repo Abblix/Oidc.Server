@@ -46,7 +46,7 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
 
     public const string UnknownScope = "unknown";
 
-    // These grants define no scope in their token request, so they are issued their grant whatever it names
+    // These grants define no scope in their token request, so they are issued their grant whatever it names.
     public static TheoryData<string, bool> IgnoredRows() => new(
         from named in new[] { ResourceScope, TenantScope, BothScopes, UnknownScope }
         from namesResource in new[] { true, false }
@@ -75,7 +75,7 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         AssertIssuedScope(requested, body);
     }
 
-    // Refused as not granted, as a tenant scope outside the grant is, whether the request names the resource or not
+    // Refused as not granted, as a tenant scope outside the grant is, whether the request names the resource or not.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -93,7 +93,7 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         await AssertInvalidScopeAsync(response);
     }
 
-    // Only the grant's resources judge the scope, not every resource the tenant knows
+    // Only the grant's resources judge the scope, not every resource the tenant knows.
     [Fact]
     public async Task A_refresh_naming_the_scope_of_a_resource_outside_its_grant_is_refused()
     {
@@ -133,7 +133,7 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         Assert.Equal(ErrorCodes.InvalidTarget, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    // The refusal must spend neither the code nor the refresh token
+    // The refusal must spend neither the code nor the refresh token.
     [Theory]
     [InlineData(Code)]
     [InlineData(Refresh)]
@@ -174,7 +174,7 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         AssertIssuedScope([Scopes.OpenId, Scopes.OfflineAccess, TestConstants.ApiScope], tokens);
     }
 
-    // The refusal has to come before the code is spent
+    // The refusal has to come before the code is spent.
     [Fact]
     public async Task A_code_refused_a_resource_scope_outside_its_grant_stays_redeemable()
     {
@@ -205,7 +205,7 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         _ => throw new ArgumentOutOfRangeException(nameof(named), named, null),
     };
 
-    // A grant the request itself authorizes speaks for no resource when none is named, so the resource scope is refused
+    // A grant the request itself authorizes speaks for no resource when none is named, so the resource scope is refused.
     private static bool IsRefused(string grant, string named, bool namesResource) => grant switch
     {
         Code or Refresh => false,

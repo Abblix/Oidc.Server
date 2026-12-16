@@ -962,7 +962,7 @@ public partial class JsonWebTokenValidationTests
                 Issuer = IssuerUri,
                 Audiences = [TestAudience],
                 NotBefore = baseTime,
-                // Add 1 second to ensure exp > nbf after rounding
+                // Add 1 second to ensure exp > nbf after rounding.
                 ExpiresAt = baseTime.AddSeconds(1),
             },
         };

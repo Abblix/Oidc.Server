@@ -26,7 +26,7 @@ public class RarMetadataTests(TestFactory factory) : RarTestBase(factory)
     [Fact]
     public async Task Discovery_exposes_token_exchange_grant_type()
     {
-        // Advertised because the host opts in with AddTokenExchangeGrant()
+        // Advertised because the host opts in with AddTokenExchangeGrant().
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 

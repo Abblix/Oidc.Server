@@ -92,7 +92,7 @@ public sealed class JwtBearerAssertionRetryTests
         Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
     }
 
-    // An encrypted token has one recipient, so two resources each publishing a key are an invalid target
+    // An encrypted token has one recipient, so two resources each publishing a key are an invalid target.
     [Fact]
     public async Task AnAssertionRefusedTwoResourcesEachPublishingAKey_IsGrantedOne()
     {
@@ -214,7 +214,7 @@ public sealed class JwtBearerAssertionRetryTests
         return app;
     }
 
-    // A signing algorithm makes a resource's only key one no token can be encrypted to
+    // A signing algorithm makes a resource's only key one no token can be encrypted to.
     private static ResourceDefinition PublishingAKey(Uri resource, string algorithm)
     {
         var key = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption);
@@ -278,7 +278,7 @@ public sealed class JwtBearerAssertionRetryTests
         return await http.PostAsync(Acme + TokenPath, content, TestContext.Current.CancellationToken);
     }
 
-    // Holds the assertion key in memory in place of the issuer's JWKS URI
+    // Holds the assertion key in memory in place of the issuer's JWKS URI.
     private sealed class InlineKeyIssuerProvider(IOptionsMonitor<OidcOptions> options) : IJwtBearerIssuerProvider
     {
         public JwtBearerOptions Options => options.CurrentValue.JwtBearer;

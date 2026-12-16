@@ -21,7 +21,7 @@ public class OidcEndpointResolverTests(TestFactory factory) : TestBase(factory),
             $"{TestConstants.EndpointResolverProbePath}/{endpoint}",
             TestContext.Current.CancellationToken);
 
-    // The whole set catches a mis-keyed entry in the endpoint-to-template table, which would hand out another URL
+    // The whole set catches a mis-keyed entry in the endpoint-to-template table, which would hand out another URL.
     [Theory]
     [InlineData(OidcEndpoints.Authorize, ConfigurationResponse.Parameters.AuthorizationEndpoint)]
     [InlineData(OidcEndpoints.Token, ConfigurationResponse.Parameters.TokenEndpoint)]
@@ -48,7 +48,7 @@ public class OidcEndpointResolverTests(TestFactory factory) : TestBase(factory),
         Assert.Equal(advertised, await ResolveAsync(client, endpoint));
     }
 
-    // A flag combination names a set, so there is no URL to give: a member of it would be an endpoint never asked for
+    // A flag combination names a set, so there is no URL to give: a member of it would be an endpoint never asked for.
     [Theory]
     [InlineData(OidcEndpoints.All)]
     [InlineData(OidcEndpoints.Base)]

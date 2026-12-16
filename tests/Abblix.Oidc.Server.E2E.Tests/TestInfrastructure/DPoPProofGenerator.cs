@@ -23,7 +23,7 @@ public sealed class DPoPProofGenerator : IDisposable
     private readonly string _algorithm;
     private readonly HashAlgorithmName _hash;
 
-    // ES384 is for a scenario needing an algorithm RFC 9449 admits and a FAPI profile does not
+    // ES384 is for a scenario needing an algorithm RFC 9449 admits and a FAPI profile does not.
     public DPoPProofGenerator(TimeProvider? timeProvider = null, string algorithm = SigningAlgorithms.ES256)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;

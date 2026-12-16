@@ -36,7 +36,7 @@ public abstract class DPoPTestBase(TestFactory factory) : TestBase(factory)
         return JsonNode.Parse(await tokenResponse.Content.ReadAsStringAsync())!.AsObject();
     }
 
-    // PAR and /authorize still have to succeed, so a rejection at the wrong stage cannot pass the test
+    // PAR and /authorize still have to succeed, so a rejection at the wrong stage cannot pass the test.
     protected static async Task<string> DriveParAuthorizeTokenExpectingErrorAsync(
         HttpClient client,
         DiscoveryDocument discovery,

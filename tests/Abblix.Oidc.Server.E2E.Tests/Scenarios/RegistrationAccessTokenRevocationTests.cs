@@ -22,7 +22,7 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// A registration access token carries no expiry; RFC 7009 section 2.1 has a revoked token "not be used again"
+// A registration access token carries no expiry; RFC 7009 section 2.1 has a revoked token "not be used again".
 public class RegistrationAccessTokenRevocationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -54,7 +54,7 @@ public class RegistrationAccessTokenRevocationTests(TestFactory factory) : TestB
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
     }
 
-    // RFC 7592 section 2.2: an update replaces the token, so revoking the replaced one leaves the current one working
+    // RFC 7592 section 2.2: an update replaces the token, so revoking the replaced one leaves the current one working.
     [Fact]
     public async Task The_owner_revoking_a_replaced_registration_access_token_leaves_the_current_one_working()
     {
@@ -135,7 +135,7 @@ public class RegistrationAccessTokenRevocationTests(TestFactory factory) : TestB
 
     private sealed record Registration(string ClientId, string ClientSecret, string AccessToken, Uri ConfigurationUri);
 
-    // The secret travels in the body, so the revocation request names the client as the test clients are named
+    // The secret travels in the body, so the revocation request names the client as the test clients are named.
     private static JsonObject Metadata() => new()
     {
         [RequestMembers.RedirectUris] = new JsonArray(TestConstants.RedirectUri),

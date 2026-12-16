@@ -110,7 +110,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
     }
 
     // Any URL may name itself a client, so its authorization error is answered by the server; a prefix
-    // list is the host's own assessment of the URLs, under which the client is trusted and redirected
+    // list is the host's own assessment of the URLs, under which the client is trusted and redirected.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -140,7 +140,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         }
     }
 
-    // Section 4.2: the redirect URL MUST exactly match a registered one, and the document registers them
+    // Section 4.2: the redirect URL MUST exactly match a registered one, and the document registers them.
     [Fact]
     public async Task ARedirectUriTheDocumentDoesNotList_IsRefused()
     {
@@ -159,7 +159,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
     }
 
     // Section 6.1: an unretrieved or invalid document MUST NOT redirect the user agent, and
-    // sections 5 and 6 abort the authorization request with invalid_client
+    // sections 5 and 6 abort the authorization request with invalid_client.
     [Theory]
     [InlineData(Unavailable.NotFound)]
     [InlineData(Unavailable.AnotherClientId)]
@@ -221,7 +221,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
     }
 
     // Section 10.7: a javascript: redirect URI would have the server post its answer, an error to a
-    // request without a session included, into script running in its own origin
+    // request without a session included, into script running in its own origin.
     [Fact]
     public async Task ADocumentRedirectingToScript_IsAnInvalidClient_AndNoFormIsRendered()
     {
@@ -265,7 +265,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(granted, response.StatusCode is HttpStatusCode.Redirect or HttpStatusCode.Found or HttpStatusCode.SeeOther);
     }
 
-    // RFC 9700 section 2.1.1: "Public clients MUST use PKCE", so a document cannot turn it off
+    // RFC 9700 section 2.1.1: "Public clients MUST use PKCE", so a document cannot turn it off.
     [Fact]
     public async Task ADocumentTurningPkceOff_StillHasToUseIt()
     {
@@ -282,7 +282,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(ErrorCodes.InvalidRequest, await AuthorizeAndExtractErrorAsync(client, discovery, parameters));
     }
 
-    // RFC 6749 section 4.4: client_credentials is for confidential clients only, and a document is anybody's
+    // RFC 6749 section 4.4: client_credentials is for confidential clients only, and a document is anybody's.
     [Fact]
     public async Task ADocumentAskingForClientCredentials_GetsNoToken()
     {
@@ -313,7 +313,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(ErrorCodes.InvalidClient, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    // Section 6.1: at the token endpoint the server MUST return an invalid_client error
+    // Section 6.1: at the token endpoint the server MUST return an invalid_client error.
     [Fact]
     public async Task AClientWithoutADocument_IsAnInvalidClientAtTheTokenEndpoint()
     {
@@ -331,7 +331,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
     }
 
     // Section 5: a client determined to authenticate with none that presents client authentication
-    // MUST be rejected with invalid_client
+    // MUST be rejected with invalid_client.
     [Fact]
     public async Task APublicClientPresentingASecret_IsAnInvalidClient()
     {
@@ -354,7 +354,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         Assert.Equal(ErrorCodes.InvalidClient, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    // Section 5: a client declaring private_key_jwt is held to it, with a key from its metadata document
+    // Section 5: a client declaring private_key_jwt is held to it, with a key from its metadata document.
     [Fact]
     public async Task AClientDeclaringPrivateKeyJwt_AuthenticatesWithTheKeyItsDocumentPublishes()
     {
@@ -389,7 +389,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
     }
 
     // Section 10.7: URLs in a document resolving to special-use addresses (RFC 6890) MUST NOT be fetched,
-    // so a NAT64 answer is refused although it carries a public address
+    // so a NAT64 answer is refused although it carries a public address.
     [Theory]
     [InlineData("2001:4860:4860::8888", true)]
     [InlineData("64:ff9b::808:808", false)]
@@ -432,7 +432,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
     }
 
     // Section 10.7 covers the sector identifier too: it is fetched as the document is judged,
-    // so a refused address leaves the client unknown
+    // so a refused address leaves the client unknown.
     [Theory]
     [InlineData("2001:4860:4860::8888", true)]
     [InlineData("64:ff9b::808:808", false)]
@@ -478,7 +478,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
     }
 
     // A ping or push notification cannot be held to section 10.7, so the mode and endpoint go with the
-    // grant: a client authenticating with none that kept a mode would fail the registration checks
+    // grant: a client authenticating with none that kept a mode would fail the registration checks.
     [Theory]
     [InlineData("ping")]
     [InlineData("push")]
@@ -500,7 +500,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
     }
 
     // CIBA Core 1.0 sections 7.1 and 10.1 require client authentication, so a public client loses
-    // the grant and the mode: keeping the mode would fail the registration checks
+    // the grant and the mode: keeping the mode would fail the registration checks.
     [Fact]
     public async Task APublicDocumentPollingForBackchannelTokens_ResolvesWithoutTheFlow()
     {
@@ -520,7 +520,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
     }
 
     // Section 9.1: generated client_ids SHOULD NOT start with https://, so where registrants may
-    // propose one, no spelling of a document's URL can be taken
+    // propose one, no spelling of a document's URL can be taken.
     [Theory]
     [InlineData(ClientId)]
     [InlineData("HTTPS://client.example.com/oauth/metadata.json")]
@@ -574,7 +574,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         => options.NewClientOptions = options.NewClientOptions with { AcceptProposedClientId = true };
 
     // Section 3 compares Client Identifier URLs "using simple string comparison",
-    // so a stored registration under another spelling is not the client the URL names
+    // so a stored registration under another spelling is not the client the URL names.
     [Fact]
     public async Task ARegistrationUnderAnotherSpellingOfTheUrl_IsNotTheClientItNames()
     {
@@ -610,7 +610,7 @@ public partial class ClientIdMetadataDocumentTests(TestFactory factory) : TestBa
         [ClientRequest.Parameters.ClientId] = ClientId,
     };
 
-    // Lets a test register features after the host's own registrations
+    // Lets a test register features after the host's own registrations.
     private sealed class Registered(IServiceCollection services) : IOidcServerBuilder
     {
         public IServiceCollection Services => services;

@@ -34,7 +34,7 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// RFC 8935 has a receiver acknowledge a repeated delivery of a token rather than refuse it
+// RFC 8935 has a receiver acknowledge a repeated delivery of a token rather than refuse it.
 public sealed class SharedSignalsReceiverTenantTests
 {
     private const string Host = "https://auth.example.com";

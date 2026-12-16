@@ -27,7 +27,7 @@ using Abblix.Oidc.Server.Mvc;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// The JWK Set is written with the library's own options, so a host's string converter does not rewrite the keys
+// The JWK Set is written with the library's own options, so a host's string converter does not rewrite the keys.
 public sealed class JsonWebKeySetHostOptionsTests : IAsyncLifetime
 {
     private const string KeyId = "signing-key-1";
@@ -80,7 +80,7 @@ public sealed class JsonWebKeySetHostOptionsTests : IAsyncLifetime
         Assert.Equal(SigningAlgorithms.RS256, key.GetProperty("alg").GetString());
     }
 
-    // Marks every string, so any member the converter reaches reads differently, whatever its case
+    // Marks every string, so any member the converter reaches reads differently, whatever its case.
     private sealed class MarkingStringConverter : JsonConverter<string>
     {
         public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)

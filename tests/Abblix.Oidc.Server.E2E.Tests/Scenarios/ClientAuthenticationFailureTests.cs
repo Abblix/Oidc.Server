@@ -19,7 +19,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // RFC 9126 section 2.3 and RFC 8628 section 3.2 answer errors as the token endpoint does (RFC 6749
-// section 5.2): a client that used the Authorization header MUST get 401 with a matching challenge
+// section 5.2): a client that used the Authorization header MUST get 401 with a matching challenge.
 public class ClientAuthenticationFailureTests(TestFactory factory) : TestBase(factory)
 {
     public const string BackChannelAuthentication = "backchannel_authentication";
@@ -63,7 +63,7 @@ public class ClientAuthenticationFailureTests(TestFactory factory) : TestBase(fa
     public const string Introspection = "introspection";
 
     // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.4: a client using no HTTP scheme gets no challenge,
-    // and 400, or 401 where the endpoint's specification says so (CIBA Core 1.0 section 13, RFC 7662 2.3)
+    // and 400, or 401 where the endpoint's specification says so (CIBA Core 1.0 section 13, RFC 7662 2.3).
     [Theory]
     [InlineData(Token, HttpStatusCode.BadRequest)]
     [InlineData(Revocation, HttpStatusCode.BadRequest)]
@@ -97,7 +97,7 @@ public class ClientAuthenticationFailureTests(TestFactory factory) : TestBase(fa
     }
 
     // The challenge reads the request alone, so the answer tells nothing
-    // of how the named client authenticates, or whether it exists
+    // of how the named client authenticates, or whether it exists.
     [Theory]
     [InlineData(Token, HttpStatusCode.BadRequest)]
     [InlineData(Revocation, HttpStatusCode.BadRequest)]

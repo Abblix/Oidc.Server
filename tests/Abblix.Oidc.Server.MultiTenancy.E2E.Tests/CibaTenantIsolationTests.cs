@@ -196,7 +196,7 @@ public sealed class CibaTenantIsolationTests : IAsyncLifetime
         Assert.Equal([acme.Id], _userInfo.AskedAt);
     }
 
-    // A push provider's callback completes a request outside any request and scope, so the host hands the tenant over
+    // A push provider's callback completes a request outside any request and scope, so the host hands the tenant over.
     [Fact]
     public async Task ARequestCompletedOutsideAnyScope_AsksTheClaimsOfItsTenant()
     {

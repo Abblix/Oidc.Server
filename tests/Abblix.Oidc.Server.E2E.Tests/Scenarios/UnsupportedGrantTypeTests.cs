@@ -16,7 +16,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.4 tells unsupported_grant_type from unauthorized_client
+// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.4 tells unsupported_grant_type from unauthorized_client.
 public class UnsupportedGrantTypeTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

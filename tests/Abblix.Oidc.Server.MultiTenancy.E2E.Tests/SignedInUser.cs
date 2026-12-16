@@ -10,7 +10,7 @@ using Abblix.Oidc.Server.Features.UserAuthentication;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// Signs one user in to every request, so the authorization endpoint answers without a sign-in page
+// Signs one user in to every request, so the authorization endpoint answers without a sign-in page.
 internal sealed class SignedInUser(TimeProvider clock) : IAuthSessionService
 {
     private readonly AuthSession _session = new("alice", "session-1", clock.GetUtcNow(), "local");

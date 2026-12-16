@@ -18,7 +18,7 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 7592 section 2.2: a client_secret in an update "MUST match the currently issued client secret"
+// RFC 7592 section 2.2: a client_secret in an update "MUST match the currently issued client secret".
 public class ClientUpdateSecretTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

@@ -114,7 +114,7 @@ public partial class JsonWebTokenValidationTests
 
         var originalPayload = Encoding.UTF8.GetString(Base64Url.DecodeFromChars(parts[1]));
         var tamperedPayload = originalPayload.Replace("test-user", "attacker");
-        // Guard: the claim we rewrite is actually present
+        // Guard: the claim we rewrite is actually present.
         Assert.NotEqual(originalPayload, tamperedPayload);
         var tampered = $"{parts[0]}.{EncodeBase64Url(tamperedPayload)}.{parts[2]}";
 

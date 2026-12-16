@@ -37,7 +37,7 @@ public sealed class HttpIssuerFirstLoadTests
     private static readonly TimeSpan StartBound = TimeSpan.FromSeconds(30);
 
     // The HTTPS requirement reads the tenant to let an http issuer through, so a request judged before the
-    // load would be redirected to https
+    // load would be redirected to https.
     [Fact]
     public async Task ARequestOverHttpDuringTheFirstLoad_IsServedOverHttp()
     {

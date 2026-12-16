@@ -21,7 +21,7 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // RFC 7591 section 3.2.2 errors: HTTP 400 with a JSON body carrying invalid_client_metadata, and a
-// description that neither repeats the body nor names the server's types
+// description that neither repeats the body nor names the server's types.
 public class ClientMetadataBodyTests(TestFactory factory) : TestBase(factory)
 {
     public static TheoryData<string> UnreadableBodies() =>
@@ -72,7 +72,7 @@ public class ClientMetadataBodyTests(TestFactory factory) : TestBase(factory)
         await AssertRefusedAsInvalidClientMetadataAsync(response);
     }
 
-    // Another media type, none, or an undecodable charset cannot be read as metadata at all: 415
+    // Another media type, none, or an undecodable charset cannot be read as metadata at all: 415.
     [Theory]
     [InlineData(MediaTypeNames.Text.Plain)]
     [InlineData(MediaTypeNames.Application.Json + "; charset=bogus")]

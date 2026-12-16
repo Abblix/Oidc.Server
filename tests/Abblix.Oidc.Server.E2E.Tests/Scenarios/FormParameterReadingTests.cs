@@ -16,7 +16,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // RFC 6749 section 3.2: "Request and response parameters MUST NOT be included more than once", while
-// RFC 8707 lets resource repeat
+// RFC 8707 lets resource repeat.
 public class FormParameterReadingTests(TestFactory factory) : TestBase(factory)
 {
     private const string UnregisteredResource = "https://unregistered.example.com/api";
@@ -52,7 +52,7 @@ public class FormParameterReadingTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidTarget, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    // The token endpoint reads the form, so a copy in the query is neither read nor counted
+    // The token endpoint reads the form, so a copy in the query is neither read nor counted.
     [Fact]
     public async Task TokenParameter_AlsoInTheQuery_IsNotCounted()
     {
@@ -61,7 +61,7 @@ public class FormParameterReadingTests(TestFactory factory) : TestBase(factory)
         Assert.True(status == HttpStatusCode.OK, body.ToJsonString());
     }
 
-    // A form field named like a header is not the header, so repeating it repeats nothing that is read
+    // A form field named like a header is not the header, so repeating it repeats nothing that is read.
     [Fact]
     public async Task FormFieldNamedLikeAHeader_SentTwice_IsNotCounted()
     {

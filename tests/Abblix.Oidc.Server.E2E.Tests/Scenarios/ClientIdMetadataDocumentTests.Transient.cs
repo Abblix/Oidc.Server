@@ -26,7 +26,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 public partial class ClientIdMetadataDocumentTests
 {
     // Section 6.1: a transient failure is HTTP 503 at the token and PAR endpoints; introspection and
-    // revocation (RFC 7009 section 2.2.1: the client may retry) answer alike
+    // revocation (RFC 7009 section 2.2.1: the client may retry) answer alike.
     [Theory]
     [InlineData(Endpoint.Token, Credential.None, Outage.ServiceUnavailable)]
     [InlineData(Endpoint.Token, Credential.None, Outage.Unreachable)]
@@ -64,7 +64,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Empty(body);
     }
 
-    // Section 6.1: a document that was had and refused is a terminal failure, not a transient one
+    // Section 6.1: a document that was had and refused is a terminal failure, not a transient one.
     [Theory]
     [InlineData(Endpoint.Token, Credential.None)]
     [InlineData(Endpoint.Token, Credential.PrivateKeyAssertion)]
@@ -83,7 +83,7 @@ public partial class ClientIdMetadataDocumentTests
     }
 
     // SocketError.TryAgain is transient (section 6.1) though SSRF validation refuses the send: 503, or
-    // the expired copy, as the server "SHOULD NOT discard previously cached valid client metadata"
+    // the expired copy, as the server "SHOULD NOT discard previously cached valid client metadata".
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

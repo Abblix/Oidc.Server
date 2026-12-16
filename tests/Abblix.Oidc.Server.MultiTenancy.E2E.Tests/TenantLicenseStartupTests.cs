@@ -23,7 +23,7 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// A tenant the license would refuse on every request stops the server at startup instead of answering with errors
+// A tenant the license would refuse on every request stops the server at startup instead of answering with errors.
 public sealed class TenantLicenseStartupTests
 {
     private const string Host = "https://auth.example.com";
@@ -56,7 +56,7 @@ public sealed class TenantLicenseStartupTests
         Assert.Equal(System.Net.HttpStatusCode.OK, discovery.StatusCode);
     }
 
-    // With no license these two tenants would be over the limits, so the check has to wait for the license to load
+    // With no license these two tenants would be over the limits, so the check has to wait for the license to load.
     [Fact]
     public async Task Tenants_the_license_allows_start_when_the_services_start_at_once()
     {
@@ -72,7 +72,7 @@ public sealed class TenantLicenseStartupTests
         Assert.Equal(System.Net.HttpStatusCode.OK, discovery.StatusCode);
     }
 
-    // A license that fails to load must refuse the start, not leave the tenants' check waiting for it
+    // A license that fails to load must refuse the start, not leave the tenants' check waiting for it.
     [Fact]
     public async Task A_license_that_cannot_be_loaded_refuses_the_start_when_the_services_start_at_once()
     {

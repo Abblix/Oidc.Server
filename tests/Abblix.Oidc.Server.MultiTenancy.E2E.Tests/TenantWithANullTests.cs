@@ -28,7 +28,7 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// A database row or a configuration file can hold a null where the tenant definition declares a value
+// A database row or a configuration file can hold a null where the tenant definition declares a value.
 public sealed class TenantWithANullTests
 {
     private const string Host = "https://auth.example.com";
@@ -105,7 +105,7 @@ public sealed class TenantWithANullTests
         Assert.Equal(HttpStatusCode.OK, acme.StatusCode);
     }
 
-    // The control: with nothing replaced the same JSON serves both tenants
+    // The control: with nothing replaced the same JSON serves both tenants.
     [Fact]
     public async Task TheStoredJsonWithNoNull_ServesBothTenants()
     {
@@ -126,7 +126,7 @@ public sealed class TenantWithANullTests
     }
 
     // The configuration binder keeps a null in a collection of strings or addresses, while one in a collection of
-    // objects, such as the secrets, becomes an empty object
+    // objects, such as the secrets, becomes an empty object.
     [Theory]
     [InlineData("PostLogoutRedirectUris", """{"ClientId":"web","PostLogoutRedirectUris":[null]}""")]
     [InlineData("RedirectUris", """{"ClientId":"web","RedirectUris":[null]}""")]

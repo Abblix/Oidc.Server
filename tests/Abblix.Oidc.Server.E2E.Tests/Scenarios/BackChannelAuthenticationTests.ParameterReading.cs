@@ -17,7 +17,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class BackChannelAuthenticationTests
 {
-    // RFC 6749 section 3.2: request parameters MUST NOT be included more than once
+    // RFC 6749 section 3.2: request parameters MUST NOT be included more than once.
     [Theory]
     [InlineData(CibaParameters.LoginHint)]
     [InlineData(CibaParameters.BindingMessage)]
@@ -60,7 +60,7 @@ public partial class BackChannelAuthenticationTests
         Assert.True(response.IsSuccessStatusCode, (await ReadJsonAsync(response)).ToJsonString());
     }
 
-    // The form is accepted as it stands, so a refusal after adding one parameter is about that parameter
+    // The form is accepted as it stands, so a refusal after adding one parameter is about that parameter.
     private async Task<(WebApplicationFactory<Program> Host, HttpClient Client, DiscoveryDocument Discovery,
         List<KeyValuePair<string, string>> Form)>
         AcceptedRequestAsync()

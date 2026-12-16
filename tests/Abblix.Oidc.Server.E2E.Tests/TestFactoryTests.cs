@@ -11,13 +11,13 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests;
 
-// The shared host serves test classes running in parallel, so it takes concurrent callers and is still released
+// The shared host serves test classes running in parallel, so it takes concurrent callers and is still released.
 public sealed class TestFactoryTests
 {
-    // Fresh factories, so each one's record of handouts starts empty and grows under contention again
+    // Fresh factories, so each one's record of handouts starts empty and grows under contention again.
     private const int Factories = 8;
 
-    // Enough concurrent calls per factory for its records to grow many times while the callers race
+    // Enough concurrent calls per factory for its records to grow many times while the callers race.
     private const int Calls = 4_000;
 
     [Fact]

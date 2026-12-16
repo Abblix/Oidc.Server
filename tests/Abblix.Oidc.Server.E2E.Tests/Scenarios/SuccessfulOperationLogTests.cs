@@ -33,7 +33,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public sealed class SuccessfulOperationLogTests(TestFactory factory) : TestBase(factory)
 {
-    // The event ids operators alert on: renumbering one is a breaking change
+    // The event ids operators alert on: renumbering one is a breaking change.
     private static class EventIds
     {
         public const int TokensIssued = 11120;
@@ -43,7 +43,7 @@ public sealed class SuccessfulOperationLogTests(TestFactory factory) : TestBase(
         public const int ClientRemoved = 10682;
     }
 
-    // The field names a log consumer queries by, part of the contract like the event ids
+    // The field names a log consumer queries by, part of the contract like the event ids.
     private static class Fields
     {
         public const string ClientId = "ClientId";

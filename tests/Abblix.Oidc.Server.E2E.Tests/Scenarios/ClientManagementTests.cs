@@ -75,7 +75,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
             new Uri(registered[ResponseMembers.RegistrationClientUri]!.GetValue<string>(), UriKind.RelativeOrAbsolute));
     }
 
-    // Which resources a client reaches is the server's policy, not the client's choice
+    // Which resources a client reaches is the server's policy, not the client's choice.
     [Theory]
     [InlineData(RequestMembers.AllowedResources, TestConstants.OtherApiResource)]
     [InlineData(RequestMembers.TokenExchangeAudiences, "https://elsewhere.example.com")]
@@ -110,7 +110,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
             Assert.Single(read[ResponseMembers.TokenExchangeAudiences]!.AsArray())!.GetValue<string>());
     }
 
-    // An update replaces the metadata whole, so a client that narrowed its list gets the host's back
+    // An update replaces the metadata whole, so a client that narrowed its list gets the host's back.
     [Fact]
     public async Task An_update_naming_neither_is_given_what_the_host_grants()
     {
@@ -153,7 +153,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidClientMetadata, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
     }
 
-    // RFC 7591 section 3.2.2 answers a value the server does not support with invalid_client_metadata
+    // RFC 7591 section 3.2.2 answers a value the server does not support with invalid_client_metadata.
     [Theory]
     [InlineData(RequestMembers.IdTokenSignedResponseAlg, "XS256")]
     [InlineData(RequestMembers.AuthorizationSignedResponseAlg, SigningAlgorithms.None)]
@@ -174,7 +174,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidClientMetadata, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
     }
 
-    // RFC 7592 section 2.2 treats an omitted field as a null one, so a JSON null gets the member's default
+    // RFC 7592 section 2.2 treats an omitted field as a null one, so a JSON null gets the member's default.
     [Theory]
     [InlineData(RequestMembers.ResponseTypes)]
     [InlineData(RequestMembers.GrantTypes)]
@@ -271,7 +271,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidClientMetadata, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
     }
 
-    // RFC 7591 section 3.2.2 keeps unapproved_software_statement for one "not approved for use"
+    // RFC 7591 section 3.2.2 keeps unapproved_software_statement for one "not approved for use".
     [Fact]
     public async Task A_software_statement_to_a_server_trusting_no_issuer_is_unapproved()
     {
@@ -290,7 +290,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     }
 
     // RFC 7591 section 2.1 pairs authorization_code with the code response type: a server "SHOULD take
-    // steps to ensure that a client cannot register itself into an inconsistent state"
+    // steps to ensure that a client cannot register itself into an inconsistent state".
     [Theory]
     [InlineData(GrantTypes.AuthorizationCode, false, HttpStatusCode.BadRequest)]
     [InlineData(GrantTypes.AuthorizationCode, true, HttpStatusCode.BadRequest)]
@@ -315,7 +315,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
             Assert.Equal(ErrorCodes.InvalidClientMetadata, body[ErrorMember]!.GetValue<string>());
     }
 
-    // RFC 7591 section 3.2.2 answers a scope neither the tenant nor its resources declare as invalid metadata
+    // RFC 7591 section 3.2.2 answers a scope neither the tenant nor its resources declare as invalid metadata.
     [Theory]
     [InlineData(TestConstants.ApiScope, false, HttpStatusCode.Created)]
     [InlineData(TestConstants.ApiScope, true, HttpStatusCode.OK)]
@@ -356,7 +356,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     }
 
     // OpenID Connect Core 1.0 section 9: client_secret_jwt keys the HMAC with the client_secret,
-    // so such a client registers no keys
+    // so such a client registers no keys.
     [Fact]
     public async Task A_client_secret_jwt_client_registers_without_keys_and_authenticates_with_its_secret()
     {
@@ -391,7 +391,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
         Assert.True(token.StatusCode == HttpStatusCode.OK, $"{(int)token.StatusCode}: {tokenBody[ErrorMember]}");
     }
 
-    // RFC 7592 section 2.2 requires client_id to be "the same as its currently issued client identifier"
+    // RFC 7592 section 2.2 requires client_id to be "the same as its currently issued client identifier".
     [Theory]
     [InlineData(RequestMembers.TokenEndpointAuthMethod, "no_such_method")]
     [InlineData(RequestMembers.ClientId, "another-client")]
@@ -425,7 +425,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
         JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
 
     // The validator requires a redirect URI only for grants that redirect: a constraint on the model
-    // would refuse device-flow and CIBA clients, which have no user agent
+    // would refuse device-flow and CIBA clients, which have no user agent.
     [Fact]
     public async Task A_redirecting_client_still_has_to_register_a_redirect_uri()
     {
@@ -452,7 +452,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     }
 
     // [AllowedValues] on the model is not enforced for a JSON body,
-    // so any string reaches the per-application-type switch
+    // so any string reaches the per-application-type switch.
     [Fact]
     public async Task An_unknown_application_type_is_refused_rather_than_thrown_on()
     {
@@ -507,7 +507,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     }
 
     // CIBA: the notification endpoint "MUST be an HTTPS URL", with no delivery mode too, or a stored
-    // plain address would come into use once a mode is turned on
+    // plain address would come into use once a mode is turned on.
     [Fact]
     public async Task A_plain_http_notification_endpoint_is_refused_without_a_delivery_mode()
     {
@@ -533,7 +533,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        // The refusal must name the member: the status alone stays green whichever member the message names
+        // The refusal must name the member: the status alone stays green whichever member the message names.
         var body = await ReadJsonAsync(response);
         var description = body[DescriptionMember]!.GetValue<string>();
         Assert.True(
@@ -551,7 +551,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
         return metadata;
     }
 
-    // Read from the model by type, so a URI member added later is covered without editing the test
+    // Read from the model by type, so a URI member added later is covered without editing the test.
     public static TheoryData<string, bool> UriMembers()
     {
         var data = new TheoryData<string, bool>();
@@ -567,7 +567,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
         return data;
     }
 
-    // Driven through the endpoint: a unit test of the validator stays green with its DI registration removed
+    // Driven through the endpoint: a unit test of the validator stays green with its DI registration removed.
     [Theory]
     [MemberData(nameof(UriMembers))]
     public async Task No_uri_member_accepts_a_relative_value(string member, bool isArray)
@@ -596,7 +596,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
         // Matched as a whole token: redirect_uris sits inside post_logout_redirect_uris,
-        // so a substring match would pass a refusal naming the wrong member
+        // so a substring match would pass a refusal naming the wrong member.
         var body = await ReadJsonAsync(response);
         var description = body[DescriptionMember]!.GetValue<string>();
         Assert.True(
@@ -642,7 +642,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    // Whether a redirect URI is required depends on the grant types; whether one is valid does not
+    // Whether a redirect URI is required depends on the grant types; whether one is valid does not.
     [Fact]
     public async Task A_redirect_uri_is_checked_even_for_a_client_that_needs_none()
     {
@@ -669,7 +669,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     }
 
     // RFC 7591 section 2 makes jwks_uri a URL the server fetches: a relative one loads no keys,
-    // and registration is the only moment the registrant can be told
+    // and registration is the only moment the registrant can be told.
     [Fact]
     public async Task A_relative_jwks_uri_is_refused()
     {
@@ -700,7 +700,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     }
 
     // An unmodelled member is kept for extensions but never echoed,
-    // or the endpoint would mirror whatever a stranger posts at it
+    // or the endpoint would mirror whatever a stranger posts at it.
     [Fact]
     public async Task An_unmodelled_member_is_not_echoed_in_the_response()
     {
@@ -717,7 +717,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
         Assert.Null(registered[VendorTier]);
     }
 
-    // The response omits unmodelled members, so only an extension can see whether one survived
+    // The response omits unmodelled members, so only an extension can see whether one survived.
     private sealed class CapturingValidator : IClientRegistrationContextValidator
     {
         public IDictionary<string, JsonElement>? Seen { get; private set; }
@@ -730,7 +730,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     }
 
     // The validator joins through Decompose().AddLast: registering the contract directly would replace
-    // the whole pipeline, and the test would pass over a host validating nothing
+    // the whole pipeline, and the test would pass over a host validating nothing.
     [Fact]
     public async Task An_unmodelled_member_reaches_an_extension_point()
     {
@@ -771,7 +771,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     }
 
     // RFC 7591 section 2 and OpenID Connect Dynamic Client Registration 1.0 section 3.2: unknown metadata
-    // is ignored, so no count of it may refuse a registration
+    // is ignored, so no count of it may refuse a registration.
     [Fact]
     public async Task Many_unmodelled_members_are_ignored_rather_than_refused()
     {
@@ -788,10 +788,10 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     }
 
     // MVC's HTTP shape: the Minimal API transport throws on a binding failure under the in-memory
-    // server, and its request-size limit is enforced only by Kestrel
+    // server, and its request-size limit is enforced only by Kestrel.
 #if !MINIMAL_API_TRANSPORT
     // Model binding materializes the unmodelled members ahead of every validator,
-    // so only a bound applied before binding prevents the allocation
+    // so only a bound applied before binding prevents the allocation.
     [Fact]
     public async Task An_oversized_registration_body_is_refused_before_it_is_parsed()
     {
@@ -806,7 +806,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
 
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
 
-        // The refusal carries the status alone
+        // The refusal carries the status alone.
         Assert.Equal(
             string.Empty,
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
@@ -814,7 +814,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
 #endif
 
     // Only Kestrel enforces the Minimal API transport's size limit,
-    // so the in-memory server cannot see this boundary there
+    // so the in-memory server cannot see this boundary there.
 #if !MINIMAL_API_TRANSPORT
     // The body declares no length, so the server has to measure it. The overshoots 0 and 1 differ
     // by one byte, so the comparison cannot drift by one either way.
@@ -895,10 +895,10 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     }
 #endif
 
-    // MVC only: the in-memory server cannot show the Minimal API size limit on an update
+    // MVC only: the in-memory server cannot show the Minimal API size limit on an update.
 #if !MINIMAL_API_TRANSPORT
     // The update binds the same model ahead of the registration access token check,
-    // so an unbounded one would be open to anyone
+    // so an unbounded one would be open to anyone.
     [Fact]
     public async Task An_oversized_update_body_is_refused_before_it_is_bound()
     {
@@ -919,7 +919,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     }
 #endif
 
-    // RFC 7591 section 3.2.1 and RFC 7592 section 3: every response returns the registered metadata
+    // RFC 7591 section 3.2.1 and RFC 7592 section 3: every response returns the registered metadata.
     [Fact]
     public async Task Every_registered_member_comes_back_from_registration_read_and_update()
     {
@@ -1157,7 +1157,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     [Fact]
     public async Task One_clients_token_does_not_open_anothers_registration()
     {
-        // The attacker is just another registrant on the same open endpoint
+        // The attacker is just another registrant on the same open endpoint.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -1190,7 +1190,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     [Fact]
     public async Task An_update_changes_what_a_later_read_returns()
     {
-        // Read back afresh: a handler echoing the submitted metadata without storing it would pass otherwise
+        // Read back afresh: a handler echoing the submitted metadata without storing it would pass otherwise.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
         var registration = await RegisterAsync(client, discovery, "before-update");
@@ -1205,7 +1205,7 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
 
         // RFC 7592 lets the update issue a new registration access token, and this server does,
-        // so the read uses the token the response carries
+        // so the read uses the token the response carries.
         var updateBody = await ReadJsonAsync(updateResponse);
         var currentToken = updateBody[ResponseMembers.RegistrationAccessToken]?.GetValue<string>()
                            ?? registration.AccessToken;

@@ -85,7 +85,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Single(await StreamsOfAsync(app, globex, ct));
     }
 
-    // A host may change the tenants from another tenant's request, so closing must not depend on the tenant served
+    // A host may change the tenants from another tenant's request, so closing must not depend on the tenant served.
     [Fact]
     public async Task AClosingRunWhileAnotherTenantIsServed_DeletesTheReleasedTenantsStreams()
     {

@@ -11,8 +11,8 @@ using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Xunit;
 
 // Test classes share these hosts in parallel, and LicenseChecker state is static:
-// a client_limit in the test license would count clients across all of them
+// a client_limit in the test license would count clients across all of them.
 [assembly: AssemblyFixture(typeof(TestFactory))]
 // A separate host with RFC 9449 section 8 nonces, so its options
-// do not send the default-flow tests into the nonce loop
+// do not send the default-flow tests into the nonce loop.
 [assembly: AssemblyFixture(typeof(NonceEnabledTestFactory))]

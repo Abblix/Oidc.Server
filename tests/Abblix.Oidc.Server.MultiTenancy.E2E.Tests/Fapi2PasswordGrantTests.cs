@@ -141,7 +141,7 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
             await _app.DisposeAsync();
     }
 
-    // Everything about this client is admitted by FAPI 2.0 except the grant
+    // Everything about this client is admitted by FAPI 2.0 except the grant.
     private static ClientInfo PasswordClient(string clientId = ClientId) => new(clientId)
     {
         TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
@@ -154,7 +154,7 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
     };
 
     // At the FAPI 2.0 tenant the client does not authenticate at all: invalid_client, as for any stored client the
-    // profile does not admit
+    // profile does not admit.
     [Theory]
     [InlineData(Globex, HttpStatusCode.OK, null)]
     // OAuth 2.1 section 3.2.4: a client not using HTTP Basic is refused invalid_client without a challenge, 400
@@ -173,7 +173,7 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
         Assert.Equal(expectedError, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    // The control: the same client with client credentials is issued a token, so the password refusal is the grant's
+    // The control: the same client with client credentials is issued a token, so the password refusal is the grant's.
     [Fact]
     public async Task TheSameClientWithoutThePasswordGrant_IsIssuedATokenAtTheFapi2Tenant()
     {
@@ -199,7 +199,7 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
         return await _http!.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    // OpenID Connect Discovery 1.0 section 3 and RFC 8414 section 2 list the grant types this server supports
+    // OpenID Connect Discovery 1.0 section 3 and RFC 8414 section 2 list the grant types this server supports.
     [Theory]
     [InlineData(Globex, true)]
     [InlineData(Acme, false)]
@@ -248,7 +248,7 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
             Assert.Equal(ErrorCodes.InvalidClientMetadata, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    // FAPI 2.0 Security Profile section 5.3.2.1 requires the assertion's aud to be the issuer as a string
+    // FAPI 2.0 Security Profile section 5.3.2.1 requires the assertion's aud to be the issuer as a string.
     private async Task<string> AssertionAsync(string issuer, string clientId)
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -269,7 +269,7 @@ public sealed class Fapi2PasswordGrantTests : IAsyncLifetime
             ClientKey);
     }
 
-    // Takes every credential, so the profile alone decides a request
+    // Takes every credential, so the profile alone decides a request.
     private sealed class EveryUserAuthenticates(TimeProvider timeProvider) : IUserCredentialsAuthenticator
     {
         public Task<Result<AuthorizedGrant, OidcError>> ValidateAsync(

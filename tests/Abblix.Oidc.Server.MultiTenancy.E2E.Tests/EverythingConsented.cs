@@ -13,7 +13,7 @@ using Abblix.Oidc.Server.Features.UserAuthentication;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// Consents to everything asked, so the authorization endpoint issues a code without a consent page
+// Consents to everything asked, so the authorization endpoint issues a code without a consent page.
 internal sealed class EverythingConsented : IUserConsentsProvider
 {
     public Task<UserConsents> GetUserConsentsAsync(

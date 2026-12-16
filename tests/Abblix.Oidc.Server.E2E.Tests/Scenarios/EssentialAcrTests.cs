@@ -26,7 +26,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // OpenID Connect Core 1.0 section 5.5.1.1: an unmet essential acr fails the authentication. Rows run
-// inline and through request_uri, as the qualifier is read from a different type on each path
+// inline and through request_uri, as the qualifier is read from a different type on each path.
 public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
 {
     private const string Alice = "e2e-alice";
@@ -52,7 +52,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
     }
 
     // The OpenID Foundation gives this outcome its own code: login_required would send the client to
-    // retry what cannot change the answer
+    // retry what cannot change the answer.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -70,7 +70,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.UnmetAuthenticationRequirements, error);
     }
 
-    // Nobody signed in is not an unmet level: signing in would answer it, so the client is told to try
+    // Nobody signed in is not an unmet level: signing in would answer it, so the client is told to try.
     [Fact]
     public async Task No_session_at_all_is_still_login_required()
     {
@@ -89,7 +89,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
     }
 
     // A level the session holds, dropped by another condition, is not unmet: reporting it so would stop
-    // the client retrying the interaction that would succeed
+    // the client retrying the interaction that would succeed.
     [Fact]
     public async Task A_session_at_the_required_level_dropped_by_max_age_is_login_required()
     {
@@ -109,7 +109,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
     }
 
     // Section 5.5.1 matches levels by exact equality, so a session differing only in case does not hold
-    // the level asked for
+    // the level asked for.
     [Fact]
     public async Task A_session_whose_level_differs_only_in_case_does_not_hold_it()
     {
@@ -127,7 +127,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.UnmetAuthenticationRequirements, error);
     }
 
-    // A session recording no level meets no requirement, as selection by acr_values answers for it too
+    // A session recording no level meets no requirement, as selection by acr_values answers for it too.
     [Fact]
     public async Task A_session_recording_no_level_meets_no_requirement()
     {
@@ -145,7 +145,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.UnmetAuthenticationRequirements, error);
     }
 
-    // Asserted as a literal, because every other row compares two copies of the same constant
+    // Asserted as a literal, because every other row compares two copies of the same constant.
     [Fact]
     public async Task The_refusal_carries_the_code_the_specification_defines()
     {
@@ -191,7 +191,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(Loa3, DecodeJwtPayload(idToken)[IanaClaimTypes.Acr]!.GetValue<string>());
     }
 
-    // Section 5.5.1: a single value requires a level as much as a one-member values does
+    // Section 5.5.1: a single value requires a level as much as a one-member values does.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -210,7 +210,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
     }
 
     // The session holds the level value names, so the contradiction between the qualifiers is what
-    // refuses this, not the authentication
+    // refuses this, not the authentication.
     [Fact]
     public async Task Qualifiers_naming_no_common_level_are_an_invalid_request()
     {

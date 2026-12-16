@@ -52,7 +52,7 @@ public class RegisteredClientIdentifierTests(TestFactory factory) : TestBase(fac
         Assert.NotEmpty(clientId);
     }
 
-    // The proposal is ignored rather than judged, so one naming a client already held is not refused
+    // The proposal is ignored rather than judged, so one naming a client already held is not refused.
     [Fact]
     public async Task AProposedClientIdAnotherClientHolds_IsIgnoredRatherThanRefused()
     {
@@ -122,7 +122,7 @@ public class RegisteredClientIdentifierTests(TestFactory factory) : TestBase(fac
         await AssertRefusedAtUserInfoAsync(client, discovery, token);
     }
 
-    // RFC 8693 section 2.1: an exchanged token is about the subject token's subject, so it stays the client's own
+    // RFC 8693 section 2.1: an exchanged token is about the subject token's subject, so it stays the client's own.
     [Fact]
     public async Task AnExchangedClientCredentialsToken_KeepsIdp_AndUserInfoRefusesIt()
     {
@@ -218,7 +218,7 @@ public class RegisteredClientIdentifierTests(TestFactory factory) : TestBase(fac
         [RequestMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost,
     };
 
-    // Access tokens are signed only, so the test reads their claims
+    // Access tokens are signed only, so the test reads their claims.
     private WebApplicationFactory<Program> HostAccepting(bool proposals)
     {
         var secret = new ClientSecret

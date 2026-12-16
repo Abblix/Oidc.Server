@@ -24,7 +24,7 @@ public class MalformedParameterBindingTests(TestFactory factory) : TestBase(fact
         => await client.GetAsync(url, TestContext.Current.CancellationToken);
 #endif
 
-    // MVC only: under Minimal API a binding throw reaches the in-memory caller instead of becoming a status
+    // MVC only: under Minimal API a binding throw reaches the in-memory caller instead of becoming a status.
 #if !MINIMAL_API_TRANSPORT
     [Fact]
     public async Task A_parameter_repeated_in_the_query_does_not_reach_the_endpoint_as_a_server_error()
@@ -55,9 +55,9 @@ public class MalformedParameterBindingTests(TestFactory factory) : TestBase(fact
     }
 #endif
 
-    // MVC only: under Minimal API a binding throw reaches the in-memory caller instead of becoming a status
+    // MVC only: under Minimal API a binding throw reaches the in-memory caller instead of becoming a status.
 #if !MINIMAL_API_TRANSPORT
-    // claims is JSON, so a deserializing binder reads it, not the one reading the locale list
+    // claims is JSON, so a deserializing binder reads it, not the one reading the locale list.
     [Fact]
     public async Task A_json_valued_parameter_repeated_in_the_query_does_not_reach_the_endpoint_as_a_server_error()
     {
@@ -87,7 +87,7 @@ public class MalformedParameterBindingTests(TestFactory factory) : TestBase(fact
     }
 #endif
 
-    // The header grammar accepts this value (scheme "this", a parameter), so the endpoint refuses, not a binder
+    // The header grammar accepts this value (scheme "this", a parameter), so the endpoint refuses, not a binder.
     [Fact]
     public async Task An_authorization_header_naming_an_unknown_scheme_is_refused_with_a_challenge()
     {

@@ -77,7 +77,7 @@ public class AesKeyWrapPaddedTests
     // Refused, not thrown: such values arrive from outside, a client's pairwise pseudonym among them.
     [Theory]
     [InlineData(0)]
-    // One semiblock - a padded wrap is at least two
+    // One semiblock - a padded wrap is at least two.
     [InlineData(8)]
     [InlineData(17)]
     [InlineData(23)]

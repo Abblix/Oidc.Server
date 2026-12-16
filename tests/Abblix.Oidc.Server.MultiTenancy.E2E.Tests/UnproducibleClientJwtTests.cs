@@ -23,7 +23,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
 // A JWT no tenant key can sign is answered in the endpoint's protocol: unauthorized_client (RFC 6749 section 5.2)
-// at the token endpoint, invalid_token (OpenID Connect Core 1.0 section 5.3.3) at UserInfo
+// at the token endpoint, invalid_token (OpenID Connect Core 1.0 section 5.3.3) at UserInfo.
 public sealed class UnproducibleClientJwtTests
 {
     private const string Acme = SignedInTenantsHost.Acme;
@@ -174,7 +174,7 @@ public sealed class UnproducibleClientJwtTests
     }
 
     // The code is claimed only once the tokens are issued, so a second redemption is refused the same way, not as
-    // a reuse
+    // a reuse.
     [Fact]
     public async Task AnIdTokenNoTenantKeySigns_IsRefusedWithUnauthorizedClient()
     {

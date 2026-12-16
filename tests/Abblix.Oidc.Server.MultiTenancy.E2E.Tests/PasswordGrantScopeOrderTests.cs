@@ -33,7 +33,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
 // The scope is judged before the grant is built, so a host counting failed sign-ins is not charged one by a request
-// that a corrected scope would let through
+// that a corrected scope would let through.
 public sealed class PasswordGrantScopeOrderTests
 {
     private const string Host = "https://auth.example.com";

@@ -21,7 +21,7 @@ using CodeResponse = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.Autho
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // OpenID Connect Core 1.0 section 11: the server ignores offline_access asked without consent. The default
-// scope exists only on ApiResource, so the served scope and resources have to agree to pass
+// scope exists only on ApiResource, so the served scope and resources have to agree to pass.
 public class IgnoredOfflineAccessTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

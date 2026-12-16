@@ -29,7 +29,7 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// The user is signed in and has consented to everything, so the authorization endpoint answers with a code at once
+// The user is signed in and has consented to everything, so the authorization endpoint answers with a code at once.
 internal sealed class SignedInTenantsHost : IAsyncDisposable
 {
     public const string Host = "https://auth.example.com";
@@ -104,7 +104,7 @@ internal sealed class SignedInTenantsHost : IAsyncDisposable
         },
     };
 
-    // Authorizing also adds the client to those a logout of the user's session at that tenant notifies
+    // Authorizing also adds the client to those a logout of the user's session at that tenant notifies.
     public Task<HttpResponseMessage> AuthorizeAtAsync(string tenant, string redirectUri, string scope = Scopes.OpenId)
     {
         var query = HttpUtility.ParseQueryString(string.Empty);

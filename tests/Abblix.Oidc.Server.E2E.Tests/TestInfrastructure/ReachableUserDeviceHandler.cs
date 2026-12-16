@@ -15,7 +15,7 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-// Reports the user reached and never as having answered: the pending request is the state under test
+// Reports the user reached and never as having answered: the pending request is the state under test.
 internal sealed class ReachableUserDeviceHandler(TimeProvider clock) : IUserDeviceAuthenticationHandler
 {
     // The end user a client names in its login_hint

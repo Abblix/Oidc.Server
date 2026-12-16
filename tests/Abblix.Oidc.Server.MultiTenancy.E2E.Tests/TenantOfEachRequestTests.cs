@@ -12,7 +12,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// Each tenant's client has a redirect address of its own, so a service keeping an earlier request's tenant refuses it
+// Each tenant's client has a redirect address of its own, so a service keeping an earlier request's tenant refuses it.
 public sealed class TenantOfEachRequestTests : IAsyncLifetime
 {
     private SignedInTenantsHost? _host;

@@ -99,7 +99,7 @@ public class SignedUserInfoTests(TestFactory factory) : TestBase(factory)
             "the signed response carried no subject, so the client cannot tell whose claims these are");
     }
 
-    // The side every existing deployment is on: signing by default would break the clients that never asked for it
+    // The side every existing deployment is on: signing by default would break the clients that never asked for it.
     [Fact]
     public async Task A_client_without_a_signing_algorithm_still_gets_plain_json()
     {

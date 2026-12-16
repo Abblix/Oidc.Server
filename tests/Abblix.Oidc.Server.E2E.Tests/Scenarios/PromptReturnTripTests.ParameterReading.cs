@@ -17,7 +17,7 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 6749 section 3.1: "Parameters sent without a value MUST be treated as if they were omitted from the request"
+// RFC 6749 section 3.1: "Parameters sent without a value MUST be treated as if they were omitted from the request".
 public partial class PromptReturnTripTests
 {
     [Theory]
@@ -36,7 +36,7 @@ public partial class PromptReturnTripTests
         Assert.Equal(LoginPath, PathOf(sentTo));
     }
 
-    // Unlike an empty value, whitespace alone or an unreadable value is invalid_request (RFC 6749 section 4.1.2.1)
+    // Unlike an empty value, whitespace alone or an unreadable value is invalid_request (RFC 6749 section 4.1.2.1).
     [Theory]
     [InlineData(AuthorizationRequest.Parameters.Claims, " ")]
     [InlineData(AuthorizationRequest.Parameters.Claims, "{not json")]
@@ -59,7 +59,7 @@ public partial class PromptReturnTripTests
         await AssertInvalidRequestAsync(client, QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, query));
     }
 
-    // RFC 6749 section 3.1 forbids sending a parameter more than once; section 4.1.2.1 answers it invalid_request
+    // RFC 6749 section 3.1 forbids sending a parameter more than once; section 4.1.2.1 answers it invalid_request.
     [Theory]
     [InlineData(AuthorizationRequest.Parameters.ResponseMode, ResponseModes.Query, ResponseModes.Fragment)]
     [InlineData(AuthorizationRequest.Parameters.State, "first", "second")]
@@ -104,7 +104,7 @@ public partial class PromptReturnTripTests
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    // RFC 8707 lets resource repeat
+    // RFC 8707 lets resource repeat.
     [Fact]
     public async Task Resource_SentTwice_IsTaken()
     {

@@ -30,7 +30,7 @@ public class TokenOwnershipTests(TestFactory factory) : TestBase(factory)
 {
     private const string OtherClientId = TestConstants.EmptyAllowlistClientId;
 
-    // May exchange but not present others' tokens; token exchange is the one place another client's token is read
+    // May exchange but not present others' tokens; token exchange is the one place another client's token is read.
     private const string ExchangingClientId = TestConstants.UnrestrictedClientId;
 
     [Fact]
@@ -74,7 +74,7 @@ public class TokenOwnershipTests(TestFactory factory) : TestBase(factory)
         Assert.True((await RefreshAsync(client, discovery, active)).IsSuccessStatusCode, "The owner's grant was revoked.");
     }
 
-    // Token exchange reads a refresh token presented as the subject or the actor the same way
+    // Token exchange reads a refresh token presented as the subject or the actor the same way.
     [Theory]
     [InlineData(TokenRequest.Parameters.SubjectToken, TokenRequest.Parameters.SubjectTokenType)]
     [InlineData(TokenRequest.Parameters.ActorToken, TokenRequest.Parameters.ActorTokenType)]

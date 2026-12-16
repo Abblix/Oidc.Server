@@ -31,7 +31,7 @@ using Abblix.Jwt;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// The access token's pseudonym comes from the code under test, not from the claims provider that shapes the id_token
+// The access token's pseudonym comes from the code under test, not from the claims provider that shapes the id_token.
 public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(factory)
 {
     private const string PairwiseClientId = "e2e-pairwise";
@@ -82,7 +82,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
             client, discovery, Scopes.OpenId, Scopes.OfflineAccess);
         var refreshToken = tokens[TokenResponse.Parameters.RefreshToken]!.GetValue<string>();
 
-        // Refreshing opens the refresh token's pairwise sub to recover the real subject and re-issue against it
+        // Refreshing opens the refresh token's pairwise sub to recover the real subject and re-issue against it.
         var refreshed = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
@@ -140,7 +140,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         Assert.NotEqual(RealSubject, exchangedSub);
     }
 
-    // A re-exchange keeps the actor's pseudonym only if the server opened the actor before sealing it anew
+    // A re-exchange keeps the actor's pseudonym only if the server opened the actor before sealing it anew.
     [Fact]
     public async Task PairwiseClient_Delegation_SealsTheActorForItsSector_AndAReexchangeKeepsIt()
     {
@@ -159,7 +159,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ExpectedPseudonym(), ActorSubjectOf(reexchanged));
     }
 
-    // The actor is opened under the first client's sector and sealed under the receiving client's
+    // The actor is opened under the first client's sector and sealed under the receiving client's.
     [Fact]
     public async Task ACrossClientExchange_ReSealsTheActorForTheReceivingClientsSector()
     {
@@ -194,7 +194,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ExpectedPseudonym(), ActorSubjectOf(delegated));
     }
 
-    // RFC 8693 section 4.1: act "has the same semantics and format" in an introspection response
+    // RFC 8693 section 4.1: act "has the same semantics and format" in an introspection response.
     [Fact]
     public async Task Introspection_ShowsTheActorToEveryCaller_UnderItsOwnPseudonym()
     {
@@ -348,7 +348,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
             OfflineAccess = OfflineAccess.Allowed,
             SubjectType = SubjectTypes.Pairwise,
 
-            // Also a protected resource receiving tokens of other clients, whose users it sees under its own pseudonyms
+            // Also a protected resource receiving tokens of other clients, whose users it sees under its own pseudonyms.
             AllowCrossClientIntrospection = true,
 
             // Accepts an actor_token issued to another client in the delegation scenarios.
@@ -358,7 +358,7 @@ public class PairwiseProtectedSubjectTests(TestFactory factory) : TestBase(facto
         return Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
-                // The default stub writes the raw subject to sub; this provider applies the pairwise conversion
+                // The default stub writes the raw subject to sub; this provider applies the pairwise conversion.
                 services.Replace(
                     ServiceDescriptor.Singleton<IUserClaimsProvider, PairwiseStaticUserClaimsProvider>());
 

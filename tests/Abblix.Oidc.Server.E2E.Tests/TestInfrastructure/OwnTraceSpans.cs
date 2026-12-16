@@ -12,7 +12,7 @@ using OpenTelemetry;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-// A tracer provider listens to a source by name across the process, so spans of tests running alongside are left out
+// A tracer provider listens to a source by name across the process, so spans of tests running alongside are left out.
 public sealed class OwnTraceSpans(ActivityTraceId trace) : BaseProcessor<Activity>
 {
     private readonly ConcurrentQueue<Activity> _spans = new();

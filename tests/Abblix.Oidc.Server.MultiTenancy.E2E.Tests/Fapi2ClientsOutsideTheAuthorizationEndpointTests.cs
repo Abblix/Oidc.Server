@@ -159,7 +159,7 @@ public sealed class Fapi2ClientsOutsideTheAuthorizationEndpointTests : IAsyncLif
             await _app.DisposeAsync();
     }
 
-    // A never-issued token is answered inactive rather than the caller refused, so the resource server authenticated
+    // A never-issued token is answered inactive rather than the caller refused, so the resource server authenticated.
     [Fact]
     public async Task TheResourceServer_Introspects()
     {
@@ -181,7 +181,7 @@ public sealed class Fapi2ClientsOutsideTheAuthorizationEndpointTests : IAsyncLif
     }
 
     // FAPI 2.0 Security Profile section 5.3.2.1 requires sender-constrained tokens. A certificate-bound client outside
-    // mtls_endpoint_aliases (RFC 8705 section 5) lacks the certificate (invalid_client); any other lacks the proof
+    // mtls_endpoint_aliases (RFC 8705 section 5) lacks the certificate (invalid_client); any other lacks the proof.
     [Theory]
     // OAuth 2.1 section 3.2.4: a client not using HTTP Basic is refused invalid_client without a challenge, 400
     [InlineData(CertificateBoundMachineId, ErrorCodes.InvalidClient, HttpStatusCode.BadRequest)]
@@ -225,7 +225,7 @@ public sealed class Fapi2ClientsOutsideTheAuthorizationEndpointTests : IAsyncLif
     }
 
     // FAPI 2.0 Security Profile section 5.3.2.2 admits response_type code alone, so the implicit grant type that other
-    // response types need (RFC 7591 section 2.1) is not listed either
+    // response types need (RFC 7591 section 2.1) is not listed either.
     [Fact]
     public async Task TheDiscoveryDocument_ListsTheResponseTypesTheTenantsProfileAdmits()
     {
@@ -263,7 +263,7 @@ public sealed class Fapi2ClientsOutsideTheAuthorizationEndpointTests : IAsyncLif
             await ListedAtAsync(Globex, ConfigurationResponse.Parameters.GrantTypesSupported));
     }
 
-    // RFC 7591 section 2.1 correlates the client credentials grant with an empty response_types
+    // RFC 7591 section 2.1 correlates the client credentials grant with an empty response_types.
     [Theory]
     [InlineData(Acme, false, HttpStatusCode.Created)]
     [InlineData(Acme, true, HttpStatusCode.BadRequest)]

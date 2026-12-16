@@ -23,7 +23,7 @@ public class ResourceOutsideTheGrantTests(TestFactory factory) : TestBase(factor
     private const string Code = "code";
     private const string Refresh = "refresh";
 
-    // RFC 8707 section 2.2: refused rather than issued a token that leaves the outside resource out
+    // RFC 8707 section 2.2: refused rather than issued a token that leaves the outside resource out.
     [Theory]
     [InlineData(Code, false)]
     [InlineData(Code, true)]
@@ -55,7 +55,7 @@ public class ResourceOutsideTheGrantTests(TestFactory factory) : TestBase(factor
         await AssertRefusedAsync(response, ErrorCodes.InvalidTarget);
     }
 
-    // A refusal for reaching outside the grant must not spend the code
+    // A refusal for reaching outside the grant must not spend the code.
     [Theory]
     [InlineData(TokenRequest.Parameters.Resource, TestConstants.OtherApiResource, ErrorCodes.InvalidTarget)]
     [InlineData(TokenRequest.Parameters.Scope, Scopes.Profile, ErrorCodes.InvalidScope)]
@@ -105,7 +105,7 @@ public class ResourceOutsideTheGrantTests(TestFactory factory) : TestBase(factor
         Assert.Equal(Scopes.Profile, body[TokenResponse.Parameters.Scope]?.GetValue<string>());
     }
 
-    // The refusal has to be about the grant, not about naming more resources than this client may
+    // The refusal has to be about the grant, not about naming more resources than this client may.
     [Fact]
     public async Task A_client_held_to_one_resource_is_told_the_resource_was_not_granted()
     {

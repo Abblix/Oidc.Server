@@ -102,7 +102,7 @@ public class RefusalDescriptionTests(TestFactory factory) : TestBase(factory)
         Assert.DoesNotContain(AsEchoed(form[TokenRequest.Parameters.Resource]), description, StringComparison.Ordinal);
     }
 
-    // The server replaces each disallowed character, so looking for the raw value would miss a description repeating it
+    // The server replaces each disallowed character, so looking for the raw value would miss a description repeating it.
     internal static string AsEchoed(string value)
         => new([.. value.Select(character => IsAllowed(character) ? character : '?')]);
 

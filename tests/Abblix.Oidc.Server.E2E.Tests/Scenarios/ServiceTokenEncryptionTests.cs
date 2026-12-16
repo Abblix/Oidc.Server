@@ -23,7 +23,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public class ServiceTokenEncryptionTests(TestFactory factory) : TestBase(factory)
 {
-    // Encryption is the default: opaque to third parties, read by the server's own UserInfo endpoint
+    // Encryption is the default: opaque to third parties, read by the server's own UserInfo endpoint.
     [Fact]
     public async Task EncryptionKeyConfigured_AccessTokenEncryptedByDefault_AndConsumedByOwnUserInfo()
     {
@@ -71,7 +71,7 @@ public class ServiceTokenEncryptionTests(TestFactory factory) : TestBase(factory
         Assert.NotNull(refreshed[TokenResponse.Parameters.AccessToken]);
     }
 
-    // The key is generated once and captured, so the same pair encrypts and later decrypts within the host
+    // The key is generated once and captured, so the same pair encrypts and later decrypts within the host.
     private WebApplicationFactory<Program> CreateHost(Action<OidcOptions> configure)
     {
         var encryptionKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption);

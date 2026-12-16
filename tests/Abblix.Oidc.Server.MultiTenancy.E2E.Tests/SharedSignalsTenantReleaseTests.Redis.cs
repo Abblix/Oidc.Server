@@ -38,13 +38,13 @@ namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 // The Redis stream store under tenants, against the real Redis server every test in this process shares
 public sealed partial class SharedSignalsTenantReleaseTests(RedisFixture redis)
 {
-    // Spelled out rather than asked of the store, so the test and the store cannot move together
+    // Spelled out rather than asked of the store, so the test and the store cannot move together.
     private static string TransmitterHash => $"Abblix.SharedSignals:RedisStreamStore:{Uri.EscapeDataString(Host)}";
 
     private static string PartitionHash(TenantDefinition tenant)
         => $"{TransmitterHash}:{Uri.EscapeDataString(TenantKey.PartitionOf(tenant))}";
 
-    // Tests share one Redis server and name their tenants alike, so each takes a generation of its own
+    // Tests share one Redis server and name their tenants alike, so each takes a generation of its own.
     private readonly string _generation = Guid.NewGuid().ToString("N");
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed partial class SharedSignalsTenantReleaseTests(RedisFixture redis)
         Assert.Equal(1, await database.HashLengthAsync(PartitionHash(globex)));
     }
 
-    // A wrapper that drops the partitions would read every tenant's streams from where none of them are kept
+    // A wrapper that drops the partitions would read every tenant's streams from where none of them are kept.
     [Fact]
     public async Task AStoreWrappingTheRedisStoreWithoutItsPartitions_StopsTheServer()
     {
@@ -147,7 +147,7 @@ public sealed partial class SharedSignalsTenantReleaseTests(RedisFixture redis)
         Assert.Equal([PartitionHash(acme)], calls.Select(call => call.Key).Distinct().ToArray());
     }
 
-    // Refused for being registered there alone, not also for the partitions it then keeps none of
+    // Refused for being registered there alone, not also for the partitions it then keeps none of.
     [Fact]
     public async Task TheRedisStoreRegisteredAfterTheTenantsTransmitter_IsRefusedForThatAlone()
     {

@@ -36,7 +36,7 @@ public class PushedRequestClientTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequestUri, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    // Control for ARequestUriPushedByOneClient_UnderAnotherClientsId_IsRefused: the pushed request itself is servable
+    // Control for ARequestUriPushedByOneClient_UnderAnotherClientsId_IsRefused: the pushed request itself is servable.
     [Fact]
     public async Task ARequestUriPushedByOneClient_UnderItsOwnId_IsServed()
     {

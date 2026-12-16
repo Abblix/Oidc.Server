@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 8705 section 5 aliases keep the endpoint's path on the mutual-TLS host, port included
+// RFC 8705 section 5 aliases keep the endpoint's path on the mutual-TLS host, port included.
 public class MtlsEndpointAliasTests(TestFactory factory) : TestBase(factory)
 {
     private static readonly Uri MtlsHost = new("https://mtls.example.com");
@@ -62,7 +62,7 @@ public class MtlsEndpointAliasTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ordinary.AbsolutePath, alias.AbsolutePath);
     }
 
-    // Out-of-band addresses are not published, nor an alias block naming no endpoint (RFC 8705 section 5)
+    // Out-of-band addresses are not published, nor an alias block naming no endpoint (RFC 8705 section 5).
     [Fact]
     public async Task WithPathDiscoveryOff_TheDocumentNamesNoEndpointAddresses()
     {

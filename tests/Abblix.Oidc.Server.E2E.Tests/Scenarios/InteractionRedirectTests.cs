@@ -24,7 +24,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // OpenID Connect Core 1.0 section 3.1.2.1 and prompt=create: the request is stored and only its
-// request_uri handle travels, so each case checks both the destination and the handle
+// request_uri handle travels, so each case checks both the destination and the handle.
 public class InteractionRedirectTests(TestFactory factory) : TestBase(factory)
 {
     private const string LoginPath = "/login";
@@ -56,7 +56,7 @@ public class InteractionRedirectTests(TestFactory factory) : TestBase(factory)
             $"the interaction redirect carried no {AuthorizationRequest.Parameters.RequestUri}: {location}");
     }
 
-    // The Location may be relative, which Uri.Query refuses
+    // The Location may be relative, which Uri.Query refuses.
     private static System.Collections.Specialized.NameValueCollection QueryOf(Uri location)
         => System.Web.HttpUtility.ParseQueryString(
             location.IsAbsoluteUri ? location.Query : location.OriginalString.Split('?').ElementAtOrDefault(1) ?? "");
@@ -125,7 +125,7 @@ public class InteractionRedirectTests(TestFactory factory) : TestBase(factory)
     }
 
     // No prompt value forces a pending consent and the test host grants everything, so this host replaces
-    // the provider with one that withholds it
+    // the provider with one that withholds it.
     [Fact]
     public async Task A_pending_consent_sends_the_user_to_the_consent_page()
     {

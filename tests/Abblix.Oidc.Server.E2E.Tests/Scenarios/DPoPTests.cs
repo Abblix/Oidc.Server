@@ -130,7 +130,7 @@ public class DPoPTests(TestFactory factory) : DPoPTestBase(factory)
     public async Task Carry_over_committed_at_par_but_no_proof_at_token_is_rejected()
     {
         // RFC 9449 section 10: a key committed at PAR binds unconditionally, so even an opportunistic
-        // client is refused at /token without a proof
+        // client is refused at /token without a proof.
         using var parKey = new DPoPProofGenerator();
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
@@ -154,7 +154,7 @@ public class DPoPTests(TestFactory factory) : DPoPTestBase(factory)
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
-        // One proof across two flows: its cached jti trips the replay cache whatever else the request changes
+        // One proof across two flows: its cached jti trips the replay cache whatever else the request changes.
         var sharedProof = proofKey.BuildProof(HttpMethods.Post, discovery.TokenEndpoint);
 
         var firstResponse = await DriveParAuthorizeTokenAsync(
@@ -177,7 +177,7 @@ public class DPoPTests(TestFactory factory) : DPoPTestBase(factory)
     [Fact]
     public async Task Token_endpoint_rejects_proof_whose_htm_does_not_match_the_request_method()
     {
-        // RFC 9449 section 4.3 step 8: htm MUST match the HTTP method, here GET claimed on a POST
+        // RFC 9449 section 4.3 step 8: htm MUST match the HTTP method, here GET claimed on a POST.
         using var proofKey = new DPoPProofGenerator();
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
@@ -196,7 +196,7 @@ public class DPoPTests(TestFactory factory) : DPoPTestBase(factory)
     [Fact]
     public async Task Token_endpoint_rejects_proof_with_corrupted_signature()
     {
-        // RFC 9449 section 4.3 step 6: the signature MUST verify
+        // RFC 9449 section 4.3 step 6: the signature MUST verify.
         using var proofKey = new DPoPProofGenerator();
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
@@ -228,7 +228,7 @@ public class DPoPTests(TestFactory factory) : DPoPTestBase(factory)
     }
 
     // Only the bytes signature verification reads change, so the failure comes from the crypto check
-    // and not from a structural pre-screen
+    // and not from a structural pre-screen.
     private static string CorruptSignatureSegment(string proofJws)
     {
         var parts = proofJws.Split('.');

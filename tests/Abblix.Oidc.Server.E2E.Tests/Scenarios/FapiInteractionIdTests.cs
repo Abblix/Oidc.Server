@@ -27,7 +27,7 @@ using HttpRequestHeaders = Abblix.Oidc.Server.Common.Constants.HttpRequestHeader
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // FAPI 1.0 Part 1 section 6.2.1: the resource "shall set the response header x-fapi-interaction-id" to
-// the client's value or to an RFC4122 UUID
+// the client's value or to an RFC4122 UUID.
 public class FapiInteractionIdTests(TestFactory factory) : TestBase(factory)
 {
     private const string FapiClientId = "e2e-fapi1-interaction-id";
@@ -58,7 +58,7 @@ public class FapiInteractionIdTests(TestFactory factory) : TestBase(factory)
         Assert.DoesNotContain(answered, received);
     }
 
-    // FAPI 1.0 binds the header on its own clients only
+    // FAPI 1.0 binds the header on its own clients only.
     [Fact]
     public async Task AClientUnderNoProfile_GetsNoHeader()
     {
@@ -134,7 +134,7 @@ public class FapiInteractionIdTests(TestFactory factory) : TestBase(factory)
     }
 
     // FAPI 1.0 Part 2 section 8.6: what the server signs for such a client is PS256 or ES256, access
-    // tokens included
+    // tokens included.
     private WebApplicationFactory<Program> HostSigningAccessTokensWithPs256()
         => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddSingleton<IPostConfigureOptions<OidcOptions>>(_ => new PostConfigureOptions<OidcOptions>(

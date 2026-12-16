@@ -17,7 +17,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // RFC 10070 section 4 (case B): a client assertion carries the issuer identifier as its sole audience,
-// and the token endpoint URL "MUST NOT be used as an audience value"
+// and the token endpoint URL "MUST NOT be used as an audience value".
 public class ClientAssertionAudienceTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]

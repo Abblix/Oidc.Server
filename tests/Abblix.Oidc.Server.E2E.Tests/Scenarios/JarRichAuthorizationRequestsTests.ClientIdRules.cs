@@ -24,10 +24,10 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // Each client_id exemption is pinned on both sides, so a repair wider than the clause that justifies it
-// fails a row
+// fails a row.
 public partial class JarRichAuthorizationRequestsTests
 {
-    // Poster is the client that authenticated
+    // Poster is the client that authenticated.
     public enum Named
     {
         Nobody,
@@ -36,7 +36,7 @@ public partial class JarRichAuthorizationRequestsTests
     }
 
     // RFC 9126 section 2.1 requires client_id in a pushed request; section 3 exempts only a form carrying
-    // "request", whose step 3 compares the authenticated client with the object's client_id claim
+    // "request", whose step 3 compares the authenticated client with the object's client_id claim.
     [Theory]
     // Section 2.1: client_id "is similarly required in a pushed authorization request"
     [InlineData(false, Named.Nobody, false, Named.Nobody, Named.Nobody, HttpStatusCode.BadRequest, ErrorCodes.UnauthorizedClient)]
@@ -59,7 +59,7 @@ public partial class JarRichAuthorizationRequestsTests
     // client is authenticated
     [InlineData(false, Named.Other, true, Named.Poster, Named.Poster, HttpStatusCode.Unauthorized, ErrorCodes.InvalidClient)]
     // RFC 9101 section 6.3: the client_id parameter and claim "MUST be identical", here with an object
-    // naming no client, merged over the outer parameters
+    // naming no client, merged over the outer parameters.
     [InlineData(false, Named.Poster, true, Named.Nobody, Named.Poster, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequestObject)]
     // The same, processed strictly
     [InlineData(true, Named.Poster, true, Named.Nobody, Named.Poster, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequestObject)]
@@ -111,7 +111,7 @@ public partial class JarRichAuthorizationRequestsTests
     }
 
     // RFC 9101 section 5: client_id is REQUIRED beside a request object, by value or by reference, so the
-    // authorization endpoint answers invalid_request without it
+    // authorization endpoint answers invalid_request without it.
     [Theory]
     // Section 5: "request" without client_id beside it
     [InlineData(true)]
@@ -155,7 +155,7 @@ public partial class JarRichAuthorizationRequestsTests
     }
 
     // RFC 9101 section 6.3: the two client_id values "MUST be identical", so an object naming no client or
-    // another one beside a client_id is an invalid_request_object
+    // another one beside a client_id is an invalid_request_object.
     [Theory]
     // Section 6.3 and section 4: the object naming no client, merged over the outer parameters
     [InlineData(false, Named.Nobody, false)]
@@ -208,7 +208,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(byReference ? (new Uri(ServedRequestObject.Address), false) : null, served.Fetched);
     }
 
-    // Stands in for the client's web server behind request_uri
+    // Stands in for the client's web server behind request_uri.
     private sealed class ServedRequestObject : ISecureHttpFetcher
     {
         public const string Address = "https://client.example.com/request.jwt";

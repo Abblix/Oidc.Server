@@ -31,7 +31,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 // OpenID Connect Core 1.0 section 6.1 admits it, outer client_id and response_type matching its own "if present".
 public partial class JarRichAuthorizationRequestsTests
 {
-    // OpenID Connect Core 1.0 section 6.1 lets response_type and scope travel outside too, iss only "If signed"
+    // OpenID Connect Core 1.0 section 6.1 lets response_type and scope travel outside too, iss only "If signed".
     [Theory]
     [InlineData("code id_token", null, Arrival.AuthorizeByValue, false, true)]
     [InlineData("code token", null, Arrival.AuthorizeByValue, false, true)]

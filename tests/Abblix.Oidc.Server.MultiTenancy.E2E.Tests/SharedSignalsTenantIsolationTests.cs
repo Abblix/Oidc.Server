@@ -49,7 +49,7 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// Both tenants' receivers carry the same identifier, so nothing but the tenant tells their streams apart
+// Both tenants' receivers carry the same identifier, so nothing but the tenant tells their streams apart.
 public sealed class SharedSignalsTenantIsolationTests
 {
     private const string Host = "https://auth.example.com";
@@ -67,11 +67,11 @@ public sealed class SharedSignalsTenantIsolationTests
     private const string PushEndpoint = "https://receiver.example.com/events";
     private const string StreamId = "alerts";
 
-    // The most a test waits for a held delivery to reach the receiver
+    // The most a test waits for a held delivery to reach the receiver.
     private static readonly TimeSpan HeldFor = TimeSpan.FromSeconds(30);
 
     // FAPI 2.0 section 5.4.1 permits PS256, ES256 or EdDSA, while an unset allowlist stands for RS256 alone. A key
-    // declaring no algorithm, as one taken from a certificate, signs with any permitted one its material performs
+    // declaring no algorithm, as one taken from a certificate, signs with any permitted one its material performs.
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]
@@ -139,7 +139,7 @@ public sealed class SharedSignalsTenantIsolationTests
         ],
     };
 
-    // FAPI 2.0 section 5.4.1 holds the tokens the server signs for itself to PS256, ES256 or EdDSA too
+    // FAPI 2.0 section 5.4.1 holds the tokens the server signs for itself to PS256, ES256 or EdDSA too.
     private static void SignServiceTokensWithPs256(OidcOptions options)
     {
         options.ServiceTokens.AccessToken.Signing.Algorithm = SigningAlgorithms.PS256;
@@ -204,7 +204,7 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Single((await acme.GetFromJsonAsync<StreamConfiguration[]>(Acme + StreamPath, ct))!);
     }
 
-    // SSF 1.0 section 7.2 places the configuration document per issuer
+    // SSF 1.0 section 7.2 places the configuration document per issuer.
     [Theory]
     [InlineData(Acme)]
     [InlineData(Globex)]
@@ -391,7 +391,7 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Equal(expected, tenants.ToArray());
     }
 
-    // A part registered after the transmitter was made per tenant would serve every tenant alike
+    // A part registered after the transmitter was made per tenant would serve every tenant alike.
     [Theory]
     [InlineData(typeof(IStreamStore), typeof(InMemoryStreamStore))]
     [InlineData(typeof(ITransmitterIdentity), typeof(OptionsTransmitterIdentity))]
@@ -403,7 +403,7 @@ public sealed class SharedSignalsTenantIsolationTests
                 services.Replace(ServiceDescriptor.Singleton(service, replacement))));
 
     // Each tenant's addresses are the options' paths under its own issuer, so an issuer path or a foreign key set
-    // is refused
+    // is refused.
     [Theory]
     [InlineData(Host + "/ssf-issuer", Host + "/ssf-issuer" + JwksPath)]
     [InlineData(Host, "https://keys.example.net" + JwksPath)]
@@ -412,7 +412,7 @@ public sealed class SharedSignalsTenantIsolationTests
         => await Assert.ThrowsAsync<OptionsValidationException>(
             () => StartAsync(issuer, new Uri(jwksUri, UriKind.RelativeOrAbsolute)));
 
-    // Streams declared for the whole server belong to no tenant's receivers
+    // Streams declared for the whole server belong to no tenant's receivers.
     [Theory]
     [InlineData(PushEndpoint)]
     [InlineData(null)]
@@ -447,7 +447,7 @@ public sealed class SharedSignalsTenantIsolationTests
     }
 
     // A host mapping its endpoints in Configure has a poll address only from then on, so the stream is judged
-    // after that
+    // after that.
     [Fact]
     public async Task ADeclaredPollStream_OfAHostMappingItsEndpointsWhileItStarts_IsServed()
     {
@@ -501,7 +501,7 @@ public sealed class SharedSignalsTenantIsolationTests
         await host.StopAsync(ct);
     }
 
-    // Streams declared for a tenant the settings do not declare would never be served
+    // Streams declared for a tenant the settings do not declare would never be served.
     [Fact]
     public async Task StreamsDeclaredForATenantTheServerDoesNotServe_StopTheServer()
     {
@@ -530,7 +530,7 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Empty(globex!);
     }
 
-    // The operator names declared streams, so two tenants may declare one under the same identifiers
+    // The operator names declared streams, so two tenants may declare one under the same identifiers.
     [Fact]
     public async Task StreamsTwoTenantsDeclareUnderOneName_QueueEachTenantsEventsApart()
     {
@@ -639,7 +639,7 @@ public sealed class SharedSignalsTenantIsolationTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => kept.SignAsync(queued, ct));
     }
 
-    // Events are signed when polled, so one queued before the rotation carries the new key too
+    // Events are signed when polled, so one queued before the rotation carries the new key too.
     [Fact]
     public async Task AKeyRotatedInTheHostsCatalog_SignsTheEventsPolledAfterIt()
     {
@@ -663,7 +663,7 @@ public sealed class SharedSignalsTenantIsolationTests
         Assert.Equal(rotated.SigningKeys.Single().KeyId, KeyIdOf(token));
     }
 
-    // No request reaches the tenant after the change, so only the push pass can notice it
+    // No request reaches the tenant after the change, so only the push pass can notice it.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -703,7 +703,7 @@ public sealed class SharedSignalsTenantIsolationTests
     }
 
     // A tenant withheld on purpose logs no error, one the catalog fails to answer for logs one, and neither stops
-    // the pass
+    // the pass.
     [Theory]
     [InlineData("acme", "globex", false)]
     [InlineData("globex", "acme", false)]

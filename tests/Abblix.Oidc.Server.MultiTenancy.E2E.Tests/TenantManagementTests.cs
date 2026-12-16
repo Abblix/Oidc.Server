@@ -30,7 +30,7 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// The instance that made a change serves it on the next request, without waiting to read the store again
+// The instance that made a change serves it on the next request, without waiting to read the store again.
 public sealed class TenantManagementTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";

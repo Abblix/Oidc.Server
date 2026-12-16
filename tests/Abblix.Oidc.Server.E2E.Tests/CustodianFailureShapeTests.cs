@@ -19,10 +19,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests;
 
-// Compiled into both adapter suites, so their answers cannot drift apart
+// Compiled into both adapter suites, so their answers cannot drift apart.
 public sealed class CustodianFailureShapeTests
 {
-    // The refusal names the key asked for, so a test can tell which enumeration it came from
+    // The refusal names the key asked for, so a test can tell which enumeration it came from.
     private sealed class FailingCustodian(Func<string, Exception> failure) : IKeyCustodian
     {
         public Task<byte[]> SignAsync(
@@ -141,7 +141,7 @@ public sealed class CustodianFailureShapeTests
         Assert.DoesNotContain(nameof(KeyCustodianFailedException), body);
     }
 
-    // Control: without it the failure tests pass on a server that refuses everything
+    // Control: without it the failure tests pass on a server that refuses everything.
     [Fact]
     public async Task AHealthyProviderStillPublishesItsKeys()
     {

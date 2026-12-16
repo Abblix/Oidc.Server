@@ -11,10 +11,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-// The whole set of parameters is compared, so an added one fails as a missing one does
+// The whole set of parameters is compared, so an added one fails as a missing one does.
 internal static class ChallengeAssert
 {
-    // A null value means the wording is not compared, though the parameter must be present and not empty
+    // A null value means the wording is not compared, though the parameter must be present and not empty.
     public static void Carries(
         ChallengeReader.Challenge challenge,
         string scheme,

@@ -16,7 +16,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 6749 section 5.2: a malformed client authentication is invalid_client, not a failure of the server
+// RFC 6749 section 5.2: a malformed client authentication is invalid_client, not a failure of the server.
 public class MalformedBasicCredentialsTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]

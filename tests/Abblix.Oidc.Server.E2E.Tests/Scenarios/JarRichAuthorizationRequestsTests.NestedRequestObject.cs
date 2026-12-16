@@ -106,7 +106,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    // request_uri beside the object is the request's fault: invalid_request (RFC 9126 section 2.1, RFC 9101 section 5)
+    // request_uri beside the object is the request's fault: invalid_request (RFC 9126 section 2.1, RFC 9101 section 5).
     [Theory]
     [InlineData(Arrival.AuthorizeByValue)]
     [InlineData(Arrival.Pushed)]
@@ -131,7 +131,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidRequest, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    // RFC 9101 sections 6.2 and 7: a broken signature makes an invalid Request Object, however the object arrived
+    // RFC 9101 sections 6.2 and 7: a broken signature makes an invalid Request Object, however the object arrived.
     [Fact]
     public async Task ARequestObjectFetchedByReferenceWithABrokenSignature_IsAnInvalidRequestObject()
     {

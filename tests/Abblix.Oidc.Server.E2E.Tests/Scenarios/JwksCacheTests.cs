@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// Unlike other metadata the JWKS is cacheable: a copy kept for KeyRolloverPropagation never outlives rotation
+// Unlike other metadata the JWKS is cacheable: a copy kept for KeyRolloverPropagation never outlives rotation.
 public class JwksCacheTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]

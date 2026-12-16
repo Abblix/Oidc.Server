@@ -25,7 +25,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 public partial class DeviceAuthorizationTests
 {
     // A poll defines no scope (RFC 8628 section 3.4), and an unrecognized parameter is ignored (RFC 6749
-    // section 3.2) rather than refusing the code the poll spends
+    // section 3.2) rather than refusing the code the poll spends.
     [Theory]
     [MemberData(nameof(ResourceScopeNarrowingTests.IgnoredRows), MemberType = typeof(ResourceScopeNarrowingTests))]
     public async Task A_poll_naming_a_scope_is_issued_its_grant(string named, bool namesResource)

@@ -20,7 +20,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 6749 section 3.3 allows a server these two answers to a request naming no scope
+// RFC 6749 section 3.3 allows a server these two answers to a request naming no scope.
 public class ClientDefaultScopeTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -35,7 +35,7 @@ public class ClientDefaultScopeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(Scopes.Profile, payload[IanaClaimTypes.Scope]?.GetValue<string>());
     }
 
-    // RFC 6749 section 3.3 defines a scope value as one or more characters, so an empty one is left out
+    // RFC 6749 section 3.3 defines a scope value as one or more characters, so an empty one is left out.
     [Fact]
     public async Task ARequestNamingNoScope_OfAClientWithNoDefault_IsAnsweredWithNoScopeMember()
     {
@@ -104,7 +104,7 @@ public class ClientDefaultScopeTests(TestFactory factory) : TestBase(factory)
     }
 
     // The client is authenticated before the resources are read,
-    // as a request naming no scope is judged with the client's default
+    // as a request naming no scope is judged with the client's default.
     [Fact]
     public async Task ARequestOfAClientFailingToAuthenticate_IsRefusedForThatBeforeItsResource()
     {

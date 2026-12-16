@@ -23,7 +23,7 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
     private const string TransferOf200 =
         """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"200"},"creditorAccount":{"iban":"DE02100100109307118603"}}]""";
 
-    // RFC 9396 section 7: the client is told the narrowed entry it got, in the token, the response and introspection
+    // RFC 9396 section 7: the client is told the narrowed entry it got, in the token, the response and introspection.
     [Fact]
     public async Task Consent_narrowing_an_amount_reaches_the_token_the_token_response_and_introspection()
     {
@@ -146,7 +146,7 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
     [Fact]
     public async Task Consent_drop_entry_from_multi_set_token_carries_only_remaining_entries()
     {
-        // RFC 9396 section 7.1: consent drops one of the requested entries
+        // RFC 9396 section 7.1: consent drops one of the requested entries.
         const string requestedWireJson =
             """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}},{"type":"payment_initiation","actions":["status"],"instructedAmount":{"currency":"EUR","amount":"10.00"}}]""";
         const string survivingWireJson =
@@ -162,7 +162,7 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
     [Fact]
     public async Task Consent_cross_detail_total_amount_cap_propagates_to_access_token()
     {
-        // RFC 9396 section 7.1 cross-detail policy: consent zeroes the last entry to stay under a total cap of 1000.00
+        // RFC 9396 section 7.1 cross-detail policy: consent zeroes the last entry to stay under a total cap of 1000.00.
         const string requestedWireJson =
             """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}},{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}},{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}}]""";
         const string cappedWireJson =
@@ -178,7 +178,7 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
     [Fact]
     public async Task Consent_passthrough_when_provider_grants_null_preserves_request_value()
     {
-        // No override leaves Granted.AuthorizationDetails null, and the processor falls back to the requested value
+        // No override leaves Granted.AuthorizationDetails null, and the processor falls back to the requested value.
         var tokenResponse = await PerformParFlowAsync(
             TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret,
             TestConstants.RedirectUri, PaymentInitiationWireJson);

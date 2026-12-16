@@ -35,14 +35,14 @@ using RegistrationResponse = Abblix.Oidc.Server.Model.ClientRegistrationResponse
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // The default host registers only a throwing IUserDeviceAuthenticationHandler, so tests needing an
-// auth_req_id build an isolated host with a handler that accepts the user
+// auth_req_id build an isolated host with a handler that accepts the user.
 public partial class BackChannelAuthenticationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
     public async Task An_auth_req_id_is_not_redeemable_before_the_user_authenticates()
     {
         // Issuing an auth_req_id is not consent: tokens for a pending request would let any client that
-        // knows a phone number or an email address get a token for that person
+        // knows a phone number or an email address get a token for that person.
         await using var host = CreateCibaHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -65,7 +65,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     public async Task An_auth_req_id_cannot_be_redeemed_by_a_different_client()
     {
         // The auth_req_id is the only handle a poll carries, so without an ownership check
-        // any registered client holding one could collect tokens approved for another
+        // any registered client holding one could collect tokens approved for another.
         await using var host = CreateCibaHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -87,7 +87,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     public async Task A_request_without_a_user_hint_is_rejected()
     {
         // The hint alone names the person to contact, so a server guessing for a hintless request
-        // would authenticate a user nobody asked for
+        // would authenticate a user nobody asked for.
         await using var host = CreateCibaHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -113,7 +113,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     public async Task An_unauthenticated_request_does_not_start_an_authentication()
     {
         // This endpoint makes a user's device ring: left open, it spams or phishes anyone
-        // whose identifier is known and reveals which identifiers exist
+        // whose identifier is known and reveals which identifiers exist.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -138,7 +138,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     [Fact]
     public async Task An_auth_req_id_that_was_never_issued_is_refused()
     {
-        // A client polls this grant repeatedly, so it is a guessing oracle: a never-issued value buys nothing
+        // A client polls this grant repeatedly, so it is a guessing oracle: a never-issued value buys nothing.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -170,7 +170,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     public async Task A_push_client_is_delivered_its_tokens_at_the_notification_endpoint()
     {
         // Push mints tokens at completion and posts them to the client, so a token never delivered, sent to
-        // the wrong place or without the notification token looks the same as success
+        // the wrong place or without the notification token looks the same as success.
         var deliveries = new NotificationRecorder();
         await using var host = CreateCibaHost(deliveries);
         var client = CreateClientFor(host);
@@ -184,7 +184,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         Assert.Equal(NotificationEndpoint, delivery.Endpoint);
 
         // Without the notification token the POST is unsolicited. CIBA Core 1.0 section 10.3.1 names
-        // Bearer, and a client's middleware would reject the token under another scheme
+        // Bearer, and a client's middleware would reject the token under another scheme.
         Assert.Equal("Bearer", delivery.AuthorizationScheme);
         Assert.Equal(NotificationToken, delivery.BearerToken);
 
@@ -198,17 +198,17 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         Assert.True(payload["expires_in"]!.GetValue<int>() > 0);
 
         // CIBA Core 1.0 section 10.3.1: in push mode the ID token carries the auth_req_id, which the
-        // client MUST check, so without the claim it cannot accept the notification
+        // client MUST check, so without the claim it cannot accept the notification.
         var idToken = DecodeJwtPayload(payload[BackChannelPushNotificationRequest.Parameters.IdToken]!.GetValue<string>());
 
         // Read from the delivered ID token, not storage, and by the literal claim name a client reads,
-        // so a renamed constant does not pass
+        // so a renamed constant does not pass.
         Assert.Equal(
             authRequestId,
             idToken["urn:openid:params:jwt:claim:auth_req_id"]!.GetValue<string>());
 
         // Removing the request is this library's choice, not CIBA Core 1.0 section 10.3.1: a push client
-        // never comes to the token endpoint, so a kept record would be an orphan
+        // never comes to the token endpoint, so a kept record would be an orphan.
         using var scope = host.Services.CreateScope();
         var storage = scope.ServiceProvider.GetRequiredService<IBackChannelRequestStorage>();
         Assert.Null(await storage.TryGetAsync(TestTenant.Of(host.Services), authRequestId));
@@ -218,7 +218,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     public async Task The_narrowing_a_host_performs_at_completion_reaches_the_pushed_token()
     {
         // A push client never redeems, so a narrowed approval counts only if it reaches the bytes on the wire;
-        // asserting it in storage would prove only that the host wrote it down
+        // asserting it in storage would prove only that the host wrote it down.
         var deliveries = new NotificationRecorder();
         await using var host = CreateCibaHost(deliveries);
         var client = CreateClientFor(host);
@@ -253,7 +253,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         var authRequestId = await InitiateAsync(client, discovery, ciba, RequestedDetails, NotificationToken);
 
         // With nothing requested, the type comparison one step earlier refuses first and the client
-        // sees the same error without the per-type validator being asked
+        // sees the same error without the per-type validator being asked.
         await AssertTheRequestCarriesWhatWasAskedFor(host, authRequestId);
 
         await CompleteAsync(host, authRequestId, DetailWithAHigherAmount);
@@ -294,7 +294,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
 
     private const string LoginHint = ReachableUserDeviceHandler.Subject;
 
-    // Absolute https because dynamic registration requires it; the recorder stands in, so it never resolves
+    // Absolute https because dynamic registration requires it; the recorder stands in, so it never resolves.
     private static readonly Uri NotificationEndpoint = new("https://client.e2e.invalid/ciba-push");
 
     private const string NotificationToken = "e2e-client-notification-token";
@@ -305,7 +305,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     private const string BothDetails =
         """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}},{"type":"payment_initiation","actions":["status"],"instructedAmount":{"currency":"EUR","amount":"10.00"}}]""";
 
-    // The second of BothDetails alone: the end user approved the cheaper one
+    // The second of BothDetails alone: the end user approved the cheaper one.
     private const string ApprovedDetail =
         """[{"type":"payment_initiation","actions":["status"],"instructedAmount":{"currency":"EUR","amount":"10.00"}}]""";
 
@@ -325,7 +325,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     {
         var registered = await RegisterClientAsync(client, discovery, new JsonObject
         {
-            // No redirect_uris: CIBA has no browser leg, and this registration being accepted is part of the proof
+            // No redirect_uris: CIBA has no browser leg, and this registration being accepted is part of the proof.
             [RegistrationMembers.ClientName] = $"ciba-{Guid.NewGuid():N}",
             [RegistrationMembers.ResponseTypes] = new JsonArray(),
             [RegistrationMembers.GrantTypes] = new JsonArray(GrantTypes.Ciba),
@@ -342,7 +342,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         HttpClient client, DiscoveryDocument discovery, CibaClient ciba)
         => InitiateAsync(client, discovery, ciba, authorizationDetails: null, notificationToken: null);
 
-    // Acceptance is asserted so a later assertion cannot pass against a flow that never started
+    // Acceptance is asserted so a later assertion cannot pass against a flow that never started.
     private static async Task<string> InitiateAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -359,7 +359,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
                 [ClientRequest.Parameters.ClientSecret] = ciba.ClientSecret,
             };
 
-        // Omitted rather than sent empty, as a client wanting neither does; the poll tests share this request
+        // Omitted rather than sent empty, as a client wanting neither does; the poll tests share this request.
         if (notificationToken is not null)
             form[CibaParameters.ClientNotificationToken] = notificationToken;
 
@@ -387,7 +387,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         });
 
     // The polling interval stays the shipped default: each test polls once, which the interval does not
-    // delay, so these run the configuration a deployment runs
+    // delay, so these run the configuration a deployment runs.
     private WebApplicationFactory<Program> CreateCibaHost()
         => Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
@@ -395,7 +395,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
                     .Scoped<IUserDeviceAuthenticationHandler, ReachableUserDeviceHandler>())));
 
     // The recorder replaces the PRIMARY handler, which holds the address validation: an outer one would
-    // leave it facing an address no test host owns, so these tests say nothing about that protection
+    // leave it facing an address no test host owns, so these tests say nothing about that protection.
     private WebApplicationFactory<Program> CreateCibaHost(NotificationRecorder recorder)
         => Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
@@ -486,7 +486,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     private sealed record RecordedNotification(
         Uri Endpoint, string? AuthorizationScheme, string? BearerToken, JsonObject Payload);
 
-    // A push client's tokens exist nowhere else once delivery succeeds, so what arrives is kept
+    // A push client's tokens exist nowhere else once delivery succeeds, so what arrives is kept.
     private sealed class NotificationRecorder : HttpMessageHandler
     {
         private readonly List<RecordedNotification> _received = [];

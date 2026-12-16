@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// Metadata over plain HTTP would let a man in the middle rewrite the endpoints and signing keys, hence the redirect
+// Metadata over plain HTTP would let a man in the middle rewrite the endpoints and signing keys, hence the redirect.
 public class TransportSecurityTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

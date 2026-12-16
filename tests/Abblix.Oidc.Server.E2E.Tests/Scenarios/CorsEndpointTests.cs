@@ -15,7 +15,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2: endpoints a browser application calls MUST send
-// CORS headers, and a preflight precedes a JSON body, an Authorization header, PUT and DELETE
+// CORS headers, and a preflight precedes a JSON body, an Authorization header, PUT and DELETE.
 public class CorsEndpointTests(TestFactory factory) : TestBase(factory)
 {
     private const string Origin = "https://spa.example.com";
@@ -50,7 +50,7 @@ public class CorsEndpointTests(TestFactory factory) : TestBase(factory)
     }
 
     // A refusal carries the header too, so the application can read why; registration answers
-    // a body of another media type through a route of its own
+    // a body of another media type through a route of its own.
     [Theory]
     [InlineData(Endpoint.Registration, MediaTypeNames.Application.Json)]
     [InlineData(Endpoint.Registration, MediaTypeNames.Text.Plain)]

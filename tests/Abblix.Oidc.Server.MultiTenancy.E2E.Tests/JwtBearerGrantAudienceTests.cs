@@ -47,7 +47,7 @@ public sealed class JwtBearerGrantAudienceTests
 
     private static readonly RsaJsonWebKey AssertionKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 
-    // Control: the same request naming the issuer's token endpoint, or the issuer, is issued a token
+    // Control: the same request naming the issuer's token endpoint, or the issuer, is issued a token.
     [Theory]
     [InlineData(AnotherPort, true)]
     [InlineData(AnotherPort, false)]
@@ -81,7 +81,7 @@ public sealed class JwtBearerGrantAudienceTests
         Assert.Equal(ErrorCodes.InvalidGrant, await ErrorResponseReader.ErrorCodeOf(refused));
     }
 
-    // A client following the discovery document and RFC 10070 section 4 case A must not be refused
+    // A client following the discovery document and RFC 10070 section 4 case A must not be refused.
     [Fact]
     public async Task TheTokenEndpointDiscoveryPublishes_IsAcceptedWhateverHostTheDocumentWasFetchedOn()
     {
@@ -101,7 +101,7 @@ public sealed class JwtBearerGrantAudienceTests
         Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
     }
 
-    // RFC 8705 section 5 has a mutual-TLS client use the mtls alias, so it may name that alias as the token endpoint
+    // RFC 8705 section 5 has a mutual-TLS client use the mtls alias, so it may name that alias as the token endpoint.
     [Theory]
     [InlineData(MtlsBase + Acme + TokenPath, HttpStatusCode.OK)]
     [InlineData("https://" + MtlsHostWithAnotherPort + Acme + TokenPath, HttpStatusCode.BadRequest)]
@@ -114,7 +114,7 @@ public sealed class JwtBearerGrantAudienceTests
         Assert.Equal(expected, response.StatusCode);
     }
 
-    // The scope is judged before the assertion is recorded as used, so the refusal does not spend the retry
+    // The scope is judged before the assertion is recorded as used, so the refusal does not spend the retry.
     [Fact]
     public async Task AnAssertionRefusedAScope_IsGrantedWithoutIt()
     {
@@ -226,7 +226,7 @@ public sealed class JwtBearerGrantAudienceTests
         return await http.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    // Holds the assertion key in memory in place of the issuer's JWKS URI
+    // Holds the assertion key in memory in place of the issuer's JWKS URI.
     private sealed class InlineKeyIssuerProvider(IOptionsMonitor<OidcOptions> options) : IJwtBearerIssuerProvider
     {
         public JwtBearerOptions Options => options.CurrentValue.JwtBearer;

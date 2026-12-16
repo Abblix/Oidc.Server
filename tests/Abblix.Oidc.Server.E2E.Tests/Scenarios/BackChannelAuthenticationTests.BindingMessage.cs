@@ -15,7 +15,7 @@ using CibaParameters = Abblix.Oidc.Server.Model.BackChannelAuthenticationRequest
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // CIBA Core 1.0 section 7.1: binding_message SHOULD be short plain text; section 13 answers
-// an unacceptable one with invalid_binding_message under HTTP 400
+// an unacceptable one with invalid_binding_message under HTTP 400.
 public partial class BackChannelAuthenticationTests
 {
     public static TheoryData<string> UnacceptableBindingMessages => new()

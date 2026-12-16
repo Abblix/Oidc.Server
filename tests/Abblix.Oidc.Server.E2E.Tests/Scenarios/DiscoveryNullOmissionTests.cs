@@ -12,7 +12,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // A member published as null is still present, so a client that decides support by presence would
-// take the capability as offered and fail when it uses it
+// take the capability as offered and fail when it uses it.
 public class DiscoveryNullOmissionTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

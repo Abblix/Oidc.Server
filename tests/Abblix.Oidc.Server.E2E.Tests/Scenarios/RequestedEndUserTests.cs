@@ -30,7 +30,7 @@ public class RequestedEndUserTests(TestFactory factory) : TestBase(factory)
     private const string Alice = "e2e-alice";
     private const string Bob = "e2e-bob";
 
-    // Success alone measures nothing, so the subject is asserted; control: Two_sessions_without_a_hint_refuse_to_choose
+    // Success alone measures nothing, so the subject is asserted; control: Two_sessions_without_a_hint_refuse_to_choose.
     [Theory]
     [InlineData(Alice)]
     [InlineData(Bob)]
@@ -51,7 +51,7 @@ public class RequestedEndUserTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(hinted, SubjectOf(tokens));
     }
 
-    // Control: a server ignoring the hint would pass the hint cases when its own choice happened to match
+    // Control: a server ignoring the hint would pass the hint cases when its own choice happened to match.
     [Fact]
     public async Task Two_sessions_without_a_hint_refuse_to_choose()
     {
@@ -66,7 +66,7 @@ public class RequestedEndUserTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.AccountSelectionRequired, error);
     }
 
-    // OpenID Connect Core 1.0 Section 3.1.2.1: with no one logged in the server "MUST return an error"
+    // OpenID Connect Core 1.0 Section 3.1.2.1: with no one logged in the server "MUST return an error".
     [Fact]
     public async Task A_hint_naming_nobody_signed_in_answers_login_required()
     {
@@ -101,7 +101,7 @@ public class RequestedEndUserTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, error);
     }
 
-    // OpenID Connect Core 1.0 Section 5.5.1: "If the Claim was sub, a mismatch MUST cause the authentication to fail"
+    // OpenID Connect Core 1.0 Section 5.5.1: "If the Claim was sub, a mismatch MUST cause the authentication to fail".
     [Theory]
     [InlineData(Alice)]
     [InlineData(Bob)]
@@ -140,7 +140,7 @@ public class RequestedEndUserTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.LoginRequired, error);
     }
 
-    // Both users are signed in, so a server ignoring either parameter would answer for a user the other ruled out
+    // Both users are signed in, so a server ignoring either parameter would answer for a user the other ruled out.
     [Fact]
     public async Task The_two_parameters_naming_different_users_answer_login_required()
     {
@@ -234,11 +234,11 @@ public class RequestedEndUserTests(TestFactory factory) : TestBase(factory)
         return renewal.Request;
     }
 
-    // The shape OpenID Connect Core 1.0 Section 5.5 puts on the wire
+    // The shape OpenID Connect Core 1.0 Section 5.5 puts on the wire.
     private static string RequestingSubject(string subject) =>
         JsonSerializer.Serialize(new { id_token = new { sub = new { value = subject } } });
 
-    // The verifier travels beside the request: put inside it, it would be sent as a query parameter the server ignores
+    // The verifier travels beside the request: put inside it, it would be sent as a query parameter the server ignores.
     private static (Dictionary<string, string> Request, string Verifier) SilentRenewal()
     {
         var (verifier, challenge) = GeneratePkcePair();

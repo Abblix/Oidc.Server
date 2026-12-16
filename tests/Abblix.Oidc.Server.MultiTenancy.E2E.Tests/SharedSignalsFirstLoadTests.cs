@@ -44,12 +44,12 @@ public sealed class SharedSignalsFirstLoadTests
     {
         Concurrent,
 
-        // The web host starts first and takes requests before the tenants are loaded
+        // The web host starts first and takes requests before the tenants are loaded.
         ServerAfterTheWebHost,
     }
 
     // The receiver's request uses the transmitter's parts bound for it, so it succeeds only when the wait comes before
-    // binding; without the wait the answer is 404 for a transmitter not there yet
+    // binding; without the wait the answer is 404 for a transmitter not there yet.
     [Theory]
     [InlineData(StartOrder.Concurrent, ConfigurationDocument, false, HttpStatusCode.OK)]
     [InlineData(StartOrder.ServerAfterTheWebHost, ConfigurationDocument, false, HttpStatusCode.OK)]

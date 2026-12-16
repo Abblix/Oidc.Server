@@ -71,7 +71,7 @@ public class DPoPNonceTests(NonceEnabledTestFactory factory) : TestBase(factory)
     }
 
     // RFC 9449 sections 9 and 7.2: the token was presented over DPoP, so the error goes on the DPoP
-    // challenge and the Bearer one beside it stays bare
+    // challenge and the Bearer one beside it stays bare.
     [Fact]
     public async Task UserInfo_nonce_refusal_carries_its_error_on_the_dpop_challenge_and_none_on_the_bearer_one()
     {
@@ -113,7 +113,7 @@ public class DPoPNonceTests(NonceEnabledTestFactory factory) : TestBase(factory)
             $"/userinfo retry failed: {(int)success.StatusCode} {raw}");
     }
 
-    // Stops after the first token call: RFC 9449 section 8 leaves the code spendable for the retry
+    // Stops after the first token call: RFC 9449 section 8 leaves the code spendable for the retry.
     private static async Task<(string Verifier, string Code, string Nonce, JsonObject Body, HttpResponseMessage Response)>
         NavigateTokenNonceChallengeAsync(
             HttpClient client,

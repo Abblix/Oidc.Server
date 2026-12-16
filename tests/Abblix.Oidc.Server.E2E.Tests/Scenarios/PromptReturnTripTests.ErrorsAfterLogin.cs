@@ -32,10 +32,10 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 // erroneous request reaches its error only after the login where that error is going to be redirected.
 public partial class PromptReturnTripTests
 {
-    // RFC 7636 section 4.4.1: a method the server cannot apply is invalid_request
+    // RFC 7636 section 4.4.1: a method the server cannot apply is invalid_request.
     private const string UnsupportedChallengeMethod = "S384";
 
-    // A pushed request is refused at the pushed authorization request endpoint already, so it is not listed
+    // A pushed request is refused at the pushed authorization request endpoint already, so it is not listed.
     public static TheoryData<RequestTransport> TransportsRefusedAtTheAuthorizationEndpoint()
         => [RequestTransport.Query, RequestTransport.RequestObject];
 
@@ -59,7 +59,7 @@ public partial class PromptReturnTripTests
         Assert.Equal(State, QueryValue(location, ResponseParameters.State));
     }
 
-    // An error that will not be redirected owes no login
+    // An error that will not be redirected owes no login.
     [Fact]
     public async Task AnErrorOfAnUntrustedClient_WithNobodySignedIn_IsAnsweredByTheServerAtOnce()
     {
@@ -86,7 +86,7 @@ public partial class PromptReturnTripTests
         Assert.Equal(ErrorCodes.InvalidRequest, JsonNode.Parse(body)![ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    // A registration removed mid-request must not let the error be redirected to a client nobody answers for
+    // A registration removed mid-request must not let the error be redirected to a client nobody answers for.
     [Fact]
     public async Task AnErrorOfAClientWhoseRegistrationIsRemoved_IsAnsweredByTheServer()
     {
@@ -121,7 +121,7 @@ public partial class PromptReturnTripTests
         Assert.Null(response.Headers.Location);
     }
 
-    // Stands in for the registrant deleting the client (RFC 7592 section 2.3) while the request is answered
+    // Stands in for the registrant deleting the client (RFC 7592 section 2.3) while the request is answered.
     private sealed class RegistrationRemovingValidator(IAuthorizationRequestValidator inner, IClientInfoManager registrations)
         : IAuthorizationRequestValidator
     {

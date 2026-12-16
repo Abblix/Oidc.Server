@@ -74,7 +74,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.False(string.IsNullOrEmpty(code));
     }
 
-    // RFC 9449 section 10.1: a DPoP proof on the pushed request binds the code to its key, kept at /authorize
+    // RFC 9449 section 10.1: a DPoP proof on the pushed request binds the code to its key, kept at /authorize.
     [Fact]
     public async Task StrictProcessing_PushedSignedRequestObjectWithDPoP_BindsTheCodeToTheKey()
     {
@@ -127,7 +127,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidDPoPProof, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    // Control: shows that the accepted push is the signed object's doing, not the client's
+    // Control: shows that the accepted push is the signed object's doing, not the client's.
     [Fact]
     public async Task StrictProcessing_PushedPlainParameters_AreRefused()
     {
@@ -146,7 +146,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    // RFC 9126 section 3: besides request, the form holds only client authentication, nothing with HTTP Basic
+    // RFC 9126 section 3: besides request, the form holds only client authentication, nothing with HTTP Basic.
     [Fact]
     public async Task StrictProcessing_PushedObjectAlone_WithBasicAuthentication_IsAccepted()
     {
@@ -161,7 +161,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
-    // RFC 9101 section 6.3: the client_id inside the object must be the one the request is for
+    // RFC 9101 section 6.3: the client_id inside the object must be the one the request is for.
     [Fact]
     public async Task StrictProcessing_PushedObjectOfAnotherClient_IsAnInvalidRequestObject()
     {
@@ -196,7 +196,7 @@ public partial class JarRichAuthorizationRequestsTests
         return await client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    // RFC 6749 section 2.3.1: the id and secret are each encoded before the pair is Base64 encoded
+    // RFC 6749 section 2.3.1: the id and secret are each encoded before the pair is Base64 encoded.
     private static AuthenticationHeaderValue BasicAuthenticationOf(SigningClient poster)
         => new(
             TokenTypes.Basic,

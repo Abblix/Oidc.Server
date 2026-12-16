@@ -85,7 +85,7 @@ public sealed class HostRequestOutsideTenantsTests : IAsyncLifetime
         Assert.True(JsonNode.DeepEquals(expected, actual), $"{expected} != {actual}");
     }
 
-    // The control: resolution is at work in this host, so the untouched request is not a host without it
+    // The control: resolution is at work in this host, so the untouched request is not a host without it.
     [Fact]
     public async Task ARequestUnderATenantsPathIsToldTheTenant()
     {

@@ -74,7 +74,7 @@ public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : T
         await AssertInvalidRequestAsync(response);
     }
 
-    // Refused before any credential is checked, so the assertion is not spent as a replay (RFC 7523 section 3 item 7)
+    // Refused before any credential is checked, so the assertion is not spent as a replay (RFC 7523 section 3 item 7).
     [Fact]
     public async Task Assertion_refused_beside_a_secret_is_not_spent()
     {
@@ -95,7 +95,7 @@ public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : T
         Assert.True(served.StatusCode == HttpStatusCode.OK, $"{(int)served.StatusCode}: {raw}");
     }
 
-    // RFC 8705 sections 2 and 4: for a client_secret_basic client a certificate binds tokens and is not a second method
+    // RFC 8705 sections 2 and 4: for a client_secret_basic client a certificate binds tokens and is not a second method.
     [Fact]
     public async Task Certificate_of_a_client_authenticating_otherwise_is_not_a_second_method()
     {
@@ -115,7 +115,7 @@ public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : T
         Assert.True(status == StatusCodes.Status200OK, $"{status}: {raw}");
     }
 
-    // A certificate beside an unknown client_id is no credential (RFC 8705 section 2): 400 (RFC 9701 section 5)
+    // A certificate beside an unknown client_id is no credential (RFC 8705 section 2): 400 (RFC 9701 section 5).
     [Fact]
     public async Task Introspection_with_only_a_certificate_of_an_unknown_client_authenticates_no_caller()
     {
@@ -133,7 +133,7 @@ public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : T
         Assert.True(status == StatusCodes.Status400BadRequest, $"{status}: {raw}");
     }
 
-    // The test server's HTTP client cannot present a TLS client certificate
+    // The test server's HTTP client cannot present a TLS client certificate.
     private async Task<(int Status, string Body)> SendWithCertificateAsync(
         Uri endpoint, Dictionary<string, string> form, string? authorization = null)
     {

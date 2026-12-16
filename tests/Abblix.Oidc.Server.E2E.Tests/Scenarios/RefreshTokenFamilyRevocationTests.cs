@@ -17,7 +17,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// RFC 9700 Section 4.14.2: replaying a superseded refresh token revokes its whole family, whatever the client type
+// RFC 9700 Section 4.14.2: replaying a superseded refresh token revokes its whole family, whatever the client type.
 public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -26,7 +26,7 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
-        // This client authenticates with client_secret_post, so the default policy rotates its refresh tokens
+        // This client authenticates with client_secret_post, so the default policy rotates its refresh tokens.
         var initial = await ObtainConfidentialOfflineTokensAsync(client, discovery);
         var rt1 = initial[TokenResponse.Parameters.RefreshToken]!.GetValue<string>();
 
@@ -115,7 +115,7 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         Assert.Equal(HttpStatusCode.Unauthorized, (await SendUserInfoAsync(client, discovery, rotatedAccessToken)).StatusCode);
     }
 
-    // An exchanged token is authority derived from the grant, so revoking the family must refuse it as well
+    // An exchanged token is authority derived from the grant, so revoking the family must refuse it as well.
     [Fact]
     public async Task Revoking_the_family_also_refuses_a_token_exchanged_from_it()
     {
@@ -146,7 +146,7 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         Assert.Equal(HttpStatusCode.Unauthorized, (await SendUserInfoAsync(client, discovery, delegated)).StatusCode);
     }
 
-    // RFC 7009 section 2.1: revoking a refresh token revokes its grant, its access tokens included
+    // RFC 7009 section 2.1: revoking a refresh token revokes its grant, its access tokens included.
     [Fact]
     public async Task Revoking_a_refresh_token_refuses_the_access_tokens_of_its_grant()
     {
@@ -168,7 +168,7 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         Assert.Equal(HttpStatusCode.Unauthorized, (await SendUserInfoAsync(client, discovery, accessToken)).StatusCode);
     }
 
-    // A reused code revokes every token issued from it (RFC 6749 section 4.1.2, RFC 9700 section 4.2.4)
+    // A reused code revokes every token issued from it (RFC 6749 section 4.1.2, RFC 9700 section 4.2.4).
     [Fact]
     public async Task Reusing_the_code_revokes_the_family_its_first_redemption_founded()
     {
@@ -210,7 +210,7 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         return await client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    // RFC 6749 section 6 refuses another client's token; only its own client's replay is theft, so the family stays
+    // RFC 6749 section 6 refuses another client's token; only its own client's replay is theft, so the family stays.
     [Fact]
     public async Task Another_clients_superseded_refresh_token_is_refused_and_leaves_the_family()
     {

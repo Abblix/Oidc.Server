@@ -257,7 +257,7 @@ public abstract class TestBase(TestFactory factory)
         });
     }
 
-    // RFC 7519 section 4.1.3: aud is in general an array, and a single audience MAY be carried as a string
+    // RFC 7519 section 4.1.3: aud is in general an array, and a single audience MAY be carried as a string.
     protected static string[] ExtractAudiences(JsonObject payload) =>
         payload[JwtClaimTypes.Audience] switch
         {
@@ -343,7 +343,7 @@ public abstract class TestBase(TestFactory factory)
         return parsed;
     }
 
-    // Every confidential test client carries the same secret, so only the caller's identity varies
+    // Every confidential test client carries the same secret, so only the caller's identity varies.
     protected static async Task<JsonObject> IntrospectAsync(
         HttpClient client, DiscoveryDocument discovery, string token, string callerClientId)
     {

@@ -36,7 +36,7 @@ using RegistrationParameters = Abblix.Oidc.Server.Model.ClientRegistrationReques
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// Nobody is signed in: an accepted request goes to the login page, and one with prompt=none is answered with an error
+// Nobody is signed in: an accepted request goes to the login page, and one with prompt=none is answered with an error.
 public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -226,7 +226,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
             : null;
     }
 
-    // The control: this push is accepted, so a refusal of a variant of it is the refusal of what was changed
+    // The control: this push is accepted, so a refusal of a variant of it is the refusal of what was changed.
     [Fact]
     public async Task TheConformantPush_IsAccepted()
     {
@@ -237,7 +237,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Assert.EndsWith(LoginPath, path, StringComparison.Ordinal);
     }
 
-    // FAPI 2.0 Message Signing section 5.3.1 requires signed request objects at PAR, so plain parameters are refused
+    // FAPI 2.0 Message Signing section 5.3.1 requires signed request objects at PAR, so plain parameters are refused.
     [Fact]
     public async Task APushInPlainParameters_IsRefused()
     {
@@ -247,7 +247,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidRequest, await ErrorOf(response));
     }
 
-    // FAPI 2.0 Message Signing section 5.3.1 requires aud to be or contain the authorization server's issuer
+    // FAPI 2.0 Message Signing section 5.3.1 requires aud to be or contain the authorization server's issuer.
     [Fact]
     public async Task ARequestObjectWithoutAudience_IsRefused()
     {
@@ -256,7 +256,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidRequestObject, await ErrorOf(response));
     }
 
-    // FAPI 2.0 Message Signing section 5.3.1 admits an nbf no more than 60 minutes in the past
+    // FAPI 2.0 Message Signing section 5.3.1 admits an nbf no more than 60 minutes in the past.
     [Theory]
     [InlineData(61, HttpStatusCode.BadRequest)]
     [InlineData(59, HttpStatusCode.Created)]
@@ -272,7 +272,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Assert.Equal(expected, response.StatusCode);
     }
 
-    // FAPI 2.0 Message Signing section 5.3.1 limits exp to 60 minutes after nbf
+    // FAPI 2.0 Message Signing section 5.3.1 limits exp to 60 minutes after nbf.
     [Theory]
     [InlineData(61, HttpStatusCode.BadRequest)]
     [InlineData(60, HttpStatusCode.Created)]
@@ -284,7 +284,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Assert.Equal(expected, response.StatusCode);
     }
 
-    // FAPI 2.0 Message Signing section 5.4.1 requires JARM responses, so a plain response mode, or none, is refused
+    // FAPI 2.0 Message Signing section 5.4.1 requires JARM responses, so a plain response mode, or none, is refused.
     [Theory]
     [InlineData(ResponseModes.Query, ErrorCodes.InvalidRequest)]
     [InlineData(null, ErrorCodes.InvalidRequest)]
@@ -304,7 +304,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
     }
 
     // FAPI 2.0 Message Signing section 5.3.3: a client registering only plain response_modes could send no request
-    // that section 5.4.1 admits
+    // that section 5.4.1 admits.
     [Theory]
     [InlineData(ResponseModes.Query, HttpStatusCode.BadRequest)]
     [InlineData(ResponseModes.QueryJwt, HttpStatusCode.Created)]
@@ -341,7 +341,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
     }
 
     // JARM section 2.3.1 puts everything in one signed response parameter, errors included (section 2.4), and FAPI 2.0
-    // carries iss (RFC 9207) only inside that JWT
+    // carries iss (RFC 9207) only inside that JWT.
     [Fact]
     public async Task TheResponse_IsASignedJwtCarryingTheIssuer()
     {

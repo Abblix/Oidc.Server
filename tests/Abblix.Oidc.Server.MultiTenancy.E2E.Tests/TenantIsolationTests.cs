@@ -39,7 +39,7 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-// Both tenants register a client of the same id and secret, so nothing but the tenant tells their requests apart
+// Both tenants register a client of the same id and secret, so nothing but the tenant tells their requests apart.
 public sealed partial class TenantIsolationTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -264,7 +264,7 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidTarget, (await ReadJsonAsync(resourceAtGlobex))[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    // Each tenant seals pairwise subjects with a key of its own
+    // Each tenant seals pairwise subjects with a key of its own.
     [Fact]
     public async Task APairwiseSubject_DiffersFromTenantToTenant()
     {
@@ -324,7 +324,7 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Equal(new Uri(MtlsHost + Acme + TokenPath), new Uri(aliasThere));
     }
 
-    // Another port or a trailing dot still resolves the tenant on its mutual-TLS host
+    // Another port or a trailing dot still resolves the tenant on its mutual-TLS host.
     [Theory]
     [InlineData("mtls.example.com:8443")]
     [InlineData("mtls.example.com.")]
@@ -419,7 +419,7 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
             }));
     }
 
-    // Tenants on one host share the cookie host and path, so each one's session cookie has a name of its own
+    // Tenants on one host share the cookie host and path, so each one's session cookie has a name of its own.
     [Fact]
     public async Task EachTenant_ReadsASessionCookieOfItsOwn()
     {
@@ -452,7 +452,7 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Contains(ErrorCodes.InvalidRequestUri, globexAnswer, StringComparison.Ordinal);
 
         // RFC 9700 section 4.12: a server accepting POST "MUST NOT use the HTTP 307" and "SHOULD use HTTP status code
-        // 303 (See Other)", so the user agent follows with a GET that never re-sends the user's credentials
+        // 303 (See Other)", so the user agent follows with a GET that never re-sends the user's credentials.
         var atAcme = await Http.GetAsync(Acme + query, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.SeeOther, atAcme.StatusCode);
         Assert.StartsWith(Host + Acme + "/login", atAcme.Headers.Location?.ToString(), StringComparison.Ordinal);
@@ -533,7 +533,7 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Contains(AcmeResource, payload[IanaClaimTypes.Aud]!.ToJsonString(), StringComparison.Ordinal);
     }
 
-    // This tenant infers the resource from the requested scopes, which wins over its default resource
+    // This tenant infers the resource from the requested scopes, which wins over its default resource.
     [Fact]
     public async Task AScopeOfOneOfATenantsResources_MakesTheTokenForThatResource()
     {

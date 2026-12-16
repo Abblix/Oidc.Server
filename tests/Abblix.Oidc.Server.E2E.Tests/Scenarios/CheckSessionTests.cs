@@ -19,10 +19,10 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public class CheckSessionTests(TestFactory factory) : TestBase(factory)
 {
-    // Any frame-ancestors restriction is rejected, not only the library's deny-everything value
+    // Any frame-ancestors restriction is rejected, not only the library's deny-everything value.
     private const string FrameAncestorsDirective = "frame-ancestors";
 
-    // Both patterns are linear, so this is never reached; it only bounds a pattern run on outside input
+    // Both patterns are linear, so this is never reached; it only bounds a pattern run on outside input.
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
 
     private static readonly Regex CspNoncePattern =
@@ -45,7 +45,7 @@ public class CheckSessionTests(TestFactory factory) : TestBase(factory)
     public async Task The_check_session_iframe_is_served_as_html()
     {
         // Served as anything but HTML the document never renders, its script never runs
-        // and the relying party's postMessage handshake gets no answer
+        // and the relying party's postMessage handshake gets no answer.
         var (response, _) = await FetchCheckSessionPageAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -69,7 +69,7 @@ public class CheckSessionTests(TestFactory factory) : TestBase(factory)
     public async Task The_check_session_iframe_is_not_forbidden_from_being_framed()
     {
         // This page exists to be framed by the relying party, so frame-ancestors or X-Frame-Options
-        // here would break session monitoring for every client
+        // here would break session monitoring for every client.
         var (response, _) = await FetchCheckSessionPageAsync();
 
         var policy = GetContentSecurityPolicy(response);
@@ -81,7 +81,7 @@ public class CheckSessionTests(TestFactory factory) : TestBase(factory)
     public async Task The_policy_nonce_matches_the_nonce_on_the_inline_script()
     {
         // The policy admits the inline script by nonce alone: a drifting value leaves an empty
-        // frame answering nothing, with a 200 status
+        // frame answering nothing, with a 200 status.
         var (response, body) = await FetchCheckSessionPageAsync();
 
         var policyNonce = ExtractNonce(CspNoncePattern, GetContentSecurityPolicy(response), "Content-Security-Policy");
@@ -94,7 +94,7 @@ public class CheckSessionTests(TestFactory factory) : TestBase(factory)
     public async Task Each_request_gets_a_fresh_nonce_despite_the_response_being_cached()
     {
         // The formatted page is cached and shared by every request, yet the nonce is minted per request:
-        // a cached nonce is a constant an attacker reads once and reuses
+        // a cached nonce is a constant an attacker reads once and reuses.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 

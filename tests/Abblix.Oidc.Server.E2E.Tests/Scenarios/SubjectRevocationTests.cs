@@ -56,7 +56,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         await AssertInvalidGrantAsync(afterRevocation);
     }
 
-    // This lets a revoked user sign in again with nothing to clean up: the record stays and newer tokens pass it
+    // This lets a revoked user sign in again with nothing to clean up: the record stays and newer tokens pass it.
     [Fact]
     public async Task A_cutoff_older_than_the_token_leaves_it_working()
     {
@@ -77,7 +77,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             $"a cutoff older than the token should not refuse it, got {(int)response.StatusCode}");
     }
 
-    // A cutoff key that collided would sign out users nobody asked about, unseen with a single user
+    // A cutoff key that collided would sign out users nobody asked about, unseen with a single user.
     [Fact]
     public async Task Revoking_another_subject_leaves_this_one_alone()
     {
@@ -126,7 +126,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         await AssertInvalidGrantAsync(afterRevocation);
     }
 
-    // The cutoff names the user and client pair: reaching further signs the user out of clients not withdrawn from
+    // The cutoff names the user and client pair: reaching further signs the user out of clients not withdrawn from.
     [Fact]
     public async Task Revoking_a_subject_at_another_client_leaves_this_clients_tokens_alone()
     {
@@ -149,7 +149,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             $"a revocation at another client should not refuse this token, got {(int)response.StatusCode}");
     }
 
-    // Both halves on one host: "stopped working" is otherwise indistinguishable from a host that refuses everything
+    // Both halves on one host: "stopped working" is otherwise indistinguishable from a host that refuses everything.
     [Fact]
     public async Task Ending_a_session_revokes_its_tokens_by_default()
     {
@@ -174,7 +174,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         await AssertInvalidGrantAsync(afterLogout);
     }
 
-    // Control for Ending_a_session_revokes_its_tokens_by_default: logout must not break refresh otherwise
+    // Control for Ending_a_session_revokes_its_tokens_by_default: logout must not break refresh otherwise.
     [Fact]
     public async Task Ending_a_session_leaves_its_tokens_alone_when_the_option_is_off()
     {
@@ -274,7 +274,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery);
         var subject = SubjectOf(tokens);
 
-        // The first code, redeemed before revocation, shows these are redeemable, so the later refusal is revocation's
+        // The first code, redeemed before revocation, shows these are redeemable, so the later refusal is revocation's.
         var (firstVerifier, firstCode) = await TakeCodeAsync(client, discovery);
         var (secondVerifier, secondCode) = await TakeCodeAsync(client, discovery);
 
@@ -292,11 +292,11 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         await AssertInvalidGrantAsync(afterRevocation);
     }
 
-    // A code approved before the withdrawal must not found a family that outlives it; one approved after is redeemed
+    // A code approved before the withdrawal must not found a family that outlives it; one approved after is redeemed.
     [Fact]
     public async Task A_code_approved_before_a_revocation_at_its_client_cannot_be_redeemed_and_one_approved_after_can()
     {
-        // No clock tolerance, so the code approved right after the revocation is past it at once
+        // No clock tolerance, so the code approved right after the revocation is past it at once.
         await using var host = CreateIsolatedHost(options => options.ReplicaClockSkew = TimeSpan.Zero);
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -319,7 +319,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             $"a code approved after the revocation should be redeemed, got {(int)redeemedAfter.StatusCode}");
     }
 
-    // An ID token names its client only as its audience, so a check reading client_id alone would let it through
+    // An ID token names its client only as its audience, so a check reading client_id alone would let it through.
     [Fact]
     public async Task An_id_token_issued_before_a_revocation_at_its_client_cannot_be_exchanged()
     {
@@ -368,7 +368,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.BadRequest, afterRevocation.StatusCode);
     }
 
-    // It names no session, so revoking its session could not refuse it, hence it is not accepted for exchange at all
+    // It names no session, so revoking its session could not refuse it, hence it is not accepted for exchange at all.
     [Fact]
     public async Task An_id_token_naming_no_session_cannot_be_exchanged()
     {
@@ -521,7 +521,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
 
-    // The code challenge matters: without it the PKCE client gets invalid_request before any session is looked at
+    // The code challenge matters: without it the PKCE client gets invalid_request before any session is looked at.
     private static Dictionary<string, string> SilentRenewal()
     {
         var (_, challenge) = GeneratePkcePair();

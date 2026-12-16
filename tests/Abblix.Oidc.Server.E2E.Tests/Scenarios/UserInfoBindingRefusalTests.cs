@@ -65,7 +65,7 @@ public class UserInfoBindingRefusalTests(TestFactory factory) : TestBase(factory
 
     private const string Parameter = UserInfoRequest.Parameters.AccessToken;
 
-    // The description is left out of the comparison, its wording naming the refused parameter
+    // The description is left out of the comparison, its wording naming the refused parameter.
     private static async Task<string> ReadRefusalAsync(Uri issuer, HttpResponseMessage response)
     {
         var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);

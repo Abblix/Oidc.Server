@@ -132,7 +132,7 @@ public class AesKeyWrapTests
 
 	[Theory]
 	[InlineData(0)]
-	// Two semiblocks only - a valid wrap is at least three
+	// Two semiblocks only - a valid wrap is at least three.
 	[InlineData(16)]
 	[InlineData(23)]
 	[InlineData(25)]

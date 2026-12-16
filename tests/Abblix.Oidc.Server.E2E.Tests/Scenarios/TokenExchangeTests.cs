@@ -53,7 +53,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         Assert.Null(newPayload["act"]);
     }
 
-    // RFC 8693 section 2.1 lists no redirect_uri, and RFC 6749 section 3.2 has an unrecognized one ignored
+    // RFC 8693 section 2.1 lists no redirect_uri, and RFC 6749 section 3.2 has an unrecognized one ignored.
     [Fact]
     public async Task A_redirect_uri_on_an_exchange_is_ignored()
     {
@@ -75,7 +75,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         Assert.NotNull(exchanged[TokenResponse.Parameters.AccessToken]);
     }
 
-    // RFC 8693 section 4.1: act says who acts for the subject; dropping it would present the delegate as the user
+    // RFC 8693 section 4.1: act says who acts for the subject; dropping it would present the delegate as the user.
     [Fact]
     public async Task A_delegated_token_exchanged_without_an_actor_keeps_its_act()
     {
@@ -123,7 +123,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         var subjectToken = subject[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
         var subjectSub = DecodeJwtPayload(subjectToken)["sub"]!.GetValue<string>();
 
-        // The same client and flow stand in for a distinct actor, the test host having a single end user
+        // The same client and flow stand in for a distinct actor, the test host having a single end user.
         var actor = await PerformParFlowAsync(
             TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret,
             TestConstants.RedirectUri, PaymentInitiationWireJson);
@@ -151,7 +151,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task Dynamic_client_registration_round_trips_token_exchange_subject_token_types_metadata()
     {
-        // token_exchange_subject_token_types is non-standard registration metadata
+        // token_exchange_subject_token_types is non-standard registration metadata.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -176,7 +176,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(TokenExchangeTokenTypes.IdToken, echoed[1]!.GetValue<string>());
     }
 
-    // An actor_token is checked against a session revocation as a subject_token is, so it has to name its session too
+    // An actor_token is checked against a session revocation as a subject_token is, so it has to name its session too.
     [Theory]
     [InlineData(true, HttpStatusCode.OK)]
     [InlineData(false, HttpStatusCode.BadRequest)]
@@ -226,7 +226,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
             TestConstants.RedirectUri, PaymentInitiationWireJson, client: client);
         var idToken = issued[TokenResponse.Parameters.IdToken]!.GetValue<string>();
 
-        // Premise: the id_token's aud is client A and it has no client_id claim
+        // Premise: the id_token's aud is client A and it has no client_id claim.
         var idPayload = DecodeJwtPayload(idToken);
         Assert.Equal(clientA, idPayload["aud"]!.GetValue<string>());
         Assert.Null(idPayload[IanaClaimTypes.ClientId]);
@@ -250,7 +250,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, error?[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    // A token with no scope must not gain one by exchange; an ID token has no scope claim and is not bounded by one
+    // A token with no scope must not gain one by exchange; an ID token has no scope claim and is not bounded by one.
     [Theory]
     [InlineData(null, false, HttpStatusCode.BadRequest)]
     [InlineData(Scopes.Profile, false, HttpStatusCode.OK)]
@@ -350,7 +350,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         }
     }
 
-    // Without offline access, so the access token belongs to no refresh token family
+    // Without offline access, so the access token belongs to no refresh token family.
     private static async Task<JsonObject> ObtainConfidentialOnlineTokensAsync(HttpClient client, DiscoveryDocument discovery)
     {
         var (verifier, challenge) = GeneratePkcePair();
