@@ -70,9 +70,8 @@ internal sealed class EcdhEsSender(string algorithm)
 			Algorithm = null,
 		});
 
-		// Z is the raw ECDH shared secret named by NIST SP 800-56A and RFC 7518 section 4.6. DeriveRawSecretAgreement
-		// yields exactly what the fused DeriveKeyFromHash would hash internally, so the derived key is byte-identical
-		// to it (pinned by the ECDH-ES known-answer vector).
+		// Z is the raw ECDH shared secret of NIST SP 800-56A and RFC 7518 section 4.6, byte-identical to what
+		// DeriveKeyFromHash would hash internally.
 		var sharedSecretZ = ephemeral.DeriveRawSecretAgreement(recipient.PublicKey);
 		try
 		{

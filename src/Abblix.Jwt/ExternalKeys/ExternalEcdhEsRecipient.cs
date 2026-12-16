@@ -57,11 +57,13 @@ internal sealed class ExternalEcdhEsRecipient(IKeyCustodian custodian, EcdhEsCon
         }
         catch (FormatException)
         {
-            return null; // malformed base64url in 'apu' / 'apv'
+            // malformed base64url in 'apu' / 'apv'
+            return null;
         }
         catch (CryptographicException)
         {
-            return null; // agreement or key-unwrap failure
+            // agreement or key-unwrap failure
+            return null;
         }
     }
 }

@@ -66,9 +66,8 @@ internal sealed class KeyRingMinting(KeyRingSealing sealing, MintedKeys policy, 
     {
         var jwe = await sealing.SealNewKeyAsync(usage, algorithm, cancellationToken);
 
-        // Minted now, not at the start of the period. The period is a coordinate on the rotation grid and can
-        // lie weeks in the past; dating the key by it would make it born already old, so the propagation
-        // window would be long spent and it would start signing before any client could have fetched it.
+        // Dated now, not at the period start, which can be weeks past: the key would be born with its propagation
+        // window spent and sign before any client fetched it.
         var entry = new StoredKey { Id = id, Jwe = jwe, CreatedAt = schedule.Now };
         return await source.TryAddAsync(entry, cancellationToken);
     }

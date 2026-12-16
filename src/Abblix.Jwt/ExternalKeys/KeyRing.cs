@@ -52,10 +52,8 @@ internal sealed class KeyRing(
     /// <exception cref="InvalidOperationException">Keys are adopted where no partition takes them.</exception>
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        // The refresh host code reaches, before the start as well as after: a partition takes adopted keys only until
-        // it holds a key it minted, so a ring refreshed before the adoption is judged would mint, and a corrected
-        // adoption would never be taken. The refresh rounds run after KeyRingAdoptionCheck.StartingAsync has judged
-        // it, and an opening after KeyRingPartitionsOpening.OpenAsync has.
+        // Host code may refresh before the start. A partition takes adopted keys only until it mints one, so the
+        // adoption is judged first, or a corrected adoption would never be taken.
         check.CheckAdoption();
         await RefreshAsync(store, cancellationToken);
     }

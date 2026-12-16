@@ -91,7 +91,6 @@ internal sealed class AesCbcHmacEncryptor(string algorithm) : IContentEncryption
 		}
 		catch (CryptographicException)
 		{
-			// Padding validation failed or other decryption error
 			return false;
 		}
 	}

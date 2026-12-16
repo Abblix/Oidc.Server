@@ -63,10 +63,7 @@ internal sealed partial class TokenSource(
         DateTimeOffset RefreshAt,
         TimeSpan FullLease);
 
-    // Entered through EnterScope rather than with a lock statement. Both compile here and do the same
-    // thing; the explicit scope is kept because it is visible at the call site which object is held,
-    // while a lock statement over this type reads identically to one over a plain object and hides that
-    // it is not taking a monitor.
+    // EnterScope rather than lock: the explicit scope shows at the call site that this is not a monitor.
     private readonly Lock _gate = new();
     private LeaseState? _state;
     private Task? _refresh;
@@ -95,17 +92,15 @@ internal sealed partial class TokenSource(
         var state = _state;
         if (state is not null && timeProvider.GetUtcNow() < state.ExpiresAt)
         {
-            // The token is alive: serve it now, and if its refresh point has passed, start the refresh
-            // alongside rather than making this caller pay for it. Discarded, not orphaned: the task is
-            // kept in the field, cannot fault, and its result is what the next caller reads.
+            // Still alive: serve it, refreshing alongside if due. Discarded, not orphaned: the task is kept in the field,
+            // cannot fault, and the next caller reads its result.
             if (timeProvider.GetUtcNow() >= state.RefreshAt)
                 _ = StartRefresh();
             return state.Token;
         }
 
-        // No live token: the refresh is this caller's only hope, so it waits - unless a recent failure
-        // opened a backoff window, in which case the completed task falls straight through and the
-        // caller fails fast rather than hammering a Vault that is down.
+        // No live token: wait for the refresh, unless a recent failure opened a backoff window, where it completes
+        // at once and the caller fails fast.
         await StartRefresh().WaitAsync(cancellationToken);
 
         return _state is { } fresh && timeProvider.GetUtcNow() < fresh.ExpiresAt ? fresh.Token : null;
@@ -179,9 +174,8 @@ internal sealed partial class TokenSource(
         }
         catch (Exception exception)
         {
-            // The backstop that keeps the never-throws promise: the login client translates the
-            // failures it can foresee into verdicts, and whatever it could not foresee becomes a
-            // backoff window instead of an unobserved task exception.
+            // Backstop for the never-throws promise: an unforeseen failure becomes a backoff window instead of an
+            // unobserved task exception.
             LogUnexpectedFailure(exception);
             RegisterFailure();
         }

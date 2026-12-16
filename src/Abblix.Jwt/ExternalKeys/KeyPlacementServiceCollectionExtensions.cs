@@ -22,9 +22,7 @@ internal static class KeyPlacementServiceCollectionExtensions
     /// </summary>
     internal static IKeyCustodianBuilder OpenKeyPlacement(this IServiceCollection services)
     {
-        // Turns a missing placement call into a startup failure rather than a first-use one: the host runs its
-        // startup validators before it starts the hosted service that opens the port, so the process never
-        // serves a request in this state.
+        // A missing placement call fails at startup, not on first use: startup validators run before the port opens.
         services.AddOptions<KeyPlacementChoice>()
             .Validate(choice => choice.ChosenPlacement is not null, KeyPlacementChoice.PlacementNotChosenMessage)
             .ValidateOnStart();
@@ -53,25 +51,16 @@ internal static class KeyPlacementServiceCollectionExtensions
     {
         var services = builder.Services;
 
-        // Composition needs the in-process backends to compose WITH, and Compose short-circuits on a one-member
-        // family: running before the JWT registration would build no composite, and the external backend would then
-        // lose the singular resolve to the local one registered after it. Nothing detects that later - the seam
-        // simply reports it cannot sign a key it should have routed here - so fail where the mistake is.
-        //
-        // Only AddJsonWebTokens is named. Whichever registration the host wrote performs it (an OpenID Provider's
-        // does, and so does the security-event one), and naming those here would be a literal for a method in an
-        // assembly this one does not reference: nothing would keep it true through a rename, and it would advise a
-        // host that has no such method to call it.
+        // Compose short-circuits on a one-member family: run before the JWT registration, the local backend would
+        // take the singular resolve, surfacing only as a key nothing routes to the custodian.
         if (services.All(descriptor => descriptor.ServiceType != typeof(IDataSigner)))
             throw new InvalidOperationException(
                 $"Call {placementCall} after {nameof(ServiceCollectionExtensions.AddJsonWebTokens)}, which every "
                 + "registration that adds JSON Web Token services performs. It composes the external crypto "
                 + "backends with their in-process peers, and none are registered yet.");
 
-        // A placement says where a CUSTODIAN's keys live, so one without a custodian is half a sentence. It
-        // would otherwise pass every guard here and at startup - the placement is recorded, so the choice looks
-        // made - and surface on the first key operation as the container's own "unable to resolve IKeyCustodian",
-        // which names neither this call nor the registration that is missing.
+        // A placement without a custodian would pass every guard and surface on the first key operation as an
+        // unresolved IKeyCustodian, naming neither this call nor the missing registration.
         var custodian = services.LastOrDefault(descriptor => descriptor.ServiceType == typeof(IKeyCustodian))
             ?? throw new InvalidOperationException(
                 $"{placementCall} says where a key custodian's private keys live, but no {nameof(IKeyCustodian)} "
@@ -79,9 +68,8 @@ internal static class KeyPlacementServiceCollectionExtensions
                 + $"{nameof(ExternalKeysServiceCollectionExtensions.AddCustodian)} does it, as does each backend "
                 + "package's own AddVaultCustodian or AddAzureCustodian.");
 
-        // The backends that route a private operation out of process are singletons, so a custodian shorter-lived
-        // than they are is a captive dependency. It would be caught by ValidateScopes in Development and by nothing
-        // at all in Production, where the first resolve pins one scope's custodian for the process lifetime.
+        // The out-of-process backends are singletons, so a shorter-lived custodian is captive: caught by
+        // ValidateScopes in Development and by nothing in Production.
         if (custodian.Lifetime != ServiceLifetime.Singleton)
             throw new InvalidOperationException(
                 $"{nameof(IKeyCustodian)} is registered as {custodian.Lifetime} and must be a "

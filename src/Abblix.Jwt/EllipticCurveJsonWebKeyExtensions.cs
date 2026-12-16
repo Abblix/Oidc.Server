@@ -83,7 +83,7 @@ public static class EllipticCurveJsonWebKeyExtensions
                 X = key.X ?? throw new InvalidOperationException("X coordinate is required for elliptic curve key"),
                 Y = key.Y ?? throw new InvalidOperationException("Y coordinate is required for elliptic curve key"),
             },
-            D = key.PrivateKey, // Optional private key component
+            D = key.PrivateKey,
         };
     }
 }

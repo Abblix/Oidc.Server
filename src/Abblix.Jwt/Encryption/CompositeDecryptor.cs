@@ -32,11 +32,8 @@ internal sealed class CompositeDecryptor(IEnumerable<IContentKeyDecryptor> backe
         if (owner != null)
             return owner.DecryptKeyAsync(header, key, algorithm, encryptedKey, cancellationToken);
 
-        // No backend owns this key: a public-only key with no custodian wired is a misconfiguration, not a
-        // decryption failure. The standard Local + custodian composition always has an owner (Local owns
-        // private-bearing keys, the custodian backend owns public-only ones), so this is only reachable when a
-        // host's custom backend set leaves a key uncovered. Fail loud rather than silently reject; the RFC 7516
-        // section 11.5 uniform-null is for ciphertext-dependent decryption failures, which a backend returns.
+        // A key no backend owns is a misconfiguration (public-only with no custodian), not a decryption failure, so
+        // fail loud; the uniform null of RFC 7516 section 11.5 is for ciphertext-dependent failures.
         throw new InvalidOperationException(
             $"No decryption backend owns key (kid={key.KeyId}): it carries no secret material and no external " +
             "key custodian is wired to serve it.");

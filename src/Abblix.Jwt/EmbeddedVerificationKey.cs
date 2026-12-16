@@ -35,9 +35,8 @@ internal static class EmbeddedVerificationKey
                 $"{nameof(ValidationOptions.UseEmbeddedVerificationKey)} is set");
         }
 
-        // RFC 7515 section 4.1.3: "jwk" "is the public key that corresponds to the key used to digitally sign the
-        // JWS". Private members are not a public key, and a symmetric key is nothing but its secret 'k', the very
-        // value a MAC is made with, so both are refused here.
+        // RFC 7515 section 4.1.3: "jwk" is the signing PUBLIC key. Private members are not one, and a symmetric key
+        // is only its secret, the value a MAC is made with, so both are refused.
         if (embeddedJwk.HasPrivateKey)
         {
             return new JwtValidationError(

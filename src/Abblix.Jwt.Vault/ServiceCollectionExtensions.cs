@@ -49,8 +49,7 @@ public static class ServiceCollectionExtensions
         services.Configure(configureOptions);
         services.AddVaultTransport();
 
-        // Singular contract, TryAdd so a host that brought its own custodian keeps it, as the repo's DI rule
-        // requires.
+        // TryAdd so a host that brought its own custodian keeps it.
         services.TryAddSingleton<IKeyCustodian, TransitCustodian>();
 
         return services.RequireKeyPlacement();
@@ -80,7 +79,7 @@ public static class ServiceCollectionExtensions
         services.Configure(configureOptions ?? (_ => { }));
         services.AddVaultTransport();
 
-        // Singular contract, pinned so a host that brings its own ring keeps it: see the custodian registration.
+        // TryAdd so a host that brings its own ring keeps it.
         services.TryAddSingleton<IKeyRingStore, KeyValueStore>();
 
         return services;
@@ -99,17 +98,15 @@ public static class ServiceCollectionExtensions
     /// </remarks>
     private static void AddVaultTransport(this IServiceCollection services)
     {
-        // AddHttpClient appends its configuration rather than replacing it, so a second call would run the whole
-        // chain twice - two token handlers on the request, redaction applied twice. The token handler's own
-        // registration, the first thing this does, is the mark that the transport has already been wired.
+        // AddHttpClient appends configuration, so a second call would wire the chain twice; the token handler's
+        // registration, made first here, marks the transport as wired.
         if (services.Any(descriptor => descriptor.ServiceType == typeof(TokenHandler)))
             return;
 
         services.TryAddTransient<TokenHandler>();
 
-        // Startup validation of the authentication section: the section is optional, but a present one must
-        // name exactly one auth method, complete enough to log in with. Refusing at startup names the option;
-        // refusing at the first login names nothing and retries forever.
+        // The section is optional, but a present one must name exactly one complete auth method: startup refusal
+        // names the option, while a first login would retry forever naming nothing.
         services.AddOptions<VaultTransitOptions>()
             .Validate(
                 options => options.Address is { IsAbsoluteUri: true },
@@ -134,10 +131,8 @@ public static class ServiceCollectionExtensions
                 $"{nameof(AppRoleAuthenticationOptions.SecretId)} set.")
             .ValidateOnStart();
 
-        // The token's owners: the source everything reads through - refreshing on use, so no background
-        // service and no dependency on a running host - and the login that mints tokens for it. The
-        // source also needs a clock, which the package supplies for itself; a host that registered its
-        // own TimeProvider keeps it.
+        // The token source refreshes on use, so no background service or running host is needed; a host's own
+        // TimeProvider wins.
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<TokenSource>();
         services.TryAddSingleton<LoginClient>();
@@ -151,9 +146,7 @@ public static class ServiceCollectionExtensions
         })
         .AddHttpMessageHandler<TokenHandler>()
 
-        // The token is a bearer credential that can sign as this provider. IHttpClientFactory's own logging
-        // writes request headers at Trace and redacts nothing by default, so debugging a Vault connectivity
-        // problem - exactly when Trace gets turned on - would print it in the clear.
+        // The token can sign as this provider, and IHttpClientFactory's logging writes headers unredacted at Trace.
         .RedactLoggedHeaders([TokenHandler.TokenHeaderName])
         .ConfigurePrimaryHttpMessageHandler(provider =>
         {

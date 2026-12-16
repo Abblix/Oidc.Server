@@ -20,9 +20,8 @@ internal static class AlgorithmDiscoveryServiceCollectionExtensions
     /// </summary>
     internal static IServiceCollection AddAlgorithmDiscovery(this IServiceCollection services)
     {
-        // Discovery providers project the advertised algorithm sets from the live keyed
-        // registrations, so an algorithm the host registers under its own 'alg'/'enc' key is
-        // advertised automatically (signing_alg / encryption_alg / encryption_enc values).
+        // Advertised alg and enc values are projected from the live keyed registrations, so a host's own algorithm
+        // appears automatically.
         services.TryAddSingleton<SigningAlgorithmsProvider>();
         services.TryAddSingleton<EncryptionAlgorithmsProvider>();
         return services;

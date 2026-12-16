@@ -57,9 +57,8 @@ internal sealed class HmacSigner(string algorithm) : ISignatureAlgorithm<OctetJs
 		if (keyValue == null)
 			throw new ArgumentException("Octet key must have a KeyValue", nameof(key));
 
-		// RFC 7518 section 3.2: a key shorter than the hash output cannot satisfy the algorithm's
-		// nominal strength; reject without performing the HMAC so callers cannot silently
-		// downgrade integrity by registering a weak shared secret in a JWKS.
+		// RFC 7518 section 3.2: a key shorter than the hash output is rejected without computing the HMAC, so a weak
+		// secret in a JWKS cannot downgrade integrity.
 		if (keyValue.Length < GetMinimumKeyLengthBytes())
 			return false;
 

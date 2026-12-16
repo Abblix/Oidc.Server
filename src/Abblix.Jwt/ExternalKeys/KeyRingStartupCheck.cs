@@ -46,11 +46,8 @@ internal sealed class KeyRingStartupCheck(KeyRingSetup setup, IKeyCustodian cust
                   "issuer is served them. Adopt them into the partition of the issuer that signs with them.");
         }
 
-        // A key adopted into two partitions signs for both, so a party trusting one issuer's keys would verify the
-        // other's tokens, which keys of their own exist to prevent. Judged after the partitions never kept, whose
-        // refusal names the one edit that fixes it, while this one would leave the host to pick which partition keeps
-        // the key. The key is compared by its thumbprint, so a copy under another key id is the same key, and a
-        // repeat into one partition is no sharing
+        // A key adopted into two partitions would let one issuer's verifiers accept the other's tokens. Judged after
+        // the never-kept partitions, whose refusal names the one fix; compared by thumbprint, not key id.
         var shared = (
             from adopted in policy.AdoptedKeys
             from key in adopted.Value

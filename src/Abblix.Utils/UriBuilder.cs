@@ -88,8 +88,9 @@ public class UriBuilder
             return PlaceholderBase;
 
         return PlaceholderBase + (relativePath.StartsWith('/')
-            ? relativePath[1..]  // Skip leading slash to avoid "http://localhost//path"
-            : relativePath);     // No leading slash, just append
+            // Skip leading slash to avoid "http://localhost//path"
+            ? relativePath[1..]
+            : relativePath);
     }
 
     /// <summary>

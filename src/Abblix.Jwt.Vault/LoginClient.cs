@@ -54,9 +54,8 @@ internal sealed partial class LoginClient(
                     {
                         Role = kubernetes.Role ?? throw MisconfiguredAuthentication(nameof(kubernetes.Role)),
 
-                        // Read inside the try: a missing or unreadable projected file is a failure to retry,
-                        // not an exception to escape. Trimmed because the file routinely ends with a newline,
-                        // which would travel into the JSON string and make Vault reject a valid token.
+                        // Read inside the try so an unreadable projected file is retried. Trimmed: the file ends with a newline,
+                        // which would make Vault reject a valid token.
                         Jwt = (await File.ReadAllTextAsync(kubernetes.ServiceAccountTokenPath, cancellationToken))
                             .Trim(),
                     };
@@ -72,9 +71,7 @@ internal sealed partial class LoginClient(
                     break;
 
                 default:
-                    // The lifecycle service only runs when the section is present, and startup validation
-                    // requires exactly one populated method, so this is unreachable short of a torn
-                    // configuration reload - and the service's own backstop turns even that into a retry.
+                    // Unreachable short of a torn configuration reload, since startup validation requires exactly one method.
                     throw MisconfiguredAuthentication(nameof(VaultTransitOptions.Authentication));
             }
 
@@ -114,11 +111,8 @@ internal sealed partial class LoginClient(
                 .SendSelfAuthenticatedAsync(HttpMethod.Post, path, body: null, token, cancellationToken);
             switch (response)
             {
-                // Vault answers permission denied both for a token that cannot renew itself and for one already
-                // gone; either way asking again is pointless and the caller switches to clock-watching. The
-                // status stands in for the "permission denied" message match Vault's own watcher performs: a 403
-                // minted by an intermediary lands here too, and the consequence is benign - the clock-watching
-                // branch still logs in again before the lease ends.
+                // Vault answers 403 both for a token that cannot renew and one already gone, so switch to clock-watching; an
+                // intermediary's 403 lands here too, harmlessly, as a login still precedes lease end.
                 case { Status: HttpStatusCode.Forbidden }:
                     LogRenewDenied(response.Errors);
                     return new RenewResult(RenewStatus.PermissionDenied, null);

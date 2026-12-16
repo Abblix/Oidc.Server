@@ -33,7 +33,6 @@ internal sealed class JwsTokenSigner(IDataSigner dataSigner)
     {
         var headerAlgorithm = token.Header.Algorithm;
 
-        // Validate consistency between header algorithm and signing key
         if (signingKey == null)
         {
             // No signing key provided - always use "none" regardless of header
@@ -41,14 +40,11 @@ internal sealed class JwsTokenSigner(IDataSigner dataSigner)
             token.Header.Algorithm = SigningAlgorithms.None;
             token.Header.KeyId = null;
 
-            // Encode header and payload
             return $"{EncodeJson(token.Header.Json)}.{EncodeJson(token.Payload.Json)}.";
         }
 
-        // Signing key provided - validate consistency and determine algorithm
         var keyAlgorithm = signingKey.Algorithm;
 
-        // Validate: if both header and key specify algorithms, they must match
         if (headerAlgorithm != null && keyAlgorithm != null && headerAlgorithm != keyAlgorithm)
         {
             throw new InvalidOperationException(
@@ -56,7 +52,6 @@ internal sealed class JwsTokenSigner(IDataSigner dataSigner)
                 $"but signing key specifies '{keyAlgorithm}'.");
         }
 
-        // Validate: if header explicitly says "none" but we have a signing key, that's contradictory
         if (headerAlgorithm == SigningAlgorithms.None)
         {
             throw new InvalidOperationException(
@@ -69,7 +64,6 @@ internal sealed class JwsTokenSigner(IDataSigner dataSigner)
         token.Header.Algorithm = algorithm;
         token.Header.KeyId = signingKey.KeyId;
 
-        // Encode header and payload
         var signingInput = $"{EncodeJson(token.Header.Json)}.{EncodeJson(token.Payload.Json)}";
         var signingBytes = Encoding.UTF8.GetBytes(signingInput);
 

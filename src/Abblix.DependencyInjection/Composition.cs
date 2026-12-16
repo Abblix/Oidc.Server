@@ -221,17 +221,14 @@ internal sealed class Composition<TInterface>(
             services.RemoveAt(index);
     }
 
-    // Match by implementation type, not by reference or descriptor value: a member is stored as a re-keyed copy of
-    // the descriptor the caller passed to Insert/Add, so neither the original reference nor a plain-vs-keyed value
-    // compare would find it. Implementation type is the identity the typed AddAfter<T>/Remove<T> methods use too.
+    // Matched by implementation type: members are stored as re-keyed copies, so comparing references or values
+    // would not find the descriptor the caller passed.
     public int IndexOf(ServiceDescriptor item)
     {
         var target = item.ResolveImplementationType();
 
-        // Two descriptor shapes carry no implementation type to be identified by: an untyped factory, which
-        // resolves to nothing, and the single-generic factory overload, whose delegate returns the family
-        // interface and so resolves to that. Both would compare equal to each other and to nothing else, which
-        // silently makes distinct members one - so the question is refused rather than answered wrongly.
+        // A factory-based descriptor names no implementation type of its own, so distinct members would compare
+        // equal; the question is refused rather than answered wrongly.
         if (target is null || target == typeof(TInterface))
         {
             throw new InvalidOperationException(
