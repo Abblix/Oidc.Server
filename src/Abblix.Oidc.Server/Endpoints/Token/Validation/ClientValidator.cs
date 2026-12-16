@@ -73,8 +73,8 @@ public class ClientValidator(
 
         if (!authenticated.TryGetSuccess(out var clientInfo))
         {
-            // Only a failed authentication answers 503 for a client not to be had for now (CIMD draft section 6.1); another
-            // client's outage does not change the answer to its token.
+            // Only a failed authentication answers 503 for a client not to be had for now; another client's outage does
+            // not change the answer to its token (draft-ietf-oauth-client-id-metadata-document-03 section 6.1).
             return clients.RefusalOf(authenticated.GetFailure() as MoreThanOneClientAuthenticationMethodError
                                      ?? BasicChallenge.InvalidClient(clientRequest, "The client is not authorized"));
         }

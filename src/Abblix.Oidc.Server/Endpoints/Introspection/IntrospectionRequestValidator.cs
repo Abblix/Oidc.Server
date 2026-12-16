@@ -71,8 +71,8 @@ public partial class IntrospectionRequestValidator(
 		if (clientRequest.HasMoreThanOneAuthorizationHeader)
 			return ErrorFactory.MoreThanOneAuthorizationHeader;
 
-		// One client lookup per request. A client not to be had for now answers 503, not active=false (CIMD draft
-		// section 6.1); RFC 7662 names no answer, so that is our choice.
+		// One client lookup per request. A client not to be had for now answers 503, not active=false
+		// (draft-ietf-oauth-client-id-metadata-document-03 section 6.1); RFC 7662 names no answer, so our choice.
 		var clients = new RequestScopedClientInfoProvider(clientInfoProvider);
 		var authenticated = await clientAuthenticator.TryAuthenticateClientAsync(tenant, clientRequest, clients);
 		if (!authenticated.TryGetSuccess(out var clientInfo))

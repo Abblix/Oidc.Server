@@ -58,8 +58,8 @@ public static class EndpointRouteBuilderExtensions
         oidcGroup.MapTokenEndpoints(options, routes);
         oidcGroup.MapBackChannelEndpoints(options, routes);
         oidcGroup.MapInteractionEndpoints(options, routes);
-        // The OAuth 2.1 draft section 3.2 requires CORS for browser-based registration, so every RFC 7591 and RFC 7592
-        // route takes the policy, media-type refusals included.
+        // draft-ietf-oauth-v2-1-17 section 3.2 requires CORS for browser-based registration, so every
+        // RFC 7591 and RFC 7592 route takes the policy, media-type refusals included.
         oidcGroup
             .MapGroup(string.Empty)
             .RequireCors(OidcConstants.CorsPolicyName)

@@ -40,8 +40,8 @@ public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler
     /// <param name="cancellationToken">Abandons the operation when the caller stops waiting.</param>
     public async Task<OidcError?> ValidateAsync(TenantDefinition tenant, TokenValidationContext context, CancellationToken cancellationToken)
     {
-        // OAuth 2.1 draft section 3.2.4: a type no handler serves is unsupported_grant_type, answered before asking
-        // whether the client may use it.
+        // draft-ietf-oauth-v2-1-17 section 3.2.4: a type no handler serves is unsupported_grant_type, answered
+        // before asking whether the client may use it.
         if (!grantHandler.GrantTypesSupported.Contains(context.Request.GrantType, StringComparer.Ordinal))
         {
             return new OidcError(

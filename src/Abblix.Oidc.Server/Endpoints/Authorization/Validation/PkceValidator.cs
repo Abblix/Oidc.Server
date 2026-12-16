@@ -77,8 +77,8 @@ public class PkceValidator(
 		SecurityProfileRequirements profile,
 		string codeChallenge)
 	{
-		// OAuth 2.1 draft section 4.1.1, RFC 7636 section 4.2: a malformed challenge no verifier could match is
-		// refused here, where the client learns why; only where a code is issued.
+		// draft-ietf-oauth-v2-1-17 section 4.1.1, RFC 7636 section 4.2: a malformed challenge no verifier
+		// could match is refused here, where the client learns why; only where a code is issued.
 		if (context.Request.ResponseType.HasFlag(ResponseTypes.Code) && !CodeChallenge.IsWellFormed(codeChallenge))
 			return context.InvalidRequest("The PKCE code challenge is malformed");
 

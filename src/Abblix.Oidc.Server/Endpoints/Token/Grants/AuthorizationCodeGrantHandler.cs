@@ -107,8 +107,8 @@ public class AuthorizationCodeGrantHandler(
 
         if (context.CodeChallenge == null)
         {
-            // OAuth 2.1 draft sections 4.1.3 and 3.2.4, RFC 9700 section 2.1.1: a code_verifier with no code_challenge is
-            // a downgrade or injection attempt, refused as invalid_request.
+            // draft-ietf-oauth-v2-1-17 sections 4.1.3 and 3.2.4, RFC 9700 section 2.1.1: a code_verifier with no
+            // code_challenge is a downgrade or injection attempt, refused as invalid_request.
             return new OidcError(
                 ErrorCodes.InvalidRequest,
                 "Code verifier was not expected for this authorization code");
@@ -151,8 +151,8 @@ public class AuthorizationCodeGrantHandler(
     /// </summary>
     private static OidcError? RedirectUriRefusal(AuthorizationContext context, TokenRequest request)
     {
-        // OAuth 2.1 draft section 10.2 and RFC 6749 section 4.1.3: a redirect_uri sent must equal, as written (RFC 9700
-        // section 4.1.3), the one the code was issued at. Other grants ignore it.
+        // draft-ietf-oauth-v2-1-17 section 10.2, RFC 6749 section 4.1.3: a redirect_uri sent must equal, as written
+        // (RFC 9700 section 4.1.3), the one the code was issued at. Other grants ignore it.
         if (request.RedirectUri is not null &&
             !RedirectUriComparison.AreIdentical(context.RedirectUri, request.RedirectUri))
         {

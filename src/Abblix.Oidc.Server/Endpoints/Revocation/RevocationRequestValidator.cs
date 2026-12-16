@@ -103,8 +103,8 @@ public partial class RevocationRequestValidator(
 			if (authenticated.GetFailure() is MoreThanOneClientAuthenticationMethodError moreThanOneMethod)
 				return moreThanOneMethod;
 
-			// RFC 7009 section 2.2.1: a 503 tells the client the token may still exist, the answer when its document cannot
-			// be had for now (CIMD draft section 6.1).
+			// RFC 7009 section 2.2.1: a 503 tells the client the token may still exist, the answer when its document
+			// cannot be had for now (draft-ietf-oauth-client-id-metadata-document-03 section 6.1).
 			return clients.RefusalOf(BasicChallenge.InvalidClient(clientRequest, "The client is not authorized"));
 		}
 

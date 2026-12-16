@@ -184,8 +184,8 @@ public class UserInfoRequestValidator(
 		if (clientRequest.HasMoreThanOneAuthorizationHeader)
 			return Common.Validation.ErrorFactory.MoreThanOneAuthorizationHeader;
 
-		// OAuth 2.1 draft section 5.1, RFC 9700 section 4.3.2, FAPI: a token in the query is ignored, so it is not
-		// even bound.
+		// draft-ietf-oauth-v2-1-17 section 5.1, RFC 9700 section 4.3.2, FAPI: a token in the query is ignored,
+		// so it is not even bound.
 		var parameter = userInfoRequest.AccessTokenInForm;
 		var authorizationHeader = clientRequest.AuthorizationHeader;
 		if (authorizationHeader == null)
