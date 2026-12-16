@@ -23,12 +23,6 @@ using Abblix.Oidc.Server.Common;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// Unit tests for <see cref="ClientSecretBasicAuthenticator"/> verifying the client_secret_basic authentication method
-/// as defined in RFC 7617.
-/// Tests cover credential extraction from Authorization header with Basic scheme, Base64 decoding, validation,
-/// and various error conditions.
-/// </summary>
 public class ClientSecretBasicAuthenticatorTests : ClientAuthenticatorTestsBase<ClientSecretBasicAuthenticator>
 {
     protected override string ExpectedAuthenticationMethod => ClientAuthenticationMethods.ClientSecretBasic;
@@ -58,10 +52,7 @@ public class ClientSecretBasicAuthenticatorTests : ClientAuthenticatorTestsBase<
         };
     }
 
-    /// <summary>
-    /// RFC 9110 section 11.1 identifies the scheme by a case-insensitive token, so credentials under the Basic scheme
-    /// in another case authenticate the client the same way.
-    /// </summary>
+    // RFC 9110 section 11.1: the authentication scheme is a case-insensitive token
     [Fact]
     public async Task ValidAuthentication_UnderTheSchemeInAnotherCase_ShouldAuthenticate()
     {
@@ -88,10 +79,7 @@ public class ClientSecretBasicAuthenticatorTests : ClientAuthenticatorTestsBase<
         return new ClientRequest();
     }
 
-    /// <summary>
-    /// Credentials that are not base64 are the client's malformed request, not a fault of the server: the client is
-    /// simply not authenticated by this method, so the caller answers invalid_client (RFC 6749 section 5.2).
-    /// </summary>
+    // Credentials that are not base64 are the client's malformed request, not a server fault, so nothing throws
     [Fact]
     public async Task CredentialsThatAreNotBase64_AreNotAuthenticated()
     {
@@ -150,16 +138,9 @@ public class ClientSecretBasicAuthenticatorTests : ClientAuthenticatorTestsBase<
         };
     }
 
-    // ==================== BASIC-SPECIFIC TESTS ====================
-
-    /// <summary>
-    /// Verifies that authentication fails when the Authorization header parameter is missing.
-    /// The Basic scheme requires credentials parameter.
-    /// </summary>
     [Fact]
     public async Task MissingCredentialsParameter_ShouldReturnNull()
     {
-        // Arrange
         var clientInfoProvider = new Mock<IClientInfoProvider>(MockBehavior.Strict);
         var authenticator = CreateAuthenticator(clientInfoProvider);
         var request = new ClientRequest
@@ -167,25 +148,18 @@ public class ClientSecretBasicAuthenticatorTests : ClientAuthenticatorTestsBase<
             AuthorizationHeaderLines = [new AuthenticationHeaderValue(TokenTypes.Basic).ToString()]
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(SingleIssuer.Tenant, request, clientInfoProvider.Object);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that authentication fails when credentials don't contain colon separator.
-    /// According to RFC 7617, the format must be "user-id:password".
-    /// </summary>
     [Fact]
     public async Task CredentialsWithoutColon_ShouldReturnNull()
     {
-        // Arrange
         var clientInfoProvider = new Mock<IClientInfoProvider>(MockBehavior.Strict);
         var authenticator = CreateAuthenticator(clientInfoProvider);
 
-        var credentials = $"{ClientId}{ClientSecret}"; // No colon
+        var credentials = $"{ClientId}{ClientSecret}";
         var base64Credentials = Convert.ToBase64String(Encoding.ASCII.GetBytes(credentials));
 
         var request = new ClientRequest
@@ -193,17 +167,13 @@ public class ClientSecretBasicAuthenticatorTests : ClientAuthenticatorTestsBase<
             AuthorizationHeaderLines = [new AuthenticationHeaderValue(TokenTypes.Basic, base64Credentials).ToString()]
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(SingleIssuer.Tenant, request, clientInfoProvider.Object);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// An Authorization header of another scheme, or one that does not parse, is still an attempt to authenticate
-    /// through the header, which RFC 6749 section 5.2 answers with 401: a credential presented and refused.
-    /// </summary>
+    // Another scheme or an unparsable header is still an attempt to authenticate through the header, which
+    // RFC 6749 section 5.2 answers with 401: a credential presented and refused
     [Theory]
     [InlineData("Bearer abc")]
     [InlineData("Basic ,")]

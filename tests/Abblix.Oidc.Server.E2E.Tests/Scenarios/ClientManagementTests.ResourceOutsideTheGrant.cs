@@ -22,12 +22,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class ClientManagementTests
 {
-    /// <summary>
-    /// Registering a scope does not widen what the client reaches: a client registered with the scope of a resource
-    /// outside the resources the host grants it is refused that resource on every request, whether it names the
-    /// resource or the resource is inferred from the scope, and a request naming the granted resource is refused the
-    /// scope, which that resource does not declare.
-    /// </summary>
+    // The third row names the granted resource, which does not declare the registered scope.
     [Theory]
     [InlineData(TestConstants.OtherApiResource, false, ErrorCodes.InvalidTarget)]
     [InlineData(null, true, ErrorCodes.InvalidTarget)]

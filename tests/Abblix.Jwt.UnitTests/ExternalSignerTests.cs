@@ -13,13 +13,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Verifies external (key-custodian) signing: a signing key published public-only, whose private half lives
-/// behind a host <c>IKeyCustodian</c> on the composed crypto seam, produces a token that
-/// validates against the public key - proving the library never loads private material yet issues a
-/// verifiable signature. Also verifies the fail-closed behavior when a public-only key has no external
-/// signer wired.
-/// </summary>
 public class ExternalSignerTests
 {
     private const string Issuer = "https://auth.example.com";
@@ -27,8 +20,6 @@ public class ExternalSignerTests
     [Fact]
     public async Task PublicOnlySigningKey_SignsViaExternalSigner_AndValidatesWithPublicKey()
     {
-        // A full RSA signing key. The library is configured with only its PUBLIC half; the private half
-        // stands behind a fake external custodian (an HSM/KMS/vault stand-in).
         var fullKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
         var publicOnlyKey = (RsaJsonWebKey)fullKey.Sanitize(includePrivateKeys: false);
         Assert.False(publicOnlyKey.HasPrivateKey);
@@ -60,14 +51,11 @@ public class ExternalSignerTests
         var creator = provider.GetRequiredService<IJsonWebTokenCreator>();
         var jwt = await creator.IssueAsync(token, publicOnlyKey);
 
-        // The signature was produced by the external custodian, addressed by the key's own kid and algorithm -
-        // and the library never held private material for that key.
         Assert.Equal(1, custodian.CallCount);
         Assert.Equal(publicOnlyKey.KeyId, custodian.LastKid);
         Assert.Equal(SigningAlgorithms.RS256, custodian.LastAlgorithm);
         Assert.False(publicOnlyKey.HasPrivateKey);
 
-        // The externally-produced signature verifies against the published public key.
         var validator = provider.GetRequiredService<IJsonWebTokenValidator>();
         var result = await validator.ValidateAsync(jwt, new ValidationParameters
         {
@@ -96,7 +84,7 @@ public class ExternalSignerTests
         var services = new ServiceCollection();
         services.AddSingleton(TimeProvider.System);
         services.AddLogging();
-        services.AddJsonWebTokens(); // no external signer wired
+        services.AddJsonWebTokens();
         await using var provider = services.BuildServiceProvider();
 
         var token = new JsonWebToken
@@ -109,11 +97,6 @@ public class ExternalSignerTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => creator.IssueAsync(token, publicOnlyKey));
     }
 
-    /// <summary>
-    /// Stands in for an HSM/KMS/vault: holds the private half the library never sees and signs with it,
-    /// recording how it was called so the test can assert the routing addressed it by kid and algorithm. It is
-    /// wired onto the composed seam; holding no decryption keys, it leaves unwrap and agree unreachable.
-    /// </summary>
     private sealed class FakeCustodian(RsaJsonWebKey privateKey) : IKeyCustodian
     {
         public bool ServesKeyManagement(string algorithm) => true;

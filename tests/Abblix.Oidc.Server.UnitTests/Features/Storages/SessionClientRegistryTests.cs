@@ -27,9 +27,6 @@ using StoredGeneration = Abblix.Oidc.Server.Features.Storages.Proto.SessionClien
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Storages;
 
-/// <summary>
-/// What <see cref="SessionClientRegistry"/> answers about the clients of a session, over the in-box storage.
-/// </summary>
 public class SessionClientRegistryTests
 {
     private const string SessionId = "session";
@@ -98,9 +95,6 @@ public class SessionClientRegistryTests
         Assert.Equal(["client", "CLIENT"], await registry.GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// Two authorizations of different clients that both find the first position free both stay listed.
-    /// </summary>
     [Fact]
     public async Task A_client_losing_a_position_to_another_client_takes_the_next_one()
     {
@@ -123,9 +117,6 @@ public class SessionClientRegistryTests
         Assert.Null(await StoredPositionAsync(3));
     }
 
-    /// <summary>
-    /// What the in-box storage holds at one position of the session's current generation.
-    /// </summary>
     private async Task<StoredSessionClient?> StoredPositionAsync(int position)
     {
         var generation = await _storage.GetAsync<StoredGeneration>(
@@ -136,11 +127,6 @@ public class SessionClientRegistryTests
             _keys.SessionClientKey(SingleIssuer.Tenant, SessionId, generation.Id, position), false, Ct);
     }
 
-    /// <summary>
-    /// The records of one session expire together, at most two retentions after its last authorization, so a
-    /// session whose record has expired starts a new list rather than one with an older client still sitting
-    /// above the gap.
-    /// </summary>
     [Fact]
     public async Task Clients_are_forgotten_two_retentions_after_the_last_authorization()
     {
@@ -168,10 +154,6 @@ public class SessionClientRegistryTests
         Assert.Equal(["first", "second"], await registry.GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// A session kept under its id by a re-authentication outlives two retentions from its first client, and its
-    /// logout still names the client that signed in before then.
-    /// </summary>
     [Fact]
     public async Task A_client_signing_in_again_keeps_the_list_past_two_retentions_from_the_first_one()
     {
@@ -187,10 +169,6 @@ public class SessionClientRegistryTests
         Assert.Equal(["first", "second"], await registry.GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// The note that a client is already recorded lives as long as the list, so a client signing in again after
-    /// two retentions from its first sign-in takes no second position.
-    /// </summary>
     [Fact]
     public async Task A_client_signing_in_again_after_two_retentions_from_its_first_sign_in_takes_no_second_position()
     {
@@ -207,10 +185,6 @@ public class SessionClientRegistryTests
         Assert.Null(await StoredPositionAsync(3));
     }
 
-    /// <summary>
-    /// The list is renewed once a retention rather than on every authorization, so a session signing in again
-    /// within a retention of the last renewal writes nothing.
-    /// </summary>
     [Fact]
     public async Task A_client_signing_in_again_within_a_retention_of_the_last_renewal_writes_nothing()
     {
@@ -224,10 +198,6 @@ public class SessionClientRegistryTests
         Assert.Equal(0, Writes(counting));
     }
 
-    /// <summary>
-    /// A list just started already lasts as long as a renewal would make it, so the authorization starting it
-    /// renews nothing.
-    /// </summary>
     [Fact]
     public async Task The_authorization_starting_a_list_renews_nothing()
     {
@@ -238,10 +208,6 @@ public class SessionClientRegistryTests
         Assert.Equal(0, Extensions(counting));
     }
 
-    /// <summary>
-    /// The note of a renewal ends a retention before the end the renewal set, however long the renewal took, so
-    /// the authorization after that moment renews the list again.
-    /// </summary>
     [Fact]
     public async Task A_slow_renewal_is_due_again_a_retention_before_the_end_it_set()
     {
@@ -258,10 +224,6 @@ public class SessionClientRegistryTests
         Assert.NotEqual(0, Extensions(counting));
     }
 
-    /// <summary>
-    /// A renewal that stops half way is made again by the next authorization rather than a retention later, so
-    /// the list still lasts a retention past that authorization.
-    /// </summary>
     [Fact]
     public async Task A_renewal_stopping_half_way_is_made_again_by_the_next_authorization()
     {
@@ -278,10 +240,6 @@ public class SessionClientRegistryTests
         Assert.Equal(["first", "second"], await Registry().GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// A generation that ends while it is being renewed stays ended, so the next authorization starts a list
-    /// that its logout reads, rather than finding the old one brought back with its first positions gone.
-    /// </summary>
     [Fact]
     public async Task A_generation_ending_while_it_is_renewed_is_not_brought_back()
     {
@@ -300,10 +258,6 @@ public class SessionClientRegistryTests
         Assert.Equal(["third"], await Registry().GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// A renewal of a generation that another authorization has meanwhile replaced keeps the replacement, so the
-    /// client recorded in it stays listed.
-    /// </summary>
     [Fact]
     public async Task A_generation_replaced_while_the_old_one_is_renewed_keeps_its_client()
     {
@@ -320,10 +274,6 @@ public class SessionClientRegistryTests
         Assert.Contains("elsewhere", await Registry().GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// A generation whose end this instance's clock already sees as passed, while the store still holds it,
-    /// does not stop the next client from being recorded.
-    /// </summary>
     [Fact]
     public async Task A_client_is_recorded_when_the_generation_end_has_already_passed_here()
     {
@@ -362,10 +312,6 @@ public class SessionClientRegistryTests
         Assert.Contains("one-too-many", warning.Message);
     }
 
-    /// <summary>
-    /// A client whose record is written in the moment the session's records expire is still listed, rather
-    /// than landing above a position that has just emptied.
-    /// </summary>
     [Fact]
     public async Task A_client_recorded_as_the_session_records_expire_is_listed()
     {
@@ -382,10 +328,6 @@ public class SessionClientRegistryTests
         Assert.Contains("second", await Registry().GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// A client recorded by an instance whose clock is behind the one that started the session's list stays
-    /// listed for as long as the list does, rather than ending early and cutting off the clients after it.
-    /// </summary>
     [Fact]
     public async Task A_client_recorded_by_an_instance_with_a_slower_clock_stays_listed_with_the_list()
     {
@@ -401,10 +343,6 @@ public class SessionClientRegistryTests
         Assert.Equal(["a", "b", "c"], await Registry().GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// A store that refuses an expiry already in the past, as the Redis cache does, still records a client whose
-    /// write is made as the session's records expire.
-    /// </summary>
     [Fact]
     public async Task A_client_recorded_as_the_records_expire_is_listed_by_a_store_refusing_past_expiries()
     {
@@ -421,9 +359,6 @@ public class SessionClientRegistryTests
         Assert.Contains("second", await Registry().GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// A client that loses its claim to another one whose record then expires is still listed.
-    /// </summary>
     [Fact]
     public async Task A_client_losing_to_a_record_that_then_expires_is_listed()
     {
@@ -440,10 +375,6 @@ public class SessionClientRegistryTests
         Assert.Contains("loser", await Registry().GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// A client whose walk read a live record just before the session's records expired, and which signs in
-    /// again later, is listed once.
-    /// </summary>
     [Fact]
     public async Task A_client_recorded_as_the_records_expire_is_listed_once_after_signing_in_again()
     {
@@ -458,10 +389,6 @@ public class SessionClientRegistryTests
         Assert.Equal(["second"], await Registry().GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// A client whose earlier authorization claimed a position and then failed before recording that it holds
-    /// one takes another position when it signs in again, and is still listed once.
-    /// </summary>
     [Fact]
     public async Task A_client_holding_two_positions_is_listed_once()
     {
@@ -475,10 +402,6 @@ public class SessionClientRegistryTests
         Assert.Equal(["first"], await Registry().GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// Reading the clients of a session reads the positions it holds and the one after them, not every position
-    /// the list could hold.
-    /// </summary>
     [Fact]
     public async Task Reading_a_short_list_stops_after_its_last_client()
     {
@@ -492,10 +415,6 @@ public class SessionClientRegistryTests
         Assert.Equal(4, Reads(counting));
     }
 
-    /// <summary>
-    /// A client losing its position to another client whose identifier is equal only under a culture comparison
-    /// takes the next position instead of reading itself as recorded.
-    /// </summary>
     [Fact]
     public async Task A_client_losing_a_position_to_a_culture_equal_client_takes_the_next_one()
     {
@@ -509,10 +428,6 @@ public class SessionClientRegistryTests
         Assert.Equal(["zero", composed, decomposed], await Registry().GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// Two authorizations starting a session together write into the generation one of them started, and each
-    /// records its client once.
-    /// </summary>
     [Fact]
     public async Task Two_authorizations_starting_a_session_together_record_each_client_once()
     {
@@ -525,10 +440,6 @@ public class SessionClientRegistryTests
         Assert.Equal(1, Writes(counting));
     }
 
-    /// <summary>
-    /// Client identifiers are compared by their code points, so two spellings a culture treats as equal are two
-    /// clients.
-    /// </summary>
     [Fact]
     public async Task Clients_equal_only_under_a_culture_comparison_are_two_clients()
     {
@@ -542,10 +453,6 @@ public class SessionClientRegistryTests
         Assert.Equal([composed, decomposed], await registry.GetClientsAsync(SingleIssuer.Tenant, SessionId, Ct));
     }
 
-    /// <summary>
-    /// Moves the clock a minute at every extension made through it, as a renewal of a long list over a slow store
-    /// takes time.
-    /// </summary>
     private static IEntityStorage ClockMovesOnEachExtension(IEntityStorage inner, FakeTimeProvider time)
     {
         var storage = EntityStorageMock.Over(inner);
@@ -559,9 +466,6 @@ public class SessionClientRegistryTests
         return storage.Object;
     }
 
-    /// <summary>
-    /// Fails the third extension made through it, part way through a renewal of a list of two clients.
-    /// </summary>
     private static IEntityStorage FailsTheThirdExtension(IEntityStorage inner)
     {
         var extensions = 0;
@@ -575,10 +479,7 @@ public class SessionClientRegistryTests
         return storage.Object;
     }
 
-    /// <summary>
-    /// Refuses a write whose absolute expiry is not after the current moment, which is what the Redis cache does
-    /// where the in-memory one drops the write silently.
-    /// </summary>
+    // The Redis cache refuses an absolute expiry not in the future; the in-memory one drops the write silently.
     private static IEntityStorage RefusesAnExpiryInThePast(IEntityStorage inner, TimeProvider time)
     {
         var storage = EntityStorageMock.Over(inner);
@@ -607,10 +508,6 @@ public class SessionClientRegistryTests
         }
     }
 
-    /// <summary>
-    /// Fails the first plain write of a client through it, which is the one that records a client already
-    /// holding a position.
-    /// </summary>
     private static IEntityStorage FailsTheFirstClientWrite(IEntityStorage inner)
     {
         var writes = 0;
@@ -625,10 +522,6 @@ public class SessionClientRegistryTests
         return storage.Object;
     }
 
-    /// <summary>
-    /// Runs a step once, just after the first read through it that found a record: the moment a caller has
-    /// seen the session's records alive and has not yet acted on it.
-    /// </summary>
     private static IEntityStorage ClockMovesAfterTheFirstRecordRead(IEntityStorage inner, Action step)
     {
         Action? pending = step;
@@ -645,10 +538,6 @@ public class SessionClientRegistryTests
         return storage.Object;
     }
 
-    /// <summary>
-    /// Runs a step once, just before the first extension made through it: the moment a renewal has seen the
-    /// session's records alive and has not yet kept any of them longer.
-    /// </summary>
     private static IEntityStorage ClockMovesAtTheFirstExtension(IEntityStorage inner, Func<Task> step)
     {
         Func<Task>? pending = step;
@@ -660,10 +549,6 @@ public class SessionClientRegistryTests
         return storage.Object;
     }
 
-    /// <summary>
-    /// Runs a step once, just before the first claim made through it: the moment a caller has decided where to
-    /// write and has not yet written.
-    /// </summary>
     private static IEntityStorage ClockMovesAtTheFirstClaim(IEntityStorage inner, Func<Task> step)
     {
         Func<Task>? pending = step;
@@ -676,21 +561,12 @@ public class SessionClientRegistryTests
         return storage.Object;
     }
 
-    /// <summary>
-    /// How many reads the code under test made through <paramref name="storage"/>.
-    /// </summary>
     private static int Reads(Mock<IEntityStorage> storage) => Calls(storage, nameof(IEntityStorage.GetAsync));
 
-    /// <summary>
-    /// How many plain writes and extensions the code under test made through <paramref name="storage"/>; a claim of
-    /// a free key is not one, since it is the write every first record makes.
-    /// </summary>
+    // A claim of a free key is not counted: it is the write every first record makes.
     private static int Writes(Mock<IEntityStorage> storage)
         => Calls(storage, nameof(IEntityStorage.SetAsync), nameof(IEntityStorage.TryExtendAsync));
 
-    /// <summary>
-    /// How many extensions the code under test made through <paramref name="storage"/>.
-    /// </summary>
     private static int Extensions(Mock<IEntityStorage> storage) => Calls(storage, nameof(IEntityStorage.TryExtendAsync));
 
     private static int Calls(Mock<IEntityStorage> storage, params string[] members)

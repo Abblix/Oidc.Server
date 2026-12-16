@@ -27,10 +27,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="InitialAccessTokenValidator"/> verifying initial access token
-/// validation per RFC 7591 Section 3 and RFC 6750 Bearer Token Usage.
-/// </summary>
 public class InitialAccessTokenValidatorTests
 {
     private readonly Mock<IAuthServiceJwtValidator> _jwtValidator;
@@ -65,9 +61,7 @@ public class InitialAccessTokenValidatorTests
         return token;
     }
 
-    /// <summary>
-    /// A token without an identifier could never be revoked, so it registers no client.
-    /// </summary>
+    // A token without an identifier could never be revoked, so it registers no client.
     [Fact]
     public async Task ValidateAsync_WithMissingIdentifier_ShouldReturnInvalidToken()
     {
@@ -93,10 +87,8 @@ public class InitialAccessTokenValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// RFC 6750 section 3.1: a request that "lacks any authentication information" is answered with no error code,
-    /// which the marker tells the challenge builder.
-    /// </summary>
+    // RFC 6750 section 3.1: a request that "lacks any authentication information" gets no error code, which the
+    // marker tells the challenge builder.
     [Fact]
     public async Task ValidateAsync_WithNoAuthorizationHeader_ShouldReturnMissingAuthentication()
     {
@@ -108,10 +100,7 @@ public class InitialAccessTokenValidatorTests
         Assert.Contains("Authorization", missing.ErrorDescription);
     }
 
-    /// <summary>
-    /// RFC 6750 section 3.1 counts a request "attempted using an unsupported authentication method" among those lacking
-    /// authentication information, whether or not the other scheme carries credentials.
-    /// </summary>
+    // RFC 6750 section 3.1 counts an unsupported authentication method as lacking authentication information.
     [Theory]
     [InlineData("credentials")]
     [InlineData(null)]
@@ -125,10 +114,7 @@ public class InitialAccessTokenValidatorTests
         Assert.Contains(TokenTypes.Basic, missing.ErrorDescription);
     }
 
-    /// <summary>
-    /// RFC 6750 section 2.1: the scheme alone is not the credentials it defines, a malformed request section 3.1 names
-    /// invalid_request.
-    /// </summary>
+    // RFC 6750 section 3.1: the Bearer scheme without a token is a malformed request, invalid_request.
     [Fact]
     public async Task ValidateAsync_WithBearerSchemeAlone_ShouldReturnInvalidRequest()
     {
@@ -155,10 +141,6 @@ public class InitialAccessTokenValidatorTests
         Assert.Contains("expired", result.ErrorDescription);
     }
 
-    /// <summary>
-    /// Only an initial access token registers a client: the validator is asked for exactly that type, and its
-    /// refusal of another one, such as an access token this server issued, reaches the caller.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithWrongTokenType_ShouldReturnInvalidToken()
     {
@@ -196,10 +178,7 @@ public class InitialAccessTokenValidatorTests
         Assert.Contains("subject", result.ErrorDescription);
     }
 
-    /// <summary>
-    /// RFC 9110 section 11.1 identifies the scheme by a case-insensitive token, so the scheme in any case carries
-    /// the same token.
-    /// </summary>
+    // RFC 9110 section 11.1: the authentication scheme is case-insensitive.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -218,10 +197,6 @@ public class InitialAccessTokenValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// The audience is required and checked like any other token this server issues for itself. It names the
-    /// issuer, and the shared validator accepts exactly that - so there is nothing left to exempt.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldRequireAndValidateAudience()
     {

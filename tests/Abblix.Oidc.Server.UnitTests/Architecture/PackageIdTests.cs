@@ -18,26 +18,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Architecture;
 
-/// <summary>
-/// Every package published from this repository carries the id its project name yields.
-/// </summary>
-/// <remarks>
-/// Project, assembly and namespace spell an acronym as a word (<c>Abblix.Oidc.Server.Mvc</c>), while the published
-/// id spells it the way people search for it (<c>Abblix.OIDC.Server.MVC</c>), so every project overrides its
-/// <c>PackageId</c> by hand. Nothing builds or packs differently when one spelling is missed, and an id cannot be
-/// renamed once a version is published under it, so the mismatch is caught here, before the first push.
-/// <para>
-/// Whether a project packs and under which id is asked of MSBuild rather than read from the project file: the SDK
-/// packs a class library that never mentions <c>IsPackable</c>, and a property can come from a condition or an
-/// imported file, none of which the text of the project shows.
-/// </para>
-/// </remarks>
+// Nothing builds or packs differently when a spelling is missed, and a published id cannot be renamed.
+// MSBuild is asked, not the project file's text: the SDK packs a library that never says IsPackable.
 public class PackageIdTests
 {
-    /// <summary>
-    /// How each name segment that is an acronym is spelled in a package id. A project whose name holds an acronym
-    /// missing here fails until its spelling is added.
-    /// </summary>
     private static readonly Dictionary<string, string> AcronymSpellings = new(StringComparer.Ordinal)
     {
         ["Oidc"] = "OIDC",

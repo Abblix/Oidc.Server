@@ -21,12 +21,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.AuthorizationDetails;
 
-/// <summary>
-/// Verifies the discovery surface of RAR - the
-/// <c>authorization_details_types_supported</c> metadata field is sourced from the same
-/// keyed-DI registry that request-time dispatch uses, and is omitted entirely when zero
-/// per-type validators are registered (OIDC discovery convention: absent = unsupported).
-/// </summary>
+// In discovery an absent field means unsupported, so it is omitted when no validator is registered
 public class AuthorizationDetailsMetadataProviderTests
 {
     [Fact]

@@ -18,13 +18,9 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// A validator of payment initiation entries that accepts an entry only when asked at the tenant the tests serve, so
-/// a caller asking it at another tenant is refused.
-/// </summary>
+// Accepts only when asked at the tenant the tests serve, so a caller asking at another tenant is refused
 internal sealed class ServedTenantOnlyValidator : IAuthorizationDetailValidator
 {
-    /// <summary>The type it validates.</summary>
     public const string PaymentType = "payment_initiation";
 
     public string Type => PaymentType;

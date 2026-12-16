@@ -9,10 +9,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Picking the key to sign or encrypt with: the first key in the order handed down that can perform the
-/// algorithm, by declaring it or, declaring none, by its material.
-/// </summary>
 public class FirstByAlgorithmTests
 {
     private static readonly SigningAlgorithmsProvider Signing = RegisteredAlgorithms.Signing;
@@ -26,11 +22,7 @@ public class FirstByAlgorithmTests
         }
     }
 
-    /// <summary>
-    /// A key declaring another algorithm is passed over even when its material could perform the requested one, and
-    /// an undeclared key qualifies by what its material can do, in the order the keys arrive rather than by whether
-    /// they declare an algorithm.
-    /// </summary>
+    // Order of arrival decides: a key declaring the algorithm gets no preference over an undeclared one.
     [Fact]
     public async Task TheFirstKeyAbleToPerformTheAlgorithm_IsChosen()
     {
@@ -45,10 +37,6 @@ public class FirstByAlgorithmTests
         Assert.Same(undeclaredRsa, chosen);
     }
 
-    /// <summary>
-    /// An undeclared key whose material cannot perform the algorithm does not qualify, and nothing qualifying fails
-    /// loudly rather than signing with no key.
-    /// </summary>
     [Fact]
     public async Task NoKeyAbleToPerformTheAlgorithm_Throws()
     {
@@ -69,9 +57,6 @@ public class FirstByAlgorithmTests
             () => Sequence(key).FirstByAlgorithmAsync(SigningAlgorithms.RS256, "retired", Signing.CanSign));
     }
 
-    /// <summary>
-    /// A pinned key that cannot perform the required algorithm is refused at selection rather than at signing.
-    /// </summary>
     [Fact]
     public async Task APinnedKeyIdOfAKeyUnableToPerformTheAlgorithm_Throws()
     {
@@ -82,10 +67,7 @@ public class FirstByAlgorithmTests
             () => Sequence(ecdsa).FirstByAlgorithmAsync(SigningAlgorithms.RS256, "k", Signing.CanSign));
     }
 
-    /// <summary>
-    /// A pinned key id matching no key fails even with no algorithm to satisfy, so an encryption pinned to a key
-    /// that is gone never falls back to issuing the token unencrypted.
-    /// </summary>
+    // Throwing keeps an encryption pinned to a missing key from issuing the token unencrypted.
     [Fact]
     public async Task APinnedKeyIdMatchingNoKeyWithoutAnAlgorithm_Throws()
     {
@@ -107,9 +89,6 @@ public class FirstByAlgorithmTests
         Assert.Same(next, await Sequence(current, next).FirstByAlgorithmAsync(SigningAlgorithms.RS256, "next", Signing.CanSign));
     }
 
-    /// <summary>
-    /// An unsigned token needs no key, so <c>none</c> answers none whatever the keys.
-    /// </summary>
     [Fact]
     public async Task TheNoneAlgorithm_ChoosesNoKey()
     {
@@ -118,9 +97,6 @@ public class FirstByAlgorithmTests
         Assert.Null(await Sequence(key).FirstByAlgorithmAsync(SigningAlgorithms.None, keyId: null, Signing.CanSign));
     }
 
-    /// <summary>
-    /// With neither an algorithm nor a key id to satisfy, an empty sequence is not a failure: there is simply no key.
-    /// </summary>
     [Fact]
     public async Task NoFilterOverNoKeys_ChoosesNoKey()
     {

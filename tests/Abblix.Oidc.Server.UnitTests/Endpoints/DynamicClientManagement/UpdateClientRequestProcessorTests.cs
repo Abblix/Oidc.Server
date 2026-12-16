@@ -23,11 +23,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// Verifies RFC 7592 client-update behavior: the update (a full replacement) re-persists the
-/// per-client scope set, and it rotates the registration access token's jti so previously issued
-/// tokens are invalidated (RFC 7592 section 5).
-/// </summary>
 public class UpdateClientRequestProcessorTests
 {
     private static (UpdateClientRequestProcessor processor, Mock<IClientInfoManager> manager,
@@ -63,9 +58,7 @@ public class UpdateClientRequestProcessorTests
         return (processor, clientInfoManager, tokenService, idGenerator);
     }
 
-    /// <summary>
-    /// The trust a client was registered with is no registration metadata, so an update keeps it, whichever it is.
-    /// </summary>
+    // The trust a client was registered with is no registration metadata, so an update keeps it.
     [Theory]
     [InlineData(ClientTrust.Trusted)]
     [InlineData(ClientTrust.Untrusted)]
@@ -86,7 +79,6 @@ public class UpdateClientRequestProcessorTests
     [Fact]
     public async Task Update_PreservesAllowedScopes()
     {
-        // Arrange
         ClientInfo? saved = null;
         var (processor, _, _, idGenerator) = CreateProcessor(c => saved = c.ClientInfo);
         idGenerator.Setup(g => g.GenerateTokenId()).Returns("new-jti");
@@ -99,18 +91,14 @@ public class UpdateClientRequestProcessorTests
         var request = new ValidUpdateClientRequest(
             new UpdateClientRequest(new ClientRequest(), model), Existing(), model);
 
-        // Act
         await processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.NotNull(saved);
         Assert.Equal(model.Scope, saved.AllowedScopes);
     }
 
-    /// <summary>
-    /// An update omitting the scope member replaces the metadata whole, so the client takes the host's default set
-    /// again rather than any scope (RFC 7591 section 2, RFC 7592 section 2.2).
-    /// </summary>
+    // An update replaces the metadata whole, so an omitted scope takes the host's default set
+    // (RFC 7591 section 2, RFC 7592 section 2.2).
     [Fact]
     public async Task AnUpdateWithoutScope_TakesTheHostsDefaultSet()
     {
@@ -127,10 +115,7 @@ public class UpdateClientRequestProcessorTests
         Assert.Equal((string[])[Scopes.Profile], saved!.AllowedScopes);
     }
 
-    /// <summary>
-    /// The settings for new clients are read as an update is built, so settings changed after the processor was built,
-    /// as a configuration reload changes them, decide the next update.
-    /// </summary>
+    // The settings are read as an update is built, so a configuration reload decides the next update.
     [Fact]
     public async Task AnUpdate_TakesTheSettingsInForceWhenItIsMade()
     {
@@ -148,10 +133,7 @@ public class UpdateClientRequestProcessorTests
         Assert.Equal((string[])[Scopes.Email], saved!.AllowedScopes);
     }
 
-    /// <summary>
-    /// An update builds the client anew, so it takes the assertion audiences the host grants new clients again, the
-    /// issuer alone at a tenant held to FAPI 2.0.
-    /// </summary>
+    // An update builds the client anew, so it takes what the host grants new clients again.
     [Theory]
     [InlineData(ClientSecurityProfile.None, ClientAssertionAudiences.Issuer | ClientAssertionAudiences.AllowArray)]
     [InlineData(ClientSecurityProfile.Fapi2, ClientAssertionAudiences.Issuer)]
@@ -175,10 +157,6 @@ public class UpdateClientRequestProcessorTests
         Assert.Equal(taken, saved!.ClientAssertionAudiences);
     }
 
-    /// <summary>
-    /// An update builds the client anew, so it takes the host's grant of offline access beside an access token
-    /// carried through the user agent from the settings for new clients, whatever the stored client held.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -198,10 +176,6 @@ public class UpdateClientRequestProcessorTests
         Assert.Equal(granted, saved!.AllowOfflineAccessWithUserAgentAccessToken);
     }
 
-    /// <summary>
-    /// An update builds the client anew, so one omitting the offline access member takes what the host grants new
-    /// clients, and one stating a value keeps the value it states.
-    /// </summary>
     [Theory]
     [InlineData(OfflineAccess.Allowed, null, OfflineAccess.Allowed)]
     [InlineData(OfflineAccess.ConsentRequired, null, OfflineAccess.ConsentRequired)]
@@ -225,12 +199,8 @@ public class UpdateClientRequestProcessorTests
         Assert.Equal(expected, saved!.OfflineAccess);
     }
 
-    /// <summary>
-    /// What the host set on the client and no registration request can carry stays with the client through an
-    /// update: RFC 7592 section 2.2 replaces the client metadata, and these are not metadata. Its own security profile
-    /// among them, so the updated client is held to the profile the host holds it to. The token lifetimes the host sets
-    /// for new clients went to the client when it registered, so ones changed since leave it as it is.
-    /// </summary>
+    // RFC 7592 section 2.2 replaces the client metadata, and these are not metadata. Token lifetimes went to the
+    // client at registration, so ones changed since leave it as it is.
     [Fact]
     public async Task AnUpdate_KeepsWhatTheHostSetOnTheClient()
     {
@@ -300,10 +270,6 @@ public class UpdateClientRequestProcessorTests
         Assert.Equal(hostSet.BackChannelLogout.LogoutTokenExpiresIn, saved.BackChannelLogout?.LogoutTokenExpiresIn);
     }
 
-    /// <summary>
-    /// A client the host holds to FAPI 2.0 at a tenant held to none takes the assertion audiences the host grants new
-    /// clients only as far as its own profile admits them, the issuer alone, as it does at a tenant held to FAPI 2.0.
-    /// </summary>
     [Fact]
     public async Task AnUpdate_AdmitsTheAssertionAudiencesTheClientsOwnProfileAdmits()
     {
@@ -326,36 +292,30 @@ public class UpdateClientRequestProcessorTests
         Assert.Equal(ClientAssertionAudiences.Issuer, saved!.ClientAssertionAudiences);
     }
 
-    /// <summary>
-    /// #27 regression: the update (a full replacement) must map the signed/encrypted response algorithms
-    /// the register path maps, otherwise a resubmitted metadata set is silently reset to ClientInfo defaults
-    /// (id_token → RS256, userinfo/introspection → none). A client registered with a non-default signing
-    /// algorithm would have its subsequent ID tokens fail signature validation after any update (RFC 7592 section 2.2).
-    /// </summary>
+    // RFC 7592 section 2.2 replaces the metadata whole, so every response algorithm the register path maps must be
+    // mapped on update too, or it is reset to the default.
     [Fact]
     public async Task Update_PreservesSignedAndIntrospectionResponseAlgorithms()
     {
-        // Arrange
         ClientInfo? saved = null;
         var (processor, _, _, idGenerator) = CreateProcessor(c => saved = c.ClientInfo);
         idGenerator.Setup(g => g.GenerateTokenId()).Returns("new-jti");
 
+        // Each value differs from its ClientInfo default, so a reset to the default shows.
         var model = new ClientRegistrationRequest
         {
             RedirectUris = [new Uri("https://client.example.com/cb")],
-            IdTokenSignedResponseAlg = SigningAlgorithms.PS256,       // non-default (default RS256)
-            UserInfoSignedResponseAlg = SigningAlgorithms.RS256,      // non-default (default none)
-            IntrospectionSignedResponseAlg = SigningAlgorithms.RS256, // non-default (default none)
+            IdTokenSignedResponseAlg = SigningAlgorithms.PS256,
+            UserInfoSignedResponseAlg = SigningAlgorithms.RS256,
+            IntrospectionSignedResponseAlg = SigningAlgorithms.RS256,
             IntrospectionEncryptedResponseAlg = "RSA-OAEP",
             IntrospectionEncryptedResponseEnc = "A128CBC-HS256",
         };
         var request = new ValidUpdateClientRequest(
             new UpdateClientRequest(new ClientRequest(), model), Existing(), model);
 
-        // Act
         await processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.NotNull(saved);
         Assert.Equal(SigningAlgorithms.PS256, saved.IdentityTokenSignedResponseAlgorithm);
         Assert.Equal(SigningAlgorithms.RS256, saved.UserInfoSignedResponseAlgorithm);
@@ -364,15 +324,10 @@ public class UpdateClientRequestProcessorTests
         Assert.Equal("A128CBC-HS256", saved.IntrospectionEncryptedResponseEncryption);
     }
 
-    /// <summary>
-    /// Verifies the update rotates the registration access token jti: a freshly generated id is
-    /// recorded on the stored client and embedded in the issued token. Because the validator binds
-    /// the token to the client's jti, this invalidates every token issued before the update (RFC 7592 section 5).
-    /// </summary>
+    // RFC 7592 section 5: the validator binds a token to the client's jti, so rotating it invalidates earlier ones.
     [Fact]
     public async Task Update_RotatesRegistrationAccessTokenId()
     {
-        // Arrange
         RegisteredClient? saved = null;
         var (processor, _, tokenService, idGenerator) = CreateProcessor(client => saved = client);
         idGenerator.Setup(g => g.GenerateTokenId()).Returns("rotated-jti");
@@ -384,24 +339,17 @@ public class UpdateClientRequestProcessorTests
         var request = new ValidUpdateClientRequest(
             new UpdateClientRequest(new ClientRequest(), model), Existing(), model);
 
-        // Act
         await processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.Equal("rotated-jti", saved?.RegistrationAccessTokenId);
         tokenService.Verify(
             s => s.IssueTokenAsync(TestTenant.Matched, "client-1", It.IsAny<DateTimeOffset>(), It.IsAny<TimeSpan?>(), "rotated-jti"),
             Times.Once);
     }
 
-    /// <summary>
-    /// An update decided on a registration the store no longer holds - rotated by another update, or removed - is
-    /// refused as the token it was decided with, and answers with no token.
-    /// </summary>
     [Fact]
     public async Task Update_OfARegistrationNoLongerHeld_ReturnsInvalidToken()
     {
-        // Arrange
         var (processor, _, _, idGenerator) = CreateProcessor(_ => { }, registrationHeld: false);
         idGenerator.Setup(g => g.GenerateTokenId()).Returns("rotated-jti");
 
@@ -412,22 +360,16 @@ public class UpdateClientRequestProcessorTests
         var request = new ValidUpdateClientRequest(
             new UpdateClientRequest(new ClientRequest(), model), Existing(), model);
 
-        // Act
         var result = await processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidToken, error.Error);
     }
 
-    /// <summary>
-    /// A token that cannot be issued leaves the registration as it was, so the token the client holds keeps working
-    /// rather than being rotated away for one never delivered.
-    /// </summary>
+    // A token that cannot be issued must not rotate away the one the client holds.
     [Fact]
     public async Task Update_WhoseTokenCannotBeIssued_LeavesTheRegistrationAsItWas()
     {
-        // Arrange
         var (processor, manager, tokenService, idGenerator) = CreateProcessor(_ => { });
         idGenerator.Setup(g => g.GenerateTokenId()).Returns("rotated-jti");
         tokenService
@@ -443,10 +385,8 @@ public class UpdateClientRequestProcessorTests
         var request = new ValidUpdateClientRequest(
             new UpdateClientRequest(new ClientRequest(), model), Existing(), model);
 
-        // Act
         await Assert.ThrowsAsync<InvalidOperationException>(() => processor.ProcessAsync(SingleIssuer.Tenant, request));
 
-        // Assert
         manager.Verify(
             m => m.TryUpdateClientAsync(It.IsAny<TenantDefinition>(), It.IsAny<RegisteredClient>(), It.IsAny<RegisteredClient>()),
             Times.Never);
@@ -454,15 +394,10 @@ public class UpdateClientRequestProcessorTests
 
     private static RegisteredClient Existing() => new(new ClientInfo("client-1"), "jti-current");
 
-    /// <summary>
-    /// Verifies the update response carries grant_types, response_types and scope per RFC 7592 section 3:
-    /// the response must contain the full registered metadata (including DTO defaults), otherwise
-    /// the client cannot confirm the result of the full-replacement update.
-    /// </summary>
+    // RFC 7592 section 3: the response carries the full registered metadata, defaults included.
     [Fact]
     public async Task Update_ResponseEchoesGrantResponseTypesAndScope()
     {
-        // Arrange
         var (processor, _, _, idGenerator) = CreateProcessor(_ => { });
         idGenerator.Setup(g => g.GenerateTokenId()).Returns("new-jti");
 
@@ -476,10 +411,8 @@ public class UpdateClientRequestProcessorTests
         var request = new ValidUpdateClientRequest(
             new UpdateClientRequest(new ClientRequest(), model), Existing(), model);
 
-        // Act
         var result = await processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var response));
         Assert.Equal(model.GrantTypes, response.GrantTypes);
         Assert.Equal(model.ResponseTypes, response.ResponseTypes);

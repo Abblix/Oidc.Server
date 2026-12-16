@@ -13,16 +13,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientInformation;
 
-/// <summary>
-/// Unit tests for <see cref="ClientInfo.ClientType"/>, the classification RFC 6749 section 2.1 draws
-/// between a client able to keep a credential and one that is not. It is derived from
-/// <see cref="ClientInfo.TokenEndpointAuthMethod"/> alone, so each case here sets that one property.
-/// </summary>
 public class ClientTypeTests
 {
-    /// <summary>
-    /// The single method that makes a client public: it presents no credential at all.
-    /// </summary>
     [Fact]
     public void None_YieldsPublic()
     {
@@ -34,14 +26,6 @@ public class ClientTypeTests
         Assert.Equal(ClientType.Public, client.ClientType);
     }
 
-    /// <summary>
-    /// Every method other than <c>none</c> yields a confidential client, and that includes methods the
-    /// library does not recognize. Hosts register their own
-    /// <see cref="Abblix.Oidc.Server.Features.ClientAuthentication.IClientAuthenticator"/>
-    /// implementations, so narrowing this to an
-    /// enumeration of the built-in methods would silently reclassify every host-added method as public
-    /// and hand its clients the relaxations reserved for credential-less ones.
-    /// </summary>
     [Theory]
     // The built-in methods, each carrying a secret, a signed assertion or a certificate.
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic)]
@@ -66,10 +50,6 @@ public class ClientTypeTests
         Assert.Equal(ClientType.Confidential, client.ClientType);
     }
 
-    /// <summary>
-    /// A client that states no method at all inherits <c>client_secret_basic</c>, so it is confidential.
-    /// A client becomes public only by saying so.
-    /// </summary>
     [Fact]
     public void ClientStatingNoMethod_IsConfidential()
     {

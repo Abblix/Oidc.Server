@@ -22,12 +22,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A JWT the server cannot sign for the client - here because no signing key of the tenant, which holds only an RSA key,
-/// produces the ES256 the client registered - is not issued, and the endpoint answers it in its own protocol rather than
-/// with a server error: the token endpoint with unauthorized_client (RFC 6749 section 5.2), the UserInfo endpoint with
-/// invalid_token (RFC 6750 section 3.1, as OpenID Connect Core 1.0 section 5.3.3 has it answer).
-/// </summary>
+// A JWT no tenant key can sign is answered in the endpoint's protocol: unauthorized_client (RFC 6749 section 5.2)
+// at the token endpoint, invalid_token (OpenID Connect Core 1.0 section 5.3.3) at UserInfo.
 public sealed class UnproducibleClientJwtTests
 {
     private const string Acme = SignedInTenantsHost.Acme;
@@ -177,11 +173,8 @@ public sealed class UnproducibleClientJwtTests
         }
     }
 
-    /// <summary>
-    /// An ID token no tenant key can sign is refused with unauthorized_client, and the code it was asked for is left
-    /// unspent: it is claimed only once the tokens are issued, so a second redemption is refused the same way rather
-    /// than as a reuse.
-    /// </summary>
+    // The code is claimed only once the tokens are issued, so a second redemption is refused the same way, not as
+    // a reuse.
     [Fact]
     public async Task AnIdTokenNoTenantKeySigns_IsRefusedWithUnauthorizedClient()
     {
@@ -202,10 +195,6 @@ public sealed class UnproducibleClientJwtTests
             (await ReadJsonAsync(again))[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A UserInfo response the client registered signed with an algorithm no tenant key produces is refused with
-    /// invalid_token, rather than sent unsigned or answered with a server error.
-    /// </summary>
     [Fact]
     public async Task AUserInfoResponseNoTenantKeySigns_IsRefusedWithInvalidToken()
     {

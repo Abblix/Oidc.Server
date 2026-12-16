@@ -36,11 +36,6 @@ using Abblix.Oidc.Server.Mvc;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A host created from the plain web template, which registers no services of its own, answers the protocol with only
-/// the CORS middleware added, and a cache the host does register is the one the server uses, whatever order the host
-/// registers it in.
-/// </summary>
 public sealed class BareHostTests
 {
     private const string TenantId = "main";
@@ -52,10 +47,6 @@ public sealed class BareHostTests
     [SuppressMessage("Minor Code Smell", "S1075", Justification = "An address no fetch can reach; only the cache lookup before the fetch is observed.")]
     private const string KeySetAddress = "https://keys.example.invalid/jwks";
 
-    /// <summary>
-    /// Discovery, the token endpoint and the pushed authorization request endpoint, which stores the request, answer a
-    /// host that registers neither a memory cache nor a distributed cache.
-    /// </summary>
     [Fact]
     public async Task AHostWithoutCaches_AnswersTheProtocol()
     {
@@ -79,10 +70,6 @@ public sealed class BareHostTests
         Assert.NotNull((await ReadJsonAsync(pushed))[PushedAuthorizationResponse.Parameters.RequestUri]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// The server stores in the distributed cache the host registered, in whichever order and by whichever method the
-    /// host registered it.
-    /// </summary>
     [Theory]
     [InlineData(HostRegistration.AddBefore)]
     [InlineData(HostRegistration.AddAfter)]
@@ -101,10 +88,6 @@ public sealed class BareHostTests
         Assert.NotEmpty(own.Written);
     }
 
-    /// <summary>
-    /// The server looks fetched documents up in the memory cache the host registered, in whichever order and by
-    /// whichever method the host registered it.
-    /// </summary>
     [Theory]
     [InlineData(HostRegistration.AddBefore)]
     [InlineData(HostRegistration.AddAfter)]
@@ -204,9 +187,6 @@ public sealed class BareHostTests
     private static async Task<JsonNode> ReadJsonAsync(HttpResponseMessage response)
         => JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
 
-    /// <summary>
-    /// A host's memory cache that records the keys looked up in it.
-    /// </summary>
     private sealed class RecordingMemoryCache : IMemoryCache
     {
         private readonly MemoryCache _inner = new(new MemoryCacheOptions());

@@ -23,16 +23,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
-/// <summary>
-/// Verifies the RFC 8705 certificate-binding rules in
-/// <see cref="TokenAuthorizationContextEvaluator"/>: a refreshed token stays bound to the
-/// certificate the original token was bound to (RFC 8705 section 4 - the AS SHOULD bind the refresh
-/// token to the certificate and check that binding), and an initial token binds to the
-/// certificate presented at issuance only for a client registered for it or held to a profile
-/// requiring it (sections 3 and 3.4). The invariant the refresh tests pin is that a
-/// refresh neither drops the binding (when no certificate is re-presented) nor silently
-/// rebinds to a different certificate.
-/// </summary>
+// RFC 8705 section 4: a refresh neither drops the certificate binding nor rebinds it to another certificate.
 public class TokenAuthorizationContextEvaluatorTests
 {
     private const string OriginalThumbprint = "original-cert-thumbprint";
@@ -42,9 +33,7 @@ public class TokenAuthorizationContextEvaluatorTests
     [Fact]
     public void Refresh_WithoutClientCertificate_PreservesOriginalCertificateBinding()
     {
-        // A DPoP/mTLS-style bound grant is refreshed on a connection that does not re-present
-        // the client certificate. RFC 8705 section 4 says the refreshed token should remain bound
-        // to the original certificate - the binding must not be wiped to null.
+        // RFC 8705 section 4 keeps the refreshed token bound to the original certificate when none is re-presented.
         var request = CreateRefreshRequest(
             boundThumbprint: OriginalThumbprint,
             clientCertificate: null);
@@ -69,14 +58,8 @@ public class TokenAuthorizationContextEvaluatorTests
         Assert.Equal(OriginalThumbprint, result.CertificateSha256Thumbprint);
     }
 
-    /// <summary>
-    /// RFC 8705 section 3.4: tls_client_certificate_bound_access_tokens conveys "the client's intention to use
-    /// mutual-TLS client certificate-bound access tokens. If omitted, the default value is false." So at initial
-    /// issuance the token is bound to the presented certificate for a client that registered it, whatever it
-    /// authenticates with, and for a client held to a profile issuing certificate-bound tokens only (FAPI 1.0 Part 2
-    /// section 5.2.2: "shall only issue sender-constrained access tokens" with MTLS the mechanism), and for no other:
-    /// authenticating with mutual TLS binds nothing by itself, and FAPI 2.0 leaves the sender constraint to the client.
-    /// </summary>
+    // RFC 8705 section 3.4 (the flag defaults to false) and FAPI 1.0 Part 2 section 5.2.2 ("shall only issue
+    // sender-constrained access tokens"): mutual-TLS authentication alone binds nothing.
     [Theory]
     [InlineData(ClientAuthenticationMethods.TlsClientAuth, false, null, false)]
     [InlineData(ClientAuthenticationMethods.SelfSignedTlsClientAuth, false, null, false)]
@@ -103,10 +86,7 @@ public class TokenAuthorizationContextEvaluatorTests
             result.CertificateSha256Thumbprint);
     }
 
-    /// <summary>
-    /// A client naming no profile is held to its tenant's default, so a tenant defaulting to FAPI 1.0 Advanced binds
-    /// the token of a mutual-TLS client not registered for certificate-bound tokens.
-    /// </summary>
+    // A client naming no profile is held to its tenant's default.
     [Fact]
     public void InitialIssuance_UnderTenantDefaultFapi1Advanced_BindsToPresentedCertificate()
     {
@@ -121,12 +101,8 @@ public class TokenAuthorizationContextEvaluatorTests
             result.CertificateSha256Thumbprint);
     }
 
-    /// <summary>
-    /// RFC 8705 section 3.4 leaves a token request of a client registered for certificate-bound tokens that arrives
-    /// without mutual TLS "at the authorization server's discretion as to whether to return an error or issue an
-    /// unbound token": nothing is bound here, and a profile requiring a sender-constrained token refuses the request
-    /// before it reaches this step.
-    /// </summary>
+    // RFC 8705 section 3.4 leaves this "at the authorization server's discretion"; a profile requiring a sender
+    // constraint refuses the request before this step.
     [Fact]
     public void InitialIssuance_RegisteredForBindingWithoutCertificate_DoesNotBind()
     {
@@ -143,9 +119,8 @@ public class TokenAuthorizationContextEvaluatorTests
     [Fact]
     public void GrantWithoutResources_RequestedResourceIsNotAddedToAudience()
     {
-        // RFC 8707 section 2.2 anti-escalation: a grant that authorized no resource must NOT gain one at
-        // the token endpoint just because the request asks for a (globally registered) resource.
-        // The requested resource is dropped, not folded into the issued token's aud.
+        // RFC 8707 section 2.2 anti-escalation: a grant with no resource must not gain one at the token endpoint,
+        // so the requested one is dropped from aud.
         var request = CreateResourceRequest(
             grantResources: null,
             requestedResources: [new Uri("https://api.example/c")]);
@@ -205,11 +180,7 @@ public class TokenAuthorizationContextEvaluatorTests
             Array.ConvertAll(requestedResources, resource => new ResourceDefinition(resource)));
     }
 
-    /// <summary>
-    /// RFC 8705 section 3.4: tls_client_certificate_bound_access_tokens binds the issued token to the
-    /// presented certificate even when the client authenticates with a non-mTLS method - the
-    /// metadata decouples binding from authentication.
-    /// </summary>
+    // RFC 8705 section 3.4: the flag binds the token to the certificate whatever method authenticates.
     [Fact]
     public void InitialIssuance_NonMtlsAuthWithBindingFlag_BindsToPresentedCertificate()
     {
@@ -226,11 +197,7 @@ public class TokenAuthorizationContextEvaluatorTests
         Assert.Equal(expectedThumbprint, result.CertificateSha256Thumbprint);
     }
 
-    /// <summary>
-    /// Without the RFC 8705 section 3.4 flag a non-mTLS-authenticated client gets no certificate binding
-    /// even when a certificate happens to be present on the connection - pins the pre-existing
-    /// behavior the new flag deliberately does not change.
-    /// </summary>
+    // RFC 8705 section 3.4: without the flag a certificate binds nothing for a client not using mutual TLS.
     [Fact]
     public void InitialIssuance_NonMtlsAuthWithoutBindingFlag_DoesNotBind()
     {

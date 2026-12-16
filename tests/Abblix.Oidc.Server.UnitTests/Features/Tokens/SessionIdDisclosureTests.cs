@@ -34,15 +34,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens;
 
-/// <summary>
-/// The ID token carries <c>sid</c> exactly when the client is sent the session identifier at logout: in the
-/// front-channel logout URI when it registered <c>frontchannel_logout_session_required</c>, or in the logout token
-/// whenever it registered a back-channel logout URI, since every logout token this server issues names the session.
-/// OpenID Connect Front-Channel Logout 1.0 section 3 and Back-Channel Logout 1.0 section 2.1 define the claim for
-/// that purpose, and Back-Channel Logout 1.0 section 2.6 lets the client match the logout token's <c>sid</c>
-/// against the one in its ID token. Each case drives the ID token and the logout messages the same client would
-/// receive, so the two sides cannot drift apart.
-/// </summary>
+// Front-Channel Logout 1.0 section 3 and Back-Channel Logout 1.0 sections 2.1 and 2.6 define sid for logout.
 public class SessionIdDisclosureTests
 {
     private const string ClientId = TestConstants.DefaultClientId;
@@ -61,9 +53,6 @@ public class SessionIdDisclosureTests
         { "both, session nowhere required", true },
     };
 
-    /// <summary>
-    /// The ID token states the session for the clients that are told it at logout, and for no other.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Clients))]
     public async Task IdentityToken_CarriesSid_ExactlyWhenTheLogoutMessagesDo(string shape, bool expected)

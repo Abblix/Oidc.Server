@@ -22,10 +22,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// The subject alternative names a tls_client_auth client registers (RFC 8705 section 2.1.2), compared with the
-/// certificate's entries.
-/// </summary>
 public class TlsClientAuthSanTests
 {
     private const string ClientId = "san-client";
@@ -63,10 +59,7 @@ public class TlsClientAuthSanTests
         return result.TryGetSuccess(out _);
     }
 
-    /// <summary>
-    /// A URI is compared as a string (RFC 3986 section 6.2.1): one differing in its fragment or its user information
-    /// is another URI.
-    /// </summary>
+    // A URI is compared as a string (RFC 3986 section 6.2.1)
     [Theory]
     [InlineData("https://client.example.com/id", true)]
     [InlineData("https://client.example.com/id#other", false)]
@@ -78,10 +71,7 @@ public class TlsClientAuthSanTests
             san => san.AddUri(new Uri("https://client.example.com/id"))));
     }
 
-    /// <summary>
-    /// RFC 8705 section 2.1.2: the IP address comparison "is to be done in binary format", so any spelling of the
-    /// certificate's address matches it, and another address does not.
-    /// </summary>
+    // RFC 8705 section 2.1.2: the IP address comparison "is to be done in binary format"
     [Theory]
     [InlineData("2001:db8::1", true)]
     [InlineData("2001:DB8::1", true)]

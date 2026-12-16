@@ -31,9 +31,7 @@ public partial class JsonWebTokenValidationTests
         Assert.Equal(JwtError.InvalidTokenType, error.Error);
     }
 
-    /// <summary>
-    /// A validation that names no token types is the host's mistake, refused before the token is read.
-    /// </summary>
+    // Naming no token types is the host's mistake, refused before the token is read.
     [Fact]
     public async Task TokenTypes_NotStated_Throws()
     {
@@ -107,9 +105,7 @@ public partial class JsonWebTokenValidationTests
         AssertRefusedAsInvalidTokenType(await ValidateTypedAsync("at+jwt", TokenTypePolicy.OrUntyped("logout+jwt")));
     }
 
-    /// <summary>
-    /// With no types, only a token without a type is accepted, as an ID token is.
-    /// </summary>
+    // Only an untyped token is accepted, as an ID token is.
     [Fact]
     public async Task OrUntypedWithNoTypes_AcceptsOnlyAnUntypedToken()
     {
@@ -117,9 +113,6 @@ public partial class JsonWebTokenValidationTests
         AssertRefusedAsInvalidTokenType(await ValidateTypedAsync("at+jwt", TokenTypePolicy.OrUntyped()));
     }
 
-    /// <summary>
-    /// A caller that judges the type itself receives the token whatever it declares.
-    /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData("logout+jwt")]

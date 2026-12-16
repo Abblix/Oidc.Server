@@ -25,15 +25,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 
-/// <summary>
-/// Verifies that <see cref="BackChannelRequestStorage"/> distinguishes a non-consuming status read
-/// (<see cref="BackChannelRequestStorage.TryGetAsync"/>) from the single redemption point
-/// (<see cref="BackChannelRequestStorage.TryRemoveAsync"/>). The CIBA grant handler reads the request
-/// on every poll/ping to inspect its status and only removes it once, on successful token issuance;
-/// if the status read consumed the record, the very next step (redemption) would find nothing and every
-/// poll/ping token request would fail with invalid_grant, and a stray read by a slow-down poll or a
-/// wrong client would destroy a still-pending authentication.
-/// </summary>
+// The CIBA grant handler reads the request on every poll and removes it only on issuance,
+// so a status read that consumed it would destroy a pending authentication.
 public class BackChannelRequestStorageTests
 {
     private const string RequestId = "ciba-req-1";
@@ -65,10 +58,7 @@ public class BackChannelRequestStorageTests
         return (sut, request);
     }
 
-    /// <summary>
-    /// The auth_req_id handed out is the generator's, with nothing appended: CIBA Core section 11 requires
-    /// invalid_grant for an invalid one, so it carries no expiry a client could write for itself.
-    /// </summary>
+    // Nothing is appended: the auth_req_id carries no expiry a client could write for itself.
     [Fact]
     public async Task TheIdHandedOut_IsTheGeneratedOne()
     {
@@ -77,11 +67,6 @@ public class BackChannelRequestStorageTests
         Assert.Equal(RequestId, await sut.StoreAsync(SingleIssuer.Tenant, request, TimeSpan.FromMinutes(5)));
     }
 
-    /// <summary>
-    /// A status read must not consume the request: two consecutive reads both return it. With the
-    /// pre-fix positional <c>true</c> (removeOnRetrieval) the first read consumed the record and the
-    /// second returned null.
-    /// </summary>
     [Fact]
     public async Task TryGetAsync_DoesNotConsumeTheRequest()
     {
@@ -95,12 +80,6 @@ public class BackChannelRequestStorageTests
         Assert.NotNull(second);
     }
 
-    /// <summary>
-    /// Models the grant-handler flow: read the status with <see cref="BackChannelRequestStorage.TryGetAsync"/>,
-    /// then redeem with <see cref="BackChannelRequestStorage.TryRemoveAsync"/>. Redemption must still find
-    /// the request (pre-fix the status read had already consumed it, so redemption returned null and the
-    /// handler reported invalid_grant "already been used").
-    /// </summary>
     [Fact]
     public async Task TryGetAsync_ThenTryRemoveAsync_StillRedeems()
     {
@@ -113,11 +92,6 @@ public class BackChannelRequestStorageTests
         Assert.NotNull(redeemed);
     }
 
-    /// <summary>
-    /// Redemption is single-use: once <see cref="BackChannelRequestStorage.TryRemoveAsync"/> has consumed
-    /// the request, a subsequent lookup returns null. Locks the contract that the fix keeps the single
-    /// redemption point intact rather than making the store never consume.
-    /// </summary>
     [Fact]
     public async Task TryRemoveAsync_ConsumesTheRequest()
     {

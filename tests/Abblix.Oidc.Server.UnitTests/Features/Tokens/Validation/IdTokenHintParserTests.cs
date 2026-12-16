@@ -20,13 +20,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Validation;
 
-/// <summary>
-/// What makes an <c>id_token_hint</c> believable, shared by the two endpoints that accept one.
-/// </summary>
-/// <remarks>
-/// What each endpoint then does with the result differs and is covered where that happens: the authorization
-/// side requires the requesting client in the audience, the end-session side reads the client out of it.
-/// </remarks>
 public class IdTokenHintParserTests
 {
     private const string Hint = "hint.jwt";
@@ -79,10 +72,6 @@ public class IdTokenHintParserTests
         Assert.Equal("user_42", idToken.Payload.Subject);
     }
 
-    /// <summary>
-    /// A token the shared validator refuses - a bad signature, an unknown issuer, a missing expiry - comes
-    /// back as a reason rather than as a token.
-    /// </summary>
     [Fact]
     public async Task ATokenThatDoesNotValidate_IsRefused()
     {
@@ -99,15 +88,7 @@ public class IdTokenHintParserTests
         Assert.Contains("invalid token", reason, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Another own-issued token of this server is refused by its type: the validator is asked for the types an ID
-    /// token may carry, and its refusal comes back as a reason.
-    /// </summary>
-    /// <remarks>
-    /// RFC 8725 Section 3.12 on keeping the validation rules of different kinds of JWT mutually exclusive:
-    /// these are signed with the same key and can carry the same audience, so the type is what parts them
-    /// from an ID token.
-    /// </remarks>
+    // RFC 8725 section 3.12: the same key and audience, so the type is what parts it from an ID token.
     [Fact]
     public async Task AnotherKindOfOwnIssuedToken_IsRefused()
     {
@@ -118,16 +99,8 @@ public class IdTokenHintParserTests
         Assert.True(result.TryGetFailure(out _));
     }
 
-    /// <summary>
-    /// A token with no expiration time is refused, which is what stops a signed UserInfo response.
-    /// </summary>
-    /// <remarks>
-    /// That one carries no type either, is signed with the same key and addressed to the same client, so the
-    /// header gate cannot reach it. What parts the two is a claim: OpenID Connect Core 1.0 Section 2 makes
-    /// <c>exp</c> REQUIRED in an ID Token, while Section 5.3.2 requires a signed UserInfo response to carry
-    /// <c>iss</c> and <c>aud</c> and nothing more. RFC 8725 Section 3.12 lists a claim as an equal way to
-    /// keep the rules of two kinds of JWT mutually exclusive.
-    /// </remarks>
+    // A signed UserInfo response has no type, the same key and audience; the exp an ID token requires
+    // is what parts them (OpenID Connect Core 1.0 sections 2 and 5.3.2).
     [Fact]
     public async Task ATokenWithNoExpirationTime_IsRefused()
     {
@@ -140,18 +113,8 @@ public class IdTokenHintParserTests
         Assert.Contains("expiration time", reason, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A token that is both the wrong kind and missing an expiry is refused for being the wrong kind.
-    /// </summary>
-    /// <remarks>
-    /// The order is the point, and it is not cosmetic. This server mints one own-issued kind that carries no
-    /// <c>exp</c> by default - a registration access token, which RFC 7592 Section 5 says SHOULD NOT expire -
-    /// so asking for the expiry first answers its sender with "add an exp claim", which is advice the
-    /// specification forbids this server to take, about a token that could never be a hint anyway. The validator
-    /// refuses the type before the parser asks for the expiry, and requiring the expiry through
-    /// <see cref="ValidationOptions.RequireExpirationTime"/> would put it first, inside the validator call, which
-    /// is why the parser asks for it itself.
-    /// </remarks>
+    // Asking the expiry first would tell the sender of a registration access token to add exp, though
+    // RFC 7592 section 5 says it SHOULD NOT expire while the client is registered.
     [Fact]
     public async Task ATokenBothOfTheWrongKindAndWithoutAnExpiry_IsRefusedForItsKind()
     {
@@ -163,22 +126,8 @@ public class IdTokenHintParserTests
         Assert.DoesNotContain("expiration time", reason, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The options handed to the shared validator switch off the lifetime and the audience, and leave the
-    /// expiry to this parser.
-    /// </summary>
-    /// <remarks>
-    /// Asserted rather than left to the behaviors they produce, because neither can be observed from here:
-    /// whether an expired hint is accepted and whether an audience naming somebody else is tolerated are
-    /// both decided inside the validator this test mocks. What this pins is the instruction.
-    /// <para>
-    /// The lifetime is off because a hint names an end user rather than a live credential. The audience is
-    /// off because this server need not be in it - OpenID Connect Core 1.0 Section 3.1.2.1 says so outright -
-    /// and who must be is the caller's question. <see cref="ValidationOptions.RequireExpirationTime"/> is
-    /// left out so the expiry is asked after the type rather than before it, which
-    /// <see cref="ATokenBothOfTheWrongKindAndWithoutAnExpiry_IsRefusedForItsKind"/> is what pins.
-    /// </para>
-    /// </remarks>
+    // A hint names an end user, not a live credential, and this server need not be in its audience
+    // (OpenID Connect Core 1.0 section 3.1.2.1).
     [Fact]
     public async Task TheHintIsValidatedWithoutItsLifetimeOrAudienceOrARequiredExpiry()
     {
@@ -197,7 +146,6 @@ public class IdTokenHintParserTests
         Assert.False(asked.Value.HasFlag(ValidationOptions.ValidateAudience));
         Assert.False(asked.Value.HasFlag(ValidationOptions.RequireExpirationTime));
 
-        // And the checks that do not depend on the lifetime are still asked for.
         Assert.True(asked.Value.HasFlag(ValidationOptions.RequireValidIssuer));
         Assert.True(asked.Value.HasFlag(ValidationOptions.RequireValidSignedTokens));
     }

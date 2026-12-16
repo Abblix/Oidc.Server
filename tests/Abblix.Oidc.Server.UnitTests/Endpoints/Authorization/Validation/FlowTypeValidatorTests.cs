@@ -24,11 +24,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="FlowTypeValidator"/> verifying flow type detection per OAuth 2.0 and
-/// OIDC Core. Tests cover response_type validation, flow detection (authorization code, implicit, hybrid),
-/// default response mode assignment, and client-allowed response types.
-/// </summary>
 public class FlowTypeValidatorTests
 {
     private const string ClientId = TestConstants.DefaultClientId;
@@ -38,8 +33,7 @@ public class FlowTypeValidatorTests
     public FlowTypeValidatorTests()
     {
         var logger = new Mock<ILogger<FlowTypeValidator>>(MockBehavior.Loose);
-        // Existing tests exercise Implicit / Hybrid response types; register all three builders so
-        // the server-level support gate added in #90 does not pre-reject those scenarios.
+        // All three builders are registered, so the server-level support gate rejects no implicit or hybrid type.
         IAuthorizationResponseBuilder[] processors =
         [
             Mock.Of<IAuthorizationResponseBuilder>(b => b.ResponseType == ResponseTypes.Code),
@@ -49,9 +43,6 @@ public class FlowTypeValidatorTests
         _validator = new FlowTypeValidator(logger.Object, processors);
     }
 
-    /// <summary>
-    /// Creates an AuthorizationValidationContext for testing.
-    /// </summary>
     private static AuthorizationValidationContext CreateContext(
         string[]? responseType,
         string[][]? allowedResponseTypes = null,
@@ -80,313 +71,194 @@ public class FlowTypeValidatorTests
         };
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync detects authorization code flow correctly.
-    /// Per OAuth 2.0, response_type=code indicates authorization code flow.
-    /// Default response mode should be query.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_CodeResponseType_ShouldDetectAuthorizationCodeFlow()
     {
-        // Arrange
         var context = CreateContext([ResponseTypes.Code], [[ResponseTypes.Code]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         Assert.Equal(FlowTypes.AuthorizationCode, context.FlowType);
         Assert.Equal(ResponseModes.Query, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync detects implicit flow for id_token response type.
-    /// Per OIDC Core 1.0 Section 3.2, response_type=id_token is implicit flow.
-    /// Default response mode should be fragment.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_IdTokenResponseType_ShouldDetectImplicitFlow()
     {
-        // Arrange
         var context = CreateContext([ResponseTypes.IdToken], [[ResponseTypes.IdToken]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         Assert.Equal(FlowTypes.Implicit, context.FlowType);
         Assert.Equal(ResponseModes.Fragment, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync detects implicit flow for token response type.
-    /// Per OAuth 2.0 Section 4.2, response_type=token is implicit grant.
-    /// Default response mode should be fragment.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_TokenResponseType_ShouldDetectImplicitFlow()
     {
-        // Arrange
         var context = CreateContext([ResponseTypes.Token], [[ResponseTypes.Token]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         Assert.Equal(FlowTypes.Implicit, context.FlowType);
         Assert.Equal(ResponseModes.Fragment, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync detects implicit flow for id_token token.
-    /// Per OIDC Core 1.0, response_type=id_token token is implicit flow.
-    /// Default response mode should be fragment.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_IdTokenTokenResponseType_ShouldDetectImplicitFlow()
     {
-        // Arrange
         var context = CreateContext(
             [ResponseTypes.IdToken, ResponseTypes.Token],
             [[ResponseTypes.IdToken, ResponseTypes.Token]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         Assert.Equal(FlowTypes.Implicit, context.FlowType);
         Assert.Equal(ResponseModes.Fragment, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync detects hybrid flow for code id_token.
-    /// Per OIDC Core 1.0 Section 3.3, response_type=code id_token is hybrid flow.
-    /// Default response mode should be fragment.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_CodeIdTokenResponseType_ShouldDetectHybridFlow()
     {
-        // Arrange
         var context = CreateContext(
             [ResponseTypes.Code, ResponseTypes.IdToken],
             [[ResponseTypes.Code, ResponseTypes.IdToken]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         Assert.Equal(FlowTypes.Hybrid, context.FlowType);
         Assert.Equal(ResponseModes.Fragment, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync detects hybrid flow for code token.
-    /// Per OAuth 2.0 hybrid flow extensions, response_type=code token is hybrid.
-    /// Default response mode should be fragment.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_CodeTokenResponseType_ShouldDetectHybridFlow()
     {
-        // Arrange
         var context = CreateContext(
             [ResponseTypes.Code, ResponseTypes.Token],
             [[ResponseTypes.Code, ResponseTypes.Token]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         Assert.Equal(FlowTypes.Hybrid, context.FlowType);
         Assert.Equal(ResponseModes.Fragment, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync detects hybrid flow for code id_token token.
-    /// Per OIDC Core 1.0, response_type=code id_token token is hybrid flow.
-    /// Default response mode should be fragment.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_CodeIdTokenTokenResponseType_ShouldDetectHybridFlow()
     {
-        // Arrange
         var context = CreateContext(
             [ResponseTypes.Code, ResponseTypes.IdToken, ResponseTypes.Token],
             [[ResponseTypes.Code, ResponseTypes.IdToken, ResponseTypes.Token]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         Assert.Equal(FlowTypes.Hybrid, context.FlowType);
         Assert.Equal(ResponseModes.Fragment, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects null response_type.
-    /// Per RFC 6749 section 4.1.2.1, response_type is REQUIRED and a missing required parameter
-    /// is invalid_request.
-    /// </summary>
+    // RFC 6749 section 4.1.2.1: a missing REQUIRED parameter is invalid_request.
     [Fact]
     public async Task ValidateAsync_NullResponseType_ShouldReturnError()
     {
-        // Arrange
         var context = CreateContext(null, [[ResponseTypes.Code]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
-        Assert.Equal(ResponseModes.Query, context.ResponseMode); // Default fallback
+        Assert.Equal(ResponseModes.Query, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects empty response_type array.
-    /// Per RFC 6749 section 4.1.2.1, an absent required parameter is invalid_request.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_EmptyResponseType_ShouldReturnError()
     {
-        // Arrange
         var context = CreateContext([], [[ResponseTypes.Code]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects unknown response_type values.
-    /// Per OAuth 2.0, only registered response types are valid.
-    /// Critical for preventing unsupported flow types.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_UnknownResponseType_ShouldReturnError()
     {
-        // Arrange
         var context = CreateContext(["unknown"], [["unknown"]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.UnsupportedResponseType, result.Error);
         Assert.Contains("not supported", result.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects response_type not allowed by client.
-    /// Per RFC 6749 section 4.1.2.1 / section 4.2.2.1 this is unauthorized_client (the server supports the
-    /// method, this client is not registered for it), and per OAuth 2.0 Multiple Response Types section 5
-    /// the error for a fragment-encoded response_type must travel in the fragment.
-    /// </summary>
+    // RFC 6749 sections 4.1.2.1 and 4.2.2.1 give unauthorized_client, and OAuth 2.0 Multiple Response Types
+    // section 5 puts the error of a fragment-encoded response_type in the fragment.
     [Fact]
     public async Task ValidateAsync_ResponseTypeNotAllowedForClient_ShouldReturnError()
     {
-        // Arrange - Client registered for code, but requesting id_token
         var context = CreateContext([ResponseTypes.IdToken], [[ResponseTypes.Code]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.UnauthorizedClient, result.Error);
         Assert.Equal(ResponseModes.Fragment, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts response_type matching client configuration.
-    /// Client registered for multiple response types should accept any registered type.
-    /// Tests flexible client configuration support.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ResponseTypeMatchesClientConfiguration_ShouldSucceed()
     {
-        // Arrange - Client registered for both code and id_token
         var context = CreateContext(
             [ResponseTypes.IdToken],
             [[ResponseTypes.Code], [ResponseTypes.IdToken]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         Assert.Equal(FlowTypes.Implicit, context.FlowType);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync validates response_type component order insensitively.
-    /// Per OIDC Core, response_type components can be in any order.
-    /// Tests that [code, id_token] and [id_token, code] are equivalent.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ResponseTypeInDifferentOrder_ShouldSucceed()
     {
-        // Arrange - Request has [token, id_token], client allows [id_token, token]
         var context = CreateContext(
             [ResponseTypes.Token, ResponseTypes.IdToken],
             [[ResponseTypes.IdToken, ResponseTypes.Token]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         Assert.Equal(FlowTypes.Implicit, context.FlowType);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects an uppercase <c>response_type</c> at the server-level
-    /// support gate. RFC 6749 section 3.1.1 declares <c>response_type</c> values case-sensitive; the
-    /// server-level part check (introduced with the Implicit Flow opt-in in #90) compares each
-    /// part against registered <see cref="IAuthorizationResponseBuilder"/> instances using
-    /// <see cref="StringComparer.Ordinal"/>, so <c>CODE</c> does not match the registered
-    /// <c>code</c> processor and the request is rejected with <c>unsupported_response_type</c>
-    /// before reaching the historically tolerant HasFlag-based flow detection.
-    /// </summary>
+    // RFC 6749 section 3.1.1: response_type values are case-sensitive, so the support gate refuses CODE.
     [Fact]
     public async Task ValidateAsync_UppercaseResponseType_ShouldFailServerLevelSupportGate()
     {
-        // Arrange - Client configured for uppercase "CODE"
         var context = CreateContext(["CODE"], [["CODE"]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.UnsupportedResponseType, result.Error);
     }
 
-    /// <summary>
-    /// Verifies that without <c>EnableImplicitFlow()</c> the validator rejects requests asking for
-    /// the <c>token</c> response type with <c>unsupported_response_type</c>, even when the client
-    /// is configured to allow it. The server-level support gate (registered processors) takes
-    /// precedence over the client-level <c>AllowedResponseTypes</c> whitelist - per OAuth 2.1 section 1.4
-    /// the Implicit Grant is deprecated and the library default refuses to issue access tokens
-    /// directly from the authorization endpoint.
-    /// </summary>
+    // The server-level support gate wins over the client's AllowedResponseTypes: OAuth 2.1 section 1.4 deprecates
+    // the Implicit grant, so the library default issues no token from the authorization endpoint.
     [Theory]
     [InlineData(ResponseTypes.Token)]
     [InlineData(ResponseTypes.IdToken)]
     public async Task ValidateAsync_ImplicitResponseType_WhenImplicitFlowDisabled_FailsWithUnsupportedResponseType(
         string implicitResponseType)
     {
-        // Arrange - only Code processor registered (default, no EnableImplicitFlow)
         var logger = new Mock<ILogger<FlowTypeValidator>>(MockBehavior.Loose);
         IAuthorizationResponseBuilder[] codeOnlyProcessors =
         [
@@ -398,20 +270,12 @@ public class FlowTypeValidatorTests
         // gate the request would proceed past ResponseTypeAllowed.
         var context = CreateContext([implicitResponseType], [[implicitResponseType]]);
 
-        // Act
         var result = await validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.UnsupportedResponseType, result.Error);
     }
 
-    /// <summary>
-    /// Same as the single-part case but for the four hybrid combinations: <c>code token</c>,
-    /// <c>code id_token</c>, <c>token id_token</c>, and <c>code token id_token</c>. Each one
-    /// contains at least one part (<c>token</c> or <c>id_token</c>) that has no registered
-    /// processor when Implicit Flow is disabled, so the validator rejects the entire request.
-    /// </summary>
     [Theory]
     [InlineData(ResponseTypes.Code, ResponseTypes.Token)]
     [InlineData(ResponseTypes.Code, ResponseTypes.IdToken)]
@@ -420,7 +284,6 @@ public class FlowTypeValidatorTests
     public async Task ValidateAsync_HybridResponseType_WhenImplicitFlowDisabled_FailsWithUnsupportedResponseType(
         params string[] hybridResponseType)
     {
-        // Arrange - only Code processor registered.
         var logger = new Mock<ILogger<FlowTypeValidator>>(MockBehavior.Loose);
         IAuthorizationResponseBuilder[] codeOnlyProcessors =
         [
@@ -430,87 +293,55 @@ public class FlowTypeValidatorTests
 
         var context = CreateContext(hybridResponseType, [hybridResponseType]);
 
-        // Act
         var result = await validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.UnsupportedResponseType, result.Error);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync handles duplicate response_type values.
-    /// HashSet deduplication means [code, code] is treated as [code].
-    /// Tests that duplicate values don't cause validation errors.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_DuplicateResponseType_ShouldSucceedAfterDeduplication()
     {
-        // Arrange - [code, code] becomes [code] via HashSet deduplication
         var context = CreateContext(
             [ResponseTypes.Code, ResponseTypes.Code],
             [[ResponseTypes.Code]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
-        Assert.Null(result); // Succeeds after deduplication
+        Assert.Null(result);
         Assert.Equal(FlowTypes.AuthorizationCode, context.FlowType);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync sets default response mode in error response.
-    /// Per OAuth 2.0, error responses must specify response_mode.
-    /// Default to query mode for error delivery when not specified.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ErrorResponse_ShouldSetDefaultResponseMode()
     {
-        // Arrange
         var context = CreateContext(null, [[ResponseTypes.Code]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ResponseModes.Query, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync sets default response_mode regardless of request parameter.
-    /// FlowTypeValidator always sets default response_mode based on flow type.
-    /// Explicit response_mode validation is handled by ResponseModeValidator.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithExplicitResponseMode_ShouldSetDefaultResponseMode()
     {
-        // Arrange - Request has explicit response_mode=fragment
         var context = CreateContext(
             [ResponseTypes.Code],
             [[ResponseTypes.Code]],
             responseMode: ResponseModes.Fragment);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         Assert.Equal(FlowTypes.AuthorizationCode, context.FlowType);
         // FlowTypeValidator always sets default response_mode based on flow type
         Assert.Equal(ResponseModes.Query, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync handles multiple allowed response types for client.
-    /// Client registered for [code], [id_token], [code id_token] should accept any.
-    /// Tests complex client configuration with multiple flow support.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ClientWithMultipleAllowedResponseTypes_ShouldAcceptAll()
     {
-        // Arrange - Client supports all three flows
         var allowedResponseTypes = new[]
         {
             new[] { ResponseTypes.Code },
@@ -518,56 +349,42 @@ public class FlowTypeValidatorTests
             new[] { ResponseTypes.Code, ResponseTypes.IdToken },
         };
 
-        // Test authorization code flow
         var context1 = CreateContext([ResponseTypes.Code], allowedResponseTypes);
         var result1 = await _validator.ValidateAsync(SingleIssuer.Tenant, context1);
         Assert.Null(result1);
         Assert.Equal(FlowTypes.AuthorizationCode, context1.FlowType);
 
-        // Test implicit flow
         var context2 = CreateContext([ResponseTypes.IdToken], allowedResponseTypes);
         var result2 = await _validator.ValidateAsync(SingleIssuer.Tenant, context2);
         Assert.Null(result2);
         Assert.Equal(FlowTypes.Implicit, context2.FlowType);
 
-        // Test hybrid flow
         var context3 = CreateContext([ResponseTypes.Code, ResponseTypes.IdToken], allowedResponseTypes);
         var result3 = await _validator.ValidateAsync(SingleIssuer.Tenant, context3);
         Assert.Null(result3);
         Assert.Equal(FlowTypes.Hybrid, context3.FlowType);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects response_type subset not matching client config.
-    /// Client registered for [code id_token] should NOT accept [code] alone.
-    /// Tests strict response type matching - all components must match. The code-only request
-    /// carries no fragment-encoded value, so the error stays in the query.
-    /// </summary>
+    // The code-only request carries no fragment-encoded value, so the error stays in the query.
     [Fact]
     public async Task ValidateAsync_ResponseTypeSubsetNotAllowed_ShouldReturnError()
     {
-        // Arrange - Client registered for hybrid, requesting code only
         var context = CreateContext(
             [ResponseTypes.Code],
             [[ResponseTypes.Code, ResponseTypes.IdToken]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.UnauthorizedClient, result.Error);
         Assert.Equal(ResponseModes.Query, context.ResponseMode);
     }
 
-    /// <summary>
-    /// OAuth 2.0 Multiple Response Types section 5: a rejected hybrid request (contains token) must get
-    /// its error in the fragment even when the rejection happens at the server-level support gate.
-    /// </summary>
+    // OAuth 2.0 Multiple Response Types section 5: a rejected hybrid request gets its error in the fragment,
+    // even when the server-level support gate rejects it.
     [Fact]
     public async Task ValidateAsync_TokenBearingResponseTypeRejected_ShouldDefaultErrorModeToFragment()
     {
-        // Arrange - only Code processor registered, request asks for code token
         var logger = new Mock<ILogger<FlowTypeValidator>>(MockBehavior.Loose);
         IAuthorizationResponseBuilder[] codeOnlyProcessors =
         [
@@ -578,59 +395,37 @@ public class FlowTypeValidatorTests
             [ResponseTypes.Code, ResponseTypes.Token],
             [[ResponseTypes.Code, ResponseTypes.Token]]);
 
-        // Act
         var result = await validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.UnsupportedResponseType, result.Error);
         Assert.Equal(ResponseModes.Fragment, context.ResponseMode);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync includes error description in error response.
-    /// Per OAuth 2.0, error_description is OPTIONAL but RECOMMENDED.
-    /// Helps developers diagnose authorization failures.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ErrorResponse_ShouldIncludeErrorDescription()
     {
-        // Arrange
         var context = CreateContext(null, [[ResponseTypes.Code]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.NotNull(result.ErrorDescription);
         Assert.NotEmpty(result.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync returns error for null response_type.
-    /// FlowType intentionally throws when accessed before being set by validator.
-    /// Tests clean error handling without setting FlowType.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_OnError_ShouldReturnErrorWithoutSettingFlowType()
     {
-        // Arrange
         var context = CreateContext(null, [[ResponseTypes.Code]]);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
-        // Note: Cannot access context.FlowType - it throws when not set
+        // context.FlowType is not asserted: it throws when not set.
     }
 
-    /// <summary>
-    /// Under the FAPI 2.0 profile the authorization-code response type is accepted - the profile
-    /// permits exactly this flow.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_Fapi2CodeResponseType_ShouldSucceed()
     {
@@ -645,11 +440,7 @@ public class FlowTypeValidatorTests
         Assert.Equal(FlowTypes.AuthorizationCode, context.FlowType);
     }
 
-    /// <summary>
-    /// Under the FAPI 2.0 profile an implicit or hybrid response type is rejected with
-    /// unauthorized_client, even though the client allows it and the server registers the builder -
-    /// the profile permits code only, and the granular AllowedResponseTypes whitelist cannot widen it.
-    /// </summary>
+    // FAPI 2.0 permits code only, and the client's AllowedResponseTypes cannot widen it.
     [Theory]
     [InlineData(ResponseTypes.IdToken)]
     [InlineData(ResponseTypes.Token)]
@@ -668,10 +459,6 @@ public class FlowTypeValidatorTests
         Assert.Contains("security profile", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Under the FAPI 2.0 profile a hybrid response type (code + id_token) is rejected: the token-
-    /// bearing part is forbidden even though it is combined with code.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_Fapi2HybridResponseType_ShouldReturnError()
     {
@@ -699,10 +486,6 @@ public class FlowTypeValidatorTests
         return new FlowTypeValidator(logger.Object, processors);
     }
 
-    /// <summary>
-    /// A client that states no profile (null) inherits the server-wide DefaultSecurityProfile: a
-    /// global FAPI 2.0 default rejects an implicit response type for the unprofiled client.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_GlobalDefaultFapi2_RejectsImplicitForUnprofiledClient()
     {
@@ -716,11 +499,7 @@ public class FlowTypeValidatorTests
         Assert.Contains("security profile", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// A client selecting None under a server-wide FAPI 2.0 default is still held to it, so the
-    /// implicit response type it is registered for is refused. The profile permits the authorization
-    /// code alone, and it permits it of every client the deployment serves.
-    /// </summary>
+    // A None profile does not lift a server-wide FAPI 2.0 default: the profile permits code alone, of every client.
     [Fact]
     public async Task ValidateAsync_ExplicitNoneUnderGlobalDefaultFapi2_StillRefusesImplicit()
     {
@@ -736,10 +515,8 @@ public class FlowTypeValidatorTests
         Assert.Contains("security profile", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// A client registering no response type, which a FAPI 2.0 tenant admits because it never uses the authorization
-    /// endpoint, is refused there with unauthorized_client: the endpoint stays closed to it under the profile.
-    /// </summary>
+    // A FAPI 2.0 tenant admits a client registering no response type, as it never uses the authorization
+    // endpoint, which therefore stays closed to it.
     [Fact]
     public async Task ValidateAsync_Fapi2_ClientRegisteringNoResponseType_IsRefusedTheCode()
     {
@@ -762,11 +539,7 @@ public class FlowTypeValidatorTests
         return new FlowTypeValidator(logger.Object, processors);
     }
 
-    /// <summary>
-    /// With the none response type opted in (its builder registered), <c>response_type=none</c> is
-    /// detected as the none flow with the query default response mode (OAuth 2.0 Multiple Response Type
-    /// Encoding Practices section 4).
-    /// </summary>
+    // OAuth 2.0 Multiple Response Type Encoding Practices section 4: none is its own flow, with query by default.
     [Fact]
     public async Task ValidateAsync_NoneResponseType_WhenEnabled_ShouldDetectNoneFlow()
     {
@@ -780,11 +553,7 @@ public class FlowTypeValidatorTests
         Assert.Equal(ResponseModes.Query, context.ResponseMode);
     }
 
-    /// <summary>
-    /// OAuth 2.0 Multiple Response Type Encoding Practices section 4: <c>none</c> MUST stand alone. A
-    /// <c>none code</c> request matches no flow and is rejected with <c>unsupported_response_type</c>,
-    /// even though both parts have registered builders.
-    /// </summary>
+    // OAuth 2.0 Multiple Response Type Encoding Practices section 4: none MUST stand alone.
     [Fact]
     public async Task ValidateAsync_NoneCombinedWithCode_ShouldReturnError()
     {
@@ -799,11 +568,6 @@ public class FlowTypeValidatorTests
         Assert.Equal(ErrorCodes.UnsupportedResponseType, result.Error);
     }
 
-    /// <summary>
-    /// Without <c>EnableNoneFlow()</c> the none processor is absent, so <c>response_type=none</c>
-    /// is rejected at the server-level support gate with <c>unsupported_response_type</c> - even when the
-    /// client is configured to allow it.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_NoneResponseType_WhenDisabled_FailsWithUnsupportedResponseType()
     {
@@ -816,14 +580,8 @@ public class FlowTypeValidatorTests
         Assert.Equal(ErrorCodes.UnsupportedResponseType, result.Error);
     }
 
-    /// <summary>
-    /// FAPI 2.0 Security Profile section 5.3.2.2: "For flows that use the authorization endpoint, authorization servers
-    /// shall require the value of response_type described in [RFC6749] to be code", and the Message Signing profiles keep
-    /// that provision (its section 5: "All provisions of the [FAPI2_Security_Profile] apply to the Message Signing Profile
-    /// as well"). So response_type=none is refused with unauthorized_client on a server that enables the none flow, for a
-    /// client registered for it. FAPI 1.0 Part 2 section 5.2.2 admits only code id_token or code with the jwt response
-    /// mode, and refuses none as a response nothing signs; with no profile the none flow runs.
-    /// </summary>
+    // FAPI 2.0 Security Profile section 5.3.2.2 requires response_type code, which Message Signing keeps
+    // (its section 5). FAPI 1.0 Part 2 section 5.2.2 refuses none too, as a response nothing signs.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, ErrorCodes.UnauthorizedClient)]
     [InlineData(ClientSecurityProfile.Fapi2SignedAuthorizationRequests, ErrorCodes.UnauthorizedClient)]
@@ -843,12 +601,8 @@ public class FlowTypeValidatorTests
         Assert.Equal(expectedError, result?.Error);
     }
 
-    /// <summary>
-    /// Under FAPI 2.0 a response type the server does not support is answered with the unsupported_response_type RFC
-    /// 6749 section 4.1.2.1 reserves for it, not with the profile's refusal; a repeated code part is not the value code
-    /// the profile requires, and is refused by it even for a client registered for code, which that request matches
-    /// as a set.
-    /// </summary>
+    // RFC 6749 section 4.1.2.1 reserves unsupported_response_type for an unsupported value. A repeated code part
+    // is not the value code, so the profile refuses it even for a client registered for code.
     [Theory]
     [InlineData(new[] { "unknown" }, ErrorCodes.UnsupportedResponseType)]
     [InlineData(new[] { ResponseTypes.Code, "unknown" }, ErrorCodes.UnsupportedResponseType)]
@@ -862,13 +616,8 @@ public class FlowTypeValidatorTests
         Assert.Equal(expectedError, result?.Error);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2: the server "shall require the response_type value code id_token, or the
-    /// response_type value code in conjunction with the response_mode value jwt". Every other combination is
-    /// refused for a client held to that profile, and only those two pass. Code alone fails by its response mode, an
-    /// invalid_request (RFC 6749 section 4.1.2.1, "includes an invalid parameter value"); any other response type is
-    /// the unsupported_response_type that section names.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2: the server "shall require the response_type value code id_token, or the
+    // response_type value code in conjunction with the response_mode value jwt".
     [Theory]
     [InlineData(new[] { ResponseTypes.Code }, null, ErrorCodes.InvalidRequest)]
     [InlineData(new[] { ResponseTypes.Code }, ResponseModes.Query, ErrorCodes.InvalidRequest)]
@@ -893,10 +642,8 @@ public class FlowTypeValidatorTests
         Assert.Equal(expectedError, result?.Error);
     }
 
-    /// <summary>
-    /// Where both FAPI profiles hold the client, code with the JWT response mode is what remains: FAPI 2.0 refuses
-    /// code id_token, FAPI 1.0 Advanced refuses plain code, and neither refuses the other's answer.
-    /// </summary>
+    // Code with the JWT response mode is what both profiles leave: FAPI 2.0 refuses code id_token,
+    // and FAPI 1.0 Advanced refuses plain code.
     [Fact]
     public async Task ValidateAsync_BothFapiProfiles_AdmitCodeWithTheJwtResponseMode()
     {
@@ -910,12 +657,8 @@ public class FlowTypeValidatorTests
         Assert.Null(await _validator.ValidateAsync(fapi2Tenant, context));
     }
 
-    /// <summary>
-    /// FAPI 2.0 Message Signing section 5.4.1: the server shall "support, require use of, and issue signed
-    /// authorization responses via JWT Secured Authorization Response Mode for OAuth 2.0 [JARM]". Code in any JARM
-    /// mode passes; code in a plain mode, or with no mode, is refused; and code id_token, which the Security Profile
-    /// refuses, stays refused.
-    /// </summary>
+    // FAPI 2.0 Message Signing section 5.4.1: the server shall "support, require use of, and issue signed
+    // authorization responses via JWT Secured Authorization Response Mode for OAuth 2.0 [JARM]".
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2SignedAuthorizationResponses, ResponseModes.Jwt, null)]
     [InlineData(ClientSecurityProfile.Fapi2SignedAuthorizationResponses, ResponseModes.QueryJwt, null)]
@@ -941,9 +684,7 @@ public class FlowTypeValidatorTests
         Assert.Equal(expectedError, result?.Error);
     }
 
-    /// <summary>
-    /// Code id_token is refused under the signed-response profile, by the Security Profile it keeps.
-    /// </summary>
+    // The signed-response profile keeps the Security Profile, which refuses code id_token.
     [Fact]
     public async Task ValidateAsync_SignedAuthorizationResponses_RefusesCodeIdToken()
     {
@@ -958,12 +699,8 @@ public class FlowTypeValidatorTests
         Assert.Equal(ErrorCodes.UnauthorizedClient, result?.Error);
     }
 
-    /// <summary>
-    /// A native app is refused a response type without a code, or one with a token, even when its client lists it, as a client from the
-    /// host's own store may: RFC 8252 section 8.2 has the implicit flow NOT RECOMMENDED for native apps, since PKCE
-    /// cannot protect it, and RFC 9700 section 2.1.2 has the tokens issued at the token endpoint. One carrying a code
-    /// is served.
-    /// </summary>
+    // RFC 8252 section 8.2 has the implicit flow NOT RECOMMENDED for native apps and RFC 9700 section 2.1.2 prefers
+    // tokens from the token endpoint, so a client from a host's own store is refused too.
     [Theory]
     [InlineData(false, ResponseTypes.Token)]
     [InlineData(false, ResponseTypes.IdToken)]

@@ -17,12 +17,7 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the three SSF additions to the receiver profile: no "sub" (Section 4.1.2), the event
-/// bound to its stream's issuer (Section 4.1.6), and the discard of events whose subject
-/// carries an uninterpretable critical member (Section 3.6). Each step is driven through the
-/// same context contract the composed pipeline drives it through.
-/// </summary>
+// SSF additions to the receiver profile: Sections 4.1.2 (no "sub"), 4.1.6 (stream issuer), 3.6 (critical).
 public class SharedSignalsReceiverProfileTests
 {
     private const string StreamIssuer = "https://tr.example.com";
@@ -37,10 +32,7 @@ public class SharedSignalsReceiverProfileTests
         return builder.Build();
     }
 
-    /// <summary>
-    /// A context in the state the pipeline reaches after the signature step, which is where the
-    /// two trusted-claims steps under test declare they run.
-    /// </summary>
+    // The state the pipeline reaches after the signature step, where the trusted-claims steps run.
     private static SecurityEventTokenValidationContext TrustedContext(
         SecurityEventToken token,
         SecurityEventTokenValidationOptions options)
@@ -98,9 +90,8 @@ public class SharedSignalsReceiverProfileTests
     [Fact]
     public async Task StreamIssuer_OtherTrustedIssuer_IsRejected()
     {
-        // The issuer may well be on the receiver's allowlist; the SSF rule is narrower - the
-        // event must come from THE stream's issuer (Section 4.1.6), or events replay across
-        // streams.
+        // An allowlisted issuer is not enough: the event must come from THE stream's issuer (Section 4.1.6),
+        // or events replay across streams.
         var context = TrustedContext(
             BuildToken(), new SharedSignalsValidationOptions { StreamIssuer = "https://other.example.com" });
 

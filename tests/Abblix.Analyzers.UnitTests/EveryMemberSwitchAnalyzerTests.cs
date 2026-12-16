@@ -9,9 +9,6 @@ using Xunit;
 
 namespace Abblix.Analyzers.UnitTests;
 
-/// <summary>
-/// A switch on an enum of this compilation names every member, in an expression and in a statement alike.
-/// </summary>
 public class EveryMemberSwitchAnalyzerTests
 {
     private const string Level = "enum Level { Soft, Hard, Lifelong }\n";
@@ -65,7 +62,6 @@ public class EveryMemberSwitchAnalyzerTests
             new EveryMemberSwitchAnalyzer(),
             ("Service.g.cs", Level + "class A { string M(Level l) => l switch { Level.Soft => \"s\", _ => \"h\" }; }")));
 
-    /// <summary>A built neighbour of the same product is held to the rule, one of another product is not.</summary>
     [Theory]
     [InlineData("Acme.Domain", 1)]
     [InlineData("Other.Library", 0)]

@@ -15,11 +15,6 @@ using Xunit;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// Exercises the KV v2 wire contract of <see cref="KeyValueStore"/> against a stub transport: the cas=0 write
-/// that decides which pod mints a period, the losing side of that race, and the empty-ring and deleted-entry cases
-/// a running deployment meets.
-/// </summary>
 public sealed class KeyValueStoreTests : IDisposable
 {
     private readonly List<HttpClient> _httpClients = [];
@@ -35,8 +30,6 @@ public sealed class KeyValueStoreTests : IDisposable
     [Fact]
     public async Task AVaultThatCannotBeReachedIsReportedAsTemporaryHereToo()
     {
-        // The key ring rides the same transport as the custodian, so it gets the same reading of a request that
-        // never arrived. Without this row the classification is proven for one caller and assumed for the other.
         var handler = new StubHttpMessageHandler((_, _) => throw new HttpRequestException("no route to host"));
 
         await Assert.ThrowsAsync<KeyCustodianUnavailableException>(
@@ -88,9 +81,8 @@ public sealed class KeyValueStoreTests : IDisposable
     [Fact]
     public async Task TryAddAsync_ReportsLost_WhenAnotherPodTookThePeriod()
     {
-        // The winner wrote version 1, so our cas=0 write loses with this 400. Reading the entry back finds the
-        // winner's key, which is how a genuine race is told from a wedge: losing is routine, its key is as good
-        // as ours, and the caller drops what it generated.
+        // The winner wrote version 1, so our cas=0 write loses with a 400; reading the entry back tells a
+        // genuine race from a wedge.
         var handler = new StubHttpMessageHandler((request, _) => request.Method.Method switch
         {
             "POST" => StubHttpMessageHandler.Json(

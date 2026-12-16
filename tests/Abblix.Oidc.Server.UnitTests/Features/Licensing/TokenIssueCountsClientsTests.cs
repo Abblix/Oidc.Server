@@ -35,11 +35,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Licensing;
 
-/// <summary>
-/// A client is counted where a token is issued to it, by each kind of token and by the client id the token names: past
-/// the client limit by more than the margin, the next client is refused its token, whatever client settings the
-/// service is handed.
-/// </summary>
+// A client is counted by the id its token names, not by the client settings the service is handed
 [Collection(nameof(LicenseEnforcementTests))]
 public sealed class TokenIssueCountsClientsTests : IDisposable
 {
@@ -74,10 +70,6 @@ public sealed class TokenIssueCountsClientsTests : IDisposable
         Assert.Equal(LicenseRefusalReasons.ClientLimit, refusal.Reason);
     }
 
-    /// <summary>
-    /// Issues a token of <paramref name="kind"/> naming a client, through the service that issues it, handed the same
-    /// client settings each time.
-    /// </summary>
     private static Func<string, Task> Issuer(string kind)
     {
         var client = new ClientInfo("settings");

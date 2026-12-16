@@ -34,17 +34,8 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
 public partial class BackChannelAuthenticationGrantHandlerTests
 {
-    /// <summary>
-    /// A request that named an end user is not answered for anybody else, however it came to be marked
-    /// authenticated.
-    /// </summary>
-    /// <remarks>
-    /// This is the last point before an authorized grant is handed over, and the only one a host cannot
-    /// route around: the completion router stops ping and push delivering on their own, but a host that
-    /// writes <c>Authenticated</c> straight into the storage it also owns never passes through it, and the
-    /// client then simply polls. OpenID Connect Core 1.0 Section 3.1.2.2 forbids the reply either way - the
-    /// server "MUST NOT reply with an ID Token or Access Token for a different user".
-    /// </remarks>
+    // OpenID Connect Core 1.0 section 3.1.2.2: the server "MUST NOT reply with an ID Token or Access Token for a
+    // different user". A host writing Authenticated into its own storage bypasses the completion router.
     [Fact]
     public async Task AuthorizeAsync_WhenAuthenticatedUserIsNotTheOneRequested_ReturnsAccessDenied()
     {
@@ -75,14 +66,7 @@ public partial class BackChannelAuthenticationGrantHandlerTests
         _storage.Verify(s => s.TryRemoveAsync(It.IsAny<TenantDefinition>(), It.IsAny<string>()), Times.Never);
     }
 
-    /// <summary>
-    /// A request that named the end user who authenticated is answered normally.
-    /// </summary>
-    /// <remarks>
-    /// The control for <see cref="AuthorizeAsync_WhenAuthenticatedUserIsNotTheOneRequested_ReturnsAccessDenied"/>:
-    /// without it the same assertions would hold over a handler that refused every request carrying a name
-    /// at all.
-    /// </remarks>
+    // Control: a handler refusing every request that names a user would pass the refusal case alone.
     [Fact]
     public async Task AuthorizeAsync_WhenAuthenticatedUserIsTheOneRequested_ReturnsTheGrant()
     {
@@ -111,16 +95,8 @@ public partial class BackChannelAuthenticationGrantHandlerTests
         Assert.Equal(UserId, grant.AuthSession.Subject);
     }
 
-    /// <summary>
-    /// A grant whose session holds a level the request's essential <c>acr</c> does not accept is not
-    /// redeemed, and one at an accepted level is.
-    /// </summary>
-    /// <remarks>
-    /// The completion path judges the level too, but a host writing <c>Authenticated</c> straight into the
-    /// storage it owns never passes through it, and the client then simply polls. OpenID Connect Core 1.0
-    /// Section 5.5.1.1 makes an unmet essential <c>acr</c> a failed authentication attempt either way. The
-    /// accepted row is the control.
-    /// </remarks>
+    // OpenID Connect Core 1.0 section 5.5.1.1 fails an unmet essential acr. A host writing Authenticated into its
+    // storage never passes through the completion path that judges it.
     [Theory]
     [InlineData(StrongLevel, true)]
     [InlineData(WeakLevel, false)]
@@ -152,14 +128,8 @@ public partial class BackChannelAuthenticationGrantHandlerTests
         }
     }
 
-    /// <summary>
-    /// The level recorded on the stored request is the one judged, when the grant beside it no longer
-    /// carries the requirement.
-    /// </summary>
-    /// <remarks>
-    /// A host expressing partial consent replaces the grant's context, and one built with a constructor
-    /// carries no <c>claims</c>. Refused before the request is consumed, as every refusal here is.
-    /// </remarks>
+    // A host narrowing consent may replace the grant's context with one carrying no claims, so the level
+    // recorded on the request is what is judged.
     [Fact]
     public async Task AuthorizeAsync_WhenTheGrantNoLongerCarriesTheRequirement_JudgesTheRecordedLevel()
     {
@@ -210,15 +180,7 @@ public partial class BackChannelAuthenticationGrantHandlerTests
             Status = BackChannelAuthenticationStatus.Authenticated,
         };
 
-    /// <summary>
-    /// A long-polling wake-up is judged like any other redemption.
-    /// </summary>
-    /// <remarks>
-    /// The second of the two arms that hand a grant to a processor, reached when a client waiting on a
-    /// status change is woken by one. It duplicates the ordinary arm's comparison, and until this case
-    /// existed nothing drove it: every long-polling test leaves the request naming nobody, so the comparison
-    /// was skipped in the only suite that reaches this code at all.
-    /// </remarks>
+    // A long-polling wake-up hands the grant over on its own arm, so it is judged too.
     [Fact]
     public async Task LongPolling_WhenAuthenticatedUserIsNotTheOneRequested_ReturnsAccessDenied()
     {

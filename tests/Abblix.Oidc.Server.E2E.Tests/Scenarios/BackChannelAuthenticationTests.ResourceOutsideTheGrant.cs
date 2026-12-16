@@ -16,10 +16,6 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class BackChannelAuthenticationTests
 {
-    /// <summary>
-    /// A backchannel request authenticated for one resource refuses a token request naming another, alone or beside
-    /// it, as the token endpoint refuses it for every grant authorized before the token request.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

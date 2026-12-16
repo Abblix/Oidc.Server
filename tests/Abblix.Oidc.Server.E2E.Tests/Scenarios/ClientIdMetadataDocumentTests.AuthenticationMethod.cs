@@ -25,12 +25,8 @@ public partial class ClientIdMetadataDocumentTests
     private const string PublicSigningKeys =
         """{"keys":[{"kty":"EC","crv":"P-256","x":"MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4","y":"4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM","use":"sig","kid":"1"}]}""";
 
-    /// <summary>
-    /// Section 5 has the server "select one of the values ... that it supports", and a tenant listing no certificate
-    /// authority serves no client with tls_client_auth: the first declared method the tenant resolving the client admits
-    /// is chosen, tls_client_auth where the tenant lists an authority, the private key JWT declared after it where it
-    /// lists none.
-    /// </summary>
+    // Section 5: the server selects one declared method it supports; tls_client_auth only where the tenant
+    // lists an authority.
     [Theory]
     [InlineData(new[] { ClientAuthenticationMethods.TlsClientAuth, ClientAuthenticationMethods.PrivateKeyJwt }, true,
         ClientAuthenticationMethods.TlsClientAuth)]
@@ -52,10 +48,6 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(chosen, found.TokenEndpointAuthMethod);
     }
 
-    /// <summary>
-    /// A client declaring tls_client_auth and then none is held to none at a tenant listing no certificate authority,
-    /// and so goes without the grants kept for a client that authenticates itself.
-    /// </summary>
     [Fact]
     public async Task AClientLeftWithNone_GoesWithoutTheGrantsOfAClientAuthenticatingItself()
     {
@@ -75,10 +67,6 @@ public partial class ClientIdMetadataDocumentTests
         Assert.DoesNotContain(GrantTypes.ClientCredentials, found.EffectiveGrantTypes);
     }
 
-    /// <summary>
-    /// A document client is held to the grant types <see cref="ClientIdMetadataDocumentOptions.AllowedGrantTypes"/>
-    /// names, whether or not anybody may register a client, and takes the token settings the host gives new clients.
-    /// </summary>
     [Fact]
     public async Task ADocumentClient_UnderOpenRegistration_KeepsTheGrantsItsOptionsName_AndTakesTheNewClientTokenSettings()
     {
@@ -111,10 +99,6 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(refreshToken, found.RefreshToken);
     }
 
-    /// <summary>
-    /// With the default grant types for documents and for new clients, a client authenticating itself gets only the
-    /// grants of an interactive sign-in.
-    /// </summary>
     [Fact]
     public async Task ADocumentClient_WithoutGrantTypesNamedForDocuments_GetsOnlyTheSignInGrants()
     {
@@ -140,10 +124,6 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal([GrantTypes.AuthorizationCode, GrantTypes.RefreshToken], found.EffectiveGrantTypes);
     }
 
-    /// <summary>
-    /// A document client naming no resources gets the host's list for new clients, and none under the default empty
-    /// list, as a registered client does.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -163,10 +143,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(hostNamesOne, found.MayGetTokenFor(resource));
     }
 
-    /// <summary>
-    /// One document, fetched once, serves each tenant by what that tenant admits: a tenant admitting none of the
-    /// declared methods refuses the client, and the document is still held for a tenant admitting one.
-    /// </summary>
+    // One document is held for all tenants, and each judges it by the methods it admits.
     [Fact]
     public async Task ATenantAdmittingNoneOfTheMethods_RefusesTheClient_WhileAnotherServesIt()
     {
@@ -183,10 +160,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(1, _origin.RequestsTo(ClientId));
     }
 
-    /// <summary>
-    /// A tenant held to FAPI 2.0, which refuses a public client (FAPI 2.0 Security Profile section 5.3.2.1), holds a
-    /// document declaring none and the private key JWT to the latter, and refuses one declaring none alone.
-    /// </summary>
+    // FAPI 2.0 Security Profile section 5.3.2.1 refuses public clients, so none is never chosen there.
     [Theory]
     [InlineData(new[] { ClientAuthenticationMethods.None, ClientAuthenticationMethods.PrivateKeyJwt },
         ClientAuthenticationMethods.PrivateKeyJwt)]

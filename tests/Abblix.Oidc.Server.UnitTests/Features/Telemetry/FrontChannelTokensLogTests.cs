@@ -26,12 +26,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// The tokens the authorization endpoint hands out through the front channel are recorded at Information from the
-/// response the endpoint answers with, once it is encoded, under the implicit grant: a response carrying only a code
-/// records nothing, and nor does a response the encoder turned into an error, as one whose response JWT could not be
-/// built.
-/// </summary>
 public sealed class FrontChannelTokensLogTests : IDisposable
 {
     private const string ClientId = "front-channel-client";
@@ -122,10 +116,7 @@ public sealed class FrontChannelTokensLogTests : IDisposable
         Assert.Empty(Recorded);
     }
 
-    /// <summary>
-    /// The encoder answers a response whose response JWT cannot be built with unauthorized_client, so the tokens the
-    /// processor minted never reach the client and are not recorded as handed out.
-    /// </summary>
+    // The encoder answers a response JWT it cannot build with unauthorized_client, so the tokens never reach the client
     [Fact]
     public async Task AResponseTheEncoderTurnedIntoAnError_IsNotRecorded()
     {

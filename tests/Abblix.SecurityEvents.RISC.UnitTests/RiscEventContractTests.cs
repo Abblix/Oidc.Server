@@ -13,11 +13,7 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.RISC.UnitTests;
 
-/// <summary>
-/// Pins the dictionary's contract rather than any one figure: the registration teaches the
-/// registry all fourteen event types at once - the deprecated one included, since receivers
-/// still meet it on the wire - and both dictionaries compose on one registry.
-/// </summary>
+// The deprecated event type is registered too, since receivers still meet it on the wire.
 public class RiscEventContractTests
 {
     [Fact]

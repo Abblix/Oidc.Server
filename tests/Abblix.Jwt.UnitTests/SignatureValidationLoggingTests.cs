@@ -13,10 +13,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// A signed token's key identifier is the sender's text and is read before the signature is checked, so it reaches
-/// the record only through <see cref="Sanitized"/>.
-/// </summary>
+// A key identifier is the sender's text, read before the signature is checked, so it is logged sanitized.
 public class SignatureValidationLoggingTests
 {
     [Fact]

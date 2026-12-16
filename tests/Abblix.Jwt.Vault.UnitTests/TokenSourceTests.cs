@@ -13,12 +13,7 @@ using Xunit;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// Refresh-on-use, on a fake clock that only ever answers "what time is it" - there are no timers to
-/// race. The case the design centers on is the max-TTL ceiling: renewal there does not fail, it
-/// succeeds with a shrinking lease, so the source must log in afresh the moment the lease stops
-/// extending, while the old token is still valid.
-/// </summary>
+// The fake clock only answers what time it is: there are no timers to race.
 public sealed class TokenSourceTests : IDisposable
 {
     private readonly FakeTimeProvider _clock = new();
@@ -104,11 +99,6 @@ public sealed class TokenSourceTests : IDisposable
         Assert.Equal(0, _renewals);
     }
 
-    /// <summary>
-    /// Inside the grace window the caller is not made to pay for the refresh: the still-valid token is
-    /// served at once, the renewal happens alongside, and the next caller sees its result. The renewal
-    /// carries exactly the token being renewed.
-    /// </summary>
     [Fact]
     public async Task InsideGrace_ServesTheOldTokenAtOnce_AndRenewsAlongside()
     {
@@ -122,16 +112,12 @@ public sealed class TokenSourceTests : IDisposable
         var served = await source.GetTokenAsync(TestContext.Current.CancellationToken);
         Assert.Equal("s.minted-1", served);
 
-        // The refresh ran alongside (the stub answers synchronously) and renewed, not re-logged-in.
+        // The stub answers synchronously, so the refresh that ran alongside has already finished.
         Assert.Equal(1, Volatile.Read(ref _renewals));
         Assert.Equal(1, Volatile.Read(ref _logins));
         Assert.Equal("s.minted-1", _renewedTokenSeen);
     }
 
-    /// <summary>
-    /// Before the refresh point nothing happens at all: no renewal, no login, no Vault traffic. This
-    /// is what catches a regression to refreshing eagerly on every request.
-    /// </summary>
     [Fact]
     public async Task BeforeGrace_MakesNoVaultCalls()
     {
@@ -162,10 +148,8 @@ public sealed class TokenSourceTests : IDisposable
         Assert.Equal(0, _renewals);
     }
 
-    /// <summary>
-    /// The max-TTL ceiling: the renewal succeeds but returns less than a login grants, so the source
-    /// logs in immediately - the renewal bought the time in which the login runs.
-    /// </summary>
+    // At the max-TTL ceiling renewal does not fail, it returns less than a login grants, so the source logs in
+    // while the old token is still valid.
     [Fact]
     public async Task WhenTheLeaseStopsExtending_LogsInAtOnce()
     {
@@ -177,8 +161,6 @@ public sealed class TokenSourceTests : IDisposable
         var served = await source.GetTokenAsync(TestContext.Current.CancellationToken);
         Assert.Equal("s.minted-1", served);
 
-        // The refresh saw the shrunken lease and went straight to login; the next call serves the
-        // fresh token.
         Assert.Equal(1, _renewals);
         Assert.Equal(2, _logins);
         Assert.Equal("s.minted-2", await source.GetTokenAsync(TestContext.Current.CancellationToken));
@@ -199,10 +181,7 @@ public sealed class TokenSourceTests : IDisposable
         Assert.Equal(2, _logins);
     }
 
-    /// <summary>
-    /// A batch token says so at login: renewal is never attempted, and the refresh goes straight to a
-    /// fresh login.
-    /// </summary>
+    // A Vault batch token cannot be renewed and says so at login.
     [Fact]
     public async Task NonRenewableToken_IsNeverRenewed_OnlyReplaced()
     {
@@ -217,10 +196,6 @@ public sealed class TokenSourceTests : IDisposable
         Assert.Equal(2, _logins);
     }
 
-    /// <summary>
-    /// A failed login opens a backoff window: inside it callers fail fast - null token, no Vault
-    /// traffic - instead of hammering a Vault that is down; past it the next caller retries.
-    /// </summary>
     [Fact]
     public async Task FailedLogin_OpensABackoffWindow_ThenTheNextCallerRetries()
     {
@@ -239,10 +214,7 @@ public sealed class TokenSourceTests : IDisposable
         Assert.Equal(2, _logins);
     }
 
-    /// <summary>
-    /// A token without an expiry is served forever and never refreshed - re-logging in on a schedule
-    /// would only hammer Vault for a token that cannot get any fresher.
-    /// </summary>
+    // Logging in again on a schedule would only hammer Vault for a token that cannot get any fresher.
     [Fact]
     public async Task NonExpiringToken_IsServedForever_WithoutRefreshes()
     {
@@ -258,10 +230,6 @@ public sealed class TokenSourceTests : IDisposable
         Assert.Equal(0, _renewals);
     }
 
-    /// <summary>
-    /// Two callers arriving with no token share one login: the second waits on the first's refresh
-    /// task rather than starting a competing one.
-    /// </summary>
     [Fact]
     public async Task ConcurrentFirstCallers_ShareOneLogin()
     {

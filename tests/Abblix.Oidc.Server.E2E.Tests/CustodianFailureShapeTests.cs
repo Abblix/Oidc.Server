@@ -19,18 +19,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests;
 
-/// <summary>
-/// What a caller is told when the keys the server signs with cannot be reached. The two adapters answer the same
-/// request, so they owe the same answer: a host that swaps one for the other and finds its clients behaving
-/// differently has been given a difference nobody chose. This file is compiled into both suites and binds to
-/// whichever host factory the project supplies, so the two cannot drift apart by an edit to one of them.
-/// </summary>
+// Compiled into both adapter suites, so their answers cannot drift apart.
 public sealed class CustodianFailureShapeTests
 {
-    /// <summary>
-    /// A custodian that refuses, naming the key that was asked for so a test can tell which enumeration the
-    /// response came from.
-    /// </summary>
+    // The refusal names the key asked for, so a test can tell which enumeration it came from.
     private sealed class FailingCustodian(Func<string, Exception> failure) : IKeyCustodian
     {
         public Task<byte[]> SignAsync(
@@ -62,10 +54,6 @@ public sealed class CustodianFailureShapeTests
         }
     }
 
-    /// <summary>
-    /// A client of the test host whose tenant keeps its keys in a custodian that refuses as
-    /// <paramref name="failure"/> says.
-    /// </summary>
     private static HttpClient ClientWhoseKeysFail(TestFactory factory, Func<string, Exception> failure)
         => factory
             .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -153,12 +141,7 @@ public sealed class CustodianFailureShapeTests
         Assert.DoesNotContain(nameof(KeyCustodianFailedException), body);
     }
 
-    /// <summary>
-    /// The control. Without it <see cref="AnUnavailableCustodianAnswers503WithRetryAfter"/>,
-    /// <see cref="ACustodianFailureThatWillNotClearAnswers500"/> and
-    /// <see cref="NeitherAnswerCarriesTheExceptionText"/> pass on a server that refuses everything, which is
-    /// exactly the change somebody might make while trying to satisfy them.
-    /// </summary>
+    // Control: without it the failure tests pass on a server that refuses everything.
     [Fact]
     public async Task AHealthyProviderStillPublishesItsKeys()
     {

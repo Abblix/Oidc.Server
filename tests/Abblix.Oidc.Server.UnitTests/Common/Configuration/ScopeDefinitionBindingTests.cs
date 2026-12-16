@@ -13,20 +13,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// Pins the property that lets a host keep its scope registry in configuration: every entry binds,
-/// whatever its claim list looks like. The configuration binder constructs a positional record
-/// through its constructor and silently drops an element whose collection parameter is absent or
-/// empty from the source, so this only holds while <see cref="ScopeDefinition"/> exposes a
-/// parameterless constructor with settable properties.
-/// </summary>
+// The binder builds a positional record through its constructor and silently drops an element whose
+// collection parameter is absent or empty, so ScopeDefinition needs a parameterless constructor.
 public class ScopeDefinitionBindingTests
 {
-    /// <summary>
-    /// A scope with claims, a scope with an explicitly empty claim list, and a scope that does not
-    /// mention claims at all must each survive binding. The last two are the common shape of an
-    /// API scope, which authorizes access to a resource and has nothing to say about the user.
-    /// </summary>
     [Fact]
     public void Bind_ScopeWithoutClaimTypes_IsNotDropped()
     {
@@ -64,10 +54,7 @@ public class ScopeDefinitionBindingTests
             });
     }
 
-    /// <summary>
-    /// The positional constructor and deconstruction stay available: every existing call site
-    /// builds a definition as <c>new("scope", "claim")</c>, and the shape must keep compiling.
-    /// </summary>
+    // Call sites build definitions as new("scope", "claim"), so that shape must keep compiling.
     [Fact]
     public void PositionalConstruction_AndDeconstruction_KeepWorking()
     {

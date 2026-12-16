@@ -11,11 +11,7 @@ using Xunit;
 
 namespace Abblix.Jwt.Azure.UnitTests;
 
-/// <summary>
-/// The SDK names each JOSE algorithm maps to. The tables behind <see cref="KeyVaultAlgorithms"/> are held
-/// complete here: every recognized algorithm is either mapped to the SDK value of the same name or named below as
-/// one the vault is not asked to perform, so an algorithm added to a catalog fails until somebody decides which.
-/// </summary>
+// Every recognized algorithm is mapped or named here, so one added to a catalog fails until it is decided.
 public class KeyVaultAlgorithmsTests
 {
     private static readonly string[] AlgorithmsVaultDoesNotSign =

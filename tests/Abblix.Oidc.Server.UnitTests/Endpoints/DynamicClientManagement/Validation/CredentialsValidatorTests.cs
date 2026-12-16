@@ -20,13 +20,10 @@ public class CredentialsValidatorTests
 {
     private readonly CredentialsValidator _validator = new();
 
-    /// <summary>What a client_secret_basic or client_secret_post registration stores: the hash alone.</summary>
     private static readonly ClientSecret HashOnly = new() { Sha512Hash = new byte[64] };
 
-    /// <summary>What a client_secret_jwt registration stores: the value, and the hash beside it.</summary>
     private static readonly ClientSecret ValueAndHash = new() { Value = "secret", Sha512Hash = new byte[64] };
 
-    /// <summary>What a registration stores: the hash, and the secret encrypted beside it.</summary>
     private static readonly ClientSecret EncryptedAndHash = new() { EncryptedValue = [1, 2, 3], Sha512Hash = new byte[64] };
 
     public enum StoredSecret
@@ -58,16 +55,8 @@ public class CredentialsValidatorTests
             },
         };
 
-    /// <summary>
-    /// RFC 7592 section 2.2 replaces the metadata but not the secret ("The client MUST NOT be allowed to overwrite its
-    /// existing client secret with its own chosen value", and this server issues none on update), so the client keeps
-    /// the secrets it holds. An update moving it to a method those secrets cannot serve would leave it unable to
-    /// authenticate: client_secret_jwt signs with the secret's value, which a hash cannot give back, and
-    /// client_secret_basic and client_secret_post compare against a stored hash, which a client issued no secret does
-    /// not have. Such a value is invalid, and "If the client attempts to set an invalid metadata field and the
-    /// authorization server does not set a default value, the authorization server responds with an error as described
-    /// in [RFC7591]": invalid_client_metadata.
-    /// </summary>
+    // This server issues no secret on an RFC 7592 update, so a method the held secrets cannot serve is invalid:
+    // client_secret_jwt signs with the secret's value, client_secret_basic and post compare against a stored hash.
     [Theory]
     [InlineData(ClientAuthenticationMethods.ClientSecretJwt, StoredSecret.HashOnly)]
     [InlineData(ClientAuthenticationMethods.ClientSecretJwt, StoredSecret.None)]
@@ -81,11 +70,7 @@ public class CredentialsValidatorTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
     }
 
-    /// <summary>
-    /// The control of the rows above: a secret registered for client_secret_jwt keeps its hash beside its value, so it
-    /// serves client_secret_basic and client_secret_post as well; a hash serves those two; and a method that reads no
-    /// secret needs none.
-    /// </summary>
+    // The controls: a method whose secret is held is accepted, and a method reading no secret needs none.
     [Theory]
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic, StoredSecret.ValueAndHash)]
     [InlineData(ClientAuthenticationMethods.ClientSecretPost, StoredSecret.ValueAndHash)]
@@ -101,9 +86,7 @@ public class CredentialsValidatorTests
         Assert.Null(await _validator.ValidateAsync(SingleIssuer.Tenant, UpdateTo(method, stored)));
     }
 
-    /// <summary>
-    /// A new registration is issued the secret its method needs, so it is not judged by stored secrets.
-    /// </summary>
+    // A new registration is issued the secret its method needs, so it is not judged by stored secrets.
     [Fact]
     public async Task RegistrationForASecretMethod_IsAccepted()
     {

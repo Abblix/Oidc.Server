@@ -25,17 +25,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// A host that registers its own response formatter under the shared generic contract before adding the Minimal API
-/// adapter keeps it: the adapter adds its default only where no formatter is registered yet. A formatter closed
-/// over a result type Minimal API never resolves is refused rather than left unused.
-/// </summary>
 public class HostFormatterRegistrationTests
 {
-    /// <summary>
-    /// Every shared formatter contract closed over the Minimal API result type, except the two the adapter decorates,
-    /// whose resolved instance is the adapter's decorator around whichever formatter is registered.
-    /// </summary>
+    // The two contracts the adapter decorates are left out: their resolved instance is the adapter's
+    // decorator around whichever formatter is registered.
     public static TheoryData<Type> UndecoratedContracts()
     {
         Type[] decorated = [typeof(IEndSessionResponseFormatter<>), typeof(ICheckSessionResponseFormatter<>)];
@@ -44,7 +37,6 @@ public class HostFormatterRegistrationTests
             .Select(contract => contract.MakeGenericType(typeof(IResult))));
     }
 
-    /// <summary>Every shared formatter contract closed over a result type Minimal API endpoints never return.</summary>
     public static TheoryData<Type> ContractsClosedOverAnotherResult()
         => new(SharedContracts().Select(contract => contract.MakeGenericType(typeof(ActionResult))));
 

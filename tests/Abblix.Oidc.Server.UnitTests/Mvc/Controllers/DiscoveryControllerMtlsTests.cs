@@ -21,10 +21,6 @@ using EndpointResponse = Abblix.Oidc.Server.Endpoints.Configuration.Interfaces.C
 
 namespace Abblix.Oidc.Server.UnitTests.Mvc.Controllers;
 
-/// <summary>
-/// Unit tests for <see cref="ConfigurationResponseFormatter"/> verifying RFC 8705
-/// mTLS endpoint aliases computed from the issuer's mutual TLS host.
-/// </summary>
 public class DiscoveryControllerMtlsTests
 {
     private readonly Mock<IOptionsSnapshot<OidcOptions>> _optionsMock;
@@ -62,11 +58,7 @@ public class DiscoveryControllerMtlsTests
             SingleIssuer.AccessorOf(() => _issuer));
     }
 
-    /// <summary>
-    /// The smallest handler output the formatter will accept: the four members OpenID Connect Discovery 1.0
-    /// section 3 marks REQUIRED, and nothing else. These tests are about mTLS aliases, so every other field is
-    /// left absent on purpose - which is now expressible, because absent and empty are different states.
-    /// </summary>
+    // Only the members OpenID Connect Discovery 1.0 section 3 marks REQUIRED, the rest left absent on purpose
     private static ConfigurationResponse MinimalResponse() => new()
     {
         Issuer = new Uri("https://example.com"),
@@ -81,32 +73,23 @@ public class DiscoveryControllerMtlsTests
         return Assert.IsType<ModelResponse>(result.Value);
     }
 
-    /// <summary>
-    /// Verifies no mTLS aliases when no MtlsBaseUri is configured.
-    /// </summary>
     [Fact]
     public async Task ConfigurationAsync_WithNoMtlsConfiguration_ShouldNotIncludeMtlsAliases()
     {
-        // Arrange - base response without URLs (simulating handler output)
         var baseResponse = MinimalResponse();
 
-        // Act
         var result = await FormatAsync(baseResponse);
 
-        // Assert
         Assert.Null(result.MtlsEndpointAliases);
     }
 
-    /// <summary>
-    /// A document fetched on the mutual-TLS host names the ordinary endpoints on the issuer's host, so a client
-    /// without a certificate that follows it is not sent to the host demanding one; the aliases stay on the
-    /// mutual-TLS host.
-    /// </summary>
+    // A client without a certificate follows the ordinary endpoints, so a document fetched on the mutual TLS host names
+    // them on the issuer's host and keeps only the aliases on the mutual TLS one
     [Theory]
     [InlineData("https://mtls.example.com", "https://mtls.example.com/token")]
-    [InlineData("https://mtls.example.com", "https://mtls.example.com:8443/token")] // another port, the same host
-    [InlineData("https://mtls.example.com", "https://mtls.example.com./token")] // the fully qualified form
-    [InlineData("https://мтлс.example.com", "https://xn--k1abqc.example.com/token")] // the ASCII form of the name
+    [InlineData("https://mtls.example.com", "https://mtls.example.com:8443/token")]
+    [InlineData("https://mtls.example.com", "https://mtls.example.com./token")]
+    [InlineData("https://мтлс.example.com", "https://xn--k1abqc.example.com/token")]
     public async Task ADocumentFetchedOnTheMutualTlsHost_NamesTheOrdinaryEndpointsOnTheIssuersHost(
         string mtlsBaseUri,
         string resolved)
@@ -121,12 +104,8 @@ public class DiscoveryControllerMtlsTests
         Assert.Equal(new Uri(new Uri(mtlsBaseUri), "/token"), result.MtlsEndpointAliases?.TokenEndpoint);
     }
 
-    /// <summary>
-    /// An endpoint's path is kept exactly as resolved on whichever host it is moved to: a path opening with an empty
-    /// segment, which no tenant's issuer can give it since such an issuer is refused, still stays a path rather than
-    /// naming a host, and an escaped character stays escaped, so the alias and the ordinary endpoint reach the
-    /// address the tenant is resolved at.
-    /// </summary>
+    // A resolved path is kept as is on the host the endpoint is moved to: a leading empty segment stays a path rather
+    // than naming a host, and an escaped character stays escaped
     [Theory]
     [InlineData("https://example.com//t1/token", "https://mtls.example.com//t1/token", "https://example.com//t1/token")]
     [InlineData("https://mtls.example.com//t1/token", "https://mtls.example.com//t1/token", "https://example.com//t1/token")]
@@ -146,21 +125,14 @@ public class DiscoveryControllerMtlsTests
         Assert.Equal(ordinary, result.TokenEndpoint?.OriginalString);
     }
 
-    /// <summary>
-    /// Verifies mTLS aliases are auto-computed when only MtlsBaseUri is configured.
-    /// Tests RFC 8705 auto-computation feature.
-    /// </summary>
     [Fact]
     public async Task ConfigurationAsync_WithMtlsBaseUriOnly_ShouldAutoComputeAliases()
     {
-        // Arrange
         _issuer.MtlsBaseUri = new Uri("https://mtls.example.com");
         var baseResponse = MinimalResponse();
 
-        // Act
         var result = await FormatAsync(baseResponse);
 
-        // Assert
         Assert.NotNull(result.MtlsEndpointAliases);
         Assert.Equal(new Uri("https://mtls.example.com/token"), result.MtlsEndpointAliases.TokenEndpoint);
         Assert.Equal(new Uri("https://mtls.example.com/revocation"), result.MtlsEndpointAliases.RevocationEndpoint);
@@ -168,10 +140,7 @@ public class DiscoveryControllerMtlsTests
         Assert.Equal(new Uri("https://mtls.example.com/userinfo"), result.MtlsEndpointAliases.UserInfoEndpoint);
     }
 
-    /// <summary>
-    /// A document naming no endpoint, with every endpoint disabled or with endpoint paths hidden, carries no alias
-    /// block, since an alias block names one or more endpoints (RFC 8705 section 5).
-    /// </summary>
+    // RFC 8705 section 5: an alias block names one or more endpoints, so a document naming none carries no block
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -188,62 +157,42 @@ public class DiscoveryControllerMtlsTests
         Assert.Null(result.MtlsEndpointAliases);
     }
 
-    /// <summary>
-    /// Verifies mTLS port and scheme are preserved from base URI.
-    /// </summary>
     [Fact]
     public async Task ConfigurationAsync_WithMtlsBaseUriDifferentPort_ShouldPreservePort()
     {
-        // Arrange
         _issuer.MtlsBaseUri = new Uri("https://mtls.example.com:8443");
         var baseResponse = MinimalResponse();
 
-        // Act
         var result = await FormatAsync(baseResponse);
 
-        // Assert
         Assert.NotNull(result.MtlsEndpointAliases);
         Assert.Equal(new Uri("https://mtls.example.com:8443/token"), result.MtlsEndpointAliases.TokenEndpoint);
         Assert.Equal(8443, result.MtlsEndpointAliases.TokenEndpoint!.Port);
     }
 
-    /// <summary>
-    /// Verifies the RFC 8705 section 3.3 tls_client_certificate_bound_access_tokens flag surfaces in the
-    /// formatted discovery document when the handler advertised support.
-    /// </summary>
+    // RFC 8705 section 3.3 discovery flag
     [Fact]
     public async Task ConfigurationAsync_WithCertificateBoundTokensSupported_ShouldSurfaceFlag()
     {
-        // Arrange
         var baseResponse = MinimalResponse() with { TlsClientCertificateBoundAccessTokens = true };
 
-        // Act
         var result = await FormatAsync(baseResponse);
 
-        // Assert
         Assert.True(result.TlsClientCertificateBoundAccessTokens);
     }
 
-    /// <summary>
-    /// Verifies the flag is omitted (null) when the provider does not advertise certificate-bound
-    /// token support, so the discovery document carries no misleading "false".
-    /// </summary>
     [Fact]
     public async Task ConfigurationAsync_WithoutCertificateBoundTokens_ShouldOmitFlag()
     {
-        // Arrange
         var baseResponse = MinimalResponse();
 
-        // Act
         var result = await FormatAsync(baseResponse);
 
-        // Assert
         Assert.Null(result.TlsClientCertificateBoundAccessTokens);
     }
 
     private void SetupEndpointResolver()
     {
-        // Setup endpoint resolver to return predictable URIs
         _endpointResolverMock
             .Setup(x => x.Resolve(OidcEndpoints.Token))
             .Returns(new Uri("https://example.com/token"));

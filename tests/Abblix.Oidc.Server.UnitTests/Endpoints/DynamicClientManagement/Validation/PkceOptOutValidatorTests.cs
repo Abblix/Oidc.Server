@@ -16,10 +16,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// RFC 8252 section 8.1: "Authorization servers SHOULD reject authorization requests from native apps that don't use
-/// PKCE", so a registration turning PKCE off is refused for a native app and for a client with no credentials.
-/// </summary>
+// RFC 8252 section 8.1: servers SHOULD reject native apps that do not use PKCE, so turning PKCE off is refused
+// for a native app and for a client with no credentials
 public class PkceOptOutValidatorTests
 {
     private readonly PkceOptOutValidator _validator = new();

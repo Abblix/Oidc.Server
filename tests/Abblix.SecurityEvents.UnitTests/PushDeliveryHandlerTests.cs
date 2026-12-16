@@ -13,12 +13,6 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Pins the push intake core (RFC 8935 Sections 2.1-2.4): what earns the empty 202, what earns
-/// the 400 with a registry-coded body, and the order - validation decides before the replay
-/// cache is asked, the sink consumes only what both let through, and a redelivery is
-/// acknowledged without re-processing.
-/// </summary>
 public class PushDeliveryHandlerTests
 {
     private const string SetMediaType = "application/secevent+jwt";
@@ -156,9 +150,7 @@ public class PushDeliveryHandlerTests
         Assert.Same(token, Assert.Single(sink.Consumed).Token);
     }
 
-    /// <summary>
-    /// A line break a transmitter ends the body with is not part of the SET, so the token is validated without it.
-    /// </summary>
+    // A line break a transmitter ends the body with is not part of the SET.
     [Theory]
     [InlineData("\n")]
     [InlineData("\r\n")]
@@ -195,9 +187,8 @@ public class PushDeliveryHandlerTests
     [Fact]
     public async Task UntrackableEnvelope_WithReplayCache_FailsClosed()
     {
-        // The default profile requires "iss", "jti" and "iat" (RFC 8417 Section 2.2), so this
-        // token can only come from a weakened profile - and a token replay accounting cannot
-        // track must not slip past it. The safe direction is rejection, not consumption.
+        // The default profile requires "jti" (RFC 8417 Section 2.2), so only a weakened one yields this token, and
+        // a token that replay accounting cannot track must be rejected rather than consumed.
         var jtiless = new SecurityEventToken(new Abblix.Jwt.JsonWebToken
         {
             Payload = { Issuer = "https://tr.example.com" },
@@ -217,11 +208,8 @@ public class PushDeliveryHandlerTests
         Assert.Empty(sink.Consumed);
     }
 
-    /// <summary>
-    /// A redelivery earns the same 202 and reaches the sink again: RFC 8935 Section 2 lets a
-    /// transmitter redeliver regardless of earlier responses, and the sink's own contract requires
-    /// it to be idempotent.
-    /// </summary>
+    // RFC 8935 Section 2 lets a transmitter redeliver regardless of earlier responses, and the sink's own contract
+    // requires it to be idempotent.
     [Fact]
     public async Task Redelivery_IsAcknowledged()
     {
@@ -242,16 +230,8 @@ public class PushDeliveryHandlerTests
         Assert.Equal(2, sink.Consumed.Count);
     }
 
-    /// <summary>
-    /// The case the ordering exists for: a delivery the sink refused must reach the sink again
-    /// when the transmitter retries it.
-    /// </summary>
-    /// <remarks>
-    /// Reserving before the sink made this the one path that loses a security event outright while
-    /// reporting success - the refusal left a reservation standing, and the retry was answered 202
-    /// without the sink ever seeing the event. Both halves are asserted: the retry is consumed,
-    /// and it is answered by what the sink says rather than by what the cache remembers.
-    /// </remarks>
+    // Reserving before the sink would lose a refused event while reporting success: the retry would be answered 202
+    // without the sink ever seeing it.
     [Fact]
     public async Task ADeliveryTheSinkRefused_IsConsumedAgain_WhenTheTransmitterRetries()
     {

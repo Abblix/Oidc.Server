@@ -12,11 +12,7 @@ using System.Text;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// A scripted HTTP handler for driving the receiver clients: answers each request with the next
-/// enqueued response and records what was asked - method, address and body - since the request
-/// content is gone once the client disposes the message.
-/// </summary>
+// The body is recorded as text because the request content is gone once the client disposes the message.
 internal sealed class StubHttpHandler : HttpMessageHandler
 {
     private readonly Queue<(HttpStatusCode Status, string? Json, string MediaType)> _responses = new();

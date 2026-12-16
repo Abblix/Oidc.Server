@@ -16,23 +16,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// Shared driver/assert helpers for the RFC 9449 DPoP scenario classes. The DPoP
-/// suite is split by RFC section into <see cref="DPoPTests"/> (token endpoint, section 6),
-/// <see cref="DPoPRefreshTests"/> (refresh-token rebinding, section 5) and
-/// <see cref="DPoPUserInfoTests"/> (resource access, section 9) so each runs as its own
-/// parallel xunit collection; this non-test base keeps the PAR -> /authorize ->
-/// /token choreography and the <c>cnf.jkt</c> assertions in one place. Helpers are
-/// <c>protected static</c> - section-specific helpers live on the concrete classes.
-/// </summary>
 public abstract class DPoPTestBase(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// Drives PAR -> /authorize -> /token with optional DPoP proofs on PAR and token.
-    /// Returns the parsed token response on the success path; throws on any non-success
-    /// HTTP status -- callers expecting a token-endpoint error use the *ExpectingError*
-    /// variant.
-    /// </summary>
     protected static async Task<JsonObject> DriveParAuthorizeTokenAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -51,12 +36,7 @@ public abstract class DPoPTestBase(TestFactory factory) : TestBase(factory)
         return JsonNode.Parse(await tokenResponse.Content.ReadAsStringAsync())!.AsObject();
     }
 
-    /// <summary>
-    /// Same flow as <see cref="DriveParAuthorizeTokenAsync"/> but expects the /token
-    /// call to fail; returns the error code from the response body. PAR and /authorize
-    /// are still expected to succeed -- if they don't, the test fails loudly so the
-    /// scenario doesn't silently green-pass on a wrong-stage rejection.
-    /// </summary>
+    // PAR and /authorize still have to succeed, so a rejection at the wrong stage cannot pass the test.
     protected static async Task<string> DriveParAuthorizeTokenExpectingErrorAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -75,13 +55,6 @@ public abstract class DPoPTestBase(TestFactory factory) : TestBase(factory)
         return body[ErrorResponse.Parameters.Error]!.GetValue<string>();
     }
 
-    /// <summary>
-    /// Pushes a PAR request, retrieves the resulting <c>request_uri</c>, drives /authorize
-    /// to consume it, and returns the issued auth code paired with the PKCE verifier so a
-    /// caller can complete the flow at /token. Shared bootstrap for the success and
-    /// expecting-error driver variants - keeps the PAR + /authorize choreography in one
-    /// place even though the two callers diverge on /token-stage expectations.
-    /// </summary>
     protected static async Task<(string Verifier, string Code)> PerformParAndAuthorizeAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -126,7 +99,6 @@ public abstract class DPoPTestBase(TestFactory factory) : TestBase(factory)
             [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
             [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
         };
-        // Public clients (TokenEndpointAuthMethod = none) supply no client_secret.
         if (clientSecret is not null)
             form[ClientRequest.Parameters.ClientSecret] = clientSecret;
         return await FormPostHelpers.PostFormAsync(client, discovery.PushedAuthorizationRequestEndpoint!, form, proofJwt);

@@ -18,10 +18,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Constants;
 
-/// <summary>
-/// Which of this server's own tokens the shared sets of accepted types let through the real JWT validator, for the
-/// places that read a token of this server back.
-/// </summary>
 public class JwtTypesTests
 {
     private static readonly IServiceProvider Jwt = BuildJwtServices();
@@ -41,10 +37,8 @@ public class JwtTypesTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// An ID token this server issues carries no type, and one issued by an earlier version carries the generic
-    /// <c>JWT</c>; a session that began before an upgrade still ends with its own ID token as the hint.
-    /// </summary>
+    // An ID token from an earlier version carries the generic JWT type, and a session begun before an
+    // upgrade still ends with its own ID token as the hint.
     [Theory]
     [InlineData(null)]
     [InlineData(JsonWebTokenTypes.Jwt)]
@@ -55,10 +49,8 @@ public class JwtTypesTests
         Assert.True(result.TryGetSuccess(out _), $"An ID token typed '{type}' was refused: {result}");
     }
 
-    /// <summary>
-    /// Every other token this server issues carries a type of its own, and each is refused, so none of them is
-    /// taken back as an ID token (RFC 8725 Section 3.11).
-    /// </summary>
+    // RFC 8725 section 3.11: every other token carries a type of its own, so none is taken back as an
+    // ID token.
     [Theory]
     [InlineData(JsonWebTokenTypes.AccessToken)]
     [InlineData(JwtTypes.RefreshToken)]
@@ -74,10 +66,8 @@ public class JwtTypesTests
         Assert.Equal(JwtError.InvalidTokenType, error.Error);
     }
 
-    /// <summary>
-    /// The introspection and revocation endpoints read back access and refresh tokens, which RFC 7662 and RFC 7009
-    /// cover, and the registration and initial access tokens this server issues too.
-    /// </summary>
+    // RFC 7662 and RFC 7009 cover access and refresh tokens; registration and initial access tokens
+    // are read back too.
     [Theory]
     [InlineData(JsonWebTokenTypes.AccessToken)]
     [InlineData(JwtTypes.RefreshToken)]
@@ -90,9 +80,6 @@ public class JwtTypesTests
         Assert.True(result.TryGetSuccess(out _), $"A token typed '{type}' was refused: {result}");
     }
 
-    /// <summary>
-    /// An ID token, which carries no type, and the other tokens this server signs are refused there.
-    /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData(JsonWebTokenTypes.Jwt)]

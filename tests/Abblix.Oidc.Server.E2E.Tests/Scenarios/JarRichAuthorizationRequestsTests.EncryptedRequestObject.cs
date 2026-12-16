@@ -22,17 +22,10 @@ using ConfigurationMembers = Abblix.Oidc.Server.Model.ConfigurationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// A request object encrypted to the server (RFC 9101 section 6.1) can be encrypted only under an algorithm one of
-/// the tenant's own published encryption keys opens, and the discovery document lists exactly those, so what it
-/// promises a client is what the server accepts.
-/// </remarks>
+// RFC 9101 section 6.1: an encrypted request object is accepted only under an algorithm a published
+// tenant key opens, and discovery lists exactly those.
 public partial class JarRichAuthorizationRequestsTests
 {
-    /// <summary>
-    /// A tenant whose only encryption key declares RSA-OAEP-256 lists that algorithm alone, accepts a request object
-    /// encrypted under it, and refuses one encrypted to the same key under RSA-OAEP, which the document does not list.
-    /// </summary>
     [Fact]
     public async Task EncryptedRequestObject_IsAcceptedUnderTheListedAlgorithmOnly()
     {
@@ -64,12 +57,8 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, error[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// RFC 9101 section 10.5: a client registered with require_signed_request_object committed to signed request
-    /// objects, so a request object encrypted to the server without being signed - its claims set as the JWE plaintext
-    /// (RFC 7519 section 3) - is refused as invalid_request_object, while the same parameters signed then encrypted are
-    /// accepted.
-    /// </summary>
+    // RFC 9101 section 10.5: a client with require_signed_request_object is refused an encrypted but
+    // unsigned object, claims as the JWE plaintext, and accepted when signed then encrypted.
     [Fact]
     public async Task EncryptedUnsignedRequestObject_IsRefusedForAClientCommittedToSigning()
     {
@@ -108,11 +97,8 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, error[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A request object encrypted to the server without being signed proves no more than an unsecured one, so it may
-    /// leave its client_id to the one beside it as OpenID Connect Core 1.0 section 6.1 has ("if present"), for a client
-    /// not committed to signing.
-    /// </summary>
+    // Encrypted but unsigned proves no more than an unsecured object, so its client_id may be left to the
+    // parameter beside it, as OpenID Connect Core 1.0 section 6.1 allows ("if present").
     [Fact]
     public async Task EncryptedUnsignedRequestObjectWithoutClientId_IsServedForTheClientIdBesideIt()
     {
@@ -144,10 +130,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.False(string.IsNullOrEmpty(code));
     }
 
-    /// <summary>
-    /// A tenant whose RSA encryption key declares no algorithm lists the RSA key management algorithms its material
-    /// performs that the host registers - RSA1_5 is opt-in and left out - and no algorithm of another key type.
-    /// </summary>
+    // RSA1_5 is opt-in, so a host that did not register it does not list it.
     [Fact]
     public async Task Discovery_ListsTheRsaAlgorithms_ForAnRsaKeyDeclaringNone()
     {
@@ -164,10 +147,8 @@ public partial class JarRichAuthorizationRequestsTests
             StringsOf(document, ConfigurationMembers.RequestObjectEncryptionAlgValuesSupported).Order(StringComparer.Ordinal));
     }
 
-    /// <summary>
-    /// The shared host configures no encryption key, so no client could encrypt a request object to it: both
-    /// members are omitted, as OpenID Connect Discovery 1.0 section 4.2 requires of a claim with zero elements.
-    /// </summary>
+    // The shared host configures no encryption key, so both members are omitted, as OpenID Connect
+    // Discovery 1.0 section 4.2 requires of a claim with zero elements.
     [Fact]
     public async Task Discovery_OmitsRequestObjectEncryption_WithoutAnEncryptionKey()
     {
@@ -195,10 +176,6 @@ public partial class JarRichAuthorizationRequestsTests
     private static string[] StringsOf(JsonElement document, string member)
         => document.GetProperty(member).EnumerateArray().Select(item => item.GetString()!).ToArray();
 
-    /// <summary>
-    /// Pushes a code flow request whose request object is signed with the client's key and then encrypted to
-    /// <paramref name="serverKey"/> under <paramref name="keyManagementAlgorithm"/>.
-    /// </summary>
     private static async Task<HttpResponseMessage> PushEncryptedAsync(
         HttpClient client,
         Model.DiscoveryDocument discovery,

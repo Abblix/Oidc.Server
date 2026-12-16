@@ -13,10 +13,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common;
 
-/// <summary>
-/// Covers the shared request-binding error mapping both transport adapters delegate to: a flat sequence of
-/// model-validation messages becomes an <c>invalid_request</c> <see cref="OidcError"/>.
-/// </summary>
 public class ErrorFactoryTests
 {
     [Fact]

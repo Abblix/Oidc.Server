@@ -12,23 +12,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Cross-validation tests between Abblix JWT implementation and Microsoft's IdentityModel library (JsonWebTokenHandler).
-/// Tests ensure compatibility by:
-/// 1. Creating JWT with Microsoft → Validating with Abblix
-/// 2. Creating JWT with Abblix → Validating with Microsoft
-///
-/// These tests prove that Abblix's custom JWT implementation is fully compatible with industry-standard
-/// JWT libraries. Microsoft's library successfully validates tokens created by Abblix, including signature
-/// verification, which confirms our signing implementation is correct per RFC 7515 (JWS).
-///
-/// Note: The 'iat' (Issued At) claim is OPTIONAL per RFC 7519 Section 4.1.6. Tokens without 'iat' are valid.
-/// </summary>
-/// <remarks>
-/// MapInboundClaims is disabled on Microsoft's handler to preserve original JWT claim names (sub, iss, aud, etc.)
-/// instead of mapping them to .NET claim types (http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier).
-/// This ensures tests verify actual JWT claim values as they appear in the token.
-/// </remarks>
+// MapInboundClaims stays off on Microsoft's handler, so claim names compare as they appear in the token.
 public class InteropTests
 {
 	private const string SubjectId = "1234567890";
@@ -68,7 +52,6 @@ public class InteropTests
 	[Fact]
 	public async Task Create_AbblixUnsignedJwt_MicrosoftValidates_Success()
 	{
-		// Arrange - Create unsigned JWT with Abblix
 		var abblixToken = new JsonWebToken
 		{
 			Header = { Type = "JWT" },
@@ -85,14 +68,11 @@ public class InteropTests
 		abblixToken.Payload.Json["name"] = FullName;
 		abblixToken.Payload.Json[EmailClaim] = UserEmail;
 
-		// Abblix creates the token
 		var creator = ServiceProvider.GetRequiredService<IJsonWebTokenCreator>();
 		var jwt = await creator.IssueAsync(abblixToken, signingKey: null);
 
-		// Act - Validate with Microsoft library
 		var microsoftToken = _microsoftHandler.ReadJsonWebToken(jwt);
 
-		// Assert - Verify Microsoft can read it
 		Assert.Equal("none", microsoftToken.Alg);
 		Assert.Equal("JWT", microsoftToken.Typ);
 		Assert.Equal(SubjectId, microsoftToken.Subject);
@@ -105,7 +85,6 @@ public class InteropTests
 	[Fact]
 	public async Task Create_MicrosoftUnsignedJwt_AbblixValidates_Success()
 	{
-		// Arrange - Create unsigned JWT with Microsoft library
 		var descriptor = new SecurityTokenDescriptor
 		{
 			Subject = new System.Security.Claims.ClaimsIdentity([
@@ -117,12 +96,11 @@ public class InteropTests
 			Audience = AudienceUri,
 			NotBefore = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
 			Expires = new DateTime(2024, 12, 31, 23, 59, 59, DateTimeKind.Utc),
-			SigningCredentials = null  // Unsigned token
+			SigningCredentials = null
 		};
 
 		var jwt = _microsoftHandler.CreateToken(descriptor);
 
-		// Act - Validate with Abblix
 		var validator = ServiceProvider.GetRequiredService<IJsonWebTokenValidator>();
 		var result = await validator.ValidateAsync(jwt, new ValidationParameters
 		{
@@ -132,7 +110,6 @@ public class InteropTests
 			Options = ValidationOptions.ValidateIssuer | ValidationOptions.ValidateAudience
 		});
 
-		// Assert
 		Assert.True(result.TryGetSuccess(out var token));
 		Assert.Equal(SubjectId, token.Payload.Subject);
 		Assert.Equal(IssuerUri, token.Payload.Issuer);
@@ -144,13 +121,12 @@ public class InteropTests
 	[Fact]
 	public async Task Create_MicrosoftUnsignedJwt_ComplexClaims_AbblixValidates_Success()
 	{
-		// Arrange - Create JWT with complex claim types
 		var descriptor = new SecurityTokenDescriptor
 		{
 			Subject = new System.Security.Claims.ClaimsIdentity([
 				new System.Security.Claims.Claim("sub", "user123"),
 				new System.Security.Claims.Claim("roles", AdminRole),
-				new System.Security.Claims.Claim("roles", "user"),  // Multiple values
+				new System.Security.Claims.Claim("roles", "user"),
 				new System.Security.Claims.Claim("age", "30"),
 				new System.Security.Claims.Claim("verified", "true")
 			]),
@@ -160,7 +136,6 @@ public class InteropTests
 
 		var jwt = _microsoftHandler.CreateToken(descriptor);
 
-		// Act - Validate with Abblix
 		var validator = ServiceProvider.GetRequiredService<IJsonWebTokenValidator>();
 		var result = await validator.ValidateAsync(jwt, new ValidationParameters
 		{
@@ -169,7 +144,6 @@ public class InteropTests
 			Options = ValidationOptions.ValidateIssuer
 		});
 
-		// Assert
 		Assert.True(result.TryGetSuccess(out var token));
 		Assert.Equal("user123", token.Payload.Subject);
 
@@ -187,7 +161,6 @@ public class InteropTests
 	[Fact]
 	public async Task Create_AbblixJwtWithMultipleAudiences_MicrosoftReads_Success()
 	{
-		// Arrange
 		var abblixToken = new JsonWebToken
 		{
 			Payload =
@@ -199,14 +172,11 @@ public class InteropTests
 			},
 		};
 
-		// Abblix creates unsigned token with multiple audiences
 		var creator = ServiceProvider.GetRequiredService<IJsonWebTokenCreator>();
 		var jwt = await creator.IssueAsync(abblixToken, signingKey: null);
 
-		// Act - Read with Microsoft library
 		var microsoftToken = _microsoftHandler.ReadJsonWebToken(jwt);
 
-		// Assert - All audiences present
 		var audiences = microsoftToken.Audiences.ToList();
 		Assert.Equal(3, audiences.Count);
 		Assert.Contains("aud1", audiences);
@@ -230,7 +200,6 @@ public class InteropTests
 		string abblixAlgorithm,
 		string microsoftAlgorithm)
 	{
-		// Arrange - Create RSA key with specific algorithm
 		var rsaKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, abblixAlgorithm);
 
 		var abblixToken = new JsonWebToken
@@ -245,11 +214,9 @@ public class InteropTests
 			},
 		};
 
-		// Abblix creates and signs the token
 		var creator = ServiceProvider.GetRequiredService<IJsonWebTokenCreator>();
 		var jwt = await creator.IssueAsync(abblixToken, rsaKey);
 
-		// Act - Validate with Microsoft library
 		var microsoftKey = rsaKey.ToSecurityKey();
 		var validationParameters = new TokenValidationParameters
 		{
@@ -265,12 +232,10 @@ public class InteropTests
 
 		var result = await _microsoftHandler.ValidateTokenAsync(jwt, validationParameters);
 
-		// Assert - Microsoft successfully validated Abblix's signature
 		Assert.True(result.IsValid, $"Validation failed for {abblixAlgorithm}: {result.Exception?.Message}");
 		Assert.NotNull(result.ClaimsIdentity);
 		Assert.Equal(TestUser, result.ClaimsIdentity.FindFirst("sub")?.Value);
 
-		// Verify the algorithm used matches expectations
 		var microsoftToken = Assert.IsType<Microsoft.IdentityModel.JsonWebTokens.JsonWebToken>(result.SecurityToken);
 		Assert.Equal(microsoftAlgorithm, microsoftToken.Alg);
 	}
@@ -281,7 +246,6 @@ public class InteropTests
 		string abblixAlgorithm,
 		string microsoftAlgorithm)
 	{
-		// Arrange - Create RSA key
 		var signingKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, abblixAlgorithm);
 
 		var descriptor = new SecurityTokenDescriptor
@@ -299,7 +263,6 @@ public class InteropTests
 
 		var jwt = _microsoftHandler.CreateToken(descriptor);
 
-		// Act - Validate with Abblix
 		var validator = ServiceProvider.GetRequiredService<IJsonWebTokenValidator>();
 		var result = await validator.ValidateAsync(jwt, new ValidationParameters
 		{
@@ -311,7 +274,6 @@ public class InteropTests
 			ResolveIssuerSigningKeys = _ => new[] { signingKey }.ToAsyncEnumerable(),
 		});
 
-		// Assert
 		Assert.True(result.TryGetSuccess(out var token),
 			result.TryGetFailure(out var error) ? $"Validation failed for {abblixAlgorithm}: {error.Error} - {error.ErrorDescription}" : ValidationFailed);
 		Assert.Equal(MicrosoftUser, token.Payload.Subject);
@@ -331,7 +293,6 @@ public class InteropTests
 		string microsoftAlgorithm,
 		string curve)
 	{
-		// Arrange - Create EC key with specific curve and algorithm
 		var ecKey = JsonWebKeyFactory.CreateEllipticCurve(curve, abblixAlgorithm);
 
 		var abblixToken = new JsonWebToken
@@ -346,11 +307,9 @@ public class InteropTests
 			},
 		};
 
-		// Abblix creates and signs the token
 		var creator = ServiceProvider.GetRequiredService<IJsonWebTokenCreator>();
 		var jwt = await creator.IssueAsync(abblixToken, ecKey);
 
-		// Act - Validate with Microsoft library
 		var microsoftKey = ecKey.ToSecurityKey();
 		var validationParameters = new TokenValidationParameters
 		{
@@ -366,12 +325,10 @@ public class InteropTests
 
 		var result = await _microsoftHandler.ValidateTokenAsync(jwt, validationParameters);
 
-		// Assert - Microsoft successfully validated Abblix's ECDSA signature
 		Assert.True(result.IsValid, $"Validation failed for {abblixAlgorithm}: {result.Exception?.Message}");
 		Assert.NotNull(result.ClaimsIdentity);
 		Assert.Equal("ec-test-user", result.ClaimsIdentity.FindFirst("sub")?.Value);
 
-		// Verify the algorithm used matches expectations
 		var microsoftToken = Assert.IsType<Microsoft.IdentityModel.JsonWebTokens.JsonWebToken>(result.SecurityToken);
 		Assert.Equal(microsoftAlgorithm, microsoftToken.Alg);
 	}
@@ -383,7 +340,6 @@ public class InteropTests
 		string microsoftAlgorithm,
 		string curve)
 	{
-		// Arrange - Create EC key
 		var signingKey = JsonWebKeyFactory.CreateEllipticCurve(curve, abblixAlgorithm);
 
 		var descriptor = new SecurityTokenDescriptor
@@ -401,7 +357,6 @@ public class InteropTests
 
 		var jwt = _microsoftHandler.CreateToken(descriptor);
 
-		// Act - Validate with Abblix
 		var validator = ServiceProvider.GetRequiredService<IJsonWebTokenValidator>();
 		var result = await validator.ValidateAsync(jwt, new ValidationParameters
 		{
@@ -413,7 +368,6 @@ public class InteropTests
 			ResolveIssuerSigningKeys = _ => new[] { signingKey }.ToAsyncEnumerable(),
 		});
 
-		// Assert
 		Assert.True(result.TryGetSuccess(out var token),
 			result.TryGetFailure(out var error) ? $"Validation failed for {abblixAlgorithm}: {error.Error} - {error.ErrorDescription}" : ValidationFailed);
 		Assert.Equal("microsoft-ec-user", token.Payload.Subject);
@@ -432,7 +386,6 @@ public class InteropTests
 		string abblixAlgorithm,
 		string microsoftAlgorithm)
 	{
-		// Arrange - Create HMAC key
 		var hmacKey = JsonWebKeyFactory.CreateHmac(abblixAlgorithm);
 
 		var abblixToken = new JsonWebToken
@@ -447,11 +400,9 @@ public class InteropTests
 			},
 		};
 
-		// Abblix creates and signs the token
 		var creator = ServiceProvider.GetRequiredService<IJsonWebTokenCreator>();
 		var jwt = await creator.IssueAsync(abblixToken, hmacKey);
 
-		// Act - Validate with Microsoft library
 		var microsoftKey = hmacKey.ToSecurityKey();
 		var validationParameters = new TokenValidationParameters
 		{
@@ -467,12 +418,10 @@ public class InteropTests
 
 		var result = await _microsoftHandler.ValidateTokenAsync(jwt, validationParameters);
 
-		// Assert - Microsoft successfully validated Abblix's HMAC signature
 		Assert.True(result.IsValid, $"Validation failed for {abblixAlgorithm}: {result.Exception?.Message}");
 		Assert.NotNull(result.ClaimsIdentity);
 		Assert.Equal("hmac-test-user", result.ClaimsIdentity.FindFirst("sub")?.Value);
 
-		// Verify the algorithm used matches expectations
 		var microsoftToken = Assert.IsType<Microsoft.IdentityModel.JsonWebTokens.JsonWebToken>(result.SecurityToken);
 		Assert.Equal(microsoftAlgorithm, microsoftToken.Alg);
 	}
@@ -483,7 +432,6 @@ public class InteropTests
 		string abblixAlgorithm,
 		string microsoftAlgorithm)
 	{
-		// Arrange - Create HMAC key
 		var signingKey = JsonWebKeyFactory.CreateHmac(abblixAlgorithm);
 
 		var descriptor = new SecurityTokenDescriptor
@@ -501,7 +449,6 @@ public class InteropTests
 
 		var jwt = _microsoftHandler.CreateToken(descriptor);
 
-		// Act - Validate with Abblix
 		var validator = ServiceProvider.GetRequiredService<IJsonWebTokenValidator>();
 		var result = await validator.ValidateAsync(jwt, new ValidationParameters
 		{
@@ -513,7 +460,6 @@ public class InteropTests
 			ResolveIssuerSigningKeys = _ => new[] { signingKey }.ToAsyncEnumerable(),
 		});
 
-		// Assert
 		Assert.True(result.TryGetSuccess(out var token),
 			result.TryGetFailure(out var error) ? $"Validation failed for {abblixAlgorithm}: {error.Error} - {error.ErrorDescription}" : ValidationFailed);
 		Assert.Equal("microsoft-hmac-user", token.Payload.Subject);
@@ -521,7 +467,6 @@ public class InteropTests
 
 	public static TheoryData<string, string, string, string> JweEncryptionAlgorithms => new()
 	{
-		// RSA-OAEP with all AES-CBC-HMAC variants (Microsoft supports)
 		{ EncryptionAlgorithms.KeyManagement.RsaOaep, SecurityAlgorithms.RsaOAEP,
 		  EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256, SecurityAlgorithms.Aes128CbcHmacSha256 },
 		{ EncryptionAlgorithms.KeyManagement.RsaOaep, SecurityAlgorithms.RsaOAEP,
@@ -529,9 +474,8 @@ public class InteropTests
 		{ EncryptionAlgorithms.KeyManagement.RsaOaep, SecurityAlgorithms.RsaOAEP,
 		  EncryptionAlgorithms.ContentEncryption.Aes256CbcHmacSha512, SecurityAlgorithms.Aes256CbcHmacSha512 },
 
-		// RSA1_5 with all AES-CBC-HMAC variants (Microsoft supports, but deprecated). RSA1_5 stays
-		// supported for backward compatibility; the Bleichenbacher oracle on its decryption path is
-		// closed by the RFC 7516 section 11.5 random-CEK mitigation in JweKeyAttempt.
+		// RSA1_5 stays for backward compatibility; the Bleichenbacher oracle is closed by the random-CEK
+		// mitigation of RFC 7516 section 11.5.
 		{ EncryptionAlgorithms.KeyManagement.Rsa1_5, SecurityAlgorithms.RsaPKCS1,
 		  EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256, SecurityAlgorithms.Aes128CbcHmacSha256 },
 		{ EncryptionAlgorithms.KeyManagement.Rsa1_5, SecurityAlgorithms.RsaPKCS1,
@@ -539,8 +483,7 @@ public class InteropTests
 		{ EncryptionAlgorithms.KeyManagement.Rsa1_5, SecurityAlgorithms.RsaPKCS1,
 		  EncryptionAlgorithms.ContentEncryption.Aes256CbcHmacSha512, SecurityAlgorithms.Aes256CbcHmacSha512 },
 
-		// Note: RSA-OAEP-256 omitted from interop tests because Microsoft's IdentityModel library
-		// doesn't have a proper constant for it (SecurityAlgorithms.RsaOaepKeyWrap is actually RSA-OAEP with SHA-1)
+		// RSA-OAEP-256 is omitted: SecurityAlgorithms.RsaOaepKeyWrap is SHA-1 based, and no constant fits.
 	};
 
 	public static TheoryData<string, string> AbblixOnlyEncryptionAlgorithms => new()
@@ -574,7 +517,6 @@ public class InteropTests
 		string abblixContentEncAlg,
 		string microsoftContentEncAlg)
 	{
-		// Arrange - Create signing and encryption keys
 		var signingKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
 		var encryptionKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption, abblixKeyEncAlg);
 
@@ -593,7 +535,6 @@ public class InteropTests
 		abblixToken.Payload.Json["name"] = FullName;
 		abblixToken.Payload.Json["role"] = AdminRole;
 
-		// Abblix creates signed and encrypted JWT
 		var creator = ServiceProvider.GetRequiredService<IJsonWebTokenCreator>();
 		var jwt = await creator.IssueAsync(
 			abblixToken,
@@ -602,7 +543,6 @@ public class InteropTests
 			keyEncryptionAlgorithm: abblixKeyEncAlg,
 			contentEncryptionAlgorithm: abblixContentEncAlg);
 
-		// Act - Microsoft decrypts and validates
 		var microsoftEncKey = new EncryptingCredentials(
 			encryptionKey.ToSecurityKey(),
 			microsoftKeyEncAlg,
@@ -624,7 +564,6 @@ public class InteropTests
 
 		var result = await _microsoftHandler.ValidateTokenAsync(jwt, validationParameters);
 
-		// Assert - Microsoft successfully decrypted and validated
 		Assert.True(result.IsValid,
 			$"Validation failed for {abblixKeyEncAlg}/{abblixContentEncAlg}: {result.Exception?.Message}");
 		Assert.NotNull(result.ClaimsIdentity);
@@ -641,11 +580,9 @@ public class InteropTests
 		string abblixContentEncAlg,
 		string microsoftContentEncAlg)
 	{
-		// Arrange - Create keys
 		var signingKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
 		var encryptionKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption, abblixKeyEncAlg);
 
-		// Microsoft creates signed and encrypted JWT
 		var claims = new[]
 		{
 			new System.Security.Claims.Claim("sub", MicrosoftUser),
@@ -670,7 +607,6 @@ public class InteropTests
 
 		var jwt = _microsoftHandler.CreateToken(descriptor);
 
-		// Act - Abblix decrypts and validates
 		var validator = ServiceProvider.GetRequiredService<IJsonWebTokenValidator>();
 		var validationResult = await validator.ValidateAsync(
 			jwt,
@@ -688,7 +624,6 @@ public class InteropTests
 				ResolveTokenDecryptionKeys = _ => new[] { encryptionKey }.ToAsyncEnumerable(),
 			});
 
-		// Assert - Abblix successfully decrypted and validated Microsoft's JWE
 		Assert.True(validationResult.TryGetSuccess(out var token),
 			validationResult.TryGetFailure(out var error)
 				? $"Validation failed for {abblixKeyEncAlg}/{abblixContentEncAlg}: {error.Error} - {error.ErrorDescription}"
@@ -704,7 +639,6 @@ public class InteropTests
 		string keyEncAlg,
 		string contentEncAlg)
 	{
-		// Arrange - Create signing and encryption keys
 		var signingKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
 		var encryptionKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption, keyEncAlg);
 
@@ -723,7 +657,6 @@ public class InteropTests
 		abblixToken.Payload.Json["name"] = FullName;
 		abblixToken.Payload.Json["role"] = AdminRole;
 
-		// Abblix creates signed and encrypted JWT
 		var creator = ServiceProvider.GetRequiredService<IJsonWebTokenCreator>();
 		var jwt = await creator.IssueAsync(
 			abblixToken,
@@ -732,7 +665,6 @@ public class InteropTests
 			keyEncryptionAlgorithm: keyEncAlg,
 			contentEncryptionAlgorithm: contentEncAlg);
 
-		// Act - Abblix decrypts and validates
 		var validator = ServiceProvider.GetRequiredService<IJsonWebTokenValidator>();
 		var result = await validator.ValidateAsync(jwt, new ValidationParameters
 		{
@@ -747,7 +679,6 @@ public class InteropTests
 			ResolveTokenDecryptionKeys = _ => new[] { encryptionKey }.ToAsyncEnumerable(),
 		});
 
-		// Assert - Abblix successfully decrypted and validated
 		Assert.True(result.TryGetSuccess(out var token),
 			result.TryGetFailure(out var error)
 				? $"Validation failed for {keyEncAlg}/{contentEncAlg}: {error.Error} - {error.ErrorDescription}"

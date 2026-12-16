@@ -12,10 +12,6 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// The claim's rules, on the implementation whose reach is one process. They are the contract every
-/// implementation owes, so the Redis one is held to the same list against a real server.
-/// </summary>
 public class ProcessLocalDeliveryLeaseTests
 {
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
@@ -88,10 +84,7 @@ public class ProcessLocalDeliveryLeaseTests
         await using var successor = await lease.TryAcquireAsync("push:s-1", Minute, cancellationToken);
         Assert.NotNull(successor);
 
-        // The first holder finishes and lets go, unaware it stopped owning the name a moment ago.
-        // Releasing by name alone would hand the stream to a third instance while the second is
-        // still delivering it - which is the duplicate delivery the claim exists to prevent,
-        // reintroduced by the release.
+        // Releasing by name alone would hand the stream to a third instance while the second still delivers it.
         await expired.DisposeAsync();
 
         Assert.Null(await lease.TryAcquireAsync("push:s-1", Minute, cancellationToken));

@@ -23,11 +23,7 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.RequestFetching;
 
-/// <summary>
-/// Unit tests for <see cref="PushedRequestFetcher"/> verifying the RFC 9126 section 6 per-client
-/// require_pushed_authorization_requests metadata: a flagged client may start an authorization
-/// flow only via PAR, independent of the server-wide requirement.
-/// </summary>
+// RFC 9126 section 6: require_pushed_authorization_requests binds a flagged client without a server-wide rule.
 public class PushedRequestFetcherTests
 {
     private readonly Mock<IAuthorizationRequestStorage> _storage = new(MockBehavior.Strict);
@@ -57,10 +53,6 @@ public class PushedRequestFetcherTests
         Scope = [Scopes.OpenId],
     };
 
-    /// <summary>
-    /// A request stored for a page of a flow that already ended with a code is refused, though the record is still
-    /// there.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_PageOfEndedFlow_ReturnsInvalidRequestUri()
     {
@@ -77,11 +69,8 @@ public class PushedRequestFetcherTests
         Assert.Equal(ErrorCodes.InvalidRequestUri, error.Error);
     }
 
-    /// <summary>
-    /// RFC 9101 section 6.3, which RFC 9126 section 4 applies to a pushed request: the client_id the authorization
-    /// request names and the one the pushed request carries must be identical, so a request_uri pushed by one client
-    /// is refused when another client names itself.
-    /// </summary>
+    // RFC 9101 section 6.3, applied to a pushed request by RFC 9126 section 4: the client_id of
+    // the authorization request and of the pushed one must be identical.
     [Fact]
     public async Task FetchAsync_PushedByAnotherClient_ReturnsInvalidRequestUri()
     {
@@ -99,10 +88,7 @@ public class PushedRequestFetcherTests
         Assert.Equal(ErrorCodes.InvalidRequestUri, error.Error);
     }
 
-    /// <summary>
-    /// The pushing client naming itself, or a request naming no client at all, gets the pushed request back, so the
-    /// refusal above is about a different client and not about the request_uri.
-    /// </summary>
+    // Shows the refusal of another client is about the client and not about the request_uri.
     [Theory]
     [InlineData(TestConstants.DefaultClientId)]
     [InlineData(null)]
@@ -153,9 +139,6 @@ public class PushedRequestFetcherTests
         Assert.Same(request, passed);
     }
 
-    /// <summary>
-    /// The server-wide requirement keeps precedence and fires before any client lookup.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_ServerWideRequirement_ReturnsErrorWithoutClientLookup()
     {
@@ -166,11 +149,7 @@ public class PushedRequestFetcherTests
         _clientInfoProvider.Verify(p => p.FindClientAsync(It.IsAny<TenantDefinition>(), It.IsAny<string>()), Times.Never);
     }
 
-    /// <summary>
-    /// A FAPI 2.0 client must use PAR even though its require_pushed_authorization_requests flag is
-    /// unset and the server-wide requirement is off - the profile imposes PAR and the granular toggle
-    /// cannot weaken it.
-    /// </summary>
+    // FAPI 2.0 imposes PAR, so a client leaving require_pushed_authorization_requests unset cannot opt out.
     [Fact]
     public async Task FetchAsync_Fapi2ClientWithoutPushedRequest_ReturnsError()
     {
@@ -187,10 +166,6 @@ public class PushedRequestFetcherTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// A client that states no profile inherits the server-wide DefaultSecurityProfile=FAPI 2.0, which
-    /// imposes PAR on it.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_GlobalDefaultFapi2_ImposesPushedRequestOnUnprofiledClient()
     {
@@ -205,11 +180,7 @@ public class PushedRequestFetcherTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// A client selecting None under a server-wide FAPI 2.0 default is still held to it, so a request
-    /// that was not pushed is refused. The profile requires every authorization flow to start through
-    /// a pushed request, of every client the deployment serves.
-    /// </summary>
+    // A None profile does not lift a server-wide FAPI 2.0 default: the profile requires PAR of every client.
     [Fact]
     public async Task FetchAsync_ExplicitNoneUnderGlobalDefaultFapi2_StillRefuses()
     {

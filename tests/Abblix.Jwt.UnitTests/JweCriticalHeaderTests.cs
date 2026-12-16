@@ -14,20 +14,8 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// The <c>crit</c> parameter on the OUTER protected header of a JWE. RFC 7516 Section 4.1.13
-/// defines it by pointing at the JWS definition, so the rules are the same rules, but until
-/// 2026-07-20 the library checked only the inner JWS header after decryption and a critical
-/// extension declared on the envelope was silently ignored.
-/// </summary>
-/// <remarks>
-/// The outer header is built inside the encryptor with no injection point, so these tests issue a
-/// real JWE and then rewrite its first part. That also changes the AEAD associated data, which is
-/// exactly why every assertion here names <c>crit</c> in the message rather than merely checking
-/// the error category: without the check under test, the same tokens are rejected too, but for the
-/// wrong reason and only after key material has been touched. The control at the end proves the
-/// unmodified token still decrypts, so the splicing is not what these tests are measuring.
-/// </remarks>
+// RFC 7516 section 4.1.13 applies the JWS crit rules to the outer JWE header. Assertions name crit because
+// rewriting that header breaks the AAD, so the token would be refused anyway, for the wrong reason.
 public class JweCriticalHeaderTests
 {
     private const string IssuerUri = "https://issuer.example.com";
@@ -65,9 +53,6 @@ public class JweCriticalHeaderTests
         return await creator.IssueAsync(token, SigningKey, EncryptionKey);
     }
 
-    /// <summary>
-    /// Rewrites the JWE protected header, applying <paramref name="edit"/> to the parsed object.
-    /// </summary>
     private static async Task<string> IssueJweWithHeader(Action<JsonObject> edit)
     {
         var parts = (await IssueJwe()).Split('.');
@@ -102,11 +87,6 @@ public class JweCriticalHeaderTests
         Assert.Contains("crit", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// The headline case: an extension nobody registered, declared critical on the envelope.
-    /// RFC 7515 Section 4.1.11, which RFC 7516 Section 4.1.13 adopts, says the token is invalid
-    /// if a listed parameter is not understood - and this library understands none.
-    /// </summary>
     [Fact]
     public async Task UnknownCriticalExtension_Rejected()
     {
@@ -119,9 +99,7 @@ public class JweCriticalHeaderTests
         await AssertRejectedForCrit(jwt);
     }
 
-    /// <summary>
-    /// "Producers MUST NOT use the empty list" (RFC 7515 Section 4.1.11).
-    /// </summary>
+    // RFC 7515 section 4.1.11: "Producers MUST NOT use the empty list".
     [Fact]
     public async Task EmptyCriticalList_Rejected()
     {
@@ -130,9 +108,6 @@ public class JweCriticalHeaderTests
         await AssertRejectedForCrit(jwt);
     }
 
-    /// <summary>
-    /// A name listed twice.
-    /// </summary>
     [Fact]
     public async Task DuplicateCriticalName_Rejected()
     {
@@ -145,9 +120,6 @@ public class JweCriticalHeaderTests
         await AssertRejectedForCrit(jwt);
     }
 
-    /// <summary>
-    /// A name declared critical but absent from the header it points into.
-    /// </summary>
     [Fact]
     public async Task DanglingCriticalName_Rejected()
     {
@@ -156,11 +128,7 @@ public class JweCriticalHeaderTests
         await AssertRejectedForCrit(jwt);
     }
 
-    /// <summary>
-    /// A registered JWE parameter may not be declared critical: <c>crit</c> names extensions, and
-    /// these are not extensions. <c>zip</c> is registered by RFC 7516 Section 4.1.3 and belongs to
-    /// the JWE set specifically, so it also proves the JWE list is wider than the JWS one.
-    /// </summary>
+    // zip is registered for JWE alone (RFC 7516 section 4.1.3): the reserved list is wider than the JWS one.
     [Theory]
     [InlineData(JwtClaimTypes.CompressionAlgorithm)]
     [InlineData(JwtClaimTypes.EphemeralPublicKey)]
@@ -177,10 +145,7 @@ public class JweCriticalHeaderTests
         await AssertRejectedForCrit(jwt);
     }
 
-    /// <summary>
-    /// A <c>crit</c> that is not an array of strings must come back as a verdict, not as an
-    /// exception escaping the validator on attacker-supplied input.
-    /// </summary>
+    // A malformed crit is attacker-supplied input, so it must yield a verdict rather than an exception.
     [Theory]
     [InlineData("42")]
     [InlineData("\"my-ext\"")]
@@ -193,10 +158,7 @@ public class JweCriticalHeaderTests
         await AssertRejectedForCrit(jwt);
     }
 
-    /// <summary>
-    /// The control. An untouched JWE still round-trips, so the rejections above are about
-    /// <c>crit</c> and not about the envelope being rewritten.
-    /// </summary>
+    // The control: an untouched JWE round-trips, so the refusals are about crit and not the rewrite.
     [Fact]
     public async Task JweWithoutCritical_Validates()
     {

@@ -16,11 +16,6 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class DeviceAuthorizationTests
 {
-    /// <summary>
-    /// A device code is spent only once tokens are issued for it: a poll refused for naming a resource outside its
-    /// grant leaves it for the poll naming the granted one, and a device code tokens were issued for is refused the
-    /// next time.
-    /// </summary>
     [Fact]
     public async Task A_poll_refused_a_resource_outside_its_grant_leaves_the_device_code_for_the_corrected_one()
     {
@@ -43,10 +38,6 @@ public partial class DeviceAuthorizationTests
         Assert.Equal(HttpStatusCode.BadRequest, reused.StatusCode);
     }
 
-    /// <summary>
-    /// Polls redeeming one approved device code at once, each of which would be issued tokens alone, are issued
-    /// exactly one set.
-    /// </summary>
     [Fact]
     public async Task A_device_code_redeemed_by_concurrent_polls_is_redeemed_once()
     {

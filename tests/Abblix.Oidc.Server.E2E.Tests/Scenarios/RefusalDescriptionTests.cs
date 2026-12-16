@@ -15,11 +15,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A parameter refused because its value cannot be read is described by its name, never by the value: the value is
-/// whatever the client sent, and RFC 6749 (sections 4.1.2.1, 4.2.2.1 and 5.2) says that values for the
-/// error_description parameter "MUST NOT include characters outside the set %x20-21 / %x23-5B / %x5D-7E".
-/// </summary>
+// RFC 6749 sections 4.1.2.1, 4.2.2.1 and 5.2: error_description "MUST NOT include characters outside the set
+// %x20-21 / %x23-5B / %x5D-7E", so a refused value is described by its parameter's name, never by the value.
 public class RefusalDescriptionTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]
@@ -81,9 +78,6 @@ public class RefusalDescriptionTests(TestFactory factory) : TestBase(factory)
         Assert.DoesNotContain(AsEchoed(value), description, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A parameter that may repeat, read from the form body of the token endpoint, is named the same way.
-    /// </summary>
     [Fact]
     public async Task ARepeatableParameterInTheForm_IsDescribedByItsName()
     {
@@ -108,14 +102,11 @@ public class RefusalDescriptionTests(TestFactory factory) : TestBase(factory)
         Assert.DoesNotContain(AsEchoed(form[TokenRequest.Parameters.Resource]), description, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The value as a description repeating it would carry it: the server replaces each character RFC 6749 keeps out
-    /// of error_description, so a check for the value itself would pass on a description that still repeats it.
-    /// </summary>
+    // The server replaces each disallowed character, so looking for the raw value would miss a description repeating it.
     internal static string AsEchoed(string value)
         => new([.. value.Select(character => IsAllowed(character) ? character : '?')]);
 
-    /// <summary>%x20-21 / %x23-5B / %x5D-7E: printable ASCII without the double quote and the backslash.</summary>
+    // %x20-21 / %x23-5B / %x5D-7E: printable ASCII without the double quote and the backslash
     internal static bool IsAllowed(char character)
         => character is (>= '\x20' and <= '\x21') or (>= '\x23' and <= '\x5B') or (>= '\x5D' and <= '\x7E');
 }

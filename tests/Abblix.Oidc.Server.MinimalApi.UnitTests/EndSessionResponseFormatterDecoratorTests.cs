@@ -24,14 +24,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// Unit tests for the Minimal API <see cref="EndSessionResponseFormatterDecorator"/>, which clears the
-/// check-session cookie when a logout ends a session.
-/// </summary>
-/// <remarks>
-/// Driven through <see cref="HttpResultRunner"/> rather than by reading the result object: the cookie is written
-/// while the result executes, so a test that inspects the object sees nothing at all.
-/// </remarks>
+// The cookie is written while the result executes, so a test inspecting the result object sees nothing.
 public class EndSessionResponseFormatterDecoratorTests
 {
     private const string CookieName = "Abblix.SessionId";
@@ -41,15 +34,12 @@ public class EndSessionResponseFormatterDecoratorTests
     private readonly EndSessionResponseFormatterDecorator _decorator =
         new(new AlwaysNoContent(), new ServingTheCookie(), new ServedBy(Served));
 
-    /// <summary>Tells every request it is served by <paramref name="tenant"/>.</summary>
     private sealed class ServedBy(TenantDefinition tenant) : ITenantAccessor
     {
         public TenantContext Current { get; } = new() { Tenant = tenant };
     }
 
-    /// <summary>A deployment that serves the check-session cookie, which is what makes the decorator do anything, named
-    /// after the tenant it is asked for as the service names it.
-    /// </summary>
+    // Serving the check-session cookie is what makes the decorator do anything.
     private sealed class ServingTheCookie : ISessionManagementService
     {
         public bool Enabled => true;
@@ -66,8 +56,7 @@ public class EndSessionResponseFormatterDecoratorTests
             => throw new NotSupportedException();
     }
 
-    /// <summary>An inner formatter with nothing of its own to say, so the cookie is the only thing under test.
-    /// </summary>
+    // Says nothing of its own, so the cookie is the only thing under test.
     private sealed class AlwaysNoContent : IEndSessionResponseFormatter<IResult>
     {
         [SuppressMessage("Minor Code Smell", "S2325",
@@ -88,10 +77,7 @@ public class EndSessionResponseFormatterDecoratorTests
                cookies.ToString().Contains($"{CookieName}.{Served.Id}");
     }
 
-    /// <summary>
-    /// A logout that ended the session clears the cookie a client's own page watches, which is how that page
-    /// learns the session is over.
-    /// </summary>
+    // Clearing the cookie a client's own page watches is how that page learns the session is over.
     [Fact]
     public async Task ASessionThatEnded_ClearsTheCookie()
     {
@@ -99,19 +85,14 @@ public class EndSessionResponseFormatterDecoratorTests
             new EndSessionSuccess(PostLogoutRedirectUri: null, FrontChannelLogoutRequestUris: [])));
     }
 
-    /// <summary>
-    /// An answer that merely asks the end user leaves it alone: clearing it would tell every watching client the
-    /// session is over while it is still live, and the end user may yet decline.
-    /// </summary>
+    // Clearing it on a mere question to the end user would tell watching clients the session is over while it
+    // is still live and the user may yet decline.
     [Fact]
     public async Task AQuestionForTheEndUser_LeavesTheCookieAlone()
     {
         Assert.False(await ClearsTheCookieAsync(new ConfirmationRequired("the-value-that-asks")));
     }
 
-    /// <summary>
-    /// A refused request ended nothing either.
-    /// </summary>
     [Fact]
     public async Task ARefusal_LeavesTheCookieAlone()
     {

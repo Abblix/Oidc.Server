@@ -24,22 +24,8 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.UserInfo;
 
-/// <summary>
-/// What an individual claims request does to the response, per OpenID Connect Core 1.0 section 5.5.1: "the
-/// Authorization Server MUST NOT generate an error when Claims are not returned, whether they are Essential or
-/// Voluntary, unless otherwise specified in the description of the specific claim". Essential states what the
-/// relying party tells the end user about releasing a claim; it is not a condition the host's provider has to
-/// satisfy, so nothing here may read it - which is why the rows of
-/// <see cref="AClaimTheProviderDidNotReturn_CostsTheResponseNothing"/> and
-/// <see cref="AnAcrRequest_CostsTheResponseNothingHere"/> drive it through all three of its values and expect
-/// the same answer from each.
-/// </summary>
-/// <remarks>
-/// The claims carrying a description of their own are answered elsewhere, every one of them: a <c>sub</c> the
-/// session does not match fails the authentication where the request is read, <c>auth_time</c> is written on
-/// every ID token from the session, and an <c>acr</c> the request will not accept is answered where the ID
-/// token is built, the only place that knows what level the token is about to state.
-/// </remarks>
+// OIDC Core section 5.5.1: the server "MUST NOT generate an error when Claims are not returned", essential or
+// voluntary, so essential is never read here
 public class UserClaimsProviderTests
 {
     private const string ClientId = "test_client_123";
@@ -70,12 +56,7 @@ public class UserClaimsProviderTests
             subjectTypeConverter.Object);
     }
 
-    /// <summary>
-    /// The two claim names are the ones the specification's own example carries (section 5.5): <c>email</c>,
-    /// which a provider may or may not hold, and <c>auth_time</c>, which no provider returns because the
-    /// identity token writes it from the session - so the example's own request is what refusing on an absent
-    /// claim broke first.
-    /// </summary>
+    // The names of the section 5.5 example: no provider returns auth_time, the ID token writes it from the session
     [Theory]
     [InlineData(IanaClaimTypes.Email, true)]
     [InlineData(IanaClaimTypes.Email, false)]
@@ -110,11 +91,8 @@ public class UserClaimsProviderTests
     [InlineData(null)]
     public async Task AnAcrRequest_CostsTheResponseNothingHere(bool? essential)
     {
-        // acr is the claim whose own description imposes a condition (section 5.5.1.1), and that condition is
-        // about the level the ID token states. It is answered where the token is built, from the session's own
-        // acr and the values the request named; this provider knows neither, so it treats acr like any other
-        // claim. A rule enforced here would also reach the user-information response, which 5.5.1.1 does not
-        // speak about at all.
+        // The acr condition of OIDC Core section 5.5.1.1 concerns the level the ID token states, so it is judged
+        // where that token is built; enforced here it would also reach the user-information response
         var claims = await GetClaimsAsync(
             userInfo: new JsonObject { [IanaClaimTypes.Name] = "Jane" },
             requested: Requested(IanaClaimTypes.Acr, essential));

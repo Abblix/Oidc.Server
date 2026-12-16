@@ -18,18 +18,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication.Validation;
 
-/// <summary>
-/// A decoupled request's essential <c>acr</c> is read when the request arrives: a malformed one is refused
-/// there, and a well-formed one reaches the host as the levels it has to authenticate at.
-/// </summary>
 public class RequiredAuthContextClassRefValidatorTests
 {
     private const string Level = "urn:example:acr:strong";
 
-    /// <summary>
-    /// A qualifier that is not a string names a level nobody can hold, so the request is refused before any
-    /// end user is disturbed on a device, the way the authorization endpoint refuses it.
-    /// </summary>
+    // A non-string qualifier names a level nobody can hold, so it is refused before any end user is disturbed.
     [Fact]
     public async Task AMalformedEssentialAcr_IsRefusedAsAnInvalidRequest()
     {
@@ -41,10 +34,6 @@ public class RequiredAuthContextClassRefValidatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// A well-formed essential <c>acr</c> is accepted, and the host initiating the authentication receives
-    /// the levels it has to meet rather than having to read the <c>claims</c> parameter itself.
-    /// </summary>
     [Fact]
     public async Task AWellFormedEssentialAcr_ReachesTheHostAsTheRequiredLevels()
     {
@@ -56,9 +45,6 @@ public class RequiredAuthContextClassRefValidatorTests
         Assert.Equal([Level], Assert.IsType<string[]>(new ValidBackChannelAuthenticationRequest(context).RequiredAuthContextClassRefs));
     }
 
-    /// <summary>
-    /// A voluntary <c>acr</c> requires nothing, and the host is told so by the absence of any level.
-    /// </summary>
     [Fact]
     public async Task AVoluntaryAcr_RequiresNoLevel()
     {

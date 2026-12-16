@@ -12,16 +12,9 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// The parts of a key ring over one store, composed as the container composes them, for a test that hands the ring
-/// a store and partitions of its own.
-/// </summary>
+// Composed as the container composes them, for a test that hands the ring its own store and partitions.
 internal sealed class KeyRingParts
 {
-    /// <param name="provider">Resolves the clock, the options and the custodian the parts take.</param>
-    /// <param name="policy">What every ring mints, and the key-encryption key sealing it.</param>
-    /// <param name="store">The store every partition shares.</param>
-    /// <param name="kept">The partitions to keep.</param>
     public KeyRingParts(IServiceProvider provider, MintedKeys policy, IKeyRingStore store, IKeyRingPartitions kept)
     {
         var setup = new KeyRingSetup(policy, kept, store);

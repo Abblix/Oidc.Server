@@ -12,10 +12,6 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace Abblix.Tests.Shared;
 
-/// <summary>
-/// A certificate authority of a test's own, issuing the client certificates a tls_client_auth client presents: a
-/// self-signed root, optionally an intermediate under it, and leaf certificates under the last of them.
-/// </summary>
 public sealed class TestCertificateAuthority : IDisposable
 {
     private const string ClientAuthenticationUsage = "1.3.6.1.5.5.7.3.2";
@@ -32,38 +28,19 @@ public sealed class TestCertificateAuthority : IDisposable
         _issuer = intermediate ?? root;
     }
 
-    /// <summary>
-    /// The self-signed root, a trust anchor.
-    /// </summary>
     public X509Certificate2 Root { get; }
 
-    /// <summary>
-    /// The intermediate authority leaf certificates are issued under, or null when they are issued by the root.
-    /// </summary>
     public X509Certificate2? Intermediate { get; }
 
-    /// <summary>
-    /// The root as a tenant lists it: base64-encoded DER.
-    /// </summary>
+    // Base64 DER, as a tenant lists it
     public string RootEncoded => Convert.ToBase64String(Root.RawData);
 
-    /// <summary>
-    /// The intermediate as a tenant lists it: base64-encoded DER.
-    /// </summary>
     public string IntermediateEncoded
         => Convert.ToBase64String((Intermediate ?? throw new InvalidOperationException("No intermediate")).RawData);
 
-    /// <summary>
-    /// An authority whose root issues the leaf certificates itself.
-    /// </summary>
-    /// <param name="name">The root's subject.</param>
     public static TestCertificateAuthority Create(string name = "CN=Test Root CA")
         => new(CreateRoot(name), intermediate: null);
 
-    /// <summary>
-    /// An authority whose root issues an intermediate, which issues the leaf certificates.
-    /// </summary>
-    /// <param name="name">The root's subject.</param>
     public static TestCertificateAuthority CreateWithIntermediate(string name = "CN=Test Root CA")
     {
         var root = CreateRoot(name);
@@ -79,16 +56,6 @@ public sealed class TestCertificateAuthority : IDisposable
         return new TestCertificateAuthority(root, issued.CopyWithPrivateKey(key));
     }
 
-    /// <summary>
-    /// A client certificate this authority issues for <paramref name="subject"/>, valid from
-    /// <paramref name="notBefore"/> to <paramref name="notAfter"/> (a day back to a year ahead when not given).
-    /// </summary>
-    /// <param name="subject">The certificate's subject distinguished name.</param>
-    /// <param name="configure">Adds extensions of the caller's, such as a subject alternative name.</param>
-    /// <param name="notBefore">The start of the validity period.</param>
-    /// <param name="notAfter">The end of the validity period.</param>
-    /// <param name="serverOnly">Issues it for server authentication alone, an extended key usage that excludes a
-    /// client.</param>
     public X509Certificate2 Issue(
         string subject,
         Action<CertificateRequest>? configure = null,
@@ -97,7 +64,6 @@ public sealed class TestCertificateAuthority : IDisposable
         bool serverOnly = false)
         => Issue(new X500DistinguishedName(subject), configure, notBefore, notAfter, serverOnly);
 
-    /// <inheritdoc cref="Issue(string, Action{CertificateRequest}?, DateTimeOffset?, DateTimeOffset?, bool)"/>
     public X509Certificate2 Issue(
         X500DistinguishedName subject,
         Action<CertificateRequest>? configure = null,
@@ -118,11 +84,6 @@ public sealed class TestCertificateAuthority : IDisposable
         return issued.CopyWithPrivateKey(key);
     }
 
-    /// <summary>
-    /// A self-signed certificate for <paramref name="subject"/>, which no authority issued.
-    /// </summary>
-    /// <param name="subject">The certificate's subject distinguished name.</param>
-    /// <param name="configure">Adds extensions of the caller's, such as a subject alternative name.</param>
     public static X509Certificate2 SelfSigned(string subject, Action<CertificateRequest>? configure = null)
     {
         using var key = RSA.Create(KeySize);
@@ -147,7 +108,6 @@ public sealed class TestCertificateAuthority : IDisposable
 
     private static byte[] SerialNumber() => RandomNumberGenerator.GetBytes(SerialNumberLength);
 
-    /// <inheritdoc />
     public void Dispose()
     {
         Root.Dispose();

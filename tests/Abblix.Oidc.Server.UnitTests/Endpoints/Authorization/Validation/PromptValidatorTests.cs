@@ -18,10 +18,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.Validation;
 
-/// <summary>
-/// Pins the one combination of <c>prompt</c> values OpenID Connect Core 1.0, section 3.1.2.1, refuses: none with
-/// any other value. A repeat of none is not another value.
-/// </summary>
+// OpenID Connect Core 1.0 section 3.1.2.1 refuses only none beside another value; a repeated none is not one.
 public class PromptValidatorTests
 {
     private static AuthorizationValidationContext ContextWith(string[]? prompt) => new(new AuthorizationRequest

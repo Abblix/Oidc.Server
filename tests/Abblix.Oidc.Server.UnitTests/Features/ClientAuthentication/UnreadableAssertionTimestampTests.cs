@@ -31,16 +31,8 @@ using Abblix.Oidc.Server.Common;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// The assertion authenticator reads the assertion's timestamps itself, after whatever validator
-/// its override chose has run - and that validator may not have looked at them. A timestamp the
-/// payload cannot read must then be a refusal here, not an exception out of the token endpoint.
-/// </summary>
-/// <remarks>
-/// The validator is a stub that hands the token back unread, which is the position a host's own
-/// override puts this class in when it validates without lifetime handling. The <c>sub</c> read a
-/// few lines above already had this protection; the timestamps did not.
-/// </remarks>
+// The authenticator reads the timestamps itself, after a validator a host may override without lifetime checks,
+// so an unreadable one must be a refusal rather than an exception out of the token endpoint
 public class UnreadableAssertionTimestampTests
 {
     private const string ClientId = "client_with_an_unreadable_date";
@@ -74,11 +66,6 @@ public class UnreadableAssertionTimestampTests
             Times.Never);
     }
 
-    /// <summary>
-    /// And the same assertion with readable dates authenticates, or
-    /// <see cref="AnAssertionWithATimestampOutsideTheRepresentableRange_IsRefused"/> would be satisfied by an
-    /// authenticator refusing everything.
-    /// </summary>
     [Fact]
     public async Task AnAssertionWithReadableTimestamps_Authenticates()
     {

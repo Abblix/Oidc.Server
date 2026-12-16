@@ -29,29 +29,18 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// Holds every writable member of <see cref="ClientInfo"/>, those of the option types it nests included, to one of
-/// three fates under an RFC 7592 update: taken from the registration request, kept from the stored client the host set
-/// it on, or taken again from <see cref="NewClientOptions"/>. A member that ends in none of them is reset to its
-/// default by every update, which is how a setting the host made on a client is silently lost: a member added to
-/// <see cref="ClientInfo"/> without a decision here fails this test.
-/// </summary>
+// Under an update each writable ClientInfo member is taken from the request, kept from the stored client or taken
+// from NewClientOptions. One in none of these is reset to default, silently losing what the host set.
 public class UpdateClientMemberCoverageTests
 {
-    /// <summary>
-    /// The members an update takes again from the host's settings for new clients, as each documents.
-    /// </summary>
     private static readonly string[] TakenFromNewClientOptions =
     [
         nameof(ClientInfo.ClientAssertionAudiences),
         nameof(ClientInfo.AllowOfflineAccessWithUserAgentAccessToken),
     ];
 
-    /// <summary>
-    /// The members an update keeps from the stored client: what the host set and no registration metadata carries, the
-    /// credentials, the identity and sector the client's end users are known under, and the software statement it was
-    /// registered with. Every other member is the request's, so a member of the request copied from the stored client fails as surely as a host setting lost.
-    /// </summary>
+    // Host settings, credentials, identity, sector and software statement stay with the client. Every other member
+    // is the request's, so copying one of those from the stored client fails too.
     private static readonly string[] KeptFromHost =
     [
         nameof(ClientInfo.ClientId),
@@ -134,9 +123,6 @@ public class UpdateClientMemberCoverageTests
         Assert.Empty(misplaced);
     }
 
-    /// <summary>
-    /// The values <see cref="NewClients"/> gives a client at a tenant held to no profile.
-    /// </summary>
     private static ClientInfo NewClientsApplied() => new("client-1")
     {
         ClientAssertionAudiences = NewClients.ClientAssertionAudiences,
@@ -183,10 +169,6 @@ public class UpdateClientMemberCoverageTests
         Stored,
     }
 
-    /// <summary>
-    /// The writable members of <paramref name="type"/>, as paths, descending into the option types this library nests
-    /// in a client.
-    /// </summary>
     private static IEnumerable<PropertyInfo[]> Leaves(Type type, PropertyInfo[] prefix)
     {
         foreach (var property in Writable(type))
@@ -225,10 +207,6 @@ public class UpdateClientMemberCoverageTests
         return instance;
     }
 
-    /// <summary>
-    /// <paramref name="instance"/> with every writable member set to a value of <paramref name="variant"/>, each
-    /// different from the member's default.
-    /// </summary>
     private static T Populate<T>(T instance, Variant variant) where T : notnull
     {
         object boxed = instance;
@@ -307,9 +285,6 @@ public class UpdateClientMemberCoverageTests
     private static Uri Address(string name, Variant variant)
         => new($"https://{name.ToLowerInvariant()}-{variant.ToString().ToLowerInvariant()}.example.com/");
 
-    /// <summary>
-    /// An instance of a nested option type, its constructor given placeholder values the population replaces.
-    /// </summary>
     private static object Create(Type type, string name)
     {
         var constructor = type.GetConstructors().OrderBy(candidate => candidate.GetParameters().Length).First();

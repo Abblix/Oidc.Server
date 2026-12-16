@@ -23,17 +23,11 @@ using Moq;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
-/// <summary>
-/// A host that registers its own response formatter under the shared generic contract before adding the MVC
-/// adapter keeps it: the adapter adds its default only where no formatter is registered yet. A formatter closed
-/// over a result type MVC never resolves is refused rather than left unused.
-/// </summary>
+// A host's own formatter is kept. One closed over a result type MVC never resolves is refused rather than left
+// unused.
 public class HostFormatterRegistrationTests
 {
-    /// <summary>
-    /// Every shared formatter contract closed over the MVC result type, except the two the adapter decorates,
-    /// whose resolved instance is the adapter's decorator around whichever formatter is registered.
-    /// </summary>
+    // The two contracts left out are decorated, so they resolve to the adapter's decorator.
     public static TheoryData<Type> UndecoratedContracts()
     {
         Type[] decorated = [typeof(IEndSessionResponseFormatter<>), typeof(ICheckSessionResponseFormatter<>)];
@@ -42,7 +36,6 @@ public class HostFormatterRegistrationTests
             .Select(contract => contract.MakeGenericType(typeof(ActionResult))));
     }
 
-    /// <summary>Every shared formatter contract closed over a result type MVC actions never return.</summary>
     public static TheoryData<Type> ContractsClosedOverAnotherResult()
         => new(SharedContracts().Select(contract => contract.MakeGenericType(typeof(IActionResult))));
 

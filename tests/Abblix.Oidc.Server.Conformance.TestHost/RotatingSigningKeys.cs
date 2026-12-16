@@ -13,32 +13,20 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// Puts the signing keys this host mints on request ahead of the tenant's own, so the server signs with the newest
-/// and keeps publishing the earlier ones.
-/// </summary>
-/// <remarks>
-/// The suite's key rotation module reads the published key set, has the operator rotate the server's keys, and reads
-/// it again, expecting a new key beside the old one (OpenID Connect Core 1.0 section 10.1.1). The run script does the
-/// operator's part by calling the rotation endpoint this host maps.
-/// </remarks>
+// The suite's key rotation module expects a new key published beside the old one (OpenID Connect Core 1.0
+// section 10.1.1), so minted keys go first, to sign with, and the earlier ones stay.
 public sealed class RotatingSigningKeys(IAuthServiceKeysProvider inner) : IAuthServiceKeysProvider
 {
     private static ImmutableArray<JsonWebKey> _minted = [];
 
-    /// <summary>
-    /// Mints a new signing key, which the server signs with from now on.
-    /// </summary>
     public static void Rotate()
         => ImmutableInterlocked.Update(
             ref _minted,
             minted => minted.Insert(0, JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature)));
 
-    /// <inheritdoc />
     public IAsyncEnumerable<JsonWebKey> GetEncryptionKeys(TenantDefinition tenant, bool includePrivateKeys = false)
         => inner.GetEncryptionKeys(tenant, includePrivateKeys);
 
-    /// <inheritdoc />
     public async IAsyncEnumerable<JsonWebKey> GetSigningKeys(TenantDefinition tenant, bool includePrivateKeys = false)
     {
         foreach (var key in _minted)

@@ -21,10 +21,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A trusted issuer of the JWT bearer grant or of software statements that is a tenant this server serves is never
-/// trusted, since its revoked tokens would pass; the server starts and warns that the entry has no effect.
-/// </summary>
+// A served tenant listed as a trusted issuer is never trusted, since its revoked tokens would pass.
 public sealed class TrustedTenantIssuerTests
 {
     private const string Host = "https://auth.example.com";
@@ -34,10 +31,6 @@ public sealed class TrustedTenantIssuerTests
     // The event the warning is logged under
     private const int TrustedIssuerIsServedTenant = 10760;
 
-    /// <summary>
-    /// A server listing its tenant as a trusted issuer starts and warns once for each list naming it; the same server
-    /// trusting another issuer starts without the warning.
-    /// </summary>
     [Theory]
     [InlineData(true, false, 1)]
     [InlineData(false, true, 1)]
@@ -86,9 +79,6 @@ public sealed class TrustedTenantIssuerTests
         return app;
     }
 
-    /// <summary>
-    /// Keeps the event id of every entry logged.
-    /// </summary>
     private sealed class RecordingLogs : ILoggerProvider
     {
         private readonly ConcurrentQueue<int> _eventIds = new();

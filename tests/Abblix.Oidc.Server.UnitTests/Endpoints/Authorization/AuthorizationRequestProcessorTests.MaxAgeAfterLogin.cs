@@ -20,22 +20,12 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
 public partial class AuthorizationRequestProcessorTests
 {
-    /// <summary>
-    /// The request's max_age, shorter than the time the end user spends on the pages after the login.
-    /// </summary>
     private static readonly TimeSpan ShortMaxAge = TimeSpan.FromMinutes(1);
 
-    /// <summary>
-    /// How long the end user stays on the page after the login: longer than <see cref="ShortMaxAge"/>.
-    /// </summary>
     private static readonly TimeSpan PageAfterTheLoginTook = TimeSpan.FromMinutes(5);
 
-    /// <summary>
-    /// The login done in answer to a request satisfies its max_age to the end of the flow, as it answers prompt=login:
-    /// OpenID Connect Core 1.0 section 3.1.2.1 has the server re-authenticate an end user authenticated longer ago,
-    /// and once it has, the time spent on a later page is no new max_age check. The consent page carries the login's
-    /// stamp forward, and the request coming back from it past max_age is issued its code.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 3.1.2.1: once re-authenticated, the time spent on a later page
+    // is no new max_age check, so the login's stamp is carried forward.
     [Fact]
     public async Task ProcessAsync_LoginForMaxAge_StillAnswersItAfterTheConsentPage()
     {
@@ -52,10 +42,6 @@ public partial class AuthorizationRequestProcessorTests
         Assert.IsType<SuccessfullyAuthenticated>(result);
     }
 
-    /// <summary>
-    /// The host's interaction page after the login carries the login's stamp forward alike, so the request coming
-    /// back from it past max_age is issued its code.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_LoginForMaxAge_StillAnswersItAfterTheInteractionPage()
     {
@@ -78,11 +64,6 @@ public partial class AuthorizationRequestProcessorTests
         Assert.IsType<SuccessfullyAuthenticated>(result);
     }
 
-    /// <summary>
-    /// A request with <see cref="ShortMaxAge"/> sent to log in past an old session, the session the end user
-    /// authenticates there, and the request coming back from the login page with it; the consent it is still owed is
-    /// what <paramref name="consentPending"/> says at each read.
-    /// </summary>
     private async Task<(ValidAuthorizationRequest Request, ValidAuthorizationRequest BackFromLogin)>
         LogInForShortMaxAgeAsync(Func<bool> consentPending)
     {

@@ -15,11 +15,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientInformation;
 
-/// <summary>
-/// The trust a client record carries, as a host's store keeps it in JSON and as the host declares it in its settings.
-/// A record naming none is trusted, as every client of a record written before the member existed was; one naming a
-/// value is read as named; a null in its place is refused.
-/// </summary>
 public class ClientTrustJsonTests
 {
     [Fact]
@@ -67,9 +62,6 @@ public class ClientTrustJsonTests
         Assert.Equal(trust, JsonSerializer.Deserialize<ClientInfo>(written)!.Trust);
     }
 
-    /// <summary>
-    /// A client the host declares in its settings is trusted unless the host says otherwise there.
-    /// </summary>
     [Theory]
     [InlineData(null, ClientTrust.Trusted)]
     [InlineData("Untrusted", ClientTrust.Untrusted)]

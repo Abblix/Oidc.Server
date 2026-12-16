@@ -12,16 +12,9 @@ using Moq;
 
 namespace Abblix.Oidc.Server.UnitTests;
 
-/// <summary>
-/// The tenant a test serves, as a double's setup matches it.
-/// </summary>
 public static class TestTenant
 {
-    /// <summary>
-    /// Matches the test's own tenant by its id and no other, so a caller handing a double a tenant with another id
-    /// gets nothing back and its test fails. Matched by id because a tenant read through the server is a new
-    /// definition on each read.
-    /// </summary>
+    // Matched by id, as a tenant read through the server is a new definition on each read; another id gets nothing back
     public static TenantDefinition Matched => Match.Create<TenantDefinition>(
         tenant => string.Equals(tenant.Id, TestIssuer.TenantId, StringComparison.Ordinal));
 }

@@ -21,10 +21,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Introspection;
 
-/// <summary>
-/// Unit tests for <see cref="IntrospectionHandler"/> verifying request orchestration
-/// (validate → process) per RFC 7662 Token Introspection specification.
-/// </summary>
 public class IntrospectionHandlerTests
 {
     private readonly Mock<IIntrospectionRequestValidator> _validator;
@@ -61,14 +57,9 @@ public class IntrospectionHandlerTests
         return new IntrospectionSuccess(active, claims, new ClientInfo(TestConstants.DefaultClientId));
     }
 
-    /// <summary>
-    /// Verifies successful introspection flow: validate → process.
-    /// Tests happy path where validation and processing both succeed.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_SuccessfulFlow_ShouldReturnIntrospectionSuccess()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidIntrospectionRequest(introspectionRequest);
@@ -82,24 +73,17 @@ public class IntrospectionHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, validRequest))
             .ReturnsAsync((Result<IntrospectionSuccess, OidcError>)(introspectionSuccess));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var success));
         Assert.Same(introspectionSuccess, success);
         _validator.Verify(v => v.ValidateAsync(TestTenant.Matched, introspectionRequest, clientRequest), Times.Once);
         _processor.Verify(p => p.ProcessAsync(TestTenant.Matched, validRequest), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies validation error handling.
-    /// Per RFC 7662, validation errors should return error response without processing.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ValidationError_ShouldReturnError()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var error = new OidcError(
@@ -110,24 +94,17 @@ public class IntrospectionHandlerTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, introspectionRequest, clientRequest))
             .ReturnsAsync((Result<ValidIntrospectionRequest, OidcError>)(error));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var failure));
         Assert.Equal(error, failure);
         _validator.Verify(v => v.ValidateAsync(TestTenant.Matched, introspectionRequest, clientRequest), Times.Once);
         _processor.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies processing error handling.
-    /// Tests error propagation from processor after successful validation.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ProcessingError_ShouldReturnError()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidIntrospectionRequest(introspectionRequest);
@@ -143,25 +120,17 @@ public class IntrospectionHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, validRequest))
             .ReturnsAsync((Result<IntrospectionSuccess, OidcError>)(error));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var failure));
         Assert.Equal(error, failure);
         _validator.Verify(v => v.ValidateAsync(TestTenant.Matched, introspectionRequest, clientRequest), Times.Once);
         _processor.Verify(p => p.ProcessAsync(TestTenant.Matched, validRequest), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that validated request is passed to processor.
-    /// Tests data flow from validator to processor.
-    /// Critical for correct introspection response.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ShouldPassValidatedRequestToProcessor()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidIntrospectionRequest(introspectionRequest);
@@ -175,21 +144,14 @@ public class IntrospectionHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, It.Is<ValidIntrospectionRequest>(r => r == validRequest)))
             .ReturnsAsync((Result<IntrospectionSuccess, OidcError>)(introspectionSuccess));
 
-        // Act
         await _handler.HandleAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         _processor.Verify(p => p.ProcessAsync(TestTenant.Matched, validRequest), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies sequential execution: validate before process.
-    /// Tests that components are called in correct order.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ShouldCallValidatorBeforeProcessor()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidIntrospectionRequest(introspectionRequest);
@@ -213,23 +175,16 @@ public class IntrospectionHandlerTests
                 return (Result<IntrospectionSuccess, OidcError>)(introspectionSuccess);
             });
 
-        // Act
         await _handler.HandleAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.Equal(2, callOrder.Count);
         Assert.Equal("validate", callOrder[0]);
         Assert.Equal("process", callOrder[1]);
     }
 
-    /// <summary>
-    /// Verifies error response includes error code.
-    /// Per OAuth 2.0, error responses MUST include error parameter.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_OnError_ShouldIncludeErrorCode()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var error = new OidcError(
@@ -240,24 +195,17 @@ public class IntrospectionHandlerTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, introspectionRequest, clientRequest))
             .ReturnsAsync((Result<ValidIntrospectionRequest, OidcError>)(error));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var failure));
         Assert.NotNull(failure.Error);
         Assert.NotEmpty(failure.Error);
         Assert.Equal(ErrorCodes.InvalidGrant, failure.Error);
     }
 
-    /// <summary>
-    /// Verifies that validator is called with correct parameters.
-    /// Tests that both introspectionRequest and clientRequest are passed to validator.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ShouldCallValidatorWithBothRequests()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var error = new OidcError(ErrorCodes.InvalidRequest, "Invalid request");
@@ -266,10 +214,8 @@ public class IntrospectionHandlerTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, introspectionRequest, clientRequest))
             .ReturnsAsync((Result<ValidIntrospectionRequest, OidcError>)(error));
 
-        // Act
         await _handler.HandleAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         _validator.Verify(
             v => v.ValidateAsync(
                 TestTenant.Matched,
@@ -278,15 +224,9 @@ public class IntrospectionHandlerTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that processor is not called when validation fails.
-    /// Per design: only validated requests should be processed.
-    /// Important for security and correctness.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_WhenValidationFails_ShouldNotCallProcessor()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var error = new OidcError(ErrorCodes.InvalidClient, "Client not authorized");
@@ -295,21 +235,14 @@ public class IntrospectionHandlerTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, introspectionRequest, clientRequest))
             .ReturnsAsync((Result<ValidIntrospectionRequest, OidcError>)(error));
 
-        // Act
         await _handler.HandleAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         _processor.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies introspection returns active status.
-    /// Per RFC 7662, response MUST include active boolean indicator.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ShouldReturnActiveStatus()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidIntrospectionRequest(introspectionRequest);
@@ -323,22 +256,16 @@ public class IntrospectionHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, validRequest))
             .ReturnsAsync((Result<IntrospectionSuccess, OidcError>)(introspectionSuccess));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var success));
         Assert.True(success.Active);
     }
 
-    /// <summary>
-    /// Verifies introspection can return inactive tokens.
-    /// Per RFC 7662 Section 2.2, inactive tokens return active: false.
-    /// </summary>
+    // RFC 7662 section 2.2: an inactive token is reported as active false
     [Fact]
     public async Task HandleAsync_WithInactiveToken_ShouldReturnInactiveStatus()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var validRequest = CreateValidIntrospectionRequest(introspectionRequest);
@@ -352,10 +279,8 @@ public class IntrospectionHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, validRequest))
             .ReturnsAsync((Result<IntrospectionSuccess, OidcError>)(introspectionSuccess));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var success));
         Assert.False(success.Active);
         Assert.Null(success.Claims);

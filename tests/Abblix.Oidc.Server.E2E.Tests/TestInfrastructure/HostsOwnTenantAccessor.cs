@@ -10,11 +10,7 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// A tenant accessor of the host's own, which tells the tenant of a request without the server's middleware.
-/// </summary>
 internal sealed class HostsOwnTenantAccessor : ITenantAccessor
 {
-    /// <inheritdoc />
     public TenantContext? Current => null;
 }

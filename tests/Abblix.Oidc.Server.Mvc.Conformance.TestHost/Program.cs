@@ -6,8 +6,6 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-// The conformance host on the MVC adapter; everything else it is lives in Abblix.Oidc.Server.Conformance.TestHost
-
 using Abblix.DependencyInjection;
 using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Conformance.TestHost;

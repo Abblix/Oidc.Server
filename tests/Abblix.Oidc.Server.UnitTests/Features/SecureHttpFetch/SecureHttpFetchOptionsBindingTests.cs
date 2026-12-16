@@ -15,12 +15,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.SecureHttpFetch;
 
-/// <summary>
-/// Pins the scheme allowlist to what a configuration file says. This is an allowlist consumed by
-/// SSRF validation, so the failure worth testing is widening: a default held in the property is
-/// added to by the configuration binder rather than replaced, and a host that configures plain
-/// HTTP would silently keep HTTPS allowed beside it.
-/// </summary>
 public class SecureHttpFetchOptionsBindingTests
 {
     private static SecureHttpFetchOptions Bind(Dictionary<string, string?> values)
@@ -30,9 +24,7 @@ public class SecureHttpFetchOptionsBindingTests
             .GetSection("SecureHttpFetch")
             .Get<SecureHttpFetchOptions>()!;
 
-    /// <summary>
-    /// A file that names one scheme gets that one scheme, not the union of the file and the default.
-    /// </summary>
+    // The binder appends to a list the property already holds, so a default there would keep HTTPS allowed.
     [Fact]
     public void Bind_SchemeList_ReplacesRatherThanExtends()
     {
@@ -46,11 +38,6 @@ public class SecureHttpFetchOptionsBindingTests
         Assert.Equal([Uri.UriSchemeHttp], options.EffectiveAllowedSchemes);
     }
 
-    /// <summary>
-    /// A file that says nothing leaves the restriction at the library's default, which is HTTPS
-    /// alone. The default lives in the effective accessor, because held in the property it would
-    /// leak into every bound list.
-    /// </summary>
     [Fact]
     public void Bind_WithoutSchemes_KeepsTheHttpsDefault()
     {
@@ -63,10 +50,7 @@ public class SecureHttpFetchOptionsBindingTests
         Assert.Equal([Uri.UriSchemeHttps], options.EffectiveAllowedSchemes);
     }
 
-    /// <summary>
-    /// An empty value is a statement, not an omission: it lifts the scheme restriction entirely,
-    /// and it is how a file expresses that - null has no spelling in configuration.
-    /// </summary>
+    // Null has no spelling in configuration, so an empty value is how a file lifts the restriction.
     [Fact]
     public void Bind_ExplicitlyEmptySchemes_LiftTheRestriction()
     {
@@ -80,10 +64,6 @@ public class SecureHttpFetchOptionsBindingTests
         Assert.Empty(options.EffectiveAllowedSchemes);
     }
 
-    /// <summary>
-    /// The same three statements made in code, because a host that builds its options in C# needs
-    /// the identical contract.
-    /// </summary>
     [Fact]
     public void ConstructedInCode_FollowsTheSameContract()
     {
@@ -94,10 +74,6 @@ public class SecureHttpFetchOptionsBindingTests
             new SecureHttpFetchOptions { AllowedSchemes = [Uri.UriSchemeHttp] }.EffectiveAllowedSchemes);
     }
 
-    /// <summary>
-    /// A lifted restriction is a statement a deployment may mean, so it is reported rather than
-    /// refused - and only the lifted case is, or the report trains everyone to ignore it.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -120,10 +96,6 @@ public class SecureHttpFetchOptionsBindingTests
         }
     }
 
-    /// <summary>
-    /// Minimal <see cref="ILogger{TCategoryName}"/> that records the level and event of each entry,
-    /// so a test can assert the report without coupling to the <c>[LoggerMessage]</c> call shape.
-    /// </summary>
     private sealed class CapturingLogger<T> : ILogger<T>
     {
         public List<(LogLevel Level, EventId EventId)> Entries { get; } = [];

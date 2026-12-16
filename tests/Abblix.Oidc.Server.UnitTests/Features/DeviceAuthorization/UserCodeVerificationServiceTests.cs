@@ -26,12 +26,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DeviceAuthorization;
 
-/// <summary>
-/// Verifies that <see cref="UserCodeVerificationService"/> canonicalizes the user-entered code
-/// before lookup (RFC 8628 Section 6.1), so the readability variants a user may type - a different
-/// case or copied-in dashes - resolve to the same stored device authorization request rather than
-/// being rejected as invalid.
-/// </summary>
+// RFC 8628 section 6.1: the user-entered code is canonicalized before lookup.
 public class UserCodeVerificationServiceTests
 {
     private const string CanonicalUserCode = "WDJBMJHT";
@@ -47,11 +42,7 @@ public class UserCodeVerificationServiceTests
 
     public UserCodeVerificationServiceTests()
     {
-        // ExpiresAt is set because it is DateTimeOffset.MinValue otherwise, which is in the past.
-        // Measured: leave it unset and all four canonicalization rows go RED once the lifetime is
-        // checked, because verification then answers InvalidUserCode. They are not vacuous - they
-        // measure canonicalization exactly as named - so an expired fixture would break them for a
-        // reason having nothing to do with what they are for.
+        // ExpiresAt defaults to DateTimeOffset.MinValue, which is in the past: unset, verification refuses the code.
         var request = _request = new DeviceAuthorizationRequest(ClientId, [Scopes.OpenId], null, CanonicalUserCode)
         {
             ExpiresAt = Now.AddMinutes(5),
@@ -104,10 +95,7 @@ public class UserCodeVerificationServiceTests
         Assert.Equal(ClientId, valid.ClientId);
     }
 
-    /// <summary>
-    /// The verification page is handed a copy of the requested entries: they are the baseline the granted ones
-    /// are held to at redemption, so a host narrowing what it was handed must not move it.
-    /// </summary>
+    // The requested entries are the baseline the granted ones are held to at redemption, so a host gets a copy.
     [Fact]
     public async Task Verify_HandsACopyOfTheRequestedAuthorizationDetails()
     {
@@ -121,10 +109,8 @@ public class UserCodeVerificationServiceTests
     [Fact]
     public async Task Approve_WithoutTheRequestedAuthorizationDetails_SaysSo()
     {
-        // Whether the entries reach the grant is the host's call, because only its verification page
-        // knows what it displayed. What must not happen is that the omission passes unremarked: the
-        // token that follows carries no authorization_details, and a resource server enforcing them
-        // has nothing to enforce (RFC 9396 section 9).
+        // Whether the entries reach the grant is the host's call, but a silent omission leaves a resource server
+        // nothing to enforce (RFC 9396 section 9).
         var requestedDetails = new JsonArray(new JsonObject { ["type"] = "payment_initiation" });
         var service = BuildService(requestedDetails, out var logs);
 
@@ -157,9 +143,8 @@ public class UserCodeVerificationServiceTests
     [Fact]
     public async Task Approve_WithATypeTheRequestNeverAskedFor_RefusesAndLeavesTheRequestPending()
     {
-        // Narrowing is the host's to decide; widening is not. An approval carrying a type nobody
-        // requested would give the device authority the client never asked for, so it is refused rather
-        // than noted - and the request stays pending, so the user can still be asked again.
+        // Narrowing is the host's to decide, widening is not: an unrequested type is refused,
+        // and the request stays pending so the user can be asked again.
         var service = BuildService(
             requestedDetails: new JsonArray(new JsonObject { ["type"] = "account_information" }),
             out var logs);
@@ -179,16 +164,8 @@ public class UserCodeVerificationServiceTests
     [Fact]
     public async Task Approve_WithAnyTypeWhereTheRequestAskedForNone_RefusesAndLeavesTheRequestPending()
     {
-        // A request carrying nothing is judged strictly rather than skipped, so every type in the grant
-        // escapes. Pinned on its own because the strict reading is a decision and its opposite is one
-        // early return away: skipping a null baseline would let a host attach any authority at all to a
-        // device that asked for none, which is the wider version of
-        // Approve_WithATypeTheRequestNeverAskedFor_RefusesAndLeavesTheRequestPending rather than a
-        // different one.
-        //
-        // CIBA takes the opposite reading deliberately, for a reason that does not hold here: its stored
-        // member arrived after the flow shipped, so a null there says the request predates the field. The
-        // device record has carried this member since the flow's first release.
+        // A request carrying no authorization_details is judged strictly: skipping a null baseline would let a host
+        // attach any authority to a device that asked for none.
         var service = BuildService(requestedDetails: null, out var logs);
 
         var approved = await service.ApproveAsync(
@@ -224,22 +201,8 @@ public class UserCodeVerificationServiceTests
                 AuthorizationDetails = authorizationDetails,
             });
 
-    /// <summary>
-    /// The decision is applied to the record read from the DEVICE-CODE lookup, and that record is what
-    /// is written back.
-    /// </summary>
-    /// <remarks>
-    /// The whole of this change is which object the decision lands on, and nothing measured it: every
-    /// other fixture answers both lookups with ONE instance, so deciding the stale record and deciding
-    /// the fresh one are the same call. Two mutants live in that blind spot and both leave the suite
-    /// green: deciding the stale record writes back one still reading Pending, so the device polls
-    /// authorization_pending for ever; deciding the fresh one and WRITING the stale one loses the
-    /// approval just as quietly. Only the identity assertion below sees the second.
-    /// <para>
-    /// So the two lookups return DISTINCT pending objects here, which is what production does anyway:
-    /// the storage deserializes on every call.
-    /// </para>
-    /// </remarks>
+    // The two lookups return distinct objects, as storage deserializing on every call does,
+    // so deciding or writing the stale record shows.
     [Fact]
     public async Task ApproveAsync_AppliesTheDecision_ToTheRecordItReadForTheWrite()
     {
@@ -289,14 +252,10 @@ public class UserCodeVerificationServiceTests
         // device redeems it; without it the grant would be measured against the session it came from.
         Assert.Equal(Now, fromDeviceCode.AuthorizedGrant?.AuthorizedAt);
 
-        // And the stale one was left alone, which is what a caller reading it back would rely on.
         Assert.Equal(DeviceAuthorizationStatus.Pending, fromUserCode.Status);
     }
 
-    /// <summary>
-    /// Whether the client named a scope is a fact about the device request, not something the host's verification
-    /// page knows, so the approved grant carries the request's answer whatever context the host built.
-    /// </summary>
+    // Only the device request knows whether the client named a scope, so the approved grant takes its answer.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -327,26 +286,7 @@ public class UserCodeVerificationServiceTests
         Assert.Equal(clientNamedNoScope, record.AuthorizedGrant?.Context.ClientNamedNoScope);
     }
 
-    /// <summary>
-    /// A record past its lifetime is refused, and the refusal counts as a failed attempt.
-    /// </summary>
-    /// <remarks>
-    /// Verification is the step the end user reaches FIRST, and it was the only one of the three
-    /// deciding on <c>Status</c> alone. Its two siblings on the same record both refuse an expired one,
-    /// so the user was shown a consent screen for a code that <c>ApproveAsync</c> would then refuse
-    /// without a reason.
-    /// <para>
-    /// The rate-limit half is the one with teeth. Answering valid ran <c>RecordSuccessAsync</c>, which
-    /// resets the per-code failure counter - so somebody holding one expired-but-pending code could
-    /// clear that bucket at will and the brute-force budget for it never filled. An expired code is as
-    /// dead as a used one and earns the same treatment.
-    /// </para>
-    /// <para>
-    /// The answer is <see cref="InvalidUserCode"/> rather than a new result type because that type's own
-    /// contract already says so: "was not found or has expired". The gap was the implementation, not the
-    /// vocabulary.
-    /// </para>
-    /// </remarks>
+    // Accepting an expired code would reset its failure count, letting its holder clear the brute-force budget.
     [Fact]
     public async Task Verify_OnAPendingRecordPastItsLifetime_RefusesAndCountsAFailure()
     {
@@ -384,20 +324,6 @@ public class UserCodeVerificationServiceTests
             limiter => limiter.RecordSuccessAsync(It.IsAny<TenantDefinition>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
-    /// <summary>
-    /// The approval and the denial refuse a record past its lifetime, and each holds the predicate's
-    /// boundary on its own.
-    /// </summary>
-    /// <remarks>
-    /// Both guards existed before this change and nothing measured either: deleting them at the base
-    /// left the suite green. Now that one predicate decides all three callers, a single edit moves three
-    /// verdicts, so each caller gets a row rather than trusting the one on verification.
-    /// <para>
-    /// The instant chosen is the expiry itself, because that is the boundary a mutation moves: at
-    /// exactly <c>ExpiresAt</c> the lifetime is over, and relaxing the comparison to <c>&gt;=</c> is
-    /// what these rows exist to turn red.
-    /// </para>
-    /// </remarks>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -455,9 +381,8 @@ public class UserCodeVerificationServiceTests
             .Setup(store => store.TryGetByUserCodeAsync(TestTenant.Matched, It.IsAny<string>()))
             .ReturnsAsync((TenantDefinition _, string code) => code == CanonicalUserCode ? (Reference, request) : null);
 
-        // The decision is applied to the record as it stands at the write, so a fixture that answers the
-        // user-code lookup and not this one is describing a record consumed in between - which is its own
-        // row rather than the arrangement these tests want.
+        // The decision is applied to the record re-read at the write, so a fixture answering only the user-code
+        // lookup would describe a record consumed in between.
         storage
             .Setup(store => store.TryGetAsync(TestTenant.Matched, It.IsAny<DeviceAuthorizationReference>()))
             .ReturnsAsync((TenantDefinition _, DeviceAuthorizationReference reference) => reference == Reference ? request : null);
@@ -472,33 +397,8 @@ public class UserCodeVerificationServiceTests
             new FakeTimeProvider(Now));
     }
 
-    /// <summary>
-    /// A decision taken on a record that stopped being pending while the decision was being taken does
-    /// not write that record back.
-    /// </summary>
-    /// <remarks>
-    /// Approval reads the record, checks its status, and writes it back. Between those the record can
-    /// move, in two ways, and the guard covers a record that is no longer pending rather than either of
-    /// them by name.
-    /// <para>
-    /// A poll can redeem the device code and REMOVE it, and the write then restores an authorized record
-    /// carrying its grant. A later poll finds it, and a second full token set is issued for one device
-    /// code. The authorization-code path has a net for this, the reuse decorator inspecting IssuedTokens
-    /// on the claimed grant; the device path has none, so nothing downstream catches it.
-    /// </para>
-    /// <para>
-    /// Or another decision can land FIRST, leaving the record present and decided. Writing over it
-    /// reverses somebody's answer: an approval overwriting a denial hands the device the tokens the end
-    /// user refused. This half is the one with no removal in it, so a guard written for the first would
-    /// pass every row of the first and none of this.
-    /// </para>
-    /// <para>
-    /// What the re-read finds is arranged at the moment of the re-read rather than by racing two callers,
-    /// so the rows measure the ordering the code guarantees rather than one a scheduler happened to
-    /// produce. Where the record survives, the re-read returns a DISTINCT object, which is what makes
-    /// "wrote the stale one" a different outcome from "wrote the fresh one" instead of the same.
-    /// </para>
-    /// </remarks>
+    // Writing back a consumed record would let a second token set be issued,
+    // and writing over another decision would reverse it.
     [Theory]
     [InlineData(true, null)]
     [InlineData(false, null)]
@@ -564,7 +464,6 @@ public class UserCodeVerificationServiceTests
         },
     };
 
-    /// <summary>Keeps what the service wrote, so a test can assert the absence as well as the presence.</summary>
     private sealed class CapturingLogger<T> : ILogger<T>
     {
         private readonly List<(LogLevel Level, int EventId, string Message)> _entries = [];

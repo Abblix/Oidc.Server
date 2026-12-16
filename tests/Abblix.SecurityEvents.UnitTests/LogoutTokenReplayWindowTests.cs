@@ -13,17 +13,8 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// A Logout Token must be remembered for as long as it can still be accepted, which is past its
-/// own expiry.
-/// </summary>
-/// <remarks>
-/// The profile lets a token in up to the clock tolerance after <c>exp</c>, because the receiver's
-/// clock is not the provider's. Reserving until <c>exp</c> alone leaves a window in which the token
-/// is still admitted and no longer remembered, so a captured token replays as often as it is posted
-/// - and a distributed cache that floors a non-positive lifetime to a few seconds turns that into a
-/// permanent hole rather than a brief one.
-/// </remarks>
+// The profile admits a token for the clock tolerance past "exp", so it stays reserved that long: otherwise a
+// captured token replays, without end if the cache floors a non-positive lifetime to a few seconds.
 public class LogoutTokenReplayWindowTests
 {
     private const string Issuer = "https://op.example.com";
@@ -31,7 +22,6 @@ public class LogoutTokenReplayWindowTests
 
     private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1754040000);
 
-    /// <summary>Records what the validator asked to be remembered, and for how long.</summary>
     private sealed class RecordingReplayCache : IReplayCache
     {
         public DateTimeOffset? ReservedUntil { get; private set; }
@@ -47,7 +37,7 @@ public class LogoutTokenReplayWindowTests
             => throw new NotSupportedException();
     }
 
-    /// <summary>A profile that accepts whatever it is handed, so the case is about the guard alone.</summary>
+    // A profile that accepts whatever it is handed, so the case is about the guard alone.
     private sealed class AcceptingProfile(SecurityEventToken token) : ISecurityEventTokenValidator
     {
         public ValueTask<SecurityEventTokenValidationError?> ValidateAsync(
@@ -87,11 +77,8 @@ public class LogoutTokenReplayWindowTests
         Assert.Equal(expiresAt + options.IssuedAtTolerance, cache.ReservedUntil);
     }
 
-    /// <summary>
-    /// The token was verified without lifetime handling, so this validator is the first reader of
-    /// its expiry - and a value no date can hold is the provider's fault, refused with the failure
-    /// every other defect of the token gets rather than thrown out of the intake.
-    /// </summary>
+    // Verified without lifetime handling, so this validator is the first reader of "exp": a value no date can hold
+    // is a validation failure, not an exception out of the intake.
     [Fact]
     public async Task AnExpiryOutsideTheRepresentableRange_IsAValidationFailure()
     {
@@ -114,11 +101,8 @@ public class LogoutTokenReplayWindowTests
         Assert.Contains(JwtClaimTypes.ExpiresAt, failure.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The accessors a receiver reaches for first answer null for a timestamp the transmitter wrote
-    /// and the payload cannot read, as for a claim the token does not carry: the window step has
-    /// already refused the token by name, and a handler must not be thrown at afterwards.
-    /// </summary>
+    // The window step has already refused the token by name, so a handler reading a timestamp accessor afterwards
+    // must get null, not an exception.
     [Theory]
     [InlineData(JwtClaimTypes.IssuedAt)]
     [InlineData("toe")]

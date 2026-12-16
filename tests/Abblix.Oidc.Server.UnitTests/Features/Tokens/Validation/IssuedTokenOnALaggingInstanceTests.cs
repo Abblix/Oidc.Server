@@ -23,11 +23,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Validation;
 
-/// <summary>
-/// A token this server issued is read back by whichever node the next request reaches, and that node's clock may lag
-/// the one that issued it. Its <c>nbf</c> and <c>iat</c> may therefore be a little ahead of the reading node's clock,
-/// within <see cref="OidcOptions.ReplicaClockSkew"/>, while its <c>exp</c> is held to the reading clock as it is.
-/// </summary>
 public class IssuedTokenOnALaggingInstanceTests
 {
     private static readonly DateTimeOffset IssuingNode = new(2026, 11, 12, 16, 38, 16, TimeSpan.Zero);
@@ -93,9 +88,6 @@ public class IssuedTokenOnALaggingInstanceTests
         Assert.True(result.TryGetSuccess(out _), result.TryGetFailure(out var error) ? error.ErrorDescription : null);
     }
 
-    /// <summary>
-    /// A token dated exactly as far ahead as the tolerance is still accepted, so the boundary belongs to it.
-    /// </summary>
     [Fact]
     public async Task ATokenDatedExactlyTheToleranceAhead_IsAccepted()
     {
@@ -128,9 +120,6 @@ public class IssuedTokenOnALaggingInstanceTests
         Assert.True(result.TryGetFailure(out _));
     }
 
-    /// <summary>
-    /// The tolerance covers only a token dated ahead; it never keeps a token alive past the expiry its issuer set.
-    /// </summary>
     [Fact]
     public async Task TheTolerance_DoesNotExtendTheExpiry()
     {

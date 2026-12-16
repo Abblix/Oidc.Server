@@ -18,14 +18,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 9449 section 9 resource access (UserInfo as the protected resource) for DPoP-bound
-/// access tokens, end-to-end against the test OIDC provider. Covers the matching-proof
-/// success path, the section 7.2 downgrade-to-Bearer rejection, Abblix's reject-unbound-as-DPoP
-/// posture, and proof-key mismatch. Token-endpoint binding (section 6) lives in
-/// <see cref="DPoPTests"/> and refresh rebinding (section 5) in <see cref="DPoPRefreshTests"/>;
-/// the three share <see cref="DPoPTestBase"/>.
-/// </summary>
 public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
 {
     [Fact]
@@ -50,10 +42,8 @@ public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
     [Fact]
     public async Task UserInfo_dpop_bound_token_presented_as_bearer_is_rejected()
     {
-        // RFC 9449 section 7.2: "such a protected resource MUST reject a DPoP-bound access
-        // token received as a bearer token". The check exists to close the downgrade-
-        // to-Bearer attack surface. RFC 9449 section 7.1 also asks the response to carry a
-        // WWW-Authenticate: DPoP challenge so the client knows which scheme to switch to.
+        // RFC 9449 section 7.2: a DPoP-bound token received as bearer MUST be rejected, and section 7.1
+        // asks for a WWW-Authenticate: DPoP challenge.
         using var proofKey = new DPoPProofGenerator();
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
@@ -69,12 +59,8 @@ public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
     [Fact]
     public async Task UserInfo_unbound_token_presented_as_dpop_is_rejected()
     {
-        // Abblix-side defensive posture: RFC 9449 section 7.1's check list "the public key of
-        // the DPoP proof matches the public key to which the access token is bound"
-        // has no defined behavior when the token carries no cnf.jkt at all (nothing
-        // to match against). Abblix chooses to reject so a Bearer-issued token cannot
-        // silently sneak through the DPoP scheme and bypass logging/policy gates that
-        // key off presentation mode. Not a spec MUST -- a deliberate posture.
+        // Not a spec MUST: a token with no cnf.jkt is refused over DPoP, so a Bearer-issued token cannot
+        // pass as DPoP and slip past policy keyed on the presentation mode.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -106,11 +92,8 @@ public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
         var discovery = await FetchDiscoveryAsync(client);
         var accessToken = await ObtainDPoPBoundAccessTokenAsync(client, discovery, bindingKey);
 
-        // Proof signed with a different key - the attacker stole the token but lacks the
-        // private key the token was bound to. The AS computes the proof's jkt and finds
-        // it doesn't match the token's cnf.jkt. RFC 9449 section 7.1: the resource server SHOULD
-        // accompany the 401 with a WWW-Authenticate: DPoP challenge so the client knows
-        // which scheme to use on retry.
+        // The attacker holds the token but not its private key. RFC 9449 section 7.1: the 401 SHOULD carry
+        // a WWW-Authenticate: DPoP challenge.
         var attackerProof = attackerKey.BuildProof(
             HttpMethods.Get, discovery.UserInfoEndpoint!, accessToken: accessToken);
 
@@ -121,10 +104,7 @@ public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
         Assert.Contains(response.Headers.WwwAuthenticate, h => h.Scheme == TokenTypes.DPoP);
     }
 
-    /// <summary>
-    /// The UserInfo endpoint reads the client's own parameters from the form on both hosts, so client parameters in
-    /// the query of a GET are not read, and a repeated one there is not a repetition of anything read.
-    /// </summary>
+    // UserInfo reads client parameters from the form only, so a repeated one in a GET query repeats nothing.
     [Fact]
     public async Task UserInfo_client_parameters_in_the_query_are_not_read()
     {
@@ -145,11 +125,6 @@ public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// Drives PAR -> /authorize -> /token with a token-endpoint DPoP proof signed by
-    /// <paramref name="proofKey"/>, asserts the resulting access token is DPoP-bound to
-    /// that key, and returns the raw access_token string. UserInfo scenarios start here.
-    /// </summary>
     private static async Task<string> ObtainDPoPBoundAccessTokenAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -164,11 +139,6 @@ public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
         return tokenResponse[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
     }
 
-    /// <summary>
-    /// Sends a GET to /userinfo with the given access token and optional DPoP proof,
-    /// presented under the supplied <paramref name="scheme"/> (DPoP or Bearer). Returns
-    /// the raw response so callers can inspect both status and headers.
-    /// </summary>
     private static async Task<HttpResponseMessage> SendUserInfoAsync(
         HttpClient client,
         DiscoveryDocument discovery,

@@ -25,10 +25,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.EndSession.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="ConfirmationValidator"/>, which decides whether the end user has to be asked before a
-/// logout request is acted upon (OpenID Connect RP-Initiated Logout 1.0 section 2).
-/// </summary>
+// OpenID Connect RP-Initiated Logout 1.0 section 2 decides when the end user is asked before logout
 public class ConfirmationValidatorTests
 {
     private const string CurrentSubject = "user-b";
@@ -37,10 +34,7 @@ public class ConfirmationValidatorTests
     private const string IssuedForAnotherSession = "issued-for-somebody-else";
     private const string ClientOfAnotherSession = "client-of-another-session";
 
-    /// <summary>
-    /// When the current session's end user authenticated, in the whole seconds a session read back from its cookie
-    /// holds it.
-    /// </summary>
+    // Whole seconds, as a session read back from its cookie holds the time
     private static readonly DateTimeOffset CurrentAuthenticationTime = new(2026, 11, 23, 10, 15, 30, TimeSpan.Zero);
 
     private readonly Mock<IAuthSessionService> _authSessionService = new(MockBehavior.Strict);
@@ -78,15 +72,9 @@ public class ConfirmationValidatorTests
             .ReturnsAsync([ClientOfAnotherSession, TestConstants.DefaultClientId]);
     }
 
-    /// <summary>
-    /// Answers the current session for every read, or none when <paramref name="session"/> is null.
-    /// </summary>
     private void SignedIn(AuthSession? session)
         => _authSessionService.Setup(s => s.AuthenticateAsync()).ReturnsAsync(session);
 
-    /// <summary>
-    /// A session whose end user authenticated at <see cref="CurrentAuthenticationTime"/>, unless another time is given.
-    /// </summary>
     private static AuthSession Session(string subject, string sessionId, DateTimeOffset? authenticationTime = null)
         => new(subject, sessionId, authenticationTime ?? CurrentAuthenticationTime, "local");
 
@@ -125,10 +113,7 @@ public class ConfirmationValidatorTests
         return context;
     }
 
-    /// <summary>
-    /// Runs the validator and answers whether the end user has to be asked. A refusal is a separate outcome and
-    /// none of these rows produces one, so it is asserted away here rather than in every row.
-    /// </summary>
+    // A refusal is a separate outcome none of these rows produces, so it is asserted here once
     private async Task<bool> AsksTheEndUserAsync(EndSessionValidationContext context)
     {
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
@@ -137,10 +122,7 @@ public class ConfirmationValidatorTests
         return context.ConfirmationRequired;
     }
 
-    /// <summary>
-    /// The end user's own answer, which this server issued for the session in question, ends it without a further
-    /// question. The value is spent in the same breath, so the page cannot be submitted twice.
-    /// </summary>
+    // The confirmation is spent as it is accepted, so the page cannot be submitted twice
     [Fact]
     public async Task ValidateAsync_WithTheIssuedConfirmation_AsksNobodyAndSpendsIt()
     {
@@ -152,10 +134,6 @@ public class ConfirmationValidatorTests
             s => s.RedeemLogoutConfirmationAsync(TestTenant.Matched, CurrentSessionId, IssuedConfirmation), Times.Once);
     }
 
-    /// <summary>
-    /// A value that was never issued, or that has already been spent, is no answer at all: the store says it names
-    /// no session, and the end user is asked.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithAConfirmationNobodyIssued_AsksTheEndUser()
     {
@@ -164,10 +142,7 @@ public class ConfirmationValidatorTests
         Assert.True(await AsksTheEndUserAsync(CreateContext(confirmation: "made-up")));
     }
 
-    /// <summary>
-    /// An answer given about one session does not end another, which is what stops a confirmation captured in one
-    /// browser from being replayed against the session somebody else signs into.
-    /// </summary>
+    // Stops a confirmation captured in one browser from being replayed against somebody else's session
     [Fact]
     public async Task ValidateAsync_WithAConfirmationIssuedForAnotherSession_AsksTheEndUser()
     {
@@ -176,10 +151,7 @@ public class ConfirmationValidatorTests
         Assert.True(await AsksTheEndUserAsync(CreateContext(confirmation: IssuedForAnotherSession)));
     }
 
-    /// <summary>
-    /// A hint naming the session that is signed in stands in for the answer, which is what lets an ordinary logout
-    /// go through without a page in between (section 2 puts the question under SHOULD in that case).
-    /// </summary>
+    // RP-Initiated Logout 1.0 section 2 puts the question under SHOULD when the hint names the current session
     [Fact]
     public async Task ValidateAsync_WithHintNamingTheCurrentSession_AsksNobody()
     {
@@ -191,13 +163,8 @@ public class ConfirmationValidatorTests
             hintSessionId: CurrentSessionId)));
     }
 
-    /// <summary>
-    /// A client not told the session at logout receives ID tokens without <c>sid</c>. Its hint still belongs to the
-    /// current session when it names the end user signed in now, the authentication that began this session, and a
-    /// client recorded as signed in to it: RP-Initiated Logout 1.0 section 2 has the OP accept a hint when "the RP
-    /// identified by the ID Token's aud claim and/or sid claim has a current session", so the end user is not asked.
-    /// The time is compared in the whole seconds an ID token states it in.
-    /// </summary>
+    // Without sid a hint belongs to the session when subject, authentication time (in whole seconds) and a client
+    // signed in to it match: RP-Initiated Logout 1.0 section 2 accepts a hint whose RP "has a current session"
     [Fact]
     public async Task ValidateAsync_WithHintOfTheCurrentAuthenticationByAClientOfTheSessionAndNoSid_AsksNobody()
     {
@@ -209,16 +176,8 @@ public class ConfirmationValidatorTests
             hintAuthenticationTime: CurrentAuthenticationTime)));
     }
 
-    /// <summary>
-    /// Each condition a hint without <c>sid</c> is held to, broken alone: another end user, another authentication
-    /// of the same one (an earlier session, or one in another browser), a client the current session never signed in
-    /// to, and a hint stating no authentication time. Each leaves the hint unproven to belong to this session, and
-    /// section 2 then says the OP "MUST ask the End-User".
-    /// </summary>
-    /// <param name="hintSubject">The end user the hint names.</param>
-    /// <param name="secondsBeforeTheSession">How long before the session's authentication the hint's was, or null
-    /// for a hint stating none.</param>
-    /// <param name="clientId">The client the hint was issued to.</param>
+    // Each condition a hint without sid is held to, broken alone; section 2 then says the OP "MUST ask the
+    // End-User"
     [Theory]
     [InlineData("user-a", 0, TestConstants.DefaultClientId)]
     [InlineData(CurrentSubject, 1, TestConstants.DefaultClientId)]
@@ -241,10 +200,7 @@ public class ConfirmationValidatorTests
         Assert.True(await AsksTheEndUserAsync(context));
     }
 
-    /// <summary>
-    /// With no client recorded for the session, as when the records have expired, whether the hint's client signed in
-    /// to it cannot be decided, and the end user is asked.
-    /// </summary>
+    // Client records can expire, and then whether the hint's client signed in to the session cannot be decided
     [Fact]
     public async Task ValidateAsync_WithHintWithoutSidAndNoClientsRecorded_AsksTheEndUser()
     {
@@ -259,12 +215,8 @@ public class ConfirmationValidatorTests
             hintAuthenticationTime: CurrentAuthenticationTime)));
     }
 
-    /// <summary>
-    /// A hint about somebody else does not speak for the person signed in now: section 2 says the OP "MUST ask the
-    /// End-User this question ... if the supplied ID Token does not belong to the current OP session with the RP
-    /// and/or currently logged in End-User". Without this, a client holding an old ID token of any end user could
-    /// sign out whoever is there now.
-    /// </summary>
+    // RP-Initiated Logout 1.0 section 2: the OP "MUST ask the End-User this question" when the ID Token does not
+    // belong to the logged-in End-User, or any old ID token could sign out whoever is there now
     [Fact]
     public async Task ValidateAsync_WithHintNamingAnotherSubject_AsksTheEndUser()
     {
@@ -276,10 +228,7 @@ public class ConfirmationValidatorTests
             hintSessionId: CurrentSessionId)));
     }
 
-    /// <summary>
-    /// The same person can hold an ID token from a session that has since been replaced, and that token names a
-    /// session this request is not about.
-    /// </summary>
+    // The same person can hold an ID token from a session since replaced
     [Fact]
     public async Task ValidateAsync_WithHintNamingAnotherSession_AsksTheEndUser()
     {
@@ -292,10 +241,6 @@ public class ConfirmationValidatorTests
             hintAuthenticationTime: CurrentAuthenticationTime)));
     }
 
-    /// <summary>
-    /// With nobody signed in there is no session to end and nobody to ask, so nothing is asked and no answer is
-    /// looked up.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithNobodySignedIn_AsksNobody()
     {
@@ -307,9 +252,6 @@ public class ConfirmationValidatorTests
             s => s.RedeemLogoutConfirmationAsync(It.IsAny<TenantDefinition>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
-    /// <summary>
-    /// A request carrying neither an answer nor a hint is the case the question exists for.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithNeitherAnswerNorHint_AsksTheEndUser()
     {
@@ -318,10 +260,7 @@ public class ConfirmationValidatorTests
         Assert.True(await AsksTheEndUserAsync(CreateContext()));
     }
 
-    /// <summary>
-    /// A hint that did not parse leaves nothing to compare, whatever the request carried as its text, so the end
-    /// user is asked.
-    /// </summary>
+    // A hint that did not parse leaves nothing to compare, whatever text the request carried
     [Theory]
     [InlineData("")]
     [InlineData("not-a-token")]
@@ -332,12 +271,8 @@ public class ConfirmationValidatorTests
         Assert.True(await AsksTheEndUserAsync(CreateContext(idTokenHint: idTokenHint)));
     }
 
-    /// <summary>
-    /// A pairwise client never sees the subject the session holds, so the comparison is made in that client's own
-    /// spelling of the end user: its pseudonym matches, and the real subject, which only this server knows, does
-    /// not. Comparing the two strings directly would have it the other way round. The pseudonym is the one of the
-    /// tenant the request is served at: the converter answers it for that tenant alone.
-    /// </summary>
+    // A pairwise client never sees the session's subject, so the comparison uses that client's pseudonym, the one
+    // of the tenant the request is served at
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

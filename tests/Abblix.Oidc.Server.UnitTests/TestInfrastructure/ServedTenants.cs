@@ -20,11 +20,8 @@ using Moq;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// The server's own catalog over a store whose tenants a test lists, released as the catalog releases them: one
-/// refresh after a tenant leaves the list keeps it, as a request may still be serving it, and the refresh after the
-/// next period lets it go.
-/// </summary>
+// The catalog keeps a tenant for one refresh after it leaves the list, as a request may still be serving it, and lets
+// it go at the refresh after the next period
 internal sealed class ServedTenants
 {
     private readonly FakeTimeProvider _time = new();
@@ -47,13 +44,10 @@ internal sealed class ServedTenants
             _time);
     }
 
-    /// <summary>The tenants the store lists.</summary>
     public List<StoredTenant> Listed { get; } = [];
 
-    /// <summary>The catalog serving them.</summary>
     public StoreTenantCatalog Catalog { get; }
 
-    /// <summary>Lists <paramref name="tenant"/> and serves it.</summary>
     public async Task<TenantDefinition> ServeAsync(TenantDefinition tenant, CancellationToken cancellationToken)
     {
         Listed.Add(new StoredTenant(tenant, Listed.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
@@ -61,10 +55,8 @@ internal sealed class ServedTenants
         return (await Catalog.FindByIdAsync(tenant.Id, cancellationToken))!;
     }
 
-    /// <summary>Reads the store again.</summary>
     public Task RefreshAsync(CancellationToken cancellationToken) => Catalog.RefreshAsync(cancellationToken);
 
-    /// <summary>Reads the store again once the pause a dropped tenant is kept through has passed.</summary>
     public Task RefreshAfterThePauseAsync(CancellationToken cancellationToken)
     {
         _time.Advance(new OidcOptions().RefreshTenantsEvery);

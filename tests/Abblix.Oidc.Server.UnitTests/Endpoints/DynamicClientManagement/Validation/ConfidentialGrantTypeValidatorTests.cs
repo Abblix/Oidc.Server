@@ -15,12 +15,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// RFC 6749 section 4.4: the client credentials grant "MUST only be used by confidential clients", and this server
-/// holds the password and JWT bearer grants to the same rule, so a registration or an update giving one of them to a
-/// client authenticating with none is refused with invalid_client_metadata, while a client that authenticates keeps
-/// them and a public client keeps the grants an end user takes part in.
-/// </summary>
+// RFC 6749 section 4.4: client_credentials "MUST only be used by confidential clients". This server holds the
+// password and JWT bearer grants to the same rule.
 public class ConfidentialGrantTypeValidatorTests
 {
     [Theory]

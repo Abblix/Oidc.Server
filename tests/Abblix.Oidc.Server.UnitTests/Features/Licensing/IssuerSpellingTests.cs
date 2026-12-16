@@ -31,20 +31,13 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Licensing;
 
-/// <summary>
-/// The issuer is written into a token, and counted by the license, as it is configured: its case, its explicit
-/// default port and its lack of a trailing slash, which reading it as a normalized URI would each change.
-/// </summary>
-/// <remarks>
-/// In the license collection, which runs alone and resets the checker around each test, since the checker counts
-/// issuers process-wide and an issuer spelled apart from the assembly's one would count against every other test.
-/// </remarks>
+// The issuer is written into a token and counted by the license as configured: case, port and slash included.
+// The license collection runs alone, since the checker counts issuers process-wide
 [Collection(nameof(LicenseEnforcementTests))]
 public sealed class IssuerSpellingTests : IDisposable
 {
     public IssuerSpellingTests() => TestLicense.InstallWithIssuerLimit(1);
 
-    /// <summary>Leaves the assembly's license in place for everything that runs afterwards.</summary>
     public void Dispose() => TestLicense.ResetChecker();
 
     [Theory]

@@ -15,14 +15,8 @@ using MvcRegistration = Abblix.Oidc.Server.Mvc.ServiceCollectionExtensions;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DependencyInjection;
 
-/// <summary>
-/// The real registration of each transport adapter leaves what the other adapter's conflict check finds, so the
-/// second adapter is refused in either order; one adapter alone is never refused.
-/// </summary>
-/// <remarks>
-/// The conflict check is asked directly rather than through the second adapter's registration, since that
-/// registration refuses the first adapter's formatters on other grounds as well, which would hide a missing mark.
-/// </remarks>
+// The conflict check is asked directly: the second adapter's registration also refuses the first one's formatters
+// on other grounds, which would hide a missing mark
 public class TransportAdapterRegistrationTests
 {
     private const string Message = "Both adapters are registered.";

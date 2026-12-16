@@ -17,10 +17,6 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// What a fan-out tells its caller about the streams it could not reach, and the dispatch limited to those
-/// streams that lets the caller try them again without sending the event twice to the streams that have it.
-/// </summary>
 public class EventDispatcherNotReachedTests
 {
     private const string Issuer = "https://tr.example.com";
@@ -53,10 +49,7 @@ public class EventDispatcherNotReachedTests
         Assert.Empty(result.NotReached);
     }
 
-    /// <summary>
-    /// The sharing policy is the host's code, so it can fail like the outbox can: the stream it was asked about
-    /// is not reached, and the streams after it are still asked.
-    /// </summary>
+    // The sharing policy is the host's code, so it can fail like the outbox can.
     [Fact]
     public async Task ASharingPolicyThatFails_LeavesThatStreamNotReached_AndTheFanOutGoesOn()
     {
@@ -70,9 +63,6 @@ public class EventDispatcherNotReachedTests
         Assert.Single(await outbox.PendingAsync(Receiver, "s-2", null, Cancellation));
     }
 
-    /// <summary>
-    /// A cancelled fan-out is not a list of streams that failed: it stops and says it was cancelled.
-    /// </summary>
     [Fact]
     public async Task ACancelledFanOut_Throws()
     {
@@ -104,10 +94,6 @@ public class EventDispatcherNotReachedTests
         Assert.Single(await outbox.PendingAsync(Receiver, "s-2", null, Cancellation));
     }
 
-    /// <summary>
-    /// The limited dispatch reads each stream again and runs every check, so it never delivers to a stream that
-    /// has been disabled since, one the sharing policy now refuses, or one that no longer exists.
-    /// </summary>
     [Fact]
     public async Task DispatchingAgain_HoldsEachStreamToItsCurrentState()
     {
@@ -148,9 +134,6 @@ public class EventDispatcherNotReachedTests
         Assert.Equal([new StreamReference(Receiver, "s-1")], retry.NotReached);
     }
 
-    /// <summary>
-    /// A dispatch cancelled while it reads the streams again is cancelled, not a list of streams it failed on.
-    /// </summary>
     [Fact]
     public async Task ARepeatedDispatchCancelledWhileReadingTheStreams_Throws()
     {
@@ -166,10 +149,7 @@ public class EventDispatcherNotReachedTests
                 Descriptor(), [new(Receiver, "s-1"), new(Receiver, "s-2")], cancellation.Token));
     }
 
-    /// <summary>
-    /// The payload policy judges the event itself, so it refuses a limited dispatch exactly as it refuses a full
-    /// one: before any stream is read.
-    /// </summary>
+    // The payload policy judges the event itself, so it refuses before any stream is read.
     [Fact]
     public async Task DispatchingAgain_IsRefusedByThePayloadPolicy()
     {
@@ -237,7 +217,6 @@ public class EventDispatcherNotReachedTests
             TestInstruments.Create(),
             policy);
 
-    /// <summary>An outbox that refuses the named stream until it recovers.</summary>
     private sealed class FailingOutbox(string? failingStreamId = null, Func<Exception>? failure = null)
         : IEventOutbox
     {

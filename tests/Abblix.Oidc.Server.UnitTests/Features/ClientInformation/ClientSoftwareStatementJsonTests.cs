@@ -13,11 +13,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientInformation;
 
-/// <summary>
-/// The software statement a client record carries, as a host's store keeps it in JSON. A record naming none is a
-/// client registered without one, as every record written before the member existed is; one naming a statement is read
-/// with it, and the statement survives the round trip unmodified.
-/// </summary>
 public class ClientSoftwareStatementJsonTests
 {
     private const string Statement = "eyJhbGciOiJSUzI1NiJ9.eyJyZWRpcmVjdF91cmlzIjpbXX0.c2lnbmF0dXJl";

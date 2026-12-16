@@ -11,14 +11,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// The startup refusal of a registration body limit no request could satisfy.
-/// </summary>
-/// <remarks>
-/// The value is worth refusing here because neither host reports it as a configuration fault: an MVC host
-/// answers 413 to every registration and a minimal API host answers 500, and both read to an operator as the
-/// endpoint being broken rather than as a number somebody set wrong.
-/// </remarks>
+// Neither host reports a bad limit as configuration: MVC answers 413 to every registration and
+// minimal API 500, which reads as a broken endpoint.
 public class RegistrationRequestSizeValidatorTests
 {
     private static readonly RegistrationRequestSizeValidator Validator = new();
@@ -46,10 +40,7 @@ public class RegistrationRequestSizeValidatorTests
         Assert.True(result.Succeeded);
     }
 
-    /// <summary>
-    /// A cleared limit is the one way to say the deployment bounds the body elsewhere, so it must pass -
-    /// otherwise the only escape from our bound would be a number, and every number is a bound.
-    /// </summary>
+    // A cleared limit is the only way to say the body is bounded elsewhere; every number is a bound.
     [Fact]
     public void A_cleared_limit_is_accepted()
     {
@@ -58,10 +49,7 @@ public class RegistrationRequestSizeValidatorTests
         Assert.True(result.Succeeded);
     }
 
-    /// <summary>
-    /// The default this server ships with survives its own validator. Stated because the two are written in
-    /// different files and nothing else makes them agree.
-    /// </summary>
+    // The default and the validator are written apart, and nothing else makes them agree.
     [Fact]
     public void The_shipped_default_is_accepted()
     {

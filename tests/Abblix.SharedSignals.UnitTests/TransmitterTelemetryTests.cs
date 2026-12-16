@@ -23,10 +23,6 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins what the transmitter records: a span and a count for each security event put into a stream's outbox, and a
-/// span, a count and a duration for each token pushed to a receiver, by how the receiver answered.
-/// </summary>
 public sealed class TransmitterTelemetryTests : IDisposable
 {
     private const string Receiver = "https://receiver.example.com";
@@ -152,10 +148,7 @@ public sealed class TransmitterTelemetryTests : IDisposable
         Assert.Equal([ActivityStatusCode.Unset, ActivityStatusCode.Error], spans.Select(span => span.Status));
     }
 
-    /// <summary>
-    /// A 400 whose verdict objects to the transmitter rather than to the event keeps the event queued and stops the
-    /// pass, and is still the receiver refusing it.
-    /// </summary>
+    // An objection to the transmitter keeps the event queued and stops the pass, yet is still a refusal.
     [Fact]
     public async Task A400ThatKeepsTheEventQueued_IsRecordedAsRefused()
     {
@@ -169,11 +162,8 @@ public sealed class TransmitterTelemetryTests : IDisposable
         Assert.Single(await outbox.PendingAsync("receiver-a", StreamId, null, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// The duration is in seconds: a receiver that takes a twentieth of a second to answer is measured as about that.
-    /// The lower bound is half the delay, since the timer behind the delay may release it a tick early, and is still
-    /// far above a measurement in minutes and far below one in milliseconds.
-    /// </summary>
+    // Half the delay as lower bound, since its timer may fire a tick early; the range still rules out a
+    // measurement in minutes or in milliseconds.
     [Fact]
     public async Task ATransmissionsDuration_IsMeasuredInSeconds()
     {
@@ -188,10 +178,8 @@ public sealed class TransmitterTelemetryTests : IDisposable
         Assert.InRange((double)duration.Value, answerTime.TotalSeconds / 2, TimeSpan.FromSeconds(5).TotalSeconds);
     }
 
-    /// <summary>
-    /// Only the transport's failure ends the pass quietly: an outbox that fails over HTTP while recording a delivered
-    /// token reaches the caller, and the transmission is a failure since the token stays queued.
-    /// </summary>
+    // Only the transport's failure ends a pass quietly: a failing outbox reaches the caller, and the token
+    // stays queued.
     [Fact]
     public async Task AnOutboxFailingToRecordTheAnswer_ReachesTheCaller_AndIsAFailure()
     {
@@ -214,10 +202,7 @@ public sealed class TransmitterTelemetryTests : IDisposable
         Assert.Equal([PushDeliveryOutcomes.Failed], Outcomes(SharedSignalsMetrics.PushDeliveries));
     }
 
-    /// <summary>
-    /// The transport's message names the receiver's address, as the address policy's refusal names the stream, so
-    /// the span carries the exception's type alone.
-    /// </summary>
+    // The transport's message names the receiver's address, so the span carries the exception type alone.
     [Fact]
     public async Task ATransportFailure_IsAFailureNamingTheExceptionTypeAlone()
     {
@@ -280,10 +265,7 @@ public sealed class TransmitterTelemetryTests : IDisposable
                                              && Equals(span.GetTagItem(SharedSignalsTags.EventType), EventType)));
     }
 
-    /// <summary>
-    /// A SET is signed as it leaves, so a signing failure is a failed transmission: the receiver is not asked, the
-    /// event stays queued for the next pass and the push span names the failure.
-    /// </summary>
+    // A SET is signed as it leaves, so a signing failure is a failed transmission.
     [Fact]
     public async Task AnEventThatCouldNotBeSigned_StaysQueued_AndItsPushSpanNamesTheFailure()
     {

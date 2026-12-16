@@ -7,17 +7,8 @@
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// The hierarchy helpers: walking a chain of parents upwards, flattening a tree breadth-first, and the queue
-/// fill both flattening overloads are built on.
-/// </summary>
-/// <remarks>
-/// These are public members of a published package that nothing in this library calls yet and that are
-/// deliberately retained. Exercised here rather than left for whoever calls them first, because both walks
-/// have a way of not terminating: <c>TravelUp</c> on a node that is its own parent, and the flatten on a tree
-/// whose children point back at their ancestors. The first is guarded and asserted below; the second is not
-/// guarded, which the cycle case records as the contract rather than pretending otherwise.
-/// </remarks>
+// The hierarchy helpers are public members of a published package, retained on purpose although nothing in this
+// library calls them.
 public class EnumerableExtensionsTests
 {
     private sealed class Node(string name, Node? parent = null)
@@ -39,11 +30,8 @@ public class EnumerableExtensionsTests
         Assert.Equal(["leaf", "middle", "root"], path);
     }
 
-    /// <summary>
-    /// A node that is its own parent is how a badly built hierarchy spells the top, and the walk stops there
-    /// rather than yielding it forever. Without this guard the sequence never ends, and a caller enumerating
-    /// it hangs instead of failing.
-    /// </summary>
+    // A node that is its own parent is how a badly built hierarchy spells the top: without the guard a caller
+    // enumerating it hangs instead of failing.
     [Fact]
     public void TravelUp_StopsAtANodeThatIsItsOwnParent()
     {
@@ -97,10 +85,7 @@ public class EnumerableExtensionsTests
         Assert.Equal(["first", "second", "third"], queue);
     }
 
-    /// <summary>
-    /// An absent collection leaves the queue alone rather than throwing, which is what lets the flatten
-    /// overloads pass a possibly-null root set straight through.
-    /// </summary>
+    // The flatten overloads pass a possibly-null root set straight through.
     [Fact]
     public void EnqueueAll_OfNothing_LeavesTheQueueAlone()
     {
@@ -125,10 +110,7 @@ public class EnumerableExtensionsTests
         Assert.Empty(new[] { "a", "A" }.FindDuplicates(StringComparer.Ordinal));
     }
 
-    /// <summary>
-    /// Taking the first repeat stops reading the sequence there, so a caller refusing an input on its first repeat
-    /// reads no further than that repeat.
-    /// </summary>
+    // A caller refusing an input on its first repeat must not have the rest of it read.
     [Fact]
     public void FindDuplicates_ReadsNoFurtherThanTheRepeatTaken()
     {

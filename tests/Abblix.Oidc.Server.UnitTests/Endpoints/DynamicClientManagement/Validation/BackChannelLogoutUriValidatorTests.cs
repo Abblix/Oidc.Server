@@ -19,10 +19,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="BackChannelLogoutUriValidator"/> verifying that a client-supplied
-/// backchannel_logout_uri is validated against the active SSRF policy at registration time.
-/// </summary>
 public class BackChannelLogoutUriValidatorTests
 {
     private static BackChannelLogoutUriValidator CreateValidator(SecureHttpFetchOptions options)

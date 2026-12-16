@@ -20,14 +20,9 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <summary>
-/// The budgets the server keeps per caller, as the server resolves them under multi-tenancy.
-/// </summary>
 public sealed class TenantRateLimiterTests : IDisposable
 {
-    /// <summary>
-    /// Registers nothing that serves a lone tenant, so the accessor reads only the tenant a request was resolved to.
-    /// </summary>
+    // Serves no lone tenant, so the accessor reads only the tenant a request was resolved to.
     private static readonly IServiceProvider NoLoneTenant = new ServiceCollection().BuildServiceProvider();
 
     private const string Address = "203.0.113.7";
@@ -74,9 +69,6 @@ public sealed class TenantRateLimiterTests : IDisposable
         _provider.GetRequiredService<IHttpContextAccessor>().HttpContext = context;
     }
 
-    /// <summary>
-    /// A source that spent one tenant's budget of failed authentications still has the other tenant's.
-    /// </summary>
     [Fact]
     public void FailuresFromOneAddress_SpendOnlyTheTenantTheyWereAgainst()
     {
@@ -88,9 +80,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.True(Failures.AttemptAcquire(Address).IsAcquired);
     }
 
-    /// <summary>
-    /// Two tenants' clients may share an id; one's introspection calls do not spend the other's budget.
-    /// </summary>
+    // Two tenants' clients may share an id.
     [Fact]
     public void CallsOfOneTenantsClient_SpendOnlyThatTenantsBudget()
     {
@@ -102,10 +92,6 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.True(Introspection.AttemptAcquire((ClientId, null)).IsAcquired);
     }
 
-    /// <summary>
-    /// A tenant created again under the id of one removed starts with a budget of its own, not with what the
-    /// removed one had spent.
-    /// </summary>
     [Fact]
     public void ATenantCreatedAgainUnderAnId_StartsWithABudgetOfItsOwn()
     {
@@ -117,10 +103,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.True(Introspection.AttemptAcquire((ClientId, null)).IsAcquired);
     }
 
-    /// <summary>
-    /// The server spends its budgets synchronously, but a host may wait for a permit or read what is left; both
-    /// answer for the current tenant too.
-    /// </summary>
+    // The server spends synchronously, but a host may wait for a permit or read what is left.
     [Fact]
     public async System.Threading.Tasks.Task WaitingForAPermit_AndReadingWhatIsLeft_AreThePerTenantBudget()
     {
@@ -144,10 +127,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => Introspection.AttemptAcquire((ClientId, null)));
     }
 
-    /// <summary>
-    /// Each tenant's limiter was built for the budget alone and holds the timers of its windows, so it goes when
-    /// the budget goes, whichever way the container disposes it.
-    /// </summary>
+    // Each tenant's limiter holds window timers, so it goes when the budget goes.
     [Fact]
     public void DisposingTheBudget_DisposesEveryTenantsLimiter()
     {
@@ -168,10 +148,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.All(built, limiter => Assert.Throws<ObjectDisposedException>(() => limiter.AttemptAcquire(Address)));
     }
 
-    /// <summary>
-    /// The limiter of a tenant the store no longer holds is disposed once the tenant is released, its timer with it,
-    /// while a request still holding the tenant spends against no limiter rather than build one again.
-    /// </summary>
+    // A request still holding a released tenant spends against no limiter rather than build one again.
     [Fact]
     public async Task TheLimiterOfAReleasedTenant_IsDisposed()
     {
@@ -214,10 +191,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.Single(built);
     }
 
-    /// <summary>
-    /// A tenant released while its limiter is being built has that limiter disposed at once, so the request that
-    /// built it spends against no limiter rather than fail on a disposed one.
-    /// </summary>
+    // The request that built it spends against no limiter rather than fail on a disposed one.
     [Fact]
     public async Task ATenantReleasedWhileItsLimiterIsBuilt_SpendsAgainstNoLimiter()
     {
@@ -254,9 +228,6 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.True(lease.IsAcquired);
     }
 
-    /// <summary>
-    /// A budget that has built a limiter for two tenants, and those limiters.
-    /// </summary>
     private static (TenantPartitionedRateLimiter<string> Budget, System.Collections.Generic.List<PartitionedRateLimiter<string>> Built)
         BudgetOverNewLimiters()
     {
@@ -282,11 +253,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         return (budget, built);
     }
 
-    /// <summary>
-    /// A host's own limiter partitions by the address it was written for: each tenant gets one of its own, built
-    /// the way the host registered it under the key of one tenant's budget, rather than one shared limiter seeing a
-    /// key the host never produced.
-    /// </summary>
+    // One shared limiter would see a key the host never produced, so each tenant gets a limiter of its own.
     [Fact]
     public void AHostsOwnLimiter_IsBuiltPerTenant_AndSeesTheAddressUnchanged()
     {
@@ -319,10 +286,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.All(seen, address => Assert.Equal(Address, address));
     }
 
-    /// <summary>
-    /// A host's factory that hands every call the same limiter would let one tenant's callers spend another's
-    /// budget, so the second tenant it is handed to is refused rather than served from the first one's limiter.
-    /// </summary>
+    // A factory handing out one limiter would let one tenant's callers spend another's budget.
     [Fact]
     public void AHostsFactoryHandingOutOneLimiter_IsRefusedForTheSecondTenant()
     {
@@ -342,14 +306,8 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => failures.AttemptAcquire(Address));
     }
 
-    /// <summary>
-    /// The same factory met by two tenants' first calls at once: both builds are in progress together, and still
-    /// one of the two is refused, since neither tenant's limiter is finished when the other one checks.
-    /// </summary>
-    /// <remarks>
-    /// Which build finishes first is the scheduler's choice and cannot be held from the factory, so the meeting is
-    /// repeated: a check that reads only finished builds lets both through in a few of every hundred.
-    /// </remarks>
+    // Both builds are in progress at once, so neither limiter is finished when the other one checks. Which one
+    // finishes first is the scheduler's choice, so the meeting is repeated.
     [Fact]
     public async System.Threading.Tasks.Task AFactoryHandingOutOneLimiter_IsRefusedWhenTwoTenantsBuildAtOnce()
     {
@@ -401,9 +359,6 @@ public sealed class TenantRateLimiterTests : IDisposable
         return calls.All(call => call.IsCompletedSuccessfully);
     }
 
-    /// <summary>
-    /// A host's limiter registered by its type is built per tenant in the same way.
-    /// </summary>
     [Fact]
     public void AHostsLimiterRegisteredByType_IsBuiltPerTenant()
     {
@@ -426,10 +381,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.Equal([Address, Address, Address], log.Seen);
     }
 
-    /// <summary>
-    /// Two first calls of one tenant arriving together build one limiter between them; a second one would be
-    /// dropped with its window timers still running.
-    /// </summary>
+    // A second limiter would be dropped with its window timers still running.
     [Fact]
     public async System.Threading.Tasks.Task TwoFirstCallsOfOneTenant_BuildOneLimiter()
     {
@@ -456,11 +408,7 @@ public sealed class TenantRateLimiterTests : IDisposable
         Assert.Equal(1, built);
     }
 
-    /// <summary>
-    /// A limiter for one tenant's budget registered as a ready instance, or as a singleton, is one limiter handed to
-    /// every tenant, which would let one tenant's callers spend another's budget, so the second tenant it is handed
-    /// to is refused.
-    /// </summary>
+    // A ready instance or a singleton is one limiter for every tenant.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -503,9 +451,6 @@ public sealed class TenantRateLimiterTests : IDisposable
         return context;
     }
 
-    /// <summary>
-    /// An endpoint the host did not enable registers no budget, and multi-tenancy asks for none.
-    /// </summary>
     [Fact]
     public void ABudgetOfAnEndpointNotEnabled_IsNotRequired()
         => Assert.Null(_provider.GetKeyedService<PartitionedRateLimiter<(string ClientId, string? Source)>>(

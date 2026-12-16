@@ -18,10 +18,6 @@ public sealed class RedirectUriTrustPolicyTests
 {
     private static readonly TenantDefinition Tenant = new TestIssuer().ToTenant();
 
-    /// <summary>
-    /// The policy answers from the client's record alone, decided when the client was created: it holds no settings
-    /// and no store, so every replica gives the same answer for the same record.
-    /// </summary>
     [Theory]
     [InlineData(ClientTrust.Trusted, true)]
     [InlineData(ClientTrust.Untrusted, false)]
@@ -32,9 +28,6 @@ public sealed class RedirectUriTrustPolicyTests
         Assert.Equal(trusted, await new RedirectUriTrustPolicy().IsTrustedAsync(Tenant, client));
     }
 
-    /// <summary>
-    /// A value the enumeration does not name is refused rather than read as either answer.
-    /// </summary>
     [Fact]
     public async Task AnUnknownTrust_IsRefused()
     {

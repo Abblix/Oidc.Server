@@ -16,12 +16,6 @@ using Abblix.Jwt;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DPoP;
 
-/// <summary>
-/// Builds a signed DPoP proof JWS for tests, with sensible defaults that produce a valid
-/// proof for <c>POST https://auth.example.com/token</c>. Each instance generates a fresh
-/// EC P-256 keypair; the public-only JWK is exposed via <see cref="PublicJwk"/> so tests
-/// can compute the expected <c>jkt</c>.
-/// </summary>
 internal sealed class DPoPProofBuilder
 {
     private readonly ECDsa _ecdsa;
@@ -38,10 +32,7 @@ internal sealed class DPoPProofBuilder
     public string? Jti { get; init; } = $"test-jti-{Guid.NewGuid():N}";
     public DateTimeOffset? Iat { get; init; }
 
-    /// <summary>
-    /// Written into the payload verbatim in place of <see cref="Iat"/>, for a case about a value the
-    /// typed accessor would never produce.
-    /// </summary>
+    // Replaces Iat verbatim, for a value the typed accessor would never produce
     public JsonNode? RawIat { get; init; }
     public string? Ath { get; init; }
     public bool CorruptSignature { get; init; }

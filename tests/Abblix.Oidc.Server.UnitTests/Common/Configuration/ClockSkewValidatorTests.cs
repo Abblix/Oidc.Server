@@ -13,11 +13,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A negative clock skew is refused whatever any tenant's profile says: it is not a loosening somebody may want but
-/// a window that refuses an assertion valid at the instant its request arrives, which reads as an intermittent fault
-/// rather than as a setting.
-/// </summary>
+// A negative skew is not a loosening: it refuses an assertion valid at the instant its request
+// arrives, which reads as an intermittent fault.
 public class ClockSkewValidatorTests
 {
     private static ValidateOptionsResult Validate(TimeSpan? skew)
@@ -31,11 +28,7 @@ public class ClockSkewValidatorTests
         Assert.True(Validate(TimeSpan.FromSeconds(-1)).Failed);
     }
 
-    /// <summary>
-    /// Zero, any positive value and nothing set pass, so <see cref="Negative_Fails"/> cannot be satisfied by a guard
-    /// that refuses everything. What a positive value may be under a bounding profile is the business of
-    /// <see cref="ClockSkewCeilingCheck"/>, judged per tenant.
-    /// </summary>
+    // The control for Negative_Fails.
     [Theory]
     [InlineData(0)]
     [InlineData(60)]

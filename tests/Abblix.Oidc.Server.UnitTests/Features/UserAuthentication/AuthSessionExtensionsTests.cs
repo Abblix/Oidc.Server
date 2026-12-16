@@ -20,14 +20,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.UserAuthentication;
 
-/// <summary>
-/// What a session's additional claims may and may not write into a token.
-/// </summary>
-/// <remarks>
-/// A host fills the additional claims, often by copying what an upstream identity provider sent, so they carry
-/// names the token already uses. The token services write the token's own claims before the session, so an
-/// additional claim written over them would decide who the token is about and how long it lives.
-/// </remarks>
+// Hosts often copy an upstream provider's claims here, so they carry names the token already uses.
+// Written over the token's own, they would decide who it is about and how long it lives.
 public class AuthSessionExtensionsTests
 {
     private static readonly DateTimeOffset AuthenticatedAt = DateTimeOffset.FromUnixTimeSeconds(1_700_000_000);
@@ -80,9 +74,6 @@ public class AuthSessionExtensionsTests
         Assert.Equal("token-id", payload.JwtId);
     }
 
-    /// <summary>
-    /// A session without an email says nothing about the email, and an additional claim does not say it instead.
-    /// </summary>
     [Fact]
     public void Additional_claims_named_like_a_session_claim_the_session_leaves_empty_are_not_written()
     {
@@ -93,10 +84,6 @@ public class AuthSessionExtensionsTests
         Assert.Null(payload.Email);
     }
 
-    /// <summary>
-    /// A claim a token service wrote before the session is kept for being in the token, whether or not the library
-    /// names it anywhere else.
-    /// </summary>
     [Fact]
     public void Additional_claims_do_not_replace_a_claim_only_the_token_service_knows()
     {
@@ -108,10 +95,7 @@ public class AuthSessionExtensionsTests
         Assert.Equal("written", payload.Json["token_service_claim"]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// The authorization decides whether a token is bound to a key, what it authorizes and whom it acts for, so a
-    /// session claiming any of those is overruled even where the authorization says nothing.
-    /// </summary>
+    // The authorization decides binding, details and actor, so a session claim loses even where it says nothing.
     [Fact]
     public void A_session_adds_no_binding_details_or_actor_the_authorization_did_not_make()
     {
@@ -132,10 +116,7 @@ public class AuthSessionExtensionsTests
         Assert.False(payload.Json.ContainsKey(IanaClaimTypes.MayAct));
     }
 
-    /// <summary>
-    /// A token read back into a session on refresh gives the session only what the session put there: the claims
-    /// the token services wrote are theirs, and taking them for the host's would carry them into the next token.
-    /// </summary>
+    // Taken for the host's own, the token's claims would be carried into the next token.
     [Fact]
     public void Reading_a_token_back_into_a_session_leaves_the_tokens_own_claims_out()
     {

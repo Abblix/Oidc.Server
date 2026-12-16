@@ -28,46 +28,8 @@ using Xunit;
 
 namespace Abblix.SharedSignals.E2E.Tests;
 
-/// <summary>
-/// Every status this surface answers is declared by the route that answers it, and every status a
-/// route declares is one this suite has seen it answer.
-/// </summary>
-/// <remarks>
-/// A status sent and not declared, and one declared and never sent, are the same lie read from the two
-/// ends. The first leaves a generated client with no branch for an answer it will meet; the second gives
-/// it a branch nothing reaches, which is then maintained forever on the strength of the document.
-/// <para>
-/// Both halves are asserted, and both are MEASURED rather than read: what a route answers comes from
-/// driving a real request through a real host, and what it declares is read back off the endpoint's own
-/// metadata. Nothing here parses the mapping source, because the mapping is what is under test.
-/// </para>
-/// <para>
-/// The consequence to accept is that this file has to drive every status, including the two that a
-/// route reaches only when its conditional write LOSES: 202 where repeating the call is the way
-/// forward, 409 where the caller is told someone else is changing the stream. That is what
-/// <see cref="RefusingUpdates"/> is for - a store that takes every call except the write, so the retry
-/// loop ends with nothing written. Without it those answers could only be exempted by name, and a
-/// named exemption is where a declaration nobody drives goes to live.
-/// </para>
-/// <para>
-/// One framework status is outside all of this and stays there: 405 to a wrong method, which every
-/// path on this surface answers. It belongs to no route, because no endpoint matched - which is also why an
-/// OpenAPI document has no operation to declare it on. That is a category exemption like the one this
-/// file refuses elsewhere, so it is written down rather than left to be noticed.
-/// </para>
-/// <para>
-/// The statuses the FRAMEWORK answers are driven too - 415 to a wrong media type, 400 to a body that
-/// does not bind - rather than left out as "not this package's". A receiver meets them on these routes,
-/// so its client needs a branch for them whoever produced them, and the moment they are excused by
-/// category the excuse covers whatever else falls into it.
-/// </para>
-/// <para>
-/// What the drive cannot do is find a status nobody thought to reach: an answer neither driven nor
-/// declared agrees with itself. Verification is the case that proves the cost - its lost-write answer
-/// is reachable only BEFORE the stream has ever been verified, because afterwards the throttle refuses
-/// first, so the row that reaches it has to come before the two that verify normally.
-/// </para>
-/// </remarks>
+// A generated client needs a branch for every status a route sends, framework 415 and 400 included, and
+// none for unsent ones. A 405 matches no endpoint, so no operation could declare it.
 public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
 {
     private const string Issuer = "https://transmitter.example";
@@ -86,10 +48,8 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
     {
         var answered = await DriveEveryOutcomeAsync();
 
-        // A route that answered nothing would satisfy "declared covers answered" while proving no part
-        // of it, so the drive is required to have reached every route MappedRoutes lists before
-        // anything is judged. No count is written here: MappedRoutes is what says how many there are,
-        // and a number beside it is a second place to keep in step.
+        // A route that answered nothing satisfies "declared covers answered" vacuously, so every route in
+        // MappedRoutes must have been reached before anything is judged.
         var routes = MappedRoutes();
         var reached = answered.Select(answer => (answer.Method, answer.Pattern)).ToHashSet();
         Assert.True(
@@ -109,8 +69,7 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
             var declared = DeclaredBy(method, pattern);
             var published = PublishedBy(method, pattern);
 
-            // Attached and published are two facts. The first is what this file used to check alone,
-            // and it stays green over a declaration the description pipeline throws away.
+            // Attached and published are two facts: the description pipeline can throw a declaration away.
             var swallowed = declared.Except(published).Order().ToList();
             if (swallowed.Count > 0)
             {
@@ -119,10 +78,8 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
                         + $"{string.Join(", ", published.Order())}");
             }
 
-            // And the other direction, which is what the original defect actually looked like: an
-            // operation publishing a status nobody declared, INFERRED by the pipeline because the
-            // declarations it was given were thrown away. Unreachable today only because every route
-            // here publishes something, and that is a property of the group rather than of this check.
+            // The other direction: an operation publishing a status nobody declared, INFERRED by the pipeline
+            // when it has thrown the declarations away.
             var invented = published.Except(declared).Order().ToList();
             if (invented.Count > 0)
             {
@@ -152,11 +109,7 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
                 + string.Join(Environment.NewLine, disagreements));
     }
 
-    /// <summary>
-    /// Drives one request per outcome each route can produce, and records the status that came back.
-    /// The expectation is not asserted here on purpose: what a route answers is what this method
-    /// MEASURES, and an assertion would turn a wrong guess of mine into a failure about the surface.
-    /// </summary>
+    // Nothing is asserted on the statuses here: they are measured, so a wrong expectation cannot fail.
     private async Task<List<Answer>> DriveEveryOutcomeAsync()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -240,9 +193,8 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
 
         await Record(HttpMethods.Post, VerifyRoute, VerifyRoute, new { stream_id = MissingStream });
 
-        // Contention on verification is driven FIRST, while the stream has never been verified: once
-        // it has, every later request is throttled before it reaches the write, and the answer that
-        // needs the lost write becomes unreachable through this route for the rest of the run.
+        // Verification contention goes FIRST: once the stream has been verified, the throttle refuses every
+        // later request before it reaches the write.
         store.Refuse = true;
         await Record(HttpMethods.Post, VerifyRoute, VerifyRoute, new { stream_id = _streamId });
         store.Refuse = false;
@@ -255,9 +207,8 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
         await Record(HttpMethods.Post, PollRoute, $"{PollPathPrefix}/{_streamId}", new { maxEvents = 1, returnImmediately = true });
         await Record(HttpMethods.Post, PollRoute, $"{PollPathPrefix}/{MissingStream}", new { maxEvents = 1, returnImmediately = true });
 
-        // From here the store refuses the conditional write, so every path that ends in one reports
-        // that nothing was written - as 202 where repeating the call is the way forward, and as 409
-        // where the caller is being told someone else is changing the stream.
+        // A refused conditional write answers 202 where repeating the call is the way forward, and 409 where
+        // the caller is told someone else is changing the stream.
         store.Refuse = true;
 
         await Record(HttpMethods.Patch, StreamRoute, StreamRoute,
@@ -270,11 +221,8 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
 
         store.Refuse = false;
 
-        // What the framework answers before this package's code runs. Driven rather than exempted:
-        // a body-bound route answers these to a caller who got the media type or the JSON wrong, and a
-        // status a receiver can meet is a status its client needs a branch for, whoever produced it.
-        // Without a stream the poll path collapses to /ssf/poll/, whose answer is a 404 that route
-        // already declares - so the two rows meant for it would vanish with the suite still green.
+        // Without a stream the poll path collapses to /ssf/poll/, whose 404 the route already declares, so
+        // its wrong-media-type and malformed-body answers would vanish with the suite still green.
         Assert.NotEmpty(_streamId);
 
         foreach (var (method, pattern, path) in BodyBoundRoutes())
@@ -312,18 +260,8 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
         return answers;
     }
 
-    /// <summary>
-    /// One request per route against a host that names nobody, grants no scope, or has no transmitter for
-    /// the request. Those refusals belong to the GROUP rather than to any handler, so they are driven over
-    /// every route rather than sampled.
-    /// </summary>
-    /// <remarks>
-    /// Not every route here is refused by the first two hosts, and the one that is not is the point of
-    /// driving all of them. The configuration document is mapped outside that group and answers 200 to a
-    /// caller with no identity and no scope - which is what discovery is for, and what would break silently
-    /// if the group ever grew to cover it. Only where no transmitter serves the request does it, like every
-    /// route, answer 404.
-    /// </remarks>
+    // Group-level refusals are driven over every route. The configuration document is mapped outside the
+    // group: discovery answers 200 without identity or scope, and 404 where no transmitter serves.
     private async Task<List<Answer>> DriveEveryRouteAsync(
         Func<HttpContext, string?>? receiverId,
         Func<HttpContext, IReadOnlyCollection<string>>? grantedScopes = null,
@@ -339,9 +277,8 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
             var path = pattern.Replace("{streamId}", "some-stream", StringComparison.Ordinal);
             using var request = new HttpRequestMessage(new HttpMethod(method), path);
 
-            // A body every bodied route will BIND: a malformed one is refused by the framework before
-            // this package runs, which is a different answer from the one being driven here. The
-            // routes that bind no body at all - the reads, and the configuration document - ignore it.
+            // A body every bodied route will BIND, since the framework refuses a malformed one before this
+            // package runs. Routes that bind no body ignore it.
             request.Content = JsonContent.Create(new
             {
                 stream_id = "some-stream",
@@ -365,12 +302,12 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
     private const string DocumentRoute = "/.well-known/ssf-configuration";
     private const string PollPathPrefix = "/ssf/poll";
 
-    /// <summary>A stream identifier this receiver has none of, so every lookup under it misses.</summary>
+    // A stream identifier this receiver has none of, so every lookup under it misses.
     private const string MissingStream = "no-such-stream";
 
     private string _streamId = string.Empty;
 
-    /// <summary>The routes that bind a body, which is where the framework's own refusals live.</summary>
+    // The routes that bind a body, which is where the framework's own refusals live.
     private List<(string Method, string Pattern, string Path)> BodyBoundRoutes() =>
     [
         (HttpMethods.Post, StreamRoute, StreamRoute),
@@ -383,11 +320,7 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
         (HttpMethods.Post, PollRoute, $"{PollPathPrefix}/{_streamId}"),
     ];
 
-    /// <summary>
-    /// The routes this surface maps, as the pair a request is addressed by. Written out rather than
-    /// read off the endpoint table, because the table is one of the two things being compared and a
-    /// route both sides derive from it cannot disagree with itself.
-    /// </summary>
+    // Written out rather than read off the endpoint table: the table is one of the two sides compared.
     private static List<(string Method, string Pattern)> MappedRoutes() =>
     [
         (HttpMethods.Post, StreamRoute),
@@ -402,24 +335,13 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
         (HttpMethods.Post, VerifyRoute),
         (HttpMethods.Post, PollRoute),
 
-        // Mapped by the same call and deliberately OUTSIDE the group, because discovery must answer
-        // before a receiver has credentials. In scope here for exactly that reason: a route excused
-        // from the comparison is a route whose document nobody checks, and this one used to publish an
-        // inferred 200 while the eleven beside it were being made to state theirs.
+        // Mapped by the same call but OUTSIDE the group, because discovery must answer before a receiver has
+        // credentials. Compared too, or its published statuses go unchecked.
         (HttpMethods.Get, DocumentRoute),
     ];
 
-    /// <summary>
-    /// The statuses a route publishes, taken from the API description the framework builds - which is
-    /// what an OpenAPI document is generated from, and therefore the only place the declaration becomes
-    /// something a client author can see.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately NOT the endpoint's raw metadata. Metadata reaching the endpoint and metadata
-    /// surviving into a document are two facts, and the second is the one the ticket is about: a
-    /// response type the description pipeline discards leaves the endpoint carrying a declaration
-    /// nobody downstream ever reads, which reads exactly like a declaration that works.
-    /// </remarks>
+    // Read from the API description, which OpenAPI documents are generated from, not the endpoint metadata:
+    // the pipeline may discard a response type the endpoint still carries.
     private HashSet<int> PublishedBy(string method, string pattern)
     {
         var described = _descriptions
@@ -429,14 +351,13 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
                 && string.Equals(item.HttpMethod, method, StringComparison.Ordinal))
             .ToList();
 
-        // Not described is a failure rather than an empty answer, for the reason DeclaredBy states.
+        // Not described is a failure: an empty set would pass the "answers what it declares" half.
         Assert.NotEmpty(described);
 
         return [.. described.SelectMany(item => item.SupportedResponseTypes)
             .Select(response => response.StatusCode)];
     }
 
-    /// <summary>The statuses a route declares, read back off its own metadata.</summary>
     private HashSet<int> DeclaredBy(string method, string pattern)
     {
         var endpoint = _endpoints.OfType<RouteEndpoint>().FirstOrDefault(candidate =>
@@ -504,11 +425,8 @@ public sealed class TheSurfaceDeclaresEveryStatusItAnswersTests
         return app;
     }
 
-    /// <summary>
-    /// A store that takes every call except the conditional write, so a change reaches the end of the
-    /// retry loop with nothing written - which is the only way the contention answers are reachable
-    /// through a real request.
-    /// </summary>
+    // Refuses only the conditional write, so the retry loop ends with nothing written: the one way to reach
+    // the contention answers through a real request.
     private sealed class RefusingUpdates(IStreamStore inner) : IStreamStore
     {
         public bool Refuse { get; set; }

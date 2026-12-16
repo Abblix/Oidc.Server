@@ -13,11 +13,6 @@ using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// Converts every tenant's subjects with the one pairwise key a test configures, for a test about a service that
-/// converts subjects rather than about where the key comes from.
-/// </summary>
-/// <param name="converter">The converter holding the key.</param>
 internal sealed class FixedSubjectTypeConverter(SubjectTypeConverter converter) : ISubjectTypeConverter
 {
     public FixedSubjectTypeConverter() : this(new SubjectTypeConverter())

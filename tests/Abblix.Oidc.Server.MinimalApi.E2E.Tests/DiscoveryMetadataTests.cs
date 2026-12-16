@@ -19,21 +19,6 @@ using Abblix.Oidc.Server.E2E.Tests;
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// The two opt-in shapes of the discovery document through this adapter: mutual-TLS endpoint aliases
-/// (RFC 8705 section 5) and signed metadata (RFC 8414 section 2.1).
-/// </summary>
-/// <remarks>
-/// Both are off by default, so the shared host never reaches them, and the MVC side is covered by unit tests
-/// over its controller that have no Minimal API counterpart - which is how one adapter came to publish these
-/// and the other to have neither of them exercised.
-///
-/// They are worth pinning for what a mistake costs. An mTLS alias sends a client's certificate-bound traffic
-/// to whatever host the document names, so a wrong base leaks nothing but breaks every certificate-bound
-/// client; and signed metadata exists precisely so a client need not trust the transport, which makes a
-/// document that claims to be signed but is not, or is signed unverifiably, worse than one that never claimed
-/// it.
-/// </remarks>
 public sealed class DiscoveryMetadataTests(TestFactory factory) : IClassFixture<TestFactory>
 {
     private static readonly Uri MtlsBaseUri = new("https://mtls.example.com");
@@ -49,10 +34,6 @@ public sealed class DiscoveryMetadataTests(TestFactory factory) : IClassFixture<
         => factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services => services.PostConfigure(configure)));
 
-    /// <summary>
-    /// The shared host with its tenant's mutual-TLS host at <paramref name="mtlsBaseUri"/>, and the server's
-    /// own settings changed by <paramref name="configure"/>.
-    /// </summary>
     private WebApplicationFactory<Program> HostWithMtls(Uri mtlsBaseUri, Action<OidcOptions>? configure = null)
         => factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
@@ -61,11 +42,8 @@ public sealed class DiscoveryMetadataTests(TestFactory factory) : IClassFixture<
                 services.PostConfigure(configure ?? (_ => { }));
             }));
 
-    /// <summary>
-    /// With a mutual-TLS base configured, the document gains an alias block naming the same endpoints on that
-    /// host, so a client holding a certificate knows where to present it. The paths must survive the rebase:
-    /// an alias pointing at the right host but the wrong path is a 404 for every certificate-bound client.
-    /// </summary>
+    // The paths must survive the rebase: an alias with the right host and a wrong path is a 404 for every
+    // certificate-bound client.
     [Fact]
     public async Task A_configured_mtls_base_publishes_aliases_on_that_host_with_the_same_paths()
     {
@@ -85,11 +63,8 @@ public sealed class DiscoveryMetadataTests(TestFactory factory) : IClassFixture<
         Assert.Equal(token.AbsolutePath, aliasedToken.AbsolutePath);
     }
 
-    /// <summary>
-    /// An endpoint switched off is absent from the alias block as well as from the document. Advertising a
-    /// mutual-TLS address for an endpoint this deployment does not serve sends certificate-bound clients at a
-    /// path that answers 404, and they would have no way to tell that from a misconfigured certificate.
-    /// </summary>
+    // An alias for an endpoint switched off sends certificate-bound clients to a 404 they cannot tell from a
+    // misconfigured certificate.
     [Fact]
     public async Task A_disabled_endpoint_is_missing_from_the_alias_block_too()
     {
@@ -109,11 +84,6 @@ public sealed class DiscoveryMetadataTests(TestFactory factory) : IClassFixture<
         Assert.NotNull(aliases[ConfigurationResponse.Parameters.TokenEndpoint]);
     }
 
-    /// <summary>
-    /// The default document publishes no alias block at all. Publishing one unasked would advertise a
-    /// mutual-TLS endpoint no deployment configured, sending certificate-bound clients at a host that does not
-    /// answer.
-    /// </summary>
     [Fact]
     public async Task Without_an_mtls_base_the_document_carries_no_aliases()
     {
@@ -124,12 +94,8 @@ public sealed class DiscoveryMetadataTests(TestFactory factory) : IClassFixture<
         Assert.Null(discovery[ConfigurationResponse.Parameters.MtlsEndpointAliases]);
     }
 
-    /// <summary>
-    /// RFC 8414 section 2.1: with signed metadata enabled the document carries a <c>signed_metadata</c> JWT
-    /// whose claims restate the document. The signature is verified against the provider's published keys,
-    /// because a client's whole reason to read it is that it does not want to trust the transport - a token
-    /// that merely looks like a JWT would pass a shape check and fail the client.
-    /// </summary>
+    // RFC 8414 section 2.1: signed_metadata is verified against the published keys, since a client reads it
+    // in order not to trust the transport.
     [Fact]
     public async Task Signed_metadata_is_published_and_verifies_against_the_published_keys()
     {
@@ -151,9 +117,8 @@ public sealed class DiscoveryMetadataTests(TestFactory factory) : IClassFixture<
         var result = await CreateValidator().ValidateAsync(signed, new ValidationParameters
         {
             TokenTypes = TokenTypePolicy.CheckedByCaller,
-            // RFC 8414 section 2.1 makes iss REQUIRED in signed metadata and says nothing about aud, so the
-            // audience requirement is dropped rather than satisfied with a permissive delegate: demanding a
-            // claim the specification does not is how a conforming document gets rejected.
+            // RFC 8414 section 2.1 requires iss in signed metadata and says nothing about aud, so the
+            // audience check is dropped: demanding aud would reject a conforming document.
             Options = ValidationOptions.Default & ~ValidationOptions.RequireValidAudience,
             ValidateIssuer = iss => Task.FromResult(iss.TrimEnd('/') == issuer.TrimEnd('/')),
             ResolveIssuerSigningKeys = _ => serverJwks.Keys.ToAsyncEnumerable(),
@@ -169,9 +134,7 @@ public sealed class DiscoveryMetadataTests(TestFactory factory) : IClassFixture<
         Assert.Equal(issuer.TrimEnd('/'), token.Payload.Issuer?.TrimEnd('/'));
     }
 
-    /// <summary>
-    /// And by default the member is absent, since a client that finds it will try to verify it.
-    /// </summary>
+    // By default the member is absent, since a client that finds it will try to verify it.
     [Fact]
     public async Task Without_the_option_the_document_carries_no_signed_metadata()
     {

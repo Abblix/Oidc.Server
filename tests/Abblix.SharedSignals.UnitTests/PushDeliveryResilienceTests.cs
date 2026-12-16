@@ -18,19 +18,11 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// The transmitter's push sender must accept a resilience pipeline from its host, in the one call that covers
-/// every client without naming any: a receiver's endpoint is exactly where a transient failure is expected, and
-/// the sender itself makes one honest attempt by design.
-/// </summary>
+// The sender makes one attempt by design, so it must accept a host's resilience pipeline applied to every
+// client at once.
 public class PushDeliveryResilienceTests
 {
-    /// <summary>
-    /// Driven through the real <see cref="PushDeliverySender"/>: a delivery pass succeeds only because the host's
-    /// retry absorbed the receiver's two transient failures. Anchoring on the sender rather than on a handler read
-    /// back by the same name is what makes a wrong <see cref="PushDeliveryTransport.HttpClientName"/> fail this
-    /// test - the sender would then deliver through a client the stub never configured.
-    /// </summary>
+    // Driven through the sender, not a handler looked up by name, so a wrong HttpClientName fails the test.
     [Fact]
     public async Task OneHostCall_MakesThePushSendersDeliveryResilient()
     {

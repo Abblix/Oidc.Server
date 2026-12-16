@@ -16,13 +16,9 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Named validation profiles: the mechanism that lets consumers with CONTRADICTORY demands - one
-/// requires the claim the other forbids - validate side by side in one host.
-/// </summary>
 public class ValidationProfileTests
 {
-    /// <summary>Stands in for a consumer's replacement step; never runs in these tests.</summary>
+    // Stands in for a consumer's replacement step; never runs in these tests.
     private sealed class RequireExpStep : ISecurityEventTokenValidator
     {
         public ValueTask<SecurityEventTokenValidationError?> ValidateAsync(
@@ -46,11 +42,6 @@ public class ValidationProfileTests
         return services;
     }
 
-    /// <summary>
-    /// The scenario profiles exist for: one consumer REPLACES a critical step in its profile,
-    /// another needs that same step intact in its own - and each resolves a validator arranged
-    /// its own way, in one container, regardless of who registered first.
-    /// </summary>
     [Fact]
     public void TwoContradictoryProfiles_ResolveSideBySide()
     {
@@ -85,10 +76,8 @@ public class ValidationProfileTests
         Assert.NotNull(provider.GetRequiredKeyedService<ISecurityEventTokenValidator>("set-receiver"));
     }
 
-    /// <summary>
-    /// A profile copies the DEFAULTS, never a sibling profile's current state: one consumer's
-    /// edits must not leak into a copy whose owner reasons from the documented baseline.
-    /// </summary>
+    // A profile copies the DEFAULTS, never a sibling's current state: its owner reasons from the documented
+    // baseline.
     [Fact]
     public void AProfile_CopiesTheDefaults_NotASiblingProfile()
     {
@@ -107,10 +96,6 @@ public class ValidationProfileTests
         Assert.DoesNotContain(typeof(PinIssuerStep), profileSteps);
     }
 
-    /// <summary>
-    /// A profile that drops one of ITS critical steps is held to an allowance of ITS OWN: a
-    /// sibling profile's allowance must not excuse it.
-    /// </summary>
     [Fact]
     public void AProfileDroppingACriticalStep_NeedsItsOwnAllowance()
     {
@@ -131,7 +116,6 @@ public class ValidationProfileTests
         Assert.Contains(nameof(SignatureStep), refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>The same weakening constructs once the PROFILE records the reason.</summary>
     [Fact]
     public void AProfileDroppingACriticalStep_WithItsOwnAllowance_Constructs()
     {
@@ -149,17 +133,8 @@ public class ValidationProfileTests
             .GetRequiredKeyedService<ISecurityEventTokenValidator>("weakened"));
     }
 
-    /// <summary>
-    /// The guarantee listing rests on: a profile that never lists a security-critical default is
-    /// judged exactly as one that removed it.
-    /// </summary>
-    /// <remarks>
-    /// Without this, listing would be the way around the guard - the step would simply not be
-    /// there, with nothing to notice its absence - and the guard would only ever catch the author
-    /// who reached for the removal door. It is also what makes a critical default added to the
-    /// core LATER a decision for every profile's owner rather than a step injected into profiles
-    /// designed before it existed.
-    /// </remarks>
+    // Otherwise omitting a step would be the way around the guard. It also makes a critical default added to the
+    // core later a decision for each profile's owner, not a step injected into existing profiles.
     [Fact]
     public void AProfileOmittingACriticalStep_NeedsAnAllowance_AsIfItHadRemovedIt()
     {
@@ -186,14 +161,7 @@ public class ValidationProfileTests
         Assert.Contains(nameof(SignatureStep), refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A profile that lists nothing is refused where it is written, not where its first token is.
-    /// </summary>
-    /// <remarks>
-    /// Composing an empty family is a no-op rather than an error, so such a profile would end up
-    /// with no validator at all - and the shape is reachable exactly because steps are listed now
-    /// rather than inherited.
-    /// </remarks>
+    // Composing an empty family is a no-op rather than an error, so such a profile would end up with no validator.
     [Fact]
     public void AProfileListingNoSteps_IsRefusedNamingBothDoors()
     {
@@ -209,10 +177,6 @@ public class ValidationProfileTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A critical step declared FOR a profile binds to that profile alone - a sibling profile's
-    /// guard must not start demanding another consumer's steps.
-    /// </summary>
     [Fact]
     public void AProfileScopedCriticalStep_DoesNotBindASiblingProfile()
     {
@@ -241,7 +205,6 @@ public class ValidationProfileTests
             => throw new NotSupportedException("Composition tests never run steps.");
     }
 
-    /// <summary>A second registration under a taken key is refused: a profile has one owner.</summary>
     [Fact]
     public void ASecondProfile_UnderTheSameKey_IsRefused()
     {
@@ -253,7 +216,6 @@ public class ValidationProfileTests
         Assert.Contains("taken", refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Without the defaults to copy there is no profile to build, and the message names the cure.</summary>
     [Fact]
     public void AProfileWithoutAddSecurityEvents_IsRefusedNamingTheCure()
     {

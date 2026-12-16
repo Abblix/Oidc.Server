@@ -27,11 +27,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Formatters;
 
-/// <summary>
-/// Unit tests for <see cref="ClientJwtFormatter"/> verifying JWT formatting for client-issued tokens
-/// per RFC 7519 (JWT), RFC 7515 (JWS), and RFC 7516 (JWE). Tests cover signing with service keys,
-/// optional encryption with client keys, and integration with ClientInfo.
-/// </summary>
 public class ClientJwtFormatterTests
 {
     private const string ClientId = TestConstants.DefaultClientId;
@@ -47,21 +42,14 @@ public class ClientJwtFormatterTests
     private readonly JsonWebKey _clientEncryptionKey;
     private readonly ClientInfo _clientInfo;
 
-    /// <summary>
-    /// The one record the formatter wrote of its refusal. Every client JWT is signed here, so this is where a refusal is
-    /// logged at the level of its cause: a warning where the client's registration or keys are wrong, an error where
-    /// the tenant has no signing key for the algorithm, which every endpoint then shows the same way.
-    /// </summary>
     private LogRecord RefusalLogged()
         => Assert.Single(
             _loggers.Entries,
             entry => entry.EventId.Id == LogEvents.TokenIssuance.ClientJwtFormatter.JwtNotIssued);
 
-    /// <summary>What the client registered for UserInfo, which is also what an ID token uses.</summary>
     private static ClientJwtEncryption UserInfoPolicy(ClientInfo client)
         => ClientJwtEncryption.ForUserInfo(client);
 
-    /// <summary>What the client registered for identity tokens, which logout tokens share.</summary>
     private static ClientJwtEncryption LogoutTokenPolicy(ClientInfo client)
         => ClientJwtEncryption.ForIdentityToken(client);
 
@@ -92,15 +80,9 @@ public class ClientJwtFormatterTests
         _clientInfo = new ClientInfo(ClientId);
     }
 
-    /// <summary>
-    /// Verifies that FormatAsync uses auth service signing key matching JWT algorithm.
-    /// Per RFC 7515, auth service signs all tokens issued to clients.
-    /// Critical for JWT integrity and client trust.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_ShouldUseServiceSigningKey()
     {
-        // Arrange
         var token = new JsonWebToken
         {
             Header = { Algorithm = SigningAlgorithms.RS256 },
@@ -122,22 +104,14 @@ public class ClientJwtFormatterTests
             .Callback<JsonWebToken, JsonWebKey, JsonWebKey?, string, string>((_, sig, _, _, _) => capturedSigningKey = sig)
             .ReturnsAsync(EncodedJwt);
 
-        // Act
         await _formatter.FormatAsync(SingleIssuer.Tenant, token, _clientInfo, UserInfoPolicy(_clientInfo));
 
-        // Assert
         Assert.Same(_signingKeyRS256, capturedSigningKey);
     }
 
-    /// <summary>
-    /// Verifies that FormatAsync uses client encryption key when available.
-    /// Per RFC 7516, JWE encrypts a token for confidentiality when the client has published a key.
-    /// Client keys are retrieved from IClientKeysProvider based on ClientInfo.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_WithClientEncryptionKey_ShouldEncryptToken()
     {
-        // Arrange
         var token = new JsonWebToken
         {
             Header = { Algorithm = SigningAlgorithms.RS256, Type = JsonWebTokenTypes.LogoutToken },
@@ -161,21 +135,14 @@ public class ClientJwtFormatterTests
 
         _clientInfo.IdentityTokenEncryptedResponseAlgorithm = EncryptionAlgorithms.KeyManagement.RsaOaep;
 
-        // Act
         await _formatter.FormatAsync(SingleIssuer.Tenant, token, _clientInfo, LogoutTokenPolicy(_clientInfo));
 
-        // Assert
         Assert.Same(_clientEncryptionKey, capturedEncryptionKey);
     }
 
-    /// <summary>
-    /// Verifies that FormatAsync creates unencrypted token when client has no encryption keys.
-    /// Ensures formatter gracefully handles clients without encryption support.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_WithoutClientEncryptionKey_ShouldCreateUnencryptedToken()
     {
-        // Arrange
         var token = new JsonWebToken
         {
             Header = { Algorithm = SigningAlgorithms.RS256, Type = JsonWebTokenTypes.LogoutToken },
@@ -197,21 +164,14 @@ public class ClientJwtFormatterTests
             .Callback<JsonWebToken, JsonWebKey, JsonWebKey?, string, string>((_, _, enc, _, _) => capturedEncryptionKey = enc)
             .ReturnsAsync(EncodedJwt);
 
-        // Act
         await _formatter.FormatAsync(SingleIssuer.Tenant, token, _clientInfo, LogoutTokenPolicy(_clientInfo));
 
-        // Assert
         Assert.Null(capturedEncryptionKey);
     }
 
-    /// <summary>
-    /// Verifies that FormatAsync returns encoded JWT string from IJsonWebTokenCreator.
-    /// Ensures complete token formatting flow produces expected result.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_ShouldReturnEncodedJwt()
     {
-        // Arrange
         var token = new JsonWebToken
         {
             Header = { Algorithm = SigningAlgorithms.RS256 },
@@ -230,22 +190,14 @@ public class ClientJwtFormatterTests
             .Setup(c => c.IssueAsync(token, _signingKeyRS256, null, It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync(EncodedJwt);
 
-        // Act
         var result = await _formatter.FormatAsync(SingleIssuer.Tenant, token, _clientInfo, UserInfoPolicy(_clientInfo));
 
-        // Assert
         Assert.Equal(EncodedJwt, result);
     }
 
-    /// <summary>
-    /// The whole flow for a token this overload recognizes: signed with the service key the header's algorithm
-    /// selects, then encrypted to the client's published key. Its neighbours each check one collaborator; this
-    /// one requires all three to have been asked, exactly once.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_ForLogoutToken_ShouldProduceSignedAndEncryptedJwt()
     {
-        // Arrange
         var token = new JsonWebToken
         {
             Header = { Algorithm = SigningAlgorithms.RS256, Type = JsonWebTokenTypes.LogoutToken },
@@ -275,24 +227,17 @@ public class ClientJwtFormatterTests
 
         _clientInfo.IdentityTokenEncryptedResponseAlgorithm = EncryptionAlgorithms.KeyManagement.RsaOaep;
 
-        // Act
         var result = await _formatter.FormatAsync(SingleIssuer.Tenant, token, _clientInfo, LogoutTokenPolicy(_clientInfo));
 
-        // Assert
         Assert.Equal(EncodedJwt, result);
         _serviceKeysProvider.Verify(p => p.GetSigningKeys(TestTenant.Matched, true), Times.Once);
         _clientKeysProvider.Verify(p => p.GetEncryptionKeys(_clientInfo), Times.Once);
         _jwtCreator.Verify(c => c.IssueAsync(token, _signingKeyRS256, _clientEncryptionKey, It.IsAny<string>(), It.IsAny<string>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies JWT formatting for logout token per OpenID Connect Back-Channel Logout.
-    /// Tests formatter correctly handles logout token type with client-specific configuration.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_ForLogoutToken_ShouldProduceSignedJwt()
     {
-        // Arrange
         var token = new JsonWebToken
         {
             Header = { Algorithm = SigningAlgorithms.RS256, Type = JsonWebTokenTypes.LogoutToken },
@@ -319,18 +264,11 @@ public class ClientJwtFormatterTests
             .Setup(c => c.IssueAsync(token, _signingKeyRS256, null, It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync(EncodedJwt);
 
-        // Act
         var result = await _formatter.FormatAsync(SingleIssuer.Tenant, token, _clientInfo, LogoutTokenPolicy(_clientInfo));
 
-        // Assert
         Assert.Equal(EncodedJwt, result);
     }
 
-    /// <summary>
-    /// A token whose algorithm no signing key of the tenant produces is not issued, neither unsigned nor with another
-    /// key: it is refused with unauthorized_client, which each caller answers in its own protocol (RFC 6749 section 5.2
-    /// at the token endpoint), the JWT the client asked for being what cannot be issued.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -355,11 +293,7 @@ public class ClientJwtFormatterTests
         Assert.Equal(LogLevel.Error, RefusalLogged().Level);
     }
 
-    /// <summary>
-    /// A token whose algorithm the client's security profile does not admit is refused with unauthorized_client before
-    /// anything is signed, though a tenant key produces it: FAPI 2.0 Security Profile section 5.4.1 names PS256, ES256
-    /// and EdDSA, and an unsigned token, or one naming no algorithm, is admitted by no FAPI profile.
-    /// </summary>
+    // FAPI 2.0 section 5.4.1 admits PS256, ES256 and EdDSA only, so an unsigned token is refused too.
     [Theory]
     [InlineData(SigningAlgorithms.RS256)]
     [InlineData(SigningAlgorithms.None)]
@@ -386,12 +320,7 @@ public class ClientJwtFormatterTests
         Assert.Equal(LogLevel.Warning, RefusalLogged().Level);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.6.1: "For JWE, both clients and authorization servers shall not use the RSA1_5
-    /// algorithm". For a client held to FAPI 1.0 Advanced whose published keys include one declaring RSA1_5, the
-    /// server encrypts to another of its keys with that key's algorithm; a client held to no profile is encrypted to its
-    /// first key as it always was.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6.1 forbids RSA1_5 for JWE.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, "oaep", EncryptionAlgorithms.KeyManagement.RsaOaep256)]
     [InlineData(null, "pkcs1", EncryptionAlgorithms.KeyManagement.Rsa1_5)]
@@ -428,11 +357,6 @@ public class ClientJwtFormatterTests
         Assert.Equal(expectedAlgorithm, usedAlgorithm);
     }
 
-    /// <summary>
-    /// A client set may hold a key declaring a signing algorithm, or a key management algorithm the host did not
-    /// register, ahead of its encryption key: the token is encrypted to the first key it can be encrypted to, under
-    /// that key's algorithm.
-    /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.RS256)]
     [InlineData(EncryptionAlgorithms.KeyManagement.EcdhEs)]
@@ -469,10 +393,6 @@ public class ClientJwtFormatterTests
         Assert.Equal(EncryptionAlgorithms.KeyManagement.RsaOaep256, usedAlgorithm);
     }
 
-    /// <summary>
-    /// A key declaring no algorithm is judged by the algorithm it would be used under, the default RSA-OAEP-256 here,
-    /// so an EC or a symmetric key ahead of the RSA key is passed over rather than failing the issuance.
-    /// </summary>
     [Theory]
     [InlineData("ec")]
     [InlineData("oct")]
@@ -510,11 +430,8 @@ public class ClientJwtFormatterTests
         Assert.Equal(EncryptionAlgorithms.KeyManagement.RsaOaep256, usedAlgorithm);
     }
 
-    /// <summary>
-    /// OpenID Connect Dynamic Client Registration 1.0 section 2, id_token_encrypted_response_alg: "The default, if
-    /// omitted, is that no encryption is performed." A client that registered no algorithm gets a signed token,
-    /// whatever its key set holds, a key without use included.
-    /// </summary>
+    // OpenID Connect Dynamic Client Registration 1.0 section 2: "The default, if omitted, is that no
+    // encryption is performed."
     [Theory]
     [InlineData(null)]
     [InlineData(SigningAlgorithms.RS256)]
@@ -543,11 +460,6 @@ public class ClientJwtFormatterTests
         Assert.Null(usedKey);
     }
 
-    /// <summary>
-    /// id_token_encrypted_response_alg is the "JWE alg algorithm REQUIRED for encrypting the ID Token issued to this
-    /// Client": the token is encrypted under it alone, to the first key declaring it or none whose material carries it
-    /// out.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_EncryptsUnderTheRegisteredAlgorithm_ToTheFirstKeyThatCarriesIt()
     {
@@ -580,11 +492,8 @@ public class ClientJwtFormatterTests
         Assert.Equal(EncryptionAlgorithms.KeyManagement.RsaOaep256, usedAlgorithm);
     }
 
-    /// <summary>
-    /// A JWT registered unsigned and encrypted takes the form its specification names: an ID token stays a Nested JWT,
-    /// "signed then encrypted" (OpenID Connect Core 1.0 section 2), an unsigned JWS inside the JWE; a UserInfo response,
-    /// which "MAY be encrypted without also being signed" (section 5.3.2), is its claims set encrypted.
-    /// </summary>
+    // An ID token stays a Nested JWT (OpenID Connect Core 1.0 section 2); a UserInfo response may be
+    // encrypted without being signed (section 5.3.2).
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -625,10 +534,6 @@ public class ClientJwtFormatterTests
         Assert.Equal(userInfo, claimsSet);
     }
 
-    /// <summary>
-    /// A registered algorithm no published key can be used with, an empty key set included (a jwks_uri that could
-    /// not be read), is the refusal, never a token sent signed only.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -659,11 +564,6 @@ public class ClientJwtFormatterTests
         Assert.Equal(LogLevel.Warning, RefusalLogged().Level);
     }
 
-    /// <summary>
-    /// A client held to FAPI 1.0 Advanced whose only published encryption key declares RSA1_5 is not answered with a
-    /// token encrypted against the profile, nor with one left unencrypted although it publishes a key: the token is not
-    /// issued.
-    /// </summary>
     [Fact]
     public async Task FormatAsync_UnderFapi1Advanced_WithOnlyAnRsa1_5Key_Refuses()
     {
@@ -693,14 +593,8 @@ public class ClientJwtFormatterTests
         Assert.True(result.TryGetFailure(out _));
     }
 
-    /// <summary>
-    /// A client registering only the key management algorithm is sent the content encryption algorithm its
-    /// specification names, as the registration response echoes no other: OpenID Connect Dynamic Client Registration 1.0
-    /// section 2, "the default id_token_encrypted_response_enc value is A128CBC-HS256" (and userinfo likewise), RFC 9701
-    /// section 6 for introspection ("The default, if omitted, is A128CBC-HS256") and JARM section 3. Under dir the key
-    /// is that algorithm's: 32 octets, the whole SHA-256 digest of the client secret (OpenID Connect Core 1.0 section
-    /// 10.2, "For keys of 256 or fewer bits, SHA-256 is used"). No host setting chooses another value.
-    /// </summary>
+    // The default is A128CBC-HS256: OpenID Connect Dynamic Client Registration 1.0 section 2,
+    // RFC 9701 section 6 and JARM section 3.
     [Theory]
     [InlineData("id_token")]
     [InlineData("userinfo")]

@@ -28,10 +28,6 @@ using RegistrationRequest = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A running server records each request, each token it hands out, each signing, each registration and each
-/// refusal for a spent budget into its meter, with only the attributes and values the server's table admits.
-/// </summary>
 public sealed class EndpointMetricsTests(TestFactory factory) : TestBase(factory)
 {
     private const string UnknownGrantType = "urn:example:grant-of-the-client";
@@ -85,10 +81,6 @@ public sealed class EndpointMetricsTests(TestFactory factory) : TestBase(factory
         AssertOnlyAdmittedAttributes(host.Services, measured.SelectMany(m => m.Tags));
     }
 
-    /// <summary>
-    /// Every attribute is one of the server's, and every value one of its key's set. No measurement of a server
-    /// without tenants names one.
-    /// </summary>
     private static void AssertOnlyAdmittedAttributes(
         IServiceProvider services,
         IEnumerable<KeyValuePair<string, object?>> tags)

@@ -11,9 +11,7 @@ namespace Abblix.Oidc.UnitTests;
 
 public class CodeChallengeTests
 {
-    /// <summary>
-    /// The worked example of RFC 7636 Appendix B.
-    /// </summary>
+    // The worked example of RFC 7636 Appendix B.
     [Fact]
     public void S256_MatchesTheWorkedExampleOfTheSpecification()
     {
@@ -22,9 +20,7 @@ public class CodeChallengeTests
             CodeChallenge.Calculate(CodeChallengeMethods.S256, "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"));
     }
 
-    /// <summary>
-    /// The verifier of RFC 7636 Appendix B under SHA-512, computed outside this library.
-    /// </summary>
+    // The verifier of RFC 7636 Appendix B under SHA-512, computed outside this library.
     [Fact]
     public void S512_IsTheBase64UrlOfTheSha512OfTheVerifier()
     {
@@ -45,11 +41,8 @@ public class CodeChallengeTests
         Assert.Throws<ArgumentOutOfRangeException>(() => CodeChallenge.Calculate("S384", "verifier"));
     }
 
-    /// <summary>
-    /// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 4.1.1 and RFC 7636 sections 4.1 and 4.2: "code-verifier =
-    /// 43*128unreserved" and "code-challenge = 43*128unreserved", unreserved being ALPHA / DIGIT / "-" / "." / "_" / "~".
-    /// The worked example's verifier and challenge, and an S512 challenge, are well formed.
-    /// </summary>
+    // draft-ietf-oauth-v2-1-17 section 4.1.1, RFC 7636 sections 4.1 and 4.2: verifier and challenge are each
+    // 43*128unreserved, unreserved being ALPHA / DIGIT / "-" / "." / "_" / "~".
     [Theory]
     [InlineData("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")]
     [InlineData("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")]
@@ -60,10 +53,7 @@ public class CodeChallengeTests
         Assert.True(CodeChallenge.IsWellFormed(value));
     }
 
-    /// <summary>
-    /// Shorter than 43 or longer than 128 characters, or carrying a character outside the unreserved set: the padding
-    /// and the two characters base64 has and base64url has not, a space, and a letter outside ASCII.
-    /// </summary>
+    // The padding and the two characters base64 has and base64url has not are outside the unreserved set.
     [Theory]
     [InlineData(42, 'a')]
     [InlineData(129, 'a')]

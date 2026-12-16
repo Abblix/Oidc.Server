@@ -23,9 +23,6 @@ using Abblix.SharedSignals.Transmitter;
 
 namespace Abblix.DocSamples.Samples;
 
-/// <summary>
-/// The compiled copy of the sample in the README of Abblix.Oidc.Server.SharedSignals.
-/// </summary>
 internal static class SharedSignalsMultiTenancySample
 {
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Minor Code Smell", "S1075",

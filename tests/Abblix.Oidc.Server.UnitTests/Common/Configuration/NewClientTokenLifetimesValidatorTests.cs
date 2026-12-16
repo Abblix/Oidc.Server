@@ -17,11 +17,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// The token settings the host gives new clients start the host only when a token can be issued and redeemed under
-/// them: positive lifetimes, no sliding window or a positive one, and a reuse policy the enumeration defines. A refusal
-/// names the setting.
-/// </summary>
 public class NewClientTokenLifetimesValidatorTests
 {
     private const string Section = nameof(OidcOptions.NewClientOptions);
@@ -35,9 +30,6 @@ public class NewClientTokenLifetimesValidatorTests
     public void TheDefaults_StartTheHost()
         => Assert.True(Validate(new NewClientOptions()).Succeeded);
 
-    /// <summary>
-    /// Ten years is the longest lifetime accepted, a day more is refused, for every lifetime the setting holds.
-    /// </summary>
     [Theory]
     [InlineData(3650, true)]
     [InlineData(3651, false)]
@@ -104,9 +96,6 @@ public class NewClientTokenLifetimesValidatorTests
         Assert.Contains(setting, outcome.FailureMessage);
     }
 
-    /// <summary>
-    /// The server's own validators include this one, so a host never reaches its first registration with such a value.
-    /// </summary>
     [Fact]
     public void TheServersValidators_RefuseANewClientLifetimeNoTokenCanBeUsedUnder()
     {
@@ -126,10 +115,7 @@ public class NewClientTokenLifetimesValidatorTests
             failure => failure.Contains($"{Section}.{nameof(NewClientOptions.AccessTokenExpiresIn)}", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// A host sets these in its configuration, and the refresh token policy binds member by member into the record
-    /// held behind an init-only property.
-    /// </summary>
+    // The refresh token policy binds member by member into the record behind an init-only property.
     [Fact]
     public void TheTokenSettingsForNewClients_BindFromConfiguration()
     {

@@ -23,11 +23,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// Two tenants each registering a client under the same id, and a user signed in to both: a logout at one tenant
-/// notifies that tenant's client alone, over the front channel and the back channel, and only when that client
-/// authorized in the user's session there.
-/// </summary>
 public sealed class LogoutNotificationTenantIsolationTests : IAsyncLifetime
 {
     private const string Acme = SignedInTenantsHost.Acme;
@@ -74,10 +69,6 @@ public sealed class LogoutNotificationTenantIsolationTests : IAsyncLifetime
 
     private Task AuthorizeAtAsync(string tenant) => _host!.CodeAtAsync(tenant, RedirectUri);
 
-    /// <summary>
-    /// Logs out at <paramref name="tenant"/> as a deployment's own page does: the first request is answered with the
-    /// question, and the second carries the answer.
-    /// </summary>
     private async Task<HttpResponseMessage> LogOutAtAsync(string tenant)
     {
         var query = HttpUtility.ParseQueryString(string.Empty);
@@ -94,10 +85,6 @@ public sealed class LogoutNotificationTenantIsolationTests : IAsyncLifetime
         return await Http.GetAsync($"{tenant}{EndSessionPath}?{query}", TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// A logout at one tenant frames the front-channel logout page of that tenant's client alone, and sends a logout
-    /// token to that tenant's client alone, though the other tenant's client of the same id is in the same session.
-    /// </summary>
     [Fact]
     public async Task ALogoutAtOneTenant_NotifiesThatTenantsClientAlone()
     {
@@ -115,10 +102,6 @@ public sealed class LogoutNotificationTenantIsolationTests : IAsyncLifetime
         Assert.Equal([BackChannelOf("acme")], _backChannel.Notified);
     }
 
-    /// <summary>
-    /// A logout at a tenant whose client never authorized in the user's session there notifies nobody, though the
-    /// other tenant's client of the same id authorized in that session.
-    /// </summary>
     [Fact]
     public async Task ALogoutAtATenantWhoseClientNeverAuthorized_NotifiesNobody()
     {
@@ -132,9 +115,6 @@ public sealed class LogoutNotificationTenantIsolationTests : IAsyncLifetime
         Assert.Empty(_backChannel.Notified);
     }
 
-    /// <summary>
-    /// Records where each back-channel logout token is sent, in place of sending it.
-    /// </summary>
     private sealed class RecordingLogoutTokenSender : ILogoutTokenSender
     {
         private readonly ConcurrentQueue<Uri> _notified = new();

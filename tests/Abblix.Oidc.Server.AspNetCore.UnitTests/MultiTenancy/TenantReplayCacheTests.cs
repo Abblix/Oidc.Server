@@ -18,9 +18,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <summary>
-/// Single-use token identifiers, reserved through the replay cache the server resolves under multi-tenancy.
-/// </summary>
 public sealed class TenantReplayCacheTests : IDisposable
 {
     public void Dispose() => _provider.Dispose();
@@ -54,9 +51,7 @@ public sealed class TenantReplayCacheTests : IDisposable
     public void TheReplayCacheTheServerResolves_IsKeptPerTenant()
         => Assert.IsType<TenantReplayCache>(Cache);
 
-    /// <summary>
-    /// Two tenants' clients can present the same identifier; the first tenant to see it must not refuse the other's.
-    /// </summary>
+    // Two tenants' clients can present the same identifier.
     [Fact]
     public async Task AnIdentifierSeenByOneTenant_IsFreshForAnother_AndAReplayForItself()
     {
@@ -72,9 +67,6 @@ public sealed class TenantReplayCacheTests : IDisposable
         Assert.False(await Cache.TryReserveAsync(Jti, ExpiresAt, cancellationToken));
     }
 
-    /// <summary>
-    /// A release frees the releasing tenant's own reservation - and only that one.
-    /// </summary>
     [Fact]
     public async Task AReleaseFreesTheTenantsOwnReservation_AndLeavesTheOthers()
     {
@@ -91,10 +83,7 @@ public sealed class TenantReplayCacheTests : IDisposable
         Assert.False(await Cache.TryReserveAsync(Jti, ExpiresAt, cancellationToken));
     }
 
-    /// <summary>
-    /// Outside any tenant - a security event token receiver running beside the server - reservations still work,
-    /// in a space apart from every tenant's.
-    /// </summary>
+    // A security event token receiver beside the server reserves outside any tenant, apart from every tenant's.
     [Fact]
     public async Task OutsideAnyTenant_ReservationsWork_ApartFromTheTenants()
     {

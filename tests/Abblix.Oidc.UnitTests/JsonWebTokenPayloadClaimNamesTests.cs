@@ -11,14 +11,8 @@ using Xunit;
 
 namespace Abblix.Oidc.UnitTests;
 
-/// <summary>
-/// Each claim property writes the claim under its registered name, which a test that writes and reads through the
-/// same property cannot show: a wrong name survives the round trip.
-/// </summary>
-/// <remarks>
-/// The expected names are written as the registries spell them rather than through the claim constants: the
-/// property reads those same constants, so a misspelled value would sit on both sides of the comparison and pass.
-/// </remarks>
+// Names are spelled as the registries spell them, not through the claim constants the properties read: a
+// misspelled constant would sit on both sides of the comparison and pass.
 public class JsonWebTokenPayloadClaimNamesTests
 {
     public static TheoryData<string, Action<JsonWebTokenPayload>> Claims => new()

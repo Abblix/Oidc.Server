@@ -13,11 +13,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// RFC 7517 section 5: "Implementations SHOULD ignore JWKs within a JWK Set that use "kty" (key type) values that are
-/// not understood by them, that are missing required members, or for which values are out of the supported ranges."
-/// An issuer's set holding such a key still verifies a token under its other keys.
-/// </summary>
+// RFC 7517 section 5: a JWK in a set that is not understood is ignored, so the other keys still verify.
 public class JsonWebKeySetMemberTests
 {
 	private static readonly IServiceProvider ServiceProvider = CreateServiceProvider();
@@ -68,10 +64,7 @@ public class JsonWebKeySetMemberTests
 		Assert.True(result.TryGetSuccess(out _));
 	}
 
-	/// <summary>
-	/// A key holding a string that is not Unicode text (octets that are not UTF-8, or an escaped lone surrogate), even
-	/// in a member the library does not read, is not a JWK it understands, and is left out of the set as one.
-	/// </summary>
+	// Text that is not Unicode, even in a member the library does not read, leaves the key out of the set.
 	[Theory]
 	[InlineData("""{"kty":"oct","k":"AAAA","zz":"#"}""")]
 	[InlineData("""{"kty":"oct","k":"AAAA","key_ops":["#"]}""")]
@@ -93,9 +86,7 @@ public class JsonWebKeySetMemberTests
 		Assert.IsType<RsaJsonWebKey>(Assert.Single(set!.Keys));
 	}
 
-	/// <summary>
-	/// A single key is read on its own, with nothing to fall back on, so one not understood is still refused.
-	/// </summary>
+	// A single key has nothing to fall back on, so one not understood is still refused.
 	[Theory]
 	[InlineData("""{"kty":"OKP","crv":"Ed25519","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}""")]
 	[InlineData("""{"kty":"RSA","n":"!!!","e":"AQAB"}""")]
@@ -104,9 +95,6 @@ public class JsonWebKeySetMemberTests
 		Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<JsonWebKey>(json));
 	}
 
-	/// <summary>
-	/// The set itself is still held to its format: a keys member that is not an array is not a JWK Set.
-	/// </summary>
 	[Theory]
 	[InlineData("""{"keys":{"kty":"oct","k":"AQID"}}""")]
 	[InlineData("""{"keys":"none"}""")]

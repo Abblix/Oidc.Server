@@ -26,11 +26,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
-/// <summary>
-/// Unit tests for <see cref="RefreshTokenGrantHandler"/> verifying the refresh_token grant type
-/// as defined in RFC 6749 section 6.
-/// Tests cover token validation, client ownership verification, token type checking, and error conditions.
-/// </summary>
 public class RefreshTokenGrantHandlerTests
 {
     private const string ClientId = "test_client_123";
@@ -51,10 +46,7 @@ public class RefreshTokenGrantHandlerTests
             _refreshTokenService.Object);
     }
 
-    /// <summary>
-    /// RFC 6749 section 5.2: a token request without the required refresh_token parameter is the caller's
-    /// protocol error and yields invalid_request - previously it threw and surfaced as HTTP 500.
-    /// </summary>
+    // RFC 6749 section 5.2: a token request without the required refresh_token parameter is invalid_request.
     [Fact]
     public async Task AuthorizeAsync_MissingRefreshToken_ReturnsInvalidRequest()
     {
@@ -64,14 +56,9 @@ public class RefreshTokenGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// Verifies that a valid refresh token from the correct client successfully issues a new access token.
-    /// This is the standard refresh token flow.
-    /// </summary>
     [Fact]
     public async Task ValidRefreshToken_ShouldReturnNewGrant()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId) { OfflineAccess = OfflineAccess.ConsentRequired };
         var tokenRequest = new TokenRequest { RefreshToken = ValidRefreshToken };
         var refreshToken = CreateValidRefreshToken(ClientId);
@@ -91,10 +78,8 @@ public class RefreshTokenGrantHandlerTests
             .Setup(s => s.AuthorizeByRefreshTokenAsync(TestTenant.Matched, refreshToken, It.IsAny<ClientInfo>()))
             .ReturnsAsync(expectedGrant);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var grant));
         Assert.NotNull(grant);
         Assert.Equal(ClientId, grant.Context.ClientId);
@@ -103,10 +88,7 @@ public class RefreshTokenGrantHandlerTests
             ServiceTokenValidation.AnyAudience));
     }
 
-    /// <summary>
-    /// A refresh token exists only for offline access, so a client not allowed it, as when the host withdrew the
-    /// permission after the token was issued, is refused rather than renewed.
-    /// </summary>
+    // A refresh token exists only for offline access, so a client not allowed it is refused.
     [Fact]
     public async Task RefreshToken_FromClientNotAllowedOfflineAccess_IsRefused()
     {
@@ -131,10 +113,8 @@ public class RefreshTokenGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
     }
 
-    /// <summary>
-    /// A refresh token issued to another client is refused (RFC 6749 section 6), before what is recorded about it is
-    /// read: reading a superseded one there would revoke the grant of the client it was issued to.
-    /// </summary>
+    // RFC 6749 section 6: refused before the records are read, since reading a superseded token revokes the
+    // grant of the client it was issued to.
     [Fact]
     public async Task RefreshToken_BelongsToDifferentClient_IsRefused_BeforeItsRecordsAreRead()
     {
@@ -155,9 +135,6 @@ public class RefreshTokenGrantHandlerTests
             Times.Never);
     }
 
-    /// <summary>
-    /// A refresh token whose records refuse it - revoked, superseded, cut off - is refused with invalid_grant.
-    /// </summary>
     [Fact]
     public async Task RefreshToken_RefusedByItsRecords_IsAnInvalidGrant()
     {
@@ -178,10 +155,6 @@ public class RefreshTokenGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
     }
 
-    /// <summary>
-    /// Only a refresh token is exchanged here: the validator is asked for exactly that type, and its refusal of
-    /// another one ends the grant.
-    /// </summary>
     [Fact]
     public async Task TokenOfAnotherType_ShouldReturnError()
     {
@@ -201,13 +174,9 @@ public class RefreshTokenGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
     }
 
-    /// <summary>
-    /// Verifies that a malformed JWT results in an invalid_grant error.
-    /// </summary>
     [Fact]
     public async Task MalformedJwt_ShouldReturnError()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { RefreshToken = "malformed.jwt" };
 
@@ -215,22 +184,16 @@ public class RefreshTokenGrantHandlerTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), "malformed.jwt", It.IsAny<TokenTypePolicy>(), ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(new JwtValidationError(JwtError.InvalidToken, "Token is malformed"));
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         Assert.Contains("Token is malformed", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies that an expired refresh token results in an invalid_grant error.
-    /// </summary>
     [Fact]
     public async Task ExpiredRefreshToken_ShouldReturnError()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { RefreshToken = ValidRefreshToken };
 
@@ -238,23 +201,16 @@ public class RefreshTokenGrantHandlerTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), ValidRefreshToken, It.IsAny<TokenTypePolicy>(), ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(new JwtValidationError(JwtError.InvalidToken, "Token has expired"));
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         Assert.Contains("Token has expired", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies that when the refresh token service returns an error (e.g., token revoked),
-    /// the error is properly propagated.
-    /// </summary>
     [Fact]
     public async Task RefreshTokenService_ReturnsError_ShouldPropagateError()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { RefreshToken = ValidRefreshToken };
         var refreshToken = CreateValidRefreshToken(ClientId);
@@ -271,32 +227,22 @@ public class RefreshTokenGrantHandlerTests
             .Setup(s => s.AuthorizeByRefreshTokenAsync(TestTenant.Matched, refreshToken, It.IsAny<ClientInfo>()))
             .ReturnsAsync(serviceError);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         Assert.Contains("Token has been revoked", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies that the handler reports the correct supported grant type.
-    /// </summary>
     [Fact]
     public void GrantTypesSupported_ShouldReturnRefreshToken()
     {
-        // Act
         var grantTypes = _handler.GrantTypesSupported.ToArray();
 
-        // Assert
         Assert.Single(grantTypes);
         Assert.Equal(GrantTypes.RefreshToken, grantTypes[0]);
     }
 
-    /// <summary>
-    /// Creates a valid refresh token JWT with the specified client ID.
-    /// </summary>
     private static JsonWebToken CreateValidRefreshToken(string clientId)
     {
         return new JsonWebToken

@@ -32,22 +32,8 @@ using Abblix.Oidc.Server.E2E.Tests;
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// The CIBA result formatter, which had no coverage at all: the Minimal API host opts the endpoint in, and no
-/// request ever reached it, so every one of its arms was unexercised.
-/// </summary>
-/// <remarks>
-/// The three refusal arms differ in status and in what they carry, and only one of them is reachable without
-/// an integrator-supplied device handler. A client that fails authentication is refused earlier, by the
-/// validator, and answered as the token endpoint answers it - the 401 and 403 arms belong to a device handler that refuses a request
-/// whose client already authenticated, which is why the tests in this class replace that handler rather than sending
-/// bad credentials.
-///
-/// The 401 arm is the one worth driving carefully: RFC 9110 section 11.6.1 requires a challenge on a 401, and
-/// per RFC 6749 section 5.2 its scheme has to match what the client attempted, so a client that sent Basic
-/// credentials gets a Basic challenge and one that sent none gets Bearer. Getting that backwards sends a
-/// client round a retry loop it cannot win.
-/// </remarks>
+// A client failing authentication is refused earlier by the validator; the 401 and 403 arms belong to a
+// device handler refusing an authenticated client, so these tests replace the handler, not the secrets.
 public sealed class BackChannelAuthenticationFormatterTests(TestFactory factory) : IClassFixture<TestFactory>
 {
     private const string LoginHint = "someone@example.com";
@@ -65,11 +51,8 @@ public sealed class BackChannelAuthenticationFormatterTests(TestFactory factory)
                 services.Replace(ServiceDescriptor.Scoped<IUserDeviceAuthenticationHandler>(
                     _ => new RefusingUserDeviceHandler(refusal)))));
 
-    /// <summary>
-    /// A CIBA client has to be registered as one: the grant and a token delivery mode, and no redirect URI,
-    /// because the flow never touches a browser. The default confidential client of the host declares none of
-    /// that, so a request in its name is refused by validation long before the device handler is consulted.
-    /// </summary>
+    // The host's default confidential client declares no CIBA grant or delivery mode, so validation would
+    // refuse its request long before the device handler is consulted.
     private static async Task<(string ClientId, string Secret)> RegisterCibaClientAsync(
         HttpClient client, JsonObject discovery, string authMethod = ClientAuthenticationMethods.ClientSecretPost)
     {
@@ -140,10 +123,7 @@ public sealed class BackChannelAuthenticationFormatterTests(TestFactory factory)
         Assert.Equal(ErrorCodes.AccessDenied, error.GetValue<string>());
     }
 
-    /// <summary>
-    /// The same refusal to a client that authenticated through the Authorization header: the challenge has to
-    /// name the scheme that client used, or it is told to retry with one it never attempted.
-    /// </summary>
+    // RFC 6749 section 5.2: the challenge names the scheme the client attempted.
     [Fact]
     public async Task The_challenge_names_the_scheme_the_client_actually_used()
     {
@@ -153,9 +133,8 @@ public sealed class BackChannelAuthenticationFormatterTests(TestFactory factory)
         var discovery = await client.FetchDiscoveryAsync();
         var endpoint = OidcFlows.Endpoint(
             discovery, ConfigurationResponse.Parameters.BackchannelAuthenticationEndpoint);
-        // Registered for the header-based method, because a client is only allowed to authenticate the way it
-        // registered: sending Basic credentials for a client_secret_post client is refused by the validator
-        // long before the device handler is reached, and the challenge branch under test never runs.
+        // A client may authenticate only the way it registered: Basic from a client_secret_post client is
+        // refused by the validator, and the challenge branch under test never runs.
         var ciba = await RegisterCibaClientAsync(
             client, discovery, ClientAuthenticationMethods.ClientSecretBasic);
 
@@ -175,10 +154,7 @@ public sealed class BackChannelAuthenticationFormatterTests(TestFactory factory)
         Assert.StartsWith(TokenTypes.Basic, challenge, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The user refusing is not the client being unauthorised: 403 says the request was understood and denied,
-    /// and it carries no challenge because retrying with different credentials would not help.
-    /// </summary>
+    // A user's refusal is a 403 with no challenge, since retrying with other credentials would not help.
     [Fact]
     public async Task A_device_handler_reporting_the_user_declined_answers_403_without_a_challenge()
     {
@@ -201,10 +177,7 @@ public sealed class BackChannelAuthenticationFormatterTests(TestFactory factory)
         Assert.Equal(ErrorCodes.AccessDenied, error.GetValue<string>());
     }
 
-    /// <summary>
-    /// Everything else lands on the plain 400 arm, reached here without touching the device handler: a request
-    /// that names nobody to reach never gets that far.
-    /// </summary>
+    // A request that names nobody to reach is refused before the device handler, on the plain 400 arm.
     [Fact]
     public async Task A_request_that_names_nobody_is_refused_with_400_and_no_challenge()
     {
@@ -226,16 +199,8 @@ public sealed class BackChannelAuthenticationFormatterTests(TestFactory factory)
         Assert.False(string.IsNullOrEmpty(body[ErrorResponse.Parameters.Error]?.GetValue<string>()));
     }
 
-    /// <summary>
-    /// Stands in for the integrator-supplied device interaction and refuses with the error the test needs, so
-    /// the refusal arms of the formatter are reached the only way production reaches them.
-    /// </summary>
-    /// <remarks>
-    /// A class rather than a mock, matching every other seam these suites fill. An end-to-end test asserts
-    /// composition, so what it registers has to be something the container constructs and the pipeline calls
-    /// like any other registration; a mock there is a proxy configured by the test, which is the thing the
-    /// suite exists to rule out. Neither E2E project references a mocking framework for that reason.
-    /// </remarks>
+    // A class rather than a mock: an end-to-end suite asserts composition, so what it registers must be
+    // something the container constructs like any other registration.
     private sealed class RefusingUserDeviceHandler(OidcError refusal) : IUserDeviceAuthenticationHandler
     {
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S1172",

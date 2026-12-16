@@ -16,19 +16,12 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Key-set fetches must accept a resilience pipeline from the host, in the one call that covers every client
-/// without naming any: an issuer's endpoint is somebody else's infrastructure, and a fetch that fails takes a
-/// token's validation down with it.
-/// </summary>
+// An issuer's endpoint is somebody else's infrastructure, so a host must be able to make the key-set fetch
+// resilient with one ConfigureHttpClientDefaults call that names no client.
 public class JwksFetchResilienceTests
 {
-    /// <summary>
-    /// Driven through the real consumer: the resolver fetches a key set through the flaky origin and only succeeds
-    /// because the host's retry absorbed the two failures. Anchoring on <see cref="IIssuerKeyResolver"/> rather
-    /// than on a handler read back by the same name is what makes a wrong <see cref="JwksTransport.HttpClientName"/>
-    /// fail this test: the resolver would then fetch through a client the stub never configured.
-    /// </summary>
+    // Anchored on the resolver rather than on a handler read back by name, so a wrong JwksTransport.HttpClientName
+    // fails here: the resolver would fetch through a client the stub never configured.
     [Fact]
     public async Task OneHostCall_MakesTheResolversKeySetFetchResilient()
     {
@@ -36,7 +29,6 @@ public class JwksFetchResilienceTests
         services.AddLogging();
         services.AddOptions();
 
-        // The whole of what a host writes, naming nothing this library owns.
         services.ConfigureHttpClientDefaults(builder => builder.AddResilienceOfATypicalHost());
 
         services.AddSecurityEvents();
@@ -60,7 +52,6 @@ public class JwksFetchResilienceTests
         Assert.Equal(3, issuer.Requests);
     }
 
-    /// <summary>Fails a set number of times, then answers with an empty but well-formed JWK Set.</summary>
     private sealed class FlakyKeySetOrigin(int failuresBeforeSuccess) : HttpMessageHandler
     {
         public int Requests { get; private set; }

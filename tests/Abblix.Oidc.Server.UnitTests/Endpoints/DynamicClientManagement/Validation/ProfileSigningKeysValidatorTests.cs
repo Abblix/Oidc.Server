@@ -21,11 +21,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// A registration under a profile admitting only PS256 and ES256 (FAPI 1.0 Part 2 section 8.6, FAPI 2.0 section
-/// 5.4.1) is given, for what the server signs for it and it named nothing for, an algorithm one of the tenant's signing
-/// keys can produce, and is refused when none can, rather than registered and failing at its first ID token.
-/// </summary>
+// A registration under a FAPI profile that no tenant signing key can serve is refused, rather than registered
+// and failing at its first ID token
 public class ProfileSigningKeysValidatorTests
 {
     [Fact]
@@ -71,12 +68,8 @@ public class ProfileSigningKeysValidatorTests
     private static EllipticCurveJsonWebKey Ec()
         => JsonWebKeyFactory.CreateEllipticCurve(EllipticCurveTypes.P256, SigningAlgorithms.ES256);
 
-    /// <summary>
-    /// The algorithms a registration names are judged only where the client can be issued what they sign, the answer
-    /// startup gives: a client of the client credentials grant naming ES256 for its ID tokens and authorization
-    /// responses at a tenant holding only an RSA key pinned to PS256 is accepted while it registers neither a response
-    /// type nor a redirect URI, and refused once it registers a redirect URI, to which an error response is signed.
-    /// </summary>
+    // An algorithm is judged only where the client can be issued what it signs: with a redirect URI, even an error
+    // response is signed
     [Theory]
     [InlineData(false, null)]
     [InlineData(true, ErrorCodes.InvalidClientMetadata)]
@@ -97,12 +90,8 @@ public class ProfileSigningKeysValidatorTests
         Assert.Equal(expectedError, result?.Error);
     }
 
-    /// <summary>
-    /// A registration with no response type is judged for its ID token algorithm by its grant types: the CIBA grant and
-    /// a grant the host defines are answered with an ID token at the token endpoint, so ES256 named for it at a tenant
-    /// holding only an RSA key pinned to PS256 is refused, and the client credentials grant is issued none, so it is
-    /// accepted.
-    /// </summary>
+    // With no response type the grant types decide: CIBA and host-defined grants get an ID token from the token
+    // endpoint, client credentials gets none
     [Theory]
     [InlineData(GrantTypes.Ciba, ErrorCodes.InvalidClientMetadata)]
     [InlineData(HostDefinedGrantType, ErrorCodes.InvalidClientMetadata)]
@@ -124,11 +113,7 @@ public class ProfileSigningKeysValidatorTests
 
     private const string HostDefinedGrantType = "urn:example:params:oauth:grant-type:host-defined";
 
-    /// <summary>
-    /// A registration of the client credentials grant naming a back-channel logout URI can still be sent a logout token,
-    /// signed with the ID token's algorithm, so ES256 named for it at a tenant holding only an RSA key pinned to PS256
-    /// is refused.
-    /// </summary>
+    // A back-channel logout token is signed with the ID token's algorithm, even for a client credentials registration
     [Fact]
     public async Task AnIdTokenAlgorithmSigningLogoutTokens_IsJudged()
     {
@@ -146,10 +131,6 @@ public class ProfileSigningKeysValidatorTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result?.Error);
     }
 
-    /// <summary>
-    /// The algorithm given is the first of PS256 and ES256 a key of the tenant can produce: PS256 with an RSA key
-    /// declaring no algorithm, ES256 with a P-256 key alone.
-    /// </summary>
     [Fact]
     public async Task AnUnnamedAlgorithm_IsOneATenantKeyCanProduce()
     {
@@ -169,10 +150,6 @@ public class ProfileSigningKeysValidatorTests
         Assert.Equal(SigningAlgorithms.ES256, ecTenant.Request.IntrospectionSignedResponseAlg);
     }
 
-    /// <summary>
-    /// A registration naming its ID token and authorization algorithms but no introspection algorithm is given one for
-    /// introspection too, and a named introspection algorithm is kept as named.
-    /// </summary>
     [Theory]
     [InlineData(null, SigningAlgorithms.PS256)]
     [InlineData(SigningAlgorithms.ES256, SigningAlgorithms.ES256)]
@@ -191,11 +168,8 @@ public class ProfileSigningKeysValidatorTests
         Assert.Equal(expected, context.Request.IntrospectionSignedResponseAlg);
     }
 
-    /// <summary>
-    /// OpenID Connect Core 1.0 section 5.3.2: a userinfo response registered for encryption is a JWT, which the profile
-    /// refuses unsigned, so a registration naming userinfo encryption and no userinfo signature is given one; one
-    /// naming no encryption is left as plain JSON, and a named signature is kept.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 5.3.2: a userinfo response registered for encryption is a JWT, which the
+    // profile refuses unsigned, so it is given a signing algorithm
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256, null, SigningAlgorithms.PS256)]
     [InlineData(null, null, null)]
@@ -218,10 +192,6 @@ public class ProfileSigningKeysValidatorTests
         Assert.Equal(expected, context.Request.UserInfoSignedResponseAlg);
     }
 
-    /// <summary>
-    /// A tenant whose only key declares RS256 can produce neither, so the registration is refused with
-    /// invalid_client_metadata instead of accepted and failing with a 500 when the first ID token is signed.
-    /// </summary>
     [Fact]
     public async Task NoTenantKeyProducingAPermittedAlgorithm_RefusesTheRegistration()
     {
@@ -231,9 +201,6 @@ public class ProfileSigningKeysValidatorTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result?.Error);
     }
 
-    /// <summary>
-    /// A named algorithm no tenant key can produce is refused as well: PS256 at a tenant holding only a P-256 key.
-    /// </summary>
     [Fact]
     public async Task ANamedAlgorithmNoTenantKeyProduces_RefusesTheRegistration()
     {
@@ -243,10 +210,7 @@ public class ProfileSigningKeysValidatorTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result?.Error);
     }
 
-    /// <summary>
-    /// Without a profile bounding the algorithms the registration is left as it came, its unnamed algorithms to the
-    /// RS256 default OpenID Connect Dynamic Client Registration section 2 names.
-    /// </summary>
+    // Unnamed algorithms then take the RS256 default of OpenID Connect Dynamic Client Registration 1.0 section 2
     [Fact]
     public async Task WithoutAProfile_TheRegistrationIsLeftAsItCame()
     {
@@ -256,11 +220,7 @@ public class ProfileSigningKeysValidatorTests
         Assert.Null(context.Request.IdTokenSignedResponseAlg);
     }
 
-    /// <summary>
-    /// An update is judged under the profile the stored client is held to: a client held to FAPI 1.0 Advanced at a
-    /// tenant held to none, naming no ID token algorithm, is given the one its profile admits rather than left to the
-    /// RS256 default that profile refuses.
-    /// </summary>
+    // An update is judged under the profile the stored client is held to, not the tenant's
     [Fact]
     public async Task AnUpdate_IsGivenTheAlgorithmTheStoredClientsOwnProfileAdmits()
     {

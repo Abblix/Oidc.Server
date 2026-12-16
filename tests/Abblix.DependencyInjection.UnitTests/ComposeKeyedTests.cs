@@ -12,12 +12,6 @@ using Xunit;
 
 namespace Abblix.DependencyInjection.UnitTests;
 
-/// <summary>
-/// Locks the keyed live-cursor family API: several pipelines of one interface, each composed under its own key,
-/// stay isolated, because a family's identity carries its service key and its members are keyed by that
-/// identity; DecomposeKeyed returns a live cursor whose edits reach the keyed composite at resolve; and the
-/// plain and keyed families coexist.
-/// </summary>
 public class ComposeKeyedTests
 {
     private const string EmailKey = "email";
@@ -53,10 +47,6 @@ public class ComposeKeyedTests
         Assert.Null(provider.GetService<IPipelineStep>());
     }
 
-    /// <summary>
-    /// Two families of the same interface and composite class under different keys must not leak members into
-    /// each other - the reason members are keyed by a (service key, composite type) pair.
-    /// </summary>
     [Fact]
     public void ComposeKeyed_TwoFamiliesSameInterfaceAndComposite_StayIsolated()
     {
@@ -110,7 +100,6 @@ public class ComposeKeyedTests
 
         using var provider = services.BuildServiceProvider();
 
-        // The key still isolates the families: the one under SmsKey is untouched.
         Assert.Equal(
             ["A", "B"], provider.GetKeyedServices<IPipelineStep>(EmailKey).Select(step => step.Name));
         Assert.Equal(["C"], provider.GetKeyedServices<IPipelineStep>(SmsKey).Select(step => step.Name));

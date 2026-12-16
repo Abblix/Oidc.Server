@@ -34,35 +34,15 @@ using RegistrationResponse = Abblix.Oidc.Server.Model.ClientRegistrationResponse
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof of the CIBA backchannel authentication endpoint (OpenID Connect Client-Initiated
-/// Backchannel Authentication Flow Core 1.0) against the real endpoint, the real request storage and the real
-/// CIBA grant at the token endpoint.
-/// </summary>
-/// <remarks>
-/// CIBA moves the whole user interaction off the browser: the client asks the provider to reach the user on
-/// a separate device, then polls the token endpoint for the result. Nothing in the flow carries a
-/// redirect_uri, a browser session or a user-present code, so the guarantees a normal authorization-code
-/// flow gets for free from the user agent have to be enforced by the server on its own. That is where the
-/// tests in this class sit.
-///
-/// The host already opts into the endpoint, but no test drove it. The files elsewhere in the suite that
-/// mention "backchannel" are about back-channel logout, an unrelated feature.
-///
-/// The default host registers only the library's throwing stub for
-/// <see cref="IUserDeviceAuthenticationHandler"/>, which is deliberate: CIBA cannot mint anything until an
-/// integrator supplies the device interaction. Tests that need a real auth_req_id therefore build an isolated
-/// host with a handler that accepts the user - so the request lands in storage as Pending, exactly the state
-/// a real deployment sits in while it waits for the user to answer their phone.
-/// </remarks>
+// The default host registers only a throwing IUserDeviceAuthenticationHandler, so tests needing an
+// auth_req_id build an isolated host with a handler that accepts the user.
 public partial class BackChannelAuthenticationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
     public async Task An_auth_req_id_is_not_redeemable_before_the_user_authenticates()
     {
-        // The whole point of CIBA is that issuing an auth_req_id is not consent - the user has not been asked
-        // yet. A server that hands out tokens for a pending request lets any client that knows a phone number
-        // or an email address mint an access token for that person without them ever touching a device.
+        // Issuing an auth_req_id is not consent: tokens for a pending request would let any client that
+        // knows a phone number or an email address get a token for that person.
         await using var host = CreateCibaHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -84,10 +64,8 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     [Fact]
     public async Task An_auth_req_id_cannot_be_redeemed_by_a_different_client()
     {
-        // Nothing in a CIBA poll proves the caller is the client the user is being asked about - the
-        // auth_req_id is the only handle, and it travels back to a client over an ordinary HTTP response.
-        // Without an ownership check any registered client that obtained or guessed one could collect the
-        // tokens the user approved for someone else.
+        // The auth_req_id is the only handle a poll carries, so without an ownership check
+        // any registered client holding one could collect tokens approved for another.
         await using var host = CreateCibaHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -108,9 +86,8 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     [Fact]
     public async Task A_request_without_a_user_hint_is_rejected()
     {
-        // CIBA has no browser leg, so the hint is the only thing that names the person to be contacted.
-        // A server that accepts a hintless request has to guess whom to authenticate, and any answer it
-        // picks is an authentication attempt aimed at a user nobody asked for.
+        // The hint alone names the person to contact, so a server guessing for a hintless request
+        // would authenticate a user nobody asked for.
         await using var host = CreateCibaHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
@@ -135,9 +112,8 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     [Fact]
     public async Task An_unauthenticated_request_does_not_start_an_authentication()
     {
-        // This endpoint makes a user's device ring. Left open, it is a way to spam or phish any user whose
-        // identifier an attacker knows, with the provider's own name on the prompt - and to enumerate which
-        // identifiers exist. Client authentication is what keeps the prompt attributable to a known client.
+        // This endpoint makes a user's device ring: left open, it spams or phishes anyone
+        // whose identifier is known and reveals which identifiers exist.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -162,9 +138,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     [Fact]
     public async Task An_auth_req_id_that_was_never_issued_is_refused()
     {
-        // A poll loop is a guessing oracle: the client is expected to hammer this grant, so a value the
-        // server never issued must buy nothing. Accepting one would turn the CIBA grant into a way to
-        // collect tokens by brute force rather than by asking a user.
+        // A client polls this grant repeatedly, so it is a guessing oracle: a never-issued value buys nothing.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -195,11 +169,8 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     [Fact]
     public async Task A_push_client_is_delivered_its_tokens_at_the_notification_endpoint()
     {
-        // Push is the one mode whose delivery path is entirely different: the tokens are minted when the
-        // host completes and posted to the client, which never comes to the token endpoint at all. Nothing
-        // outside unit tests watched that path, so a token that is minted and not delivered - or delivered
-        // to the wrong place, or without the token that proves the notification came from here - looked the
-        // same as success.
+        // Push mints tokens at completion and posts them to the client, so a token never delivered, sent to
+        // the wrong place or without the notification token looks the same as success.
         var deliveries = new NotificationRecorder();
         await using var host = CreateCibaHost(deliveries);
         var client = CreateClientFor(host);
@@ -212,10 +183,8 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         var delivery = Assert.Single(deliveries.Received);
         Assert.Equal(NotificationEndpoint, delivery.Endpoint);
 
-        // The notification token is what tells the client this POST is the answer to its own request rather
-        // than an unsolicited one, so a delivery carrying the tokens without it is not a delivery. The
-        // scheme is asserted beside it because CIBA Core 1.0 section 10.3.1 names Bearer, and a token in
-        // the right header under the wrong scheme is what a client's own middleware would reject.
+        // Without the notification token the POST is unsolicited. CIBA Core 1.0 section 10.3.1 names
+        // Bearer, and a client's middleware would reject the token under another scheme.
         Assert.Equal("Bearer", delivery.AuthorizationScheme);
         Assert.Equal(NotificationToken, delivery.BearerToken);
 
@@ -228,30 +197,18 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         Assert.Equal(TokenTypes.Bearer, payload["token_type"]!.GetValue<string>());
         Assert.True(payload["expires_in"]!.GetValue<int>() > 0);
 
-        // The binding CIBA Core 1.0 Section 10.3.1 requires in push mode, asserted where a client reads
-        // it. Without it the three parts of this body - the identifier, the access token and the ID
-        // Token - sit beside each other with nothing tying the first to the last, and a client following
-        // its own MUST to check that this claim matches the identifier it asked about cannot accept the
-        // notification at all.
+        // CIBA Core 1.0 section 10.3.1: in push mode the ID token carries the auth_req_id, which the
+        // client MUST check, so without the claim it cannot accept the notification.
         var idToken = DecodeJwtPayload(payload[BackChannelPushNotificationRequest.Parameters.IdToken]!.GetValue<string>());
 
-        // Read out of the delivered ID Token rather than out of storage, because storage would prove
-        // only that the value was known. Asserted as the literal claim name a client reads off the wire,
-        // for the reason the refusal tests give: comparing a constant with itself lets a rename pass.
+        // Read from the delivered ID token, not storage, and by the literal claim name a client reads,
+        // so a renamed constant does not pass.
         Assert.Equal(
             authRequestId,
             idToken["urn:openid:params:jwt:claim:auth_req_id"]!.GetValue<string>());
 
-        // And the request is gone. That removal is this library's choice rather than a requirement -
-        // CIBA Core 1.0 section 10.3.1 says nothing about what the OP keeps - and the reason is that
-        // this client is finished with it: the tokens are delivered and it will never come to the token
-        // endpoint. A record kept here would be an orphan waiting out its expiry.
-        //
-        // Both arms of the delivery branch are already pinned by AuthenticationCompletionHandlerTests,
-        // through a mock's call count. What this line adds is the same fact at the level a client sees,
-        // which is the level where a removal that stops happening actually costs something. It does not
-        // pin the branch: hoisting the removal above the if, so it runs whether or not delivery
-        // succeeded, leaves every test in this file green and only the unit test red.
+        // Removing the request is this library's choice, not CIBA Core 1.0 section 10.3.1: a push client
+        // never comes to the token endpoint, so a kept record would be an orphan.
         using var scope = host.Services.CreateScope();
         var storage = scope.ServiceProvider.GetRequiredService<IBackChannelRequestStorage>();
         Assert.Null(await storage.TryGetAsync(TestTenant.Of(host.Services), authRequestId));
@@ -260,10 +217,8 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     [Fact]
     public async Task The_narrowing_a_host_performs_at_completion_reaches_the_pushed_token()
     {
-        // A push client cannot be asked to check what it was granted - it never redeems anything, it just
-        // receives a token. So an end user who approved one of two entries is only honoured if the
-        // narrowing survives every step between the completion call and the bytes on the wire. Asserting
-        // it in storage would prove the host wrote it down, which is the half that was never in doubt.
+        // A push client never redeems, so a narrowed approval counts only if it reaches the bytes on the wire;
+        // asserting it in storage would prove only that the host wrote it down.
         var deliveries = new NotificationRecorder();
         await using var host = CreateCibaHost(deliveries);
         var client = CreateClientFor(host);
@@ -287,16 +242,8 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     [Fact]
     public async Task A_push_grant_the_per_type_validator_refuses_delivers_an_error_and_no_tokens()
     {
-        // The per-type gate for push exists because a push client is never judged at the token endpoint,
-        // where the other two modes are. A gate that refuses and delivers anyway, or that lets a grant the
-        // validator rejected through, is invisible to a unit test whose fixture could not be delivered to
-        // in the first place. Here a token either arrives or it does not - and what does arrive is the error
-        // CIBA Core 1.0 section 12 has a push client told, so it is not left waiting for the request to
-        // expire.
-        //
-        // The grant keeps the type the request asked for and raises the amount, which is the shape the type
-        // comparison structurally cannot see and the reason the per-type validator is asked at all, handed the
-        // requested entries to hold it to.
+        // A push client is never judged at the token endpoint, so the per-type gate runs here. The grant keeps
+        // the requested type and raises the amount, which only the per-type validator can see.
         var deliveries = new NotificationRecorder();
         await using var host = CreateCibaHost(deliveries);
         var client = CreateClientFor(host);
@@ -305,14 +252,8 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
 
         var authRequestId = await InitiateAsync(client, discovery, ciba, RequestedDetails, NotificationToken);
 
-        // What the request ASKED for has to be on it. With nothing requested, the type comparison one
-        // step earlier refuses first, removes the request and delivers the same error - the identical
-        // observable state, reached without the per-type validator ever being asked, and this rules that out.
-        //
-        // It rules out only that. The same comparison also refuses a granted type absent from a non-empty
-        // baseline, and no assertion here separates the two refusals: they differ in the log line and in
-        // nothing a client can see. The narrowing below keeps the type it asked for, so the comparison
-        // has no reason to fire - but that is an argument, not a measurement.
+        // With nothing requested, the type comparison one step earlier refuses first and the client
+        // sees the same error without the per-type validator being asked.
         await AssertTheRequestCarriesWhatWasAskedFor(host, authRequestId);
 
         await CompleteAsync(host, authRequestId, DetailWithAHigherAmount);
@@ -332,9 +273,8 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     [Fact]
     public async Task A_push_grant_no_end_user_could_produce_tells_the_client_the_transaction_failed()
     {
-        // An entry without its amount is no end user's answer but a fault in the host's code, which the
-        // validator throws. The request is already taken by then and a push client never polls, so it is
-        // told the transaction failed, and the fault reaches the host that completed the request.
+        // An entry without its amount is a fault in the host's code, which the validator throws. The request
+        // is already taken, so the client is told the transaction failed and the host gets the exception.
         var deliveries = new NotificationRecorder();
         await using var host = CreateCibaHost(deliveries);
         var client = CreateClientFor(host);
@@ -352,16 +292,11 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         Assert.False(delivered.Payload.ContainsKey(BackChannelPushNotificationRequest.Parameters.AccessToken));
     }
 
-    /// <summary>The identifier the client passes to name the end-user to be contacted.</summary>
     private const string LoginHint = ReachableUserDeviceHandler.Subject;
 
-    /// <summary>
-    /// Where a push client is told to deliver. Absolute and https because dynamic registration requires it;
-    /// nothing resolves this name, since the recorder below stands in for the transport.
-    /// </summary>
+    // Absolute https because dynamic registration requires it; the recorder stands in, so it never resolves.
     private static readonly Uri NotificationEndpoint = new("https://client.e2e.invalid/ciba-push");
 
-    /// <summary>The value the client sends at initiation and expects back on the notification.</summary>
     private const string NotificationToken = "e2e-client-notification-token";
 
     private const string RequestedDetails =
@@ -370,45 +305,27 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     private const string BothDetails =
         """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}},{"type":"payment_initiation","actions":["status"],"instructedAmount":{"currency":"EUR","amount":"10.00"}}]""";
 
-    /// <summary>The second of <see cref="BothDetails"/> alone: the end user approved the cheaper one.</summary>
+    // The second of BothDetails alone: the end user approved the cheaper one.
     private const string ApprovedDetail =
         """[{"type":"payment_initiation","actions":["status"],"instructedAmount":{"currency":"EUR","amount":"10.00"}}]""";
 
-    /// <summary>
-    /// <see cref="RequestedDetails"/> without its amount, which no end user could produce and
-    /// <c>PaymentInitiationValidator</c> throws for.
-    /// </summary>
+    // RequestedDetails without its amount, which the payment validator throws for
     private const string DetailWithoutAmount =
         """[{"type":"payment_initiation","actions":["initiate"]}]""";
 
-    /// <summary>
-    /// <see cref="RequestedDetails"/> with the amount raised, which <c>PaymentInitiationValidator</c> refuses as
-    /// wider than what was requested.
-    /// </summary>
+    // RequestedDetails with the amount raised, which the payment validator refuses as wider
     private const string DetailWithAHigherAmount =
         """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"900.00"}}]""";
 
     private sealed record CibaClient(string ClientId, string ClientSecret);
 
-    /// <summary>
-    /// Registers a client that is allowed to use the CIBA grant in poll mode. The pre-seeded test clients
-    /// carry neither the grant nor a delivery mode, and the CIBA client validator rejects a client missing
-    /// either, so dynamic registration is how a CIBA-capable client comes into existence here.
-    /// </summary>
-    /// <remarks>
-    /// Two members here are pure ceremony for a CIBA client, both because the registration endpoint applies
-    /// browser-flow defaults before any grant-aware validator can waive them. redirect_uris is marked
-    /// required on the request model even though CIBA has no user-agent leg to redirect. response_types
-    /// defaults to <c>code</c>, and the DCR consistency rule then demands the authorization_code grant
-    /// alongside it, so it is cleared explicitly - a CIBA client returns no authorization response at all.
-    /// </remarks>
+    // Dynamic registration is how this host gets a CIBA client. response_types is cleared: it defaults
+    // to code (RFC 7591 section 2), which would demand the authorization_code grant too.
     private static async Task<CibaClient> RegisterCibaClientAsync(HttpClient client, DiscoveryDocument discovery)
     {
         var registered = await RegisterClientAsync(client, discovery, new JsonObject
         {
-            // No redirect_uris: CIBA moves the user interaction off the browser entirely, so there is no
-            // redirect to register. That this registration is accepted is itself part of what the suite
-            // proves.
+            // No redirect_uris: CIBA has no browser leg, and this registration being accepted is part of the proof.
             [RegistrationMembers.ClientName] = $"ciba-{Guid.NewGuid():N}",
             [RegistrationMembers.ResponseTypes] = new JsonArray(),
             [RegistrationMembers.GrantTypes] = new JsonArray(GrantTypes.Ciba),
@@ -421,19 +338,11 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
             registered[RegistrationResponse.ClientSecret]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// Drives a well-formed backchannel authentication request and returns the issued auth_req_id, asserting
-    /// the request was accepted so that a later assertion cannot pass against a flow that never started.
-    /// </summary>
     private static Task<string> InitiateAsync(
         HttpClient client, DiscoveryDocument discovery, CibaClient ciba)
         => InitiateAsync(client, discovery, ciba, authorizationDetails: null, notificationToken: null);
 
-    /// <summary>
-    /// Starts a backchannel authentication carrying authorization_details and the notification token a push
-    /// client must present back, asserting acceptance so a later assertion cannot pass against a flow that
-    /// never started.
-    /// </summary>
+    // Acceptance is asserted so a later assertion cannot pass against a flow that never started.
     private static async Task<string> InitiateAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -450,9 +359,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
                 [ClientRequest.Parameters.ClientSecret] = ciba.ClientSecret,
             };
 
-        // Omitted rather than sent empty, because that is what a client that wants neither actually
-        // sends. The server does not distinguish the two - the processor stores an empty array either
-        // way - but a request the poll tests share should not carry parameters they never used.
+        // Omitted rather than sent empty, as a client wanting neither does; the poll tests share this request.
         if (notificationToken is not null)
             form[CibaParameters.ClientNotificationToken] = notificationToken;
 
@@ -479,35 +386,16 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
             [ClientRequest.Parameters.ClientSecret] = ciba.ClientSecret,
         });
 
-    /// <summary>
-    /// Builds an isolated host that can actually issue an auth_req_id, by supplying the device interaction
-    /// the library leaves to the integrator: a handler that reports the canonical e2e user as reachable.
-    /// </summary>
-    /// <remarks>
-    /// The polling interval is the shipped default here, deliberately. These tests each poll once, and a
-    /// first poll is answered on its merits because the interval bounds the gap between polls - so what
-    /// they exercise is the configuration a deployment actually runs. This host used to flatten the
-    /// interval to zero, because the request was stamped with a next-poll time at issuance and the first
-    /// poll came back <c>slow_down</c> instead of <c>authorization_pending</c>; that is what #281 changed,
-    /// and the workaround left with it.
-    /// </remarks>
+    // The polling interval stays the shipped default: each test polls once, which the interval does not
+    // delay, so these run the configuration a deployment runs.
     private WebApplicationFactory<Program> CreateCibaHost()
         => Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
                 services.Replace(ServiceDescriptor
                     .Scoped<IUserDeviceAuthenticationHandler, ReachableUserDeviceHandler>())));
 
-    /// <summary>
-    /// Builds the CIBA host with the notification transport pointed at <paramref name="recorder"/>, so what
-    /// the server posts to a push client can be read back.
-    /// </summary>
-    /// <remarks>
-    /// The recorder replaces the client's PRIMARY handler. That is where the address validation of a
-    /// client-supplied endpoint lives, together with the transport it wraps - which also refuses
-    /// redirects, default credentials and automatic decompression. So these tests say nothing about any
-    /// of that, and the endpoint they register is never resolved. Chaining an outer handler instead
-    /// would leave the validation standing in front of an address no test host can own.
-    /// </remarks>
+    // The recorder replaces the PRIMARY handler, which holds the address validation: an outer one would
+    // leave it facing an address no test host owns, so these tests say nothing about that protection.
     private WebApplicationFactory<Program> CreateCibaHost(NotificationRecorder recorder)
         => Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
@@ -530,10 +418,6 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     private static async Task<JsonObject> ReadJsonAsync(HttpResponseMessage response) =>
         JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
 
-    /// <summary>
-    /// Registers a CIBA client in PUSH mode, with the notification endpoint the recorder captures POSTs
-    /// to and the authorization-detail type the host has a validator for.
-    /// </summary>
     private static async Task<CibaClient> RegisterPushCibaClientAsync(
         HttpClient client, DiscoveryDocument discovery)
     {
@@ -554,10 +438,6 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
             registered[RegistrationResponse.ClientSecret]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// Reads back what the request ASKED for, which rules out one of the two ways the comparison that runs
-    /// before the per-type validator can refuse: an empty requested baseline.
-    /// </summary>
     private static async Task AssertTheRequestCarriesWhatWasAskedFor(
         WebApplicationFactory<Program> host, string authenticationRequestId)
     {
@@ -569,17 +449,8 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         Assert.NotEmpty(stored.RequestedAuthorizationDetails ?? []);
     }
 
-    /// <summary>
-    /// Does what an integrator does when the end user answers on their device: reads the stored request,
-    /// puts the session and the grant the user actually approved on it, marks it authenticated and hands it
-    /// to the completion handler. Nothing in the library drives this - the answer arrives from outside.
-    /// </summary>
-    /// <param name="host">The running test host, whose service provider owns the request storage.</param>
-    /// <param name="authenticationRequestId">Identifies the stored request the answer belongs to.</param>
-    /// <param name="grantedDetails">
-    /// The authorization_details the end user approved, which is how a partial answer is expressed: the
-    /// grant's context is what will be issued, and replacing it is the only place that answer exists.
-    /// </param>
+    // What an integrator does when the user answers. The approved authorization_details replace
+    // the grant's, which is the only place a partial answer exists.
     private static async Task CompleteAsync(
         WebApplicationFactory<Program> host, string authenticationRequestId, string grantedDetails)
     {
@@ -612,14 +483,10 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     private static JsonArray ReadAuthorizationDetails(string accessToken)
         => DecodeJwtPayload(accessToken)[IanaClaimTypes.AuthorizationDetails]!.AsArray();
 
-    /// <summary>What the server posted to a push or ping client's notification endpoint.</summary>
     private sealed record RecordedNotification(
         Uri Endpoint, string? AuthorizationScheme, string? BearerToken, JsonObject Payload);
 
-    /// <summary>
-    /// Stands in for the client's notification endpoint. It answers 200 to every POST and keeps what
-    /// arrived, which is the whole point: a push client's tokens exist nowhere else once delivery succeeds.
-    /// </summary>
+    // A push client's tokens exist nowhere else once delivery succeeds, so what arrives is kept.
     private sealed class NotificationRecorder : HttpMessageHandler
     {
         private readonly List<RecordedNotification> _received = [];

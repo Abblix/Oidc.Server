@@ -16,14 +16,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Architecture;
 
-/// <summary>
-/// Every source file carries the license its package ships under.
-/// </summary>
-/// <remarks>
-/// This repository ships some packages under Apache-2.0 and the rest under the commercial agreement, and
-/// the build does not read comments. A file added from a neighbor in another package, or moved between
-/// packages, keeps the header it came with, and nothing else reports it.
-/// </remarks>
+// This repository ships packages under two licenses and the build does not read comments: a file
+// moved between packages keeps its header, and nothing else reports it.
 public class LicenseHeaderTests
 {
     private const string Apache = "Apache-2.0";
@@ -33,14 +27,10 @@ public class LicenseHeaderTests
     private const string Copyright = "Copyright (c) Abblix LLP";
     private const string Identifier = "SPDX-License-Identifier:";
 
-    /// <summary>The wording of the header every file carried before the packages were relicensed.</summary>
     private const string SupersededNotice = "LICENSE RESTRICTIONS";
 
-    /// <summary>
-    /// Opened under Apache-2.0 at the 2.4 release. Everything else stays under the agreement, including
-    /// the key-management satellites of the opened <c>Abblix.Jwt</c>: a permissive license carries
-    /// nothing over to what depends on it.
-    /// </summary>
+    // The key-management satellites of Abblix.Jwt stay under the agreement: a permissive license
+    // carries nothing over to what depends on it.
     private static readonly HashSet<string> OpenPackages = new(StringComparer.Ordinal)
     {
         "Abblix.Analyzers",
@@ -54,20 +44,13 @@ public class LicenseHeaderTests
         "Abblix.SecurityEvents.MinimalApi",
     };
 
-    /// <summary>
-    /// A test project is named after what it exercises, so stripping the suffix yields the package whose
-    /// license it follows.
-    /// </summary>
+    // A test project is named after what it exercises, so stripping the suffix yields the package whose
+    // license it follows.
     private static readonly string[] TestSuffixes = [".E2E.TestHost", ".E2E.Tests", ".UnitTests"];
 
-    /// <summary>
-    /// Opened as well: an Apache-2.0 fork of the opened packages cannot run their suites without these
-    /// helpers.
-    /// </summary>
+    // Apache-2.0 too: a fork of the opened packages cannot run their suites without these helpers.
     private static readonly HashSet<string> OpenTestDirectories = new(StringComparer.Ordinal) { "Shared" };
 
-    /// <summary>The license a file under <c>src/</c> or <c>tests/</c> is expected to declare.</summary>
-    /// <param name="relativePath">The path from the repository root, with forward slashes.</param>
     private static string ExpectedFor(string relativePath)
     {
         var parts = relativePath.Split('/');
@@ -88,26 +71,14 @@ public class LicenseHeaderTests
         return OpenPackages.Contains(directory) ? Apache : Proprietary;
     }
 
-    /// <summary>
-    /// The line comments before a file's first token, which is what the file header is.
-    /// </summary>
-    /// <remarks>
-    /// Read by the compiler's own lexer, so a directive ahead of the header or an indented header reads
-    /// the same as any other.
-    /// </remarks>
+    // Read by the compiler's lexer, so a directive ahead of the header or an indented one reads the same.
     private static IReadOnlyList<string> HeaderComments(string source)
         => SyntaxFactory.ParseLeadingTrivia(source)
             .Where(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia))
             .Select(trivia => trivia.ToString())
             .ToArray();
 
-    /// <summary>
-    /// Every comment in the file, wherever it sits.
-    /// </summary>
-    /// <remarks>
-    /// A second header or the superseded notice is a defect below the first line of code as much as
-    /// above it.
-    /// </remarks>
+    // A second header or the superseded notice is a defect below the first line of code too.
     private static IReadOnlyList<string> AllComments(string source)
         => CSharpSyntaxTree.ParseText(source).GetRoot().DescendantTrivia(descendIntoTrivia: true)
             .Where(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia)
@@ -115,13 +86,6 @@ public class LicenseHeaderTests
             .Select(trivia => trivia.ToString())
             .ToArray();
 
-    /// <summary>
-    /// The one thing wrong with a file's header, or null.
-    /// </summary>
-    /// <remarks>
-    /// The first failure wins: a file carrying the superseded notice has nothing to say about which
-    /// identifier it declares.
-    /// </remarks>
     private static string? ProblemWith(string source, string relativePath)
     {
         var everywhere = AllComments(source);

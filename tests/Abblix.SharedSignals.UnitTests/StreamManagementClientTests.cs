@@ -15,11 +15,7 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the management client's contract per SSF 1.0 Section 8.1: which endpoint each method
-/// speaks to, which statuses are answers rather than errors - 409 on create, 202 on updates,
-/// 429 on the throttled calls - and the issuer check every configuration read back must pass.
-/// </summary>
+// SSF 1.0 Section 8.1: 409 on create, 202 on updates and 429 on throttled calls are answers, not errors.
 public class StreamManagementClientTests
 {
     private const string Issuer = "https://tr.example.com";
@@ -34,9 +30,6 @@ public class StreamManagementClientTests
         VerificationEndpoint = new Uri("https://tr.example.com/ssf/verify"),
     };
 
-    /// <summary>
-    /// A minimal conformant configuration document asserting the transmitter's issuer.
-    /// </summary>
     private const string ConfigurationJson =
         """
         {
@@ -120,9 +113,8 @@ public class StreamManagementClientTests
     [Fact]
     public async Task ReadBack_AssertingAnotherIssuer_IsRefused()
     {
-        // Sections 8.1.1.1-8.1.1.4 require the receiver to confirm the "iss" of every
-        // configuration it reads back; skipping it would let a misrouted endpoint bind this
-        // receiver to another issuer's stream.
+        // Sections 8.1.1.1-8.1.1.4 require the receiver to confirm the "iss" of each configuration read back,
+        // or a misrouted endpoint would bind it to another issuer's stream.
         var handler = new StubHttpHandler().Enqueue(
             HttpStatusCode.OK,
             ConfigurationJson.Replace("https://tr.example.com\",", "https://evil.example.com\","));
@@ -185,9 +177,8 @@ public class StreamManagementClientTests
         var status = await client.GetStatusAsync("s-1", TestContext.Current.CancellationToken);
         Assert.Equal(StreamStatuses.Paused, status!.Status);
 
-        // The status read carries the REQUIRED stream_id parameter (SSF 1.0 Section 8.1.2.1) -
-        // and unlike the configuration endpoint, the status endpoint has no list fallback for a
-        // request without it.
+        // stream_id is REQUIRED on a status read (SSF 1.0 Section 8.1.2.1): unlike the configuration
+        // endpoint, this one has no list fallback without it.
         Assert.Equal(
             new Uri("https://tr.example.com/ssf/status?stream_id=s-1"),
             handler.Requests[0].Address);

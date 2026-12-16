@@ -34,20 +34,8 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.EndSession;
 
-/// <summary>
-/// Which clients a logout reaches when two authorizations were sent with the same session cookie.
-/// </summary>
-/// <remarks>
-/// Runs the shipped composition over the real ASP.NET cookie handler, because that is where the session lives
-/// in an ordinary host. A browser opening two relying parties in two tabs sends both authorization requests
-/// with the cookie it holds at that moment, so both requests start from the same session. Each client that
-/// signs in there must still be told when the user logs out.
-/// <para>
-/// The two requests run one after the other, each carrying the cookie the browser held before either response
-/// arrived. Two authorizations claiming a record at the same moment is a property of the record store, and its
-/// own tests drive that.
-/// </para>
-/// </remarks>
+// Runs the shipped composition over the real cookie handler, where the session lives: two tabs send the same
+// cookie, and every client signing in from it must be told when the user logs out
 public class SameCookieAuthorizationLogoutTests
 {
     private const string FirstClientId = "first-client";
@@ -112,11 +100,7 @@ public class SameCookieAuthorizationLogoutTests
         AuthorizationCodeExpiresIn = TimeSpan.FromMinutes(10),
     };
 
-    /// <summary>
-    /// Runs one request carrying <paramref name="cookie"/> and answers the cookie its response set, or null when
-    /// it set none. Throws when the response set several, as the cookie handler does for a ticket too large for
-    /// one cookie.
-    /// </summary>
+    // A response setting several cookies, as the handler does for a ticket too large for one, throws
     private static async Task<string?> RequestAsync(
         ServiceProvider provider, string? cookie, Func<IServiceProvider, Task> handle)
     {

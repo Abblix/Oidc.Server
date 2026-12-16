@@ -21,11 +21,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.MultiTenancy;
 
-/// <summary>
-/// A tenant refused for a null still claims what it can be compared by - its keys, its custodian key names - so a
-/// tenant claiming the same beside it is refused for the conflict, while what the checks find wrong with the refused
-/// tenant alone is not told, as the mending its null needs causes some of it.
-/// </summary>
 public class TenantRefusedForANullTests
 {
     private const string A = "a";
@@ -33,10 +28,6 @@ public class TenantRefusedForANullTests
 
     private static readonly RsaJsonWebKey Shared = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
 
-    /// <summary>
-    /// A key whose certificates hold a null still has a thumbprint, so a tenant declaring the same key beside it is
-    /// refused, as beside the key whole.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -52,9 +43,6 @@ public class TenantRefusedForANullTests
         Assert.Contains(refusals, refusal => refusal.TenantIds.Contains(B));
     }
 
-    /// <summary>
-    /// A tenant with no issuer still claims its keys.
-    /// </summary>
     [Fact]
     public void ATenantWithNoIssuer_StillClaimsItsKeys()
     {
@@ -67,9 +55,6 @@ public class TenantRefusedForANullTests
         Assert.Contains(refusals, refusal => refusal.TenantIds.Contains(B));
     }
 
-    /// <summary>
-    /// Custodian keys whose algorithm is null still claim their names, so a tenant naming the same key is refused.
-    /// </summary>
     [Fact]
     public void CustodianKeysHoldingANull_AreStillClaimed()
     {
@@ -82,10 +67,7 @@ public class TenantRefusedForANullTests
         Assert.Contains(refusals, refusal => refusal.TenantIds.Contains(B));
     }
 
-    /// <summary>
-    /// A tenant whose only signing key is null is told of the null, and not that it declares no signing key, which
-    /// only the mending makes true.
-    /// </summary>
+    // Judging the rest requires mending the null, which itself causes findings such as a missing signing key
     [Fact]
     public void ARefusedTenant_IsToldOfItsNullsAlone()
     {
@@ -97,9 +79,6 @@ public class TenantRefusedForANullTests
         Assert.Equal(TenantShape.NullsOf(a).Count(), told.Length);
     }
 
-    /// <summary>
-    /// A host's check refusing with no tenant named is told whatever else is refused.
-    /// </summary>
     [Fact]
     public void ARefusalNamingNoTenant_IsTold()
     {
@@ -114,10 +93,7 @@ public class TenantRefusedForANullTests
         Assert.Contains(anonymous, refusals);
     }
 
-    /// <summary>
-    /// A host's client referring to itself is walked and mended once, refused for its null rather than overflowing
-    /// the stack.
-    /// </summary>
+    // The self-reference guards the walk against overflowing the stack
     [Fact]
     public void AClientReferringToItself_IsRefusedForItsNull()
     {

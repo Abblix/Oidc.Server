@@ -26,15 +26,8 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.EndSession.Validation;
 
-/// <summary>
-/// An end-session request carrying no client_id takes its client from the hint's audience, and a client
-/// nobody registered is refused by the end-session pipeline as the library composes it.
-/// </summary>
-/// <remarks>
-/// Asked of the registered pipeline rather than of one validator, because the refusal depends on ORDER: the
-/// client check reads the client the hint validator resolved, so with the two swapped it would find no
-/// client at all and let the request through.
-/// </remarks>
+// Asked of the composed pipeline, because the refusal depends on order: the client check reads the client the
+// hint validator resolved, and swapped they would let the request through
 public class UnregisteredHintAudienceTests
 {
     private const string IdTokenHint = "id_token_hint_value";

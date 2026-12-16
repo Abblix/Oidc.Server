@@ -28,11 +28,6 @@ using Abblix.Oidc.Server.E2E.Tests;
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// Coverage for the adapter's routing and host-configuration surface - the parts that live in
-/// <c>MapOidcEndpoints</c> rather than in the core: the optional route prefix, the per-endpoint enable flags, and the
-/// HTTP-method gating each <c>MapPost</c>/<c>MapMethods</c> produces.
-/// </summary>
 public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactory>
 {
     private const string RoutePrefix = "/oauth";
@@ -62,11 +57,9 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
             builder.UseSetting(TestConstants.RoutePrefixConfigKey, RoutePrefix));
         var client = ClientOf(prefixed);
 
-        // MapOidcEndpoints(RoutePrefix) mounts the whole surface under the prefix.
         var underPrefix = await client.GetAsync("/oauth/.well-known/openid-configuration", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, underPrefix.StatusCode);
 
-        // The bare path is no longer mapped.
         var bare = await client.GetAsync("/.well-known/openid-configuration", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, bare.StatusCode);
     }
@@ -74,12 +67,10 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
     [Fact]
     public async Task Disabled_endpoint_is_not_mapped_and_returns_404()
     {
-        // The introspection path as the enabled host maps it.
         var enabledClient = ClientOf(factory);
         var discovery = await enabledClient.FetchDiscoveryAsync();
         var introspectPath = new Uri(discovery[ConfigurationResponse.Parameters.IntrospectionEndpoint]!.GetValue<string>()).AbsolutePath;
 
-        // A host that clears the Introspection flag never maps the endpoint, so the same path is a 404.
         await using var disabled = factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
                 services.AddSingleton<IPostConfigureOptions<OidcOptions>>(_ =>
@@ -110,13 +101,11 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
         var client = ClientOf(baseHost);
         var baseDiscovery = await client.FetchDiscoveryAsync();
 
-        // A base endpoint stays advertised; every opt-in endpoint drops out of the discovery document.
         Assert.NotNull(baseDiscovery[ConfigurationResponse.Parameters.TokenEndpoint]);
         Assert.Null(baseDiscovery[ConfigurationResponse.Parameters.IntrospectionEndpoint]);
         Assert.Null(baseDiscovery[ConfigurationResponse.Parameters.RevocationEndpoint]);
         Assert.Null(baseDiscovery[ConfigurationResponse.Parameters.RegistrationEndpoint]);
 
-        // And the path the full host mapped for introspection is unmapped here.
         var response = await client.PostAsync(introspectPath, new FormUrlEncodedContent(
             new Dictionary<string, string> { [IntrospectionRequest.Parameters.Token] = "irrelevant" }),
             TestContext.Current.CancellationToken);
@@ -130,9 +119,8 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
         var discovery = await client.FetchDiscoveryAsync();
         var (_, challenge) = OidcFlows.Pkce();
 
-        // prompt has a spec-fixed value set; "bogus" is not one of them. The OAuth-shaped contract (matching the
-        // MVC adapter) is a 400 with {"error":"invalid_request"} served as application/json - not the framework
-        // default ValidationProblemDetails (application/problem+json), which omits the error code OIDC clients read.
+        // The OAuth-shaped contract is a 400 invalid_request as application/json, not the framework's default
+        // ValidationProblemDetails, which omits the error code OIDC clients read.
         var response = await client.GetAsync(OidcFlows.BuildQuery(
             OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.AuthorizationEndpoint), new Dictionary<string, string>
             {
@@ -165,7 +153,6 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
         var discovery = JsonNode.Parse(await client.GetStringAsync(
             "/.well-known/openid-configuration", TestContext.Current.CancellationToken))!.AsObject();
 
-        // The discovery document is the host formatter's marker object, not the adapter's metadata.
         Assert.True(discovery["host_override_marker"]?.GetValue<bool>());
         Assert.Null(discovery[ConfigurationResponse.Parameters.Issuer]);
     }
@@ -201,8 +188,8 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
             builder.UseSetting(TestConstants.RoutePrefixConfigKey, RoutePrefix));
         var client = ClientOf(prefixed);
 
-        // Post directly to the known prefixed path (before the #10 fix the discovery registration_endpoint is wrong,
-        // so we cannot rely on it to find the endpoint). Open DCR: no initial access token needed.
+        // Posted to the known prefixed path, so this does not depend on discovery advertising it right.
+        // Open DCR needs no initial access token.
         var response = await client.PostAsync("/oauth/connect/register", JsonContent.Create(new JsonObject
         {
             [ClientRegistrationRequest.Parameters.RedirectUris] = new JsonArray { TestConstants.RedirectUri },
@@ -226,9 +213,8 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
     [InlineData("/.well-known/jwks")]
     public async Task Discovery_and_jwks_are_cors_enabled_by_the_adapter_default(string path)
     {
-        // No host CORS configuration: the adapter's own AddOidcCors registration must already make the metadata
-        // endpoints readable cross-origin so a browser RP works out of the box. The default allows any origin,
-        // so the response reflects "*".
+        // With no host CORS configuration, the adapter's own AddOidcCors registration must make the metadata
+        // endpoints readable cross-origin; its default allows any origin.
         var client = ClientOf(factory);
 
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
@@ -241,7 +227,7 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
     [Theory]
     [InlineData("/.well-known/openid-configuration")]
     [InlineData("/.well-known/oauth-authorization-server")]
-    // /.well-known/jwks is the deliberate exception: it is public, cacheable metadata (see JwksCacheTests).
+    // /.well-known/jwks is deliberately left out: it is public, cacheable metadata.
     public async Task Discovery_responses_are_no_store_like_the_mvc_controllers(string path)
     {
         var client = ClientOf(factory);
@@ -263,9 +249,8 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
             BaseAddress = new Uri("http://auth.example.com"),
         });
 
-        // Over http the group's HTTPS filter refuses a credential-carrying POST rather than serving it in cleartext,
-        // mirroring the MVC controllers' [RequireHttps]. TestServer honours the request scheme, so Request.IsHttps is
-        // false here.
+        // TestServer honours the request scheme, so IsHttps is false: the credential-carrying POST is refused
+        // rather than served in cleartext.
         using var content = new FormUrlEncodedContent(
             new Dictionary<string, string> { [TokenRequest.Parameters.GrantType] = GrantTypes.ClientCredentials });
         var response = await httpClient.PostAsync("/connect/token", content, TestContext.Current.CancellationToken);
@@ -286,9 +271,8 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
             BaseAddress = new Uri("http://auth.example.com"),
         });
 
-        // Discovery and JWKS are gated on HTTPS like every other endpoint: over cleartext a man-in-the-middle could
-        // rewrite the advertised endpoints or signing keys, so the group's HTTPS filter redirects the GET to the https
-        // URL rather than serving metadata in the clear. TestServer honours the request scheme, so IsHttps is false.
+        // Over cleartext a man-in-the-middle could rewrite the advertised endpoints or signing keys, so
+        // discovery and JWKS are redirected to https too.
         var response = await httpClient.GetAsync(path, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -300,9 +284,8 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
     {
         var client = ClientOf(factory);
 
-        // RFC 8414 section 3 lets the Authorization Server Metadata be published under the oauth-authorization-server
-        // suffix as well as openid-configuration. Abblix serves the identical document at both, so a client that
-        // queries only oauth-authorization-server resolves the same issuer and endpoints.
+        // RFC 8414 section 3 publishes metadata under the oauth-authorization-server suffix, so a client
+        // querying only that one must get the same document as openid-configuration.
         var oidc = JsonNode.Parse(await client.GetStringAsync(
             "/.well-known/openid-configuration", TestContext.Current.CancellationToken))!.AsObject();
 
@@ -320,7 +303,6 @@ public sealed class RoutingTests(TestFactory factory) : IClassFixture<TestFactor
             oauth[ConfigurationResponse.Parameters.TokenEndpoint]!.GetValue<string>());
     }
 
-    /// <summary>A stand-in discovery formatter a host registers to prove its registration wins over the adapter's.</summary>
     private sealed class MarkerConfigurationFormatter : IConfigurationResponseFormatter<IResult>
     {
         public Task<IResult> FormatResponseAsync(EndpointResponse response)

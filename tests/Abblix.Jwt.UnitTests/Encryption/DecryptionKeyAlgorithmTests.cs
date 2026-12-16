@@ -11,11 +11,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests.Encryption;
 
-/// <summary>
-/// RFC 8725 section 3.1: "each key MUST be used with exactly one algorithm, and this MUST be checked when the
-/// cryptographic operation is performed." A decryption key that declares its algorithm opens only a JWE whose
-/// <c>alg</c> names that algorithm; a key declaring none stays usable under any.
-/// </summary>
+// RFC 8725 section 3.1: each key is used with exactly one algorithm; a key declaring none stays usable.
 public class DecryptionKeyAlgorithmTests
 {
 	private static readonly IServiceProvider ServiceProvider = CreateServiceProvider();
@@ -83,10 +79,6 @@ public class DecryptionKeyAlgorithmTests
 		}
 	}
 
-	/// <summary>
-	/// The same binding holds where the key is used to encrypt: a key declaring one algorithm wraps no content key
-	/// under another, as a signing key signs under no algorithm but its own.
-	/// </summary>
 	[Theory]
 	[InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256, EncryptionAlgorithms.KeyManagement.RsaOaep)]
 	[InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep, EncryptionAlgorithms.KeyManagement.RsaOaep256)]

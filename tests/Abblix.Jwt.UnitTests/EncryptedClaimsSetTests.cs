@@ -13,12 +13,8 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// A JWT encrypted without being signed. RFC 7519 section 3: "If the JOSE Header is for a JWE, the JWT is represented
-/// as a JWE and the claims are encrypted, with the JWT Claims Set being the plaintext encrypted by the JWE"; Appendix
-/// A.1 uses "the octets of the UTF-8 representation of the JWT Claims Set ... as the plaintext value". Only a nested
-/// JWT carries cty JWT (section 5.2), and section 7.2 step 8 reads the plaintext as a JWT only then.
-/// </summary>
+// RFC 7519 section 3 and Appendix A.1: a JWE's plaintext may be the claims set itself. Only a nested JWT
+// carries cty JWT (section 5.2), and section 7.2 step 8 reads the plaintext as a JWT only then.
 public class EncryptedClaimsSetTests
 {
 	private static readonly IServiceProvider ServiceProvider = CreateServiceProvider();
@@ -55,9 +51,6 @@ public class EncryptedClaimsSetTests
 		ResolveTokenDecryptionKeys = _ => EncryptionKey.ToAsync(),
 	};
 
-	/// <summary>
-	/// The plaintext of a JWT encrypted without a signing key is the claims set itself, and the JWE carries no cty.
-	/// </summary>
 	[Fact]
 	public async Task AnUnsignedEncryptedToken_EncryptsTheClaimsSet()
 	{
@@ -73,11 +66,8 @@ public class EncryptedClaimsSetTests
 		Assert.Equal("user-1", claims[JwtClaimTypes.Subject]!.GetValue<string>());
 	}
 
-	/// <summary>
-	/// A token issued with no signing key and an encryption key stays a nested JWT, an unsigned JWS under cty JWT:
-	/// OpenID Connect Core 1.0 section 2 has an encrypted ID token "signed then encrypted, with the result being a Nested
-	/// JWT", and the claims-set form is asked for by name.
-	/// </summary>
+	// OpenID Connect Core 1.0 section 2 has an encrypted ID token be a nested JWT, so that stays the default;
+	// the claims-set form is asked for by name.
 	[Fact]
 	public async Task ATokenWithNoSigningKey_StaysANestedJwt()
 	{
@@ -92,10 +82,7 @@ public class EncryptedClaimsSetTests
 		Assert.Equal(JsonWebTokenTypes.Jwt, header[JwtClaimTypes.ContentType]?.GetValue<string>());
 	}
 
-	/// <summary>
-	/// A claims set is an unsigned token to every check that reads the algorithm: it validates with the algorithm
-	/// none, so a caller refusing unsigned tokens by that name refuses it, and an allow-list without none refuses it.
-	/// </summary>
+	// A claims set reads as algorithm none, so a caller refusing unsigned tokens refuses it too.
 	[Fact]
 	public async Task AnUnsignedEncryptedToken_ReadsAsSignedWithNone()
 	{
@@ -115,10 +102,6 @@ public class EncryptedClaimsSetTests
 		Assert.Equal(JwtError.InvalidAlgorithm, error.Error);
 	}
 
-	/// <summary>
-	/// This library's validator opens such a token and reads its claims where signatures are not required, and
-	/// refuses it as unsigned where they are.
-	/// </summary>
 	[Fact]
 	public async Task AnUnsignedEncryptedToken_IsReadUnlessSignaturesAreRequired()
 	{
@@ -134,10 +117,6 @@ public class EncryptedClaimsSetTests
 		Assert.Equal(JwtError.InvalidAlgorithm, error.Error);
 	}
 
-	/// <summary>
-	/// A JWE whose plaintext is <paramref name="claims"/>, encrypted under <paramref name="tokenType"/> and
-	/// <paramref name="contentType"/>, as another party may send it.
-	/// </summary>
 	private static Task<string> EncryptAsync(JsonObject claims, string? tokenType, string? contentType)
 		=> ServiceProvider.GetRequiredService<IJsonWebTokenEncryptor>().EncryptAsync(
 			System.Text.Encoding.UTF8.GetBytes(claims.ToJsonString()),
@@ -154,11 +133,8 @@ public class EncryptedClaimsSetTests
 		[JwtClaimTypes.Subject] = "user-1",
 	};
 
-	/// <summary>
-	/// RFC 7519 section 7.2 step 8: under cty JWT the plaintext "is a JWT that was the subject of nested signing or
-	/// encryption operations", in any case of the media type name (section 5.2: "media type names are not case
-	/// sensitive"), so a JSON object there is a malformed nested JWT rather than a claims set.
-	/// </summary>
+	// RFC 7519 section 7.2 step 8, names case-insensitive per section 5.2: under cty JWT a JSON object is a
+	// malformed nested JWT, not a claims set.
 	[Theory]
 	[InlineData(JsonWebTokenTypes.Jwt)]
 	[InlineData("jwt")]
@@ -173,10 +149,7 @@ public class EncryptedClaimsSetTests
 		Assert.Equal(JwtError.MalformedToken, error.Error);
 	}
 
-	/// <summary>
-	/// The claims set takes the JWE's typ, so a validation requiring a type refuses one whose JWE names none or
-	/// another, and accepts the matching one.
-	/// </summary>
+	// The claims set takes the JWE's typ, so a required type is checked against that header.
 	[Theory]
 	[InlineData(null, false)]
 	[InlineData(JsonWebTokenTypes.Jwt, false)]
@@ -200,10 +173,6 @@ public class EncryptedClaimsSetTests
 		}
 	}
 
-	/// <summary>
-	/// The claims of a claims set are validated as those of a JWS are: an issuer the caller does not accept and an
-	/// expired token are refused.
-	/// </summary>
 	[Theory]
 	[InlineData("issuer")]
 	[InlineData("lifetime")]

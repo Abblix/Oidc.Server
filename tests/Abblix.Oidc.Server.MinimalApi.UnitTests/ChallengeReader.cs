@@ -12,10 +12,8 @@ using System.Text;
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// Reads one WWW-Authenticate challenge by the grammar of RFC 9110 section 11.6.1, <c>auth-scheme [ 1*SP auth-param
-/// *( OWS "," OWS auth-param ) ]</c>, so a test compares a parameter's value rather than looking for it as text.
-/// </summary>
+// Parses one challenge by the grammar of RFC 9110 section 11.6.1, so a test compares a parameter's value
+// instead of looking for it as text.
 internal static class ChallengeReader
 {
     internal sealed record Challenge(string Scheme, IReadOnlyDictionary<string, string> Parameters);
@@ -51,9 +49,7 @@ internal static class ChallengeReader
         return new Challenge(challenge[..space], parameters);
     }
 
-    /// <summary>
-    /// A quoted-string, a backslash escaping the character after it (quoted-pair).
-    /// </summary>
+    // quoted-string: a backslash escapes the character after it (quoted-pair).
     private static string ReadQuoted(string challenge, ref int position)
     {
         var value = new StringBuilder();
@@ -70,9 +66,6 @@ internal static class ChallengeReader
         return value.ToString();
     }
 
-    /// <summary>
-    /// A token, up to the next comma.
-    /// </summary>
     private static string ReadToken(string challenge, ref int position)
     {
         var start = position;

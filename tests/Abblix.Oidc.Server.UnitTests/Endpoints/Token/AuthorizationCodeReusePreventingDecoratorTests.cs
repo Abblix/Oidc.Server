@@ -26,19 +26,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
-/// <summary>
-/// Verifies the authorization-code reuse defense in <see cref="AuthorizationCodeReusePreventingDecorator"/>.
-/// The decorator claims the code before delegating to the inner processor, and reads back the tokens
-/// written at that key (RFC 6749 section 4.1.2, RFC 9700 section 4.2.4). The two split by
-/// WHEN the repeat arrives, not by where it comes from: the claim refuses one arriving beside the first,
-/// the write-back catches one arriving after it, and both hold however many processes are running - the
-/// claim's last-write-wins token check admits at most one caller wherever the callers are.
-/// <para>
-/// What a second process costs is a winner rather than exclusivity, which is issue 435. Within one
-/// process the claim is enough on its own, because the value is read under the same hold of the gate
-/// that removes it. Rows for both properties live beside the implementation they belong to.
-/// </para>
-/// </summary>
+// The claim refuses a repeat arriving beside the first redemption, the write-back one arriving after it
+// (RFC 6749 section 4.1.2, RFC 9700 section 4.2.4).
 public class AuthorizationCodeReusePreventingDecoratorTests
 {
     private const string Code = "the-authorization-code";
@@ -79,13 +68,8 @@ public class AuthorizationCodeReusePreventingDecoratorTests
             GrantId = grantId,
         };
 
-    /// <summary>
-    /// A replayed code whose first redemption founded a refresh token family revokes the family, so the refresh token
-    /// rotated since and the access tokens minted from it are refused with the first ones (RFC 6749 section 4.1.2,
-    /// RFC 9700 section 4.2.4). The mark lasts as long as any token of the family could: the family was founded no
-    /// later than now, so no token of it outlives now by more than the client's refresh and access token lifetimes.
-    /// The reuse is found by the claim made once this request is issued tokens, which are then not handed over.
-    /// </summary>
+    // RFC 6749 section 4.1.2, RFC 9700 section 4.2.4: a replayed code revokes the refresh token family it
+    // founded, for as long as any token of that family could live.
     [Fact]
     public async Task ReusedCode_OfAGrantThatFoundedAFamily_RevokesTheFamily()
     {
@@ -112,10 +96,7 @@ public class AuthorizationCodeReusePreventingDecoratorTests
         _tokenRegistry.Verify(r => r.SetStatusAsync(TestTenant.Matched, "refresh-jti", JsonWebTokenStatus.Revoked, expiresAt), Times.Once);
     }
 
-    /// <summary>
-    /// A token of the first redemption that outlives the family's lifetimes, issued while the client's lifetimes were
-    /// longer, keeps the family revoked until it expires: the latest expiry among the tokens is the floor of the mark.
-    /// </summary>
+    // A token issued under longer lifetimes can outlive them, so the latest expiry is the floor of the mark.
     [Fact]
     public async Task ReusedCode_OfAGrantThatFoundedAFamily_RevokesItUntilItsLongestLivedTokenExpires()
     {
@@ -138,38 +119,25 @@ public class AuthorizationCodeReusePreventingDecoratorTests
             Times.Once);
     }
 
-    /// <summary>
-    /// When the code does not come back to the claim made once tokens are issued, the decorator rejects with
-    /// invalid_grant and hands over none of them, so no second set of tokens reaches a client. What this row pins is
-    /// that outcome, not a reason for it: the claim answers only when this caller ran the protocol to the end with its
-    /// own claim still in the store, and everything short of that arrives the same way.
-    /// </summary>
+    // Only a caller whose own claim survived the whole run gets tokens; every other case arrives the same way.
     [Fact]
     public async Task UnclaimableCode_IsRejected_WithoutHandingOverTokens()
     {
-        // Arrange
         _inner.Setup(p => p.ProcessAsync(TestTenant.Matched, It.IsAny<ValidTokenRequest>())).ReturnsAsync(IssuedTokens());
         _codeService
             .Setup(s => s.RemoveAuthorizationCodeAsync(TestTenant.Matched, Code))
             .ReturnsAsync(new OidcError(ErrorCodes.InvalidGrant, "Authorization code is invalid"));
 
-        // Act
         var result = await _decorator.ProcessAsync(SingleIssuer.Tenant, CreateRequest(CreateGrant()));
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
     }
 
-    /// <summary>
-    /// When the grant the request was validated with already carries issued tokens (a sequential reuse), the decorator
-    /// revokes every previously issued token by jti and rejects, without issuing new tokens, whatever else the
-    /// processor would refuse the request for.
-    /// </summary>
+    // Reuse is revoked and refused whatever else the processor would refuse the request for.
     [Fact]
     public async Task ReusedCode_RevokesPreviouslyIssuedTokens_AndRejects()
     {
-        // Arrange
         var expiresAt = DateTimeOffset.UnixEpoch.AddHours(1);
         var issued = new[] { new TokenInfo("access-jti", expiresAt), new TokenInfo("refresh-jti", expiresAt) };
         _codeService.Setup(s => s.RemoveAuthorizationCodeAsync(TestTenant.Matched, Code)).ReturnsAsync(CreateGrant(issued));
@@ -177,10 +145,8 @@ public class AuthorizationCodeReusePreventingDecoratorTests
             .Setup(r => r.SetStatusAsync(TestTenant.Matched, It.IsAny<string>(), JsonWebTokenStatus.Revoked, expiresAt))
             .Returns(Task.CompletedTask);
 
-        // Act
         var result = await _decorator.ProcessAsync(SingleIssuer.Tenant, CreateRequest(CreateGrant(issued)));
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         _tokenRegistry.Verify(r => r.SetStatusAsync(TestTenant.Matched, "access-jti", JsonWebTokenStatus.Revoked, expiresAt), Times.Once);
@@ -188,30 +154,22 @@ public class AuthorizationCodeReusePreventingDecoratorTests
         _inner.Verify(p => p.ProcessAsync(TestTenant.Matched, It.IsAny<ValidTokenRequest>()), Times.Never);
     }
 
-    /// <summary>
-    /// A request the inner processor refuses, for a resource its token cannot be encrypted to or a scope narrowed to
-    /// none, leaves the code unclaimed, so the corrected request redeems it.
-    /// </summary>
+    // The code stays unclaimed, so the corrected request can redeem it.
     [Fact]
     public async Task ARefusalOfTheProcessor_LeavesTheCodeUnclaimed()
     {
-        // Arrange
         var innerError = new OidcError(ErrorCodes.InvalidGrant, "inner-marker");
         _inner.Setup(p => p.ProcessAsync(TestTenant.Matched, It.IsAny<ValidTokenRequest>())).ReturnsAsync(innerError);
 
-        // Act
         var result = await _decorator.ProcessAsync(SingleIssuer.Tenant, CreateRequest(CreateGrant()));
 
-        // Assert: the inner processor's refusal flowed through unchanged, and the strict code service saw no claim
+        // The code service is strict, so any claim would fail the test.
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal("inner-marker", error.ErrorDescription);
         _codeService.Verify(s => s.RemoveAuthorizationCodeAsync(TestTenant.Matched, Code), Times.Never);
     }
 
-    /// <summary>
-    /// The tokens a winning redemption issues are written back to the code's grant at the tenant the request is
-    /// served at, which is where a later reuse of the code looks for the tokens to revoke.
-    /// </summary>
+    // A later reuse of the code looks for the tokens to revoke on the grant, at the serving tenant.
     [Fact]
     public async Task WinningRedemption_RecordsItsTokensOnTheGrantOfTheServingTenant()
     {
@@ -247,23 +205,16 @@ public class AuthorizationCodeReusePreventingDecoratorTests
             request.ClientInfo.AuthorizationCodeExpiresIn), Times.Once);
     }
 
-    /// <summary>
-    /// A non-authorization-code grant (e.g. refresh_token) is passed straight through without a
-    /// claim, since the reuse defense applies only to authorization codes.
-    /// </summary>
     [Fact]
     public async Task NonAuthorizationCodeGrant_IsPassedThrough()
     {
-        // Arrange
         var model = new TokenRequest { GrantType = GrantTypes.RefreshToken };
         var request = new ValidTokenRequest(model, CreateGrant(), new ClientInfo("client-1"), [], []);
         var innerError = new OidcError(ErrorCodes.InvalidGrant, "inner-marker");
         _inner.Setup(p => p.ProcessAsync(TestTenant.Matched, request)).ReturnsAsync(innerError);
 
-        // Act
         var result = await _decorator.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal("inner-marker", error.ErrorDescription);
         _codeService.Verify(s => s.RemoveAuthorizationCodeAsync(It.IsAny<TenantDefinition>(), It.IsAny<string>()), Times.Never);

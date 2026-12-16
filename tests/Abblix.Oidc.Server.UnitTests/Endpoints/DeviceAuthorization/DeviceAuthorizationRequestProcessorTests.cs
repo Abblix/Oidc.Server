@@ -28,9 +28,6 @@ using WireRequest = Abblix.Oidc.Server.Model.DeviceAuthorizationRequest;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DeviceAuthorization;
 
-/// <summary>
-/// What the device authorization endpoint hands out and what it keeps.
-/// </summary>
 public class DeviceAuthorizationRequestProcessorTests
 {
     private const string ClientId = "device_client";
@@ -42,10 +39,7 @@ public class DeviceAuthorizationRequestProcessorTests
 
     private string? _storedUnder;
 
-    /// <summary>
-    /// The device code carries the instant it expires, and the record is kept under that same code, so a poll
-    /// after the record is evicted can still be told the code expired.
-    /// </summary>
+    // The record is kept under the code, so a poll after eviction can still be told the code expired.
     [Fact]
     public async Task TheDeviceCode_CarriesItsExpiry_AndNamesTheStoredRecord()
     {
@@ -56,10 +50,7 @@ public class DeviceAuthorizationRequestProcessorTests
         Assert.Equal(response.DeviceCode, _storedUnder);
     }
 
-    /// <summary>
-    /// A relative verification page is one under the issuer, so a tenant's users are sent to that tenant's page,
-    /// whose path resolves the tenant their user code was issued in.
-    /// </summary>
+    // A relative verification page resolves under the issuer, whose path selects the tenant of the user code.
     [Theory]
     [InlineData("https://auth.example.com/tenants/acme")]
     [InlineData("https://auth.example.com/tenants/acme/")]
@@ -73,11 +64,7 @@ public class DeviceAuthorizationRequestProcessorTests
             response.VerificationUriComplete);
     }
 
-    /// <summary>
-    /// The user authenticates on the page, so one resolved under an issuer without TLS is refused, as an absolute
-    /// one without it is when configured. The refusal comes before anything is stored, so a request refused this way
-    /// leaves no code behind.
-    /// </summary>
+    // The user authenticates on this page, so it must use TLS, and it is refused before anything is stored.
     [Fact]
     public async Task ARelativeVerificationUriUnderAnIssuerWithoutTls_IsRefused_BeforeACodeIsStored()
     {
@@ -87,9 +74,6 @@ public class DeviceAuthorizationRequestProcessorTests
         Assert.Null(_storedUnder);
     }
 
-    /// <summary>
-    /// An absolute verification page is where the host put it, whatever the issuer.
-    /// </summary>
     [Fact]
     public async Task AnAbsoluteVerificationUri_IsKeptAsConfigured()
     {

@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-/// <summary>A host controller whose route carries a version 2.4 token, as that version's documentation showed.</summary>
+// The version 2.4 token form, as that version's documentation showed it
 [Route("[route:ApiPrefix?v1]/users")]
 public sealed class HostTokenizedController : ControllerBase
 {

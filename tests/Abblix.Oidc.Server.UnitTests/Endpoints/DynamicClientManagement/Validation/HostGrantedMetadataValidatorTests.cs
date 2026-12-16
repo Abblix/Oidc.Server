@@ -19,11 +19,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// A registering client may narrow the resources, token exchange audiences and grant types the host grants it, never
-/// widen them, and a host granting none lets it name none; the host's lists hold in every registration mode and for
-/// an RFC 7592 update of any client, whatever trust it was stored with.
-/// </summary>
+// A registering client may narrow the host-granted resources, audiences and grant types, never widen them, in
+// every registration mode and in an RFC 7592 update of a client of any trust.
 public class HostGrantedMetadataValidatorTests
 {
     private static readonly Uri Orders = new("https://orders.example.com");
@@ -31,10 +28,6 @@ public class HostGrantedMetadataValidatorTests
 
     private static readonly string[] SignInGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken];
 
-    /// <summary>
-    /// The ways a request reaches the step: a registration under each mode the settings open it in, and an update of
-    /// a client stored with each trust.
-    /// </summary>
     public enum Arrival
     {
         OpenRegistration,
@@ -135,10 +128,6 @@ public class HostGrantedMetadataValidatorTests
             ErrorCodes.InvalidClientMetadata,
             await ValidateAsync(new NewClientOptions { AllowedResources = [Orders] }, [Billing]));
 
-    /// <summary>
-    /// The host's list of resources is empty by default, so a resource is refused in every mode until the host lists
-    /// it.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Arrivals))]
     public async Task AResourceTheDefaultListDoesNotHold_IsRefused(Arrival arrival)
@@ -154,10 +143,7 @@ public class HostGrantedMetadataValidatorTests
                 new NewClientOptions { TokenExchangeAudiences = ["orders-api"] },
                 tokenExchangeAudiences: ["billing-api"]));
 
-    /// <summary>
-    /// A value naming nothing is one the host did not grant, wherever it stands in the list, so the values after it
-    /// are not let through unread.
-    /// </summary>
+    // A value naming nothing is not granted wherever it stands, so the values after it are not let through unread.
     [Fact]
     public async Task AListLeadingWithNoValue_IsRefused()
         => Assert.Equal(
@@ -166,9 +152,6 @@ public class HostGrantedMetadataValidatorTests
                 new NewClientOptions { TokenExchangeAudiences = ["orders-api"] },
                 tokenExchangeAudiences: [null!, "billing-api"]));
 
-    /// <summary>
-    /// A value naming nothing is refused on its own, beside values the host grants.
-    /// </summary>
     [Fact]
     public async Task ANoValueBesideAGrantedOne_IsRefused()
         => Assert.Equal(
@@ -183,11 +166,6 @@ public class HostGrantedMetadataValidatorTests
             ErrorCodes.InvalidClientMetadata,
             await ValidateAsync(new NewClientOptions(), tokenExchangeAudiences: ["orders-api"]));
 
-    /// <summary>
-    /// The host's grant types are the authorization code and the refresh token by default, so a client asking for
-    /// the client credentials grant is refused in every mode, a closed registration and an update of a trusted
-    /// client included, while the default grants are served.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Arrivals))]
     public async Task UnderTheDefaultList_OnlyTheGrantsOfASignInAreServed(Arrival arrival)
@@ -198,9 +176,6 @@ public class HostGrantedMetadataValidatorTests
         Assert.Null(await ValidateAsync(new NewClientOptions(), grantTypes: SignInGrantTypes, arrival: arrival));
     }
 
-    /// <summary>
-    /// A grant the host lists is served in every mode.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Arrivals))]
     public async Task AGrantTheHostLists_IsServed(Arrival arrival)
@@ -217,10 +192,7 @@ public class HostGrantedMetadataValidatorTests
                 new NewClientOptions { AllowedGrantTypes = SignInGrantTypes },
                 grantTypes: [GrantTypes.AuthorizationCode, GrantTypes.ClientCredentials]));
 
-    /// <summary>
-    /// An omitted <c>grant_types</c> member means the authorization code grant (RFC 7591 section 2), which a limit
-    /// leaving it out does not admit.
-    /// </summary>
+    // RFC 7591 section 2: an omitted grant_types member means the authorization code grant.
     [Fact]
     public async Task AnOmittedMemberUnderALimitWithoutTheAuthorizationCodeGrant_IsRefused()
         => Assert.Equal(

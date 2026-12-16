@@ -18,11 +18,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="SignedRequestObjectRequirementValidator"/> verifying the
-/// RFC 9101 section 10.5 require_signed_request_object client metadata: plain-parameter requests from a
-/// committed client are rejected, while request-object and PAR-originated requests pass.
-/// </summary>
+// RFC 9101 section 10.5: the require_signed_request_object client metadata.
 public class SignedRequestObjectRequirementValidatorTests
 {
     private readonly SignedRequestObjectRequirementValidator _validator = new();
@@ -71,10 +67,7 @@ public class SignedRequestObjectRequirementValidatorTests
         Assert.Null(await _validator.ValidateAsync(SingleIssuer.Tenant, context));
     }
 
-    /// <summary>
-    /// A PAR-stored request already went through this validator at push time, so the
-    /// authorize-time pass must not reject it again.
-    /// </summary>
+    // A pushed request already passed this validator at push time, so authorization must not reject it again.
     [Fact]
     public async Task ValidateAsync_FlaggedClientWithPushedRequest_Passes()
     {
@@ -85,11 +78,8 @@ public class SignedRequestObjectRequirementValidatorTests
         Assert.Null(await _validator.ValidateAsync(SingleIssuer.Tenant, context));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2: the server "shall require a JWS signed JWT request object", so a client held to
-    /// the profile is refused plain parameters although its own flag is off - whether it names the profile itself or
-    /// inherits it from the tenant.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2 "shall require a JWS signed JWT request object", whether the client names
+    // the profile or inherits it from the tenant.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -108,9 +98,7 @@ public class SignedRequestObjectRequirementValidatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
     }
 
-    /// <summary>
-    /// The same client with a request object passes, so the refusal above is about the missing object.
-    /// </summary>
+    // Shows the refusal of plain parameters is about the missing request object.
     [Fact]
     public async Task ValidateAsync_Fapi1AdvancedWithRequestObject_Passes()
     {

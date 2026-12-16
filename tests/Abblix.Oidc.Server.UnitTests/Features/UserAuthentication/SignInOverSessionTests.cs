@@ -35,14 +35,6 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.UserAuthentication;
 
-/// <summary>
-/// What the clients of a session hear when somebody signs in over it.
-/// </summary>
-/// <remarks>
-/// Runs the shipped composition over the real ASP.NET cookie handler, where an ordinary host keeps the session,
-/// and signs in the way a host does: through <see cref="IAuthSessionService.SignInAsync"/>, carrying the cookie
-/// the browser already holds.
-/// </remarks>
 public class SignInOverSessionTests
 {
     private const string ClientId = "client";
@@ -78,10 +70,7 @@ public class SignInOverSessionTests
         Assert.Empty(notified);
     }
 
-    /// <summary>
-    /// A host generating a fresh session id for every sign-in must not cut the clients signed in before a
-    /// re-authentication off the logout that follows it.
-    /// </summary>
+    // A host may pass a fresh session id on every sign-in; the server keeps the first, which the client knows.
     [Fact]
     public async Task A_client_signed_in_before_a_reauthentication_is_notified_on_the_logout_after_it()
     {
@@ -105,10 +94,6 @@ public class SignInOverSessionTests
         Assert.Equal("first-session", context.SessionId);
     }
 
-    /// <summary>
-    /// A second sign-in within the same request replaces what the first one wrote, not the cookie the request
-    /// arrived with.
-    /// </summary>
     [Fact]
     public async Task A_second_sign_in_in_one_request_ends_the_session_the_first_one_wrote()
     {
@@ -131,10 +116,6 @@ public class SignInOverSessionTests
         Assert.Equal("bob-session", ended.SessionId);
     }
 
-    /// <summary>
-    /// A host that signs somebody in and carries on with the authorization in the same request records the client
-    /// under the session it just wrote, so that session's logout reaches the client.
-    /// </summary>
     [Fact]
     public async Task A_client_authorized_in_the_request_that_signed_in_is_notified_on_that_sessions_logout()
     {
@@ -174,11 +155,7 @@ public class SignInOverSessionTests
         Assert.Equal((ClientId, "bob-session"), (clientId, context.SessionId));
     }
 
-    /// <summary>
-    /// A host's claims transformation runs when a request reads its cookie, and the request that signed in never
-    /// reads the cookie back, so its session carries the claims as written and the next request's carries the
-    /// transformed ones.
-    /// </summary>
+    // A claims transformation runs when a request reads its cookie, which the signing-in request never does.
     [Fact]
     public async Task A_claims_transformation_reaches_the_next_request_and_not_the_one_that_signed_in()
     {
@@ -256,10 +233,6 @@ public class SignInOverSessionTests
         AuthorizationCodeExpiresIn = TimeSpan.FromMinutes(10),
     };
 
-    /// <summary>
-    /// Runs one request carrying <paramref name="cookie"/> and answers the cookie the browser holds after it: the
-    /// one the response set, or <paramref name="cookie"/> when it set none.
-    /// </summary>
     private static async Task<string?> RequestAsync(
         ServiceProvider provider, string? cookie, Func<IServiceProvider, Task> handle)
     {

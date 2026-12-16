@@ -12,12 +12,6 @@ using Abblix.SharedSignals.Transmitter;
 
 namespace Abblix.DocSamples.Samples;
 
-/// <summary>
-/// The compiled copy of the sample documenting how work of one tenant runs outside a request.
-/// </summary>
-/// <remarks>
-/// The sample is a method body, so the wrapper is a method taking the names it calls into.
-/// </remarks>
 internal static class TenantScopeSample
 {
     internal static async Task DispatchAsync(

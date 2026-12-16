@@ -20,21 +20,6 @@ using Abblix.Oidc.Server.E2E.Tests;
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// Where the authorization endpoint delivers a refusal, which is decided by whether the request named a
-/// redirect URI the client actually registered (OAuth 2.0, RFC 6749 sections 4.1.2.1 and 3.1.2).
-/// </summary>
-/// <remarks>
-/// The whole error path of this adapter's authorization formatter was untested - the mapping of the error onto
-/// the response, both delivery branches, and the refusal to redirect. Its MVC counterpart is covered, which is
-/// the asymmetry worth closing: two implementations of one contract, one of them measured.
-///
-/// The security-bearing half is the second case. An authorization request arrives unauthenticated and names
-/// where to send the browser afterwards, so a server that redirected to whatever it was handed would forward
-/// the user - and the error parameters - to an address the client never registered. RFC 6749 section 4.1.2.1
-/// is explicit that the server MUST NOT automatically redirect when the redirect URI is invalid; it has to
-/// answer the request itself.
-/// </remarks>
 public sealed class AuthorizationErrorDeliveryTests(TestFactory factory) : IClassFixture<TestFactory>
 {
     private HttpClient CreateClient() => factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -50,10 +35,7 @@ public sealed class AuthorizationErrorDeliveryTests(TestFactory factory) : IClas
         return await client.GetAsync(OidcFlows.BuildQuery(endpoint, query), TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// A refusal the client can receive travels back to its own registered address, carrying the error and the
-    /// state it sent - the state is how a client tells this refusal from one it never started.
-    /// </summary>
+    // The state is how a client tells this refusal from one it never started.
     [Fact]
     public async Task An_error_goes_back_to_the_registered_redirect_uri_with_the_state()
     {
@@ -81,11 +63,8 @@ public sealed class AuthorizationErrorDeliveryTests(TestFactory factory) : IClas
         Assert.Equal(state, query[ResponseParameters.State]);
     }
 
-    /// <summary>
-    /// RFC 6749 section 4.1.2.1: when the redirect URI is invalid the server MUST NOT redirect to it. This is
-    /// the arm that stops the authorization endpoint from being an open redirect on the issuer's own domain,
-    /// and it fails in the direction nobody notices - a redirect that "works" looks like success.
-    /// </summary>
+    // RFC 6749 section 4.1.2.1: with an invalid redirect URI the server MUST NOT redirect to it, or the
+    // authorization endpoint becomes an open redirect.
     [Fact]
     public async Task An_unregistered_redirect_uri_is_answered_directly_and_never_redirected_to()
     {
@@ -111,12 +90,8 @@ public sealed class AuthorizationErrorDeliveryTests(TestFactory factory) : IClas
         Assert.False(string.IsNullOrEmpty(body[ErrorResponse.Parameters.Error]?.GetValue<string>()));
     }
 
-    /// <summary>
-    /// With <c>response_mode=fragment</c> the parameters go after the <c>#</c> instead of into the query, which
-    /// is what keeps them out of the Referer header and out of server logs along the way (OAuth 2.0 Multiple
-    /// Response Type Encoding Practices section 2.1). Putting them in the query instead would be a leak no
-    /// status code reveals.
-    /// </summary>
+    // The fragment keeps the parameters out of the Referer header and server logs (OAuth 2.0 Multiple
+    // Response Type Encoding Practices section 2.1); a query would leak them with no status code showing it.
     [Fact]
     public async Task Fragment_response_mode_puts_the_error_after_the_hash_and_not_in_the_query()
     {

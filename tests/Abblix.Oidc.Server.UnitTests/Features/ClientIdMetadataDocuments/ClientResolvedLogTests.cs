@@ -24,12 +24,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// A client resolved from its metadata document is recorded by the lookup that first holds it for the tenant, never by
-/// a lookup reading the client held, and a document the tenant refuses records no resolution. The record of a client
-/// the tenant admits, which takes every registration check this fixture does not wire, is read through a running host
-/// (ClientIdMetadataDocumentTests in the E2E suite).
-/// </summary>
 public sealed class ClientResolvedLogTests : IDisposable
 {
     private const string ClientId = "https://client.example.com/metadata.json";
@@ -73,10 +67,6 @@ public sealed class ClientResolvedLogTests : IDisposable
         Assert.Empty(Resolved);
     }
 
-    /// <summary>
-    /// Two lookups of one document that both judged its client before either held it: the first to hold its client
-    /// records the resolution, the one that lost the race is handed the client held and records nothing.
-    /// </summary>
     [Fact]
     public void OfTwoLookupsHoldingAClientForOneDocument_OnlyTheFirstRecordsIt()
     {
@@ -96,10 +86,6 @@ public sealed class ClientResolvedLogTests : IDisposable
             Assert.IsType<Sanitized[]>(record.Value("GrantTypes")).Select(value => value.ToString()));
     }
 
-    /// <summary>
-    /// Two lookups racing to hold a client for one tenant: the one holding it first is told so, the other is handed
-    /// the client held and told it is not its own, so only the first records it.
-    /// </summary>
     [Fact]
     public void OfTwoClientsHeldForOneTenant_OnlyTheFirstIsHeld()
     {

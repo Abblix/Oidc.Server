@@ -19,11 +19,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Unit tests for JWT (JSON Web Token) encryption and signing full lifecycle.
-/// Tests the complete cycle of creating, signing, encrypting, decrypting, validating, and verifying JWTs,
-/// including expiration handling per RFC 7519 (JWT), RFC 7515 (JWS), and RFC 7516 (JWE).
-/// </summary>
 public class JwtEncryptionTests
 {
     private static readonly JsonWebKey encryptionKey = JsonWebKeyFactory.CreateRsa(JsonWebKeyUseNames.Enc);
@@ -43,17 +38,6 @@ public class JwtEncryptionTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// Verifies the complete JWT lifecycle: create → sign → encrypt → decrypt → validate → verify → expire.
-    /// Tests that:
-    /// - JWT can be created with header (algorithm RS256) and payload (claims, timestamps)
-    /// - Token is signed with RSA private key (JWS - RFC 7515)
-    /// - Token is encrypted with RSA public key (JWE - RFC 7516)
-    /// - Token can be decrypted with RSA private key
-    /// - Token signature validates correctly
-    /// - All claims round-trip correctly (simple, structured objects, arrays)
-    /// - Token expiration is enforced after ExpiresAt timestamp
-    /// </summary>
     [Fact]
     public async Task JwtFullCycleTest()
     {
@@ -94,8 +78,6 @@ public class JwtEncryptionTests
             ResolveTokenDecryptionKeys = _ => new [] { encryptionKey }.ToAsyncEnumerable(),
             ResolveIssuerSigningKeys = _ => new [] { SigningKey }.ToAsyncEnumerable(),
 
-            // This case measures the expiry itself, so it tolerates no clock offset: the default
-            // window would keep the token usable past the instant under test.
             ClockSkew = Abblix.Jwt.ClockSkew.None,
         };
 
@@ -119,12 +101,6 @@ public class JwtEncryptionTests
         Assert.Contains("Token has expired", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies the self-reporting discovery contract: registering the encryptors via
-    /// <c>AddJsonWebTokens</c> not only wires up decryption but also surfaces the supported
-    /// JWE algorithms through the validator, so adding an encryptor automatically advertises
-    /// its algorithm without a separate registration step.
-    /// </summary>
     [Fact]
     public void RegisteredEncryptors_SelfReportSupportedAlgorithms()
     {
@@ -138,13 +114,6 @@ public class JwtEncryptionTests
         Assert.Contains(EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256, validator.EncryptionMethodsSupported);
     }
 
-    /// <summary>
-    /// Verifies RSA1_5 (RSAES-PKCS1-v1_5) round-trips once a host opts in via
-    /// <c>AddRsaPkcs1KeyManagement</c> (this class's service provider does): a JWE encrypted with it
-    /// decrypts correctly and the algorithm is advertised. The Bleichenbacher oracle that PKCS1-v1.5
-    /// would otherwise expose is closed by the RFC 7516 section 11.5 random-CEK mitigation (see
-    /// <see cref="TamperedEncryptedKey_IsRejected_Uniformly"/>).
-    /// </summary>
     [Fact]
     public async Task Rsa1_5_RoundTrips()
     {
@@ -177,13 +146,7 @@ public class JwtEncryptionTests
         Assert.Equal("value", validated.Payload.Json["test"]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// Verifies the RFC 7516 section 11.5 mitigation: when the encrypted Content Encryption Key cannot be
-    /// decrypted (here the encrypted-key segment is replaced with random bytes), the decryptor
-    /// substitutes a random CEK and still runs the AEAD step, which fails the authentication tag.
-    /// The outcome is a uniform invalid_token result - no exception and no distinct error that
-    /// could serve as a padding oracle.
-    /// </summary>
+    // RFC 7516 section 11.5: a CEK that will not decrypt is replaced by a random one, so the failure is uniform.
     [Fact]
     public async Task TamperedEncryptedKey_IsRejected_Uniformly()
     {
@@ -222,14 +185,8 @@ public class JwtEncryptionTests
     private static IEnumerable<(string Key, string?)> ExtractClaims(JsonWebToken token)
         => from claim in token.Payload.Json
             select (claim.Key, claim.Value?.ToJsonString());
-    /// <summary>
-    /// Verifies the RFC 7516 section 11.5 mitigation closes the Bleichenbacher timing oracle even when RSA1_5
-    /// decryption SUCCEEDS with structurally valid PKCS#1 v1.5 padding but produces a wrong-length CEK.
-    /// A wrong-length CEK would make the content decryptor fast-fail on its length check before running
-    /// the AEAD step, whereas the padding-invalid branch substitutes a correct-length random CEK and runs
-    /// the full step - an observable difference in work. The JWE decryptor must therefore also substitute
-    /// a random CEK on a length mismatch, so the content decryptor always receives a correct-length key.
-    /// </summary>
+    // RFC 7516 section 11.5: a wrong-length CEK is replaced by a random one too, or the length check fails before
+    // the AEAD step and that shorter work reveals that the PKCS#1 v1.5 padding was valid.
     [Fact]
     [SuppressMessage("Security", "S5542:Encryption algorithms should be used with secure mode and padding scheme",
         Justification = "The test deliberately crafts an RSA1_5/PKCS1 encrypted_key to verify the server's " +

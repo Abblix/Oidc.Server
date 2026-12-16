@@ -13,10 +13,7 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the subject matching of SSF 1.0 Section 8.1.3.1 against the section's own three
-/// examples, plus the boundaries the examples leave implicit.
-/// </summary>
+// Subject matching of SSF 1.0 Section 8.1.3.1.
 public class SubjectMatcherTests
 {
     [Fact]
@@ -40,9 +37,8 @@ public class SubjectMatcherTests
     [Fact]
     public void MoreRestrictiveAddedSubject_StillMatchesAnEventNamingFewerFields()
     {
-        // The section's second example: the receiver added user plus device; the event names
-        // only the user. The device field is undefined on the event's side - the wildcard cuts
-        // both ways.
+        // The section's second example: the receiver added user plus device, the event names only the user.
+        // The wildcard cuts both ways.
         var added = new ComplexSubject
         {
             User = new EmailSubject("jdoe@example.com"),

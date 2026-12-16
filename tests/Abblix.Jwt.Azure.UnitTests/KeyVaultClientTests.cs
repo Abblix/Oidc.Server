@@ -20,18 +20,12 @@ using Abblix.Jwt.ExternalKeys;
 
 namespace Abblix.Jwt.Azure.UnitTests;
 
-/// <summary>
-/// Exercises <see cref="KeyVaultClient"/> against a stub transport and a fake credential, proving the
-/// IHttpClientFactory seam drives the Azure SDK end to end: the injected <see cref="HttpMessageHandler"/> is the
-/// transport for every Key Vault call, so RSA and EC signing, unwrapping and public-key fetch round-trip without a
-/// live vault.
-/// </summary>
 public sealed class KeyVaultClientTests : IDisposable
 {
     private static readonly Uri VaultUri = new("https://contoso.vault.azure.net/");
 
-    // In production IHttpClientFactory owns the HttpClient and the custodian deliberately does not dispose it (a
-    // typed client never owns the factory's handler), so the test owns that lifetime here, as the Vault suite does.
+    // In production IHttpClientFactory owns the HttpClient and the custodian never disposes it, so the test
+    // owns that lifetime.
     private readonly List<HttpClient> _httpClients = [];
 
     private KeyVaultClient ClientOver(
@@ -49,10 +43,7 @@ public sealed class KeyVaultClientTests : IDisposable
             timeProvider ?? TimeProvider.System);
     }
 
-    /// <summary>
-    /// Key Vault decrypts under the RSA algorithms and has no key agreement, which is what a host is held to at
-    /// startup.
-    /// </summary>
+    // Key Vault decrypts under the RSA algorithms only and has no key agreement primitive.
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256, true)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep, true)]
@@ -63,11 +54,6 @@ public sealed class KeyVaultClientTests : IDisposable
         => Assert.Equal(served, ClientOver(new StubHttpMessageHandler(_ => throw new InvalidOperationException()))
             .ServesKeyManagement(algorithm));
 
-    /// <summary>
-    /// The client for a key version is kept while it is used, so signing again asks the vault for the key no second
-    /// time, and let go once it has gone unused for the idle lifetime, so the clients of rotated versions and of
-    /// tenants no longer served do not pile up: the next signature builds a new one, which asks for the key again.
-    /// </summary>
     [Fact]
     public async Task TheClientOfAKeyVersion_IsKeptWhileUsed_AndLetGoWhenIdle()
     {
@@ -77,7 +63,6 @@ public sealed class KeyVaultClientTests : IDisposable
         var time = new FakeTimeProvider();
         var custodian = ClientOver(handler, time);
 
-        // Used every half of the idle lifetime for twice its length: kept the whole time
         var halfIdle = CryptographyClients.IdleLifetime / 2;
         await custodian.SignAsync("oidc-sign/v1", SigningAlgorithms.RS256, [9], ct);
         foreach (var _ in Enumerable.Range(0, 4))
@@ -111,12 +96,16 @@ public sealed class KeyVaultClientTests : IDisposable
 
 
     [Theory]
-    [InlineData(0, true)]     // never answered at all, which the SDK reports as no status
-    [InlineData(408, true)]   // the service gave up waiting for a request, not one it disliked
-    [InlineData(429, true)]   // throttled per vault
+    // Never answered at all, which the SDK reports as no status
+    [InlineData(0, true)]
+    // The service gave up waiting for a request, not one it disliked.
+    [InlineData(408, true)]
+    // Throttled per vault
+    [InlineData(429, true)]
     [InlineData(500, true)]
     [InlineData(503, true)]
-    [InlineData(400, false)]  // the request was wrong, and will be next time
+    // The request was wrong, and will be next time.
+    [InlineData(400, false)]
     [InlineData(401, false)]
     [InlineData(403, false)]
     [InlineData(404, false)]
@@ -185,8 +174,7 @@ public sealed class KeyVaultClientTests : IDisposable
                 return StubHttpMessageHandler.Json(HttpStatusCode.OK, AzureResponses.KeyVersionsList(
                     VaultUri, "oidc-sign", ("v1", created1.ToUnixTimeSeconds()), ("v2", created2.ToUnixTimeSeconds())));
 
-            // A per-version key fetch: the crypto material of the version the path names. The bundle's own kid is
-            // ignored - the client stamps the kid from the key name and version.
+            // The bundle's own kid is ignored - the client stamps the kid from the key name and version.
             var parameters = path.EndsWith("/v1", StringComparison.Ordinal)
                 ? rsa1.ExportParameters(false)
                 : rsa2.ExportParameters(false);
@@ -208,9 +196,8 @@ public sealed class KeyVaultClientTests : IDisposable
     [Fact]
     public async Task GetKeyVersionsAsync_SkipsADisabledVersion()
     {
-        // Disabling a version in Key Vault is how an operator takes a compromised key out of service. If this
-        // client published it anyway, the key would stay in the JWKS and stay eligible to sign - the revocation
-        // would appear to have been carried out while changing nothing.
+        // Disabling a version is how an operator revokes a compromised key; publishing it would leave it in
+        // the JWKS and eligible to sign.
         using var rsa = RSA.Create(2048);
         var handler = new StubHttpMessageHandler(request =>
             request.RequestUri!.AbsolutePath.EndsWith("/versions", StringComparison.Ordinal)
@@ -232,9 +219,8 @@ public sealed class KeyVaultClientTests : IDisposable
     [Fact]
     public async Task GetKeyVersionsAsync_FailsWhenAVersionHasNoCreationTime()
     {
-        // The creation time decides which version signs and when a rotation takes over. A version whose age is
-        // unknown cannot be ordered, so it has to stop the enumeration rather than be dated to year one and sort
-        // as ancient - which would quietly make it ineligible to produce with and impossible to notice.
+        // The creation time decides which version signs. One of unknown age stops the enumeration: dated to
+        // year one, it would silently be ineligible to produce with.
         using var rsa = RSA.Create(2048);
         var handler = new StubHttpMessageHandler(request =>
             request.RequestUri!.AbsolutePath.EndsWith("/versions", StringComparison.Ordinal)
@@ -258,9 +244,8 @@ public sealed class KeyVaultClientTests : IDisposable
     [Fact]
     public async Task UnwrapKeyAsync_RejectsUnsupportedAlgorithm_WithoutCallingTheVault()
     {
-        // An algorithm this store cannot unwrap must be refused outright. Mapping it to something the vault does
-        // accept would decrypt under an algorithm the caller never asked for. The refusal is a null, as for any
-        // token that does not open, since the algorithm is the sender's choice.
+        // Mapping an unsupported algorithm onto one the vault accepts would decrypt under one never asked for.
+        // The refusal is a null, as for any token that does not open: the algorithm is the sender's choice.
         var handler = new StubHttpMessageHandler(_ =>
             throw new InvalidOperationException("the vault must not be called for an unsupported algorithm"));
         var logger = new RecordingLogger<KeyVaultClient>();
@@ -332,12 +317,8 @@ public sealed class KeyVaultClientTests : IDisposable
         Assert.Equal(plaintext, result);
     }
 
-    /// <summary>
-    /// Every key-management algorithm this store maps, not just the one the server asks for by default. The
-    /// arm chosen here decides the RSA padding the vault unwraps with, and a wrong arm does not fail here: it
-    /// returns bytes that are not the content encryption key, and the failure surfaces later as a decryption
-    /// error with nothing pointing back to the mapping.
-    /// </summary>
+    // The mapping picks the RSA padding: a wrong one returns bytes that are not the content encryption key,
+    // and fails later as a decryption error.
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep)]
@@ -358,11 +339,8 @@ public sealed class KeyVaultClientTests : IDisposable
         Assert.Equal(plaintext, result);
     }
 
-    /// <summary>
-    /// The store refuses ECDH-ES rather than pretending: Key Vault exposes no key-agreement primitive, so a
-    /// fallback would derive a shared secret that is not the one the peer derived. The refusal is a null, as for
-    /// any token that does not open, since the algorithm is the sender's choice.
-    /// </summary>
+    // Key Vault has no key-agreement primitive, and a fallback would derive a secret the peer did not.
+    // The refusal is a null, as for any token that does not open.
     [Fact]
     public async Task AgreeKeyAsync_IsRefused_BecauseKeyVaultHasNoAgreementPrimitive()
     {
@@ -408,9 +386,8 @@ public sealed class KeyVaultClientTests : IDisposable
     [Fact]
     public async Task DecryptAsync_Throws_OnThrottling()
     {
-        // Key Vault throttles per vault, and this key sits on the token path, so 429 is routine rather than
-        // exotic. Swallowing it as null would reject every encrypted token for as long as the throttle lasts,
-        // silently, and blame the clients.
+        // This key is on the token path, so 429 is routine. Read as null, it would silently reject every
+        // encrypted token for as long as the throttle lasts, and blame the clients.
         await Assert.ThrowsAsync<KeyCustodianUnavailableException>(() => DecryptWithVaultAnswering(
             HttpStatusCode.TooManyRequests, """{"error":{"code":"Throttled","message":"slow down"}}"""));
     }
@@ -435,21 +412,8 @@ public sealed class KeyVaultClientTests : IDisposable
             ? StubHttpMessageHandler.Json(HttpStatusCode.OK, AzureResponses.CryptoResult(VaultUri, keyName, signature))
             : StubHttpMessageHandler.Json(HttpStatusCode.OK, keyBundle));
 
-    /// <summary>
-    /// Every JWS algorithm this store advertises is accepted and signed remotely, under a key of the type
-    /// that algorithm needs.
-    /// </summary>
-    /// <remarks>
-    /// The mapping to a Key Vault algorithm is a switch with nine reachable arms, of which two were walked.
-    /// An unwalked arm is not merely unmeasured: a wrong one refuses an algorithm the store advertises, or
-    /// names another, and both surface far from here.
-    /// What this case does not assert, and the limit is worth stating rather than leaving to be discovered:
-    /// the algorithm name on the wire. The SDK writes the request body through its own pipeline, so the
-    /// message this transport seam receives carries no content to read. What it does assert is that the call
-    /// reached the vault's sign endpoint - not a local signature, which a public-only key could not produce
-    /// anyway - and came back with what the vault returned. Pinning the wire name needs the live backend,
-    /// which is where the integration suite earns its place.
-    /// </remarks>
+    // The wire algorithm name is not asserted: the SDK writes the body through its own pipeline, so this
+    // transport seam sees no content, and an arm naming the wrong algorithm still passes here.
     [Theory]
     [InlineData(SigningAlgorithms.RS256)]
     [InlineData(SigningAlgorithms.RS384)]
@@ -475,10 +439,6 @@ public sealed class KeyVaultClientTests : IDisposable
             request => request.RequestUri!.AbsolutePath.EndsWith("/sign", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// The same for key management: every algorithm this store advertises for unwrapping is accepted and
-    /// unwrapped remotely.
-    /// </summary>
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep)]
@@ -505,14 +465,8 @@ public sealed class KeyVaultClientTests : IDisposable
             request => request.RequestUri!.AbsolutePath.EndsWith("/decrypt", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// A key id that does not name a version is refused before anything is sent.
-    /// </summary>
-    /// <remarks>
-    /// The kid this client publishes is <c>name/version</c>, and the split is what turns it back into the two
-    /// values the vault needs. A kid that cannot be split is not one this client minted - guessing a name from
-    /// it would ask the vault to sign with whatever key happened to match.
-    /// </remarks>
+    // The published kid is name/version; one that cannot be split was not minted here, and guessing a name
+    // from it would ask the vault to sign with whatever key matched.
     [Theory]
     [InlineData("no-version-at-all")]
     [InlineData("/leading-slash")]
@@ -526,19 +480,8 @@ public sealed class KeyVaultClientTests : IDisposable
             keyId, SigningAlgorithms.RS256, [9, 9], TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// The credential is the configured service principal when all three of its parts are set, and the ambient
-    /// Azure chain otherwise.
-    /// </summary>
-    /// <remarks>
-    /// All three, not any: a half-configured principal is the case worth pinning. Falling back leaves a
-    /// deployment authenticating as whatever ambient identity the host happens to carry - which may well
-    /// succeed, and is then the wrong identity reaching a key store rather than a failure anyone notices.
-    /// </remarks>
-    /// <remarks>
-    /// The unset cases are empty strings rather than nulls because that is the shape a deployment produces:
-    /// the options carry <c>""</c> by default, and configuration binding leaves an absent key at that.
-    /// </remarks>
+    // A half-configured principal falls back to the ambient identity, which may succeed as the wrong one.
+    // Unset parts are empty strings, not nulls: the options default to "".
     [Theory]
     [InlineData("tenant", "client", "secret", true)]
     [InlineData("", "client", "secret", false)]
@@ -559,7 +502,6 @@ public sealed class KeyVaultClientTests : IDisposable
         Assert.Equal(expectServicePrincipal, credential is ClientSecretCredential);
     }
 
-    /// <summary>A key of the type the given JWS algorithm signs with, and the bundle the vault would return.</summary>
     private static SigningKey KeyFor(string algorithm) => algorithm switch
     {
         SigningAlgorithms.ES256 => SigningKey.Ec(ECCurve.NamedCurves.nistP256, "P-256"),
@@ -568,7 +510,6 @@ public sealed class KeyVaultClientTests : IDisposable
         _ => SigningKey.Rsa(),
     };
 
-    /// <summary>A generated key together with the Key Vault bundle describing its public half.</summary>
     private sealed class SigningKey(IDisposable key, string bundle) : IDisposable
     {
         public string Bundle { get; } = bundle;

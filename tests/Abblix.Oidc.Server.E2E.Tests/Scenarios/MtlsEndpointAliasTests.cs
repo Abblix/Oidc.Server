@@ -19,11 +19,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A tenant with a mutual TLS host publishes, for each endpoint a client authenticating with its certificate calls,
-/// an alias (RFC 8705 section 5) on that host's scheme, host and port, keeping the endpoint's path: an alias on the
-/// right host with the wrong path, or on the right path without the port, is a request no endpoint answers.
-/// </summary>
+// RFC 8705 section 5 aliases keep the endpoint's path on the mutual-TLS host, port included.
 public class MtlsEndpointAliasTests(TestFactory factory) : TestBase(factory)
 {
     private static readonly Uri MtlsHost = new("https://mtls.example.com");
@@ -66,12 +62,7 @@ public class MtlsEndpointAliasTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ordinary.AbsolutePath, alias.AbsolutePath);
     }
 
-    /// <summary>
-    /// With endpoint path discovery switched off the document names no endpoint addresses at all - not the
-    /// ordinary ones and not the mutual-TLS aliases. The option exists for deployments that hand their clients
-    /// addresses out of band, and publishing them anyway would defeat the only reason to set it; an alias block
-    /// with nothing in it is left out, since the block names one or more endpoints (RFC 8705 section 5).
-    /// </summary>
+    // Out-of-band addresses are not published, nor an alias block naming no endpoint (RFC 8705 section 5).
     [Fact]
     public async Task WithPathDiscoveryOff_TheDocumentNamesNoEndpointAddresses()
     {
@@ -98,10 +89,6 @@ public class MtlsEndpointAliasTests(TestFactory factory) : TestBase(factory)
         { OidcEndpoints.DeviceAuthorization, ConfigurationResponse.Parameters.DeviceAuthorizationEndpoint },
     };
 
-    /// <summary>
-    /// A server serving one of the aliased endpoints alone publishes an alias block holding that endpoint's alias
-    /// and no other.
-    /// </summary>
     [Theory]
     [MemberData(nameof(SingleEndpoints))]
     public async Task OneEndpointServed_ItsAliasAloneIsPublished(OidcEndpoints served, string parameter)
@@ -113,9 +100,6 @@ public class MtlsEndpointAliasTests(TestFactory factory) : TestBase(factory)
         Assert.Equal([parameter], aliases.Select(property => property.Key));
     }
 
-    /// <summary>
-    /// The discovery document of a host whose tenant has <paramref name="mtlsBaseUri"/> as its mutual-TLS host.
-    /// </summary>
     private async Task<JsonNode> DiscoveryWithMtlsAsync(Uri mtlsBaseUri, Action<OidcOptions>? configure = null)
     {
         await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>

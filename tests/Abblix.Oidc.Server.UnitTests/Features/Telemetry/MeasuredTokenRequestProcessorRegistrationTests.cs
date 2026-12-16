@@ -21,10 +21,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// The token request processor a server hands out counts its tokens, so every caller of it does - the token
-/// endpoint and a CIBA push delivery alike.
-/// </summary>
 public sealed class MeasuredTokenRequestProcessorRegistrationTests
 {
     [Fact]

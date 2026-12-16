@@ -25,13 +25,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// Locks <see cref="AuthorizationDetailsTypesValidator"/> against the registration-time gap
-/// it closes: client registration with an <c>authorization_details_types</c> entry the
-/// server does not support must surface <c>invalid_client_metadata</c>, rather than
-/// silently accepting and failing every later RAR request with
-/// <c>invalid_authorization_details</c>.
-/// </summary>
+// An unsupported authorization_details_types entry must be refused at registration, or every later request
+// using it fails with invalid_authorization_details.
 public class AuthorizationDetailsTypesValidatorTests
 {
     private static AuthorizationDetailsTypesValidator Validator(params string[] supportedTypes)
@@ -39,9 +34,7 @@ public class AuthorizationDetailsTypesValidatorTests
         var services = new ServiceCollection();
         foreach (var type in supportedTypes)
         {
-            // Factory-based registration so the StubValidator instance knows its keyed-DI key
-            // (and therefore reports a matching Type via the IAuthorizationDetailValidator
-            // contract that discovery and metadata projection rely on).
+            // Factory registration, so the stub knows its keyed-DI key and reports it as its Type, which discovery reads.
             services.AddKeyedSingleton<IAuthorizationDetailValidator>(
                 type,
                 (_, key) => new StubValidator((string)key));

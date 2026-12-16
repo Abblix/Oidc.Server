@@ -11,15 +11,8 @@ using Abblix.Oidc.Server.Features.LogoutNotification;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests;
 
-/// <summary>
-/// The policy both transport adapters send with the front-channel logout page.
-/// </summary>
 public class FrontChannelLogoutPageTests
 {
-    /// <summary>
-    /// The page runs only its own nonce-marked script and style, frames only the clients' origins, and is framed by
-    /// nobody.
-    /// </summary>
     [Fact]
     public void ThePolicy_NamesTheNonceAndTheFramedOrigins_AndDeniesEveryAncestor()
     {

@@ -34,38 +34,24 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// Unit tests for <see cref="PrivateKeyJwtAuthenticator"/> verifying JWT assertion authentication
-/// as defined in RFC 7523 and OpenID Connect Core 1.0.
-/// Tests cover JWT validation, replay attack prevention, and various error conditions.
-/// </summary>
 public partial class PrivateKeyJwtAuthenticatorTests
 {
-    /// <summary>The clients of the request, which the authenticators under test receive and pass on.</summary>
     private static readonly IClientInfoProvider Clients = new Mock<IClientInfoProvider>().Object;
 
     private const string ClientId = "test_client_789";
     private const string JwtAssertion = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.test.signature";
 
-    /// <summary>
-    /// The issuer identifier of the tenant every request here is served at, which RFC 10070 section 4 makes
-    /// the sole audience a client authentication assertion may carry; the token helpers write it by default.
-    /// </summary>
+    // The tenant's issuer identifier, which RFC 10070 section 4 makes the sole audience a client assertion may carry
     private const string IssuerIdentifier = "https://issuer.example.com";
 
-    /// <summary>
-    /// Where the transport serves the tenant's token endpoint, as its endpoint resolver answers it.
-    /// </summary>
     private const string TokenEndpoint = IssuerIdentifier + "/connect/token";
 
     private const string PushedAuthorizationRequestEndpoint = IssuerIdentifier + "/connect/par";
 
     private const string BackChannelAuthenticationEndpoint = IssuerIdentifier + "/connect/bc-authorize";
 
-    /// <summary>
-    /// The instant the authenticator reads, within the hour before the expiry every assertion here carries, so no
-    /// assertion is refused for its age, or for a lifetime past the default ceiling, on whatever day the suite runs.
-    /// </summary>
+    // Within the hour before the expiry every assertion here carries, so none is refused for its age, or past the
+    // default lifetime ceiling, whatever day the suite runs
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-12-31T23:30:00Z", CultureInfo.InvariantCulture);
 
     public PrivateKeyJwtAuthenticatorTests()
@@ -73,14 +59,9 @@ public partial class PrivateKeyJwtAuthenticatorTests
         // Fixture auto-configures license
     }
 
-    /// <summary>
-    /// Verifies that valid JWT assertion with matching issuer and subject successfully authenticates the client.
-    /// This is the standard flow for private_key_jwt authentication method.
-    /// </summary>
     [Fact]
     public async Task ValidJwtAssertion_ShouldAuthenticate()
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         var clientInfo = CreateClientInfo(ClientId);
@@ -99,22 +80,14 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         Assert.Equal(ClientId, result.GetSuccess().ClientId);
     }
 
-    /// <summary>
-    /// A JWT made for some other purpose is not proof of who the client is. RFC 8725 Section 3.11 calls this
-    /// token confusion, and the sharpest case is an access token the client legitimately holds, presented as
-    /// its credential. The verifiable-credential and security-event rows are the reason the refusal is not
-    /// limited to what this server issues: the client signs its own assertion, so a credential or a security
-    /// event it signed elsewhere is equally within reach. Everything else about the assertion below is valid - issuer,
-    /// subject, jti and expiry all check out - so the type is the only thing standing between the two meanings.
-    /// </summary>
+    // RFC 8725 section 3.11 token confusion: the client signs its own assertions, so even a credential or a security
+    // event it signed for another purpose must be refused by its type
     [Theory]
     [InlineData(JsonWebTokenTypes.AccessToken)]
     [InlineData(JsonWebTokenTypes.LogoutToken)]
@@ -123,7 +96,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
     [InlineData(JsonWebTokenTypes.SecurityEvent)]
     public async Task AnotherKindPresentedAsAssertion_ShouldReturnNull(string tokenType)
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         var clientInfo = CreateClientInfo(ClientId);
@@ -142,20 +114,13 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The values a conformant sender may use cannot be enumerated - RFC 10070 section 4 asks for
-    /// <c>client-authentication+jwt</c> "or another more specific explicit type value defined by a
-    /// specification profiling this specification", and calls refusing a JWT without an explicit type NOT
-    /// RECOMMENDED. So an absent, generic or unfamiliar type has to pass, or the check would refuse honest
-    /// callers rather than confused tokens.
-    /// </summary>
+    // RFC 10070 section 4 allows a more specific explicit type and calls refusing a JWT without one NOT RECOMMENDED,
+    // so an absent, generic or unfamiliar type passes
     [Theory]
     [InlineData(null)]
     [InlineData(JsonWebTokenTypes.Jwt)]
@@ -163,7 +128,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
     [InlineData("something-a-profile-defined+jwt")]
     public async Task APermittedOrUnfamiliarType_ShouldAuthenticate(string? tokenType)
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         var clientInfo = CreateClientInfo(ClientId);
@@ -182,64 +146,43 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         Assert.Equal(ClientId, result.GetSuccess().ClientId);
     }
 
-    /// <summary>
-    /// Verifies that authentication fails when client_assertion_type is missing.
-    /// Both client_assertion_type and client_assertion are required.
-    /// </summary>
     [Fact]
     public async Task MissingClientAssertionType_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, _) = CreateAuthenticator();
         var request = new ClientRequest
         {
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that authentication fails when client_assertion is missing.
-    /// Both client_assertion_type and client_assertion are required.
-    /// </summary>
     [Fact]
     public async Task MissingClientAssertion_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, _) = CreateAuthenticator();
         var request = new ClientRequest
         {
             ClientAssertionType = ClientAssertionTypes.JwtBearer
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that authentication fails when client_assertion_type is not JWT bearer.
-    /// Only urn:ietf:params:oauth:client-assertion-type:jwt-bearer is supported.
-    /// </summary>
     [Fact]
     public async Task WrongClientAssertionType_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, _) = CreateAuthenticator();
         var request = new ClientRequest
         {
@@ -247,21 +190,14 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that authentication fails when JWT validation fails.
-    /// Invalid JWTs (wrong signature, expired, etc.) should be rejected.
-    /// </summary>
     [Fact]
     public async Task InvalidJwt_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         mocks.ClientJwtValidator
@@ -274,21 +210,14 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that authentication fails when issuer and subject claims don't match.
-    /// For client authentication, iss and sub must both equal the client_id.
-    /// </summary>
     [Fact]
     public async Task MismatchedIssuerAndSubject_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         var clientInfo = CreateClientInfo(ClientId);
@@ -304,21 +233,14 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that authentication fails when issuer claim is missing from JWT.
-    /// The iss claim is required for client authentication.
-    /// </summary>
     [Fact]
     public async Task MissingIssuerClaim_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         var clientInfo = CreateClientInfo(ClientId);
@@ -334,21 +256,14 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that authentication fails when subject claim is missing from JWT.
-    /// The sub claim is required for client authentication.
-    /// </summary>
     [Fact]
     public async Task MissingSubjectClaim_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         var clientInfo = CreateClientInfo(ClientId);
@@ -364,25 +279,18 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that authentication fails when the client is configured to use a different authentication method.
-    /// The authenticator only accepts clients configured for private_key_jwt.
-    /// </summary>
     [Fact]
     public async Task WrongAuthenticationMethod_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         var clientInfo = CreateClientInfo(ClientId);
-        clientInfo.TokenEndpointAuthMethod = ClientAuthenticationMethods.ClientSecretPost; // Wrong method
+        clientInfo.TokenEndpointAuthMethod = ClientAuthenticationMethods.ClientSecretPost;
 
         var validToken = CreateValidJwtToken(ClientId, ClientId);
 
@@ -396,21 +304,14 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that the JWT ID (jti) and expiration time (exp) are recorded in the replay cache.
-    /// This prevents replay attacks by ensuring tokens can only be used once.
-    /// </summary>
     [Fact]
     public async Task ValidJwtWithJtiAndExp_ShouldRecordInReplayCache()
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         var clientInfo = CreateClientInfo(ClientId);
@@ -430,10 +331,8 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         mocks.ReplayCache.Verify(
             r => r.TryReserveAsync(
@@ -443,15 +342,9 @@ public partial class PrivateKeyJwtAuthenticatorTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that a replayed assertion is rejected: the replay cache reports the jti as
-    /// already present, and the single TryReserveAsync call makes the reserve-and-check atomic -
-    /// two concurrent presenters of the same assertion cannot both pass.
-    /// </summary>
     [Fact]
     public async Task ReplayedAssertion_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         var clientInfo = CreateClientInfo(ClientId);
@@ -473,23 +366,15 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that an assertion without a jti claim is rejected. OpenID Connect Core section 9 makes
-    /// jti REQUIRED ("A unique identifier for the token, which can be used to prevent reuse of the
-    /// token"); accepting a jti-less assertion would leave it replayable within its expiry window,
-    /// since single-use enforcement keys off jti.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 9 makes jti REQUIRED: without it the assertion is replayable until it expires
     [Fact]
     public async Task AssertionWithoutJti_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         var clientInfo = CreateClientInfo(ClientId);
@@ -505,27 +390,18 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
-        // A rejected assertion is never recorded in the replay cache.
         mocks.ReplayCache.Verify(
             r => r.TryReserveAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>()),
             Times.Never);
     }
 
-    /// <summary>
-    /// Verifies that an assertion without an exp claim is rejected. RFC 7523 section 3 makes exp REQUIRED
-    /// ("The JWT MUST contain an 'exp' (expiration time) claim that limits the time window during
-    /// which the JWT can be used"); without it the replay-registry entry has no TTL to key off,
-    /// so the assertion would be replayable indefinitely.
-    /// </summary>
+    // RFC 7523 section 3 makes exp REQUIRED; without it the replay entry has no lifetime and the assertion no end
     [Fact]
     public async Task AssertionWithoutExp_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, mocks) = CreateAuthenticator();
 
         var clientInfo = CreateClientInfo(ClientId);
@@ -541,20 +417,14 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that authentication fails when client_assertion is empty string.
-    /// </summary>
     [Fact]
     public async Task EmptyClientAssertion_ShouldReturnNull()
     {
-        // Arrange
         var (authenticator, _) = CreateAuthenticator();
         var request = new ClientRequest
         {
@@ -562,38 +432,25 @@ public partial class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = string.Empty
         };
 
-        // Act
         var result = await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), request, Clients);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies that the authenticator reports the correct supported authentication method.
-    /// </summary>
     [Fact]
     public void ClientAuthenticationMethodsSupported_ShouldReturnPrivateKeyJwt()
     {
-        // Arrange
         var (authenticator, _) = CreateAuthenticator();
 
-        // Act
         var methods = authenticator.ClientAuthenticationMethodsSupported.ToArray();
 
-        // Assert
         Assert.Single(methods);
         Assert.Equal(ClientAuthenticationMethods.PrivateKeyJwt, methods[0]);
     }
 
 
-    /// <summary>
-    /// RFC 10070 section 4, case B: the authorization server "MUST reject any JWT that does not contain its
-    /// issuer identifier as its sole audience value", and "the token endpoint URL of the authorization server
-    /// MUST NOT be used as an audience value". The rule is the specification's own, so it holds whatever
-    /// profile governs the client. An issuer named beside another recipient is refused too, as an array the client
-    /// is not allowed, or an assertion minted for that recipient could be replayed here.
-    /// </summary>
+    // RFC 10070 section 4 rejects an assertion without the issuer as its sole audience, under any profile: one naming
+    // another recipient as well was minted for it and could be replayed here
     [Theory]
     [MemberData(nameof(AudiencesOtherThanTheIssuerAlone))]
     public async Task AssertionAudienceIsNotTheIssuerAlone_ShouldReturnNull(
@@ -620,9 +477,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
         AssertRefusedForItsAudience(mocks);
     }
 
-    /// <summary>
-    /// Each audience RFC 10070 section 4 refuses, under no profile and under FAPI 2.0.
-    /// </summary>
     public static TheoryData<ClientSecurityProfile, string[]> AudiencesOtherThanTheIssuerAlone()
     {
         var data = new TheoryData<ClientSecurityProfile, string[]>();
@@ -637,15 +491,8 @@ public partial class PrivateKeyJwtAuthenticatorTests
         return data;
     }
 
-    /// <summary>
-    /// The issuer as the one member of an array is the form OpenID Connect Core 1.0 draft 36 section 9 forbids a
-    /// client ("passed as a string, and not a single-element array"), so it is accepted only from a client allowed
-    /// arrays, and never under FAPI 2.0, whose section 5.3.2.1 has a server held to the profile "only accept its
-    /// issuer identifier value (as defined in [RFC8414]) as a string in the aud claim received in client
-    /// authentication assertions". The profile governing the client is the tenant's default tightened by the
-    /// client's own, so a client registered under FAPI 2.0 is held to it at a tenant without a profile, and one
-    /// naming None cannot step below the tenant's.
-    /// </summary>
+    // OpenID Connect Core 1.0 draft 36 section 9 forbids a single-element array, so it needs AllowArray; FAPI 2.0
+    // section 5.3.2.1 accepts the issuer only as a string, and a client's profile only tightens the tenant's
     [Theory]
     [InlineData(ClientSecurityProfile.None, null, ClientAssertionAudiences.Issuer, false)]
     [InlineData(ClientSecurityProfile.None, null, ClientAssertionAudiences.Issuer | ClientAssertionAudiences.AllowArray, true)]
@@ -682,11 +529,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
             AssertRefusedForItsAudience(mocks);
     }
 
-    /// <summary>
-    /// The issuer alone, as a string, is accepted under every profile, which keeps the refusals in
-    /// <see cref="AssertionAudienceIsNotTheIssuerAlone_ShouldReturnNull"/> from being a check that refuses
-    /// every assertion.
-    /// </summary>
     [Theory]
     [InlineData(ClientSecurityProfile.None)]
     [InlineData(ClientSecurityProfile.Fapi2)]
@@ -711,13 +553,7 @@ public partial class PrivateKeyJwtAuthenticatorTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Each value of a client's assertion audiences opens exactly its own form. The token endpoint URL, as OpenID
-    /// Connect Core 1.0 section 9 recommended before RFC 10070, is accepted as a string from a client allowed it, and
-    /// in an array only from one allowed arrays too; an array, as RFC 7523 section 3 has it, holds an allowed value
-    /// beside others and nothing but strings. The pushed authorization request endpoint URL is refused in any form,
-    /// and a set without the issuer refuses the issuer, while an unset one reads as the issuer alone.
-    /// </summary>
+    // RFC 7523 section 3 lets an array hold other audiences, strings only; an unset set reads as the issuer alone
     [Theory]
     [MemberData(nameof(AudiencesUnderTheClientsSet))]
     public async Task AssertionAudience_IsAcceptedOnlyInTheFormsTheClientsSetOpens(
@@ -779,11 +615,8 @@ public partial class PrivateKeyJwtAuthenticatorTests
         };
     }
 
-    /// <summary>
-    /// The URL a flagged client may name is the tenant's token endpoint on the issuer's own host, whatever host the
-    /// request names. A caller sending an assertion minted for another server under the same path, with that server's
-    /// host in the request, is refused; the same path on the issuer's host is accepted, as discovery advertises it.
-    /// </summary>
+    // The token endpoint is matched on the issuer's host, not the request's, or an assertion minted for another server
+    // under the same path would pass once the request named that host
     [Theory]
     [InlineData("https://other-as.example/connect/token", false)]
     [InlineData(TokenEndpoint, true)]
@@ -797,11 +630,7 @@ public partial class PrivateKeyJwtAuthenticatorTests
             AssertRefusedForItsAudience(mocks);
     }
 
-    /// <summary>
-    /// For an issuer written with its default port and an upper-case host, the token endpoint is accepted both as
-    /// discovery advertises it, on the normalized authority, and on the authority as the issuer writes it; each is
-    /// compared as written, so a third spelling of the same host, and another host, are refused.
-    /// </summary>
+    // Accepted on the normalized authority discovery advertises and as the issuer writes it, compared as written
     [Theory]
     [InlineData("https://issuer.example.com/connect/token", true)]
     [InlineData("https://ISSUER.example.com:443/connect/token", true)]
@@ -836,11 +665,7 @@ public partial class PrivateKeyJwtAuthenticatorTests
             AssertRefusedForItsAudience(mocks);
     }
 
-    /// <summary>
-    /// A tenant served under a path carries that path in the resolved endpoint already, so the spelling on the issuer's
-    /// authority as written takes the authority alone: the tenant's path appears once, and a spelling repeating it is
-    /// refused.
-    /// </summary>
+    // The resolved endpoint already carries the tenant's path, so the as-written spelling adds the authority alone
     [Theory]
     [InlineData("https://ISSUER.example.com:443/tenants/acme/connect/token", true)]
     [InlineData("https://issuer.example.com/tenants/acme/connect/token", true)]
@@ -874,13 +699,7 @@ public partial class PrivateKeyJwtAuthenticatorTests
             AssertRefusedForItsAudience(mocks);
     }
 
-    /// <summary>
-    /// A client calling the tenant's token endpoint on its mutual-TLS alias, which RFC 8705 section 5 makes it use
-    /// in preference to the ordinary one, names that alias as the token endpoint URL. It is accepted where the token
-    /// endpoint itself is - for a client granted it, on the mutual-TLS authority as discovery publishes it and as the
-    /// tenant writes it - and nowhere else: not for a client allowed the issuer alone, not under FAPI 2.0, and not on
-    /// a host that is neither the issuer's nor the tenant's mutual-TLS one.
-    /// </summary>
+    // RFC 8705 section 5 has a client on mutual TLS use the alias, so it names that alias as the token endpoint URL
     [Theory]
     [MemberData(nameof(MtlsAliasAudiences))]
     public async Task TokenEndpointAudience_OnTheMtlsAlias_IsAcceptedWhereTheTokenEndpointIs(
@@ -918,13 +737,8 @@ public partial class PrivateKeyJwtAuthenticatorTests
             AssertRefusedForItsAudience(mocks);
     }
 
-    /// <summary>
-    /// A CIBA client writing the backchannel authentication endpoint URL as its audience, which CIBA Core 1.0 section
-    /// 7.1 has the server accept, is accepted only where the host granted it that URL: on the issuer's authority either
-    /// way it is written and on the mutual-TLS alias, as a string, or in an array for a client also allowed one. The
-    /// token endpoint grant does not admit it, its grant does not admit the token endpoint, FAPI 2.0 refuses it, and
-    /// where no transport maps the endpoint nothing matches.
-    /// </summary>
+    // CIBA Core 1.0 section 7.1 has the server accept this URL; RFC 10070 section 4 wants the issuer alone, so it
+    // takes an explicit grant
     [Theory]
     [MemberData(nameof(BackChannelAuthenticationEndpointAudiences))]
     public async Task BackChannelAuthenticationEndpointAudience_IsAcceptedOnlyForAClientGrantedIt(
@@ -993,13 +807,7 @@ public partial class PrivateKeyJwtAuthenticatorTests
         };
     }
 
-    /// <summary>
-    /// A client written to RFC 9126 section 2 before RFC 10070 section 5 replaced it, naming the pushed authorization
-    /// request endpoint URL as its audience, is accepted only where the host granted it that URL: on the issuer's
-    /// authority either way it is written and on the mutual-TLS alias, as a string, or in an array for a client also
-    /// allowed one. The token endpoint grant does not admit it, its grant does not admit the token endpoint, FAPI 2.0
-    /// refuses it while FAPI 1.0 Advanced keeps it, and where no transport maps the endpoint nothing matches.
-    /// </summary>
+    // For clients written to RFC 9126 section 2, whose audience RFC 10070 section 5 replaced with the issuer
     [Theory]
     [MemberData(nameof(PushedAuthorizationRequestEndpointAudiences))]
     public async Task PushedAuthorizationRequestEndpointAudience_IsAcceptedOnlyForAClientGrantedIt(
@@ -1095,11 +903,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
         };
     }
 
-    /// <summary>
-    /// The exceptions do not reach a client held to FAPI 2.0, whose section 5.3.2.1 accepts the issuer identifier
-    /// alone: the audience link refuses the token endpoint URL, as a string or in an array the client is allowed, itself,
-    /// before its jti is spent, whatever runs after it.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1120,10 +923,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
         mocks.ReplayCache.Verify(r => r.TryReserveAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>()), Times.Never);
     }
 
-    /// <summary>
-    /// Where nothing resolves the token endpoint - a host running the core without a transport, or an endpoint that is
-    /// not mapped - a flagged client's token endpoint audience matches nothing and is refused, without an exception.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -1136,10 +935,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
         AssertRefusedForItsAudience(mocks);
     }
 
-    /// <summary>
-    /// A client allowed <paramref name="audiences"/>, the token endpoint URL by default, authenticating with an
-    /// assertion whose audience is <paramref name="audience"/> at a tenant held to <paramref name="profile"/>.
-    /// </summary>
     private async Task<Result<ClientInfo, OidcError>> AuthenticateFlaggedClient(
         PrivateKeyJwtAuthenticator authenticator,
         Mocks mocks,
@@ -1168,10 +963,7 @@ public partial class PrivateKeyJwtAuthenticatorTests
         }, Clients);
     }
 
-    /// <summary>
-    /// Asserts the refusal came from the audience link rather than from a check that runs before it, so a row
-    /// cannot stay green on a refusal it was not written for.
-    /// </summary>
+    // Pins the refusal to the audience check, so a row cannot pass on a refusal it was not written for
     private static void AssertRefusedForItsAudience(Mocks mocks)
         => mocks.Logger.Verify(
             l => l.Log(
@@ -1182,23 +974,12 @@ public partial class PrivateKeyJwtAuthenticatorTests
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
 
-    /// <summary>
-    /// The tenant a request is served at, holding its clients to <paramref name="profile"/> by default.
-    /// </summary>
     private static TenantDefinition TenantAt(ClientSecurityProfile profile)
         => new TestIssuer { Issuer = new Uri(IssuerIdentifier), DefaultSecurityProfile = profile }.ToTenant();
 
-    /// <summary>
-    /// Creates a new instance of PrivateKeyJwtAuthenticator with mocked dependencies for testing.
-    /// </summary>
-    /// <returns>A tuple containing the authenticator instance and the mock objects.</returns>
     private (PrivateKeyJwtAuthenticator authenticator, Mocks mocks) CreateAuthenticator()
         => CreateAuthenticator(new Uri(TokenEndpoint));
 
-    /// <summary>
-    /// The authenticator over a transport whose resolver answers <paramref name="tokenEndpoint"/> for the token
-    /// endpoint, or over a host with no resolver registered at all.
-    /// </summary>
     private (PrivateKeyJwtAuthenticator authenticator, Mocks mocks) CreateAuthenticator(
         Uri? tokenEndpoint,
         bool resolverRegistered = true,
@@ -1211,12 +992,10 @@ public partial class PrivateKeyJwtAuthenticatorTests
         var replayCache = new Mock<IReplayCache>(MockBehavior.Strict);
         var clientJwtValidator = new Mock<IClientJwtValidator>(MockBehavior.Strict);
 
-        // Setup default behavior for the replay cache: every jti is fresh
         replayCache
             .Setup(r => r.TryReserveAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>()))
             .ReturnsAsync(true);
 
-        // Create service provider with scoped services
         var endpointResolver = new Mock<IOidcEndpointResolver>();
         endpointResolver.Setup(r => r.Resolve(OidcEndpoints.Token)).Returns(tokenEndpoint);
         endpointResolver.Setup(r => r.Resolve(OidcEndpoints.PushedAuthorizationRequest))
@@ -1251,11 +1030,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
         return (authenticator, mocks);
     }
 
-    /// <summary>
-    /// Creates a test ClientInfo object configured for private_key_jwt authentication.
-    /// </summary>
-    /// <param name="clientId">The client ID.</param>
-    /// <returns>A configured ClientInfo object.</returns>
     private ClientInfo CreateClientInfo(string clientId)
     {
         return new ClientInfo(clientId)
@@ -1264,13 +1038,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
         };
     }
 
-    /// <summary>
-    /// Creates a valid JWT token with specified issuer and subject.
-    /// Uses real JsonObject instances for JWT payload - NOT mocked!
-    /// </summary>
-    /// <param name="issuer">The issuer claim (iss), or null to omit.</param>
-    /// <param name="subject">The subject claim (sub), or null to omit.</param>
-    /// <returns>A JsonWebToken with the specified claims.</returns>
     private JsonWebToken CreateValidJwtToken(string? issuer, string? subject)
     {
         var payloadJson = new JsonObject { [JwtClaimTypes.Audience] = IssuerIdentifier };
@@ -1292,14 +1059,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
         };
     }
 
-    /// <summary>
-    /// Creates a JWT token with a jti claim but no exp claim, for testing the RFC 7523 section 3
-    /// expiration requirement. Uses real JsonObject instances for JWT payload - NOT mocked!
-    /// </summary>
-    /// <param name="issuer">The issuer claim (iss).</param>
-    /// <param name="subject">The subject claim (sub).</param>
-    /// <param name="jwtId">The JWT ID claim (jti).</param>
-    /// <returns>A JsonWebToken with the specified claims and no expiration.</returns>
     private JsonWebToken CreateValidJwtTokenWithJti(string issuer, string subject, string jwtId)
     {
         var payloadJson = new JsonObject
@@ -1322,15 +1081,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
         };
     }
 
-    /// <summary>
-    /// Creates a valid JWT token with jti and exp claims for testing token registry.
-    /// Uses real JsonObject instances for JWT payload - NOT mocked!
-    /// </summary>
-    /// <param name="issuer">The issuer claim (iss).</param>
-    /// <param name="subject">The subject claim (sub).</param>
-    /// <param name="jwtId">The JWT ID claim (jti).</param>
-    /// <param name="expiresAt">The expiration time (exp).</param>
-    /// <returns>A JsonWebToken with the specified claims.</returns>
     private JsonWebToken CreateValidJwtTokenWithJtiAndExp(
         string issuer,
         string subject,
@@ -1359,9 +1109,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
         };
     }
 
-    /// <summary>
-    /// Container class for holding all mock objects used in tests.
-    /// </summary>
     private sealed class Mocks
     {
         public Mock<ILogger<PrivateKeyJwtAuthenticator>> Logger { get; init; } = null!;
@@ -1369,19 +1116,13 @@ public partial class PrivateKeyJwtAuthenticatorTests
         public Mock<IClientJwtValidator> ClientJwtValidator { get; init; } = null!;
     }
 
-    /// <summary>
-    /// The signature algorithms the JWT validator supports in these tests, a shared-secret one and "none" among them.
-    /// </summary>
+    // Holds a shared-secret algorithm and none, so the test sees both dropped
     private static readonly string[] ValidatorSigningAlgorithms =
     [
         SigningAlgorithms.RS256, SigningAlgorithms.ES256, SigningAlgorithms.PS256, SigningAlgorithms.HS256,
         SigningAlgorithms.None,
     ];
 
-    /// <summary>
-    /// A private key signs asymmetrically, so the client JWT validator is handed every supported algorithm but the
-    /// shared-secret ones and "none", which it refuses before it looks the assertion's issuer up.
-    /// </summary>
     [Fact]
     public async Task TheValidatorIsHandedTheAsymmetricAlgorithmsAlone()
     {
@@ -1410,10 +1151,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
             handed.NotNull(nameof(handed)).Order(StringComparer.Ordinal));
     }
 
-    /// <summary>
-    /// A client_assertion_type without an assertion presents nothing: the assertion is the credential, its type only
-    /// says how to read it.
-    /// </summary>
     [Fact]
     public async Task AnAssertionTypeWithoutAnAssertion_PresentsNoCredential()
     {
@@ -1427,9 +1164,6 @@ public partial class PrivateKeyJwtAuthenticatorTests
         Assert.IsType<UnauthenticatedCallerError>(result.GetFailure());
     }
 
-    /// <summary>
-    /// No assertion at all is no credential presented; an assertion of another type is one presented and refused.
-    /// </summary>
     [Fact]
     public async Task TheAssertion_DecidesWhetherACredentialWasPresented()
     {

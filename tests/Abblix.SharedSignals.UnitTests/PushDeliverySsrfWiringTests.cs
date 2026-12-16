@@ -17,12 +17,8 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// A receiver chooses the address its stream is delivered to, so the address check has to live on the connection,
-/// not only in front of it: a redirect or a DNS rebinding would otherwise carry a delivery to an address nothing
-/// vetted. These tests pin that the transmitter registration installs
-/// <see cref="ReceiverAddressValidatingHandler"/> as the push client's primary handler, with redirects disabled.
-/// </summary>
+// The address check must sit on the connection, not only before it: a redirect or a DNS rebinding would carry
+// a delivery to an address nothing vetted.
 public class PushDeliverySsrfWiringTests
 {
     private static IHttpMessageHandlerFactory HandlerFactory(params Uri[] allowedReceivers)
@@ -39,18 +35,8 @@ public class PushDeliverySsrfWiringTests
         return services.BuildServiceProvider().GetRequiredService<IHttpMessageHandlerFactory>();
     }
 
-    /// <summary>
-    /// The transmitter builds its address policy itself rather than letting the container choose its constructor
-    /// arguments.
-    /// </summary>
-    /// <remarks>
-    /// The policy takes an optional name resolution so a test can say what a name stands for. Registered by type,
-    /// the container would fill that parameter from any registration of that delegate, and a host that registered
-    /// one for something else would silently decide what every delivery address resolves to, with the guard still
-    /// in place. What this row holds is that the registration carries a factory, and not what the factory hands
-    /// in. A host that registers the policy itself is a different matter: it is saying it builds the policy, and
-    /// gets what it asked for.
-    /// </remarks>
+    // Registered by type, the optional resolver would be filled from any registration of that delegate, so a
+    // host's unrelated one would silently decide what delivery addresses resolve to.
     [Fact]
     public void TheAddressPolicy_IsBuiltByTheLibrary_NotByTheContainersChoiceOfConstructor()
     {
@@ -96,10 +82,7 @@ public class PushDeliverySsrfWiringTests
         Assert.Equal(1, origin.Requests);
     }
 
-    /// <summary>
-    /// The guard runs on the request itself, before the socket: an internal address is refused on the connection,
-    /// which is what a redirect target or a rebound name would present.
-    /// </summary>
+    // A redirect target or a rebound name shows up here, so the guard must refuse it before the transport.
     [Fact]
     public async Task TheValidatingHandler_RefusesAnInternalAddressBeforeConnecting()
     {
@@ -118,10 +101,7 @@ public class PushDeliverySsrfWiringTests
         Assert.Equal(0, probe.Requests);
     }
 
-    /// <summary>
-    /// A receiver's name standing for an internal address is refused on the send, by the address its connection would
-    /// be made to: the name itself passes every rule a string can be judged by.
-    /// </summary>
+    // The name passes every rule a string can be judged by; only the address it resolves to is internal.
     [Fact]
     public async Task TheValidatingHandler_RefusesANameStandingForAnInternalAddress()
     {
@@ -140,10 +120,7 @@ public class PushDeliverySsrfWiringTests
         Assert.Equal(0, probe.Requests);
     }
 
-    /// <summary>
-    /// The proxy an operator names for deliveries is the one a delivery goes through: an HTTPS receiver is asked for
-    /// through a tunnel the proxy opens.
-    /// </summary>
+    // An HTTPS receiver is reached through a CONNECT tunnel.
     [Fact]
     public async Task TheNamedOutboundProxy_CarriesTheDelivery()
     {

@@ -15,10 +15,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.MultiTenancy;
 
-/// <summary>
-/// A host's own client type, derived from the server's, holding a null where the server's type declares a value is
-/// refused for it like the server's own client, rather than reaching a check that reads the value.
-/// </summary>
 public class HostClientShapeTests
 {
     [Fact]

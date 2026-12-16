@@ -13,10 +13,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// The HS256 example of RFC 7515 Appendix A.1, an answer computed outside this library: the listed key signs the
-/// listed signing input to the listed signature, and the validator accepts the listed JWS.
-/// </summary>
+// RFC 7515 Appendix A.1 HS256 example: an answer computed outside this library.
 public class HmacKnownAnswerTests
 {
 	private const string EncodedHeader = "eyJ0eXAiOiJKV1QiLA0KICJhbGciOiJIUzI1NiJ9";

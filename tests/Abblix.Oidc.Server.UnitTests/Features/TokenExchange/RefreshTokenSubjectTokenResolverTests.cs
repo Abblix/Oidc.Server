@@ -28,16 +28,9 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.TokenExchange;
 
-/// <summary>
-/// Unit tests for <see cref="RefreshTokenSubjectTokenResolver"/> -- the RFC 8693 subject_token
-/// resolver for refresh_token URI (own-issued JWT of typ=rt+jwt, recovers original AuthorizedGrant).
-/// </summary>
 public class RefreshTokenSubjectTokenResolverTests
 {
-    /// <summary>
-    /// The client requesting the exchange: a client trusted to present tokens issued to others, as a broker exchanging them is, so the cases below reach
-    /// what follows the token's ownership.
-    /// </summary>
+    // Trusted to present tokens issued to others, so the tests get past the ownership check
     private static readonly ClientInfo Requester = new("requester") { CrossClientSubjectTokenExchange = CrossClientSubjectTokenExchange.Any };
 
     private const string TokenWire = "refresh.jwt.signature";
@@ -70,10 +63,7 @@ public class RefreshTokenSubjectTokenResolverTests
             _jwtValidator.Object, _refreshTokenService.Object, _cutoffChecker.Object);
     }
 
-    /// <summary>
-    /// A client not trusted to present tokens issued to others is refused another client's refresh token before what
-    /// is recorded about it is read, since reading the records of a superseded one revokes its owner's grant.
-    /// </summary>
+    // Reading the records of a superseded token revokes its owner's grant
     [Fact]
     public async Task AnotherClientsRefreshToken_IsRefusedBeforeItsRecordsAreRead()
     {
@@ -93,11 +83,7 @@ public class RefreshTokenSubjectTokenResolverTests
             Times.Never);
     }
 
-    /// <summary>
-    /// A resource server exchanging tokens addressed to it is refused another client's refresh token, even one whose
-    /// audience names the resource server's own location, as one issued by 3.0 holds its grant's resources there: a
-    /// refresh token is addressed to this server alone.
-    /// </summary>
+    // Refresh tokens issued by 3.0 name the grant's resources as audience, yet are addressed to this server alone
     [Fact]
     public async Task AnotherClientsRefreshToken_NamingTheResourceServer_IsRefusedUnderAddressedToClient()
     {
@@ -123,9 +109,6 @@ public class RefreshTokenSubjectTokenResolverTests
             Times.Never);
     }
 
-    /// <summary>
-    /// A refresh token whose records refuse it - revoked, superseded or cut off - is not exchanged.
-    /// </summary>
     [Fact]
     public async Task ARefreshTokenItsRecordsRefuse_IsAnInvalidSubjectToken()
     {
@@ -145,11 +128,8 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// A public client's refresh token bound to no DPoP key must rotate (RFC 9700 section 2.2.2), and an exchange
-    /// issues no refresh token to rotate it into, so it is refused as a subject token, with invalid_request
-    /// (RFC 8693 section 2.2.2). A bound token of a public client, and a confidential client's token, are exchanged.
-    /// </summary>
+    // RFC 9700 section 2.2.2: an unbound public client's refresh token must rotate, and an exchange issues none, so
+    // it is invalid_request (RFC 8693 section 2.2.2)
     [Theory]
     [InlineData(ClientAuthenticationMethods.None, false, false)]
     [InlineData(ClientAuthenticationMethods.None, true, true)]
@@ -224,11 +204,6 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Equal(["pwd", "otp"], ctx.AuthenticationMethodReferences!);
     }
 
-    /// <summary>
-    /// The refresh token's own family travels into the exchange, so a token exchanged from it dies with that
-    /// family. A token carrying none answers none rather than an empty name, which would be a family of its own
-    /// for everything downstream.
-    /// </summary>
     [Theory]
     [InlineData("grant_of_this_lineage")]
     [InlineData(null)]
@@ -252,10 +227,6 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Equal(grantId, ctx.GrantId);
     }
 
-    /// <summary>
-    /// The refresh token's expiry reaches the context, because a token exchanged within its family must not
-    /// outlive it.
-    /// </summary>
     [Fact]
     public async Task ExpiryOfTheRefreshToken_ReachesTheContext()
     {
@@ -302,10 +273,7 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.NotSame(adNode, ctx.AuthorizationDetails);
     }
 
-    /// <summary>
-    /// A refresh token exists only for offline access, so one whose client is not allowed it, as when the host
-    /// withdrew the permission, ends the exchange before its grant is looked up, as it ends the refresh grant.
-    /// </summary>
+    // A refresh token exists only for offline access, so a withdrawn permission ends the exchange too
     [Fact]
     public async Task ClientNotAllowedOfflineAccess_Rejected()
     {
@@ -337,10 +305,6 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Contains("invalid", error.ErrorDescription, System.StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// A token presented as a refresh token is validated as exactly that type, and the refusal of another one
-    /// ends the exchange.
-    /// </summary>
     [Fact]
     public async Task WrongTypHeader_Rejected()
     {
@@ -374,10 +338,7 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Contains("does not refer", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Through the server's own reading of a refresh token, one that names no tenant, as every refresh token before 3.0,
-    /// is an invalid subject token and buys nothing: its grant is never looked up.
-    /// </summary>
+    // Refresh tokens issued before 3.0 name no tenant
     [Fact]
     public async Task ARefreshTokenNamingNoTenant_IsAnInvalidSubjectToken()
     {
@@ -404,10 +365,6 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// A refresh token the refresh grant would refuse because its session was revoked is not exchanged instead: the
-    /// resolver asks the session the same question.
-    /// </summary>
     [Fact]
     public async Task ARefreshTokenOfARevokedSession_IsRefused()
     {

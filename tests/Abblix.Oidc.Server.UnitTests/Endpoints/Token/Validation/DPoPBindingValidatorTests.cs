@@ -30,12 +30,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="DPoPBindingValidator"/>: the request against the key or certificate its grant was
-/// bound to. The proof itself, and the sender-constrained token a security profile demands, are judged by
-/// <see cref="DPoPTokenEndpointValidator"/>, so each context here carries the proof key that step would have
-/// left, or none when no proof was presented.
-/// </summary>
+// The proof is judged by DPoPTokenEndpointValidator, so each context carries the proof key that step would have left
 public class DPoPBindingValidatorTests
 {
     private const string ProofKeyThumbprint = "test-jkt-thumbprint";
@@ -79,9 +74,7 @@ public class DPoPBindingValidatorTests
     [Fact]
     public async Task ValidateAsync_CommittedButNoProof_ReturnsInvalidDPoPProof()
     {
-        // RFC 9449 section 10 carry-over: dpop_jkt was committed at /authorize but the client
-        // tries to redeem the auth code without a DPoP proof. This is the canonical
-        // attack window the carry-over closes.
+        // RFC 9449 section 10: dpop_jkt committed at /authorize, then the code redeemed without a DPoP proof
         var context = CreateContext(
             presentedThumbprint: null,
             committedThumbprint: "committed-thumbprint-from-authorize");
@@ -91,11 +84,8 @@ public class DPoPBindingValidatorTests
         AssertInvalidProof(error);
     }
 
-    /// <summary>
-    /// RFC 8705 section 4: a certificate-bound grant redeemed by a non-mTLS client that presents no certificate
-    /// must be rejected with invalid_grant - otherwise a stolen certificate-bound refresh token is
-    /// redeemable with no certificate at all.
-    /// </summary>
+    // RFC 8705 section 4: a certificate-bound grant redeemed with no certificate is refused, or a stolen
+    // certificate-bound refresh token would be redeemable without it
     [Fact]
     public async Task ValidateAsync_CertBoundGrant_NonMtlsClient_NoCertificate_ReturnsInvalidGrant()
     {
@@ -110,10 +100,6 @@ public class DPoPBindingValidatorTests
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
     }
 
-    /// <summary>
-    /// A non-mTLS client that re-presents the same certificate the grant is bound to passes the RFC 8705
-    /// section 4 binding check (and, with no DPoP proof required, the request is accepted).
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_CertBoundGrant_NonMtlsClient_MatchingCertificate_ReturnsNull()
     {
@@ -129,11 +115,8 @@ public class DPoPBindingValidatorTests
         Assert.Null(error);
     }
 
-    /// <summary>
-    /// A client that authenticates with mutual TLS is skipped: its authentication already proved
-    /// certificate possession on the connection, so the binding check does not additionally demand the
-    /// certificate be re-presented here.
-    /// </summary>
+    // Outside token exchange, a client authenticating with mutual TLS has already proved possession of the certificate
+    // on this connection, so the binding check does not ask for it again
     [Fact]
     public async Task ValidateAsync_CertBoundGrant_MutualTlsClient_NoCertificate_ReturnsNull()
     {

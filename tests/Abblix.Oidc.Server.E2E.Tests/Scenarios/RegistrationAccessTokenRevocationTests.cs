@@ -22,11 +22,7 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A registration access token carries no expiry, and it is revoked at the revocation endpoint by the client it
-/// manages: RFC 7009 section 2.1 has the token "not be used again after the revocation", so the client configuration
-/// endpoint refuses it from then on.
-/// </summary>
+// A registration access token carries no expiry; RFC 7009 section 2.1 has a revoked token "not be used again".
 public class RegistrationAccessTokenRevocationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -58,10 +54,7 @@ public class RegistrationAccessTokenRevocationTests(TestFactory factory) : TestB
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
     }
 
-    /// <summary>
-    /// An update gives the client a new token and refuses the one it replaced (RFC 7592 section 2.2), so the replaced
-    /// one is no longer valid and revoking it leaves the new one working.
-    /// </summary>
+    // RFC 7592 section 2.2: an update replaces the token, so revoking the replaced one leaves the current one working.
     [Fact]
     public async Task The_owner_revoking_a_replaced_registration_access_token_leaves_the_current_one_working()
     {
@@ -88,12 +81,8 @@ public class RegistrationAccessTokenRevocationTests(TestFactory factory) : TestB
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
     }
 
-    /// <summary>
-    /// RFC 7662 section 2.2 answers a token that "is not active" with active=false, and a registration access token is
-    /// active exactly while its registration still holds it (RFC 7592 section 5): so introspection judges it as the
-    /// client configuration endpoint does, live until it is revoked, replaced or its client deleted. The caller is a
-    /// protected resource allowed to introspect tokens of others, since a deleted client cannot authenticate itself.
-    /// </summary>
+    // Introspection judges the token as the client configuration endpoint does (RFC 7662 section 2.2, RFC 7592 section
+    // 5). The caller is a protected resource, since a deleted client cannot authenticate itself.
     [Theory]
     [InlineData(RegistrationEnd.None, true)]
     [InlineData(RegistrationEnd.Revoked, false)]
@@ -146,10 +135,7 @@ public class RegistrationAccessTokenRevocationTests(TestFactory factory) : TestB
 
     private sealed record Registration(string ClientId, string ClientSecret, string AccessToken, Uri ConfigurationUri);
 
-    /// <summary>
-    /// A client authenticating with its secret in the request body, so the revocation request names it as the test
-    /// clients are named.
-    /// </summary>
+    // The secret travels in the body, so the revocation request names the client as the test clients are named.
     private static JsonObject Metadata() => new()
     {
         [RequestMembers.RedirectUris] = new JsonArray(TestConstants.RedirectUri),
@@ -175,10 +161,6 @@ public class RegistrationAccessTokenRevocationTests(TestFactory factory) : TestB
             [ClientRequest.Parameters.ClientSecret] = clientSecret,
         });
 
-    /// <summary>
-    /// Sends a request to the client configuration endpoint with <paramref name="accessToken"/>: a read by default, an
-    /// update of the client <paramref name="clientId"/> names, or a deletion.
-    /// </summary>
     private static async Task<HttpResponseMessage> ReadAsync(
         HttpClient client,
         Uri configurationUri,

@@ -15,25 +15,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Configuration;
 
-/// <summary>
-/// What a host gets when it binds a configuration section that leaves a required setting out.
-/// </summary>
 public class PartialConfigurationTests
 {
-    /// <summary>
-    /// A verification URI that was never configured names itself when read.
-    /// </summary>
-    /// <remarks>
-    /// The C# <c>required</c> modifier is an obligation on an object initialiser and nothing more. The
-    /// configuration binder does not honour it, and for an absent reference-typed member it never calls the
-    /// setter at all - so a host that binds a partial section gets an options object the compiler believes
-    /// is complete. Before this was asserted here, the missing setting surfaced as an
-    /// ArgumentNullException out of a URI builder on every device authorization request, naming the
-    /// plumbing rather than the setting.
-    /// The instance is created the way the binder creates one, bypassing the initialiser, because that is
-    /// the only path on which this can happen. Writing the test with an object initialiser would not
-    /// compile without supplying the very value whose absence is under test.
-    /// </remarks>
+    // The binder does not honour C# required: for an absent member it never calls the setter, so the
+    // instance is created without the initialiser.
     [Fact]
     public void AVerificationUriLeftOutOfConfigurationNamesItself()
     {
@@ -42,21 +27,15 @@ public class PartialConfigurationTests
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                // A section that is present and plausible, and simply does not mention the URI. A typo in
-                // the key name reaches here identically, since unknown keys are dropped without a word.
-                // The other settings carry values because their setters validate, which is itself the
-                // contrast worth seeing: a bad value is caught where it is written, an absent one is not.
+                // A mistyped key reaches here too, since unknown keys are dropped. The other settings carry values
+                // because their setters validate.
                 ["DeviceCodeLength"] = "32",
                 ["UserCodeLength"] = "8",
             })
             .Build();
 
-        // The binder reads the property as well as writing it, so the refusal lands while the section is
-        // being bound rather than on the first request that needed the URI. That is the better end to fail
-        // at, and it is asserted here rather than assumed: a host learns at startup that its section is
-        // incomplete, with the setting named, instead of learning it from a request that blows up later.
-        // Wrapped by reflection on the way out of the binder, so the assertion reaches through it. What
-        // matters is the sentence a host reads, and it names the setting.
+        // The binder reads the property while binding, so a host learns at startup that the setting is missing;
+        // reflection wraps the refusal.
         var wrapped = Assert.Throws<TargetInvocationException>(() => configuration.Bind(options));
         var error = Assert.IsType<InvalidOperationException>(wrapped.InnerException);
         Assert.Contains(nameof(DeviceAuthorizationOptions.VerificationUri), error.Message, StringComparison.Ordinal);

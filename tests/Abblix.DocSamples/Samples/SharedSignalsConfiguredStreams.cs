@@ -19,9 +19,6 @@ using Abblix.SharedSignals.Transmitter;
 
 namespace Abblix.DocSamples.Samples;
 
-/// <summary>
-/// The compiled copy of the sample in the README of Abblix.Oidc.Server.SharedSignals that declares a tenant's streams.
-/// </summary>
 internal static class SharedSignalsConfiguredStreamsSample
 {
     internal static void Configure(WebApplicationBuilder builder, TenantDefinition acme)

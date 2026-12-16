@@ -12,11 +12,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// Two tenants each registering a client under the same id with a redirect address of its own: each request is
-/// served by the client of the tenant it is made at, so a service that kept the tenant of an earlier request would
-/// find the other tenant's client and refuse the address this one registered.
-/// </summary>
+// Each tenant's client has a redirect address of its own, so a service keeping an earlier request's tenant refuses it.
 public sealed class TenantOfEachRequestTests : IAsyncLifetime
 {
     private SignedInTenantsHost? _host;
@@ -38,10 +34,6 @@ public sealed class TenantOfEachRequestTests : IAsyncLifetime
 
     private static Uri RedirectOf(string tenantId) => new($"https://{tenantId}.client.example.com/callback");
 
-    /// <summary>
-    /// An authorization at one tenant and then at the other is each answered with a code at the address the client
-    /// of that tenant registered.
-    /// </summary>
     [Fact]
     public async Task AuthorizationsAtEachTenantInTurn_AreEachServedByThatTenantsClient()
     {

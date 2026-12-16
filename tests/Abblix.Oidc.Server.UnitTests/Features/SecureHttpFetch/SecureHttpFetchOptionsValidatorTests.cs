@@ -15,10 +15,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.SecureHttpFetch;
 
-/// <summary>
-/// Unit tests for <see cref="SecureHttpFetchOptionsValidator"/>, which refuses a named destination that
-/// would permit more than its text says.
-/// </summary>
 public class SecureHttpFetchOptionsValidatorTests
 {
     private static SecureHttpFetchOptionsValidator Validator => new();
@@ -72,10 +68,6 @@ public class SecureHttpFetchOptionsValidatorTests
         Assert.True(Succeeds());
     }
 
-    /// <summary>
-    /// The outbound proxy is judged by the one rule every setting naming a proxy is: a proxy the transport can
-    /// reach passes, credentials included, and one it cannot is refused.
-    /// </summary>
     [Theory]
     [InlineData("http://user:secret@proxy.example.com:3128", true)]
     [InlineData("socks5://proxy.example.com:1080", true)]
@@ -86,9 +78,6 @@ public class SecureHttpFetchOptionsValidatorTests
             succeeds,
             Validator.Validate(null, new SecureHttpFetchOptions { OutboundProxy = new Uri(proxy) }).Succeeded);
 
-    /// <summary>
-    /// A proxy no transport can use stops the host from starting, rather than failing the first fetch.
-    /// </summary>
     [Fact]
     public async System.Threading.Tasks.Task AnUnusableOutboundProxy_IsRefusedAtStartup()
     {

@@ -11,20 +11,12 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// A key is a protocol object other parties read member by member, so the options a host serializes its own
-/// payloads with must not reach it: not the host's converters, nor case-insensitive member names.
-/// </summary>
+// A key is a protocol object other parties read, so a host's serializer options must not reach it.
 public class JsonWebKeyHostOptionsTests
 {
-    /// <summary>
-    /// What ASP.NET Core and System.Net.Http.Json start from: member names matched without regard to case.
-    /// </summary>
+    // ASP.NET Core and System.Net.Http.Json start from these options, which ignore member name case.
     private static readonly JsonSerializerOptions WebOptions = new(JsonSerializerDefaults.Web);
 
-    /// <summary>
-    /// A host that rewrites every string it serializes.
-    /// </summary>
     private static readonly JsonSerializerOptions MarkingOptions = new()
     {
         Converters = { new MarkingStringConverter() },
@@ -87,10 +79,7 @@ public class JsonWebKeyHostOptionsTests
         Assert.Equal("a", key?.KeyId);
     }
 
-    /// <summary>
-    /// RFC 7517 section 4 lets a parser either refuse a duplicate member name or take its last value; refusing
-    /// leaves no two parties reading one key differently.
-    /// </summary>
+    // RFC 7517 section 4 allows refusing a duplicate member or taking the last; refusing leaves one reading.
     [Theory]
     [InlineData("""{"kty":"oct","kid":"a","kid":"b","k":"AQID"}""")]
     [InlineData("""{"kty":"oct","kty":"RSA","k":"AQID"}""")]
@@ -99,10 +88,7 @@ public class JsonWebKeyHostOptionsTests
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<JsonWebKey>(json, WebOptions));
     }
 
-    /// <summary>
-    /// A set naming its keys in another case has no keys member, and holds no keys, as its type says, rather than a
-    /// null array a caller would enumerate.
-    /// </summary>
+    // A missing keys member holds no keys, rather than a null array a caller would enumerate.
     [Theory]
     [InlineData("""{"KEYS":[{"kty":"oct","kid":"a","k":"AQID"}]}""")]
     [InlineData("""{}""")]
@@ -114,10 +100,7 @@ public class JsonWebKeyHostOptionsTests
         Assert.Empty(set.Keys);
     }
 
-    /// <summary>
-    /// RFC 7517 section 5 holds a JWK Set to the same rule as a key, for its keys member and for one it does not
-    /// know alike.
-    /// </summary>
+    // RFC 7517 section 5 applies the same rule to a JWK Set, for keys and for unknown members.
     [Theory]
     [InlineData("""{"keys":[],"keys":[{"kty":"oct","kid":"a","k":"AQID"}]}""")]
     [InlineData("""{"keys":[],"x":1,"x":2}""")]
@@ -137,9 +120,6 @@ public class JsonWebKeyHostOptionsTests
         Assert.Equal("a", Assert.Single(written.GetProperty("keys").EnumerateArray()).GetProperty("kid").GetString());
     }
 
-    /// <summary>
-    /// A host that registers the set converter among its own converters still reads and writes a set.
-    /// </summary>
     [Fact]
     public void AKeySet_RoundTrips_WhenTheHostRegistersTheConverterItself()
     {

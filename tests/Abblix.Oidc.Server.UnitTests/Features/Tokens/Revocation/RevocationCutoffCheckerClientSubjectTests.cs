@@ -28,10 +28,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Revocation;
 
-/// <summary>
-/// The token half of a cutoff recorded against one end user at one client: a token that client holds for them,
-/// issued before the cutoff, is refused, while their tokens at other clients and tokens naming no client are not.
-/// </summary>
 public class RevocationCutoffCheckerClientSubjectTests
 {
     private const string Subject = "user_42";
@@ -104,9 +100,6 @@ public class RevocationCutoffCheckerClientSubjectTests
         Assert.Null(await Checker().CheckAsync(SingleIssuer.Tenant, _clients.Object, Token(ClientId)));
     }
 
-    /// <summary>
-    /// An ID token names its client only as its audience, and is measured against the cutoff at that client.
-    /// </summary>
     [Fact]
     public async Task AnIdTokenOfTheClient_IsMeasuredByItsAudience()
     {
@@ -119,10 +112,6 @@ public class RevocationCutoffCheckerClientSubjectTests
         Assert.Equal(JwtError.TokenRevoked, error?.Error);
     }
 
-    /// <summary>
-    /// A pairwise client's token carries a pseudonym, while the host revokes the subject it knows the end user by:
-    /// the pseudonym is opened first, so the cutoff at that client reaches the token.
-    /// </summary>
     [Fact]
     public async Task APairwiseClientsToken_IsMeasuredByTheSubjectBehindItsPseudonym()
     {
@@ -143,11 +132,7 @@ public class RevocationCutoffCheckerClientSubjectTests
         Assert.Equal(JwtError.TokenRevoked, error?.Error);
     }
 
-    /// <summary>
-    /// A grant the end user approved before the cutoff at its client is refused at redemption, one approved after it
-    /// is not, and one carrying no approval moment is measured against its session's authentication. A grant approved
-    /// within the token side's clock tolerance after the cutoff is refused too, since its node's clock may run ahead.
-    /// </summary>
+    // A grant approved within the clock tolerance after the cutoff is refused: its node's clock may run ahead.
     [Theory]
     [InlineData(-600, null, true)]
     [InlineData(600, null, false)]

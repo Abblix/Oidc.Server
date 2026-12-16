@@ -40,17 +40,8 @@ using RegistrationParameters = Abblix.Oidc.Server.Model.ClientRegistrationReques
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// FAPI 2.0 Security Profile section 5.3.2.1 and FAPI 1.0 Part 2 section 5.2.2 have the server "only issue
-/// sender-constrained access tokens", and the FAPI CIBA profile section 5.2.2 has it "not support CIBA push mode": a
-/// push mode client is handed its tokens in a request the server sends to it, with no token request to bind them to.
-/// The host enables every delivery mode, so the push mode is one the server supports and its refusal at the tenant
-/// held to FAPI 2.0 is the profile's: the tenant holding its clients to no profile serves the same client.
-/// </summary>
-/// <remarks>
-/// The push mode client reaches the FAPI 2.0 tenant the way a stored registration does, added after the server starts,
-/// as one registered while no profile was in force: a tenant declaring it does not start.
-/// </remarks>
+// FAPI CIBA section 5.2.2 forbids push mode, whose tokens no token request binds. The push client is added after
+// startup, as a stored registration is, because a tenant declaring it does not start.
 public sealed class FapiCibaPushModeTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -152,10 +143,7 @@ public sealed class FapiCibaPushModeTests : IAsyncLifetime
             await _app.DisposeAsync();
     }
 
-    /// <summary>
-    /// A CIBA client in <paramref name="deliveryMode"/>, authenticating with a private key JWT and signing its ID tokens
-    /// PS256, so that the only part of it the FAPI 2.0 profile can refuse is its delivery mode.
-    /// </summary>
+    // Everything about this client is admitted by FAPI 2.0 except, for push, its delivery mode.
     private static ClientInfo CibaClient(string clientId, string deliveryMode) => new(clientId)
     {
         TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
@@ -168,12 +156,8 @@ public sealed class FapiCibaPushModeTests : IAsyncLifetime
         AuthorizationSignedResponseAlgorithm = SigningAlgorithms.PS256,
     };
 
-    /// <summary>
-    /// The push mode client starts a backchannel authentication at the tenant held to no profile and is refused at the
-    /// one held to FAPI 2.0, where it does not authenticate: invalid_client, as for any stored client the profile does
-    /// not admit, so no request of it is stored and no token is ever pushed to it. The ping mode client of the FAPI 2.0
-    /// tenant starts one, so the refusal is its delivery mode's and not its authentication or algorithms.
-    /// </summary>
+    // Ping is the control, so the push refusal is the delivery mode's. The push client does not authenticate at the
+    // FAPI 2.0 tenant at all, so no request of it is stored and nothing is ever pushed.
     [Theory]
     [InlineData(Globex, PushClientId, HttpStatusCode.OK, null)]
     [InlineData(Acme, PushClientId, HttpStatusCode.Unauthorized, ErrorCodes.InvalidClient)]
@@ -198,10 +182,7 @@ public sealed class FapiCibaPushModeTests : IAsyncLifetime
         Assert.Equal(expectedError, JsonNode.Parse(body)![ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// The discovery document lists the push mode where a client can use it: at the tenant holding its clients to no
-    /// profile and not at the one held to FAPI 2.0 (CIBA Core 1.0 section 4: "one or more of" the modes).
-    /// </summary>
+    // CIBA Core 1.0 section 4 has the discovery document list "one or more of" the modes.
     [Theory]
     [InlineData(Globex, true)]
     [InlineData(Acme, false)]
@@ -218,11 +199,6 @@ public sealed class FapiCibaPushModeTests : IAsyncLifetime
         Assert.Equal(listed, deliveryModes.Contains(BackchannelTokenDeliveryModes.Push));
     }
 
-    /// <summary>
-    /// A CIBA registration in the push mode is refused at the FAPI 2.0 tenant with invalid_client_metadata (RFC 7591
-    /// section 3.2.2) and registered there in the ping mode; at the tenant holding its clients to no profile it is
-    /// registered as it stands.
-    /// </summary>
     [Theory]
     [InlineData(Acme, BackchannelTokenDeliveryModes.Push, HttpStatusCode.BadRequest)]
     [InlineData(Acme, BackchannelTokenDeliveryModes.Ping, HttpStatusCode.Created)]
@@ -253,10 +229,7 @@ public sealed class FapiCibaPushModeTests : IAsyncLifetime
             Assert.Equal(ErrorCodes.InvalidClientMetadata, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// A private key JWT <paramref name="clientId"/> authenticates with at <paramref name="issuer"/>, naming it as the
-    /// audience as a string, which FAPI 2.0 section 5.3.2.1 requires.
-    /// </summary>
+    // FAPI 2.0 Security Profile section 5.3.2.1 requires the assertion's aud to be the issuer as a string.
     private async Task<string> AssertionAsync(string issuer, string clientId)
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -277,9 +250,6 @@ public sealed class FapiCibaPushModeTests : IAsyncLifetime
             ClientKey);
     }
 
-    /// <summary>
-    /// The end user's device, reached at once.
-    /// </summary>
     private sealed class ReachableUserDeviceHandler(TimeProvider clock) : IUserDeviceAuthenticationHandler
     {
         public Task<Result<AuthSession, OidcError>> InitiateAuthenticationAsync(

@@ -14,15 +14,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 9396 Rich Authorization Requests end-to-end against the test OIDC provider:
-/// authorization_details round-trip (byte-exact echo, member order, id_token toggle)
-/// and validation/rejection (allowlist enforcement, missing required members). Each
-/// test drives the full HTTP flow as a real RP - no internal-API shortcuts - and
-/// asserts on the wire shape of what crosses the boundary. Discovery/DCR/introspection
-/// metadata lives in <see cref="RarMetadataTests"/> and consent narrowing in
-/// <see cref="RarConsentTests"/>; the three share <see cref="RarTestBase"/>.
-/// </summary>
 public class RichAuthorizationRequestsTests(TestFactory factory) : RarTestBase(factory)
 {
     private const string MultiEntryWireJson =
@@ -45,7 +36,6 @@ public class RichAuthorizationRequestsTests(TestFactory factory) : RarTestBase(f
         var echoed = (tokenResponse[TokenResponse.Parameters.AuthorizationDetails] as JsonArray)!;
         Assert.Equal(PaymentInitiationWireJson, echoed.ToJsonString());
 
-        // Access token carries the claim byte-exact
         var payload = DecodeJwtPayload(tokenResponse[TokenResponse.Parameters.AccessToken]!.GetValue<string>());
         var claim = (payload[IanaClaimTypes.AuthorizationDetails] as JsonArray)!;
         Assert.Equal(PaymentInitiationWireJson, claim.ToJsonString());

@@ -11,7 +11,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios.HostIsolation;
 
-/// <summary>A controller the host declares itself, which only the host isolation tests map.</summary>
 [ApiController]
 [Route(ItemsPath)]
 public sealed class HostController : ControllerBase

@@ -11,23 +11,13 @@ using Xunit;
 
 namespace Abblix.Oidc.UnitTests;
 
-/// <summary>
-/// Tests the accessors for the claims that bind an ID token to what was issued alongside it.
-/// </summary>
-/// <remarks>
-/// These two claims are how a relying party detects a substitution: <c>at_hash</c> catches an access token
-/// swapped for another, <c>c_hash</c> catches an authorization code swapped in the front channel. Reading
-/// them through a typed accessor rather than a string literal is what keeps a typo from silently turning a
-/// check into a no-op, since a misspelled claim name simply reads as absent.
-/// </remarks>
+// A relying party detects a swapped access token or code by at_hash and c_hash. A misspelled claim name reads
+// as absent, silently turning that check into a no-op.
 public class TokenBindingClaimsTests
 {
     private const string AccessTokenHashValue = "access-token-hash";
     private const string CodeHashValue = "code-hash";
 
-    /// <summary>
-    /// The access-token hash round-trips through the accessor.
-    /// </summary>
     [Fact]
     public void AccessTokenHashRoundTrips()
     {
@@ -36,9 +26,6 @@ public class TokenBindingClaimsTests
         Assert.Equal(AccessTokenHashValue, payload.AccessTokenHash);
     }
 
-    /// <summary>
-    /// The code hash round-trips through the accessor.
-    /// </summary>
     [Fact]
     public void CodeHashRoundTrips()
     {
@@ -47,10 +34,6 @@ public class TokenBindingClaimsTests
         Assert.Equal(CodeHashValue, payload.CodeHash);
     }
 
-    /// <summary>
-    /// The accessors write the wire names the specification defines, not the property names. A relying party
-    /// reads what the provider wrote, so the two have to agree exactly.
-    /// </summary>
     [Fact]
     public void TheAccessorsUseTheWireNames()
     {
@@ -66,10 +49,7 @@ public class TokenBindingClaimsTests
         Assert.Equal(CodeHashValue, (string?)json[IanaClaimTypes.CHash]);
     }
 
-    /// <summary>
-    /// A token carrying neither claim reads as absent rather than empty, so a caller can tell "the provider
-    /// did not bind this" from "the provider bound it to nothing".
-    /// </summary>
+    // Absent rather than empty, so a caller can tell "did not bind this" from "bound it to nothing".
     [Fact]
     public void AbsentClaimsReadAsNull()
     {
@@ -79,10 +59,7 @@ public class TokenBindingClaimsTests
         Assert.Null(payload.CodeHash);
     }
 
-    /// <summary>
-    /// The two claims are independent: writing one leaves the other absent. They are set at different points
-    /// of different flows, so a payload carrying only one of them is normal.
-    /// </summary>
+    // The two are set at different points of different flows, so a payload carrying only one is normal.
     [Fact]
     public void TheClaimsAreIndependent()
     {

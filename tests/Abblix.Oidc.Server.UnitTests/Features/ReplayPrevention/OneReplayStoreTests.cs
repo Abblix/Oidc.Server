@@ -26,20 +26,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ReplayPrevention;
 
-/// <summary>
-/// A host running the server and a receiver of security event tokens beside it reserves in one store under one
-/// prefix, whichever of the two it registers first.
-/// </summary>
-/// <remarks>
-/// When the order decided the store, a host that swapped the two calls between deployments moved every reservation
-/// to the other prefix, where a token the previous instances had refused passed as fresh.
-/// </remarks>
+// If registration order chose the store, swapping the calls between deployments would move reservations to another
+// prefix, where a token refused before passes as fresh
 public class OneReplayStoreTests
 {
-    /// <summary>
-    /// The prefix of every reservation, as the store writes it into the host's cache. Its text is what instances of
-    /// two releases share during a rolling upgrade, so it is stated here rather than read from the code.
-    /// </summary>
+    // Instances of two releases share this text during a rolling upgrade, so it is stated here, not read from the code
     private const string Prefix = "Abblix.Oidc.Server.Features.ReplayPrevention:";
 
     private const string Identifier = "a-token-id";
@@ -73,9 +64,6 @@ public class OneReplayStoreTests
             provider.GetRequiredKeyedService<IReplayCache>(TenantServiceKeys.Shared));
     }
 
-    /// <summary>
-    /// A receiver without the server keeps the store over the host's cache.
-    /// </summary>
     [Fact]
     public void AReceiverWithoutTheServer_KeepsTheDistributedStore()
     {
@@ -87,10 +75,6 @@ public class OneReplayStoreTests
         Assert.IsType<DistributedReplayCache>(provider.GetRequiredService<IReplayCache>());
     }
 
-    /// <summary>
-    /// A host's own store registered without a key before the server serves, whether a receiver registered the
-    /// library's store before it, after it or not at all.
-    /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData(Order.ReceiverFirst)]
@@ -120,10 +104,6 @@ public class OneReplayStoreTests
         Assert.Empty(cache.Written);
     }
 
-    /// <summary>
-    /// A receiver's store the host decorated before the server is the host's own: the server's reservations stay
-    /// in it, through the host's decoration, and none reaches the entity storage.
-    /// </summary>
     [Fact]
     public async Task AReceiversStoreTheHostDecorated_IsKept()
     {
@@ -146,10 +126,6 @@ public class OneReplayStoreTests
         Assert.Empty(storage.Claimed);
     }
 
-    /// <summary>
-    /// The host's entity storage keeps the reservations, whether it is registered under the shared key or without
-    /// one, before the server or after it.
-    /// </summary>
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -187,11 +163,6 @@ public class OneReplayStoreTests
         }
     }
 
-    /// <summary>
-    /// An instance reserving through the store over the host's cache and one reserving through the server's store
-    /// over the shipped entity storage on that cache each refuse what the other reserved, and an identifier one of
-    /// them gives back is fresh to the other.
-    /// </summary>
     [Fact]
     public async Task TheDistributedStore_AndTheServersStore_ReadEachOthersReservations()
     {
@@ -215,10 +186,6 @@ public class OneReplayStoreTests
         Assert.True(await distributed.TryReserveAsync("reserved-by-the-distributed", expiresAt, ct));
     }
 
-    /// <summary>
-    /// The host's own store under the shared key serves in every order of the three registrations, a receiver's
-    /// first included, which is the order where it used to be passed over.
-    /// </summary>
     [Theory]
     [InlineData(Order.ReceiverFirst, true)]
     [InlineData(Order.ReceiverFirst, false)]
@@ -276,7 +243,6 @@ public class OneReplayStoreTests
         }
     }
 
-    /// <summary>The in-memory cache, recording the key of every entry written to it.</summary>
     private sealed class RecordingCache : IDistributedCache
     {
         private readonly MemoryDistributedCache _inner = new(Options.Create(new MemoryDistributedCacheOptions()));
@@ -326,7 +292,6 @@ public class OneReplayStoreTests
         }
     }
 
-    /// <summary>A host's policy over the store it decorates, recording what passed through it.</summary>
     private sealed class HostPolicy(IReplayCache inner) : IReplayCache
     {
         private readonly List<string> _reserved = [];
@@ -355,7 +320,6 @@ public class OneReplayStoreTests
             => inner.ReleaseAsync(identifier, cancellationToken);
     }
 
-    /// <summary>A host's own store, recording what it was asked to reserve.</summary>
     private sealed class CountingStore : IReplayCache
     {
         private readonly List<string> _reserved = [];

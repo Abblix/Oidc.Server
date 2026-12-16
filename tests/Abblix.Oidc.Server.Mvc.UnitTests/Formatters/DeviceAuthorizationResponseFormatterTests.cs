@@ -17,10 +17,6 @@ using CoreResponse = Abblix.Oidc.Server.Model.DeviceAuthorizationResponse;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
-/// <summary>
-/// Unit tests for <see cref="DeviceAuthorizationResponseFormatter"/>: the RFC 8628 section 3.2 response goes out
-/// as the endpoint's processor completed it, the verification pages included.
-/// </summary>
 public class DeviceAuthorizationResponseFormatterTests
 {
     [Fact]

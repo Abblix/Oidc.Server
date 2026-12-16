@@ -18,12 +18,7 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Formatters;
 
-/// <summary>
-/// The one door to <see cref="IJsonWebTokenCreator"/> for what this server signs or encrypts. FAPI 1.0 Part 2 section
-/// 8.6: "For JWS, both clients and authorization servers shall use PS256 or ES256 algorithms"; section 8.6.1: "For JWE,
-/// both clients and authorization servers shall not use the RSA1_5 algorithm"; FAPI 2.0 section 5.4.1 "when creating
-/// or processing JWTs". It judges the algorithm finally handed to the creator, whichever path chose it.
-/// </summary>
+// FAPI 1.0 Part 2 sections 8.6 and 8.6.1 and FAPI 2.0 section 5.4.1 judge the algorithm finally used.
 public class ProfiledJwtIssuerTests
 {
     private static readonly SecurityProfileRequirements Fapi1 =
@@ -80,10 +75,7 @@ public class ProfiledJwtIssuerTests
             await Assert.ThrowsAsync<AlgorithmRefusedByProfileException>(issue);
     }
 
-    /// <summary>
-    /// A refusal names what it refused, and for a key management algorithm the key it would have encrypted to, so a
-    /// path that took the algorithm from a key a party published can tell that party's refusal from the server's.
-    /// </summary>
+    // The key is named so a caller can tell a refusal of a party's published key from one of the server's.
     [Fact]
     public async Task ARefusal_NamesTheAlgorithmAndTheKey()
     {
@@ -101,9 +93,6 @@ public class ProfiledJwtIssuerTests
         Assert.Null(signing.EncryptionKey);
     }
 
-    /// <summary>
-    /// Nothing is issued against the profile: the creator is not reached.
-    /// </summary>
     [Fact]
     public async Task ARefusal_NeverReachesTheCreator()
     {
@@ -119,9 +108,6 @@ public class ProfiledJwtIssuerTests
             Times.Never);
     }
 
-    /// <summary>
-    /// A tenant held to no profile is issued what it always was.
-    /// </summary>
     [Fact]
     public async Task WithoutAProfile_EveryAlgorithmIsIssued()
     {
@@ -137,11 +123,6 @@ public class ProfiledJwtIssuerTests
                 EncryptionAlgorithms.KeyManagement.Rsa1_5));
     }
 
-    /// <summary>
-    /// A claims set encrypted without a signature is an unsigned token, which FAPI 1.0 Part 2 section 8.6 does not admit
-    /// ("shall use PS256 or ES256 algorithms"): it is refused under the profile before the creator is reached, and
-    /// issued without one.
-    /// </summary>
     [Fact]
     public async Task AnUnsignedClaimsSet_IsRefusedUnderTheProfile()
     {

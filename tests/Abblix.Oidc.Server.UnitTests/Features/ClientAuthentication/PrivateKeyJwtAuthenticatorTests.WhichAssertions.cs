@@ -21,8 +21,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-// Which assertions private_key_jwt reads: those signed with its own algorithms, a JWE, and those signed with no
-// method's algorithm; one signed with an HS algorithm is client_secret_jwt's, passed over as presenting nothing
+// An HS-signed assertion belongs to client_secret_jwt, so private_key_jwt passes it over as presenting nothing
 public partial class PrivateKeyJwtAuthenticatorTests
 {
     [Theory]

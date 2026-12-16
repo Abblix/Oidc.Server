@@ -13,14 +13,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>What a single log write carried.</summary>
-/// <remarks>
-/// The EXCEPTION is kept as well as the formatted message, because they are two channels and a sink
-/// renders both. A recorder that kept only the message made every assertion about what a log line does
-/// NOT contain blind to whatever the exception carried - and a store's own fault routinely quotes the
-/// key it failed on. The named values are kept for the same reason: they are the third channel, and the
-/// one a structured sink writes.
-/// </remarks>
+// The exception and the named values are kept too: a sink renders each, and a store's fault often quotes the key it
+// failed on, which an assertion reading only the message would miss
 internal sealed record LogRecord(
     LogLevel Level,
     EventId EventId,
@@ -28,26 +22,12 @@ internal sealed record LogRecord(
     Exception? Exception = null,
     IReadOnlyList<KeyValuePair<string, object?>>? State = null)
 {
-    /// <summary>
-    /// What the record carries under one of its named values, or null when it carries none of that name.
-    /// </summary>
-    /// <remarks>
-    /// A name read here is the one a structured sink writes, which the formatted message cannot tell from
-    /// the same text arriving in another field.
-    /// </remarks>
+    // The name a structured sink writes, which the formatted message cannot tell from the same text in another field
     public object? Value(string name)
         => State?.FirstOrDefault(pair => pair.Key == name).Value;
 }
 
-/// <summary>
-/// A factory whose loggers keep what was written, so a test can assert on the record itself.
-/// </summary>
-/// <remarks>
-/// Shared because a record is the only observable a decision taken in a log leaves behind. Where the
-/// product reports rather than returns - a license limit refused, a license expired - asserting that the
-/// decision happened means asserting the write, and a test without a recorder can only observe silence,
-/// which is what an unreported decision looks like too.
-/// </remarks>
+// A decision reported rather than returned, like a refused license limit, is observable only as a log record
 internal sealed class RecordingLoggerFactory : ILoggerFactory
 {
     public List<LogRecord> Entries { get; } = [];

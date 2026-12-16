@@ -10,10 +10,7 @@ using Xunit;
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// Both edges of every range <see cref="PrivateNetworks.IsPrivateOrReservedAddress"/> refuses: the first and
-/// last address inside, and the neighbours just outside, so a range drawn one bit too wide or too narrow fails.
-/// </summary>
+// Ranges are probed on both edges and just outside, so a range drawn one bit too wide or too narrow fails.
 public class PrivateNetworksTests
 {
     [Theory]
@@ -174,10 +171,8 @@ public class PrivateNetworksTests
     public void IPv6Address_IsJudgedByItsRange(string address, bool expected)
         => Assert.Equal(expected, PrivateNetworks.IsPrivateOrReservedAddress(IPAddress.Parse(address)));
 
-    /// <summary>
-    /// The registry reading of RFC 6890 refuses every block it lists, the NAT64 prefix and the IPv4-mapped block
-    /// whatever they carry, and is otherwise the same judgement.
-    /// </summary>
+    // The registry reading of RFC 6890 refuses the NAT64 prefix and the IPv4-mapped block whatever address they
+    // carry, and otherwise judges the same.
     [Theory]
     [InlineData("64:ff9b::808:808", true)]
     [InlineData("64:ff9b::a00:1", true)]
@@ -190,10 +185,7 @@ public class PrivateNetworksTests
     public void ASpecialPurposeAddress_IsEveryBlockOfTheRegistry(string address, bool expected)
         => Assert.Equal(expected, PrivateNetworks.IsSpecialPurposeAddress(IPAddress.Parse(address)));
 
-    /// <summary>
-    /// Loopback as written is 127.0.0.0/8 and ::1; a mapped or NAT64 form of it is a block of its own, and so is no
-    /// other special-purpose address.
-    /// </summary>
+    // Loopback as written is 127.0.0.0/8 and ::1: a mapped or NAT64 form of it is a block of its own.
     [Theory]
     [InlineData("127.0.0.1", true)]
     [InlineData("127.255.255.254", true)]
@@ -207,9 +199,6 @@ public class PrivateNetworksTests
     public void ALoopbackAddress_IsOneAsWritten(string address, bool expected)
         => Assert.Equal(expected, PrivateNetworks.IsLoopbackAddress(IPAddress.Parse(address)));
 
-    /// <summary>
-    /// The rule a fetch reaching loopback is held to refuses what the registry reading refuses, loopback aside.
-    /// </summary>
     [Theory]
     [InlineData("127.0.0.1", false)]
     [InlineData("::1", false)]

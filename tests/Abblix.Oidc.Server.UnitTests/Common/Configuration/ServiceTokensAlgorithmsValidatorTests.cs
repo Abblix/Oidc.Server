@@ -13,11 +13,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// Verifies that <see cref="ServiceTokensAlgorithmsValidator"/> accepts a configuration whose service-token
-/// signing and encryption algorithms are among the registered ones, and rejects one that names an algorithm
-/// no registered signer or encryptor can produce.
-/// </summary>
 public class ServiceTokensAlgorithmsValidatorTests
 {
     private static readonly string[] RegisteredSigningAlgorithms =
@@ -37,10 +32,6 @@ public class ServiceTokensAlgorithmsValidatorTests
         _validator = new ServiceTokensAlgorithmsValidator(jwtCreator.Object);
     }
 
-    /// <summary>
-    /// The shipped defaults sign every service token with RS256 (a registered algorithm) and encrypt none,
-    /// so a stock configuration validates.
-    /// </summary>
     [Fact]
     public void Validate_DefaultOptions_Succeeds()
     {
@@ -49,10 +40,6 @@ public class ServiceTokensAlgorithmsValidatorTests
         Assert.True(result.Succeeded, string.Join("; ", result.Failures ?? []));
     }
 
-    /// <summary>
-    /// A signing algorithm no registered signer can produce must be rejected at startup rather than failing
-    /// per-request at issuance.
-    /// </summary>
     [Fact]
     public void Validate_UnknownSigningAlgorithm_Fails()
     {
@@ -65,9 +52,6 @@ public class ServiceTokensAlgorithmsValidatorTests
         Assert.Contains(result.Failures, f => f.Contains("AccessToken.Signing.Algorithm"));
     }
 
-    /// <summary>
-    /// A key-management algorithm no registered encryptor can produce must be rejected at startup.
-    /// </summary>
     [Fact]
     public void Validate_UnknownEncryptionAlgorithm_Fails()
     {
@@ -80,10 +64,6 @@ public class ServiceTokensAlgorithmsValidatorTests
         Assert.Contains(result.Failures, f => f.Contains("RefreshToken.Encryption.Algorithm"));
     }
 
-    /// <summary>
-    /// A configuration whose signing and encryption algorithms are both registered validates, including a
-    /// derive-from-key encryption block that leaves the algorithm unset.
-    /// </summary>
     [Fact]
     public void Validate_RegisteredExplicitAlgorithms_Succeeds()
     {
@@ -93,18 +73,16 @@ public class ServiceTokensAlgorithmsValidatorTests
         {
             Algorithm = EncryptionAlgorithms.KeyManagement.RsaOaep256,
         };
-        options.ServiceTokens.RefreshToken.Encryption = new JwtEncryptionSettings(); // derive-from-key, Algorithm null
+        // No Algorithm: it is derived from the key
+        options.ServiceTokens.RefreshToken.Encryption = new JwtEncryptionSettings();
 
         var result = _validator.Validate(null, options);
 
         Assert.True(result.Succeeded, string.Join("; ", result.Failures ?? []));
     }
 
-    /// <summary>
-    /// Whether a key exists to encrypt with is a question about each tenant, answered by
-    /// <see cref="ServiceTokenEncryptionKeysCheck"/>; this validator judges the algorithms alone, so a host that
-    /// asks for encryption still validates here.
-    /// </summary>
+    // Whether a key exists is a question about each tenant, answered by
+    // ServiceTokenEncryptionKeysCheck.
     [Fact]
     public void Validate_EncryptRequired_IsNotJudgedHere()
     {

@@ -17,18 +17,8 @@ using CodeResponse = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.Autho
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A token request whose scopes all fall away when the token is narrowed to the resource it names. RFC 6749 section
-/// 5.1 lets an absent scope in the response mean "as requested", so a client that named scopes is refused with
-/// invalid_scope (section 5.2), while a client that named none, and was served its default, asked for nothing and
-/// is issued a token with no scope.
-/// </summary>
-/// <remarks>
-/// The client's default scope is one only the first resource declares; the grant holds both resources, and the
-/// token is asked for the second one, so narrowing leaves the token no scope either way. Each case runs sent by value
-/// and pushed, since a pushed request is validated, stored and read back before the code is issued, and whether the
-/// client named a scope has to survive that.
-/// </remarks>
+// RFC 6749 section 5.1 lets an absent scope mean "as requested": a client that named scopes is refused invalid_scope
+// (section 5.2), one served its default gets a token with none. A pushed request must not lose which it was.
 public class ScopeNarrowedAwayTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

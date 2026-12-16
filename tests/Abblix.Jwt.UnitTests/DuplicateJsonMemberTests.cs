@@ -12,17 +12,8 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// A JWT whose header or payload repeats a member name must come back as a validation failure,
-/// the same as any other malformed token.
-/// </summary>
-/// <remarks>
-/// RFC 7519 Section 4 and RFC 7515 Section 4 leave the recipient a choice: reject duplicates, or use a parser that
-/// keeps the lexically last one. What is not on the menu is the third outcome, which is what a lazy parser
-/// produces - the parse reports success and the duplicate surfaces much later, as an exception of an unrelated
-/// type, from whichever property the caller happens to read first. The token is attacker-supplied, so that
-/// exception escapes on a path an attacker chooses.
-/// </remarks>
+// RFC 7515 and RFC 7519 section 4 let a recipient reject duplicate names or keep the last one.
+// A lazy parser does neither: it succeeds, then throws from whichever property is read first.
 public class DuplicateJsonMemberTests
 {
     private static readonly JsonWebKey SigningKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
@@ -62,10 +53,6 @@ public class DuplicateJsonMemberTests
 
     private const string ValidPayload = """{"iss":"https://issuer.example.com","aud":"a","sub":"user"}""";
 
-    /// <summary>
-    /// A repeated claim name. The first read of any claim is what trips it, so the failure lands on
-    /// whichever property the pipeline happens to touch first rather than at the parse.
-    /// </summary>
     [Fact]
     public async Task DuplicateClaimName_FailsValidation_WithoutThrowing()
     {
@@ -77,10 +64,6 @@ public class DuplicateJsonMemberTests
         Assert.Equal(JwtError.MalformedToken, error.Error);
     }
 
-    /// <summary>
-    /// The same in the JOSE header, where the first read is <c>alg</c> - so this one trips earlier
-    /// than the payload case and on a different property.
-    /// </summary>
     [Fact]
     public async Task DuplicateHeaderParameter_FailsValidation_WithoutThrowing()
     {
@@ -92,11 +75,7 @@ public class DuplicateJsonMemberTests
         Assert.Equal(JwtError.MalformedToken, error.Error);
     }
 
-    /// <summary>
-    /// A duplicate nested inside a structured claim. Nothing reads it during validation, so it survives
-    /// the pipeline and detonates in the consumer instead - the confirmation claim carries the DPoP
-    /// thumbprint, which a caller does read.
-    /// </summary>
+    // Nothing in validation reads a nested claim, so its duplicate would surface only in the consumer.
     [Fact]
     public async Task DuplicateMemberInsideStructuredClaim_FailsValidation_WithoutThrowing()
     {
@@ -108,11 +87,7 @@ public class DuplicateJsonMemberTests
         Assert.Equal(JwtError.MalformedToken, error.Error);
     }
 
-    /// <summary>
-    /// RFC 7516 section 5.2, step 4: "During this step, verify that the resulting JOSE Header does not contain
-    /// duplicate Header Parameter names." A repeated member of a JWE protected header, at the top level or inside a
-    /// structured parameter, is refused before any key is tried.
-    /// </summary>
+    // RFC 7516 section 5.2 step 4: a JOSE header with duplicate names is refused before any key is tried.
     [Theory]
     [InlineData("""{"alg":"dir","enc":"A128GCM","enc":"A256GCM"}""")]
     [InlineData("""{"alg":"ECDH-ES","enc":"A128GCM","epk":{"kty":"EC","crv":"P-256","x":"AAA","x":"BBB","y":"CCC"}}""")]
@@ -139,10 +114,7 @@ public class DuplicateJsonMemberTests
         Assert.Equal(0, keysRead);
     }
 
-    /// <summary>
-    /// The control: the same shapes without duplicates still validate, so the guard rejects repetition
-    /// rather than anything structural it happens to sit next to.
-    /// </summary>
+    // The control: the same shapes without duplicates validate, so the guard rejects repetition alone.
     [Fact]
     public async Task NoDuplicates_StillValidates()
     {

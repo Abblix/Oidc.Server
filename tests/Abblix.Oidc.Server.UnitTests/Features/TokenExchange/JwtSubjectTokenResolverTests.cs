@@ -24,20 +24,14 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.TokenExchange;
 
-/// <summary>
-/// Unit tests for <see cref="JwtSubjectTokenResolver"/> -- the RFC 8693 subject_token resolver
-/// for JWT-formatted tokens (access_token / id_token / jwt URIs).
-/// </summary>
 public class JwtSubjectTokenResolverTests
 {
-    /// <summary>The client requesting the exchange.</summary>
     private static readonly ClientInfo Requester = new("requester");
 
     private const string TokenWire = "header.payload.signature";
 
-    // RFC 8693 subject tokens are not minted for this AS, so the resolver must validate them with
-    // the audience constraint dropped (signature + issuer + lifetime only). Strict mocks assert
-    // this exact option set -- a regression that re-enables audience validation fails to match.
+    // RFC 8693 subject tokens are not minted for this AS, so validation drops the audience constraint.
+    // The strict mocks match this exact option set.
     private const ValidationOptions SubjectTokenValidation =
         ValidationOptions.Default & ~ValidationOptions.RequireValidAudience;
 
@@ -48,9 +42,8 @@ public class JwtSubjectTokenResolverTests
 
     public JwtSubjectTokenResolverTests()
     {
-        // These tests cover public/plain subject tokens, whose client either is unnamed or is not pairwise, so
-        // opening 'sub' leaves it as it is. Every named client is found as a public one; a converter with no pairwise
-        // settings keeps these tests decoupled from licensing.
+        // Every named client is found as a public one, and a converter with no pairwise settings keeps these tests
+        // decoupled from licensing
         _clientInfoProvider
             .Setup(p => p.FindClientAsync(TestTenant.Matched, It.IsAny<string>()))
             .ReturnsAsync((TenantDefinition _, string clientId) => new ClientInfo(clientId));
@@ -81,10 +74,6 @@ public class JwtSubjectTokenResolverTests
         Assert.Equal(["pwd", "otp"], ctx.AuthenticationMethodReferences!);
     }
 
-    /// <summary>
-    /// A token whose scope claim holds no scope answers an empty scope, which bounds an exchange, while a token
-    /// carrying no scope claim answers none, which leaves it unbounded.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -104,11 +93,7 @@ public class JwtSubjectTokenResolverTests
         Assert.Empty(ctx.Scope ?? []);
     }
 
-    /// <summary>
-    /// The family the presented token carries travels into the exchange, so a token exchanged from it dies with
-    /// that family. A token carrying none answers none rather than an empty name, which would be a family of its
-    /// own for everything downstream.
-    /// </summary>
+    // A token exchanged from it dies with that family; an empty name would be a family of its own, so none is null
     [Theory]
     [InlineData("grant_of_this_lineage")]
     [InlineData(null)]
@@ -126,10 +111,7 @@ public class JwtSubjectTokenResolverTests
         Assert.Equal(grantId, ctx.GrantId);
     }
 
-    /// <summary>
-    /// The presented token's expiry reaches the context, because a token exchanged within its family must not
-    /// outlive it.
-    /// </summary>
+    // A token exchanged within the family must not outlive the presented one
     [Fact]
     public async Task ExpiryOfThePresentedToken_ReachesTheContext()
     {
@@ -145,11 +127,6 @@ public class JwtSubjectTokenResolverTests
         Assert.Equal(jwt.Payload.ExpiresAt, ctx.ExpiresAt);
     }
 
-    /// <summary>
-    /// The audience of a presented access token reaches the context, where a client exchanging tokens addressed to it
-    /// as a resource server is matched by it; a token of any other type is addressed to no resource server and carries
-    /// none there.
-    /// </summary>
     [Theory]
     [InlineData(JsonWebTokenTypes.AccessToken, true)]
     [InlineData(JsonWebTokenTypes.Jwt, false)]
@@ -172,10 +149,7 @@ public class JwtSubjectTokenResolverTests
             Assert.Null(ctx.Audiences);
     }
 
-    /// <summary>
-    /// The DPoP key and the certificate the presented token is bound to reach the context, so the exchange must prove
-    /// them as presenting the token anywhere must (RFC 9449 section 7, RFC 8705 section 3); an unbound token binds none.
-    /// </summary>
+    // The exchange must prove the binding as any other use of the token must (RFC 9449 section 7, RFC 8705 section 3)
     [Theory]
     [InlineData("the-dpop-key-thumbprint", null)]
     [InlineData(null, "the-certificate-thumbprint")]
@@ -235,9 +209,6 @@ public class JwtSubjectTokenResolverTests
         Assert.Contains("invalid", error.ErrorDescription, System.StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// The types a subject token may carry under each URI it is presented under (RFC 8693 Section 3).
-    /// </summary>
     public static TheoryData<string, TokenTypePolicy> TypesUnderEachUri => new()
     {
         { TokenExchangeTokenTypes.AccessToken, TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken) },
@@ -248,10 +219,6 @@ public class JwtSubjectTokenResolverTests
         },
     };
 
-    /// <summary>
-    /// A subject token is validated as the type its URI names, so a token issued for one purpose, such as an ID
-    /// token presented as an access token, is refused rather than exchanged as another.
-    /// </summary>
     [Theory]
     [MemberData(nameof(TypesUnderEachUri))]
     public async Task ATokenOfAnotherType_IsRejected(string tokenType, TokenTypePolicy accepted)
@@ -266,10 +233,6 @@ public class JwtSubjectTokenResolverTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// A URI this resolver does not read, such as one a host registered it under, is refused as an invalid request
-    /// before the token is read, rather than validated under some guessed type.
-    /// </summary>
     [Fact]
     public async Task AUriThisResolverDoesNotServe_IsRefused()
     {
@@ -301,9 +264,8 @@ public class JwtSubjectTokenResolverTests
     [Fact]
     public async Task IdTokenShape_OriginalClientId_DerivedFromSingleAudience()
     {
-        // An id_token carries no client_id claim. The client it was minted for is the sole
-        // audience, and the resolver must surface that so the handler confused-deputy guard can
-        // fire. Otherwise any client could exchange any user id_token.
+        // An id_token carries no client_id, so its sole audience is surfaced as the client it was minted for.
+        // Otherwise any client could exchange any user's id_token.
         var jwt = NewJwt(subject: "user-1", issuer: null, audiences: ["client-A"]);
         _jwtValidator
             .Setup(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), TokenWire, It.IsAny<TokenTypePolicy>(), SubjectTokenValidation))
@@ -366,11 +328,8 @@ public class JwtSubjectTokenResolverTests
         Assert.Null(ctx.OriginalClientId);
     }
 
-    /// <summary>
-    /// Every token this server issues for a session names it, the ID token of a client that does not use the session
-    /// at logout excepted. A token naming none could not be refused by a revocation of its session, so it is not
-    /// exchanged.
-    /// </summary>
+    // A token naming no session could not be refused by a revocation of it. Only an ID token of a client that does not
+    // use the session at logout names none
     [Fact]
     public async Task ATokenNamingNoSession_IsRefused()
     {
@@ -386,10 +345,7 @@ public class JwtSubjectTokenResolverTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// The exchanged token tells when the end user signed in, so a token that does not say is not exchanged rather
-    /// than answered with the moment of the exchange.
-    /// </summary>
+    // The exchanged token states when the end user signed in, which must not be answered with the exchange's time
     [Fact]
     public async Task ATokenStatingNoAuthenticationTime_IsRefused()
     {
@@ -405,10 +361,6 @@ public class JwtSubjectTokenResolverTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// The identity provider the subject_token names reaches the context, so the exchanged token names the sign-in's
-    /// provider rather than the server that issued the subject_token; a token naming none (an ID token) answers none.
-    /// </summary>
     [Theory]
     [InlineData("https://upstream.example.com")]
     [InlineData(null)]
@@ -427,10 +379,6 @@ public class JwtSubjectTokenResolverTests
         Assert.Equal("https://issuer.example.com", ctx.Issuer);
     }
 
-    /// <summary>
-    /// An ID token states no identity provider, so it resolves to none and the exchange names its issuer instead:
-    /// the one kind of subject_token whose exchanged token does not name the sign-in's provider.
-    /// </summary>
     [Fact]
     public async Task AnIdToken_StatesNoIdentityProvider_SoItsIssuerStandsIn()
     {
@@ -446,11 +394,7 @@ public class JwtSubjectTokenResolverTests
         Assert.Equal("https://issuer.example.com", ctx.Issuer);
     }
 
-    /// <summary>
-    /// A token naming a client this server no longer knows cannot have its identifiers opened, since only that
-    /// client's sector opens a pairwise one, so it is refused rather than exchanged with its pseudonyms taken for the
-    /// real parties and sealed a second time.
-    /// </summary>
+    // Only that client's sector opens a pairwise identifier, so the pseudonym would otherwise be sealed a second time
     [Fact]
     public async Task ATokenNamingAClientNoLongerKnown_IsRefused()
     {

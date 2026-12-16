@@ -14,16 +14,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Storages;
 
-/// <summary>
-/// The services every feature relies on, registered a second time, as a host calling the registration before the
-/// server's own call does.
-/// </summary>
 public class CommonServicesRegisteredTwiceTests
 {
-    /// <summary>
-    /// A server whose host chose no consent provider is refused once: a second registration does not add the check of
-    /// that choice again.
-    /// </summary>
     [Fact]
     public void AServerWithoutAConsentProvider_IsRefusedOnce()
     {
