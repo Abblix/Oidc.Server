@@ -25,9 +25,9 @@ public partial class ClientIdMetadataDocumentTests
 {
     private const string DeliveredTo = "https://own.example.org/cb";
 
-    // A code goes to the redirect URI the client had when it was issued, and the identifier it then names is sealed
-    // for the sector the client has when the code is redeemed: a document served afresh between the two must not
-    // move the code into another sector
+    // A code goes to the redirect URI the client had when it was issued, and the identifier it names is sealed
+    // for the sector the client has when the code is redeemed, so the code is redeemed only when it was delivered to a
+    // redirect URI of the document served at that moment
     [Fact]
     public async Task ACodeDeliveredOutsideTheSectorOfTheDocumentNowServed_IsNotRedeemed()
     {

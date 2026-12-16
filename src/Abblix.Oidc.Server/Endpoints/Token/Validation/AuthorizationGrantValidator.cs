@@ -22,7 +22,8 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 /// <remarks>
 /// This validator interacts with the <see cref="IAuthorizationGrantHandler"/> to perform the necessary checks
 /// on the authorization grant. The checks a grant type owns, such as the redirect URI of the authorization code
-/// grant, live in its handler. If the grant is valid and authorized, it updates the validation context
+/// grant, live in its handler; the sector of a pairwise client is judged here by <c>PairwiseSectors</c>,
+/// whichever handler authorizes the grant. If the grant is valid and authorized, it updates the validation context
 /// </remarks>
 /// <param name="grantHandler">The handler responsible for authorizing the grant.</param>
 public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler): ITokenContextValidator

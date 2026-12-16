@@ -216,7 +216,9 @@ public partial class PushModeCompletionHandler(
 
     /// <summary>
     /// Refuses a taken request the token endpoint would refuse a poll or ping client redeeming it: its client's profile
-    /// first, then a revocation; answers whether it refused.
+    /// first, then a revocation; it refuses too a request whose notification endpoint the client no longer holds, as
+    /// <see cref="PairwiseSectors.AdmitsPushDeliveredTo"/> decides. Answers whether it
+    /// refused.
     /// </summary>
     private async Task<bool> RefusedBeforeRedeemingAsync(
         TenantDefinition tenant,
