@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Diagnostics.Metrics;
 using System.Threading;
 using System.Threading.Tasks;
 using Abblix.Jwt;
@@ -23,10 +24,12 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.UserAuthentication;
+using Abblix.Oidc.Server.Features.Telemetry;
 using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.UserInfo;
 using Abblix.Oidc.Server.Mvc;
 using Abblix.Oidc.Server.Model;
+using Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
@@ -129,6 +132,29 @@ public class SingleUseSpendingTests
         Assert.True(second.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         Assert.Equal(2, redemption.Spends);
+    }
+
+    // The tokens of a request refused at the spend were never handed over, so they are neither counted nor recorded
+    [Theory]
+    [InlineData(Registered.BeforeAddOidcServices)]
+    [InlineData(Registered.AfterAddOidcServices)]
+    public async Task ARedemptionRefusedAtTheSpend_IsNotCountedAsIssuedTokens(Registered hostProcessor)
+    {
+        var host = new HostProcessor();
+        await using var provider = BuildProvider(host, hostProcessor);
+        using var scope = provider.CreateScope();
+        using var measured = new MeasurementRecorder(provider.GetRequiredService<IMeterFactory>());
+        var handler = scope.ServiceProvider.GetRequiredService<ITokenHandler>();
+        var request = new TokenRequest { GrantType = GrantTypes.DeviceAuthorization, DeviceCode = "device-code" };
+        var grant = Grant() with { Redemption = new OneShotRedemption() };
+        var ct = TestContext.Current.CancellationToken;
+
+        StubValidator.Hands(scope.ServiceProvider, new ValidTokenRequest(request, grant, new ClientInfo(ClientId), [], []));
+
+        Assert.True((await handler.HandleAsync(Tenant, request, new ClientRequest(), ct)).TryGetSuccess(out _));
+        Assert.True((await handler.HandleAsync(Tenant, request, new ClientRequest(), ct)).TryGetFailure(out _));
+
+        Assert.Single(measured.Of(OidcMetrics.TokensIssued));
     }
 
     // The push path hands its request to the processor itself, not through the token endpoint
