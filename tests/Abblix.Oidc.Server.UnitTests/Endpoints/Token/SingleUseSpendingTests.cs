@@ -16,6 +16,9 @@ using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Token;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features;
+using Abblix.Oidc.Server.Features.BackChannelAuthentication;
+using Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNotifiers;
+using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Features.Storages;
@@ -30,6 +33,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
 using Xunit;
+
+using StoredRequest = Abblix.Oidc.Server.Features.BackChannelAuthentication.BackChannelAuthenticationRequest;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
@@ -126,6 +131,49 @@ public class SingleUseSpendingTests
         Assert.Equal(2, redemption.Spends);
     }
 
+    // The push path hands its request to the processor itself, not through the token endpoint
+    [Theory]
+    [InlineData(Registered.BeforeAddOidcServices)]
+    [InlineData(Registered.AfterAddOidcServices)]
+    public async Task APushDelivery_SpendsWhatItRedeems(Registered hostProcessor)
+    {
+        var host = new HostProcessor();
+        var redemption = new OneShotRedemption();
+        var endpoint = new Uri("https://client.example.com/ciba/notify");
+        var request = new StoredRequest(Grant() with { Redemption = redemption }, DateTimeOffset.UnixEpoch.AddYears(130))
+        {
+            Status = BackChannelAuthenticationStatus.Pending,
+            ClientNotificationEndpoint = endpoint,
+            ClientNotificationToken = "notification-token",
+        };
+
+        var storage = new Mock<IBackChannelRequestStorage>();
+        storage.Setup(s => s.TryGetAsync(It.IsAny<TenantDefinition>(), "auth-req-id")).ReturnsAsync(request);
+        storage.Setup(s => s.TryRemoveAsync(It.IsAny<TenantDefinition>(), "auth-req-id")).ReturnsAsync(request);
+        var notifications = new Mock<INotificationDeliveryService>();
+        notifications
+            .Setup(s => s.SendAsync(endpoint, "notification-token", It.IsAny<IBackChannelNotificationRequest>(), BackchannelTokenDeliveryModes.Push))
+            .ReturnsAsync(true);
+
+        await using var provider = BuildProvider(host, hostProcessor, services =>
+        {
+            services.AddSingleton(storage.Object);
+            services.AddSingleton(notifications.Object);
+        });
+        using var scope = provider.CreateScope();
+        var handler = scope.ServiceProvider.GetRequiredKeyedService<AuthenticationCompletionHandler>(
+            BackchannelTokenDeliveryModes.Push);
+        var client = new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push };
+
+        await handler.CompleteAuthenticationAsync(Tenant, "auth-req-id", request, client, TimeSpan.FromMinutes(5));
+
+        Assert.Equal(1, host.Calls);
+        Assert.Equal(1, redemption.Spends);
+        notifications.Verify(
+            s => s.SendAsync(endpoint, "notification-token", It.IsAny<IBackChannelNotificationRequest>(), BackchannelTokenDeliveryModes.Push),
+            Times.Once);
+    }
+
     // A request the processor refuses leaves the credential for the corrected one
     [Theory]
     [InlineData(Registered.BeforeAddOidcServices)]
@@ -152,7 +200,8 @@ public class SingleUseSpendingTests
         new AuthSession("subject", "session-1", DateTimeOffset.UnixEpoch, "idp"),
         new AuthorizationContext(ClientId, [Scopes.OpenId], null));
 
-    private static ServiceProvider BuildProvider(HostProcessor host, Registered registered)
+    private static ServiceProvider BuildProvider(
+        HostProcessor host, Registered registered, Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection();
         services.AddDistributedMemoryCache();
@@ -160,6 +209,10 @@ public class SingleUseSpendingTests
         services.AddSingleton(Mock.Of<IUserCredentialsAuthenticator>());
         services.AddSingleton(Mock.Of<IUserInfoProvider>());
         services.AddSingleton<StubValidator>();
+        configure?.Invoke(services);
+
+        // The CIBA grant handler is composed by AddOidcServices, so it is registered first
+        services.AddBackChannelAuthentication();
 
         if (registered == Registered.BeforeAddOidcServices)
             services.AddScoped<ITokenRequestProcessor>(_ => host);
