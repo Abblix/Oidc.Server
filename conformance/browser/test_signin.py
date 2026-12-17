@@ -410,8 +410,9 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, self.verifications)
 
     async def test_two_step_email_on_a_screen_leading_to_no_login_field_fails_as_unrecognized(self) -> None:
+        variables = environment(**TWO_STEP_ENVIRONMENT)
         with self.assertRaisesRegex(driver.ModuleFailure, "does not recognize"):
-            await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?email-header")
+            await self.walk(TWO_STEP_LOGIN, variables, query="?email-header")
         self.assertEqual(0, self.verifications)
 
     async def test_without_two_step_an_account_chooser_is_not_a_login_page(self) -> None:
@@ -522,19 +523,22 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("server page", result.last_server_page.kind)
 
     async def test_two_step_unknown_email_fails(self) -> None:
+        variables = environment(**TWO_STEP_ENVIRONMENT, LOGIN_EMAIL="other@example.test")
         with self.assertRaises(driver.ModuleFailure):
-            await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, LOGIN_EMAIL="other@example.test"))
+            await self.walk(TWO_STEP_LOGIN, variables)
         self.assertEqual(0, self.verifications)
 
     async def test_refusing_module_fails_when_no_consent_screen_follows(self) -> None:
+        variables = environment(**TWO_STEP_ENVIRONMENT)
         with self.assertRaises(driver.ModuleFailure):
-            await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?consent-recorded",
+            await self.walk(TWO_STEP_LOGIN, variables, query="?consent-recorded",
                             module="fapi2-security-profile-final-user-rejects-authentication")
         self.assertEqual(1, self.verifications)
 
     async def test_refusing_module_fails_when_its_visit_stops_before_the_consent_screen(self) -> None:
+        variables = environment(**TWO_STEP_ENVIRONMENT)
         with self.assertRaises(driver.ModuleFailure):
-            await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT), query="?late-consent",
+            await self.walk(TWO_STEP_LOGIN, variables, query="?late-consent",
                             module="fapi2-security-profile-final-user-rejects-authentication")
         self.assertEqual(1, self.verifications)
 
@@ -559,14 +563,16 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_refusing_module_without_deny_or_refuse_selector_fails(self) -> None:
         variables = {key: value for key, value in TWO_STEP_ENVIRONMENT.items() if not key.startswith("CONSENT_")}
+        refused = environment(**variables)
         with self.assertRaises(driver.ModuleFailure):
-            await self.walk(TWO_STEP_LOGIN, environment(**variables),
+            await self.walk(TWO_STEP_LOGIN, refused,
                             module="fapi2-security-profile-final-user-rejects-authentication")
         self.assertEqual(0, self.verifications)
 
     async def test_two_step_wrong_secret_fails_after_one_attempt(self) -> None:
+        variables = environment(**TWO_STEP_ENVIRONMENT, LOGIN_PASSWORD="not-the-secret")
         with self.assertRaises(driver.ModuleFailure):
-            await self.walk(TWO_STEP_LOGIN, environment(**TWO_STEP_ENVIRONMENT, LOGIN_PASSWORD="not-the-secret"))
+            await self.walk(TWO_STEP_LOGIN, variables)
         self.assertEqual(1, self.verifications)
 
     async def test_two_step_without_consent_selectors_stops_on_consent_screen(self) -> None:
@@ -641,22 +647,27 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
 
         module_driver = driver.ModuleDriver("fixture", settings_from(environment()), api=None, browser=None)
         facts = driver.PageFacts(login_form=False, client_logo=None, client_policy=None, client_terms=None)
+        page = TallPage()
         with self.assertRaises(driver.ModuleFailure):
-            await module_driver.screenshot_within_limit(TallPage(), SERVER, "sheet", facts, whole_page=True)
-        shot = await module_driver.screenshot_within_limit(TallPage(), SERVER, "sheet", facts)
+            await module_driver.screenshot_within_limit(page, SERVER, "sheet", facts, whole_page=True)
+        shot = await module_driver.screenshot_within_limit(page, SERVER, "sheet", facts)
         self.assertTrue(shot.data_uri.startswith("data:image/jpeg;base64,"))
 
     def test_one_terms_selector_without_the_other_is_refused(self) -> None:
+        agree_only = environment(TERMS_AGREE_SELECTOR="#agree")
+        accept_only = environment(TERMS_ACCEPT_SELECTOR="#accept")
         with self.assertRaises(SystemExit):
-            settings_from(environment(TERMS_AGREE_SELECTOR="#agree"))
+            settings_from(agree_only)
         with self.assertRaises(SystemExit):
-            settings_from(environment(TERMS_ACCEPT_SELECTOR="#accept"))
+            settings_from(accept_only)
 
     def test_one_consent_selector_without_the_other_is_refused(self) -> None:
+        grant_only = environment(CONSENT_GRANT_SELECTOR="[data-consent=allow]")
+        refuse_only = environment(CONSENT_REFUSE_SELECTOR="[data-consent=deny]")
         with self.assertRaises(SystemExit):
-            settings_from(environment(CONSENT_GRANT_SELECTOR="[data-consent=allow]"))
+            settings_from(grant_only)
         with self.assertRaises(SystemExit):
-            settings_from(environment(CONSENT_REFUSE_SELECTOR="[data-consent=deny]"))
+            settings_from(refuse_only)
 
 
 class FailingBrowser:

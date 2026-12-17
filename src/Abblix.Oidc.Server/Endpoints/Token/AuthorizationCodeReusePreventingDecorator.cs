@@ -44,6 +44,11 @@ namespace Abblix.Oidc.Server.Endpoints.Token;
 /// tokens previously issued with that code and denies the request, effectively mitigating potential
 /// security risks associated with code reuse.
 /// </para>
+/// <para>
+/// The token endpoint applies it through <see cref="RedeemingTokenRequestProcessor"/>, which its caller is built over,
+/// so it is not registered around <see cref="ITokenRequestProcessor"/>: a host composing it by hand around its own
+/// processor, beside the endpoint, would claim a code twice and refuse every redemption.
+/// </para>
 /// </remarks>
 /// <param name="processor">The underlying token request processor to be enhanced.</param>
 /// <param name="tokenRegistry">The registry used for managing token states and revocation.</param>

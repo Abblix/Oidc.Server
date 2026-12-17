@@ -133,6 +133,7 @@ The OpenID Foundation has certified versions 1.x, 2.x and 3.x for all seven Open
 
 Each release that asks something of a host has a guide that lists what changes and how:
 
+- [Upgrading to 3.2](https://www.abblix.com/en/docs/upgrading-to-3.2) from 3.1
 - [Upgrading to 3.1](https://www.abblix.com/en/docs/upgrading-to-3.1) from 3.0
 - [Upgrading to 3.0](https://www.abblix.com/en/docs/upgrading-to-3.0) from 2.x
 

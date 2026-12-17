@@ -22,7 +22,9 @@ internal static class TelemetryServiceCollectionExtensions
     /// Wraps the registered <typeparamref name="THandler"/> in <typeparamref name="TDecorator"/>, once however often
     /// the registration method of the service runs.
     /// </summary>
-    public static IServiceCollection AddTelemetryDecorator<THandler, TDecorator>(this IServiceCollection services)
+    public static IServiceCollection AddTelemetryDecorator<THandler, TDecorator>(
+        this IServiceCollection services,
+        object? serviceKey = null)
         where THandler : class
         where TDecorator : class, THandler
     {
@@ -46,7 +48,7 @@ internal static class TelemetryServiceCollectionExtensions
         }
 
         return registered.Decorators.Add(typeof(TDecorator))
-            ? services.Decorate<THandler, TDecorator>()
+            ? services.DecorateKeyed<THandler, TDecorator>(serviceKey)
             : services;
     }
 }

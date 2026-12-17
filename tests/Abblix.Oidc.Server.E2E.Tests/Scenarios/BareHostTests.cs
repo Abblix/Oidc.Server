@@ -85,7 +85,7 @@ public sealed class BareHostTests
         using var pushed = await PushAuthorizationRequestAsync(http, Routes(app));
 
         Assert.Equal(HttpStatusCode.Created, pushed.StatusCode);
-        Assert.NotEmpty(own.Written);
+        Assert.NotEmpty(own.GetWritten());
     }
 
     [Theory]

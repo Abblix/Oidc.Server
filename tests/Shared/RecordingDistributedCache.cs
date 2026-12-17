@@ -16,12 +16,9 @@ internal sealed class RecordingDistributedCache : IDistributedCache
     private readonly MemoryDistributedCache _inner = new(Options.Create(new MemoryDistributedCacheOptions()));
     private readonly List<string> _written = [];
 
-    public IReadOnlyList<string> Written
+    public IReadOnlyList<string> GetWritten()
     {
-        get
-        {
-            lock (_written) return [.. _written];
-        }
+        lock (_written) return [.. _written];
     }
 
     public byte[]? Get(string key) => _inner.Get(key);
