@@ -36,7 +36,8 @@ public static partial class AuthServiceKeysProviderExtensions
             .OfType<AlgorithmKeyPair>()
             .Where(key => key.HasPrivateKey && key.Algorithm is { } algorithm
                 && requested.Contains(algorithm) && new MlDsaSigner(algorithm).Accepts(key))
-            .Select(key => key.Algorithm!)
+            .Select(key => key.Algorithm)
+            .OfType<string>()
             .ToHashSetAsync(StringComparer.Ordinal);
         return algorithm => !requested.Contains(algorithm) || issued.Contains(algorithm!);
     }
