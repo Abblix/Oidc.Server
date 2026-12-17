@@ -26,7 +26,8 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 /// <para>
 /// Processing takes no cancellation token, deliberately. It ends in the spends: a rotated refresh token is marked used
 /// as its last step, once every token of the response is issued, and an authorization code, a JWT bearer assertion, a
-/// device code or a backchannel authentication request is spent by the decorators around it once it has issued them.
+/// device code or a backchannel authentication request is spent by whoever calls the processor, once it has issued them,
+/// so an implementation registered in any order spends none of them itself.
 /// None of that can be undone - RFC 6749 section 4.1.2 forbids a second use of a code - so abandoning a spend halfway
 /// would destroy the grant and issue nothing, while finishing issuance gives nothing up, even a signature made
 /// remotely. Once reached, issuance runs to completion and a response nobody waits for is discarded. An

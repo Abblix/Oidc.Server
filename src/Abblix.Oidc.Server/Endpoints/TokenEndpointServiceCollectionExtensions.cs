@@ -41,17 +41,51 @@ public static class TokenEndpointServiceCollectionExtensions
 
          services.TryAddScoped<ITokenAuthorizationContextEvaluator, TokenAuthorizationContextEvaluator>();
 
-         services.TryAddScoped<ITokenHandler, TokenHandler>();
+         // The handler issues through the spending processor, which wraps whatever ITokenRequestProcessor is registered
+         // last, so the registration order of a host's own processor cannot drop the spending.
+         services.TryAddScopedIssuingThroughRedemption<ITokenHandler, TokenHandler>();
          services.AddTelemetryDecorator<ITokenHandler, ObservedTokenHandler>();
          services.TryAddScoped<ITokenRequestValidator, TokenRequestValidator>();
          services.AddTelemetryDecorator<ITokenRequestValidator, ObservedTokenRequestValidator>();
          services.TryAddScoped<ITokenRequestProcessor, TokenRequestProcessor>();
-         services.Decorate<ITokenRequestProcessor, AuthorizationCodeReusePreventingDecorator>();
-         services.Decorate<ITokenRequestProcessor, SingleUseRedemptionDecorator>();
          services.AddTelemetryDecorator<ITokenRequestProcessor, ObservedTokenRequestProcessor>();
          services.AddTelemetryDecorator<ITokenRequestProcessor, MeasuredTokenRequestProcessor>();
 
          return services;
+    }
+
+    /// <summary>
+    /// Registers a caller of <see cref="ITokenRequestProcessor"/> built over the processor that spends what a request
+    /// redeems once the registered processor has issued the tokens.
+    /// </summary>
+    /// <remarks>
+    /// The caller is handed <see cref="RedeemingTokenRequestProcessor"/> in place of the registered processor, which that
+    /// one wraps, so the registration order of a host's own <see cref="ITokenRequestProcessor"/> cannot drop the spending.
+    /// </remarks>
+    internal static IServiceCollection TryAddScopedIssuingThroughRedemption<TService, TImplementation>(
+        this IServiceCollection services)
+        where TService : class
+        where TImplementation : class, TService
+    {
+        services.TryAddScoped<RedeemingTokenRequestProcessor>();
+        services.TryAddScoped<TService>(provider => ActivatorUtilities.CreateInstance<TImplementation>(
+            provider, provider.GetRequiredService<RedeemingTokenRequestProcessor>()));
+        return services;
+    }
+
+    /// <summary>
+    /// The keyed counterpart of <see cref="TryAddScopedIssuingThroughRedemption{TService,TImplementation}"/>.
+    /// </summary>
+    internal static IServiceCollection TryAddKeyedScopedIssuingThroughRedemption<TService, TImplementation>(
+        this IServiceCollection services,
+        object key)
+        where TService : class
+        where TImplementation : class, TService
+    {
+        services.TryAddScoped<RedeemingTokenRequestProcessor>();
+        services.TryAddKeyedScoped<TService>(key, (provider, _) => ActivatorUtilities.CreateInstance<TImplementation>(
+            provider, provider.GetRequiredService<RedeemingTokenRequestProcessor>()));
+        return services;
     }
 
     /// <summary>

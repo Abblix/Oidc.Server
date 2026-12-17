@@ -55,7 +55,9 @@ public static class BackChannelAuthenticationServiceCollectionExtensions
             BackchannelTokenDeliveryModes.Poll);
         services.TryAddKeyedScoped<AuthenticationCompletionHandler, PingModeCompletionHandler>(
             BackchannelTokenDeliveryModes.Ping);
-        services.TryAddKeyedScoped<AuthenticationCompletionHandler, PushModeCompletionHandler>(
+        // Push issues the tokens itself, so it takes the processor that spends what they redeem, not the registered
+        // one alone, as the token endpoint does.
+        services.TryAddKeyedScopedIssuingThroughRedemption<AuthenticationCompletionHandler, PushModeCompletionHandler>(
             BackchannelTokenDeliveryModes.Push);
 
         services.TryAddScoped<IAuthenticationCompletionHandler, AuthenticationCompletionRouter>();
