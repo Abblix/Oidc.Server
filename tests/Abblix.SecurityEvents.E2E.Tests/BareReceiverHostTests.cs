@@ -64,7 +64,7 @@ public sealed class BareReceiverHostTests
             .TryReserveAsync(TokenIdentifier, TimeProvider.System.GetUtcNow().AddMinutes(1), ct);
 
         Assert.True(reserved);
-        Assert.NotEmpty(own.Written);
+        Assert.NotEmpty(own.GetWritten());
     }
 
     private static async Task<WebApplication> StartAsync(
