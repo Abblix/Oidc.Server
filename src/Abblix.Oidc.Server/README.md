@@ -2,31 +2,20 @@
 
 Abblix OIDC Server is a .NET library implementing the server side of OpenID Connect and OAuth 2.0: a certified provider you embed in your own ASP.NET Core application instead of running a separate identity product. It is certified by the OpenID Foundation across all login and logout profiles, builds on the standard .NET DI container, and uses its own JWT implementation built on .NET cryptographic primitives.
 
-## What's New in Version 3.1
+## What's New in Version 3.2
 
-Read [Upgrading to 3.1](https://www.abblix.com/en/docs/upgrading-to-3.1) before moving a 3.0 host. Every change of the release is in [What's new in 3.1](https://www.abblix.com/en/docs/whats-new-in-3.1).
+Read [Upgrading to 3.2](https://www.abblix.com/en/docs/upgrading-to-3.2) before moving a 3.1 host that replaced parts of the library. Every change of the release is in [What's new in 3.2](https://www.abblix.com/en/docs/whats-new-in-3.2).
 
 🚀 Features
-- Client ID Metadata Documents, experimental ([draft-ietf-oauth-client-id-metadata-document-03](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03)), see [below](#client-id-metadata-documents)
-- Server requirements of OAuth 2.1 ([draft-ietf-oauth-v2-1-17](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17))
-
-✏️ Improvements
-- Tokens of a session revoked when the session ends, wherever this server checks them ([RFC 10017](https://datatracker.ietf.org/doc/html/rfc10017)), unless `OidcOptions.RevokeSessionTokensOnLogout` is false
-- Cross-client token exchange of access tokens addressed to the client, through `ClientInfo.CrossClientSubjectTokenExchange` ([RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693))
-- The grant types and resources of dynamically registered clients and clients from metadata documents listed by the host in `NewClientOptions`, the authorization code and refresh token grants and no resource by default in every registration mode, with their offline access and token settings
-- Every endpoint address discovery and the registration responses publish is on the issuer's scheme, host and port
-- TLS options of outbound requests to client-supplied addresses set by the host, with no certificate downloads by default
-- A logout confirmation page a tenant names in `TenantDefinition.LogoutConfirmationUri`
-- Log records of successful token issuance and client registration changes, and the client named on endpoint spans
+- ML-DSA token signatures on a platform that supports them ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)), each issuer advertising the ML-DSA algorithms its own signing keys can use
+- A minted key ring rotated on demand
 
 🛠 Fixes
-- In-process caches when the host registers none
-- A tenant read from a store that holds a null where a value is required refused on its own, the other tenants served
-- The client secret issued at registration returned by registration reads and updates ([RFC 7592](https://datatracker.ietf.org/doc/html/rfc7592))
-- Client authentication methods of the revocation and introspection endpoints published in discovery ([RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414))
-- Discovery lists only the client authentication methods a tenant's security profile admits
-- Token exchange error codes as [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693) describes them
-- Resource scopes accepted at dynamic client registration
+- A session authenticated on the login page satisfies the request's `max_age`, however long the login took
+- An authorization code, device code, CIBA request and JWT bearer assertion are spent only once the tokens are issued, so a client can correct a refused token request
+- A new key in a minted key ring signs only after every instance has published it and cached key sets have expired; the oldest key version signs while none has cleared the propagation window
+- A CIBA push mode client at the token endpoint and a JWT bearer request without an assertion are answered with the error codes the specifications name
+- A client certificate that nginx forwards as a URL-encoded PEM is accepted for mutual TLS, in the MVC integration
 
 ## Implemented Standards
 

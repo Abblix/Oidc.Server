@@ -2,10 +2,15 @@
 
 A JWT and JOSE toolkit for .NET, built entirely on the platform's cryptographic primitives and `System.Text.Json.Nodes` - no dependency on `Microsoft.IdentityModel.Tokens`. It implements JWS ([RFC 7515](https://datatracker.ietf.org/doc/html/rfc7515)), JWE ([RFC 7516](https://datatracker.ietf.org/doc/html/rfc7516)), JWK ([RFC 7517](https://datatracker.ietf.org/doc/html/rfc7517)) and JWA ([RFC 7518](https://datatracker.ietf.org/doc/html/rfc7518)), and is the token layer behind Abblix OIDC Server, usable on its own.
 
-## What's New in Version 3.1
+## What's New in Version 3.2
 
-✏️ Improvements
-- The replay cache registered by `AddDistributedReplayCache()` keeps its reservations in process when the host registers no `IDistributedCache`, enough for one instance; several instances register a shared one
+🚀 Features
+- Signatures with ML-DSA-44, ML-DSA-65 and ML-DSA-87 and AKP keys ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)), registered with the rest of the token layer on a platform that supports them
+- A minted key ring rotated on demand
+
+🛠 Fixes
+- A new key in a minted key ring signs only after every instance has published it and cached key sets have expired
+- The oldest key version signs while none has cleared the propagation window
 
 ## Install
 
