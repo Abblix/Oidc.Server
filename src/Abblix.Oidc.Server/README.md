@@ -15,7 +15,6 @@ Read [Upgrading to 3.2](https://www.abblix.com/en/docs/upgrading-to-3.2) before 
 - An authorization code, device code, CIBA request and JWT bearer assertion are spent only once the tokens are issued, so a client can correct a refused token request
 - A new key in a minted key ring signs only after every instance has published it and cached key sets have expired; the oldest key version signs while none has cleared the propagation window
 - A CIBA push mode client at the token endpoint and a JWT bearer request without an assertion are answered with the error codes the specifications name
-- A client certificate that nginx forwards as a URL-encoded PEM is accepted for mutual TLS, in the MVC integration
 
 ## Implemented Standards
 
