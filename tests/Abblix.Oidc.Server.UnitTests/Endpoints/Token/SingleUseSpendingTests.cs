@@ -26,6 +26,7 @@ using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Features.Telemetry;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserInfo;
 using Abblix.Oidc.Server.Mvc;
 using Abblix.Oidc.Server.Model;
@@ -107,6 +108,9 @@ public class SingleUseSpendingTests
         Assert.True(reused.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         Assert.Equal(calls, host.Calls);
+        Assert.Equal(
+            JsonWebTokenStatus.Revoked,
+            await scope.ServiceProvider.GetRequiredService<ITokenRegistry>().GetStatusAsync(Tenant, written.IssuedTokens[0].JwtId));
     }
 
     [Theory]

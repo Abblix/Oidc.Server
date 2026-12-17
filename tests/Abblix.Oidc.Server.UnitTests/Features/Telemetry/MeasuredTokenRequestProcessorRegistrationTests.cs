@@ -9,6 +9,7 @@
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Common.Interfaces;
+using Abblix.Oidc.Server.Endpoints.Token;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features;
 using Abblix.Oidc.Server.Features.Telemetry;
@@ -40,6 +41,8 @@ public sealed class MeasuredTokenRequestProcessorRegistrationTests
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        Assert.IsType<MeasuredTokenRequestProcessor>(scope.ServiceProvider.GetRequiredService<ITokenRequestProcessor>());
+        // The processor the callers are handed, which spends what a request redeems, so what is counted is what they hand over
+        Assert.IsType<MeasuredTokenRequestProcessor>(
+            scope.ServiceProvider.GetRequiredKeyedService<ITokenRequestProcessor>(RedeemingTokenRequestProcessor.ServiceKey));
     }
 }
