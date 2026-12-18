@@ -6,6 +6,6 @@
 # Bumping: rerun `pip download --only-binary :all: --no-deps pyyaml==<v> -d /tmp/`,
 # read sha256 of each .whl, replace below.
 
-pyyaml==6.0.4 \
-    --hash=sha256:c57e40928738c4a202852759f9e1ee2c7063429a9469ee1ac15651bbf7d69963 \
-    --hash=sha256:872d2a592289061c1b987e335b3568a2616b474be02bd0608d8f551a385441cd
+pyyaml==6.0.5 \
+    --hash=sha256:0ad91b16a4731b59f48a9cf700b05bd47d4d32f12a86ea239c31e7154c435fc6 \
+    --hash=sha256:0f935902142c023cf270be95ea6ef994e733d066bfc6b9f1427060bf46776a53
