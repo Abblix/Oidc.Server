@@ -26,9 +26,9 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 /// a back-channel request - and a grant redeemed inside it founds a refresh family that stays past the cutoff
 /// for its whole life, because rotation carries the first issue time forward.
 /// <para>
-/// A validator rather than a step in the processor, because the processor runs downstream of an irreversible
-/// spend: <see cref="AuthorizationCodeReusePreventingDecorator"/> removes the authorization code before
-/// delegating, so a refusal there would burn a code the request never earned. Validation happens first.
+/// A validator rather than a step in the processor, because it needs no token to answer: what a grant is redeemed
+/// with is spent only once the processor has issued tokens, so a refusal here, like one there, burns nothing, and
+/// judging the session before anything is issued is the cheaper of the two.
 /// </para>
 /// <para>
 /// It asks only about grants that carry a session from an earlier request. Client credentials and jwt-bearer
@@ -77,9 +77,7 @@ public class RevokedSessionValidator(IRevocationCutoffChecker cutoffChecker)
         if (!await cutoffChecker.IsGrantRefusedAsync(tenant, context.AuthorizedGrant, grantType))
             return null;
 
-        // RFC 6749 Section 5.2 names this case in the definition of the code: the grant is "invalid,
-        // expired, revoked, does not match the redirection URI used in the authorization request, or was
-        // issued to another client".
+        // RFC 6749 section 5.2 defines invalid_grant for a revoked grant.
         return new OidcError(
             ErrorCodes.InvalidGrant,
             "The session this grant was authorized from has been revoked.");

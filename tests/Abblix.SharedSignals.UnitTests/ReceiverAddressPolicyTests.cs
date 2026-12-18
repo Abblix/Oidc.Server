@@ -16,11 +16,8 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// A receiver names the address its stream is delivered to, so that address is input from outside: this is what
-/// stops a receiver from pointing a stream at the transmitter's own network and having security event tokens
-/// POSTed there.
-/// </summary>
+// A receiver names its delivery address, so it is outside input: the policy keeps a stream from having SETs
+// POSTed into the transmitter's own network.
 public class ReceiverAddressPolicyTests
 {
     private static ReceiverAddressPolicy Policy(params Uri[] allowed) => new(new SharedSignalsTransmitterOptions
@@ -52,10 +49,6 @@ public class ReceiverAddressPolicyTests
         Assert.NotNull(rejection);
     }
 
-    /// <summary>
-    /// The half that keeps the policy honest: a permission an operator wrote reaches a receiver of its own, at an
-    /// address the rules above would refuse.
-    /// </summary>
     [Fact]
     public async Task AnAddressTheOperatorPermittedIsReached()
     {
@@ -67,9 +60,6 @@ public class ReceiverAddressPolicyTests
         Assert.Null(rejection);
     }
 
-    /// <summary>
-    /// A permission names one origin, not a posture: permitting one receiver must not permit its neighbour.
-    /// </summary>
     [Fact]
     public async Task APermissionDoesNotCoverAnotherAddress()
     {
@@ -81,11 +71,6 @@ public class ReceiverAddressPolicyTests
         Assert.NotNull(rejection);
     }
 
-    /// <summary>
-    /// The only "allow" verdict production traffic actually reaches: an ordinary public receiver, whose name
-    /// resolves to a public address, is permitted. Without this case the resolved-address branch could be
-    /// inverted and the suite would stay green.
-    /// </summary>
     [Fact]
     public async Task AResolvedPublicAddressIsPermitted()
     {
@@ -97,10 +82,7 @@ public class ReceiverAddressPolicyTests
         Assert.Null(rejection);
     }
 
-    /// <summary>
-    /// Every resolved address must be acceptable, not just the first: a name answering with one public and one
-    /// private address is refused, because the connection could take either.
-    /// </summary>
+    // The connection could take any answer, so every resolved address must be acceptable.
     [Fact]
     public async Task ANameResolvingToAnyPrivateAddressIsRefused()
     {
@@ -115,10 +97,6 @@ public class ReceiverAddressPolicyTests
         Assert.Contains("10.0.0.5", rejection);
     }
 
-    /// <summary>
-    /// A name that does not resolve is refused rather than delivered to: an unresolvable endpoint is not a public
-    /// receiver.
-    /// </summary>
     [Fact]
     public async Task ANameThatDoesNotResolveIsRefused()
     {

@@ -18,13 +18,7 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.E2E.TestHost.TestStubs;
 
-/// <summary>
-/// Test validator for the RFC 9396 <c>payment_initiation</c> authorization-detail type.
-/// Mirrors the PSD2-style payload shape used in the spec examples: requires
-/// <c>actions</c> non-empty and <c>instructedAmount</c> object present, and holds a granted entry
-/// to the requested ones the way a payment type would: the same currency and creditor account, and an
-/// amount no higher. Anything richer is the host's concern at production time.
-/// </summary>
+// A granted entry keeps the requested currency and creditor account, with an amount no higher.
 public sealed class PaymentInitiationValidator : IAuthorizationDetailValidator
 {
     private const string InstructedAmount = "instructedAmount";
@@ -52,11 +46,8 @@ public sealed class PaymentInitiationValidator : IAuthorizationDetailValidator
         return Task.FromResult<Result<AuthorizationDetail, OidcError>>(detail);
     }
 
-    /// <summary>
-    /// A granted entry stands only if some requested entry covers it, since RFC 9396 section 6.1 leaves that
-    /// comparison to the type. An entry breaking the type's own rules is no end user's answer but a fault in
-    /// the host's code that made the decision, so it is thrown rather than returned.
-    /// </summary>
+    // RFC 9396 section 6.1 leaves comparing a grant with a request to the type. An entry breaking the type's
+    // rules is a fault in the host's decision code, so it throws rather than returning an error.
     public async Task<Result<AuthorizationDetail, OidcError>> ValidateGrantedAsync(
         TenantDefinition tenant,
         AuthorizationDetail detail,

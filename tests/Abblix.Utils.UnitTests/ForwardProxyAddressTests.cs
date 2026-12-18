@@ -9,17 +9,11 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// Unit tests for <see cref="ForwardProxyAddress"/>, which says which addresses can name a forward proxy.
-/// </summary>
 [SuppressMessage("Minor Vulnerability", "S5332:Using clear-text protocols is security-sensitive",
     Justification = "Proxy addresses are judged as values here; nothing is connected to.")]
 public class ForwardProxyAddressTests
 {
-    /// <summary>
-    /// Every scheme the platform's transport reaches a proxy by is accepted, with credentials and with the root path
-    /// an address carries anyway.
-    /// </summary>
+    // An absolute URI carries the root path anyway, so a trailing "/" is accepted.
     [Theory]
     [InlineData("http://proxy.example.com:3128")]
     [InlineData("http://proxy.example.com:3128/")]
@@ -32,9 +26,6 @@ public class ForwardProxyAddressTests
     public void AnAddressNamingOnlyAProxy_IsAccepted(string proxy)
         => Assert.Null(ForwardProxyAddress.WhyRefused(new Uri(proxy)));
 
-    /// <summary>
-    /// An address the transport cannot reach a proxy by, or one saying more than a proxy address can, is refused.
-    /// </summary>
     [Theory]
     [InlineData("ftp://proxy.example.com")]
     [InlineData("socks://proxy.example.com:1080")]
@@ -45,9 +36,6 @@ public class ForwardProxyAddressTests
     public void AnAddressThatCannotNameAProxy_IsRefused(string proxy)
         => Assert.NotNull(ForwardProxyAddress.WhyRefused(new Uri(proxy)));
 
-    /// <summary>
-    /// A relative address names no proxy at all.
-    /// </summary>
     [Fact]
     public void ARelativeAddress_IsRefused()
         => Assert.NotNull(ForwardProxyAddress.WhyRefused(new Uri("proxy.example.com", UriKind.Relative)));

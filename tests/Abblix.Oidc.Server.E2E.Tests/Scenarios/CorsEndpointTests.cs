@@ -14,14 +14,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2: a server supporting browser-based applications "MUST ensure the
-/// token endpoint supports the necessary CORS [WHATWG.CORS] header fields", and the endpoints it provides such an
-/// application, "such as metadata URLs, dynamic client registration, revocation, introspection, discovery, or user
-/// info endpoints", "MUST also send the CORS header fields to allow access"; a pushed authorization request is posted
-/// by the application in the same way. A browser asks first with a preflight for a request other than a simple one: a
-/// JSON body, an Authorization header, or the PUT and DELETE of RFC 7592. Run on both hosts.
-/// </summary>
+// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2: endpoints a browser application calls MUST send
+// CORS headers, and a preflight precedes a JSON body, an Authorization header, PUT and DELETE.
 public class CorsEndpointTests(TestFactory factory) : TestBase(factory)
 {
     private const string Origin = "https://spa.example.com";
@@ -55,10 +49,8 @@ public class CorsEndpointTests(TestFactory factory) : TestBase(factory)
         Assert.Contains(method, string.Join(',', response.Headers.GetValues("Access-Control-Allow-Methods")));
     }
 
-    /// <summary>
-    /// The response itself carries the header too, a refusal included, so the application can read why it was refused,
-    /// whatever media type it posted: registration answers a body of another media type through a route of its own.
-    /// </summary>
+    // A refusal carries the header too, so the application can read why; registration answers
+    // a body of another media type through a route of its own.
     [Theory]
     [InlineData(Endpoint.Registration, MediaTypeNames.Application.Json)]
     [InlineData(Endpoint.Registration, MediaTypeNames.Text.Plain)]

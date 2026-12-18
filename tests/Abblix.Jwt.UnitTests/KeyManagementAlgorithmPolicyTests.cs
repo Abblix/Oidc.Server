@@ -12,11 +12,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// <see cref="ValidationParameters.ValidateKeyManagementAlgorithm"/> judges the key management algorithm of every JWE
-/// layer before that layer is decrypted, so a caller can refuse one, RSA1_5 under FAPI 1.0 Part 2 section 8.6.1, wherever
-/// in the token it sits.
-/// </summary>
+// FAPI 1.0 Part 2 section 8.6.1 forbids RSA1_5, so a caller can refuse an algorithm at every JWE layer.
 public class KeyManagementAlgorithmPolicyTests
 {
     private static readonly JsonWebKey SigningKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
@@ -59,9 +55,6 @@ public class KeyManagementAlgorithmPolicyTests
             },
         });
 
-    /// <summary>
-    /// A token encrypted with an admitted algorithm is opened, its algorithm judged once.
-    /// </summary>
     [Fact]
     public async Task AnAdmittedAlgorithm_IsOpened()
     {
@@ -73,9 +66,6 @@ public class KeyManagementAlgorithmPolicyTests
         Assert.Equal([EncryptionAlgorithms.KeyManagement.RsaOaep256], seen);
     }
 
-    /// <summary>
-    /// A token encrypted with a refused algorithm is refused.
-    /// </summary>
     [Fact]
     public async Task ARefusedAlgorithm_IsRefused()
     {
@@ -89,9 +79,6 @@ public class KeyManagementAlgorithmPolicyTests
         Assert.Equal([EncryptionAlgorithms.KeyManagement.Rsa1_5], seen);
     }
 
-    /// <summary>
-    /// A refused algorithm under an admitted one is refused too: a JWE wrapped in another is judged layer by layer.
-    /// </summary>
     [Fact]
     public async Task ARefusedAlgorithmInsideAnAdmittedOne_IsRefused()
     {

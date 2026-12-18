@@ -60,9 +60,7 @@ public partial class ConsentConstraintEnforcer(
 
     private static void EnforceResources(ValidAuthorizationRequest request, ConsentDefinition granted)
     {
-        // Map each requested resource URI to the set of scopes requested for it. Built defensively
-        // against duplicate resource entries (scopes merged) so a malformed request can't crash the
-        // guard before it does its job.
+        // Duplicate resource entries are merged, so a malformed request cannot crash the guard.
         var requested = new Dictionary<Uri, HashSet<string>>();
         foreach (var resource in request.Resources)
         {
@@ -99,20 +97,15 @@ public partial class ConsentConstraintEnforcer(
         if (granted.AuthorizationDetails is not { Count: > 0 } grantedAuthorizationDetails)
             return new JsonArray();
 
-        // Type-level subset: every granted entry's type must appear among the requested types. The
-        // per-client allowlist (re-checked below) is not enough on its own - a client allowed types
-        // {A, B} that requested only {A} must not have a {B} entry injected by the consent decision.
+        // Every granted type must have been requested: the client allowlist alone would let a consent decision add a
+        // type the client is allowed but did not ask for.
         var requestedTypes = AuthorizationDetailTypes.NamedBy(request.AuthorizationDetails);
 
         var grantedTypes = RefuseTypesOutside(
             requestedTypes, grantedAuthorizationDetails, nameof(IUserConsentsProvider));
 
-        // Intra-entry narrowing: RFC 9396 section 6.1 defines no universal comparator for "is B a narrowing of
-        // A" (an amount, a locations list within one entry), so re-run the granted entries through
-        // the per-type validators, handed the requested entries of their type, and let each own that
-        // decision. The types are known and requested by now, so a rejection is the validator finding a
-        // granted entry wider than what was asked: with both in hand, most likely an edited consent form,
-        // which the client is told as a denial rather than the end user shown a server error.
+        // Narrowing within an entry has no universal comparator (RFC 9396 section 6.1), so each type's validator
+        // decides; its refusal reads as access_denied, as for an edited consent form, not as a server error.
         var revalidation = await authorizationDetailsPolicy.ApplyGrantedAsync(
             tenant,
             grantedAuthorizationDetails, request.AuthorizationDetails, request.ClientInfo, cancellationToken);
@@ -127,11 +120,8 @@ public partial class ConsentConstraintEnforcer(
                 "The granted authorization_details were refused");
         }
 
-        // The call above is guarded on a non-empty granted set, and this request has already decided
-        // what an empty answer means: a consent decision granting no entries against a request that
-        // carried some answers access_denied, one step before this call. So reaching here with one says
-        // the validators removed every entry, and returning the granted set would put back exactly what
-        // they removed.
+        // An empty granted set already answered access_denied, so empty here means the validators removed every entry;
+        // returning the granted set would restore it.
         if (revalidated.Count == 0)
         {
             throw new InvalidOperationException(
@@ -139,29 +129,19 @@ public partial class ConsentConstraintEnforcer(
                 "so every entry was removed and there is no set left to issue a grant for.");
         }
 
-        // What comes back is the decision, not a copy of what went in: a validator narrowing an entry
-        // says so by returning the narrowed one. Returning the granted array here instead would
-        // re-derive from raw input the fact this call just computed, and every entry the two disagree
-        // on would travel in the form nobody approved.
-        //
-        // Which is also why the type check has to run again, and against what the consent decision
-        // GRANTED rather than against what was requested: nothing in the per-type validator's contract
-        // stops the entry it returns from carrying another type, and a type the request carried but the
-        // user did not grant is one this array must not bring back.
+        // The validators' answer is the decision, so it is returned; types are rechecked against the GRANTED ones, as
+        // a validator may return an entry of another type.
         RefuseTypesOutside(grantedTypes, revalidated, nameof(IAuthorizationDetailsPolicy));
         return revalidated;
 
         static HashSet<string> RefuseTypesOutside(HashSet<string> allowed, JsonArray details, string culprit)
         {
-            // ToTypedArray drops whatever is not a JSON object, so a shorter result means an entry this
-            // guard cannot read - and "no escaped types" would then describe what it managed to look at
-            // rather than the array it was handed.
+            // ToTypedArray drops non-objects, so a shorter result is an entry this guard cannot read.
             if (details.ToTypedArray() is not { } typed || typed.Length != details.Count)
                 throw Violation(culprit, "authorization_details entries", ["an entry that is not a JSON object"]);
 
-            // A missing type is refused on its own, never folded into a stand-in string. RFC 9396 section 2 makes
-            // type REQUIRED, and a stand-in would be a value a client can request: naming it as its own
-            // type would then admit every entry that has none.
+            // RFC 9396 section 2 makes type REQUIRED; a missing one is refused on its own, not folded into a stand-in
+            // string a client could request as its type.
             if (Array.Exists(typed, detail => detail.Type is null))
                 throw Violation(culprit, "authorization_details entries", ["an entry carrying no type"]);
 

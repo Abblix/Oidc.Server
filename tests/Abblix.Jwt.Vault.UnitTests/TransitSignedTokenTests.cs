@@ -18,12 +18,8 @@ using Xunit;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// A token issued with a Transit-held EC key verifies against the key's public half. Transit answers a sign request
-/// with <c>marshaling_algorithm: jws</c> in the encoding its own source uses for that marshaling,
-/// <c>base64.RawURLEncoding</c> (unpadded base64url), and keeps padded standard base64 for the default ASN.1
-/// marshaling; the stub below answers the same way.
-/// </summary>
+// Transit answers a jws-marshaled signature in unpadded base64url, unlike the padded base64 of its default
+// ASN.1 marshaling; the stub answers the same way.
 public sealed class TransitSignedTokenTests : IDisposable
 {
     private readonly List<IDisposable> _disposables = [];

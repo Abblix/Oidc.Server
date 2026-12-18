@@ -13,10 +13,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// The refusals of the JWS signer that nothing else in this suite holds: what it does with a header that
-/// contradicts the key, with no key at all, and with a signature or a key it cannot verify under.
-/// </summary>
 public class JsonWebTokenSignerTests
 {
     private static readonly JsonWebKey SigningKey =
@@ -43,10 +39,7 @@ public class JsonWebTokenSignerTests
         Payload = { Subject = "user-1" },
     };
 
-    /// <summary>
-    /// A signature that is not valid base64url makes the token malformed, which a caller answers differently from a
-    /// signature that does not match.
-    /// </summary>
+    // A caller answers a malformed token differently from a signature that does not match.
     [Fact]
     public async Task ASignatureThatIsNotBase64Url_IsAMalformedToken()
     {
@@ -60,9 +53,7 @@ public class JsonWebTokenSignerTests
         Assert.Equal(JwtError.MalformedToken, error.Error);
     }
 
-    /// <summary>
-    /// Without a key the token is issued unsigned, and a key identifier would name a key nothing signed with.
-    /// </summary>
+    // A key identifier on an unsigned token would name a key nothing signed with.
     [Fact]
     public async Task AnUnsignedToken_CarriesNoKeyId()
     {
@@ -76,11 +67,8 @@ public class JsonWebTokenSignerTests
         Assert.False(header.ContainsKey("kid"));
     }
 
-    /// <summary>
-    /// A header asking for an unsigned token contradicts the key it is handed, so nothing is issued. The key's private
-    /// half is held by a custodian that signs whatever it is asked to, as a host's own may: nothing after the signer
-    /// would refuse, and the token would go out marked unsigned while carrying a signature.
-    /// </summary>
+    // The custodian signs whatever it is asked, so only the signer can stop a token marked unsigned
+    // from going out with a signature.
     [Fact]
     public async Task AHeaderNamingNone_WithAKey_IsRefused()
     {
@@ -96,7 +84,6 @@ public class JsonWebTokenSignerTests
         Assert.Equal(0, custodian.SignCalls);
     }
 
-    /// <summary>A header naming another algorithm than the key declares is refused rather than signed under either.</summary>
     [Fact]
     public async Task AHeaderAndAKeyNamingDifferentAlgorithms_IsRefused()
     {
@@ -107,10 +94,7 @@ public class JsonWebTokenSignerTests
             () => Signer().SignAsync(token, SigningKey, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A key with no public half verifies nothing. It usually comes from the issuer's JWK Set, so the token is answered
-    /// with a verdict rather than an exception.
-    /// </summary>
+    // Such a key usually comes from the issuer's JWK Set, so it yields a verdict rather than an exception.
     [Fact]
     public async Task AKeyWithoutItsPublicHalf_VerifiesNothing()
     {
@@ -124,7 +108,6 @@ public class JsonWebTokenSignerTests
         Assert.Equal(JwtError.InvalidSignature, error?.Error);
     }
 
-    /// <summary>Signs under whatever algorithm it is asked for, checking nothing, and counts the requests.</summary>
     private sealed class CountingCustodian : IKeyCustodian
     {
         public bool ServesKeyManagement(string algorithm) => true;

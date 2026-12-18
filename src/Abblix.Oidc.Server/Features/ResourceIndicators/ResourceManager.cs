@@ -39,9 +39,7 @@ public class ResourceManager(IIssuerLocal<Dictionary<Uri, ResourceDefinition>> r
 
         foreach (var resource in definitions)
         {
-            // A non-absolute resource URI can never match a request (requests are rejected unless
-            // absolute per RFC 8707 Section 2), so it would sit as a silent dead entry. Fail fast
-            // with a clear message instead.
+            // A relative resource URI matches no request (RFC 8707 section 2), so fail fast rather than keep a dead entry.
             if (!resource.Resource.IsAbsoluteUri)
                 throw new ArgumentException(
                     $"The configured resource '{resource.Resource}' must be an absolute URI (RFC 8707 Section 2).",

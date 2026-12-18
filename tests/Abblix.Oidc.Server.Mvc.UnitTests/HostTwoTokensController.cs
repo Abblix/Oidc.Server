@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-/// <summary>A host controller whose route carries two version 2.4 tokens.</summary>
 [Route("[route:First?a]/[route:Second?b]")]
 public sealed class HostTwoTokensController : ControllerBase
 {

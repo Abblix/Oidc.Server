@@ -13,11 +13,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ResponseObject;
 
-/// <summary>
-/// The representation an <c>Accept</c> header selects for an introspection response: the JWT where it is named with a
-/// weight no lower than JSON's (RFC 9110 section 12.4.2), and whether JSON remains acceptable for the case the JWT
-/// cannot be produced.
-/// </summary>
 public class IntrospectionRepresentationTests
 {
     private const string Jwt = MediaTypes.TokenIntrospectionJwt;
@@ -25,9 +20,6 @@ public class IntrospectionRepresentationTests
     private const string AnyApplicationType = "application/*";
     private const string AnyType = "*/*";
 
-    /// <summary>
-    /// Each row is one Accept header, its media types separated by commas and a weight after a semicolon.
-    /// </summary>
     [Theory]
     [InlineData("", false, true)]
     [InlineData(Jwt, true, false)]

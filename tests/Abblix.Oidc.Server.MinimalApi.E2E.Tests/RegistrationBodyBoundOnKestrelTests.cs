@@ -34,13 +34,8 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// The registration and client configuration endpoints leave the bound on the body to the server, which the in-memory
-/// test server does not enforce, so this suite runs the host on Kestrel. A body over the bound is refused only once the
-/// token passes: the registration endpoint requiring an initial access token (RFC 7591 section 3) and the client
-/// configuration endpoint (RFC 7592 section 2.2) are protected resources, and RFC 6750 section 3 has a request without
-/// a token enabling access answered with the WWW-Authenticate field, whatever its body holds.
-/// </summary>
+// Kestrel, since the in-memory test server does not enforce a body bound. An over-bound body is refused only
+// once the token passes: RFC 6750 section 3 has a tokenless request challenged whatever its body holds.
 public sealed class RegistrationBodyBoundOnKestrelTests : IAsyncLifetime
 {
     private const string RealmAttribute = "realm";
@@ -150,9 +145,8 @@ public sealed class RegistrationBodyBoundOnKestrelTests : IAsyncLifetime
         using var request = Request(new HttpMethod(method), path);
         request.Content = Body(body);
 
-        // Kestrel closes the connection once it has answered a request whose declared length is over the bound, and a
-        // client still writing that body then fails on the write before it reads the answer. Expecting 100-continue, the client
-        // writes the body only when the server starts reading it, so a body the server refuses unread is never sent
+        // Kestrel closes the connection after refusing an over-bound length, failing a client still writing
+        // before it reads the answer; with 100-continue a body refused unread is never sent.
         request.Headers.ExpectContinue = true;
         switch (token)
         {
@@ -205,10 +199,7 @@ public sealed class RegistrationBodyBoundOnKestrelTests : IAsyncLifetime
         }
     }
 
-    /// <summary>
-    /// A request to the server on Kestrel naming the issuer's host, since a request reaches a tenant by the host its
-    /// issuer names.
-    /// </summary>
+    // The Host header names the issuer's host, since a request reaches a tenant by it.
     private HttpRequestMessage Request(HttpMethod method, string path)
     {
         var request = new HttpRequestMessage(method, new Uri(_address!, path));
@@ -265,10 +256,8 @@ public sealed class RegistrationBodyBoundOnKestrelTests : IAsyncLifetime
         }
     }
 
-    /// <summary>
-    /// A certificate for the loopback address, made for this test alone. Exported and loaded again, since the
-    /// platform's TLS stack needs its private key in a form an ephemeral key does not give on every platform.
-    /// </summary>
+    // Exported and loaded again, since the platform's TLS stack needs the private key in a form an ephemeral
+    // key does not give on every platform.
     private static X509Certificate2 SelfSignedCertificate(TimeProvider clock)
     {
         using var key = RSA.Create(2048);

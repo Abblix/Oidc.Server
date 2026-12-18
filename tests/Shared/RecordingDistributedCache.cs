@@ -11,21 +11,14 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Tests.Shared;
 
-/// <summary>
-/// A host's own distributed cache that records the keys written to it, so a test can tell whether the library stored
-/// in the host's cache rather than in one of its own.
-/// </summary>
 internal sealed class RecordingDistributedCache : IDistributedCache
 {
     private readonly MemoryDistributedCache _inner = new(Options.Create(new MemoryDistributedCacheOptions()));
     private readonly List<string> _written = [];
 
-    public IReadOnlyList<string> Written
+    public IReadOnlyList<string> GetWritten()
     {
-        get
-        {
-            lock (_written) return [.. _written];
-        }
+        lock (_written) return [.. _written];
     }
 
     public byte[]? Get(string key) => _inner.Get(key);

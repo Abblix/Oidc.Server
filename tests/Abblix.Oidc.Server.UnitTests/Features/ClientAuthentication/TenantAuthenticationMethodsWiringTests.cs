@@ -28,18 +28,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// The server refuses a tenant admitting no client authentication method wherever the tenant enters it: one in the
-/// settings stops the start, one read from a store is left out while the tenants beside it are served. The check
-/// asks the server's own client authenticator, which the server builds in whatever order its parts are first asked
-/// for.
-/// </summary>
 public class TenantAuthenticationMethodsWiringTests
 {
-    /// <summary>
-    /// A FAPI 2.0 tenant in the settings of a server offering a shared secret alone stops the start, and the same
-    /// tenant starts where the server offers the private key JWT.
-    /// </summary>
     [Theory]
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic, true)]
     [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, false)]
@@ -57,10 +47,6 @@ public class TenantAuthenticationMethodsWiringTests
             Assert.Null(start);
     }
 
-    /// <summary>
-    /// A tenant read from a store that admits no method the server offers is left out, and the tenant beside it is
-    /// served.
-    /// </summary>
     [Fact]
     public async Task AStoredTenant_AdmittingNoMethod_IsLeftOut()
     {
@@ -96,10 +82,6 @@ public class TenantAuthenticationMethodsWiringTests
         Assert.NotNull(await catalog.FindByIdAsync("plain", ct));
     }
 
-    /// <summary>
-    /// The server's settings, its client authenticator, its tenants and its budget of failed authentications resolve
-    /// whichever of them is asked for first, the check among the settings' checks.
-    /// </summary>
     [Theory]
     [InlineData(nameof(IOptions<OidcOptions>))]
     [InlineData(nameof(IClientAuthenticator))]

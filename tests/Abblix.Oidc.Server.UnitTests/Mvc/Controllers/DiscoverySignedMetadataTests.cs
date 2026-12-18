@@ -28,12 +28,7 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Mvc.Controllers;
 
-/// <summary>
-/// Unit tests for <see cref="ConfigurationResponseFormatter"/> verifying RFC 8414 section 2.1
-/// <c>signed_metadata</c> emission: opt-in gating, pure-JWS production (never JWE), the
-/// mandatory <c>iss</c> claim, and the requirement that the signed payload restate the
-/// metadata without containing <c>signed_metadata</c> itself.
-/// </summary>
+// RFC 8414 section 2.1 signed_metadata: a JWS carrying iss, restating the metadata without signed_metadata itself
 public class DiscoverySignedMetadataTests
 {
     private static readonly string Issuer = TestConstants.DefaultIssuer.OriginalString;
@@ -68,11 +63,7 @@ public class DiscoverySignedMetadataTests
             SingleIssuer.Accessor);
     }
 
-    /// <summary>
-    /// The smallest handler output the formatter will accept: the four members OpenID Connect Discovery 1.0
-    /// section 3 marks REQUIRED, and nothing else. These tests are about the signed_metadata field, so every
-    /// other field is left absent on purpose.
-    /// </summary>
+    // Only the members OpenID Connect Discovery 1.0 section 3 marks REQUIRED, the rest left absent on purpose
     private static EndpointResponse MinimalResponse() => new()
     {
         Issuer = new Uri(Issuer),
@@ -87,10 +78,6 @@ public class DiscoverySignedMetadataTests
         return Assert.IsType<ModelResponse>(result.Value);
     }
 
-    /// <summary>
-    /// When the opt-in flag is off, the discovery document carries no <c>signed_metadata</c>
-    /// and the signing pipeline is never touched (safe-by-default).
-    /// </summary>
     [Fact]
     public async Task SignedMetadataDisabled_OmitsFieldAndDoesNotSign()
     {
@@ -104,11 +91,7 @@ public class DiscoverySignedMetadataTests
             Times.Never);
     }
 
-    /// <summary>
-    /// When enabled, the field carries the JWS produced by the creator, and the token is
-    /// issued as a pure JWS - no encryption key is passed even though a deployment may have
-    /// encryption keys, so the result stays verifiable against <c>jwks_uri</c>.
-    /// </summary>
+    // A pure JWS even where the deployment has encryption keys, so it stays verifiable against jwks_uri
     [Fact]
     public async Task SignedMetadataEnabled_EmitsPureJws()
     {
@@ -129,11 +112,6 @@ public class DiscoverySignedMetadataTests
         Assert.Null(capturedEncryptionKey);
     }
 
-    /// <summary>
-    /// The signed payload must restate the metadata (resolved endpoints included), carry the
-    /// mandatory <c>iss</c> claim (RFC 8414 section 2.1) and an <c>iat</c>, and must NOT contain
-    /// <c>signed_metadata</c> itself.
-    /// </summary>
     [Fact]
     public async Task SignedMetadataEnabled_PayloadRestatesMetadataWithIssAndNoSelfReference()
     {
@@ -163,10 +141,6 @@ public class DiscoverySignedMetadataTests
         Assert.False(payload.ContainsKey("acr_values_supported"));
     }
 
-    /// <summary>
-    /// Enabling the feature without configured signing keys is a misconfiguration that must
-    /// fail loudly rather than emit an unsigned or absent field.
-    /// </summary>
     [Fact]
     public async Task SignedMetadataEnabled_NoSigningKeys_Throws()
     {
@@ -177,17 +151,8 @@ public class DiscoverySignedMetadataTests
             () => _formatter.FormatResponseAsync(MinimalResponse()));
     }
 
-    /// <summary>
-    /// A signing key that declares no <c>alg</c> is signed with the standard algorithm for its kind, rather
-    /// than with none.
-    /// </summary>
-    /// <remarks>
-    /// RFC 7517 section 4.4 makes <c>alg</c> OPTIONAL, and a key imported from an RSA certificate carries
-    /// none - the ordinary case for a deployment that signs with a certificate. Taking the algorithm off the
-    /// key left the header empty, the signer then resolved nothing for the key's type, and the discovery
-    /// endpoint answered with an error instead of a document. Every other case in this class hands over a key
-    /// that names RS256, which is why the one shape that actually ships was the one never exercised.
-    /// </remarks>
+    // RFC 7517 section 4.4 makes alg OPTIONAL, and a key from an RSA certificate has none, so it must be signed with
+    // the standard algorithm for its kind
     [Fact]
     public async Task SignedMetadataEnabled_KeyWithoutAlgorithm_SignsWithTheStandardOneForItsKind()
     {

@@ -9,10 +9,6 @@ namespace Abblix.Utils.UnitTests;
 
 using Xunit;
 
-/// <summary>
-/// A fingerprint lets records about one credential be told to belong together without the credential being readable
-/// in any of them.
-/// </summary>
 public class FingerprintTests
 {
     private const string UserCode = "BCDFGHJK";

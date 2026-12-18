@@ -37,8 +37,7 @@ public class CultureInfoBinder : ModelBinderBase
     /// <returns>True if parsing is successful, otherwise false.</returns>
     protected override bool TryParse(Type type, StringValues values, out object? result)
     {
-        // The base binder returns before this is reached when the value provider held nothing, so a set with no
-        // values cannot arrive here - and a set with values converts to a string. See ModelBinderBase.TryParse.
+        // The base binder returns early when the value provider held nothing, so an empty set cannot arrive here.
         var stringValue = ((string?)values).NotNull(nameof(values));
 
         if (type == typeof(CultureInfo))

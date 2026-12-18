@@ -20,15 +20,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <summary>
-/// A tenant served under a path of its issuer reaches an endpoint of a web application wired the way a host wires
-/// one, without a routing call of its own.
-/// </summary>
-/// <remarks>
-/// A web application routes at the front of the pipeline unless the host places routing itself, which would
-/// match the endpoint against the full path, the issuer's path included, before resolution moves it into the
-/// path base - and every tenant served under a path would be answered 404. Only a running application shows that.
-/// </remarks>
+// A web application routes at the front of the pipeline, matching the full path before resolution moves the
+// issuer's path into the path base; only a running application shows that.
 public class TenantRoutingTests
 {
     [Fact]
@@ -53,10 +46,7 @@ public class TenantRoutingTests
         Assert.Equal("/tenants/globex|globex", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// Placed after the host's own routing, resolution would come too late - a route, a fallback page included,
-    /// is already matched on the full path - so the call is refused where the pipeline is built.
-    /// </summary>
+    // Resolution after the host's own routing comes too late: a route is already matched on the full path.
     [Fact]
     public void UseMultiTenancy_AfterTheHostsOwnRouting_IsRefused()
     {

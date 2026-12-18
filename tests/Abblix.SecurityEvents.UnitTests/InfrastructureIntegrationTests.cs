@@ -20,12 +20,6 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// The transmitter-to-receiver round trip over the REAL cryptography of the JWT core: a token
-/// built, signed with a generated RSA key, and validated through the default pipeline with the
-/// matching public key. Nothing here is faked, which is what makes a green run evidence that the
-/// package and the core actually compose.
-/// </summary>
 public class InfrastructureIntegrationTests
 {
     private const string Issuer = "https://tenant.example.com";
@@ -34,11 +28,7 @@ public class InfrastructureIntegrationTests
 
     private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1754040000);
 
-    /// <summary>
-    /// The discovery entry point turns the option on and still lets the caller configure the rest,
-    /// including turning it back off - the delegate runs last on purpose, so a host is never left
-    /// arguing with its own registration.
-    /// </summary>
+    // The caller's delegate runs last on purpose, so a host can turn the option back off.
     [Fact]
     public void AddDiscoveryKeyResolution_TurnsTheOptionOn_AndTheCallerStillHasTheLastWord()
     {
@@ -53,7 +43,6 @@ public class InfrastructureIntegrationTests
             Assert.IsType<JwksIssuerKeyResolver>(provider.GetRequiredService<IIssuerKeyResolver>());
         }
 
-        // Reading the four lines of the extension would not show which of the two writes wins.
         var overriding = new ServiceCollection();
         overriding.AddDiscoveryKeyResolution(options => options.UseDiscoveryDocument = false);
 
@@ -88,10 +77,6 @@ public class InfrastructureIntegrationTests
         Assert.Same(chosen, preProvider.GetRequiredService<IIssuerKeyResolver>());
     }
 
-    /// <summary>
-    /// A resolver over a fixed key set - the deployment-knowledge seam, which a test supplies
-    /// directly instead of fetching a JWKS document.
-    /// </summary>
     private sealed class FixedKeyResolver(params JsonWebKey[] keys) : IIssuerKeyResolver
     {
         public async IAsyncEnumerable<JsonWebKey> ResolveSigningKeysAsync(
@@ -166,7 +151,6 @@ public class InfrastructureIntegrationTests
 
         var compact = await SignedCompact(host);
 
-        // One byte of the payload changes; the signature covered the original bytes.
         var segments = compact.Split('.');
         var tampered = $"{segments[0]}.{segments[1][..^2]}AA.{segments[2]}";
 
@@ -196,10 +180,8 @@ public class InfrastructureIntegrationTests
         Assert.Equal(SecurityEventTokenErrorCode.SignatureInvalid, error.Code);
     }
 
-    /// <summary>
-    /// A validly signed token of a type the caller did not ask for is token confusion: a SET presented where a
-    /// logout token is expected is refused by its type, which RFC 8417 Section 4 names as the defense.
-    /// </summary>
+    // A SET presented where a logout token is expected is refused by its type, the defense against token confusion
+    // that RFC 8417 Section 4 names.
     [Fact]
     public async Task ATokenOfAnotherType_IsRejected_AsTokenConfusion()
     {
@@ -217,22 +199,8 @@ public class InfrastructureIntegrationTests
         Assert.Equal(SecurityEventTokenErrorCode.TokenConfusion, error.Code);
     }
 
-    /// <summary>
-    /// A validly signed token whose JOSE header is structurally wrong is a MALFORMED token, not a key
-    /// problem.
-    /// </summary>
-    /// <remarks>
-    /// The signature verifies and the algorithm is accepted, so neither thing
-    /// <see cref="SecurityEventTokenErrorCode.SignatureInvalid"/> stands for happened - and on the wire
-    /// that code is <c>invalid_key</c>, which told a transmitter its keys were unacceptable over a
-    /// header it should have been told to fix. <c>crit</c> is checked unconditionally, right after the
-    /// signature, so this is reachable by any transmitter that emits one.
-    /// <para>
-    /// The core reports it as <see cref="JwtError.InvalidHeader"/>, which is what that member's own
-    /// documentation describes - "the crit array is malformed or names an unknown extension" - and the
-    /// mapping here carries the distinction the rest of the way.
-    /// </para>
-    /// </remarks>
+    // The signature verifies, so SignatureInvalid, which is invalid_key on the wire, would tell the transmitter
+    // its keys are bad over a header it has to fix.
     [Fact]
     public async Task AStructurallyBadCriticalHeader_IsRejected_AsMalformedToken()
     {

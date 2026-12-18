@@ -14,9 +14,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// The settings refused at startup once the host turns client metadata documents on.
-/// </summary>
 public class ClientIdMetadataDocumentOptionsValidatorTests
 {
     private static bool Valid(ClientIdMetadataDocumentOptions settings, bool enabled = true)
@@ -57,10 +54,7 @@ public class ClientIdMetadataDocumentOptionsValidatorTests
     public void AFetchTimeoutOfNoLength_IsRefused(int seconds)
         => Assert.False(Valid(new ClientIdMetadataDocumentOptions { FetchTimeout = TimeSpan.FromSeconds(seconds) }));
 
-    /// <summary>
-    /// The timeout reaches the HTTP client, which refuses one past int.MaxValue milliseconds where the fetch is made,
-    /// so it is refused at startup instead.
-    /// </summary>
+    // HttpClient refuses a timeout past int.MaxValue milliseconds only where the fetch is made
     [Theory]
     [InlineData(int.MaxValue, true)]
     [InlineData(int.MaxValue + 1L, false)]
@@ -85,9 +79,6 @@ public class ClientIdMetadataDocumentOptionsValidatorTests
             MaximumCacheDuration = TimeSpan.FromMinutes(5),
         }));
 
-    /// <summary>
-    /// A number bound from configuration that names no member is refused at startup, naming the setting.
-    /// </summary>
     [Theory]
     [InlineData(ClientIdMetadataDocumentAddresses.PublicOnly, true)]
     [InlineData(ClientIdMetadataDocumentAddresses.AllowLoopback, true)]
@@ -107,9 +98,6 @@ public class ClientIdMetadataDocumentOptionsValidatorTests
                 result.FailureMessage);
     }
 
-    /// <summary>
-    /// The value a configuration file binds by the member's name, and the startup check refusing a number naming none.
-    /// </summary>
     [Theory]
     [InlineData("AllowLoopback", true)]
     [InlineData("7", false)]

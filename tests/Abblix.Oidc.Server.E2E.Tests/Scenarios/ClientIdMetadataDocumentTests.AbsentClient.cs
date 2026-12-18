@@ -18,12 +18,8 @@ public partial class ClientIdMetadataDocumentTests
 {
     private const string UnknownClientId = "unknown-client";
 
-    /// <summary>
-    /// Section 6.1 has the server "MUST NOT redirect the user agent to the client" when the document "could not be
-    /// retrieved or was invalid", and sections 5 and 6 abort the authorization request "with invalid_client"; a client
-    /// no store holds is no client at all and is refused as an unauthorized one. The pushed authorization request
-    /// endpoint authenticates the client first, as RFC 9126 section 2.1 has it, and answers as the token endpoint does.
-    /// </summary>
+    // Sections 5, 6 and 6.1: a document not retrieved or invalid is invalid_client, never redirected.
+    // An unknown client is unauthorized_client, and PAR authenticates first (RFC 9126 section 2.1).
     [Theory]
     [InlineData(Arrival.Query, false, HttpStatusCode.BadRequest, ErrorCodes.UnauthorizedClient)]
     [InlineData(Arrival.Query, true, HttpStatusCode.BadRequest, ErrorCodes.InvalidClient)]
@@ -50,11 +46,8 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(error, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// A request pushed while the client's document was valid, followed after the document was refused: the request is
-    /// read back, and the client it names is judged again as the authorization request is processed (RFC 9126 section
-    /// 4), so it is refused as any client whose document is refused.
-    /// </summary>
+    // The request is judged again as authorization is processed (RFC 9126 section 4),
+    // so a document refused since the push refuses the request.
     [Fact]
     public async Task AClientRefusedAfterItsRequestWasPushed_IsAnInvalidClient_WithoutARedirect()
     {
@@ -80,12 +73,8 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(ErrorCodes.InvalidClient, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// RFC 9126 section 4: where pushed requests are the only way in, the server "will refuse, using the
-    /// "invalid_request" error code, to process any request to the authorization endpoint that does not have a
-    /// "request_uri" parameter with a value obtained from the PAR endpoint" - decided before the client is looked up,
-    /// so no document is fetched.
-    /// </summary>
+    // RFC 9126 section 4: where pushing is required, an unpushed request is refused with invalid_request
+    // before the client is looked up, so no document is fetched.
     [Fact]
     public async Task ARequestNotPushedWherePushingIsRequired_IsRefusedBeforeTheClientIsJudged()
     {
@@ -100,10 +89,7 @@ public partial class ClientIdMetadataDocumentTests
         Assert.Equal(0, _origin.RequestsTo(ClientId));
     }
 
-    /// <summary>
-    /// A request_uri naming no pushed request is refused as an invalid one (RFC 9126 section 4) before the client it
-    /// names is looked up, so no document is fetched.
-    /// </summary>
+    // RFC 9126 section 4: an unknown request_uri is refused before its client is looked up.
     [Fact]
     public async Task AnUnknownPushedRequest_IsRefusedBeforeTheClientIsJudged()
     {

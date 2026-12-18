@@ -19,10 +19,6 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.DeviceAuthorization;
 
 public class ValidDeviceAuthorizationRequestTests
 {
-    /// <summary>
-    /// A scope only a requested resource declares is kept with the scopes of the request, so the host approving
-    /// the user code receives it, as the other endpoints keep it.
-    /// </summary>
     [Fact]
     public void AScopeOfARequestedResource_IsKeptWithTheScopes()
     {
@@ -39,11 +35,8 @@ public class ValidDeviceAuthorizationRequestTests
         Assert.Equal([Scopes.OpenId, resourceScope], valid.Scope);
     }
 
-    /// <summary>
-    /// The scope served is the client's default when the request names none, so the validated request says which
-    /// it was: the scope it carries cannot tell, being filled either way. A request naming only an offline_access the
-    /// client may not receive a refresh token for names none.
-    /// </summary>
+    // The scope is filled with the default either way, so the request records which it was. A request naming only
+    // an offline_access the client may not receive names none.
     [Theory]
     [InlineData(null, false, true)]
     [InlineData(new string[0], false, true)]

@@ -13,20 +13,16 @@ namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 
 partial class RevocationCutoffChecker
 {
-    // Information rather than Warning: a client presenting a token that a revocation caught is the control
-    // working, not a fault. The issue time is what makes the line answer the question an operator actually
-    // has - whether this token predates the revocation they wrote, or whether they are looking at a second,
-    // later one.
+    // Information: a revoked token caught is the control working. The issue time tells whether the token predates
+    // the revocation.
     [LoggerMessage(
         EventId = LogEvents.Revocation.RevocationCutoffChecker.TokenRefusedByCutoff,
         Level = LogLevel.Information,
         Message = "Refused a token issued at {IssuedAt} by a {Scope} revocation cutoff")]
     private partial void LogTokenRefusedByCutoff(RevocationScope Scope, DateTimeOffset IssuedAt);
 
-    // Warning, because this one is a fault: the token is refused without anybody having revoked anything,
-    // and the cause is configuration - a rotated pairwise salt, a moved sector identifier, a deleted client.
-    // Without this line the refusal is indistinguishable from a real revocation, and the deployment would
-    // look for a suspension that was never recorded.
+    // Warning: nothing was revoked, the cause is configuration (salt, sector, deleted client), and without this
+    // line it would look like a revocation.
     [LoggerMessage(
         EventId = LogEvents.Revocation.RevocationCutoffChecker.SubjectCouldNotBeResolved,
         Level = LogLevel.Warning,
@@ -35,14 +31,8 @@ partial class RevocationCutoffChecker
                   + "settings have not changed since the token was issued")]
     private partial void LogSubjectCouldNotBeResolved(Sanitized ClientId);
 
-    // The authorization side of the same control. Without it a revoked user simply stops getting through
-    // and nothing says why, which reads as the login being broken rather than as the suspension working.
-    //
-    // The session identifier is here and the subject is not, deliberately. An operator holding one user's
-    // complaint needs to tell that user's refusals from everybody else's, and a line carrying only a scope
-    // and an instant cannot do it. The identifier is the narrower of the two handles: it names one sign-in
-    // rather than the person across all of them, and it is already what the same user's other log lines
-    // carry.
+    // Without it a revoked user just stops getting through. The session id, not the subject, tells their refusals
+    // apart and names only one sign-in.
     [LoggerMessage(
         EventId = LogEvents.Revocation.RevocationCutoffChecker.SessionRefusedByCutoff,
         Level = LogLevel.Information,

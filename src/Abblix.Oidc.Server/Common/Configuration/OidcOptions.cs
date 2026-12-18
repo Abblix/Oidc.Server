@@ -125,9 +125,10 @@ public record OidcOptions
 	/// source of truth for rollover timing: the JWKS endpoint derives its <c>Cache-Control</c> max-age from it
 	/// (so a client honoring the header is never staler than this window), and a key provider that rotates keys
 	/// dynamically (for example the external-custodian provider addressing a versioned HSM/KMS key) holds a freshly
-	/// rotated key as announced-but-not-yet-signing for this long. Size it to at least the longest a client may
-	/// cache the JWKS. A static, non-rotating key set is unaffected by the activation gate but still gets this as
-	/// the advertised JWKS cache lifetime. Defaults to one hour.
+	/// rotated key as announced-but-not-yet-signing for this long. A key minted into a ring shared by several pods
+	/// waits longer, two hours with the default window, because each pod publishes it only once it has loaded it.
+	/// Size it to at least the longest a client may cache the JWKS. A static, non-rotating key set is unaffected by
+	/// the activation gate but still gets this as the advertised JWKS cache lifetime. Defaults to one hour.
 	/// </summary>
 	public TimeSpan KeyRolloverPropagation { get; set; } = TimeSpan.FromHours(1);
 

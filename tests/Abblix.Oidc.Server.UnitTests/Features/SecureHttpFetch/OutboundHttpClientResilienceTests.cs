@@ -20,23 +20,14 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.SecureHttpFetch;
 
-/// <summary>
-/// Every outbound client of this library must accept a resilience pipeline from its host - retries and a circuit
-/// breaker - without this library knowing about it. What makes that possible is the client coming from
-/// <see cref="IHttpClientFactory"/> under an identifier a host can name.
-/// </summary>
-/// <remarks>
-/// Asserted by driving the composed chain rather than by looking for a handler type: a pipeline that is present but
-/// not invoked would pass a structural check, and what a host is promised is behavior. The primary handler is
-/// replaced with a stub, which is why the SSRF guarantee is not what this file measures - that belongs to
-/// <see cref="OutboundHttpClientSsrfWiringTests"/> and is asserted separately there.
-/// </remarks>
 public class OutboundHttpClientResilienceTests
 {
     [Theory]
-    [InlineData(BackChannelNotificationTransport.HttpClientName)] // CIBA ping and push notifications
-    [InlineData(BackChannelLogoutTransport.HttpClientName)]                      // back-channel logout
-    [InlineData(SecureFetchTransport.HttpClientName)]                      // JWKS, request_uri, software statement
+    // CIBA ping and push notifications
+    [InlineData(BackChannelNotificationTransport.HttpClientName)]
+    [InlineData(BackChannelLogoutTransport.HttpClientName)]
+    // JWKS, request_uri, software statement
+    [InlineData(SecureFetchTransport.HttpClientName)]
     public async Task EveryOutboundClient_AcceptsAHostResiliencePipeline(string clientName)
     {
         var services = new ServiceCollection();
@@ -64,15 +55,6 @@ public class OutboundHttpClientResilienceTests
         Assert.Equal(3, origin.Requests);
     }
 
-    /// <summary>
-    /// The shortest path of all, and the one to document: a host that wants every outbound call resilient names no
-    /// client at all.
-    /// </summary>
-    /// <remarks>
-    /// <see cref="HttpClientFactoryServiceCollectionExtensions.ConfigureHttpClientDefaults"/> applies to clients
-    /// registered before and after it alike, so it holds however the host orders its registrations - which is what
-    /// makes it safe to recommend without a caveat about ordering.
-    /// </remarks>
     [Theory]
     [InlineData(BackChannelNotificationTransport.HttpClientName)]
     [InlineData(BackChannelLogoutTransport.HttpClientName)]
@@ -90,9 +72,7 @@ public class OutboundHttpClientResilienceTests
         services.AddBackChannelAuthentication();
         services.AddBackChannelLogout();
 
-        // Only to give the test an origin. It cannot be done through the defaults above: this library sets the
-        // primary handler of its client-callback clients to the SSRF validator, and a per-client setting wins over
-        // a default - which is the guarantee that no host-wide default can switch that validation off.
+        // Per client: the library's SSRF validator is a per-client primary handler, which a default cannot replace.
         var origin = new FlakyOriginHandler(failuresBeforeSuccess: 2);
         services.AddHttpClient(clientName).ConfigurePrimaryHttpMessageHandler(() => origin);
 
@@ -107,15 +87,6 @@ public class OutboundHttpClientResilienceTests
         Assert.Equal(3, origin.Requests);
     }
 
-    /// <summary>
-    /// The path a host is told to take: adding the real resilience pipeline leaves the SSRF validation in place,
-    /// so retries and a circuit breaker cost nothing in security.
-    /// </summary>
-    /// <remarks>
-    /// Asserted with the shipping <c>AddStandardResilienceHandler</c> rather than a stand-in handler, because the
-    /// promise is about that call specifically: it adds to the chain instead of replacing the primary handler the
-    /// validation lives in.
-    /// </remarks>
     [Theory]
     [InlineData(BackChannelNotificationTransport.HttpClientName)]
     [InlineData(BackChannelLogoutTransport.HttpClientName)]
@@ -144,14 +115,6 @@ public class OutboundHttpClientResilienceTests
         Assert.True(guarded, $"The resilience pipeline must not displace SSRF validation on '{clientName}'.");
     }
 
-    /// <summary>
-    /// Each client is configured on its own: a pipeline put on one leaves its neighbours as they were, so a host
-    /// can retry a client's notifications hard while leaving a metadata fetch to fail fast.
-    /// </summary>
-    /// <remarks>
-    /// The untouched neighbour is what carries the claim. Asserting only that the configured client retries would
-    /// hold just as well if the setting had leaked onto every client in the host, which is the mistake this guards.
-    /// </remarks>
     [Fact]
     public async Task ConfiguringOneClient_LeavesItsNeighbourUntouched()
     {
@@ -186,7 +149,6 @@ public class OutboundHttpClientResilienceTests
         var logout = await logouts.GetAsync(
             new Uri("https://origin.test/"), TestContext.Current.CancellationToken);
 
-        // The configured client rode out both failures; the neighbour took the first one as its answer.
         Assert.Equal(HttpStatusCode.OK, notification.StatusCode);
         Assert.Equal(3, notificationOrigin.Requests);
 

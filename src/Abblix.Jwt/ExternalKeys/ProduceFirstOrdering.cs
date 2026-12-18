@@ -26,14 +26,14 @@ public static class ProduceFirstOrdering
     /// <param name="versions">The versions to order.</param>
     /// <param name="createdAt">Reads a version's creation time.</param>
     /// <param name="now">The current time.</param>
-    /// <param name="propagation">How long a version stays announced before it starts producing, which is also the
-    /// max-age the server puts on its JWKS response, so a client that honours it holds the key before it meets a
-    /// token signed with it.</param>
+    /// <param name="propagation">How long a version stays announced before it starts producing: the longest a
+    /// consumer caches the published key set and, where publishers hold the versions between reads, the time each
+    /// of them takes to read a new one.</param>
     /// <returns>The versions, produce-first.</returns>
     /// <remarks>
     /// The active version is the newest one already past <paramref name="propagation"/>. If none has cleared it
-    /// yet (bootstrap: the very first version is still fresh), the newest overall leads, since there is no older
-    /// version a client could be holding instead.
+    /// yet, the oldest leads: a client may hold a key set published before the newer ones appeared, and the oldest
+    /// is the first to clear it. So the very first version produces at once, and one created soon after it waits.
     /// </remarks>
     public static IEnumerable<T> ProduceFirst<T>(
         this IReadOnlyList<T> versions,
@@ -44,13 +44,15 @@ public static class ProduceFirstOrdering
         if (versions.Count <= 1)
             return versions;
 
-        // Sort newest-first, then lead with the active version. The rest keep newest-first order. Selection is
-        // index-based rather than by reference, since a version may be a value type for which ReferenceEquals is
-        // meaningless.
+        // Index-based rather than by reference: a version may be a value type.
         var byNewest = versions.OrderByDescending(createdAt).ToList();
         var activeIndex = byNewest.FindIndex(version => propagation <= now - createdAt(version));
         if (activeIndex < 0)
-            activeIndex = 0;
+        {
+            // Of several oldest versions created at one instant, the one that leads once they clear the window
+            var oldest = createdAt(byNewest[^1]);
+            activeIndex = byNewest.FindIndex(version => createdAt(version) == oldest);
+        }
 
         return byNewest
             .Skip(activeIndex)

@@ -30,31 +30,11 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
 public partial class AuthorizationRequestProcessorTests
 {
-    // ───────────────────────────────────────────────────────────────────────
-    // RFC 9396 - consent capture for authorization_details (#142).
-    // The Pending bucket surfaces AD entries to the consent UI; the Granted
-    // bucket carries the user's decision (which may narrow or deny the
-    // request); token emission reads from Granted, with null → request
-    // fallback for backward compatibility with PR #135 hosts.
-    // ───────────────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Captures the <see cref="AuthorizedGrant"/> passed to
-    /// <see cref="IAuthorizationCodeService.GenerateAuthorizationCodeAsync"/>. Tests
-    /// inspect the captured grant's <see cref="AuthorizationContext"/> to assert what
-    /// the processor emitted into the token-issuance path.
-    /// </summary>
     private sealed class GrantCapture
     {
         public AuthorizedGrant? Grant { get; set; }
     }
 
-    /// <summary>
-    /// Wires up the strict Mocks for a successful authorization-code flow and returns a
-    /// <see cref="GrantCapture"/> that fills in once <see cref="AuthorizationRequestProcessor.ProcessAsync"/>
-    /// reaches the code-issuance step. Eliminates the four-line Setup boilerplate from
-    /// each consent-side test.
-    /// </summary>
     private GrantCapture SetupSuccessfulAuthCodeFlow(
         ValidAuthorizationRequest request,
         AuthSession session,
@@ -127,17 +107,8 @@ public partial class AuthorizationRequestProcessorTests
         Assert.Equal(ErrorCodes.AccessDenied, error.Error);
     }
 
-    /// <summary>
-    /// A consent provider that empties the request as it answers is still answered with a denial.
-    /// </summary>
-    /// <remarks>
-    /// The provider is a host seam, and it is handed the array the request carries - so a provider that
-    /// narrows by editing what it was given, which is how narrowing is written everywhere in this
-    /// repository, empties the very set the denial is measured against. Measured afterwards, the request
-    /// looks like one that never asked for anything, the denial turns into a successful authorization,
-    /// and the token carries no authorization_details at all - which neither the client nor the resource
-    /// server can detect.
-    /// </remarks>
+    // The provider gets the request's own array, so one narrowing it in place empties the set the
+    // denial is measured against, and a token with no authorization_details would be issued.
     [Fact]
     public async Task ProcessAsync_AConsentProviderEmptyingTheRequestInPlace_StillReturnsAccessDenied()
     {
@@ -164,8 +135,6 @@ public partial class AuthorizationRequestProcessorTests
     [Fact]
     public async Task ProcessAsync_AuthorizationDetailsNarrowedByProvider_PropagatesNarrowToContext()
     {
-        // Provider returns a narrower Granted.AuthorizationDetails than the request carried
-        // -- the AuthorizationContext (and downstream token emission) reflects the narrow set.
         var requestedAd = new JsonArray(
             new JsonObject { ["type"] = "payment_initiation", ["amount"] = "500.00" });
         var narrowedAd = new JsonArray(
@@ -179,21 +148,15 @@ public partial class AuthorizationRequestProcessorTests
         await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
         Assert.NotNull(capture.Grant);
-        // Defensive DeepClone at the boundary (C2): the AuthorizationContext receives a clone,
-        // not the same reference -- assert value-equality through the wire JSON instead.
+        // The context holds a clone of the array, so compare the JSON rather than the reference
         Assert.Equal(narrowedAd.ToJsonString(), capture.Grant.Context.AuthorizationDetails!.ToJsonString());
     }
 
     [Fact]
     public async Task ProcessAsync_PolicyNormalisesGrantedDetails_TokenReflectsTheNormalisedSet()
     {
-        // The request already carries the capped amount, because the request-time validator narrowed
-        // it before consent was asked. A provider that rebuilds its granted array from the original
-        // client request hands back the uncapped one; its type was requested, so the type-level subset
-        // check passes, and the per-type validator answers by RETURNING the capped entry rather than
-        // by failing - which is how a normalising validator says "this far and no further".
-        // Emitting the provider's number instead of the returned one would put an amount in the token
-        // that no validator ever approved.
+        // A provider rebuilding from the client's request hands back the uncapped amount. The validator
+        // returns a capped entry rather than failing, so only its returned value is approved.
         var requestedAd = new JsonArray(
             new JsonObject { ["type"] = "payment_initiation", ["amount"] = "1000" });
         var grantedAd = new JsonArray(
@@ -218,10 +181,7 @@ public partial class AuthorizationRequestProcessorTests
         Assert.Equal("800", emitted[0]!["amount"]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A normalising per-type validator: over the cap it returns a capped CLONE rather than mutating
-    /// the entry it was handed, which is what makes the returned value the only place the decision lives.
-    /// </summary>
+    // Returns a capped clone rather than editing the entry, so only the return value holds it.
     private static JsonArray? CapAmount(JsonArray? details, decimal cap)
     {
         if (details is null)
@@ -249,10 +209,8 @@ public partial class AuthorizationRequestProcessorTests
     [Fact]
     public async Task ProcessAsync_ConsentDropsOneEntryFromMultiSet_TokenReflectsRemaining()
     {
-        // RFC 9396 section 3 notes the user may grant a subset of what was requested, and section 7 then has the
-        // server return what was granted. Client requested two entries, user
-        // agreed to one. Consent layer is the right surface for this -- per-type
-        // validators only see a single entry and cannot reason cross-entry.
+        // RFC 9396 section 3 lets the user grant a subset of the details; a per-type validator sees one
+        // entry, so a choice across entries belongs to the consent layer.
         var requestedAd = new JsonArray(
             new JsonObject { ["type"] = "payment_initiation" },
             new JsonObject { ["type"] = "account_information" });
@@ -267,7 +225,7 @@ public partial class AuthorizationRequestProcessorTests
         await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
         Assert.NotNull(capture.Grant);
-        // Defensive DeepClone at the boundary (C2): value-equality, not reference.
+        // The context holds a clone of the array, so compare the JSON rather than the reference
         Assert.Equal(partialAd.ToJsonString(), capture.Grant.Context.AuthorizationDetails!.ToJsonString());
         Assert.Single(capture.Grant.Context.AuthorizationDetails);
     }
@@ -275,12 +233,8 @@ public partial class AuthorizationRequestProcessorTests
     [Fact]
     public async Task ProcessAsync_ConsentAppliesCrossDetailCapAcrossEntries_TokenReflectsCappedSet()
     {
-        // The same section 3 note read across entries rather than within one. Client requested three
-        // payment_initiation
-        // entries of 500 each (total 1500); host policy caps total at 1000; consent
-        // provider sees the entire list and returns the cross-cut narrow with the
-        // last entry zeroed out. Per-type validators have no signal that the third
-        // entry tips over the cap; consent layer does.
+        // Per-type validators cannot tell that the third entry tips over a total cap; the consent provider
+        // sees the whole list.
         var requestedAd = new JsonArray(
             new JsonObject { ["type"] = "payment_initiation", ["amount"] = "500" },
             new JsonObject { ["type"] = "payment_initiation", ["amount"] = "500" },
@@ -306,9 +260,7 @@ public partial class AuthorizationRequestProcessorTests
     [Fact]
     public async Task ProcessAsync_LegacyProviderReturnsNullGrantedAd_FallsBackToRequestValue()
     {
-        // Backward compat: a provider that has not been updated for #142 leaves
-        // Granted.AuthorizationDetails as null. Emission falls back to the request's
-        // (post-validator) AuthorizationDetails so PR #135 behavior is preserved.
+        // A provider leaving Granted.AuthorizationDetails null gets the request's validated entries.
         var requestedAd = new JsonArray(new JsonObject { ["type"] = "payment_initiation" });
         var request = CreateRequest(authorizationDetails: requestedAd);
         var session = CreateAuthSession();
@@ -319,14 +271,12 @@ public partial class AuthorizationRequestProcessorTests
         await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
         Assert.NotNull(capture.Grant);
-        // Defensive DeepClone at the boundary (C2): value-equality, not reference.
+        // The context holds a clone of the array, so compare the JSON rather than the reference
         Assert.Equal(requestedAd.ToJsonString(), capture.Grant.Context.AuthorizationDetails!.ToJsonString());
     }
 
-    /// <summary>
-    /// The requested entries pass through only when the consent provider gave no list. A backstop a host put in
-    /// place that answers with nothing cannot bring them back over the entries the end user narrowed.
-    /// </summary>
+    // The requested entries pass through only when the consent provider gave no list, so an empty
+    // answer from a replaced backstop cannot bring them back.
     [Fact]
     public async Task ProcessAsync_ReplacedBackstopAnsweringEmpty_DoesNotEmitTheRequest()
     {

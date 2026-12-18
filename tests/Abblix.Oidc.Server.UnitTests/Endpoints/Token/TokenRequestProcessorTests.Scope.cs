@@ -28,11 +28,8 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
 public partial class TokenRequestProcessorTests
 {
-    /// <summary>
-    /// A token request naming only an offline_access the client may not receive a refresh token for, left with no
-    /// scope once it is ignored, is refused with invalid_scope rather than answered with a token of no scope, which
-    /// RFC 6749 section 5.1 would let the client read as offline access granted. Nothing else is issued.
-    /// </summary>
+    // RFC 6749 section 5.1 lets a client read a response naming no scope as granted as requested, so an ignored
+    // offline_access that leaves none is refused with invalid_scope.
     [Fact]
     public async Task ProcessAsync_ATokenRequestNamingOnlyAnIgnoredOfflineAccess_IsRefusedWithInvalidScope()
     {
@@ -62,11 +59,8 @@ public partial class TokenRequestProcessorTests
         _refreshTokenService.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// A request naming scopes none of which survives - offline_access from a client not allowed it, a scope its
-    /// resource narrowed away - is refused with invalid_scope (RFC 6749 section 5.2) rather than answered with a token
-    /// of no scope, which section 5.1 would let the client read as granted as requested. Nothing else is issued.
-    /// </summary>
+    // RFC 6749 section 5.2 invalid_scope, not a token of no scope, which section 5.1 would let the client read
+    // as granted as requested.
     [Theory]
     [InlineData(Scopes.OfflineAccess)]
     [InlineData(AccessTokenScope)]
@@ -95,11 +89,7 @@ public partial class TokenRequestProcessorTests
         _identityTokenService.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// A grant taking its scope from the token request alone, naming none, carries a scope the server supplied - the
-    /// subject token's on an exchange, the client's default otherwise. When narrowing to the new token's resources
-    /// leaves none of it, the client asked for nothing and is issued a token with no scope, as before.
-    /// </summary>
+    // A scope the server supplied, narrowed away, leaves a client that asked for none: a token with no scope.
     [Theory]
     [InlineData(GrantTypes.TokenExchange)]
     [InlineData(GrantTypes.ClientCredentials)]
@@ -125,11 +115,7 @@ public partial class TokenRequestProcessorTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A grant from an authorization step where the client named no scope and was served its default carries the mark
-    /// of it, and narrowing that default away answers a client that asked for nothing: it is issued a token with no
-    /// scope, while the same grant without the mark is refused above.
-    /// </summary>
+    // The default-scope mark means the client asked for nothing, so narrowing that default away refuses nothing.
     [Theory]
     [InlineData(GrantTypes.AuthorizationCode)]
     [InlineData(GrantTypes.DeviceAuthorization)]
@@ -159,10 +145,7 @@ public partial class TokenRequestProcessorTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A request naming no scope at all, and given none by default, is issued a token with no scope: the refusal
-    /// above is about scopes asked for and dropped, not about a token carrying none.
-    /// </summary>
+    // The refusal is about scopes asked for and dropped, not about a token carrying none.
     [Fact]
     public async Task ProcessAsync_NoScopeRequested_IsIssuedATokenWithNoScope()
     {

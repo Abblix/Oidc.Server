@@ -18,15 +18,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A request_uri a client obtained by pushing its request (RFC 9126) is redeemed at the authorization endpoint only
-/// under that client's own client_id: RFC 9101 section 6.3, which RFC 9126 section 4 applies to a pushed request,
-/// requires the two values to be identical.
-/// </summary>
-/// <remarks>
-/// Driven at the endpoint because the comparison has to run before the pushed request replaces the query, and only
-/// the endpoint shows that the fetchers are composed in the order that keeps it so.
-/// </remarks>
+// RFC 9101 section 6.3, which RFC 9126 section 4 applies to a pushed request, requires the two client_id values to
+// match. Driven at the endpoint, which alone shows the comparison runs before the pushed request replaces the query.
 public class PushedRequestClientTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -43,10 +36,7 @@ public class PushedRequestClientTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequestUri, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// The pushing client's own id redeems the same kind of request_uri, so the refusal above is about the client
-    /// named and not about the pushed request.
-    /// </summary>
+    // Control for ARequestUriPushedByOneClient_UnderAnotherClientsId_IsRefused: the pushed request itself is servable.
     [Fact]
     public async Task ARequestUriPushedByOneClient_UnderItsOwnId_IsServed()
     {

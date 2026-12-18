@@ -7,9 +7,6 @@
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// An enum value left at zero reads as the default its caller names, and any value written stays as written.
-/// </summary>
 public class EnumFlagExtensionsTests
 {
     [Flags]

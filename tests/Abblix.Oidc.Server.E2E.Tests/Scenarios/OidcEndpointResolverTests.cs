@@ -14,15 +14,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// What a host gets from <c>IOidcEndpointResolver</c> on the MVC transport - the same contract the Minimal API
-/// adapter answers, so code needing an OIDC endpoint's URL is written once and survives a change of adapter.
-/// </summary>
-/// <remarks>
-/// The twin of the Minimal API suite's file of the same name, deliberately asserting the same things against
-/// the same probe path. A contract claimed by two adapters and exercised on one is a contract with an untested
-/// half: the promise it makes is precisely that both halves agree.
-/// </remarks>
 public class OidcEndpointResolverTests(TestFactory factory) : TestBase(factory), IClassFixture<TestFactory>
 {
     private static async Task<string> ResolveAsync(HttpClient client, OidcEndpoints endpoint)
@@ -30,11 +21,7 @@ public class OidcEndpointResolverTests(TestFactory factory) : TestBase(factory),
             $"{TestConstants.EndpointResolverProbePath}/{endpoint}",
             TestContext.Current.CancellationToken);
 
-    /// <summary>
-    /// Every endpoint the discovery document advertises resolves to the same URL through the contract. Driving
-    /// the whole set rather than one endpoint is what catches a mis-keyed entry in the endpoint-to-template
-    /// table, which would otherwise surface as the adapter quietly handing out another endpoint's address.
-    /// </summary>
+    // The whole set catches a mis-keyed entry in the endpoint-to-template table, which would hand out another URL.
     [Theory]
     [InlineData(OidcEndpoints.Authorize, ConfigurationResponse.Parameters.AuthorizationEndpoint)]
     [InlineData(OidcEndpoints.Token, ConfigurationResponse.Parameters.TokenEndpoint)]
@@ -61,11 +48,7 @@ public class OidcEndpointResolverTests(TestFactory factory) : TestBase(factory),
         Assert.Equal(advertised, await ResolveAsync(client, endpoint));
     }
 
-    /// <summary>
-    /// A flag combination names a set of endpoints rather than one, so there is no URL to give back. Answering
-    /// with some member of the set would be worse than answering nothing: the caller would redirect users at an
-    /// endpoint it never asked for.
-    /// </summary>
+    // A flag combination names a set, so there is no URL to give: a member of it would be an endpoint never asked for.
     [Theory]
     [InlineData(OidcEndpoints.All)]
     [InlineData(OidcEndpoints.Base)]

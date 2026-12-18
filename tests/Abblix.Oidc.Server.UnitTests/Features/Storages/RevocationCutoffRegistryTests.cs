@@ -25,10 +25,6 @@ using StoredCutoff = Abblix.Oidc.Server.Features.Storages.Proto.RevocationCutoff
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Storages;
 
-/// <summary>
-/// A cutoff <see cref="RevocationCutoffRegistry"/> records only moves forward, over the in-box storage: a call
-/// naming an earlier moment, a retry or a slower concurrent call, never moves it back.
-/// </summary>
 public class RevocationCutoffRegistryTests
 {
     private const string Principal = "subject";
@@ -74,9 +70,6 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(Later, await CutoffAsync());
     }
 
-    /// <summary>
-    /// A retry of an older revocation, arriving after a newer one, changes nothing.
-    /// </summary>
     [Fact]
     public async Task An_earlier_cutoff_arriving_later_changes_nothing()
     {
@@ -86,10 +79,6 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(Later, await CutoffAsync());
     }
 
-    /// <summary>
-    /// The earlier call found the record empty, and the later one recorded its cutoff before the earlier call
-    /// wrote: the earlier call does not write over it.
-    /// </summary>
     [Fact]
     public async Task An_earlier_cutoff_racing_a_later_one_into_an_empty_record_leaves_the_later()
     {
@@ -101,10 +90,6 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(Later, await CutoffAsync());
     }
 
-    /// <summary>
-    /// The earlier call read an older cutoff, and the later one replaced it before the earlier call wrote: the
-    /// earlier call does not write over it.
-    /// </summary>
     [Fact]
     public async Task An_earlier_cutoff_racing_a_later_one_over_an_older_record_leaves_the_later()
     {
@@ -117,10 +102,6 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(Later, await CutoffAsync());
     }
 
-    /// <summary>
-    /// The later call read an older cutoff, and an earlier one, still newer than what was read, was recorded before
-    /// the later call wrote: the later call reads again and records its own.
-    /// </summary>
     [Fact]
     public async Task A_later_cutoff_racing_an_earlier_one_is_recorded()
     {
@@ -133,10 +114,6 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(Later, await CutoffAsync());
     }
 
-    /// <summary>
-    /// A revocation repeated later, naming no later cutoff, keeps the record until its own expiry rather than the
-    /// earlier one, and leaves the cutoff where it was.
-    /// </summary>
     [Fact]
     public async Task A_repeated_revocation_keeps_the_record_longer_without_moving_the_cutoff()
     {
@@ -150,9 +127,6 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(Later, await CutoffAsync());
     }
 
-    /// <summary>
-    /// A revocation naming a shorter expiry does not shorten the record's.
-    /// </summary>
     [Fact]
     public async Task A_shorter_expiry_does_not_shorten_the_record()
     {
@@ -166,9 +140,6 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(Later, await CutoffAsync());
     }
 
-    /// <summary>
-    /// A later cutoff replacing an earlier one carries its own, later expiry.
-    /// </summary>
     [Fact]
     public async Task A_later_cutoff_carries_its_later_expiry()
     {
@@ -184,10 +155,6 @@ public class RevocationCutoffRegistryTests
         Assert.Null(await CutoffAsync());
     }
 
-    /// <summary>
-    /// A record another writer stored in a different encoding of the same value - here a timestamp carrying its
-    /// zero nanoseconds explicitly - is replaced, rather than compared as bytes and never matched.
-    /// </summary>
     [Fact]
     public async Task A_record_in_another_encoding_of_the_same_value_is_replaced()
     {
@@ -198,9 +165,6 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(Later, await CutoffAsync());
     }
 
-    /// <summary>
-    /// A record that holds no cutoff, which reads as none, is given the new one rather than left in place.
-    /// </summary>
     [Fact]
     public async Task A_record_holding_no_cutoff_is_given_one()
     {
@@ -215,11 +179,6 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(Earlier, await CutoffAsync());
     }
 
-    /// <summary>
-    /// A record written before the expiry was kept in it, holding a cutoff ahead of now, is left as it is by a
-    /// revocation naming an earlier moment: its own expiry, set to outlast that cutoff, is not cut down to the
-    /// shorter one this call carries, so the revocation does not end before the moment it names.
-    /// </summary>
     [Fact]
     public async Task A_record_without_an_expiry_holding_a_future_cutoff_outlives_an_earlier_revocation()
     {
@@ -239,10 +198,6 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(future, await CutoffAsync());
     }
 
-    /// <summary>
-    /// A storage that never reports a replace as made fails the revocation with an error, instead of keeping the
-    /// call reading and retrying for good.
-    /// </summary>
     [Fact]
     public async Task A_storage_never_reporting_a_replace_fails_the_revocation()
     {
@@ -263,10 +218,7 @@ public class RevocationCutoffRegistryTests
             () => Registry(storage.Object).SetCutoffAsync(SingleIssuer.Tenant, RevocationScope.Subject, Principal, Later, ExpiresAt, Ct));
     }
 
-    /// <summary>
-    /// The bytes of a record holding <paramref name="cutoff"/> whose timestamp writes its zero nanoseconds out,
-    /// which a protobuf writer never does and a reader takes as the same instant.
-    /// </summary>
+    // A protobuf writer never writes zero nanoseconds out; a reader takes them as the same instant.
     private static byte[] NonCanonicalCutoff(DateTimeOffset cutoff)
     {
         using var timestamp = new MemoryStream();

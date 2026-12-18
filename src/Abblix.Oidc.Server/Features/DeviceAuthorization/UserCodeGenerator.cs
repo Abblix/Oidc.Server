@@ -33,10 +33,8 @@ public class UserCodeGenerator(IOptions<OidcOptions> options) : IUserCodeGenerat
 
         for (var i = 0; i < length; i++)
         {
-            // Use GetInt32 for uniform distribution without modulo bias
-            // RFC 8628 Section 6.1 recommends restricting the character set so the code is quick to
-            // type on a phone; it states no requirement, so the fixed alphabet is this server's choice.
-            // The uniform draw is what makes the entropy claim in Section 5.1 true of it.
+            // RFC 8628 section 6.1 only recommends a quick-to-type character set, so the alphabet is our choice; the
+            // uniform draw is what makes section 5.1's entropy claim true.
             chars[i] = alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
         }
 

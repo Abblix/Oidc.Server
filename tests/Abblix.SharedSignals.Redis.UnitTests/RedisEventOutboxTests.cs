@@ -15,37 +15,21 @@ using Xunit;
 
 namespace Abblix.SharedSignals.Redis.UnitTests;
 
-/// <summary>
-/// Pins the Redis-native outbox against a REAL Redis server - the container the fixture starts -
-/// because the whole point of this implementation is server-side atomicity,
-/// which a mock of the client API cannot witness. The concurrency test is the reason the
-/// package exists: mutations from independent instances must compose, where the
-/// one-value-per-queue design loses them.
-/// </summary>
+// A REAL Redis server, because the point of this outbox is server-side atomicity: mutations from
+// independent instances must compose.
 public sealed class RedisEventOutboxTests(RedisFixture redis)
 {
-    /// <summary>
-    /// Streams are namespaced per test: every test in the process shares one server, and a
-    /// collision between tests would be a test defect wearing a product one's clothes.
-    /// </summary>
+    // Every test shares one server, so each gets its own stream namespace.
     private static string NewStreamId() => $"s-{Guid.NewGuid():N}";
 
-    /// <summary>
-    /// The receiver these streams belong to. One value throughout: what these tests exercise is the
-    /// queue behind a stream, and the pair being the key has its own row rather than riding along
-    /// silently in every other.
-    /// </summary>
     private const string ReceiverId = "receiver-a";
 
     private static readonly RedisOutboxOptions Options = new();
 
     private RedisEventOutbox NewOutbox() => new(redis.Connection, Options);
 
-    /// <summary>
-    /// The key the outbox stores under, spelled out here rather than taken from the implementation: a
-    /// test composing the key by calling the code under test pins nothing, and this shape survives a
-    /// rolling deploy where the two ends are two code versions.
-    /// </summary>
+    // Spelled out rather than taken from the implementation, which would pin nothing; the key shape must
+    // hold across a rolling deploy.
     private static string StoredKeyOf(string streamId, string suffix, string receiverId = ReceiverId)
         => "Abblix.SharedSignals:RedisEventOutbox:"
            + $"{{{Uri.EscapeDataString(receiverId)}:{Uri.EscapeDataString(streamId)}}}:{suffix}";
@@ -96,14 +80,8 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
     [Fact]
     public async Task ConcurrentInstances_ComposeInsteadOfOverwriting()
     {
-        // The hole this package closes: two transmitter replicas hammer one stream concurrently, and
-        // every mutation must survive. A whole-queue-as-one-value implementation loses writes here by
-        // last-write-wins; server-side appends cannot.
-        //
-        // TWO CONNECTIONS, not two objects over one. The class holds no state but its database handle,
-        // so two instances over one multiplexer are one instance - and the client keeps the physical
-        // connection for a whole transaction, so their commands never interleave at the server. Built
-        // that way this test would exclude the very concurrency it claims to measure.
+        // TWO CONNECTIONS, not two objects over one: the client holds the physical connection for a whole
+        // transaction, so over one multiplexer the replicas' commands never interleave at the server.
         await using var secondConnection = redis.CreateConnection();
         var first = NewOutbox();
         var second = new RedisEventOutbox(secondConnection, Options);
@@ -136,13 +114,8 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
     [Fact]
     public async Task AddSharedSignalsRedisOutbox_WinsOverTheRoleRegistration_AndWiresAWorkingOutbox()
     {
-        // The explicit host choice must win in ANY order relative to the role registration - that is
-        // why the extension uses Replace rather than TryAdd - and the registration must construct a
-        // working instance, which only the container itself can prove.
-        //
-        // The stand-in mirrors how the ROLE registers the default (TryAdd), not how a host would
-        // register an override: with AddSingleton the later call simply wins, so the test would pass
-        // in the order it exercises and fail in the other, while claiming both.
+        // The host's choice must win in ANY order. The stand-in registers with TryAdd as the ROLE does: with
+        // AddSingleton the later call simply wins.
         var services = new ServiceCollection();
         services.AddSingleton<IConnectionMultiplexer>(redis.Connection);
         services.TryAddSingleton<IEventOutbox, NeverCalledOutbox>();
@@ -168,17 +141,8 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
             Assert.Single(await outbox.PendingAsync(ReceiverId, streamId, null, TestContext.Current.CancellationToken)).JwtId);
     }
 
-    /// <summary>
-    /// A command failing inside the mutation reaches the caller instead of being reported as success.
-    /// </summary>
-    /// <remarks>
-    /// Redis has no rollback: a command that fails at execution time does not undo its predecessors,
-    /// in a transaction or in a script. The difference is who learns about it. MULTI/EXEC reports the
-    /// failure only inside the EXEC reply, so a caller that discards the per-command tasks is told
-    /// "true" - and a signed event ends up in the hash with no listing, unreachable forever, while the
-    /// dispatcher counts the stream as reached. The wrong-type key is the cheapest way to make one
-    /// command fail on a real server.
-    /// </remarks>
+    // Redis has no rollback, and MULTI/EXEC reports a failed command only inside the EXEC reply: a caller
+    // discarding the per-command tasks is told "true".
     [Fact]
     public async Task AFailedCommand_ReachesTheCaller()
     {
@@ -194,16 +158,8 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
             () => outbox.EnqueueAsync(ReceiverId, streamId, new OutboxItem("jti-1", "a.a.a"), ct));
     }
 
-    /// <summary>
-    /// One unreadable item costs itself and nothing else: the pass returns the healthy items around
-    /// it and drops its listing, so the stream keeps draining.
-    /// </summary>
-    /// <remarks>
-    /// Throwing instead would wedge the stream permanently - this read IS the delivery pass, nothing
-    /// else removes an item, and acknowledgement only ever names an identifier a consumer read back.
-    /// The half-shaped payload is the worse half of the pair: it parses, so a guard against null would
-    /// pass it through, and an item with no identifier can be served and never acknowledged.
-    /// </remarks>
+    // This read IS the delivery pass, so throwing would wedge the stream. A token with no jti parses, yet
+    // it could be served and never acknowledged.
     [Theory]
     [InlineData("this is not json")]
     [InlineData("""{"token":"a.a.a"}""")]
@@ -222,8 +178,7 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
         var pending = await outbox.PendingAsync(ReceiverId, streamId, null, ct);
         Assert.Equal(["jti-1", "jti-3"], pending.Select(item => item.JwtId));
 
-        // And it is gone rather than skipped forever: the next pass sees a queue of exactly the
-        // healthy items, so the broken one costs no work and no space from here on.
+        // The broken item is removed, not skipped forever.
         Assert.Equal(2, (await outbox.PendingAsync(ReceiverId, streamId, null, ct)).Count);
         Assert.Equal(
             2,
@@ -231,10 +186,7 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
                 StoredKeyOf(streamId, "queue")));
     }
 
-    /// <summary>
-    /// A queue nobody adds to expires. Without a bound the queues of departed receivers accumulate
-    /// forever, which is not the cache tier this store was chosen for.
-    /// </summary>
+    // Without an expiry the queues of departed receivers accumulate forever.
     [Fact]
     public async Task AQueue_ExpiresWithoutNewEvents_AndTheClockRestarts()
     {
@@ -259,15 +211,8 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
         Assert.True(await database.KeyTimeToLiveAsync(queueKey) > TimeSpan.FromMinutes(30));
     }
 
-    /// <summary>
-    /// A repeated identifier updates one item instead of destroying one and duplicating another.
-    /// </summary>
-    /// <remarks>
-    /// A plain append lists the identifier twice while the hash keeps a single payload, so the first
-    /// event is destroyed and the second is delivered twice. The dispatcher mints a fresh identifier
-    /// per stream per event, so this cannot arise in-repo - but the interface is public, and the
-    /// destructive reading is the one a host would never expect.
-    /// </remarks>
+    // A plain append would list the identifier twice over one payload. The dispatcher mints fresh ids, but
+    // the interface is public.
     [Fact]
     public async Task ARepeatedIdentifier_UpdatesRatherThanDuplicates()
     {
@@ -286,15 +231,7 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
         Assert.Empty(await outbox.PendingAsync(ReceiverId, streamId, null, ct));
     }
 
-    /// <summary>
-    /// A half with nothing in it is refused at every entry point, whichever half it is.
-    /// </summary>
-    /// <remarks>
-    /// Ordinary argument checking rather than a guard with a consequence: an identifier with nothing in
-    /// it is not an identifier. Said plainly because the first version of this row claimed an empty half
-    /// would let a second pair address the same queue, which the escaping already makes impossible - and
-    /// a guard defended by a false reason is a guard somebody deletes.
-    /// </remarks>
+    // Ordinary argument checking: escaping already keeps an empty half from colliding with another pair.
     [Theory]
     [InlineData("", "s-1")]
     [InlineData("receiver-a", "")]
@@ -311,27 +248,8 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
         await Assert.ThrowsAsync<ArgumentException>(() => outbox.ClearAsync(receiverId, streamId, ct));
     }
 
-    /// <summary>
-    /// An identifier carrying a brace is served, and the keys the outbox actually wrote still share one
-    /// cluster hash tag.
-    /// </summary>
-    /// <remarks>
-    /// It used to be refused, because a raw <c>}</c> ended the tag early or emptied it, and a stream whose
-    /// two keys hash to different slots fails every multi-key call under Cluster. Escaping each half closed
-    /// that by construction, so the refusal went with the condition it watched. Only <c>}</c> does
-    /// anything at all, and only on the RECEIVER does it empty the tag rather than merely cut it - which
-    /// is why this theory's rows carry the other positions as their own controls. Dropping the escaping from
-    /// the receiver half kills exactly the rows whose closing brace LEADS the receiver: everything else
-    /// survives, including a closing brace that does not lead - it cuts the tag short without emptying
-    /// it, and both keys are cut identically, so they stay together.
-    /// <para>
-    /// The keys are READ BACK FROM THE SERVER rather than composed here, and that is the whole row. A first
-    /// version of it built the expected key with the test's own escaping helper and compared that against
-    /// itself: dropping the escaping from the outbox killed nothing at all, because both sides moved
-    /// together. Every other row in this file plants at a composed key and so does notice, but only for an
-    /// identifier that escaping CHANGES - and the receiver and the GUID stream ids escape to themselves.
-    /// </para>
-    /// </remarks>
+    // A raw } would end the hash tag early or empty it, and keys on different slots fail under Cluster.
+    // The keys are read back from the server: composed here, both sides would move together.
     [Theory]
     [InlineData("}", false)]
     [InlineData("}leading", false)]
@@ -370,15 +288,7 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
         Assert.DoesNotContain('}', TagOf(written[0]));
     }
 
-    /// <summary>
-    /// Two pairs whose halves join to the same text keep separate queues.
-    /// </summary>
-    /// <remarks>
-    /// This is what the escaping buys, and nothing else in this file measures it: without it the key of
-    /// receiver "a:b" stream "c" is the key of receiver "a" stream "b:c", which is the defect this
-    /// branch fixed arriving a second time through the key that fixed it. The other rows cannot see it
-    /// because a receiver named <c>receiver-a</c> and a GUID stream escape to themselves.
-    /// </remarks>
+    // Without escaping, receiver "a:b" stream "c" and receiver "a" stream "b:c" compose the same key.
     [Fact]
     public async Task TwoPairsThatJoinAlike_DoNotShareAQueue()
     {
@@ -397,14 +307,8 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
             Assert.Single(await outbox.PendingAsync($"{marker}a", "b:c", null, ct)).JwtId);
     }
 
-    /// <summary>
-    /// Two receivers that named their streams alike do not share a queue.
-    /// </summary>
-    /// <remarks>
-    /// The defect was in the KEY, and each implementation composes its own, so the shared store test
-    /// cannot speak for this one. What makes it sharp here is the acknowledgement: sharing a queue does
-    /// not merely mix events, it lets either receiver acknowledge the other's and never see them again.
-    /// </remarks>
+    // Each implementation composes its own key. A shared queue would let one receiver acknowledge the
+    // other's events.
     [Fact]
     public async Task TwoReceiversSharingAStreamName_DoNotShareAQueue()
     {
@@ -421,16 +325,12 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
         Assert.Equal("for-b", Assert.Single(await outbox.PendingAsync("receiver-b", streamId, null, ct)).JwtId);
     }
 
-    /// <summary>The text Redis hashes a key by: what stands between the first brace and the next.</summary>
+    // Redis hashes a key by what stands between its first brace and the next.
     private static string TagOf(string key)
         => key[(key.IndexOf('{') + 1)..key.IndexOf('}')];
 
-    /// <summary>
-    /// The stored shape does not follow C# member names. Redis holds these items across a rolling
-    /// deploy, so the two ends are two code versions: a rename would otherwise read every stored item
-    /// back with null members rather than failing, and a null identifier is the one shape that can be
-    /// served and never acknowledged.
-    /// </summary>
+    // Items outlive a rolling deploy: a C# rename would read them back with null members, not fail, and a
+    // null jti can be served and never acknowledged.
     [Fact]
     public async Task TheStoredShape_IsPinned_NotDerivedFromCSharpNames()
     {
@@ -448,10 +348,7 @@ public sealed class RedisEventOutboxTests(RedisFixture redis)
         Assert.Contains("\"is_status_announcement\":true", raw, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The role registration the explicit choice must displace; reaching it would mean the
-    /// Replace semantics broke, so every member says so instead of answering.
-    /// </summary>
+    // Reaching this stand-in would mean the Replace semantics broke, so every member throws.
     private sealed class NeverCalledOutbox : IEventOutbox
     {
         public Task EnqueueAsync(

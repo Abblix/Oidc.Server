@@ -43,12 +43,8 @@ public class AllowedValuesAttribute(params string[] allowedValues) : ValidationA
         return ValidationResult.Success;
     }
 
-    // Ordinal, because every value this attribute guards is a protocol name from an IANA registry, and those
-    // are case-sensitive: RFC 7636 section 6.2.1 states "This name is case-sensitive" in the registration
-    // template for code_challenge_method, whose two values section 4.2 spells "plain" and "S256". Matching
-    // case-insensitively accepted "s256" and answered it as if the client had asked for the SHA-256 transform,
-    // which is a value the client never sent. The refusal names the parameter rather than the value, which is whatever
-    // the client sent and may hold characters RFC 6749 keeps out of error_description (sections 4.1.2.1, 4.2.2.1 and 5.2).
+    // Ordinal: these are case-sensitive IANA names (RFC 7636 section 6.2.1), so "s256" is not S256. The refusal
+    // names the parameter, not the value, which may hold characters RFC 6749 forbids in error_description.
     private ValidationResult? IsValid(string value, ValidationContext validationContext)
         => allowedValues.Contains(value, StringComparer.Ordinal)
             ? ValidationResult.Success

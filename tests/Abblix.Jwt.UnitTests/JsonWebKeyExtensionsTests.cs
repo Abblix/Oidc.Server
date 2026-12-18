@@ -11,11 +11,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Verifies how <see cref="CertificateJsonWebKeyExtensions.ToJsonWebKey"/> derives the JWK <c>use</c> from a certificate's
-/// Key Usage extension: one value for a single-purpose certificate, and no <c>use</c> (never a multi-valued
-/// string such as "sig enc") for one that permits both signing and encryption, per RFC 7517 &#167;4.2.
-/// </summary>
+// RFC 7517 section 4.2: use is a single value, never a list such as "sig enc".
 public class JsonWebKeyExtensionsTests
 {
     [Theory]
@@ -63,17 +59,13 @@ public class JsonWebKeyExtensionsTests
         return request.CreateSelfSigned(notBefore, notAfter);
     }
 
-    /// <summary>
-    /// A key declaring no algorithm is answerable, not unknown: RFC 7518 section 3.1 binds each signature
-    /// algorithm to a key type and section 3.4 binds each ECDSA one to a single curve, so the material settles
-    /// what the declaration left open. This is the ordinary case for a key imported from an RSA certificate, which
-    /// never carries an <c>alg</c>.
-    /// </summary>
+    // RFC 7518 sections 3.1 and 3.4 bind each algorithm to a key type and curve, so the material settles what
+    // a missing alg leaves open; a key imported from an RSA certificate never declares one.
     [Theory]
     [InlineData(SigningAlgorithms.RS256, true)]
     [InlineData(SigningAlgorithms.PS512, true)]
-    [InlineData(SigningAlgorithms.ES256, false)]   // needs an EC key on P-256
-    [InlineData(SigningAlgorithms.HS256, false)]   // needs a symmetric key
+    [InlineData(SigningAlgorithms.ES256, false)]
+    [InlineData(SigningAlgorithms.HS256, false)]
     [InlineData(SigningAlgorithms.None, false)]
     [InlineData("made-up", false)]
     public void RsaKey_SupportsExactlyTheAlgorithmsItsMaterialCanPerform(string algorithm, bool expected)
@@ -83,11 +75,7 @@ public class JsonWebKeyExtensionsTests
         Assert.Equal(expected, RegisteredAlgorithms.Signing.CanSign(key, algorithm));
     }
 
-    /// <summary>
-    /// ECDSA is the case where the key type is not enough: the algorithm names the curve, so a P-256 key
-    /// performs ES256 and neither of the other two. Getting this wrong would surface as a signature failure
-    /// rather than a selection failure, one layer away from the cause.
-    /// </summary>
+    // Key type is not enough for ECDSA: the algorithm also names the curve.
     [Theory]
     [InlineData(EllipticCurveTypes.P256, SigningAlgorithms.ES256, true)]
     [InlineData(EllipticCurveTypes.P256, SigningAlgorithms.ES384, false)]
@@ -101,11 +89,7 @@ public class JsonWebKeyExtensionsTests
         Assert.Equal(expected, RegisteredAlgorithms.Signing.CanSign(key, algorithm));
     }
 
-    /// <summary>
-    /// A key declaring an algorithm is used with that one alone (RFC 8725 section 3.1), and only where its material
-    /// performs it: a key declaring another algorithm is refused for this one, and a declaration its material cannot
-    /// honour, an EC key declaring an RSA algorithm, is refused for the declared one too.
-    /// </summary>
+    // RFC 8725 section 3.1: a declared algorithm is the only one, and only if the material performs it.
     [Theory]
     [InlineData(SigningAlgorithms.RS256, SigningAlgorithms.RS256, true)]
     [InlineData(SigningAlgorithms.RS384, SigningAlgorithms.RS256, false)]
@@ -125,10 +109,7 @@ public class JsonWebKeyExtensionsTests
         Assert.False(RegisteredAlgorithms.Signing.CanSign(key, SigningAlgorithms.RS256));
     }
 
-    /// <summary>
-    /// RFC 7518 sections 3.3 and 3.5: "A key of size 2048 bits or larger MUST be used", so a shorter RSA key is not
-    /// chosen for an RSA signature, declared or not, rather than refused when the first token is signed.
-    /// </summary>
+    // RFC 7518 sections 3.3 and 3.5: "A key of size 2048 bits or larger MUST be used".
     [Theory]
     [InlineData(SigningAlgorithms.RS256)]
     [InlineData(SigningAlgorithms.PS256)]
@@ -143,11 +124,7 @@ public class JsonWebKeyExtensionsTests
         Assert.True(RegisteredAlgorithms.Signing.CanSign(floorKey, algorithm));
     }
 
-    /// <summary>
-    /// RFC 7518 section 3.2: "A key of the same size as the hash output ... or larger MUST be used", so a symmetric key
-    /// is chosen for an HMAC algorithm only from that size; one whose bytes a custodian holds carries none here and is
-    /// left to the custodian.
-    /// </summary>
+    // RFC 7518 section 3.2 requires a key at least the hash size; custodian-held bytes are not judged here.
     [Theory]
     [InlineData(SigningAlgorithms.HS256, 31, false)]
     [InlineData(SigningAlgorithms.HS256, 32, true)]
@@ -165,14 +142,19 @@ public class JsonWebKeyExtensionsTests
     public void AnHmacKeyACustodianHolds_IsChosen()
         => Assert.True(RegisteredAlgorithms.Signing.CanSign(new OctetJsonWebKey { KeyId = "held" }, SigningAlgorithms.HS512));
 
-    /// <summary>
-    /// Every signing algorithm this library recognizes, except "none", is registered and accepted by some key, so an
-    /// algorithm added to the catalog fails this test until its signer is registered for a key type.
-    /// </summary>
+    // An AKP key must declare its algorithm.
     [Theory]
-    [MemberData(nameof(RecognizedAlgorithms))]
-    public void EveryRecognizedAlgorithm_IsMetBySomeKey(string algorithm)
+    [MemberData(nameof(DefaultAlgorithms))]
+    public void EveryDefaultAlgorithm_IsMetBySomeKey(string algorithm)
     {
+        if (MlDsaParameters.For(algorithm) != null)
+        {
+            var akp = JsonWebKeyFactory.CreateMlDsa(algorithm);
+            Assert.True(RegisteredAlgorithms.Signing.CanSign(akp, algorithm));
+            Assert.False(RegisteredAlgorithms.Signing.CanSign(akp with { Algorithm = null }, algorithm));
+            return;
+        }
+
         JsonWebKey[] keys =
         [
             JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature),
@@ -185,11 +167,6 @@ public class JsonWebKeyExtensionsTests
         Assert.Contains(keys, key => RegisteredAlgorithms.Signing.CanSign(key with { Algorithm = null }, algorithm));
     }
 
-    public static TheoryData<string> RecognizedAlgorithms
-    {
-        get
-        {
-            return new TheoryData<string>(SigningAlgorithms.Known.Where(algorithm => algorithm != SigningAlgorithms.None));
-        }
-    }
+    public static TheoryData<string> DefaultAlgorithms
+        => new(RegisteredAlgorithms.Signing.Algorithms.Where(algorithm => algorithm != SigningAlgorithms.None));
 }

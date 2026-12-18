@@ -28,11 +28,8 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// A registration (RFC 7591) answers with what the store now holds, so one the store did not keep - raced by another
-/// under the same id, or under an id the settings came to configure - is refused as a taken id is, and answers
-/// with no credentials.
-/// </summary>
+// RFC 7591: a registration the store did not keep, raced under the same id or under an id the settings
+// configure, is refused as a taken id is, with no credentials.
 public class RegisterClientRequestProcessorTests
 {
     private readonly Mock<IClientInfoManager> _clients = new(MockBehavior.Strict);
@@ -67,10 +64,6 @@ public class RegisterClientRequestProcessorTests
             Mock.Of<IOptionsMonitor<OidcOptions>>(monitor => monitor.CurrentValue == WithNewClients(settings, newClients)));
     }
 
-    /// <summary>
-    /// <paramref name="settings"/>, or the defaults, with <paramref name="newClients"/> as the settings for new clients
-    /// where a test names them.
-    /// </summary>
     private static OidcOptions WithNewClients(OidcOptions? settings, NewClientOptions? newClients)
     {
         var options = settings ?? new OidcOptions();
@@ -88,11 +81,7 @@ public class RegisterClientRequestProcessorTests
         },
         SectorIdentifier: null);
 
-    /// <summary>
-    /// A client registered while anybody may register one is untrusted, and one registered while registration asks
-    /// an initial access token, or a software statement from an issuer the host trusts, is trusted. Decided as the
-    /// client registers and kept in its record: a later change of the settings leaves the stored client as it was.
-    /// </summary>
+    // Trust is decided as the client registers and kept in its record, so a later settings change leaves it.
     [Theory]
     [InlineData(false, false, false, ClientTrust.Untrusted)]
     [InlineData(true, false, false, ClientTrust.Trusted)]
@@ -140,10 +129,7 @@ public class RegisterClientRequestProcessorTests
             Times.Once);
     }
 
-    /// <summary>
-    /// A client registering without a scope member may request the default set the host names, RFC 7591 section 2,
-    /// and the registration is answered with that set; one naming its scope keeps the one it named.
-    /// </summary>
+    // RFC 7591 section 2: a client naming no scope may request the host's default set, which the response states.
     [Theory]
     [InlineData(null, "read")]
     [InlineData("write", "write")]
@@ -171,10 +157,7 @@ public class RegisterClientRequestProcessorTests
         Assert.Equal((string[])[allowed], response.Metadata.Scope);
     }
 
-    /// <summary>
-    /// The settings for new clients are read as a client registers, so settings changed after the processor was built,
-    /// as a configuration reload changes them, decide the next registration.
-    /// </summary>
+    // The settings are read as a client registers, so a configuration reload decides the next registration.
     [Fact]
     public async Task ARegistration_TakesTheSettingsInForceWhenItIsMade()
     {
@@ -192,10 +175,7 @@ public class RegisterClientRequestProcessorTests
         Assert.Equal((string[])["write"], stored!.ClientInfo.AllowedScopes);
     }
 
-    /// <summary>
-    /// A registered client takes the assertion audiences the host grants new clients, since registration metadata has
-    /// no member for them, and a tenant held to FAPI 2.0 gives it the issuer alone whatever the host grants.
-    /// </summary>
+    // Registration metadata has no member for assertion audiences, and a FAPI 2.0 tenant gives the issuer alone.
     [Theory]
     [InlineData(ClientSecurityProfile.None, ClientAssertionAudiences.Issuer, ClientAssertionAudiences.Issuer)]
     [InlineData(ClientSecurityProfile.None, ClientAssertionAudiences.Issuer | ClientAssertionAudiences.TokenEndpoint, ClientAssertionAudiences.Issuer | ClientAssertionAudiences.TokenEndpoint)]
@@ -217,10 +197,7 @@ public class RegisterClientRequestProcessorTests
         Assert.Equal(taken, stored!.ClientInfo.ClientAssertionAudiences);
     }
 
-    /// <summary>
-    /// A client_secret_jwt client's secret is kept as its hash and encrypted, never as itself: its assertion is
-    /// verified with the secret decrypted.
-    /// </summary>
+    // A client_secret_jwt secret is kept hashed and encrypted, never in clear: its assertion is verified with it.
     [Fact]
     public async Task AClientSecretJwtClient_IsStoredWithoutItsSecretInTheClear()
     {
@@ -244,10 +221,6 @@ public class RegisterClientRequestProcessorTests
         Assert.Null(secret.Value);
     }
 
-    /// <summary>
-    /// A registered client takes the host's grant of offline access beside an access token carried through the user
-    /// agent, which registration metadata has no member for.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -265,10 +238,6 @@ public class RegisterClientRequestProcessorTests
         Assert.Equal(granted, stored!.ClientInfo.AllowOfflineAccessWithUserAgentAccessToken);
     }
 
-    /// <summary>
-    /// A client registering without the offline access member takes what the host grants new clients, and one stating
-    /// a value is registered with the value it states.
-    /// </summary>
     [Theory]
     [InlineData(OfflineAccess.ConsentRequired, null, OfflineAccess.ConsentRequired)]
     [InlineData(OfflineAccess.Allowed, null, OfflineAccess.Allowed)]
@@ -311,9 +280,6 @@ public class RegisterClientRequestProcessorTests
         Assert.Equal(LogEvents.DynamicClientManagement.RegisterClientRequestProcessor.RegistrationNotKept, entry.EventId.Id);
     }
 
-    /// <summary>
-    /// A token that cannot be issued leaves nothing stored: the client id stays free for the registrant to retry.
-    /// </summary>
     [Fact]
     public async Task ATokenThatCannotBeIssued_LeavesNoClientStored()
     {
@@ -329,9 +295,6 @@ public class RegisterClientRequestProcessorTests
         _clients.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Against a real store, the second of two registrations under one id is refused, and the first is what is kept.
-    /// </summary>
     [Fact]
     public async Task TheSecondOfTwoRegistrationsUnderOneId_IsRefusedByTheStore()
     {
@@ -349,10 +312,6 @@ public class RegisterClientRequestProcessorTests
         Assert.NotNull(await store.TryFindRegisteredClientAsync(SingleIssuer.Tenant, "client-1"));
     }
 
-    /// <summary>
-    /// The trust a client is registered with travels in its record: the server's own store answers it back as it was
-    /// decided, whatever the settings say when the client is read.
-    /// </summary>
     [Fact]
     public async Task TheTrustOfARegistration_IsWhatTheStoreAnswersLater()
     {
@@ -371,10 +330,6 @@ public class RegisterClientRequestProcessorTests
         Assert.Equal(ClientTrust.Untrusted, client.Trust);
     }
 
-    /// <summary>
-    /// A registered client takes the token lifetimes and the single resource rule the host sets for new clients, which
-    /// registration metadata has no member for.
-    /// </summary>
     [Fact]
     public async Task ARegisteredClient_TakesTheTokenSettingsTheHostSetsForNewClients()
     {
@@ -403,10 +358,6 @@ public class RegisterClientRequestProcessorTests
         Assert.Equal(newClients.RefreshToken, stored.ClientInfo.RefreshToken);
     }
 
-    /// <summary>
-    /// Left at their defaults, the settings for new clients give a registered client what a client takes unless one is
-    /// set on it, so a host setting none of them sees no change.
-    /// </summary>
     [Fact]
     public void TheDefaultTokenSettingsForNewClients_AreThoseOfAnyClient()
     {
@@ -418,9 +369,6 @@ public class RegisterClientRequestProcessorTests
         Assert.Equal(client.RefreshToken, newClients.RefreshToken);
     }
 
-    /// <summary>
-    /// Records the level and event of each entry.
-    /// </summary>
     private sealed class CapturingLogger<T> : ILogger<T>
     {
         public List<(LogLevel Level, EventId EventId)> Entries { get; } = [];

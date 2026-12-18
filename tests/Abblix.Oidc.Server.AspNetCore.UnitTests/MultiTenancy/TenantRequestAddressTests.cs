@@ -16,10 +16,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <summary>
-/// The addresses a request under a path tenant yields, against the same request without multi-tenancy, which
-/// must yield what it always did.
-/// </summary>
 public class TenantRequestAddressTests
 {
     private static HttpContext Request(bool underTenant)
@@ -50,18 +46,12 @@ public class TenantRequestAddressTests
     private static string RequestUriOf(HttpContext context)
         => new HttpRequestInfoProvider(new HttpContextAccessor { HttpContext = context }).RequestUri.OriginalString;
 
-    /// <summary>
-    /// The address a DPoP proof's htu and a client assertion's aud are checked against is the one discovery
-    /// advertises for the tenant, path base included.
-    /// </summary>
+    // DPoP htu and client assertion aud are checked against this address, so it must match discovery's.
     [Fact]
     public void UnderATenant_TheRequestAddressCarriesThePathBase()
         => Assert.Equal("https://auth.example.com/tenants/globex/connect/token", RequestUriOf(Request(underTenant: true)));
 
-    /// <summary>
-    /// Every relative address is the tenant's: a login page addressed from the root would run without the tenant,
-    /// and the MVC transport advertises endpoints by route templates that carry no leading slash.
-    /// </summary>
+    // A login page addressed from the root would run without the tenant; MVC route templates lack a leading slash.
     [Theory]
     [InlineData("/Auth/Login", "https://auth.example.com/tenants/globex/Auth/Login")]
     [InlineData("connect/token", "https://auth.example.com/tenants/globex/connect/token")]
@@ -76,10 +66,6 @@ public class TenantRequestAddressTests
             new Uri("https://auth.example.com/tenants/globex/Auth/Login"),
             Request(underTenant).Request.ResolveInteractionUri("~/Auth/Login"));
 
-    /// <summary>
-    /// An address naming another host stays there, whether it names it with a scheme, without one
-    /// (<c>//host/path</c>), or in a form a browser accepts though it is not strictly well formed.
-    /// </summary>
     [Theory]
     [InlineData(true, "https://login.example.org/Auth/Login", "https://login.example.org/Auth/Login")]
     [InlineData(false, "https://login.example.org/Auth/Login", "https://login.example.org/Auth/Login")]

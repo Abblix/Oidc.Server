@@ -22,10 +22,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// Each call to the server's entity storage is measured once under its operation, and runs as a stage of the request
-/// while an endpoint's span is open.
-/// </summary>
 public sealed class MeasuredEntityStorageTests : IDisposable
 {
     private readonly ServiceProvider _services = new ServiceCollection().AddMetrics().BuildServiceProvider();

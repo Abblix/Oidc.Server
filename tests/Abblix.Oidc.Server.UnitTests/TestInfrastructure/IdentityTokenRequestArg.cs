@@ -14,16 +14,9 @@ using Moq;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// Matches the ID token request a double is handed by what it is for and what it binds, so a setup names the values
-/// it cares about and leaves the session and the context to any value unless it names them.
-/// </summary>
+// A setup names only the values it cares about: the session and the context match any value unless named
 public static class IdentityTokenRequestArg
 {
-    /// <summary>
-    /// A request for <paramref name="client"/> binding exactly the values given; <paramref name="session"/> and
-    /// <paramref name="context"/> are compared only where given.
-    /// </summary>
     public static IdentityTokenRequest For(
         ClientInfo client,
         bool includeUserClaims,

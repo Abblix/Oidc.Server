@@ -14,12 +14,6 @@ using Xunit;
 
 namespace Abblix.Oidc.UnitTests;
 
-/// <summary>
-/// Unit tests for JWT claims serialization and deserialization (round-trip testing).
-/// Tests verify that all JWT claim types correctly survive the complete cycle:
-/// create → serialize → sign → encrypt → decrypt → validate → deserialize.
-/// Covers primitive types, arrays, structured objects, and standard JWT/OIDC claims per RFC 7519 and OIDC Core.
-/// </summary>
 public class JsonWebTokenClaimsTests
 {
     private const string RolesClaim = "roles";
@@ -48,11 +42,6 @@ public class JsonWebTokenClaimsTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// Verifies that JWT string claims round-trip correctly through sign/encrypt/decrypt/validate cycle.
-    /// Tests various string types: simple, empty, Unicode, special characters, URLs, JSON-escaped strings.
-    /// Per RFC 7519, string claims are stored as JSON string values in the payload.
-    /// </summary>
     [Theory]
     [InlineData("simple_string", "Hello, World!")]
     [InlineData("empty_string", "")]
@@ -71,11 +60,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(claimValue, actualValue);
     }
 
-    /// <summary>
-    /// Verifies that JWT integer (int32) claims round-trip correctly.
-    /// Tests edge cases: zero, negative, max/min int32 values.
-    /// Per RFC 7519, numeric claims are stored as JSON numbers (no quotes).
-    /// </summary>
     [Theory]
     [InlineData("int_claim", 42)]
     [InlineData("zero", 0)]
@@ -93,11 +77,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(claimValue, actualValue);
     }
 
-    /// <summary>
-    /// Verifies that JWT long (int64) claims round-trip correctly.
-    /// Tests edge cases: max/min int64 values, large negative numbers.
-    /// Critical for handling NumericDate values (seconds since epoch) per RFC 7519 Section 2.
-    /// </summary>
     [Theory]
     [InlineData("long_claim", 9223372036854775807L)]
     [InlineData("long_negative", -9223372036854775808L)]
@@ -112,11 +91,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(claimValue, actualValue);
     }
 
-    /// <summary>
-    /// Verifies that JWT boolean claims round-trip correctly.
-    /// Tests both true and false values.
-    /// Per RFC 7519, boolean claims are stored as JSON boolean literals (true/false, not strings).
-    /// </summary>
     [Theory]
     [InlineData("bool_true", true)]
     [InlineData("bool_false", false)]
@@ -131,11 +105,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(claimValue, actualValue);
     }
 
-    /// <summary>
-    /// Verifies that JWT floating-point (double) claims round-trip correctly with precision tolerance.
-    /// Tests positive and negative values.
-    /// Note: JSON number serialization may introduce minor precision differences.
-    /// </summary>
     [Theory]
     [InlineData("float_claim", 3.14159)]
     [InlineData("double_negative", -273.15)]
@@ -150,11 +119,7 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(claimValue, actualValue, precision: 5);
     }
 
-    /// <summary>
-    /// Verifies that double value 0.0 is serialized as integer 0 (JSON optimization).
-    /// Per JSON spec, 0.0 and 0 are semantically equivalent, so serializers may optimize.
-    /// Tests handling of numeric type coercion during serialization.
-    /// </summary>
+    // System.Text.Json writes the double 0.0 as 0, so it is read back as an integer.
     [Fact]
     public async Task PlainDoubleClaim_Zero_RoundTrip_BecomesInteger()
     {
@@ -167,11 +132,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(0, actualValue);
     }
 
-    /// <summary>
-    /// Verifies that claims set to null are removed from the JWT payload.
-    /// Per JSON best practice, null values are typically omitted to reduce token size.
-    /// Tests claim removal optimization.
-    /// </summary>
     [Fact]
     public async Task NullClaim_RoundTrip_IsRemovedFromPayload()
     {
@@ -184,11 +144,6 @@ public class JsonWebTokenClaimsTests
         Assert.False(roundTripToken.Payload.Json.ContainsKey("test_claim"));
     }
 
-    /// <summary>
-    /// Verifies that arrays with single value are stored as simple strings (not arrays).
-    /// OAuth 2.0 / OIDC optimization: audience with one value is stored as string, not array.
-    /// Per RFC 7519 Section 4.1.3, "aud" can be string or array of strings.
-    /// </summary>
     [Fact]
     public async Task ArrayClaim_SingleValue_RoundTrip_PreservesAsSingleValue()
     {
@@ -202,11 +157,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(values, actualValues);
     }
 
-    /// <summary>
-    /// Verifies that arrays with multiple values round-trip correctly as JSON arrays.
-    /// Tests typical use case: multiple roles, scopes, or audiences.
-    /// Per RFC 7519, array claims are stored as JSON arrays.
-    /// </summary>
     [Fact]
     public async Task ArrayClaim_MultipleValues_RoundTrip_PreservesAsArray()
     {
@@ -220,11 +170,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(values, actualValues);
     }
 
-    /// <summary>
-    /// Verifies that empty arrays are removed from JWT payload.
-    /// Optimization: empty arrays provide no information and increase token size.
-    /// Tests claim removal for empty collections.
-    /// </summary>
     [Fact]
     public async Task ArrayClaim_EmptyArray_RoundTrip_IsRemovedFromPayload()
     {
@@ -236,11 +181,6 @@ public class JsonWebTokenClaimsTests
         Assert.False(roundTripToken.Payload.Json.ContainsKey(RolesClaim));
     }
 
-    /// <summary>
-    /// Verifies that array claims with special characters (colons, slashes, spaces, Unicode) preserve correctly.
-    /// Tests real-world scenarios: scoped permissions, namespaced roles, internationalized values.
-    /// Critical for OIDC scope claims which often contain colons and slashes.
-    /// </summary>
     [Fact]
     public async Task ArrayClaim_SpecialCharacters_RoundTrip_PreservesValues()
     {
@@ -261,11 +201,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(values, actualValues);
     }
 
-    /// <summary>
-    /// Verifies that array claims set to null are removed from JWT payload.
-    /// Tests optional array claims (e.g., amr - Authentication Methods References).
-    /// Per OIDC spec, amr claim is optional and may be omitted.
-    /// </summary>
     [Fact]
     public async Task ArrayClaimOrNull_NullValue_RoundTrip_IsRemovedFromPayload()
     {
@@ -278,11 +213,6 @@ public class JsonWebTokenClaimsTests
         Assert.Null(roundTripToken.Payload.Json.GetArrayOfStringsOrNull("amr"));
     }
 
-    /// <summary>
-    /// Verifies that optional array claims with values round-trip correctly.
-    /// Tests amr (Authentication Methods References) claim with multiple factors.
-    /// Per OIDC Core Section 2, amr identifies authentication methods used (pwd, mfa, etc.).
-    /// </summary>
     [Fact]
     public async Task ArrayClaimOrNull_WithValues_RoundTrip_PreservesValues()
     {
@@ -297,11 +227,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(values, actualValues);
     }
 
-    /// <summary>
-    /// Verifies that space-separated string claims with single value round-trip correctly.
-    /// Tests OAuth 2.0 ScopeClaim claim format per RFC 6749 Section 3.3.
-    /// Single scope is stored as simple string (e.g., OpenIdScope).
-    /// </summary>
     [Fact]
     public async Task SpaceSeparatedStringClaim_SingleValue_RoundTrip_PreservesValue()
     {
@@ -315,11 +240,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(scopes, actualScopes);
     }
 
-    /// <summary>
-    /// Verifies that space-separated string claims with multiple values round-trip correctly.
-    /// Tests OAuth 2.0 ScopeClaim claim with multiple scopes (e.g., "openid profile email").
-    /// Per RFC 6749, scopes are space-delimited, case-sensitive strings.
-    /// </summary>
     [Fact]
     public async Task SpaceSeparatedStringClaim_MultipleValues_RoundTrip_PreservesValues()
     {
@@ -333,10 +253,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(scopes, actualScopes);
     }
 
-    /// <summary>
-    /// Verifies that space-separated string claims with empty values are removed from payload.
-    /// Tests edge case of scope claim with no values (should be omitted or treated as no scope).
-    /// </summary>
     [Fact]
     public async Task SpaceSeparatedStringClaim_EmptyArray_RoundTrip_IsRemovedFromPayload()
     {
@@ -349,11 +265,6 @@ public class JsonWebTokenClaimsTests
         Assert.Empty(actualScopes);
     }
 
-    /// <summary>
-    /// Verifies that JWT structured claims (JSON objects) round-trip correctly.
-    /// Tests OIDC address claim with nested fields (street, city, state, zip).
-    /// Per OIDC Core Section 5.1.1, address is a JSON object with standard fields.
-    /// </summary>
     [Fact]
     public async Task StructuredClaim_SimpleObject_RoundTrip_PreservesStructure()
     {
@@ -377,11 +288,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal("62701", actualAddress["zip"]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// Verifies that deeply nested JSON objects (3+ levels) round-trip correctly.
-    /// Tests complex structured claims with multiple nesting levels.
-    /// Important for custom claims containing hierarchical data.
-    /// </summary>
     [Fact]
     public async Task StructuredClaim_NestedObject_RoundTrip_PreservesStructure()
     {
@@ -429,11 +335,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(-74.0060, lng.Value, precision: 4);
     }
 
-    /// <summary>
-    /// Verifies that JSON objects containing arrays round-trip correctly.
-    /// Tests complex structures combining objects and arrays (e.g., organization with employees).
-    /// Supports custom claims with rich data structures.
-    /// </summary>
     [Fact]
     public async Task StructuredClaim_ObjectWithArray_RoundTrip_PreservesStructure()
     {
@@ -473,11 +374,7 @@ public class JsonWebTokenClaimsTests
         Assert.Equal("Alice", firstEmployee["name"]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// Verifies that empty JSON objects {} are preserved in JWT payload.
-    /// Unlike empty arrays, empty objects may have semantic meaning and are preserved.
-    /// Tests edge case of structured claims with no content.
-    /// </summary>
+    // Unlike an empty array, an empty object may carry meaning, so it is preserved.
     [Fact]
     public async Task StructuredClaim_EmptyObject_RoundTrip_PreservesEmptyObject()
     {
@@ -491,11 +388,6 @@ public class JsonWebTokenClaimsTests
         Assert.Empty(actualObject);
     }
 
-    /// <summary>
-    /// Verifies that JSON arrays containing mixed primitive types round-trip correctly.
-    /// Tests arrays with strings, numbers, booleans, and doubles.
-    /// Per JSON spec, arrays can contain heterogeneous types.
-    /// </summary>
     [Fact]
     public async Task ArrayClaim_MixedSimpleTypes_RoundTrip_PreservesStructure()
     {
@@ -522,11 +414,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(3.14, doubleValue.Value, precision: 2);
     }
 
-    /// <summary>
-    /// Verifies that DateTime claims stored as Unix timestamps (NumericDate) round-trip correctly.
-    /// Per RFC 7519 Section 2, NumericDate is seconds since 1970-01-01T00:00:00Z.
-    /// Critical for iat, exp, nbf, auth_time claims.
-    /// </summary>
     [Fact]
     public async Task DateTimeClaim_UnixTimestamp_RoundTrip_PreservesValue()
     {
@@ -541,10 +428,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(testTime.ToUnixTimeSeconds(), actualTime.Value.ToUnixTimeSeconds());
     }
 
-    /// <summary>
-    /// Verifies that null DateTime claims are removed from JWT payload.
-    /// Tests optional timestamp claims (e.g., auth_time may be omitted).
-    /// </summary>
     [Fact]
     public async Task DateTimeClaim_NullValue_RoundTrip_IsRemovedFromPayload()
     {
@@ -557,12 +440,6 @@ public class JsonWebTokenClaimsTests
         Assert.Null(roundTripToken.Payload.Json.GetUnixTimeSeconds(CustomTimeClaim));
     }
 
-    /// <summary>
-    /// Verifies that all standard JWT/OIDC claims round-trip correctly using built-in properties.
-    /// Tests: jti, iss, sub, aud, iat, nbf, exp, client_id, sid, scope, idp, auth_time, nonce, amr, acr, email, email_verified.
-    /// Per RFC 7519 and OIDC Core, these are the standard registered claims.
-    /// Critical integration test for complete JWT payload handling.
-    /// </summary>
     [Fact]
     public async Task StandardClaims_BuiltInProperties_RoundTrip_PreservesValues()
     {
@@ -608,11 +485,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(token.Payload.EmailVerified, roundTripToken.Payload.EmailVerified);
     }
 
-    /// <summary>
-    /// Verifies that very long string claims (10,000 characters) round-trip correctly.
-    /// Tests JWT handling of large payload sizes.
-    /// Note: Very large JWTs may exceed HTTP header limits (~8KB) and should be avoided.
-    /// </summary>
     [Fact]
     public async Task VeryLongStringClaim_RoundTrip_PreservesValue()
     {
@@ -627,16 +499,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(10_000, actualValue?.Length);
     }
 
-    /// <summary>
-    /// Verifies that JWTs with all claim types simultaneously round-trip correctly.
-    /// Comprehensive integration test combining:
-    /// - Standard claims (jti, iss, sub, aud, iat, nbf, exp)
-    /// - Simple types (string, int, bool, double)
-    /// - Arrays (roles, scopes, colors)
-    /// - Structured objects (address with coordinates)
-    /// - Mixed arrays
-    /// Tests realistic production JWT with diverse claim types.
-    /// </summary>
     [Fact]
     public async Task ComplexScenario_AllClaimTypes_RoundTrip_PreservesAllValues()
     {
@@ -697,17 +559,12 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(new[] { "red", GreenColor, "blue" }, colors);
     }
 
-    /// <summary>
-    /// Verifies that GetArrayOfStrings correctly filters out null elements from JsonArray.
-    /// Tests the OfType&lt;JsonNode&gt;() null filtering behavior when parsing arrays that may contain nulls.
-    /// This is important for defensive parsing of JWT claims from untrusted sources.
-    /// </summary>
+    // A claim from an untrusted source may hold nulls inside its array.
     [Fact]
     public void GetArrayOfStrings_WithNullElements_FiltersOutNulls()
     {
         var token = CreateToken();
 
-        // Create a JsonArray with null elements
         token.Payload.Json[ColorsClaim] = new JsonArray
         {
             "red",
@@ -723,13 +580,6 @@ public class JsonWebTokenClaimsTests
         Assert.Equal(["red", GreenColor, "blue"], result);
     }
 
-    /// <summary>
-    /// Verifies that the <c>authorization_details</c> claim (RFC 9396 Section 9) round-trips through the
-    /// full sign/encrypt/decrypt/validate pipeline via the typed
-    /// <c>AuthorizationDetails</c> accessor. Both standardised
-    /// RFC 9396 Section 2.2 members and type-specific payload, which is reached through the wrapped
-    /// <see cref="AuthorizationDetail.Json"/> node rather than through a typed member, survive the cycle.
-    /// </summary>
     [Fact]
     public async Task AuthorizationDetailsClaim_RoundTrip_PreservesStandardisedAndExtensionMembers()
     {
@@ -777,9 +627,8 @@ public class JsonWebTokenClaimsTests
             Payload =
             {
                 JwtId = Guid.NewGuid().ToString("N"),
-                // A signed token is always signature-verified now (RFC 8725 section 3.1/section 3.3), and the
-                // issuer-resolved-keys branch needs an 'iss' to select keys; the resolver returns
-                // the signing key regardless of value, so any issuer lets verification proceed.
+                // Signing keys are resolved per issuer, so verification needs an 'iss'; the resolver here
+                // returns the key whatever its value.
                 Issuer = "https://issuer.example.com",
                 IssuedAt = issuedAt,
                 NotBefore = issuedAt,

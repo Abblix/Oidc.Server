@@ -11,18 +11,11 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Which of the two sources of a stream's poll address wins, and what a transmitter with neither answers.
-/// </summary>
 public sealed class PollEndpointLocatorTests
 {
     private const string Issuer = "https://tr.example.com";
 
-    /// <summary>
-    /// A transmitter that neither maps the route nor names an address offers no poll delivery. It is the
-    /// honest answer rather than a gap: there is nowhere for a receiver to poll, so a create asking for
-    /// poll is refused and the configuration document leaves the method out.
-    /// </summary>
+    // With nowhere to poll, a create asking for poll is refused and the document leaves the method out.
     [Fact]
     public void WithNeitherSource_NothingIsOffered()
     {
@@ -42,16 +35,8 @@ public sealed class PollEndpointLocatorTests
         Assert.Equal(new Uri($"{Issuer}/ssf/poll/s-1"), locator.Of("s-1"));
     }
 
-    /// <summary>
-    /// A host that names an address offers poll delivery whether or not anything mapped a route, because
-    /// the address is the whole requirement. This is the shape of a host serving poll from its own
-    /// routing and taking only the configuration document from this package.
-    /// </summary>
-    /// <remarks>
-    /// Its own row because <see cref="PollEndpointLocator.IsOffered"/> is what the document advertises:
-    /// were it to consult the mapping alone, such a host would create poll streams happily while telling
-    /// every receiver it supports push only.
-    /// </remarks>
+    // IsOffered is what the document advertises: consulting the mapping alone, a host serving poll from its
+    // own routing would tell receivers it supports push only.
     [Fact]
     public void WithAHostsOwnAddressAndNoMapping_PollIsStillOffered()
     {
@@ -64,15 +49,7 @@ public sealed class PollEndpointLocatorTests
         Assert.Equal(new Uri("https://gateway.example/pull/s-1"), locator.Of("s-1"));
     }
 
-    /// <summary>
-    /// The host's own address wins over the mapped one, which is the whole point of keeping the option: a
-    /// deployment whose delivery address the mapped prefix cannot describe names it here.
-    /// </summary>
-    /// <remarks>
-    /// The direction matters and only this row states it. Were the mapped address to win, every such
-    /// deployment would start handing receivers an internal address the moment it mapped its endpoints -
-    /// and nothing else here would notice, because both addresses are well-formed and both are served.
-    /// </remarks>
+    // Were the mapped address to win, a deployment naming its own would hand receivers an internal address.
     [Fact]
     public void AHostsOwnAddress_WinsOverTheMappedOne()
     {
@@ -85,11 +62,7 @@ public sealed class PollEndpointLocatorTests
         Assert.Equal(new Uri("https://gateway.example/pull/s-1"), locator.Of("s-1"));
     }
 
-    /// <summary>
-    /// A second mapping is refused rather than taken. A stream STORES its poll address, so two mappings
-    /// would leave the streams created between them pointing at the first - a split nothing downstream can
-    /// see, since each address is served and each stream looks well-formed.
-    /// </summary>
+    // A stream STORES its poll address, so a second mapping would split streams between two unnoticed.
     [Fact]
     public void ASecondMapping_IsRefused()
     {

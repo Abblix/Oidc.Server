@@ -12,17 +12,9 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Round-trips every Subject Identifier example RFC 9493 prints, verbatim from the document.
-/// The fixtures are the interop oracle: they were written by the specification's authors, not by
-/// this library, so agreement with them is evidence about conformance rather than self-report.
-/// </summary>
+// The fixtures are the RFC 9493 examples verbatim: never adjust one to fit a model.
 public class SubjectIdentifierRfcFixtureTests
 {
-    /// <summary>
-    /// The examples of RFC 9493 Sections 3.2.1 through 3.2.8 (Figures 4 through 13), each paired
-    /// with the concrete type the "format" member must select.
-    /// </summary>
     public static TheoryData<string, Type> RfcExamples => new()
     {
         // Figure 4, Section 3.2.1
@@ -204,10 +196,8 @@ public class SubjectIdentifierRfcFixtureTests
     [Fact]
     public void Serialization_OfConcreteDeclaredType_StillCarriesFormat()
     {
-        // The converter sits on the abstract base, so a value serialized under its concrete
-        // compile-time type takes a different path through the serializer. The "format" member is
-        // REQUIRED (RFC 9493 Section 3) on both paths, which is exactly the two-door trap the
-        // sibling JWK hierarchy documents.
+        // The converter sits on the abstract base, so a value serialized under its concrete type takes another path.
+        // RFC 9493 Section 3 makes "format" REQUIRED on both.
         var written = JsonSerializer.Serialize(new EmailSubject("user@example.com"));
 
         Assert.Equal("""{"format":"email","email":"user@example.com"}""", written);

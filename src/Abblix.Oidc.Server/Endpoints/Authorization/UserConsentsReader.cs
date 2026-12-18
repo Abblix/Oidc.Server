@@ -50,12 +50,10 @@ internal sealed class UserConsentsReader(IUserConsentsProvider consentsProvider,
     {
         var model = request.Model;
 
-        // If consent for required scopes, resources, or authorization_details is still pending, handle it.
         if (userConsents.Pending is { Scopes.Length: > 0 }
             or { Resources.Length: > 0 }
             or { AuthorizationDetails.Count: > 0 })
         {
-            // If user interaction is disallowed but consent is necessary, return an error.
             if (PromptPages.Asks(model, Prompts.None))
             {
                 return new AuthorizationError(
@@ -66,8 +64,7 @@ internal sealed class UserConsentsReader(IUserConsentsProvider consentsProvider,
                     model.RedirectUri);
             }
 
-            // Prompt for consent if necessary permissions are not yet granted.
-            // A request asking for consent is stamped, so the consent the host records on that page answers it
+            // A request asking for consent is stamped, so the consent the host records on that page answers it.
             var consentPage = PromptPages.Asks(model, Prompts.Consent)
                 ? PromptPages.Stamped(model, Prompts.Consent, clock.GetUtcNow())
                 : model;

@@ -10,8 +10,8 @@ namespace Abblix.Jwt.ExternalKeys;
 /// <summary>
 /// The store every partition shares, read once for one round: each partition refreshed or opened in the round
 /// takes the same read, a write the round won is added to it, and a write another pod won makes the next load read
-/// the store again. A round lives only as long as one pass of the refresh service, one opening of partitions or one
-/// deletion of partitions, so nothing it read outlives that pass.
+/// the store again. A round lives only as long as one pass of the refresh service, one opening of partitions, one
+/// rotation or one deletion of partitions, so nothing it read outlives that pass.
 /// </summary>
 /// <remarks>
 /// Every backend reads each entry's body to load, so a read per partition would cost the number of partitions

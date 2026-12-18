@@ -46,9 +46,7 @@ public sealed class AuthenticationFailureBudget(
         if (source is null)
             return null;
 
-        // Acquiring nothing is how the platform's limiter is asked whether a permit is available: it answers
-        // from the same window the failures are counted in and leaves the count where it is, so a source that
-        // is still within its budget is not charged for being checked.
+        // Acquiring zero permits asks whether one is available without charging a source still within its budget.
         using var available = limiter.AttemptAcquire(source, permitCount: 0);
         if (available.IsAcquired)
             return null;

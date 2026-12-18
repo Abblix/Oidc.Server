@@ -18,10 +18,6 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
 public partial class AuthorizationRequestProcessorTests
 {
-    /// <summary>
-    /// A step the host requires of the end user sends them to the interaction page with the selected session, before
-    /// any consent is read.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_StepRequired_SendsToTheInteractionPageWithTheSession()
     {
@@ -38,10 +34,7 @@ public partial class AuthorizationRequestProcessorTests
         _consentsProvider.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// A step required of a request forbidding interaction is told to the client as interaction_required
-    /// (OpenID Connect Core 1.0, section 3.1.2.6).
-    /// </summary>
+    // OpenID Connect Core 1.0 section 3.1.2.6: interaction_required
     [Fact]
     public async Task ProcessAsync_StepRequiredAndPromptNone_AnswersInteractionRequired()
     {
@@ -58,10 +51,7 @@ public partial class AuthorizationRequestProcessorTests
         _consentsProvider.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// A login the request asks for and the session has not answered yet comes first, and the host is not asked
-    /// about a session the end user is about to replace.
-    /// </summary>
+    // The host is not asked about a session the end user is about to replace.
     [Fact]
     public async Task ProcessAsync_LoginNotYetAnswered_SendsToLoginWithoutAskingForAStep()
     {
@@ -79,9 +69,6 @@ public partial class AuthorizationRequestProcessorTests
             Times.Never);
     }
 
-    /// <summary>
-    /// No step required lets the request through to the code, as it went before the host was asked.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_NoStepRequired_IssuesTheCode()
     {
@@ -97,10 +84,7 @@ public partial class AuthorizationRequestProcessorTests
         _interactionRequirement.Verify(r => r.IsRequiredAsync(TestTenant.Matched, request, session), Times.Once);
     }
 
-    /// <summary>
-    /// The host is asked about the session the request proceeds with, so several sessions go to account selection
-    /// first, and the host is not asked.
-    /// </summary>
+    // The host is asked about the session the request proceeds with, so account selection comes first.
     [Fact]
     public async Task ProcessAsync_SeveralSessions_SelectsAnAccountWithoutAskingForAStep()
     {

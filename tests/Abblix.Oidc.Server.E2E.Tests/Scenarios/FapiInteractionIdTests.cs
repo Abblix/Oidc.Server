@@ -26,12 +26,8 @@ using HttpRequestHeaders = Abblix.Oidc.Server.Common.Constants.HttpRequestHeader
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// FAPI 1.0 Part 1 section 6.2.1: the protected resource "shall set the response header x-fapi-interaction-id to the
-/// value received from the corresponding FAPI client request header or to a RFC4122 UUID value if the request header was
-/// not provided". UserInfo answers so for a client held to FAPI 1.0 Advanced on both hosts, which carry no code of
-/// their own for it, and leaves the header out for a client under no profile.
-/// </summary>
+// FAPI 1.0 Part 1 section 6.2.1: the resource "shall set the response header x-fapi-interaction-id" to
+// the client's value or to an RFC4122 UUID.
 public class FapiInteractionIdTests(TestFactory factory) : TestBase(factory)
 {
     private const string FapiClientId = "e2e-fapi1-interaction-id";
@@ -48,9 +44,6 @@ public class FapiInteractionIdTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ClientValue, Assert.Single(InteractionIdsOf(response)));
     }
 
-    /// <summary>
-    /// No header, a value that is no UUID, and a repeated header are all answered with a UUID of the server's own.
-    /// </summary>
     [Theory]
     [InlineData()]
     [InlineData("not-a-uuid")]
@@ -65,9 +58,7 @@ public class FapiInteractionIdTests(TestFactory factory) : TestBase(factory)
         Assert.DoesNotContain(answered, received);
     }
 
-    /// <summary>
-    /// The negative control: FAPI 1.0 binds the header on its own clients, and a client under no profile gets none.
-    /// </summary>
+    // FAPI 1.0 binds the header on its own clients only.
     [Fact]
     public async Task AClientUnderNoProfile_GetsNoHeader()
     {
@@ -77,11 +68,6 @@ public class FapiInteractionIdTests(TestFactory factory) : TestBase(factory)
         Assert.Empty(InteractionIdsOf(response));
     }
 
-    /// <summary>
-    /// The header goes on the resource's refusals too: a token the server issued to a client of FAPI 1.0 Advanced at a
-    /// tenant holding its clients to no profile, refused once read for lacking the openid scope, is answered with the
-    /// client's value.
-    /// </summary>
     [Fact]
     public async Task ARefusalAfterTheTokenNamedTheClient_EchoesTheClientsValue()
     {
@@ -92,9 +78,6 @@ public class FapiInteractionIdTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ClientValue, Assert.Single(InteractionIdsOf(response)));
     }
 
-    /// <summary>
-    /// The negative control of the refusal above: the same refusal for a client under no profile carries no header.
-    /// </summary>
     [Fact]
     public async Task ARefusalForAClientUnderNoProfile_GetsNoHeader()
     {
@@ -107,18 +90,10 @@ public class FapiInteractionIdTests(TestFactory factory) : TestBase(factory)
     private static IEnumerable<string> InteractionIdsOf(HttpResponseMessage response)
         => response.Headers.TryGetValues(HttpRequestHeaders.FapiInteractionId, out var values) ? values : [];
 
-    /// <summary>
-    /// Calls UserInfo with an access token the server issued to a client of <paramref name="profile"/>, sending each of
-    /// <paramref name="interactionIds"/> as the request header.
-    /// </summary>
     private Task<HttpResponseMessage> UserInfoAsync(
         ClientSecurityProfile? profile, string clientId, params string[] interactionIds)
         => UserInfoAsync(profile, clientId, [Scopes.OpenId], interactionIds);
 
-    /// <summary>
-    /// Calls UserInfo with an access token for <paramref name="scope"/> the server issued to a client of
-    /// <paramref name="profile"/>, sending each of <paramref name="interactionIds"/> as the request header.
-    /// </summary>
     private async Task<HttpResponseMessage> UserInfoAsync(
         ClientSecurityProfile? profile, string clientId, string[] scope, params string[] interactionIds)
     {
@@ -158,10 +133,8 @@ public class FapiInteractionIdTests(TestFactory factory) : TestBase(factory)
         return response;
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.6 holds what the server signs for a client of that profile to PS256 or ES256, the
-    /// access token among them.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6: what the server signs for such a client is PS256 or ES256, access
+    // tokens included.
     private WebApplicationFactory<Program> HostSigningAccessTokensWithPs256()
         => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddSingleton<IPostConfigureOptions<OidcOptions>>(_ => new PostConfigureOptions<OidcOptions>(

@@ -11,15 +11,9 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// Unit tests for <see cref="RevokedInitialAccessTokenSubjectsValidator"/>.
-/// </summary>
 public class RevokedInitialAccessTokenSubjectsValidatorTests
 {
-    /// <summary>
-    /// Subjects still listed in the server options, which the server no longer reads, stop it from starting, so the
-    /// tokens they revoke are not accepted again.
-    /// </summary>
+    // Subjects listed in the server options are refused at startup, or the tokens they revoke would be accepted.
     [Fact]
     public void SubjectsLeftInTheServerOptions_AreRefused()
     {

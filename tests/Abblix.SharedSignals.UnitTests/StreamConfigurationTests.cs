@@ -14,15 +14,10 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the stream configuration document against the member names, optionality and value shapes
-/// SSF 1.0 Section 8.1.1 fixes.
-/// </summary>
+// Member names, optionality and value shapes of SSF 1.0 Section 8.1.1.
 public class StreamConfigurationTests
 {
-    /// <summary>
-    /// The create-stream response of SSF 1.0 Section 8.1.1.1, Figure 22, verbatim.
-    /// </summary>
+    // The create-stream response of SSF 1.0 Section 8.1.1.1, Figure 22, verbatim.
     private const string CreateStreamResponseFixture =
         """
         {

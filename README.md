@@ -127,12 +127,13 @@ The first four packages below come with the server. The rest are optional: add e
 
 [![OpenID Foundation Certification](https://resources.abblix.com/imgs/svg/abblix-oidc-server-openid-foundation-certification-mark.svg)](https://oidc.abblix.com/certified-profiles)
 
-Versions 1.x and 2.x are certified by the OpenID Foundation in every OpenID Connect provider profile and every logout profile, and 3.x is being prepared for certification; every 3.x release runs the same conformance plans. The [certified profiles](https://oidc.abblix.com/certified-profiles) page links each official test result.
+The OpenID Foundation has certified versions 1.x, 2.x and 3.x for all seven OpenID Provider profiles and all four logout profiles. Every 3.x release runs the same conformance plans. The [certified profiles](https://oidc.abblix.com/certified-profiles) page links each official test result.
 
 ## ⬆️ Upgrading
 
 Each release that asks something of a host has a guide that lists what changes and how:
 
+- [Upgrading to 3.2](https://www.abblix.com/en/docs/upgrading-to-3.2) from 3.1
 - [Upgrading to 3.1](https://www.abblix.com/en/docs/upgrading-to-3.1) from 3.0
 - [Upgrading to 3.0](https://www.abblix.com/en/docs/upgrading-to-3.0) from 2.x
 
@@ -146,6 +147,9 @@ The [Getting Started Guide](https://www.abblix.com/en/docs/getting-started-guide
 
 ### Shared Signals
 [A working Shared Signals transmitter and receiver for ASP.NET Core](https://www.abblix.com/en/docs/shared-signals-guide) shows two hosts exchanging a signed Security Event Token over HTTPS, each verifying the other.
+
+### Client ID Metadata Documents
+A client can use the HTTPS URL of its metadata document as its `client_id` instead of registering first. To accept such clients, call `AddClientIdMetadataDocuments()` on the result of `AddOidcServices`; the server metadata then advertises `client_id_metadata_document_supported`. The feature is based on [draft-ietf-oauth-client-id-metadata-document-03](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03) and is experimental, so using it in code raises the `ABX9001` diagnostic until you suppress it. See the [code sample and options](src/Abblix.Oidc.Server/README.md#client-id-metadata-documents) for setup; [Securing an MCP Server](https://www.abblix.com/en/docs/securing-an-mcp-server#admit-mcp-clients-with-cimd) shows how to admit MCP clients this way. [OAuth for coding agents on your MCP server](https://www.abblix.com/en/docs/mcp-oauth-codex-claude-code) compares it with dynamic client registration and connects two agents.
 
 The [Documentation](https://www.abblix.com/en/docs/introduction-to-abblix-oidc-server) site covers configuration, deployment, the API reference and the OpenID Connect standard itself.
 

@@ -97,10 +97,8 @@ internal sealed partial class ClientIdMetadataDocumentFetcher(
         ClientIdMetadataDocumentOptions settings,
         CancellationToken cancellationToken)
     {
-        // Section 6: "The authorization server MUST treat all other HTTP status codes as an error response". Section
-        // 6.1 calls a failure transient when it is "comparable in spirit to the temporarily_unavailable condition",
-        // which a server error, a timeout and a refusal to serve so many requests are; any other status is the
-        // document's own answer
+        // Section 6 treats other statuses as errors; section 6.1 calls server errors, timeouts and rate limits
+        // transient, and any other status is the document's own answer.
         if (response.StatusCode != HttpStatusCode.OK)
         {
             var reason = $"the response status is {(int)response.StatusCode}";

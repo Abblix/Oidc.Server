@@ -15,9 +15,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// What a tenant's resource registry could not hold is refused at startup rather than when a request first builds it.
-/// </summary>
 public class ResourceDefinitionsCheckTests
 {
     private static TenantDefinition TenantWith(params ResourceDefinition[] resources) => new()

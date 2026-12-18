@@ -13,17 +13,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Model;
 
-/// <summary>
-/// The push error payload carries the three parameters CIBA Core 1.0 section 12 names, under those names.
-/// </summary>
 public class BackChannelPushErrorNotificationRequestTests
 {
     private const string AuthReqId = "auth_req_1";
 
-    /// <summary>
-    /// Written as the sender writes it - by the payload's own type - the payload carries auth_req_id, error
-    /// and error_description, and leaves error_description out when there is none, since it is optional.
-    /// </summary>
     [Theory]
     [InlineData("The end user denied the authorization request")]
     [InlineData(null)]
@@ -39,10 +32,8 @@ public class BackChannelPushErrorNotificationRequestTests
         using var written = JsonDocument.Parse(JsonSerializer.Serialize(payload, payload.GetType()));
         var root = written.RootElement;
 
-        // Literals on purpose: this test holds the member names as CIBA Core 1.0 section 12 spells them. Read through
-        // BackChannelPushErrorNotificationRequest.Parameters, the same constants the payload is written with, the
-        // test would compare a constant with itself, and changing one's value would break every client while this
-        // stays green
+        // Literals on purpose (CIBA Core 1.0 section 12 spelling): read through the payload's own constants, a changed
+        // value would break every client while this test stays green
         Assert.Equal(AuthReqId, root.GetProperty("auth_req_id").GetString());
         Assert.Equal(ErrorCodes.AccessDenied, root.GetProperty("error").GetString());
         Assert.Equal(

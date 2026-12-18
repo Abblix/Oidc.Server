@@ -16,9 +16,6 @@ namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
 public sealed partial class TenantIsolationTests
 {
-    /// <summary>
-    /// An endpoint span names the tenant serving its request.
-    /// </summary>
     [Fact]
     public async Task AnEndpointSpan_NamesTheTenantServingTheRequest()
     {
@@ -48,9 +45,6 @@ public sealed partial class TenantIsolationTests
         Assert.Equal("globex", await TenantNamedAt(Globex));
     }
 
-    /// <summary>
-    /// A request and the tokens it hands out are measured under the tenant serving it.
-    /// </summary>
     [Fact]
     public async Task ARequestAndItsTokens_AreMeasuredUnderTheTenantServingIt()
     {

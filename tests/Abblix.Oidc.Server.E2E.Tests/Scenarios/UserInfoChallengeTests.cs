@@ -19,17 +19,8 @@ using HttpRequestHeaders = Abblix.Oidc.Server.Common.Constants.HttpRequestHeader
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// Which of the two challenges a UserInfo refusal advertises carries the error, driven through both hosts and read by
-/// the challenge grammar. RFC 9449 section 7.2: "If no authentication information has been included with the request,
-/// then the challenges SHOULD NOT include an error code or other error information"; "If the mechanism used to attempt
-/// authentication could be established unambiguously, then the corresponding challenge SHOULD be used to deliver error
-/// information"; "Otherwise, both Bearer and DPoP challenges MAY be used to deliver error information".
-/// </summary>
-/// <remarks>
-/// Every row reads both challenges, the one that must carry the error and the one that must not, since a refusal
-/// stamped with no scheme puts the error on both and only the second half of a row tells that apart.
-/// </remarks>
+// RFC 9449 section 7.2 says which challenge carries the error. Every row reads both, since a refusal stamped with no
+// scheme puts the error on both and only the challenge that must not carry it tells that apart.
 public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
 {
     private const string Error = "error";
@@ -38,10 +29,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
     private const string Algorithms = "algs";
     private const string Realm = "realm";
 
-    /// <summary>
-    /// RFC 6750 section 3.1 and RFC 9449 section 7.2, Figure 17: no credentials, two bare challenges, the DPoP one still
-    /// naming its algorithms.
-    /// </summary>
+    // RFC 6750 section 3.1, RFC 9449 section 7.2 Figure 17: bare challenges, DPoP still naming its algorithms
     [Fact]
     public async Task A_request_without_credentials_gets_bare_challenges()
     {
@@ -54,10 +42,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery);
     }
 
-    /// <summary>
-    /// RFC 9449 section 7.2, Figure 18: <c>Authorization: Bearer INVALID_TOKEN</c> gets the error on the Bearer
-    /// challenge.
-    /// </summary>
+    // RFC 9449 section 7.2, Figure 18
     [Fact]
     public async Task A_bearer_header_failure_carries_the_error_on_the_bearer_challenge()
     {
@@ -69,10 +54,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, bearerError: ErrorCodes.InvalidToken);
     }
 
-    /// <summary>
-    /// RFC 6750 section 2.2 is a method of sending a bearer access token, so a refused <c>access_token</c> in the body
-    /// is a Bearer failure too.
-    /// </summary>
+    // RFC 6750 section 2.2 sends a bearer token in the body, so refusing that access_token is a Bearer failure.
     [Fact]
     public async Task A_bearer_token_in_the_body_failure_carries_the_error_on_the_bearer_challenge()
     {
@@ -89,9 +71,6 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, bearerError: ErrorCodes.InvalidToken);
     }
 
-    /// <summary>
-    /// A DPoP-bound token whose proof is signed by another key fails over DPoP: the error goes on the DPoP challenge.
-    /// </summary>
     [Fact]
     public async Task A_dpop_failure_carries_the_error_on_the_dpop_challenge()
     {
@@ -107,11 +86,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, dpopError: ErrorCodes.InvalidDPoPProof);
     }
 
-    /// <summary>
-    /// A DPoP-bound token sent with the Bearer scheme is refused once the token names its client (RFC 9449 section
-    /// 7.2: "such a protected resource MUST reject a DPoP-bound access token received as a bearer token"). The client
-    /// used Bearer, so the Bearer challenge carries the error, and the DPoP one beside it says which scheme to switch to.
-    /// </summary>
+    // RFC 9449 section 7.2: the resource "MUST reject a DPoP-bound access token received as a bearer token".
     [Fact]
     public async Task A_bound_token_sent_as_bearer_carries_the_error_on_the_bearer_challenge()
     {
@@ -125,10 +100,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, bearerError: ErrorCodes.InvalidToken);
     }
 
-    /// <summary>
-    /// RFC 6750 section 3.1: insufficient_scope "MAY include the "scope" attribute with the scope necessary to access
-    /// the protected resource", which for UserInfo is openid (OpenID Connect Core 1.0 section 5.3).
-    /// </summary>
+    // RFC 6750 section 3.1: insufficient_scope "MAY include the "scope" attribute", which for UserInfo is openid.
     [Fact]
     public async Task A_token_without_openid_names_the_scope_on_the_bearer_challenge()
     {
@@ -146,11 +118,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, bearerError: ErrorCodes.InsufficientScope, bearerScope: Scopes.OpenId);
     }
 
-    /// <summary>
-    /// RFC 9449 section 7.2, answered as Figure 19 answers two Authorization headers: a DPoP header beside an
-    /// <c>access_token</c> parameter names two schemes at
-    /// once, so the mechanism cannot be established and both challenges carry the invalid_request.
-    /// </summary>
+    // RFC 9449 section 7.2: a DPoP header beside an access_token parameter leaves the mechanism unestablished.
     [Fact]
     public async Task Two_schemes_at_once_carry_the_error_on_both_challenges()
     {
@@ -168,10 +136,7 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, dpopError: ErrorCodes.InvalidRequest, bearerError: ErrorCodes.InvalidRequest);
     }
 
-    /// <summary>
-    /// RFC 9449 Figure 19: the Authorization header sent twice leaves the mechanism ambiguous, so both challenges
-    /// carry the invalid_request, whatever the lines name and whether a token parameter is sent beside them.
-    /// </summary>
+    // RFC 9449 Figure 19: a doubled Authorization header leaves the mechanism ambiguous, so both carry invalid_request.
     [Theory]
     [InlineData(TokenTypes.Bearer, TokenTypes.DPoP, false)]
     [InlineData(TokenTypes.Bearer, TokenTypes.Bearer, false)]
@@ -197,10 +162,6 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
         AssertChallenges(response, discovery, dpopError: ErrorCodes.InvalidRequest, bearerError: ErrorCodes.InvalidRequest);
     }
 
-    /// <summary>
-    /// Both challenges of the refusal, each carrying exactly its parameters: the realm on both and the algorithms on the
-    /// DPoP one, the error attributes only on a challenge given an error code, and the scope only where it is given.
-    /// </summary>
     private static void AssertChallenges(
         HttpResponseMessage response,
         DiscoveryDocument discovery,
@@ -220,7 +181,6 @@ public class UserInfoChallengeTests(TestFactory factory) : DPoPTestBase(factory)
 
     private static (string Name, string? Value)[] ScopeAttribute(string? scope)
         => scope is null ? [] : [(Scope, scope)];
-
 
     private async Task<(HttpClient Client, DiscoveryDocument Discovery)> EndpointAsync()
     {

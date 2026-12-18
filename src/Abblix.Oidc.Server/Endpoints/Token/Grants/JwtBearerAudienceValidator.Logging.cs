@@ -13,8 +13,7 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 
 partial class JwtBearerAudienceValidator
 {
-	// One event for every refusal, under the id the strict policy logged it with (AudienceFailedStrict), which existing
-	// alerts are keyed on; the permissive policy's id is no longer logged
+	// Every refusal logs under the AudienceFailedStrict id, which existing alerts are keyed on.
 	[LoggerMessage(
 		EventId = LogEvents.Endpoints.JwtBearer.AudienceFailedStrict,
 		Level = LogLevel.Warning,

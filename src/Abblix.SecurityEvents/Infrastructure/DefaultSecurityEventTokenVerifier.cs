@@ -41,9 +41,7 @@ public sealed class DefaultSecurityEventTokenVerifier(
         string? keyId = null,
         CancellationToken cancellationToken = default)
     {
-        // The core streams keys per issuer; buffering them first is what lets an empty set be
-        // told apart from a signature that no key verified - the distinction the error codes
-        // promise the receiver.
+        // Buffered so an empty key set is told apart from a signature no key verified, as the error codes promise.
         var noKeysResolved = false;
 
         var parameters = new ValidationParameters
@@ -83,27 +81,12 @@ public sealed class DefaultSecurityEventTokenVerifier(
         {
             JwtError.MalformedToken => SecurityEventTokenErrorCode.MalformedToken,
 
-            // A token whose STRUCTURE the core refuses is a token that does not conform, not a key
-            // problem, so it goes to the code whose wire word is invalid_request rather than the one
-            // whose word is invalid_key. Without this a correctly signed SET with a bad 'crit' told the
-            // transmitter its keys were unacceptable.
-            //
-            // What reaches this arm is 'crit' and nothing else, and that is a fact about the parameters
-            // built above rather than about the category. InvalidHeader has three producers: the two
-            // 'jwk' ones run only under UseEmbeddedVerificationKey, the JWE one only with a non-null
-            // ResolveTokenDecryptionKeys, and this verifier sets neither. So the question to ask before
-            // adding an option here is which InvalidHeader producer that option switches on - not
-            // whether a lifetime or audience verdict could arrive, which it cannot: those stages report
-            // InvalidToken at every one of their refusal sites and InvalidHeader at none.
+            // A structurally refused token is invalid_request, not invalid_key. Only 'crit' reaches here: check which
+            // InvalidHeader producers a new option switches on (the jwk and JWE ones are off).
             JwtError.InvalidHeader => SecurityEventTokenErrorCode.MalformedToken,
 
-            // An algorithm this receiver does not accept lands here with everything else the core
-            // refuses a signature over, and that is not a loss of meaning: RFC 8935 Section 2.4 renders
-            // it as invalid_key, "unacceptable to the SET Recipient", which is what it is. Reading it
-            // out of JwtError.InvalidAlgorithm instead would be wrong - that category also carries a
-            // missing alg, an unregistered one and an unsigned token, and this seam cannot tell them
-            // apart. The description says which happened, and the core writes it where the branch is
-            // known.
+            // A disallowed algorithm lands here as invalid_key (RFC 8935 section 2.4); InvalidAlgorithm also covers a
+            // missing alg and unsigned tokens, which this seam cannot tell apart.
             JwtError.InvalidToken => Refused(noKeysResolved),
             JwtError.TokenAlreadyUsed => Refused(noKeysResolved),
             JwtError.TokenRevoked => Refused(noKeysResolved),

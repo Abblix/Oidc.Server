@@ -16,14 +16,8 @@ using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// A handler the library does not wrap, listed in this suite so the build generates its decorator as it does the
-/// library's own.
-/// </summary>
+// A handler the library does not wrap, listed so the build generates its decorator as it does the library's own
 public interface IProbeHandler
 {
-    /// <summary>
-    /// Handles a request.
-    /// </summary>
     Task<Result<string, OidcError>> HandleAsync(string request);
 }

@@ -69,7 +69,6 @@ public class FrontChannelLogoutNotifier: ILogoutNotifier
             };
         }
 
-        // Store the logout URI for later redirection
         logoutContext.FrontChannelLogoutRequestUris.Add(uri);
     }
 

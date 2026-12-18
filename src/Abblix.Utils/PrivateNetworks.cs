@@ -122,9 +122,8 @@ public static class PrivateNetworks
         // Multicast 224.0.0.0/4 and the reserved 240.0.0.0/4 above it
         IPNetwork.Parse("224.0.0.0/3"),
 
-        // IPv4-compatible (RFC 4291 section 2.5.5.1, deprecated) and IPv4-translated (RFC 2765) addresses, which name
-        // an IPv4 address no transition mechanism in use reaches them by; the unspecified and loopback addresses fall in
-        // the first and are refused by their own rules as well
+        // IPv4-compatible and IPv4-translated (RFC 4291 section 2.5.5.1, RFC 2765) addresses name an IPv4 address that
+        // no mechanism in use reaches them by.
         IPNetwork.Parse("::/96"),
         IPNetwork.Parse("::ffff:0:0:0/96"),
 
@@ -194,10 +193,8 @@ public static class PrivateNetworks
     /// <returns>True when the address belongs to the deployment's own network rather than the internet.</returns>
     public static bool IsPrivateOrReservedAddress(IPAddress address)
     {
-        // Collapse an IPv4-mapped IPv6 address (e.g. ::ffff:127.0.0.1 / ::ffff:169.254.169.254) to its IPv4 form
-        // FIRST - RFC 4291 Section 2.5.5 - so every rule below, including the loopback check, inspects the embedded
-        // IPv4 address. Without this an attacker reaches loopback, cloud metadata or private ranges through the IPv6
-        // arm, which never inspects the embedded IPv4 address.
+        // Collapse an IPv4-mapped address (RFC 4291 section 2.5.5) first, or loopback, metadata and private ranges are
+        // reached through the IPv6 arm.
         if (address.IsIPv4MappedToIPv6)
             address = address.MapToIPv4();
 

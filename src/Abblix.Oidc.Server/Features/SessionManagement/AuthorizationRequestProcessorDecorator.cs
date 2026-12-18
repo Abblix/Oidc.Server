@@ -45,7 +45,6 @@ public class AuthorizationRequestProcessorDecorator(
 
         var response = await inner.ProcessAsync(tenant, request);
 
-        // Append session state to the response if session management is enabled and the request qualifies
         if (sessionManagementService.Enabled &&
             response is SuccessfullyAuthenticated success && success.SessionId.HasValue() &&
             asksForOpenId)

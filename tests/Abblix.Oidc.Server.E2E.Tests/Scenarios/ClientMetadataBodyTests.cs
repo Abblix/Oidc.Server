@@ -20,12 +20,8 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A registration or update body the server cannot read as client metadata is refused the same way on both hosts:
-/// the JSON error response RFC 7591 section 3.2.2 describes, "an HTTP 400 status code ... with content type
-/// "application/json" consisting of a JSON object", carrying invalid_client_metadata and a description that neither
-/// repeats the body nor names the server's own types.
-/// </summary>
+// RFC 7591 section 3.2.2 errors: HTTP 400 with a JSON body carrying invalid_client_metadata, and a
+// description that neither repeats the body nor names the server's types.
 public class ClientMetadataBodyTests(TestFactory factory) : TestBase(factory)
 {
     public static TheoryData<string> UnreadableBodies() =>
@@ -76,10 +72,7 @@ public class ClientMetadataBodyTests(TestFactory factory) : TestBase(factory)
         await AssertRefusedAsInvalidClientMetadataAsync(response);
     }
 
-    /// <summary>
-    /// A body of another media type, of none, or in a character set nobody can decode is not client metadata the
-    /// server can read at all, and both hosts answer it 415 rather than with the metadata refusal.
-    /// </summary>
+    // Another media type, none, or an undecodable charset cannot be read as metadata at all: 415.
     [Theory]
     [InlineData(MediaTypeNames.Text.Plain)]
     [InlineData(MediaTypeNames.Application.Json + "; charset=bogus")]

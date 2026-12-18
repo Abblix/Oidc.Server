@@ -20,11 +20,6 @@ using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 8693 Token Exchange end-to-end against the test OIDC provider. Each test obtains a real
-/// access token via the auth-code path first, then exercises the token-exchange grant at the
-/// /token endpoint and asserts on the wire shape of the issued JWT.
-/// </summary>
 public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
 {
     private const string TokenExchangeGrantType = GrantTypes.TokenExchange;
@@ -35,14 +30,12 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task Impersonation_preserves_subject_and_forwards_authorization_details()
     {
-        // 1. Mint an access token via the standard auth-code flow.
         var initial = await PerformParFlowAsync(
             TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret,
             TestConstants.RedirectUri, PaymentInitiationWireJson);
         var subjectToken = initial[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
         var originalSubject = DecodeJwtPayload(subjectToken)["sub"]!.GetValue<string>();
 
-        // 2. Exchange it via grant_type=token-exchange.
         var exchanged = await PerformTokenExchangeAsync(new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = TokenExchangeGrantType,
@@ -52,7 +45,6 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
 
-        // 3. Issued access token: same sub, AD forwarded byte-exact, no act claim.
         var newPayload = DecodeJwtPayload(exchanged[TokenResponse.Parameters.AccessToken]!.GetValue<string>());
         Assert.Equal(originalSubject, newPayload["sub"]!.GetValue<string>());
         var ad = newPayload[IanaClaimTypes.AuthorizationDetails] as JsonArray;
@@ -61,10 +53,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         Assert.Null(newPayload["act"]);
     }
 
-    /// <summary>
-    /// RFC 8693 section 2.1 lists no redirect_uri, and RFC 6749 section 3.2 has the server "ignore unrecognized
-    /// request parameters", so an exchange carrying one is served rather than refused for a redirect it never had.
-    /// </summary>
+    // RFC 8693 section 2.1 lists no redirect_uri, and RFC 6749 section 3.2 has an unrecognized one ignored.
     [Fact]
     public async Task A_redirect_uri_on_an_exchange_is_ignored()
     {
@@ -86,10 +75,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         Assert.NotNull(exchanged[TokenResponse.Parameters.AccessToken]);
     }
 
-    /// <summary>
-    /// A delegated token exchanged again without an actor_token keeps its act: RFC 8693 section 4.1 has act tell
-    /// the resource server who acts for the subject, and dropping it would present the delegate as the user.
-    /// </summary>
+    // RFC 8693 section 4.1: act says who acts for the subject; dropping it would present the delegate as the user.
     [Fact]
     public async Task A_delegated_token_exchanged_without_an_actor_keeps_its_act()
     {
@@ -131,23 +117,19 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task Delegation_emits_act_claim_with_actor_subject()
     {
-        // 1. Mint the subject_token (the principal acting through the actor).
         var subject = await PerformParFlowAsync(
             TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret,
             TestConstants.RedirectUri, PaymentInitiationWireJson);
         var subjectToken = subject[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
         var subjectSub = DecodeJwtPayload(subjectToken)["sub"]!.GetValue<string>();
 
-        // 2. Mint the actor_token. Same client + flow stands in for a distinct service identity
-        // -- the test exercises the act-chain wiring, not real cross-actor identity (TestHost has
-        // a single auto-authenticated user).
+        // The same client and flow stand in for a distinct actor, the test host having a single end user.
         var actor = await PerformParFlowAsync(
             TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret,
             TestConstants.RedirectUri, PaymentInitiationWireJson);
         var actorToken = actor[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
         var actorSub = DecodeJwtPayload(actorToken)["sub"]!.GetValue<string>();
 
-        // 3. Exchange with both subject_token and actor_token.
         var exchanged = await PerformTokenExchangeAsync(new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = TokenExchangeGrantType,
@@ -159,7 +141,6 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
 
-        // 4. Issued token: sub = subject, act = { sub: actor }.
         var newPayload = DecodeJwtPayload(exchanged[TokenResponse.Parameters.AccessToken]!.GetValue<string>());
         Assert.Equal(subjectSub, newPayload["sub"]!.GetValue<string>());
         var act = newPayload["act"] as JsonObject;
@@ -170,10 +151,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task Dynamic_client_registration_round_trips_token_exchange_subject_token_types_metadata()
     {
-        // Non-standard DCR metadata: token_exchange_subject_token_types lets a host pin the
-        // per-client allowlist of RFC 8693 subject_token_type URIs at registration time. The
-        // registered value flows ClientInfo -> response echo, and at runtime the grant handler
-        // enforces it via TokenExchangeAllowedSubjectTokenTypes tri-state semantics.
+        // token_exchange_subject_token_types is non-standard registration metadata.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -198,11 +176,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(TokenExchangeTokenTypes.IdToken, echoed[1]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// An actor_token is checked against a session revocation the same way a subject_token is, so an ID token naming
-    /// no session is refused as the actor too, while the same exchange with an ID token that names its session goes
-    /// through.
-    /// </summary>
+    // An actor_token is checked against a session revocation as a subject_token is, so it has to name its session too.
     [Theory]
     [InlineData(true, HttpStatusCode.OK)]
     [InlineData(false, HttpStatusCode.BadRequest)]
@@ -242,12 +216,8 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task Cross_client_id_token_exchange_rejected_by_default()
     {
-        // Client A obtains an id_token whose audience names client A. A different client B presents
-        // that id_token as subject_token. The confused-deputy guard must reject the exchange even
-        // though the id_token is a valid, AS-signed token: an id_token carries no client_id claim,
-        // so its origin is recovered from the audience. Without that recovery any client could
-        // exchange any user's id_token for an access token bound to itself.
-        // Client A uses the session at logout, so its id_token names the session and only the origin is at issue
+        // An id_token carries no client_id, so its origin is recovered from aud; else any client could exchange it.
+        // Client A uses the session at logout, so the id_token names the session and only the origin is at issue.
         var clientA = TestConstants.ConfidentialClientId;
         await using var host = Factory.WithSessionLogout();
         var client = CreateClientFor(host);
@@ -256,7 +226,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
             TestConstants.RedirectUri, PaymentInitiationWireJson, client: client);
         var idToken = issued[TokenResponse.Parameters.IdToken]!.GetValue<string>();
 
-        // Premise of the finding: the id_token's aud is client A and it has no client_id claim.
+        // Premise: the id_token's aud is client A and it has no client_id claim.
         var idPayload = DecodeJwtPayload(idToken);
         Assert.Equal(clientA, idPayload["aud"]!.GetValue<string>());
         Assert.Null(idPayload[IanaClaimTypes.ClientId]);
@@ -280,11 +250,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.InvalidRequest, error?[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// An exchange names a scope only within the subject token's scope, an empty one included: an access token
-    /// carrying no scope is not exchanged for one carrying a scope, while a token carrying that scope is, and an ID
-    /// token, which carries no scope claim at all, is not bounded by one.
-    /// </summary>
+    // A token with no scope must not gain one by exchange; an ID token has no scope claim and is not bounded by one.
     [Theory]
     [InlineData(null, false, HttpStatusCode.BadRequest)]
     [InlineData(Scopes.Profile, false, HttpStatusCode.OK)]
@@ -333,16 +299,8 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         }
     }
 
-    /// <summary>
-    /// Each token in a chain of exchanges expires no later than the token it was exchanged from, and its expires_in
-    /// says so, while it tells of the sign-in the chain started from rather than of the moment of the exchange.
-    /// </summary>
-    /// <remarks>
-    /// Each exchange waits a second first, so a token given a fresh lifetime would expire later than its subject
-    /// token and a fresh authentication time would differ from the sign-in, both in the whole seconds a JWT states.
-    /// An access token is taken both from a refresh token family and from outside one, since a token of a family was
-    /// cut short to its subject token before any other was.
-    /// </remarks>
+    // Each exchange waits a second, so a fresh lifetime or authentication time would show in a JWT's whole seconds.
+    // One access token comes from inside a refresh token family and one from outside: both must be cut short.
     [Theory]
     [InlineData(TokenExchangeTokenTypes.AccessToken, true)]
     [InlineData(TokenExchangeTokenTypes.AccessToken, false)]
@@ -392,10 +350,7 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         }
     }
 
-    /// <summary>
-    /// The token response of an authorization code grant to the confidential client without offline access, so its
-    /// access token belongs to no refresh token family.
-    /// </summary>
+    // Without offline access, so the access token belongs to no refresh token family.
     private static async Task<JsonObject> ObtainConfidentialOnlineTokensAsync(HttpClient client, DiscoveryDocument discovery)
     {
         var (verifier, challenge) = GeneratePkcePair();

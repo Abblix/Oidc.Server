@@ -14,11 +14,8 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// RFC 7519 section 7.2, steps 4 and 10, and RFC 7515 section 5.2, step 3: the decoded header and claims set are each
-/// verified to be "a UTF-8-encoded representation of a completely valid JSON object". An octet sequence that is not
-/// UTF-8 is refused as malformed, however validly it is signed, rather than read with its bad octets replaced.
-/// </summary>
+// RFC 7519 section 7.2 steps 4 and 10, RFC 7515 section 5.2 step 3: octets that are not UTF-8 are
+// malformed however validly signed, never read with the bad octets replaced.
 public class InvalidUtf8Tests
 {
 	private static readonly OctetJsonWebKey Key = JsonWebKeyFactory.CreateHmac(SigningAlgorithms.HS256);
@@ -64,10 +61,7 @@ public class InvalidUtf8Tests
 		Assert.Equal(JwtError.MalformedToken, error.Error);
 	}
 
-	/// <summary>
-	/// RFC 7516 section 5.2, step 3: the decoded protected header of a JWE is held to the same rule, and is refused
-	/// before any key is tried.
-	/// </summary>
+	// RFC 7516 section 5.2 step 3 holds the JWE protected header to the same rule, before any key is tried.
 	[Fact]
 	public async Task AJweHeaderThatIsNotUtf8_IsRefusedBeforeAnyKey()
 	{
@@ -100,10 +94,7 @@ public class InvalidUtf8Tests
 		Assert.Equal(0, keysRead);
 	}
 
-	/// <summary>
-	/// A string escaping half of a surrogate pair is no Unicode text either, though its octets are UTF-8, and is
-	/// refused where the token arrives.
-	/// </summary>
+	// A lone surrogate escape is not Unicode text either, though its octets are valid UTF-8.
 	[Theory]
 	[InlineData("""{"alg":"HS256","typ":"JWT","kid":"\udc00"}""", Payload)]
 	[InlineData(Header, """{"iss":"\ud800","aud":"test-audience","sub":"a"}""")]
@@ -119,7 +110,7 @@ public class InvalidUtf8Tests
 
 	private static byte[] Utf8(string json, string value) => Encoding.UTF8.GetBytes(json.Replace("#", value));
 
-	/// <summary>The JSON with a lone 0xFF octet, which no UTF-8 sequence contains, inside a string value.</summary>
+	// No UTF-8 sequence contains the octet 0xFF.
 	private static byte[] NotUtf8(string json)
 	{
 		var bytes = Encoding.UTF8.GetBytes(json);

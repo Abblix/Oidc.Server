@@ -20,11 +20,7 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Exercises the default pipeline end to end over a fake verifier: every error code of the
-/// receiver profile against the input that earns it, and the happy path yielding a validated
-/// token with typed payloads. The verifier is the one faked seam - each check under test is real.
-/// </summary>
+// The verifier is the one faked seam: every other check under test is real.
 public class SecurityEventTokenValidatorTests
 {
     private const string Issuer = "https://tenant.example.com";
@@ -39,10 +35,6 @@ public class SecurityEventTokenValidatorTests
         public string? Change { get; init; }
     }
 
-    /// <summary>
-    /// A verifier that accepts everything, returning the compact token's own parsed claims - the
-    /// signature seam faked so every other check stays real.
-    /// </summary>
     private sealed class AcceptingVerifier : ISecurityEventTokenVerifier
     {
         public Task<Result<JsonWebToken, SecurityEventTokenValidationError>> VerifyAsync(
@@ -65,10 +57,6 @@ public class SecurityEventTokenValidatorTests
             => (JsonObject)JsonNode.Parse(Encoding.UTF8.GetString(Base64Url.DecodeFromChars(segment)))!;
     }
 
-    /// <summary>
-    /// A verifier that rejects everything with the given error, standing in for a signature or
-    /// key failure.
-    /// </summary>
     private sealed class RejectingVerifier(SecurityEventTokenValidationError error) : ISecurityEventTokenVerifier
     {
         public Task<Result<JsonWebToken, SecurityEventTokenValidationError>> VerifyAsync(
@@ -114,8 +102,8 @@ public class SecurityEventTokenValidatorTests
             registry.Register<MembershipChangedPayload>(MembershipChanged);
         }
 
-        // The default profile assembled by hand, in its required order: these tests judge the
-        // steps' behavior, and the composition machinery has its own suite.
+        // The default profile assembled by hand, in its required order: these tests judge the steps, not the
+        // composition.
         return new CompositeSecurityEventTokenValidator(
         [
             new ParseStep(),
@@ -266,9 +254,8 @@ public class SecurityEventTokenValidatorTests
     [InlineData("""{"iss":"https://tenant.example.com","jti":42,"iat":1754040000,"aud":"https://receiver.example.com/events","events":{"https://tenant.example.com/events/membership-changed":{}}}""")]
     public async Task MissingOrEmptyOrNonStringJwtId_IsMalformed(string claimsJson)
     {
-        // RFC 8417 Section 2.2 on "jti": "This claim is REQUIRED." A SET without a usable
-        // identifier cannot be tracked by any receiver-side replay accounting, so the profile
-        // rejects it before spending a signature verification on it.
+        // RFC 8417 Section 2.2 on "jti": "This claim is REQUIRED." Replay accounting cannot track a SET without
+        // one, so it is rejected before a signature verification is spent on it.
         var header = Base64Url.EncodeToString("""{"typ":"secevent+jwt","alg":"none"}"""u8);
         var payload = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claimsJson));
 
@@ -292,9 +279,8 @@ public class SecurityEventTokenValidatorTests
     [Fact]
     public async Task NonObjectEventPayload_IsMalformed()
     {
-        // The events object itself is present and non-empty, so the presence step passes; the
-        // payload deserialization step is what refuses a statement whose value is not an object
-        // (RFC 8417 Section 2.2).
+        // The "events" object passes the presence step; payload deserialization refuses a statement whose value is
+        // not an object (RFC 8417 Section 2.2).
         var header = Base64Url.EncodeToString("""{"typ":"secevent+jwt","alg":"none"}"""u8);
         var payload = Base64Url.EncodeToString(
             """{"iss":"https://tenant.example.com","jti":"1","iat":1754040000,"aud":"https://receiver.example.com/events","events":{"urn:example:event":"not-an-object"}}"""u8);
@@ -379,11 +365,8 @@ public class SecurityEventTokenValidatorTests
         Assert.Equal(SecurityEventTokenErrorCode.IatOutOfRange, error.Code);
     }
 
-    /// <summary>
-    /// The SET is verified without lifetime handling, so the issued-at window step is the first
-    /// reader of the claim - and a value no date can hold, written by the transmitter, was an
-    /// unhandled exception out of the intake. It is a refusal naming the claim.
-    /// </summary>
+    // The issued-at window step is the first reader of "iat", so a value no date can hold must be a refusal naming
+    // the claim, not an exception out of the intake.
     [Fact]
     public async Task IssuedAtOutsideTheRepresentableRange_IsMalformedNamingTheClaim()
     {
@@ -397,11 +380,8 @@ public class SecurityEventTokenValidatorTests
         Assert.Contains("iat", error.Description, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The event time is optional and unjudged, so a step exists only to refuse a value the receiver
-    /// cannot read - which no other step looks at, and which a receiver's own accessor would
-    /// otherwise turn into silent absence.
-    /// </summary>
+    // "toe" is optional and unjudged, so a step exists only to refuse an unreadable value, which a receiver's own
+    // accessor would otherwise turn into silent absence.
     [Fact]
     public async Task TimeOfEventOutsideTheRepresentableRange_IsMalformedNamingTheClaim()
     {
@@ -415,9 +395,6 @@ public class SecurityEventTokenValidatorTests
         Assert.Contains("toe", error.Description, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// And a readable event time, or none, passes the step: the step judges readability alone.
-    /// </summary>
     [Theory]
     [InlineData("""{"toe": 1754040000}""")]
     [InlineData("""{}""")]
@@ -482,9 +459,8 @@ public class SecurityEventTokenValidatorTests
     [Fact]
     public async Task UnconfiguredExpectedAudience_ThrowsAsAConfigurationBug_NotATokenError()
     {
-        // An empty expectation must never become an "invalid token" verdict: with the check
-        // inverted a receiver would accept every audience for months while the logs blame the
-        // tokens, so AudienceStep treats the hole in the options as the receiver's own defect.
+        // An empty expectation must never become an "invalid token" verdict: the hole in the options is the
+        // receiver's own defect, and the logs would otherwise blame the tokens.
         var options = new SecurityEventTokenValidationOptions { ExpectedIssuers = [Issuer] };
 
         await Assert.ThrowsAsync<InvalidOperationException>(

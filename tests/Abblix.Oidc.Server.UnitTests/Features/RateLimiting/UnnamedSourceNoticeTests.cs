@@ -17,16 +17,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.RateLimiting;
 
-/// <summary>
-/// A budget counted per address that cannot count a request, because the server sees no address, says so
-/// once - and only while the budget is on.
-/// </summary>
 public class UnnamedSourceNoticeTests
 {
-    /// <summary>
-    /// Every request on such a deployment arrives without an address, so the notice is written for the
-    /// first one and not again, once for each budget it concerns.
-    /// </summary>
     [Fact]
     public void EachBudgetIsReportedOnce()
     {
@@ -49,10 +41,6 @@ public class UnnamedSourceNoticeTests
         Assert.All(recorded.Entries, entry => Assert.Equal(LogLevel.Warning, entry.Level));
     }
 
-    /// <summary>
-    /// A budget the deployment left off counts nothing by its own choice, and saying so would be noise on
-    /// every deployment without an address.
-    /// </summary>
     [Fact]
     public void ABudgetThatIsOffIsNotReported()
     {
@@ -69,10 +57,7 @@ public class UnnamedSourceNoticeTests
         Assert.Empty(recorded.Entries);
     }
 
-    /// <summary>
-    /// With the settings a server starts from - the failure budget off, the revocation budget on - only the
-    /// revocation budget is reported, so a mix-up of which setting belongs to which budget shows.
-    /// </summary>
+    // The two defaults differ, so a mix-up of which setting belongs to which budget shows.
     [Fact]
     public void WithTheDefaultSettings_OnlyTheRevocationBudgetIsReported()
     {
@@ -87,10 +72,6 @@ public class UnnamedSourceNoticeTests
             recorded.Entries.Select(entry => entry.Value("Budget")));
     }
 
-    /// <summary>
-    /// The warning names which requests went uncharged, each budget its own: for revocation that is only a
-    /// public client's, since a confidential client is still charged by its identifier.
-    /// </summary>
     [Theory]
     [InlineData(CallerRateLimiters.AuthenticationFailures, "failed client authentications")]
     [InlineData(CallerRateLimiters.Revocation, "revocation requests from public clients")]
@@ -102,9 +83,6 @@ public class UnnamedSourceNoticeTests
         Assert.Equal(uncharged, Assert.Single(recorded.Entries).Value("Uncharged"));
     }
 
-    /// <summary>
-    /// Only the budgets counted per address can be reported, and naming another is a defect at the caller.
-    /// </summary>
     [Fact]
     public void ABudgetNotCountedPerAddressIsRefused()
         => Assert.Throws<ArgumentOutOfRangeException>(

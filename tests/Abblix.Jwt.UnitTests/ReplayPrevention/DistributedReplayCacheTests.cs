@@ -14,12 +14,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests.ReplayPrevention;
 
-/// <summary>
-/// Pins the replay cache's contract over the store the host supplies: first reservation wins, a
-/// repeat is recognized, callers keyed under different prefixes cannot see each other's entries,
-/// and the entry lives exactly until the moment the caller named. Honoring that lifetime is the
-/// store's own contract and is not re-tested here.
-/// </summary>
+// Honoring the entry's lifetime is the store's own contract and is not re-tested here.
 public class DistributedReplayCacheTests
 {
     private const string Prefix = "Abblix.Test:ReplayPrevention:";
@@ -74,9 +69,7 @@ public class DistributedReplayCacheTests
     [Fact]
     public async Task EntryLifetime_RunsUntilTheMomentTheCallerNamed()
     {
-        // What this cache owns is turning an absolute moment into the store's relative lifetime.
-        // Honoring it is the store's own job, so the recording store only observes what the
-        // cache asked for.
+        // The cache only turns an absolute moment into a relative lifetime, so this store records what it asked for.
         var store = new RecordingStore(CreateStore());
         var cache = CreateCache(store);
 
@@ -110,10 +103,6 @@ public class DistributedReplayCacheTests
             string.Empty, Now.AddMinutes(10), TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A pass-through store that records the lifetime each write asked for, so the test can
-    /// assert the cache's computation without re-implementing the store's expiry.
-    /// </summary>
     private sealed class RecordingStore(IDistributedCache inner) : IDistributedCache
     {
         public List<TimeSpan?> RecordedLifetimes { get; } = [];

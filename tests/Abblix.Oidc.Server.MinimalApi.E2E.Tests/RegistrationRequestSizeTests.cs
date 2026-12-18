@@ -23,11 +23,8 @@ using Abblix.Oidc.Server.E2E.Tests;
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// The bound on the registration body, which is the only bound that runs early enough to matter: model binding
-/// materializes the members this server does not model ahead of every validator, so an oversized body is paid
-/// for before anything in the pipeline has an opinion about it.
-/// </summary>
+// Model binding materializes unmodeled members ahead of every validator, so only a bound on the body itself
+// stops an oversized registration early enough.
 public sealed class RegistrationRequestSizeTests(TestFactory factory) : IClassFixture<TestFactory>
 {
     private HttpClient CreateClient() => factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -36,24 +33,8 @@ public sealed class RegistrationRequestSizeTests(TestFactory factory) : IClassFi
         BaseAddress = TestFactory.BaseAddress,
     });
 
-    /// <summary>
-    /// Both endpoints that bind a registration document carry the configured limit as metadata, which is
-    /// where the server reads it - before the endpoint's own delegate runs, and therefore before the body
-    /// is bound.
-    /// </summary>
-    /// <remarks>
-    /// Asserted as metadata rather than as a refused request because enforcement belongs to the server, and
-    /// the in-memory test server does not implement <c>IHttpMaxRequestBodySizeFeature</c> at all - a request
-    /// over the limit sails through it, so a test asserting a 413 here would be a check that cannot fail.
-    /// What can go wrong is the wiring: an endpoint mapped without the metadata is unbounded and looks
-    /// exactly like a bounded one from the outside, which is how the update endpoint was left open while
-    /// registration beside it was closed.
-    /// <para>
-    /// The routes are read from <see cref="OidcRouteOptions"/> rather than written out, because a host may
-    /// move them and this suite would then look for an endpoint nobody mapped - which surfaces as an
-    /// unrelated-looking crash rather than as an unbounded endpoint.
-    /// </para>
-    /// </remarks>
+    // Asserted as metadata: the in-memory test server has no IHttpMaxRequestBodySizeFeature, so a request
+    // over the limit passes and a 413 assertion could not fail.
     [Theory]
     [InlineData("POST")]
     [InlineData("PUT")]
@@ -72,18 +53,8 @@ public sealed class RegistrationRequestSizeTests(TestFactory factory) : IClassFi
         Assert.Equal(configured, limit.MaxRequestBodySize);
     }
 
-    /// <summary>
-    /// A cleared limit attaches no metadata at all, rather than metadata carrying a cleared value.
-    /// </summary>
-    /// <remarks>
-    /// The distinction is the whole of it, and it runs the opposite way to how it reads. The routing
-    /// middleware writes whatever the metadata says onto <c>IHttpMaxRequestBodySizeFeature</c>, where a
-    /// cleared value means unlimited - it is the value <c>DisableRequestSizeLimitAttribute</c> is built on.
-    /// So attaching it would remove the server's own default on the one endpoint that most needs a bound,
-    /// while reading in configuration as the most cautious setting available. Measured on Kestrel while
-    /// writing this: an endpoint with no metadata refuses a 40 MB body with 413, and the same endpoint
-    /// carrying null-valued metadata accepts it and reads every byte.
-    /// </remarks>
+    // A cleared limit must attach no metadata: routing writes a null value onto the server's feature as
+    // unlimited, lifting the server's own default.
     [Theory]
     [InlineData("POST")]
     [InlineData("PUT")]
@@ -102,10 +73,7 @@ public sealed class RegistrationRequestSizeTests(TestFactory factory) : IClassFi
         Assert.Null(endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>());
     }
 
-    /// <summary>
-    /// The endpoint of <paramref name="route"/> and <paramref name="method"/> reading the registration document: the
-    /// one accepting its media type, beside which another takes a body of any other type and reads none of it.
-    /// </summary>
+    // Picks the JSON registration endpoint: its twin takes any other media type and reads nothing.
     private static RouteEndpoint RegistrationBinding(IServiceProvider services, string route, string method)
         => services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()
@@ -114,10 +82,6 @@ public sealed class RegistrationRequestSizeTests(TestFactory factory) : IClassFi
                 && candidate.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains(method)
                 && candidate.Metadata.GetMetadata<IAcceptsMetadata>() is not null);
 
-    /// <summary>
-    /// A registration within the limit still goes through. The bound is generous next to a real registration,
-    /// and a limit that refuses ordinary traffic would be found by hosts rather than by this suite.
-    /// </summary>
     [Fact]
     public async Task A_registration_within_the_limit_is_accepted()
     {

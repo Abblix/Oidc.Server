@@ -36,10 +36,6 @@ using RequestParameters = Abblix.Oidc.Server.Model.AuthorizationRequest.Paramete
 
 namespace Abblix.Oidc.Server.UnitTests.Features.RequestObject;
 
-/// <summary>
-/// Unit tests for <see cref="RequestObjectFetcher"/> verifying JWT request object validation,
-/// binding, and error handling per OIDC Core specification.
-/// </summary>
 public class RequestObjectFetcherTests
 {
     private readonly Mock<ILogger<RequestObjectFetcher>> _logger;
@@ -52,9 +48,6 @@ public class RequestObjectFetcherTests
     private readonly Mock<IOptionsSnapshot<OidcOptions>> _options;
     private readonly OidcOptions _oidcOptions;
 
-    /// <summary>
-    /// The instant every request object here is judged at.
-    /// </summary>
     private static readonly DateTimeOffset Now = new(2026, 11, 13, 9, 0, 0, TimeSpan.Zero);
 
     private readonly FakeTimeProvider _clock = new(Now);
@@ -73,7 +66,6 @@ public class RequestObjectFetcherTests
         _oidcOptions = new OidcOptions();
         _options.Setup(o => o.Value).Returns(_oidcOptions);
 
-        // Setup DI scope chain
         _serviceProvider
             .Setup(sp => sp.GetService(typeof(IServiceScopeFactory)))
             .Returns(_serviceScopeFactory.Object);
@@ -110,15 +102,10 @@ public class RequestObjectFetcherTests
         [JsonPropertyName(RequestParameters.Request)] public string? Request { get; init; }
     }
 
-    /// <summary>
-    /// A client held to the FAPI 2.0 security profile is processed under the strict RFC 9101 section 6.3 rule even
-    /// when the global default stays merge: a parameter passed outside the request object that the object does
-    /// not carry is dropped, and the drop is reported as a warning.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_FapiProfileClient_ProcessesStrictlyAndWarnsOnOutsideParameter()
     {
-        // Arrange - the global default stays merge; the FAPI profile is what forces strict for this client.
+        // The global default stays merge: the FAPI profile alone forces strict for this client
         Assert.False(_oidcOptions.IgnoreParametersOutsideRequestObject);
         _logger.Setup(l => l.IsEnabled(LogLevel.Warning)).Returns(true);
         var fetcher = CreateFetcher();
@@ -141,10 +128,8 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, It.IsAny<JarTestRequest>()))
             .ReturnsAsync((JsonObject _, JarTestRequest bound) => bound);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert - the payload bound onto a fresh model (the outside-only state is gone) and the drop was logged.
         Assert.True(result.TryGetSuccess(out var value));
         Assert.NotSame(request, value);
         Assert.Null(value.State);
@@ -158,11 +143,6 @@ public class RequestObjectFetcherTests
             Times.Once);
     }
 
-    /// <summary>
-    /// A client with no security profile of its own takes the default of the tenant the request is served at, so a
-    /// tenant holding its clients to FAPI 2.0 has their request objects processed under the strict RFC 9101 section
-    /// 6.3 rule: a parameter passed outside the object that the object does not carry is dropped.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_UnprofiledClientAtFapiTenant_ProcessesStrictly()
     {
@@ -194,52 +174,33 @@ public class RequestObjectFetcherTests
         Assert.Null(value.State);
     }
 
-    /// <summary>
-    /// Verifies that null requestObject returns original request unchanged.
-    /// Per OIDC specification, request object parameter is optional.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithNullRequestObject_ShouldReturnOriginalRequest()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, "state123");
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, null, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Same(request, value);
     }
 
-    /// <summary>
-    /// Verifies that empty requestObject returns original request unchanged.
-    /// Empty strings should be treated as absence of request object.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithEmptyRequestObject_ShouldReturnOriginalRequest()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, string.Empty, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Same(request, value);
     }
 
-    /// <summary>
-    /// Verifies successful processing with valid signed JWT and successful binding.
-    /// Per OIDC specification, valid JWT should be processed and bound to request.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithValidJwtAndSuccessfulBinding_ShouldReturnBoundRequest()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var originalRequest = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "eyJhbGciOiJSUzI1NiJ9.eyJjbGllbnRfaWQiOiJjbGllbnQxIn0.signature";
@@ -259,19 +220,13 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, originalRequest))
             .ReturnsAsync(boundRequest);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, originalRequest, jwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Same(boundRequest, value);
         Assert.Equal("newstate", value.State);
     }
 
-    /// <summary>
-    /// A member is refused only where the caller names it forbidden, whatever its value, and before the object is
-    /// bound; a caller naming none, as the backchannel authentication endpoint does, binds the same object.
-    /// </summary>
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -318,14 +273,9 @@ public class RequestObjectFetcherTests
         }
     }
 
-    /// <summary>
-    /// Verifies error when binding fails (returns null).
-    /// Binding failures should result in InvalidRequestObject error.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithValidJwtButBindingFails_ShouldReturnError()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var originalRequest = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "eyJhbGciOiJSUzI1NiJ9.eyJjbGllbnRfaWQiOiJjbGllbnQxIn0.signature";
@@ -344,18 +294,12 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, originalRequest))
             .ReturnsAsync((TestRequest?)null);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, originalRequest, jwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// A request object carrying a member in a shape its parameter cannot take, as a negative max_age, is refused
-    /// as an invalid request object rather than failing the request.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithAMemberOfTheWrongShape_IsAnInvalidRequestObject()
     {
@@ -383,10 +327,6 @@ public class RequestObjectFetcherTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// Fetches a request object carrying <paramref name="uiLocales"/> as its <c>ui_locales</c> claim, read through
-    /// the binder and the converters the authorization request really uses.
-    /// </summary>
     private async Task<Result<AuthorizationRequest, OidcError>> FetchWithUiLocales(JsonNode uiLocales)
     {
         var fetcher = new RequestObjectFetcher(_logger.Object, new JsonSerializationBinder(), _serviceProvider.Object,
@@ -407,10 +347,6 @@ public class RequestObjectFetcherTests
         return await fetcher.FetchAsync(SingleIssuer.Tenant, null, originalRequest, jwt, null, [], _ => null);
     }
 
-    /// <summary>
-    /// A request object naming a UI locale no culture can carry is refused as an invalid request object, as the
-    /// same value in the query is refused as an invalid request.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithAUiLocaleNoCultureCanCarry_IsAnInvalidRequestObject()
     {
@@ -420,10 +356,7 @@ public class RequestObjectFetcherTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// A request object carries <c>ui_locales</c> in the shape the parameter has, a space-separated string of
-    /// language tags (OpenID Connect Core 1.0 sections 3.1.2.1 and 6.1), and every tag is read.
-    /// </summary>
+    // OpenID Connect Core 1.0 sections 3.1.2.1 and 6.1: ui_locales is a space-separated string of language tags
     [Fact]
     public async Task FetchAsync_WithUiLocalesAsASpaceSeparatedString_ReadsEveryTag()
     {
@@ -433,15 +366,9 @@ public class RequestObjectFetcherTests
         Assert.Equal(["en", "fr-CA"], request.UiLocales!.Select(culture => culture.Name));
     }
 
-    /// <summary>
-    /// Verifies that a request object whose signing algorithm differs from the client's registered
-    /// algorithm is rejected when a required-algorithm selector is supplied (request_object_signing_alg
-    /// for authorization, backchannel_authentication_request_signing_alg for CIBA).
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithRequestObjectAlgorithmMismatch_ShouldReturnError()
     {
-        // Arrange - the request object is signed with RS384, but the client registered RS256.
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "header.payload.signature";
@@ -456,22 +383,16 @@ public class RequestObjectFetcherTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, null, It.IsAny<IClientInfoProvider>(), jwt, It.IsAny<TokenTypePolicy>(), It.IsAny<System.Collections.Generic.IReadOnlySet<string>?>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, clientInfo));
 
-        // Act - the binder is strict and unset, so the alg pin must reject before any binding.
+        // The binder is a strict mock with no setup, so the alg pin must reject before any binding
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, client => client.RequestObjectSigningAlgorithm, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// Verifies that a request object whose signing algorithm matches the client's registered
-    /// algorithm passes the pin and is processed.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithMatchingRequestObjectAlgorithm_ShouldSucceed()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "header.payload.signature";
@@ -490,22 +411,15 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, request))
             .ReturnsAsync(request);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, client => client.RequestObjectSigningAlgorithm, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Same(request, value);
     }
 
-    /// <summary>
-    /// Verifies error handling for invalid JWT.
-    /// Per OIDC specification, invalid JWT should return InvalidRequestObject error.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithInvalidJwt_ShouldReturnError()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "invalid.jwt.token";
@@ -515,22 +429,15 @@ public class RequestObjectFetcherTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, null, It.IsAny<IClientInfoProvider>(), jwt, It.IsAny<TokenTypePolicy>(), It.IsAny<System.Collections.Generic.IReadOnlySet<string>?>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(validationError);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// Verifies RequireSignedRequestObject option enforces signature requirement.
-    /// When enabled, validator should receive RequireSignedTokens validation option.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithRequireSignedRequestObject_ShouldPassCorrectValidationOptions()
     {
-        // Arrange
         _oidcOptions.RequireSignedRequestObject = true;
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
@@ -552,23 +459,16 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, request))
             .ReturnsAsync(request);
 
-        // Act
         await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
         Assert.NotNull(capturedOptions);
         Assert.True(capturedOptions.Value.HasFlag(ValidationOptions.RequireSignedTokens));
         Assert.True(capturedOptions.Value.HasFlag(ValidationOptions.ValidateIssuerSigningKey));
     }
 
-    /// <summary>
-    /// Verifies validation options when RequireSignedRequestObject is false.
-    /// Should validate signature key but not require signed tokens.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithoutRequireSignedRequestObject_ShouldPassCorrectValidationOptions()
     {
-        // Arrange
         _oidcOptions.RequireSignedRequestObject = false;
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
@@ -590,23 +490,16 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, request))
             .ReturnsAsync(request);
 
-        // Act
         await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
         Assert.NotNull(capturedOptions);
         Assert.False(capturedOptions.Value.HasFlag(ValidationOptions.RequireSignedTokens));
         Assert.True(capturedOptions.Value.HasFlag(ValidationOptions.ValidateIssuerSigningKey));
     }
 
-    /// <summary>
-    /// Verifies service provider scope is created for validation.
-    /// Per DI best practices, scoped services should be created per operation.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_ShouldCreateServiceScope()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "eyJhbGciOiJSUzI1NiJ9.eyJjbGllbnRfaWQiOiJjbGllbnQxIn0.signature";
@@ -625,22 +518,15 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, request))
             .ReturnsAsync(request);
 
-        // Act
         await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
         _serviceScopeFactory.Verify(f => f.CreateScope(), Times.Once);
         _scopedServiceProvider.Verify(sp => sp.GetService(typeof(IClientJwtValidator)), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies service scope is properly disposed.
-    /// Per IDisposable pattern, scopes must be disposed to release resources.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_ShouldDisposeServiceScope()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "eyJhbGciOiJSUzI1NiJ9.eyJjbGllbnRfaWQiOiJjbGllbnQxIn0.signature";
@@ -659,21 +545,14 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, request))
             .ReturnsAsync(request);
 
-        // Act
         await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
         _serviceScope.Verify(s => s.Dispose(), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies multiple sequential requests work correctly.
-    /// Each request should create its own scope and work independently.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_MultipleSequentialCalls_ShouldWork()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request1 = new TestRequest(TestConstants.DefaultClientId, "https://example.com/callback1", null);
         var request2 = new TestRequest(TestConstants.AlternativeClientId, "https://example.com/callback2", null);
@@ -704,24 +583,17 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(It.IsAny<JsonObject>(), It.IsAny<TestRequest>()))
             .ReturnsAsync((JsonObject _, TestRequest req) => req);
 
-        // Act
         var result1 = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request1, jwt1, null, [], _ => null);
         var result2 = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request2, jwt2, null, [], _ => null);
 
-        // Assert
         Assert.True(result1.TryGetSuccess(out _));
         Assert.True(result2.TryGetSuccess(out _));
         _serviceScopeFactory.Verify(f => f.CreateScope(), Times.Exactly(2));
     }
 
-    /// <summary>
-    /// Verifies error with expired JWT.
-    /// Expired tokens should be rejected per JWT specification.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithExpiredJwt_ShouldReturnError()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "eyJhbGciOiJSUzI1NiJ9.expired.signature";
@@ -731,22 +603,15 @@ public class RequestObjectFetcherTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, null, It.IsAny<IClientInfoProvider>(), jwt, It.IsAny<TokenTypePolicy>(), It.IsAny<System.Collections.Generic.IReadOnlySet<string>?>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(validationError);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// Verifies error with JWT having invalid signature.
-    /// Per JWT specification, signature must be valid.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithInvalidSignature_ShouldReturnError()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "eyJhbGciOiJSUzI1NiJ9.payload.badsignature";
@@ -756,22 +621,15 @@ public class RequestObjectFetcherTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, null, It.IsAny<IClientInfoProvider>(), jwt, It.IsAny<TokenTypePolicy>(), It.IsAny<System.Collections.Generic.IReadOnlySet<string>?>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(validationError);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// Verifies processing with complex JSON payload.
-    /// Complex payloads should be properly bound to request model.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithComplexPayload_ShouldBindCorrectly()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var originalRequest = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "eyJhbGciOiJSUzI1NiJ9.complex.signature";
@@ -798,23 +656,16 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, originalRequest))
             .ReturnsAsync(boundRequest);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, originalRequest, jwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Equal("complex_state_123", value.State);
         Assert.Equal("https://new.example.com/callback", value.RedirectUri);
     }
 
-    /// <summary>
-    /// Verifies proper logging of request object.
-    /// Per OIDC debugging requirements, request objects should be logged.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithValidJwt_ShouldLogRequestObject()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "eyJhbGciOiJSUzI1NiJ9.eyJjbGllbnRfaWQiOiJjbGllbnQxIn0.signature";
@@ -833,23 +684,14 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, request))
             .ReturnsAsync(request);
 
-        // Act
         await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
-        // Verify logging was called (implementation depends on how you verify ILogger mocks)
-        // For now, just verify no exception was thrown during logging
         Assert.True(true);
     }
 
-    /// <summary>
-    /// Verifies malformed JWT structure returns error.
-    /// Per JWT specification, JWT must have proper structure.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithMalformedJwt_ShouldReturnError()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "this.is.not.a.valid.jwt.structure";
@@ -859,25 +701,19 @@ public class RequestObjectFetcherTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, null, It.IsAny<IClientInfoProvider>(), jwt, It.IsAny<TokenTypePolicy>(), It.IsAny<System.Collections.Generic.IReadOnlySet<string>?>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(validationError);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// Verifies processing with minimal valid JWT payload.
-    /// Minimal payloads should be accepted if validation passes.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithMinimalPayload_ShouldWork()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
-        var jwt = "eyJhbGciOiJub25lIn0.e30."; // JWT with empty payload
+        // JWT with empty payload
+        var jwt = "eyJhbGciOiJub25lIn0.e30.";
         var payload = new JsonObject();
         var token = new JsonWebToken
         {
@@ -893,22 +729,15 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, request))
             .ReturnsAsync(request);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Same(request, value);
     }
 
-    /// <summary>
-    /// Verifies different request types can be processed.
-    /// Generic implementation should support any class type.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithDifferentRequestType_ShouldWork()
     {
-        // Arrange
         var fetcher = CreateFetcher();
         var request = new { ClientId = TestConstants.DefaultClientId, Scope = TestConstants.DefaultScope };
         var jwt = "eyJhbGciOiJSUzI1NiJ9.eyJjbGllbnRfaWQiOiJjbGllbnQxIn0.signature";
@@ -928,24 +757,16 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, request))
             .ReturnsAsync(boundRequest);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Equal("openid profile", value.Scope);
     }
 
-    /// <summary>
-    /// Verifies unsigned JWT (alg=none) is accepted when RequireSignedRequestObject is false.
-    /// Per OIDC specification, servers advertising "none" in request_object_signing_alg_values_supported
-    /// and require_signed_request_object=false must accept unsigned request objects.
-    /// This is tested by OpenID Certification: oidcc-request-uri-unsigned-supported-correctly-or-rejected-as-unsupported
-    /// </summary>
+    // OpenID certification test oidcc-request-uri-unsigned-supported-correctly-or-rejected-as-unsupported relies on it
     [Fact]
     public async Task FetchAsync_WithUnsignedJwtWhenNotRequired_ShouldSucceed()
     {
-        // Arrange
         _oidcOptions.RequireSignedRequestObject = false;
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
@@ -972,14 +793,11 @@ public class RequestObjectFetcherTests
             .Setup(b => b.BindModelAsync(payload, request))
             .ReturnsAsync(boundRequest);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, unsignedJwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Equal("test_state", value.State);
 
-        // Verify that RequireSignedTokens flag was NOT set
         _jwtValidator.Verify(
             v => v.ValidateAsync(
                 TestTenant.Matched, null, It.IsAny<IClientInfoProvider>(), unsignedJwt,
@@ -987,14 +805,9 @@ public class RequestObjectFetcherTests
             Times.Once);
     }
 
-    /// <summary>
-    /// Verifies unsigned JWT (alg=none) is rejected when RequireSignedRequestObject is true.
-    /// Per OIDC specification, servers with require_signed_request_object=true must reject unsigned tokens.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_WithUnsignedJwtWhenRequired_ShouldFail()
     {
-        // Arrange
         _oidcOptions.RequireSignedRequestObject = true;
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
@@ -1007,14 +820,11 @@ public class RequestObjectFetcherTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, null, It.IsAny<IClientInfoProvider>(), unsignedJwt, It.IsAny<TokenTypePolicy>(), It.IsAny<System.Collections.Generic.IReadOnlySet<string>?>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(validationError);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, unsignedJwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
 
-        // Verify that RequireSignedTokens flag WAS set
         _jwtValidator.Verify(
             v => v.ValidateAsync(
                 TestTenant.Matched, null, It.IsAny<IClientInfoProvider>(), unsignedJwt,
@@ -1022,15 +832,11 @@ public class RequestObjectFetcherTests
             Times.Once);
     }
 
-    /// <summary>
-    /// RFC 9101 section 10.5: a client registered with require_signed_request_object committed to SIGNED
-    /// request objects - an unsigned (alg=none) object passes structural validation but must be
-    /// rejected by the per-client commitment even when the server-wide requirement is off.
-    /// </summary>
+    // RFC 9101 section 10.5: a client registered with require_signed_request_object is committed to signed objects
     [Fact]
     public async Task FetchAsync_UnsignedObjectFromCommittedClient_ShouldFail()
     {
-        // Arrange - server-wide RequireSignedRequestObject stays off.
+        // Server-wide RequireSignedRequestObject stays off
         var fetcher = CreateFetcher();
         var request = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null);
         var jwt = "eyJhbGciOiJub25lIn0.eyJjbGllbnRfaWQiOiJjbGllbnQxIn0.";
@@ -1045,19 +851,13 @@ public class RequestObjectFetcherTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, null, It.IsAny<IClientInfoProvider>(), jwt, It.IsAny<TokenTypePolicy>(), It.IsAny<System.Collections.Generic.IReadOnlySet<string>?>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, committedClient));
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2 requires "a JWS signed JWT request object" and section 8.6 has the server "not use
-    /// none", so an unsigned object from a client held to that profile is refused, its own flag and the server-wide
-    /// requirement both off.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2 requires "a JWS signed JWT request object", and section 8.6 rules out "none"
     [Fact]
     public async Task FetchAsync_UnsignedObjectFromFapi1AdvancedClient_ShouldFail()
     {
@@ -1080,12 +880,7 @@ public class RequestObjectFetcherTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2: the server "shall only use the parameters included in the signed request
-    /// object", so a state passed only outside it is gone from the request - for the client naming the profile and
-    /// for one inheriting it from its tenant - while an unprofiled client at an unprofiled tenant keeps the Core
-    /// section 6.1 merge, which is what shows the drop comes from the profile.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2: "shall only use the parameters included in the signed request object"
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, ClientSecurityProfile.None, null)]
     [InlineData(null, ClientSecurityProfile.Fapi1Advanced, null)]
@@ -1124,11 +919,7 @@ public class RequestObjectFetcherTests
     private static ClientInfo Fapi1AdvancedClient
         => new("c1") { SecurityProfile = ClientSecurityProfile.Fapi1Advanced };
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2: the server "shall require the aud claim in the request object to be, or to be
-    /// an array containing, the OP's Issuer Identifier URL". An object naming no audience, or only the endpoint it
-    /// was sent to, is refused for a client held to that profile; the issuer as a string or inside an array passes.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2: aud is, or is an array containing, the OP's Issuer Identifier
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]
@@ -1155,11 +946,7 @@ public class RequestObjectFetcherTests
             AssertInvalidRequestObject(result);
     }
 
-    /// <summary>
-    /// The audience and lifetime rules of FAPI 2.0 Message Signing section 5.3.1 belong to that profile, not to the FAPI
-    /// 2.0 Security Profile: a request object a client held to FAPI 2.0 sends naming no audience, and carrying neither nbf
-    /// nor exp, is accepted.
-    /// </summary>
+    // The audience and lifetime rules of FAPI 2.0 Message Signing section 5.3.1 do not bind the Security Profile
     [Fact]
     public async Task FetchAsync_Fapi2Client_RequestObjectWithoutAudienceOrLifetime_Passes()
     {
@@ -1167,10 +954,7 @@ public class RequestObjectFetcherTests
             .TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The same object naming no audience keeps passing for a client held to no profile: RFC 9101 section 4 has
-    /// the aud claim SHOULD name the server, and a SHOULD the server enforces only where a profile makes it a shall.
-    /// </summary>
+    // RFC 9101 section 4 only says aud SHOULD name the server, so it is enforced only where a profile requires it
     [Fact]
     public async Task FetchAsync_UnprofiledClient_RequestObjectWithoutAudience_Passes()
     {
@@ -1179,14 +963,9 @@ public class RequestObjectFetcherTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// RFC 9101 section 5 strict mode: the payload binds onto a fresh model instead of merging over the
-    /// outer request, so parameters passed outside the request object are ignored.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_StrictMode_BindsPayloadOntoFreshModel()
     {
-        // Arrange
         _oidcOptions.IgnoreParametersOutsideRequestObject = true;
         var fetcher = CreateFetcher();
         var outerRequest = new Abblix.Oidc.Server.Model.AuthorizationRequest { State = "outer-state" };
@@ -1214,47 +993,26 @@ public class RequestObjectFetcherTests
                 It.Is<Abblix.Oidc.Server.Model.AuthorizationRequest>(t => !ReferenceEquals(t, outerRequest))))
             .ReturnsAsync(boundRequest);
 
-        // Act
         var result = await fetcher.FetchAsync(SingleIssuer.Tenant, null, outerRequest, jwt, null, [], _ => null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Same(boundRequest, value);
         Assert.Null(value.State);
     }
 
-    /// <summary>
-    /// The longest lifetime FAPI 2.0 Message Signing section 5.3.1 lets a request object claim, and the furthest its
-    /// nbf may lie in the past.
-    /// </summary>
+    // FAPI 2.0 Message Signing section 5.3.1: the longest lifetime a request object may claim, and nbf's furthest past
     private static readonly TimeSpan ProfileLifetime = TimeSpan.FromMinutes(60);
 
-    /// <summary>
-    /// A lifetime well inside the profile's bound, for a test whose subject is something else.
-    /// </summary>
     private static readonly TimeSpan OrdinaryLifetime = TimeSpan.FromMinutes(5);
 
-    /// <summary>
-    /// The smallest step a JWT timestamp can take, which is what lies just past a bound.
-    /// </summary>
     private static readonly TimeSpan OneSecond = TimeSpan.FromSeconds(1);
 
-    /// <summary>
-    /// The payload carrying an nbf of now and an exp a few minutes on, which every profile accepts.
-    /// </summary>
     private static JsonWebTokenPayload WithinTheProfileLifetime(JsonObject payload)
         => WithLifetime(payload, Now, Now + OrdinaryLifetime);
 
-    /// <summary>
-    /// The payload carrying the given nbf and exp, either left out where null.
-    /// </summary>
     private static JsonWebTokenPayload WithLifetime(JsonObject payload, DateTimeOffset? notBefore, DateTimeOffset? expiresAt)
         => new(payload) { NotBefore = notBefore, ExpiresAt = expiresAt };
 
-    /// <summary>
-    /// Fetches a request object whose payload carries the given lifetime, sent by the given client at the given
-    /// tenant, with the validator passing it as valid - so whatever is refused is refused by the fetcher itself.
-    /// </summary>
     private Task<Result<JarTestRequest, OidcError>> FetchWithLifetime(
         ClientInfo client,
         TenantDefinition tenant,
@@ -1262,20 +1020,13 @@ public class RequestObjectFetcherTests
         DateTimeOffset? expiresAt)
         => Fetch(client, tenant, AddressedTo(tenant, WithLifetime(NamingItsScope(), notBefore, expiresAt)));
 
-    /// <summary>
-    /// The payload addressed to the tenant's issuer, which is what every profile accepts as its audience - for a test
-    /// whose subject is something else.
-    /// </summary>
     private static JsonWebTokenPayload AddressedTo(TenantDefinition tenant, JsonWebTokenPayload payload)
     {
         payload.Audiences = [tenant.Issuer.OriginalString];
         return payload;
     }
 
-    /// <summary>
-    /// Fetches a request object carrying the given payload, sent by the given client at the given tenant, with the
-    /// validator passing it as valid - so whatever is refused is refused by the fetcher itself.
-    /// </summary>
+    // The validator passes the object as valid, so whatever is refused is refused by the fetcher itself
     private async Task<Result<JarTestRequest, OidcError>> Fetch(
         ClientInfo client,
         TenantDefinition tenant,
@@ -1301,9 +1052,6 @@ public class RequestObjectFetcherTests
 
     private static ClientInfo Fapi2Client => new("c1") { SecurityProfile = ClientSecurityProfile.Fapi2 };
 
-    /// <summary>
-    /// Claims of an object naming its scope, which strict processing requires of every object.
-    /// </summary>
     private static JsonObject NamingItsScope() => new() { [RequestParameters.Scope] = Scopes.OpenId };
 
     private static TenantDefinition Fapi1AdvancedTenant
@@ -1315,11 +1063,7 @@ public class RequestObjectFetcherTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2: the server "shall require the
-    /// request object to contain an nbf claim" and "an exp claim", so a request object missing either is refused
-    /// for a client held to the profile, although RFC 9101 alone asks for neither.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2 requires nbf and exp claims, which RFC 9101 does not
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -1335,9 +1079,6 @@ public class RequestObjectFetcherTests
         AssertInvalidRequestObject(result);
     }
 
-    /// <summary>
-    /// The exp may lie at most 60 minutes after the nbf: exactly 60 is accepted and one second more is refused.
-    /// </summary>
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -1352,11 +1093,6 @@ public class RequestObjectFetcherTests
             AssertInvalidRequestObject(result);
     }
 
-    /// <summary>
-    /// The nbf may lie at most 60 minutes in the past: exactly 60 is accepted and one second more is refused. The
-    /// exp stays inside the lifetime bound, so the nbf is the only thing judged - a validator registered by the host
-    /// may have let the exp through with a tolerance of its own.
-    /// </summary>
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -1371,9 +1107,6 @@ public class RequestObjectFetcherTests
             AssertInvalidRequestObject(result);
     }
 
-    /// <summary>
-    /// A client with no profile of its own at a tenant holding its clients to FAPI 1.0 Advanced is held to the same lifetime.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_UnprofiledClientAtFapiTenant_RequestObjectWithoutExp_IsInvalid()
     {
@@ -1382,10 +1115,6 @@ public class RequestObjectFetcherTests
         AssertInvalidRequestObject(result);
     }
 
-    /// <summary>
-    /// With no profile anywhere, RFC 9101 governs and requires neither claim nor any bound: a request object without
-    /// nbf and exp, and one living for longer than an hour, are both accepted as before.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1400,10 +1129,6 @@ public class RequestObjectFetcherTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// An nbf the payload cannot read as a timestamp is the client's malformed object, refused rather than allowed
-    /// to escape as an exception.
-    /// </summary>
     [Fact]
     public async Task FetchAsync_Fapi1AdvancedClient_UnreadableNbf_IsInvalid()
     {
@@ -1420,15 +1145,8 @@ public class RequestObjectFetcherTests
         AssertInvalidRequestObject(await CreateFetcher().FetchAsync(SingleIssuer.Tenant, null, request, jwt, null, [], _ => null));
     }
 
-    /// <summary>
-    /// Under strict processing the object is the whole request (RFC 9101 section 6.3: "MUST only use the parameters in
-    /// the Request Object"; FAPI 1.0 Part 2 section 5.2.2: "shall only use the parameters included in the signed request
-    /// object"), so an object naming no scope is a request naming none, and RFC 6749 section 3.3 lets the server refuse
-    /// such a request rather than apply a default. The object is what is wrong, so it is refused with the
-    /// invalid_request_object RFC 9101 section 7 defines as "The request parameter contains an invalid Request Object",
-    /// for a profile processing strictly and for a host turning strict processing on. Merge processing, where the scope
-    /// outside the object applies, is unchanged.
-    /// </summary>
+    // Under strict processing the object is the whole request (RFC 9101 section 6.3), so it names no scope, and
+    // RFC 6749 section 3.3 lets the server refuse that rather than default it
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, false, null, false)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, false, "", false)]

@@ -11,10 +11,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// The refusal for a token no issuer key can verify goes back to whoever presented the token, so it must read the
-/// same whatever the issuer's key ring holds.
-/// </summary>
+// The refusal goes back to whoever presented the token, so it must not reveal what the key ring holds.
 public class NoMatchingKeyDisclosureTests
 {
     [Fact]

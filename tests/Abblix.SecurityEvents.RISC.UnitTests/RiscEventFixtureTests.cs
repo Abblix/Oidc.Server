@@ -13,11 +13,7 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.RISC.UnitTests;
 
-/// <summary>
-/// Pins the payload models to the specification's own examples: every fixture here is the event
-/// payload of a figure from RISC 1.0, verbatim, so a drifted wire name - the hyphenated
-/// new-value above all - fails against the text both sides of the wire read.
-/// </summary>
+// Every fixture here is the event payload of a RISC 1.0 figure, verbatim: never adjust one to fit a model.
 public class RiscEventFixtureTests
 {
     private static IEventPayload Deserialize(string eventType, string payloadJson) =>
@@ -77,9 +73,8 @@ public class RiscEventFixtureTests
     [Fact]
     public void CredentialCompromise_Figure5_ReadsTheCaepCredentialType()
     {
-        // The expected value comes from the CAEP dictionary's constants on purpose: RISC 1.0
-        // Section 2.7 defines credential_type by reference to the CAEP Credential Change event,
-        // so the two packages must agree on the strings.
+        // The expected values are the CAEP constants on purpose: RISC 1.0 Section 2.7 defines credential_type by
+        // reference to the CAEP Credential Change event, so the two packages must agree on the strings.
         var payload = Deserialize(
             RiscEventTypes.CredentialCompromise,
             """

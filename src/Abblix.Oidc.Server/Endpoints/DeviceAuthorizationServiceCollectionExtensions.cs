@@ -41,9 +41,7 @@ public static class DeviceAuthorizationServiceCollectionExtensions
         services.TryAddScoped<IDeviceAuthorizationRequestProcessor, DeviceAuthorizationRequestProcessor>();
         services.AddTelemetryDecorator<IDeviceAuthorizationRequestProcessor, ObservedDeviceAuthorizationRequestProcessor>();
 
-        // Fail loud at startup when the device endpoint is enabled but its settings are absent, instead of letting the
-        // gap surface as an unhandled 500 on the first request. TryAddEnumerable because the options framework
-        // resolves every registered IValidateOptions.
+        // An enabled device endpoint with absent settings fails at startup, not as a 500 on the first request.
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, DeviceAuthorizationOptionsValidator>());
 

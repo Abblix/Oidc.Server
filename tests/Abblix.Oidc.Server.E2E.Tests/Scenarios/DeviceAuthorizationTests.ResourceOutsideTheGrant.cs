@@ -16,10 +16,6 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class DeviceAuthorizationTests
 {
-    /// <summary>
-    /// A device code approved for one resource refuses a poll naming another, alone or beside it, as the token endpoint
-    /// refuses it for every grant authorized before the token request.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

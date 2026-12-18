@@ -71,7 +71,6 @@ internal static class AesGcmKeyWrap
 		}
 		catch (CryptographicException)
 		{
-			// Decryption or authentication failed
 			return null;
 		}
 	}

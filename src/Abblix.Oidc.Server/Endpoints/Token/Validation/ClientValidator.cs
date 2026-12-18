@@ -52,9 +52,8 @@ public class ClientValidator(
     {
         var clientRequest = context.ClientRequest;
 
-        // RFC 6749 section 5.2: a request that "includes multiple credentials, utilizes more than one mechanism for
-        // authenticating the client" is an invalid_request. Decided before the authenticator, which has only
-        // invalid_client to say and would count the request as a failed attempt
+        // RFC 6749 section 5.2: two credentials are invalid_request, decided before the authenticator would count a
+        // failed attempt.
         if (clientRequest.HasMoreThanOneAuthorizationHeader)
             return ErrorFactory.MoreThanOneAuthorizationHeader;
 
@@ -62,9 +61,8 @@ public class ClientValidator(
         var clients = new RequestScopedClientInfoProvider(clientInfoProvider);
         context.Clients = clients;
 
-        // The client a refresh token presented without any credential names is the one authenticated, once: a first
-        // attempt without it would be charged to the source as a failed one, which a working client must never be.
-        // Asking what is presented first refuses a source past its failure budget before the token's signature is checked
+        // A refresh token with no credentials authenticates the client it names at once, or a working client is charged
+        // a failed attempt. Asking first spares a source over budget the signature check.
         if (!(await clientAuthenticator.FindPresentedCredentialsAsync(tenant, clientRequest, clients)).Any() &&
             await NamedByTheRefreshTokenAsync(tenant, context.Request, clientRequest, clients) is { } named)
         {
@@ -75,11 +73,8 @@ public class ClientValidator(
 
         if (!authenticated.TryGetSuccess(out var clientInfo))
         {
-            // RFC 6749 section 5.2 names a request that "utilizes more than one mechanism for authenticating the
-            // client" an invalid_request, not a failed authentication. draft-ietf-oauth-client-id-metadata-document-03
-            // section 6.1: "for a transient failure, an HTTP 503". A later step reading a token of another client may
-            // meet that client's outage too, but the answer to such a token does not depend on it, so only a failed
-            // authentication is answered as one
+            // Only a failed authentication answers 503 for a client not to be had for now; another client's outage does
+            // not change the answer to its token (draft-ietf-oauth-client-id-metadata-document-03 section 6.1).
             return clients.RefusalOf(authenticated.GetFailure() as MoreThanOneClientAuthenticationMethodError
                                      ?? BasicChallenge.InvalidClient(clientRequest, "The client is not authorized"));
         }

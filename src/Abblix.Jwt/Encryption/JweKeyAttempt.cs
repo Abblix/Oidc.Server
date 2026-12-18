@@ -33,22 +33,11 @@ internal sealed class JweKeyAttempt(IContentKeyDecryptor contentKeyDecryptor)
         var authTag = envelope.Parts[4];
         var aad = JweCompactSerialization.AdditionalAuthenticatedData(envelope.EncodedHeader);
 
-        // The key-recovery seam recovers the CEK - in process for a key with secret material, or via the
-        // external custodian for a public-only key - and returns null on any decryption failure, which the
-        // mitigation below turns into a uniform outcome. The "must have the secret half" gate lives with the
-        // seam's routing.
+        // Returns null on any decryption failure, in process or via the custodian; the mitigation below makes it
+        // uniform.
 
-        // RFC 7516 section 11.5: substitute a randomly generated CEK of the correct size and still run the
-        // AEAD step when CEK decryption fails - wrong key, malformed padding, or an unregistered
-        // key-management 'alg' - OR when it succeeds with a structurally valid but wrong-length key.
-        // The authentication tag then fails exactly as it would for a successful-but-wrong CEK, so a
-        // decryption failure is processed identically regardless of its cause. The wrong-length case
-        // matters because a content decryptor fast-fails on a length mismatch before doing the
-        // AEAD/HMAC work, whereas a correct-length random CEK runs the full step - leaving that
-        // difference in place would be an observable timing oracle signalling valid PKCS1 padding.
-        // This is what makes RSA1_5 (RSAES-PKCS1-v1_5) safe to support: it closes the
-        // Bleichenbacher/Manger padding oracle by removing the observable difference between valid
-        // and invalid padding.
+        // RFC 7516 section 11.5: on failure or a wrong-length CEK, run the AEAD step with a random CEK of the right
+        // size, so no oracle tells valid padding from invalid; this is what makes RSA1_5 safe to support.
         var contentEncryptionKey = await contentKeyDecryptor.DecryptKeyAsync(
             envelope.Header, key, envelope.Algorithm, encryptedKey, cancellationToken);
         if (contentEncryptionKey == null || contentEncryptionKey.Length != contentDecryptor.KeySizeInBytes)

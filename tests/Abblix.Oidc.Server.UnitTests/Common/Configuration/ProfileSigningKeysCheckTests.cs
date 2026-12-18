@@ -17,10 +17,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A tenant declaring a client its profile holds to PS256 or ES256 has a signing key that produces the algorithm the
-/// client is configured for, or is refused at startup instead of failing when the first ID token is signed.
-/// </summary>
 public class ProfileSigningKeysCheckTests
 {
     private static ClientInfo Client(string algorithm) => new(TestConstants.DefaultClientId)
@@ -40,10 +36,6 @@ public class ProfileSigningKeysCheckTests
     private static EllipticCurveJsonWebKey Ec()
         => JsonWebKeyFactory.CreateEllipticCurve(EllipticCurveTypes.P256, SigningAlgorithms.ES256);
 
-    /// <summary>
-    /// A client configured for PS256 at a tenant holding only a P-256 key is refused; the same client configured for
-    /// ES256 is not, and neither is one configured for PS256 at a tenant holding an RSA key.
-    /// </summary>
     [Fact]
     public void AClientConfiguredForAnAlgorithmNoKeyProduces_IsRefused()
     {
@@ -57,13 +49,8 @@ public class ProfileSigningKeysCheckTests
             options).ToList());
     }
 
-    /// <summary>
-    /// The algorithms are judged only where the client can be issued what they sign, by the same answer the
-    /// consistency check gives: a client of the client credentials grant alone, registering neither a response type
-    /// nor a redirect URI, is never issued an ID token or an authorization response, so its RS256 defaults pass at a
-    /// tenant holding only a P-256 key; the same client of the CIBA grant is issued ID tokens, and with a redirect URI
-    /// it can be sent a signed authorization error response, and either is refused.
-    /// </summary>
+    // Algorithms are judged only where the client can be issued what they sign; a redirect URI alone
+    // lets it be sent a signed authorization error response.
     [Theory]
     [InlineData(GrantTypes.ClientCredentials, false, false)]
     [InlineData(GrantTypes.Ciba, false, true)]
@@ -83,11 +70,8 @@ public class ProfileSigningKeysCheckTests
         Assert.Equal(refused, refusals.Count > 0);
     }
 
-    /// <summary>
-    /// A client of the client credentials grant registering back-channel logout can still be sent a logout token for a
-    /// session it joined while it had a response type, signed with its RS256 ID token default, which a tenant holding
-    /// only a P-256 key cannot produce: it is refused.
-    /// </summary>
+    // A client without a response type can still be sent a logout token for a session it joined while
+    // it had one, signed with its ID token algorithm.
     [Fact]
     public void AClientWithBackChannelLogout_IsJudgedForItsIdTokenAlgorithm()
     {

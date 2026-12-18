@@ -18,20 +18,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// Every URI a registration can carry is refused when it is relative - found by TYPE, not by a list.
-/// </summary>
-/// <remarks>
-/// <see cref="StoredUriValidator"/> names its members one by one, which is what makes it readable and
-/// what makes it able to fall behind: it did, twice, first by six members that had no validator at all
-/// and then by three more whose validator was gated on something that is not the address. This row is
-/// the half that cannot fall behind, because it asks the MODEL what its URI members are.
-/// <para>
-/// It drives the validator rather than reading an annotation. A row that checked for a marker attribute
-/// would prove only that the marker is present - and if the validator read the same marker, the two
-/// would agree with each other while agreeing about nothing that runs.
-/// </para>
-/// </remarks>
+// The URI members are found by type so a new one cannot go unchecked, and the validator is driven, because
+// reading a marker attribute could agree with the validator while nothing runs
 public class UriMemberCoverageTests
 {
     private static readonly Uri Relative = new("/somewhere", UriKind.Relative);
@@ -67,38 +55,22 @@ public class UriMemberCoverageTests
 
         Assert.NotNull(result);
 
-        // The NAME as well as the refusal. The validator is fourteen hand-written (name, value) pairs and
-        // its summary promises an error naming the member - measured, swapping two pairs left both suites
-        // green while an operator sending a relative policy_uri was told about their tos_uri.
+        // The name as well as the refusal: the validator pairs names and values by hand, so a swapped pair would report
+        // one member's problem under another's name
         Assert.True(
             NamesTheMember(result.ErrorDescription, ParameterNameOf(property)),
             $"the refusal does not name {ParameterNameOf(property)}: {result.ErrorDescription}");
     }
 
-    /// <summary>
-    /// The registration parameter a property is reported by, taken from the model's own JSON name.
-    /// </summary>
     private static string ParameterNameOf(PropertyInfo property)
         => property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property.Name;
 
-    /// <summary>
-    /// Whether a refusal names this member, as a whole token rather than as a substring.
-    /// </summary>
-    /// <remarks>
-    /// Containment is not enough, and the one pair it lets through is on the list: <c>redirect_uris</c>
-    /// sits inside <c>post_logout_redirect_uris</c>. Measured with a substring test in place, labelling
-    /// a relative <c>redirect_uris</c> as <c>post_logout_redirect_uris</c> left both suites green - the
-    /// exact defect the assertion was added to catch. The boundary is a word character, and underscore
-    /// counts as one, which is what separates the two names.
-    /// </remarks>
+    // Whole-token match: redirect_uris sits inside post_logout_redirect_uris, and a substring test would pass a
+    // refusal that names the wrong one
     private static bool NamesTheMember(string description, string member)
         => Regex.IsMatch(description, $@"(?<!\w){Regex.Escape(member)}(?!\w)");
 
-    /// <summary>
-    /// The control: the same request with every URI member absolute is accepted, so the rows of
-    /// <see cref="EveryUriMemberIsRefusedWhenRelative"/> measure the relative value rather than a validator that
-    /// refuses whatever it is given.
-    /// </summary>
+    // The control for EveryUriMemberIsRefusedWhenRelative.
     [Fact]
     public async Task AnAbsoluteValueInEveryMemberIsAccepted()
     {

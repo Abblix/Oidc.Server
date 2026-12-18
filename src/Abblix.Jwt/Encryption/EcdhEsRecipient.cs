@@ -52,9 +52,8 @@ internal sealed class EcdhEsRecipient(string algorithm, EcdhEsContentKey content
 		}
 		catch (PlatformNotSupportedException)
 		{
-			// Windows CNG surfaces an off-curve ephemeral point as PlatformNotSupportedException
-			// ("the specified curve or its parameters are not valid for this platform") wrapping the
-			// underlying CryptographicException - the same forgery, a different exception shape.
+			// Windows CNG reports an off-curve ephemeral point as PlatformNotSupportedException wrapping a
+			// CryptographicException: the same forgery in another exception shape.
 			return null;
 		}
 		catch (FormatException)

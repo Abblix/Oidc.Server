@@ -58,11 +58,6 @@ public class AuthenticationSchemeAdapterTests
 		AdditionalClaims = additionalClaims,
 	};
 
-	/// <summary>
-	/// Runs a full write→read cycle: SignInAsync builds the principal/properties the cookie handler would persist,
-	/// and AuthenticateAsync reconstructs the <see cref="AuthSession"/> from exactly those - the round-trip the
-	/// production flow performs across two requests.
-	/// </summary>
 	private async Task<AuthSession?> RoundTripAsync(AuthSession input)
 	{
 		ClaimsPrincipal? captured = null;
@@ -92,7 +87,6 @@ public class AuthenticationSchemeAdapterTests
 		return await _adapter.AuthenticateAsync();
 	}
 
-	/// <summary>Sets up AuthenticateAsync to return the given principal, simulating an arbitrary cookie under the scheme.</summary>
 	private void SetupAuthenticate(ClaimsPrincipal principal)
 	{
 		var authService = new Mock<IAuthenticationService>();
@@ -114,9 +108,7 @@ public class AuthenticationSchemeAdapterTests
 		_httpContext.RequestServices = new ServiceCollection().AddSingleton(authService.Object).AddSingleton<ITenantAccessor>(_servedTenant).BuildServiceProvider();
 	}
 
-	/// <summary>
-	/// Keeps the principal each sign-in writes and hands it back to the next read, as one cookie across requests.
-	/// </summary>
+	// One cookie across requests: each sign-in's principal is handed to the next read.
 	private void SetupCookie()
 	{
 		ClaimsPrincipal? written = null;
@@ -133,11 +125,7 @@ public class AuthenticationSchemeAdapterTests
 		_httpContext.RequestServices = new ServiceCollection().AddSingleton(authService.Object).AddSingleton<ITenantAccessor>(_servedTenant).BuildServiceProvider();
 	}
 
-	// ---------- Signing in over a session ----------
-
-	/// <summary>
-	/// Starts the next request on the same cookie: what a request remembers of its own writes does not carry over.
-	/// </summary>
+	// What a request remembers of its own writes does not carry over to the next one.
 	private void NextRequest() => _httpContext.Items.Clear();
 
 	[Fact]
@@ -169,10 +157,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal("bob-session", (await _adapter.AuthenticateAsync())!.SessionId);
 	}
 
-	/// <summary>
-	/// The replaced session is ended only once the new cookie is written, so a sign-in the scheme refuses signs
-	/// nobody out.
-	/// </summary>
+	// The replaced session is ended only once the new cookie is written, so a refused sign-in signs nobody out.
 	[Fact]
 	public async Task SignInAsync_TheSchemeRefuses_EndsNothing()
 	{
@@ -214,9 +199,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(("first-session", reauthenticatedAt), (written!.SessionId, written.AuthenticationTime));
 	}
 
-	/// <summary>
-	/// Subjects are identifiers compared exactly, so two differing only in case are two people.
-	/// </summary>
+	// Subjects are identifiers compared exactly, so two differing only in case are two people.
 	[Fact]
 	public async Task SignInAsync_OverASubjectDifferingOnlyInCase_EndsIt()
 	{
@@ -230,10 +213,8 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Single(result.EndedSessions);
 	}
 
-	/// <summary>
-	/// Within one request the scheme keeps answering with the cookie the request arrived with, so the session a
-	/// sign-in replaces is the one this request wrote last.
-	/// </summary>
+	// Within one request the scheme keeps answering with the cookie it arrived with, so a sign-in replaces the
+	// session this request wrote last.
 	[Fact]
 	public async Task SignInAsync_TwiceInOneRequest_EndsWhatTheFirstWrote()
 	{
@@ -246,9 +227,6 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal([$"terminate {TestTenantAccess.Main} bob-session bob"], _calls);
 	}
 
-	/// <summary>
-	/// After signing out, the request holds no session, whatever cookie it arrived with.
-	/// </summary>
 	[Fact]
 	public async Task SignInAsync_AfterSignOutInTheSameRequest_EndsNothing()
 	{
@@ -273,10 +251,6 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Empty(_calls);
 	}
 
-	/// <summary>
-	/// Reading the session in the request that signed in answers with the session written, the same answer the
-	/// next sign-in in that request replaces.
-	/// </summary>
 	[Fact]
 	public async Task AuthenticateAsync_AfterSignInInTheSameRequest_ReturnsTheSessionWritten()
 	{
@@ -291,10 +265,6 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal("bob-session", result.Session.SessionId);
 	}
 
-	/// <summary>
-	/// The session read in the request that signed in is the one the cookie holds, so an additional claim named like
-	/// a managed one is dropped there exactly as the next request drops it.
-	/// </summary>
 	[Fact]
 	public async Task AuthenticateAsync_AfterSignInInTheSameRequest_DropsAdditionalClaimsNamedLikeManagedOnes()
 	{
@@ -312,10 +282,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(["tenant"], read.AdditionalClaims!.Select(claim => claim.Key));
 	}
 
-	/// <summary>
-	/// The session a sign-in returns is the one written, the same one a read gets, so a host carrying on from the
-	/// result meets the same filtering as one carrying on from a read.
-	/// </summary>
+	// A host carrying on from the sign-in result meets the same filtering as one carrying on from a read.
 	[Fact]
 	public async Task SignInAsync_ReturnsTheSessionTheCookieHolds()
 	{
@@ -331,10 +298,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(["tenant"], result.Session.AdditionalClaims!.Select(claim => claim.Key));
 	}
 
-	/// <summary>
-	/// A sign-in stamps the session with its moment, which a read gives back, and the cookie's own claim for it never
-	/// reads back as an additional claim a token would carry.
-	/// </summary>
+	// The cookie's own claim for the sign-in moment must not read back as an additional claim a token carries.
 	[Fact]
 	public async Task SignInAsync_StampsTheMomentTheSessionWasSignedIn()
 	{
@@ -379,10 +343,6 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Null(await _adapter.AuthenticateAsync());
 	}
 
-	/// <summary>
-	/// A sign-in the scheme refused wrote nothing, so a retry in the same request still replaces the session the
-	/// request arrived with.
-	/// </summary>
 	[Fact]
 	public async Task SignInAsync_RetriedAfterTheSchemeRefused_EndsTheArrivedSession()
 	{
@@ -407,9 +367,6 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal([$"terminate {TestTenantAccess.Main} alice-session alice"], _calls);
 	}
 
-	/// <summary>
-	/// Each scheme keeps its own cookie, so what one scheme wrote in a request says nothing about another's.
-	/// </summary>
 	[Fact]
 	public async Task SignInAsync_UnderAnotherScheme_DoesNotSeeThisSchemesWrite()
 	{
@@ -443,8 +400,6 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Empty(result.EndedSessions);
 		Assert.Empty(_calls);
 	}
-
-	// ---------- Round-trip fidelity ----------
 
 	[Fact]
 	public async Task RoundTrip_PreservesStandardSessionFields()
@@ -501,11 +456,8 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(12.345m, claims["m"]!.GetValue<decimal>());
 	}
 
-	/// <summary>
-	/// A number parsed from JSON text converts to every numeric kind wide enough to hold it, so the kind it reads
-	/// back as is decided by the order the formats are tried in rather than by the value: reordering two formats
-	/// that can both write it changes the CLR type a host gets back.
-	/// </summary>
+	// A parsed number converts to every wide enough kind, so the order the formats are tried in, not the value,
+	// decides the CLR type a host gets back.
 	[Theory]
 	[InlineData("42", typeof(int))]
 	[InlineData("9000000000", typeof(long))]
@@ -520,11 +472,8 @@ public class AuthenticationSchemeAdapterTests
 		Assert.IsType(expected, value.GetValue<object>());
 	}
 
-	/// <summary>
-	/// A number parsed from JSON text comes back as the same number, not rounded to the narrowest floating kind that
-	/// happens to accept it: a single-precision float takes 1.23456789012 and keeps only seven of its digits, and a
-	/// double takes twenty significant digits and keeps about sixteen.
-	/// </summary>
+	// Float and double accept longer numbers than they keep, so a parsed number must not be rounded to the
+	// narrowest kind that takes it.
 	[Theory]
 	[InlineData("1.23456789012")]
 	[InlineData("0.1")]
@@ -543,10 +492,6 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(json, result!.AdditionalClaims!["n"]!.ToJsonString());
 	}
 
-	/// <summary>
-	/// A claim tagged with a primitive type whose text does not parse as that type is still the host's value, so it
-	/// reads back as the raw string rather than being dropped or parsed as JSON.
-	/// </summary>
 	[Theory]
 	[InlineData(ClaimValueTypes.Boolean)]
 	[InlineData(ClaimValueTypes.Integer32)]
@@ -583,9 +528,6 @@ public class AuthenticationSchemeAdapterTests
 		extra,
 	], Scheme));
 
-	/// <summary>
-	/// The adapter of a request served by tenant acme.
-	/// </summary>
 	private AuthenticationSchemeAdapter AtAcme()
 	{
 		_servedTenant.Serve("acme");
@@ -593,9 +535,6 @@ public class AuthenticationSchemeAdapterTests
 			_httpContextAccessor.Object, Mock.Of<IAuthSessionTerminator>(MockBehavior.Strict), _clock, Scheme);
 	}
 
-	/// <summary>
-	/// The tenant each request of a test is served by, which the test changes.
-	/// </summary>
 	private sealed class ServedTenant : ITenantAccessor
 	{
 		public TenantContext? Current { get; private set; } = Of(TestTenantAccess.Main);
@@ -608,10 +547,6 @@ public class AuthenticationSchemeAdapterTests
 		};
 	}
 
-	/// <summary>
-	/// A cookie naming no tenant was written before sessions named theirs, so a tenant
-	/// does not take it as its own.
-	/// </summary>
 	[Fact]
 	public async Task AuthenticateAsync_UnderATenant_IgnoresASessionNamingNoTenant()
 	{
@@ -620,10 +555,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Null(await AtAcme().AuthenticateAsync());
 	}
 
-	/// <summary>
-	/// The tenant a session names is the adapter's to write: a host's additional claim of that name is not written,
-	/// so it cannot make a session of no tenant pass as one of acme's.
-	/// </summary>
+	// Only the adapter names a session's tenant, or a host claim could pass a tenantless session off as acme's.
 	[Fact]
 	public async Task SignInAsync_DoesNotLetAnAdditionalClaimNameTheTenant()
 	{
@@ -634,9 +566,6 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Null(await AtAcme().AuthenticateAsync());
 	}
 
-	/// <summary>
-	/// A session written in this request at acme is not what a read under another tenant in the same request gets.
-	/// </summary>
 	[Fact]
 	public async Task AuthenticateAsync_UnderAnotherTenant_DoesNotSeeASessionWrittenInThisRequest()
 	{
@@ -650,9 +579,6 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Null(await globex.AuthenticateAsync());
 	}
 
-	/// <summary>
-	/// A request outside every tenant has no session, whatever cookie it brings, and cannot sign one in.
-	/// </summary>
 	[Fact]
 	public async Task OutsideEveryTenant_NoSessionIsReadAndNoneSignedIn()
 	{
@@ -674,9 +600,6 @@ public class AuthenticationSchemeAdapterTests
 			Times.Never);
 	}
 
-	/// <summary>
-	/// A session signed in at a tenant is read back there.
-	/// </summary>
 	[Fact]
 	public async Task SignInAsync_UnderATenant_IsReadBackThere()
 	{
@@ -709,9 +632,8 @@ public class AuthenticationSchemeAdapterTests
 	[Fact]
 	public async Task RoundTrip_UnspecifiedDateTime_PreservesValueWithoutBakingLocalOffset()
 	{
-		// A DateTime with Kind=Unspecified must come back identical, not silently shifted by the server's local
-		// offset (which DateTimeOffset.Parse would otherwise assume). Compared via the original's JSON form, so the
-		// assertion is machine-independent while the bug (local-offset bake-in) makes the round-trip diverge.
+		// Kind=Unspecified must not be shifted by the server's local offset, as DateTimeOffset.Parse assumes;
+		// comparing the original's JSON form keeps the assertion machine-independent.
 		var dateTime = new DateTime(2009, 6, 15, 13, 45, 30, DateTimeKind.Unspecified);
 
 		var result = await RoundTripAsync(Session(new JsonObject { ["ts"] = JsonValue.Create(dateTime) }));
@@ -719,9 +641,6 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(JsonValue.Create(dateTime).ToJsonString(), result!.AdditionalClaims!["ts"]!.ToJsonString());
 	}
 
-	/// <summary>
-	/// A date without a time comes back as the same date, so no time zone moves it to the day before.
-	/// </summary>
 	[Fact]
 	public async Task RoundTrip_Date_ComesBackAsTheSameDate()
 	{
@@ -732,10 +651,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(birthdate, result!.AdditionalClaims![IanaClaimTypes.Birthdate]!.GetValue<DateOnly>());
 	}
 
-	/// <summary>
-	/// A claim tagged as a DateTime, as a sign-in or an earlier release writes one, reads as the instant it names, one
-	/// written without an offset being UTC.
-	/// </summary>
+	// Issued cookies may tag a DateTime claim written without an offset, which means UTC.
 	[Theory]
 	[InlineData("2009-06-15T13:45:30.0000000Z")]
 	[InlineData("2009-06-15T13:45:30")]
@@ -772,10 +688,8 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Equal(["pwd", "otp"], result!.AuthenticationMethodReferences);
 	}
 
-	/// <summary>
-	/// A cookie written by a release that kept the session's clients in the authentication properties still
-	/// reads as the session it was, so upgrading does not sign every user out.
-	/// </summary>
+	// Issued cookies may keep the session's clients in the authentication properties; upgrading must not sign
+	// their users out.
 	[Fact]
 	public async Task AuthenticateAsync_CookieCarryingAClientListProperty_StillReadsTheSession()
 	{
@@ -814,7 +728,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.True(result.AdditionalClaims is null || !result.AdditionalClaims.ContainsKey(JwtClaimTypes.Subject));
 	}
 
-	// ---------- Robustness: a foreign/malformed cookie under the same scheme is "no session", not a 500 ----------
+	// A foreign or malformed cookie under the same scheme is no session, not a 500.
 
 	[Fact]
 	public async Task AuthenticateAsync_CookieWithoutSessionId_ReturnsNull()
@@ -872,7 +786,7 @@ public class AuthenticationSchemeAdapterTests
 		Assert.Null(await _adapter.AuthenticateAsync());
 	}
 
-	// ---------- Fail-fast: an empty IdentityProvider would produce an unreadable session (silent login loop) ----------
+	// An empty IdentityProvider would produce an unreadable session: a silent login loop.
 
 	[Fact]
 	public async Task SignInAsync_EmptyIdentityProvider_Throws()

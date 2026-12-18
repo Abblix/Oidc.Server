@@ -18,17 +18,8 @@ using CorePushedAuthorizationResponse =
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// What the pushed authorization endpoint answers, which is JSON in every case - RFC 9126 section 2.3 makes it
-/// a server-to-server endpoint, so nothing it returns is meant for a browser.
-/// </summary>
-/// <remarks>
-/// The twin of the MVC suite's <c>PushedAuthorizationResponseFormatterTests</c>. Its error branch had no test
-/// on this adapter at all, and it is the branch that carries a regression the MVC formatter was rewritten to
-/// fix: a PAR error must not redirect. A programmatic client following a redirect from this endpoint lands on
-/// the user-facing login page and reads HTML where it expected an error object, which is why the refusal to
-/// redirect is asserted here rather than assumed from the status code.
-/// </remarks>
+// PAR is called by the client's back end, so an error must be JSON and never a redirect, which the back end
+// would follow to a login page and read as its error response.
 public class PushedAuthorizationResponseFormatterTests
 {
     private readonly PushedAuthorizationResponseFormatter _formatter = new(
@@ -42,10 +33,7 @@ public class PushedAuthorizationResponseFormatterTests
             ResponseMode: ResponseModes.Query,
             RedirectUri: redirectUri);
 
-    /// <summary>
-    /// RFC 9126 section 2.2: a stored request is answered with 201 and the handle the client presents at the
-    /// authorization endpoint, together with how long it is good for.
-    /// </summary>
+    // RFC 9126 section 2.2: a stored request is answered 201 with request_uri and expires_in.
     [Fact]
     public async Task A_stored_request_is_answered_with_its_handle_and_lifetime()
     {
@@ -61,11 +49,8 @@ public class PushedAuthorizationResponseFormatterTests
         Assert.Contains("urn:ietf:params:oauth:request_uri:abc123", result.Body);
     }
 
-    /// <summary>
-    /// RFC 9126 section 2.3 answers an error as the token endpoint does: 400, invalid_client included where no Basic
-    /// challenge is owed (OAuth 2.1 section 3.2.4: "Client authentication methods that do not use an HTTP
-    /// authentication scheme have no corresponding challenge").
-    /// </summary>
+    // RFC 9126 section 2.3 answers an error as the token endpoint does: 400, invalid_client included where no
+    // Basic challenge is owed (OAuth 2.1 section 3.2.4).
     [Theory]
     [InlineData(ErrorCodes.InvalidClient, StatusCodes.Status400BadRequest)]
     [InlineData(ErrorCodes.InvalidRequest, StatusCodes.Status400BadRequest)]
@@ -83,10 +68,8 @@ public class PushedAuthorizationResponseFormatterTests
         Assert.Contains("the description the client reads", result.Body);
     }
 
-    /// <summary>
-    /// RFC 9126 section 2.3 answers an error the way the token endpoint does, and OAuth 2.1 section 3.2.4 gives a client
-    /// that used HTTP Basic, or is registered for it, a 401 with the Basic challenge, which the refusal carries.
-    /// </summary>
+    // OAuth 2.1 section 3.2.4: a client that used HTTP Basic, or is registered for it, gets a 401 with the
+    // Basic challenge.
     [Fact]
     public async Task A_failed_client_authentication_owing_the_challenge_carries_it()
     {
@@ -107,17 +90,11 @@ public class PushedAuthorizationResponseFormatterTests
             result.Headers[Microsoft.Net.Http.Headers.HeaderNames.WWWAuthenticate].ToString());
     }
 
-    /// <summary>Tells every request it is served by <paramref name="tenant"/>.</summary>
     private sealed class ServedBy(TenantDefinition tenant) : ITenantAccessor
     {
         public TenantContext Current { get; } = new() { Tenant = tenant };
     }
 
-    /// <summary>
-    /// The regression this endpoint's formatter exists to prevent: even when the request named a redirect URI,
-    /// an error is returned to the caller rather than sent to a browser. PAR is called by the client's back end,
-    /// which follows redirects by default and would parse a login page as its error response.
-    /// </summary>
     [Fact]
     public async Task An_error_is_never_delivered_as_a_redirect_even_with_a_redirect_uri_at_hand()
     {

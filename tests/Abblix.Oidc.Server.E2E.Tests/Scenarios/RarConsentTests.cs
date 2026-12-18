@@ -18,24 +18,12 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 9396 section 7.1 consent-side handling of Rich Authorization Requests, end-to-end:
-/// narrowing, deny-all, drop-entry from a multi-set, cross-detail amount caps,
-/// null-grant passthrough, and refresh-token preservation of authorization_details.
-/// Core round-trip lives in <see cref="RichAuthorizationRequestsTests"/> and the
-/// metadata surface in <see cref="RarMetadataTests"/>; the three share
-/// <see cref="RarTestBase"/>.
-/// </summary>
 public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
 {
     private const string TransferOf200 =
         """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"200"},"creditorAccount":{"iban":"DE02100100109307118603"}}]""";
 
-    /// <summary>
-    /// The end user lets the client transfer 100 of the 200 EUR it asked for, and the narrowed entry is what the
-    /// client is told it got (RFC 9396 section 7): in the access token, in the token response and in
-    /// introspection by the client the token was issued to.
-    /// </summary>
+    // RFC 9396 section 7: the client is told the narrowed entry it got, in the token, the response and introspection.
     [Fact]
     public async Task Consent_narrowing_an_amount_reaches_the_token_the_token_response_and_introspection()
     {
@@ -76,10 +64,6 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
             introspected![IanaClaimTypes.AuthorizationDetails]!.ToJsonString());
     }
 
-    /// <summary>
-    /// A consent decision granting more than the end user was asked about, a higher amount or another
-    /// creditor account, is refused by the type's validator and told to the client as access_denied.
-    /// </summary>
     [Theory]
     [InlineData("""[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"300"},"creditorAccount":{"iban":"DE02100100109307118603"}}]""")]
     [InlineData("""[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"100"},"creditorAccount":{"iban":"GB33BUKB20201555555555"}}]""")]
@@ -132,7 +116,6 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
     [Fact]
     public async Task Consent_denying_all_authorization_details_fails_with_access_denied()
     {
-        // Provider explicitly returns empty Granted.AuthorizationDetails -> deny-all signal.
         var client = CreateClient();
         using var _ = client.UseConsentOverride(new JsonArray());
         var discovery = await FetchDiscoveryAsync(client);
@@ -163,8 +146,7 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
     [Fact]
     public async Task Consent_drop_entry_from_multi_set_token_carries_only_remaining_entries()
     {
-        // RFC 9396 section 7.1 partial-consent drop-entry, E2E. Client requested two entries,
-        // consent provider returns Granted.AuthorizationDetails with one entry only.
+        // RFC 9396 section 7.1: consent drops one of the requested entries.
         const string requestedWireJson =
             """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}},{"type":"payment_initiation","actions":["status"],"instructedAmount":{"currency":"EUR","amount":"10.00"}}]""";
         const string survivingWireJson =
@@ -180,8 +162,7 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
     [Fact]
     public async Task Consent_cross_detail_total_amount_cap_propagates_to_access_token()
     {
-        // RFC 9396 section 7.1 cross-detail policy, E2E. Three entries of 500.00 each; consent
-        // provider zeroes the last to stay under a total-amount cap of 1000.00.
+        // RFC 9396 section 7.1 cross-detail policy: consent zeroes the last entry to stay under a total cap of 1000.00.
         const string requestedWireJson =
             """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}},{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}},{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}}]""";
         const string cappedWireJson =
@@ -197,10 +178,7 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
     [Fact]
     public async Task Consent_passthrough_when_provider_grants_null_preserves_request_value()
     {
-        // No Override -> provider leaves Granted.AuthorizationDetails as null -> processor
-        // falls back to the post-validator request value (PR #135 baseline behavior).
-        // Explicit anchor for the contract; functionally same path as the byte-exact tests
-        // above, but stated as a #142 acceptance criterion in its own right.
+        // No override leaves Granted.AuthorizationDetails null, and the processor falls back to the requested value.
         var tokenResponse = await PerformParFlowAsync(
             TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret,
             TestConstants.RedirectUri, PaymentInitiationWireJson);
@@ -235,11 +213,6 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
         Assert.Equal(PaymentInitiationWireJson, claim.ToJsonString());
     }
 
-    /// <summary>
-    /// Drives PAR / authorize / token with a consent-side override and asserts the issued
-    /// access token's <c>authorization_details</c> claim equals the override byte-exact.
-    /// Returns the claim so callers can layer additional assertions.
-    /// </summary>
     private async Task<JsonArray> AssertConsentNarrowSurvivesToAccessTokenAsync(
         string requestedWireJson,
         string grantedWireJson)

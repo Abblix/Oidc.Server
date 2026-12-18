@@ -27,13 +27,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens;
 
-/// <summary>
-/// The first consumer of the plan's readiness criterion: the Back-Channel Logout token this
-/// server actually emits, rebuilt through the security-events package, claim for claim. Where the
-/// two cannot meet through the builder alone, the deviation is taken through the package's open
-/// token model and named here - which is the API-fixation answer the test exists to produce:
-/// nothing in the core needed rewriting, and every deviation is a deliberate, visible line.
-/// </summary>
 public class LogoutTokenAsSecurityEventTests
 {
     private const string ClientId = TestConstants.DefaultClientId;
@@ -102,13 +95,8 @@ public class LogoutTokenAsSecurityEventTests
             .WithEvent(BackChannelLogoutEventType)
             .Build();
 
-        // The three deliberate deviations from the SET default profile, taken through the open
-        // token model because the builder refuses them BY DESIGN and Back-Channel Logout is the
-        // profile that legitimately needs them:
-        // - the type: BCL Section 2.4 registers "logout+jwt", not the generic SET type.
-        // - the lifetime: BCL REQUIRES "exp" (with "nbf" alongside, as this server sets it),
-        //   inverting RFC 8417 Section 2.2's advice - for a logout order, expiry is what bounds
-        //   how long a lost token still logs somebody out.
+        // The builder refuses these by design: Back-Channel Logout section 2.4 registers "logout+jwt" and
+        // requires exp, against the advice of RFC 8417 section 2.2.
         built.Token.Header.Type = JsonWebTokenTypes.LogoutToken;
         built.Token.Payload.NotBefore = IssuedAt;
         built.Token.Payload.ExpiresAt = IssuedAt + LogoutTokenExpiresIn;
@@ -133,8 +121,6 @@ public class LogoutTokenAsSecurityEventTests
     [Fact]
     public async Task TheServiceLogoutToken_ReadsBack_ThroughTheTypedModel()
     {
-        // The same token through the package's reading door: the migration of step 8 will consume
-        // logout tokens as SecurityEventToken, so the typed accessors must see this shape.
         var token = new SecurityEventToken(await ServiceProducedLogoutToken());
 
         Assert.Equal(Issuer, token.Issuer);

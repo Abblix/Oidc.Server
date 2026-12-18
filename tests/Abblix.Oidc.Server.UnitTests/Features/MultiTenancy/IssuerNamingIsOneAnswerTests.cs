@@ -22,22 +22,14 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.MultiTenancy;
 
-/// <summary>
-/// The issuer discovery publishes and the audience every check accepts as naming the issuer are one value, taken from
-/// <see cref="TenantIssuerNaming"/>: for an issuer written with its default port and in mixed case, so that its
-/// normalized form differs from the written one, the request object's validator, the JWT bearer grant, a profile's
-/// request object rule and the signed CIBA request rule each accept exactly the spellings the owner accepts.
-/// </summary>
 public class IssuerNamingIsOneAnswerTests
 {
+    // With its default port and in mixed case, so its normalized form differs from the written one
     private const string WrittenIssuer = "https://Auth.Example.com:443/tenants/acme";
 
     private static readonly TestIssuer Issuer = new() { Issuer = new Uri(WrittenIssuer) };
 
-    /// <summary>
-    /// The handler's response names the issuer in another spelling, so the document can carry the owner's only by
-    /// taking it from the owner.
-    /// </summary>
+    // The response names the issuer in another spelling, so the owner's can reach the document only from the owner
     [Fact]
     public async Task ThePublishedIssuer_IsTheOwnersSpelling()
     {
@@ -78,9 +70,6 @@ public class IssuerNamingIsOneAnswerTests
                 SignedRequest(audience), tenant, [SigningAlgorithms.PS256]) is null);
     }
 
-    /// <summary>
-    /// The audience check the request object's validator hands the JWT validator for <paramref name="tenant"/>.
-    /// </summary>
     private static async Task<ValidationParameters.ValidateAudienceDelegate> RequestObjectAudienceCheck(
         TenantDefinition tenant)
     {
@@ -105,10 +94,7 @@ public class IssuerNamingIsOneAnswerTests
         return captured!.ValidateAudience!;
     }
 
-    /// <summary>
-    /// A signed authentication request carrying every claim CIBA Core 1.0 section 7.1.1 requires, addressed to
-    /// <paramref name="audience"/>.
-    /// </summary>
+    // Carries every claim CIBA Core 1.0 section 7.1.1 requires of a signed authentication request
     private static JsonWebToken SignedRequest(string audience)
     {
         var now = TimeProvider.System.GetUtcNow();

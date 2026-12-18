@@ -23,10 +23,8 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A sign-in session belongs to the tenant it was signed in at: its cookie carried to another tenant, by a shared
-/// cookie domain or a path a host widened, is not taken there as a session of that tenant's user of the same id.
-/// </summary>
+// A sign-in cookie may reach another tenant through a shared cookie domain or a path a host widened, and is not a
+// session of that tenant's user of the same id.
 public sealed class SessionTenantBindingTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -94,9 +92,6 @@ public sealed class SessionTenantBindingTests : IAsyncLifetime
         Assert.Null(await WhoIsSignedInAtAsync(Globex, cookie));
     }
 
-    /// <summary>
-    /// A page of the host's own, outside every tenant, reads a tenant's session as no session rather than failing.
-    /// </summary>
     [Fact]
     public async Task A_page_outside_every_tenant_sees_no_session()
     {
@@ -105,17 +100,12 @@ public sealed class SessionTenantBindingTests : IAsyncLifetime
         Assert.Null(await WhoIsSignedInAtAsync(string.Empty, cookie));
     }
 
-    /// <summary>
-    /// A sign-in outside every tenant would belong to no tenant and be read by none, so it is refused.
-    /// </summary>
+    // A sign-in outside every tenant would belong to none and be read by none.
     [Fact]
     public async Task A_sign_in_outside_every_tenant_is_refused()
         => await Assert.ThrowsAsync<InvalidOperationException>(
             () => _http.PostAsync(SignInPath, null, TestContext.Current.CancellationToken));
 
-    /// <summary>
-    /// Signs alice in at <paramref name="tenant"/> and answers the cookie the browser was handed, as a Cookie header.
-    /// </summary>
     private async Task<string> SignInAtAsync(string tenant)
     {
         using var response = await _http.PostAsync(tenant + SignInPath, null, TestContext.Current.CancellationToken);
@@ -124,9 +114,6 @@ public sealed class SessionTenantBindingTests : IAsyncLifetime
         return setCookie[..setCookie.IndexOf(';')];
     }
 
-    /// <summary>
-    /// Who the session the cookie carries is at <paramref name="tenant"/>, whatever path the cookie was set for.
-    /// </summary>
     private async Task<string?> WhoIsSignedInAtAsync(string tenant, string cookie)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, tenant + WhoAmIPath);

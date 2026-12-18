@@ -21,29 +21,17 @@ using Xunit;
 
 namespace Abblix.SharedSignals.E2E.Tests;
 
-/// <summary>
-/// What the configuration document claims about the Stream Management API, against what the deployment
-/// actually answers.
-/// </summary>
-/// <remarks>
-/// The document is the one artifact of a transmitter a stranger reads without being told anything (SSF 1.0
-/// Section 7.1), and a receiver caches it. An address named there and not served is therefore a 404 the
-/// receiver meets long after it read the document, with nothing on the transmitter's side to explain it -
-/// the same failure the poll endpoint address avoids by being advertised only when there is one.
-/// </remarks>
+// A receiver caches the configuration document (SSF 1.0 Section 7.1), so an address named there and not
+// served is a 404 it meets long after reading it.
 public sealed class TheDocumentAdvertisesOnlyWhatIsServedTests
 {
     private const string Issuer = "https://transmitter.example";
     private const string DocumentRoute = "/.well-known/ssf-configuration";
 
-    /// <summary>Where a gateway in front of this transmitter serves the management API.</summary>
+    // Where a gateway in front of this transmitter serves the management API.
     private const string Gateway = "https://gateway.example/ssf";
 
-    /// <summary>
-    /// A transmitter that serves its streams from configuration needs no Stream Management API, and the
-    /// documentation on the document mapper invites mapping the document alone. Such a deployment must not
-    /// name five addresses nothing answers.
-    /// </summary>
+    // A transmitter serving configured streams may map the document alone, with no management API.
     [Fact]
     public async Task ADocumentMappedAlone_NamesNoManagementEndpoint()
     {
@@ -52,8 +40,7 @@ public sealed class TheDocumentAdvertisesOnlyWhatIsServedTests
 
         var document = await ReadDocumentAsync(host, cancellationToken);
 
-        // Read as a group: the five members are one claim - "this transmitter has a management API" -
-        // and a fix that suppressed some of them would leave the document claiming a half-API.
+        // The five members are one claim, "this transmitter has a management API": none may remain.
         Assert.Null(document.ConfigurationEndpoint);
         Assert.Null(document.StatusEndpoint);
         Assert.Null(document.AddSubjectEndpoint);
@@ -61,20 +48,7 @@ public sealed class TheDocumentAdvertisesOnlyWhatIsServedTests
         Assert.Null(document.VerificationEndpoint);
     }
 
-    /// <summary>
-    /// The deployment this option exists for, driven end to end: the document is mapped alone, the host
-    /// names where the management API is served, and the document advertises exactly those addresses.
-    /// </summary>
-    /// <remarks>
-    /// The two halves are covered apart - that the locator reads the host's source, and that a document
-    /// with no source names nothing - and neither notices if the source stops reaching the document. This
-    /// row is that seam. The addresses are asserted rather than their presence because the composed text
-    /// is what a receiver caches, and a presence check passes over an address assembled wrongly.
-    /// <para>
-    /// Nothing is mapped here, so this row says nothing about which source wins. That is
-    /// <see cref="AMappedTransmitterWhoseHostNamesAGateway_AdvertisesTheGateway"/>.
-    /// </para>
-    /// </remarks>
+    // Exact addresses, not mere presence: the composed text is what a receiver caches.
     [Fact]
     public async Task ADocumentMappedAlone_NamesWhatTheHostSaidIsServed()
     {
@@ -94,19 +68,7 @@ public sealed class TheDocumentAdvertisesOnlyWhatIsServedTests
         Assert.Equal($"{Gateway}/verify", document.VerificationEndpoint!.AbsoluteUri);
     }
 
-    /// <summary>
-    /// A transmitter reached through a gateway: it maps the management routes itself AND the host names
-    /// where the outside world reaches them. The document names the gateway.
-    /// </summary>
-    /// <remarks>
-    /// This is the deployment the option exists for, and the only place the precedence between the two
-    /// sources is visible in what a receiver actually reads. Reversing it - the mapping winning over the
-    /// host - publishes the internal addresses to the outside world, which neither
-    /// <see cref="ADocumentMappedAlone_NamesWhatTheHostSaidIsServed"/> nor
-    /// <see cref="ADocumentMappedAlone_NamesNoManagementEndpoint"/> would notice: the one that maps nothing
-    /// has no mapped address to lose to, and the one that names no source has no host address to be
-    /// overridden.
-    /// </remarks>
+    // The host's address must win over the mapped one, or internal addresses are published to the outside.
     [Fact]
     public async Task AMappedTransmitterWhoseHostNamesAGateway_AdvertisesTheGateway()
     {
@@ -121,15 +83,6 @@ public sealed class TheDocumentAdvertisesOnlyWhatIsServedTests
         Assert.Equal($"{Gateway}/verify", document.VerificationEndpoint!.AbsoluteUri);
     }
 
-    /// <summary>
-    /// The control, and the half this change must not break: a transmitter that does map the management
-    /// API still advertises it.
-    /// </summary>
-    /// <remarks>
-    /// Without this row, suppressing the members unconditionally would pass
-    /// <see cref="ADocumentMappedAlone_NamesNoManagementEndpoint"/>, and the
-    /// document of an ordinary deployment would stop naming addresses that work.
-    /// </remarks>
     [Fact]
     public async Task ADocumentOfAMappedTransmitter_NamesTheManagementEndpoints()
     {
@@ -145,10 +98,6 @@ public sealed class TheDocumentAdvertisesOnlyWhatIsServedTests
         Assert.NotNull(document.VerificationEndpoint);
     }
 
-    /// <summary>
-    /// The addresses a mapped transmitter advertises are addresses it answers. Asserted by USING one,
-    /// because a row reading the document alone passes over a URL pointing anywhere at all.
-    /// </summary>
     [Fact]
     public async Task AnAdvertisedManagementAddress_IsAnsweredRatherThanA404()
     {

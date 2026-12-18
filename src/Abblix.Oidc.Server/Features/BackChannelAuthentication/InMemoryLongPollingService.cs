@@ -64,7 +64,6 @@ public partial class InMemoryLongPollingService(
     {
         var tcs = new TaskCompletionSource<bool>();
 
-        // Register this waiter
         var waiters = _waiters.GetOrAdd(
             authenticationRequestId,
             _ => new ConcurrentDictionary<TaskCompletionSource<bool>, byte>());
@@ -74,11 +73,9 @@ public partial class InMemoryLongPollingService(
 
         try
         {
-            // Create timeout task
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             cts.CancelAfter(timeout);
 
-            // Wait for either notification or timeout
             var timeoutTask = Task.Delay(Timeout.InfiniteTimeSpan, cts.Token);
             var completedTask = await Task.WhenAny(tcs.Task, timeoutTask);
 
@@ -102,16 +99,11 @@ public partial class InMemoryLongPollingService(
             // or canceled waiter it releases the still-pending task.
             tcs.TrySetCanceled(cancellationToken);
 
-            // Remove this waiter so a request abandoned by the user - one that expires by storage
-            // TTL without ever being notified - does not accumulate task-completion sources and
-            // leak memory in this singleton.
+            // Removed so requests that expire without a notification do not accumulate waiters in this singleton.
             waiters.TryRemove(tcs, out _);
 
-            // Drop the now-empty key. The reference-equality overload guarantees a set that a
-            // concurrent waiter has just replaced under the same auth_req_id is never removed by
-            // mistake. A newly arrived waiter that registers in the tiny window between IsEmpty and
-            // TryRemove simply falls back to full-timeout latency for that one poll and then cleans
-            // itself up - no leak, no missed final result, self-healing.
+            // The value-matching removal never drops a set replaced concurrently; a waiter racing it only waits out its
+            // full timeout once.
             if (waiters.IsEmpty)
             {
                 _waiters.TryRemove(
@@ -145,7 +137,6 @@ public partial class InMemoryLongPollingService(
 
         LogNotifyingWaiters(waiters.Count, newStatus, fingerprints.Of(authenticationRequestId));
 
-        // Signal all waiting tasks
         foreach (var waiter in waiters.Keys)
         {
             waiter.TrySetResult(true);

@@ -49,8 +49,7 @@ public class RegistrationAccessTokenService(
             },
             Payload =
             {
-                // The jti binds the token to the client: the validator accepts only the token whose
-                // jti matches the value stored on the client, so a rotated token invalidates its
+                // The jti binds the token: only the one stored on the client is accepted, so rotation invalidates
                 // predecessors (RFC 7592 section 5).
                 JwtId = tokenId,
                 IssuedAt = issuedAt,
@@ -59,10 +58,8 @@ public class RegistrationAccessTokenService(
 
                 Issuer = issuer,
 
-                // The audience names this server, because this server is what reads the token: RFC 7592
-                // Section 3 has the client present it back to the client configuration endpoint as a bearer
-                // token, and it never opens it. Which registration the token is about is a different question,
-                // and the subject below is what answers it.
+                // This server is the audience, as the client never opens the token; which registration it concerns is the
+                // subject's to say.
                 Audiences = [issuer],
                 Subject = clientId,
             },

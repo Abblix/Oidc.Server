@@ -50,9 +50,8 @@ public class AuthServiceJwtFormatter(
 		if (JwtTypeName.Matches(token.Header.Type, JwtTypes.RefreshToken))
 			RefreshTokenTenant.Name(token.Payload, TenantKey.PartitionOf(tenant));
 
-		// The signing algorithm and any pinned signing-key id live in the token header, placed there by the
-		// issuing service from its ServiceTokens.<Type>.Signing settings. The signer restamps the header kid
-		// from the chosen key, so passing the header kid here only selects which signing key is used.
+		// The issuing service set the algorithm and pinned kid in the header; the kid only selects the key, as the
+		// signer restamps it.
 		var signingCredentials = await serviceKeysProvider.GetSigningKeys(tenant, true)
 			.FirstByAlgorithmAsync(token.Header.Algorithm, token.Header.KeyId, signingAlgorithms.CanSign);
 
@@ -61,16 +60,8 @@ public class AuthServiceJwtFormatter(
 		if (encryption.Encrypt == false)
 			return await issuer.IssueAsync(profile, token, signingCredentials);
 
-		// A policy may name the key itself, which is how a token minted for another party is encrypted to that
-		// party rather than to this server. Otherwise select among the server's own keys symmetrically with
-		// signing: by the policy's key-management algorithm (and any pinned key id), exactly as the signing key
-		// is selected by the token's 'alg'. An algorithm-agnostic key (no declared 'alg') matches any algorithm
-		// per RFC 7517 Section 4.4; when the policy pins no algorithm, selection falls back to the first
-		// available encryption key. A pinned key id or a required algorithm that matches nothing fails loudly
-		// inside the selector.
-		// FAPI 1.0 Part 2 section 8.6.1: "For JWE, both clients and authorization servers shall not use the RSA1_5
-		// algorithm". A server key declaring it is passed over where the tenant's profile forbids it, which the startup
-		// check cannot see for keys a custodian or the host's own provider supplies
+		// A policy may name the key (a token for another party); else the server's own are picked by algorithm and
+		// kid, skipping RSA1_5 keys a profile forbids (FAPI 1.0 Part 2 section 8.6.1).
 		var encryptingCredentials = encryption.Key
 			?? await serviceKeysProvider.GetEncryptionKeys(tenant)
 				.Where(key => key.Algorithm is not { } declared || profile.PermitsKeyManagementAlgorithm(declared))
@@ -79,11 +70,8 @@ public class AuthServiceJwtFormatter(
 
 		if (encryptingCredentials is null)
 		{
-			// Encryption was required and there is nothing to encrypt with. Refuse rather than fall back to a
-			// signed JWS: a host that asked for confidentiality and silently did not get it has no way to learn
-			// that, and the token would travel readable while its configuration says otherwise. Startup
-			// validation catches this when the keys come from the options; it cannot when they come from an
-			// external custodian, which is the case that reaches here.
+			// Refuse rather than send a readable JWS the host would never learn of; keys from an external custodian escape
+			// the startup check.
 			if (encryption.Encrypt == true)
 			{
 				throw new InvalidOperationException(
@@ -92,8 +80,7 @@ public class AuthServiceJwtFormatter(
 					$"{nameof(ServiceTokenOptions.Encrypt)} to false to issue it as a signed JWS.");
 			}
 
-			// Nothing was stated, so an absent key means encryption is simply not configured: issue a signed
-			// JWS, which is what the server produced before this policy existed.
+			// Nothing was stated, so an absent key means encryption is not configured: issue a signed JWS.
 			return await issuer.IssueAsync(profile, token, signingCredentials);
 		}
 

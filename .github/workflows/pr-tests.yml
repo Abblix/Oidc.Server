@@ -29,7 +29,7 @@ jobs:
     outputs:
       code: ${{ steps.classify.outputs.code }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -83,18 +83,19 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The Build step's ceiling and about 1.5 minutes for the steps before it
+    timeout-minutes: 8
     permissions:
       contents: read
     steps:
       # harden-runner in audit mode: this may restore and build untrusted fork-PR code, so capture
       # baseline egress for later review.
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # MinVer (referenced in Directory.Build.props) reads the latest tag plus commit height
           # from git to derive the version, so the shallow clone has to be disabled.
@@ -104,7 +105,7 @@ jobs:
           persist-credentials: false
         timeout-minutes: 3
       - name: Setup .NET
-        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           # No version here on purpose: with dotnet-version absent the action installs what
           # global.json names, which is the same file the local build resolves against. Naming a
@@ -125,7 +126,7 @@ jobs:
       # Restored only: the entry is saved by the build of develop, so every pull request reads that one copy
       # instead of writing its own into the repository's shared cache allowance
       - name: Restore NuGet packages cache
-        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.sln', '**/*.slnx', '**/Directory.Packages.props', '**/packages.lock.json') }}
@@ -138,7 +139,8 @@ jobs:
         # Release, matching what the dev-build publish compiles: a configuration-conditional
         # analyser or a Release-only warning-as-error must fail here rather than after the merge.
         run: dotnet build Abblix.Oidc.slnx --no-restore -c Release
-        timeout-minutes: 3
+        # Above the 3-minute step baseline: the whole solution builds here, and runs have taken the full 3 minutes
+        timeout-minutes: 6
 
   test:
     # Single required status check aggregating the shards and the multi-framework build: it succeeds

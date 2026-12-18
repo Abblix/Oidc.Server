@@ -17,15 +17,9 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// How a parameter in the query is read, the same on both hosts: RFC 6749 section 3.1 says "Parameters sent
-/// without a value MUST be treated as if they were omitted from the request".
-/// </remarks>
+// RFC 6749 section 3.1: "Parameters sent without a value MUST be treated as if they were omitted from the request".
 public partial class PromptReturnTripTests
 {
-    /// <summary>
-    /// A typed parameter sent without a value is absent, as the request without it: it goes on to the login page.
-    /// </summary>
     [Theory]
     [InlineData(AuthorizationRequest.Parameters.Claims)]
     [InlineData(AuthorizationRequest.Parameters.MaxAge)]
@@ -42,10 +36,7 @@ public partial class PromptReturnTripTests
         Assert.Equal(LoginPath, PathOf(sentTo));
     }
 
-    /// <summary>
-    /// A typed parameter whose value is whitespace alone, or does not read as its type, is an invalid value and is
-    /// refused with invalid_request (RFC 6749 section 4.1.2.1: "includes an invalid parameter value").
-    /// </summary>
+    // Unlike an empty value, whitespace alone or an unreadable value is invalid_request (RFC 6749 section 4.1.2.1).
     [Theory]
     [InlineData(AuthorizationRequest.Parameters.Claims, " ")]
     [InlineData(AuthorizationRequest.Parameters.Claims, "{not json")]
@@ -68,11 +59,7 @@ public partial class PromptReturnTripTests
         await AssertInvalidRequestAsync(client, QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, query));
     }
 
-    /// <summary>
-    /// A parameter that takes one value, sent twice, is refused with invalid_request: RFC 6749 section 3.1 says
-    /// "Request and response parameters MUST NOT be included more than once", and section 4.1.2.1 names a request
-    /// that "includes a parameter more than once" as invalid_request.
-    /// </summary>
+    // RFC 6749 section 3.1 forbids sending a parameter more than once; section 4.1.2.1 answers it invalid_request.
     [Theory]
     [InlineData(AuthorizationRequest.Parameters.ResponseMode, ResponseModes.Query, ResponseModes.Fragment)]
     [InlineData(AuthorizationRequest.Parameters.State, "first", "second")]
@@ -98,10 +85,6 @@ public partial class PromptReturnTripTests
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A parameter sent once in the query and once in the posted form is sent twice, though either source alone
-    /// carries it once.
-    /// </summary>
     [Fact]
     public async Task SingleValuedParameter_InTheQueryAndTheForm_IsRefused()
     {
@@ -121,9 +104,7 @@ public partial class PromptReturnTripTests
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A parameter a specification lets repeat (RFC 8707 resource) is taken when repeated.
-    /// </summary>
+    // RFC 8707 lets resource repeat.
     [Fact]
     public async Task Resource_SentTwice_IsTaken()
     {
@@ -139,10 +120,6 @@ public partial class PromptReturnTripTests
         Assert.Equal(PathOf(await RedirectOf(client, new Uri(once))), PathOf(sentTo));
     }
 
-    /// <summary>
-    /// An entry of a repeated parameter that is empty or whitespace alone is no entry: the request is answered as
-    /// the same request without it, alone or beside a resource that is there.
-    /// </summary>
     [Theory]
     [InlineData("")]
     [InlineData(TestConstants.ApiResource)]

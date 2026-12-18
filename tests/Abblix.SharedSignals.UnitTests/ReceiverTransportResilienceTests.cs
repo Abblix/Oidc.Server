@@ -19,24 +19,12 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Every call a receiver makes outward must accept a resilience pipeline from its host, in the one
-/// call that covers every client without naming any.
-/// </summary>
-/// <remarks>
-/// Each case resolves the client from the container and drives it, rather than reading a handler
-/// back by the name it was registered under. That is what makes a client the library merely
-/// ACCEPTS an <c>HttpClient</c> for fail here: it would never be built by the factory, so nothing
-/// a host wrote would reach it, and a test asserting on the registration would not notice.
-/// </remarks>
+// Each case drives the resolved client: one the library merely ACCEPTS an HttpClient for is never built by the
+// factory, so the host's resilience would miss it, unnoticed by an assert on the registration.
 public class ReceiverTransportResilienceTests
 {
     private const string TransmitterIssuer = "https://tr.example.com";
 
-    /// <summary>
-    /// A receiver wired the ordinary way, with the origin of ONE transport replaced by a flaky
-    /// one. The resilience is the single line any host writes; nothing here names a client.
-    /// </summary>
     private static ServiceProvider Receiver(string transportName, FlakyOriginHandler origin)
     {
         var services = new ServiceCollection();

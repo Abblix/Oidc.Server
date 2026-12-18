@@ -16,10 +16,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Issuer;
 
-/// <summary>
-/// Two callers building an issuer's value at once get the same one, so what one of them writes into it - a client
-/// registered on one request - is not lost in a value only the other holds.
-/// </summary>
+// Two values would lose what one caller wrote into its own, such as a client registered on that request.
 public class IssuerLocalRaceTests
 {
     [Fact]
@@ -33,10 +30,6 @@ public class IssuerLocalRaceTests
         Assert.Same(first, local.GetOrCreate(Acme, null, () => new object()));
     }
 
-    /// <summary>
-    /// What two callers asking for the value at once each get, both held inside the build until each has started
-    /// one, so each has seen no value yet.
-    /// </summary>
     private static async Task<(object First, object Second)> BuildAtOnceAsync(IIssuerLocal<object> local)
     {
         using var bothBuilding = new Barrier(2);

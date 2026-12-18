@@ -16,19 +16,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof of the token revocation endpoint (RFC 7009) against the real endpoint and the real token
-/// registry.
-/// </summary>
-/// <remarks>
-/// Revocation is the control an operator or a user reaches for after a device is lost or a token leaks, so the
-/// property that matters is not the shape of the response but whether the token stops working afterwards. A
-/// revocation endpoint that answers 200 and leaves the token usable is worse than none at all: it reports that
-/// the danger has been dealt with.
-///
-/// The suite previously exercised revocation only as a side effect of reuse detection, which revokes a family
-/// on its own initiative. Nothing walked the endpoint a client actually calls.
-/// </remarks>
+// RFC 7009: a 200 that leaves the token usable is worse than no endpoint, so what is asserted is that it stops working.
 public class TokenRevocationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -57,9 +45,8 @@ public class TokenRevocationTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task Revoking_a_token_that_was_never_issued_still_answers_success()
     {
-        // RFC 7009 Section 2.2 requires 200 for a token the server does not recognize. The reason is not
-        // politeness: a distinguishable answer turns the endpoint into an oracle that tells an attacker
-        // whether a guessed token exists, which is the one thing this endpoint must never reveal.
+        // RFC 7009 Section 2.2 requires 200 for a token the server does not recognize: a distinguishable answer would
+        // tell an attacker whether a guessed token exists.
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -104,12 +91,8 @@ public class TokenRevocationTests(TestFactory factory) : TestBase(factory)
         Assert.NotNull(discovery.RevocationEndpoint);
     }
 
-    /// <summary>
-    /// RFC 8414 section 2 reads an omitted <c>revocation_endpoint_auth_methods_supported</c> as client_secret_basic
-    /// alone, which would tell a public client it cannot revoke its tokens. The endpoint authenticates as the token
-    /// endpoint does, so it publishes the same methods, and the assertion algorithms the section requires beside a
-    /// JWT-based one.
-    /// </summary>
+    // RFC 8414 section 2 reads an omitted revocation_endpoint_auth_methods_supported as client_secret_basic alone,
+    // telling a public client it cannot revoke. It requires assertion algorithms beside a JWT-based method.
     [Fact]
     public async Task Discovery_names_the_methods_the_revocation_endpoint_accepts()
     {
@@ -124,10 +107,7 @@ public class TokenRevocationTests(TestFactory factory) : TestBase(factory)
             Strings(document, ConfigurationResponse.Parameters.RevocationEndpointAuthSigningAlgValuesSupported));
     }
 
-    /// <summary>
-    /// The introspection endpoint refuses a client authenticating with none, so it publishes every method of the
-    /// token endpoint but that one.
-    /// </summary>
+    // Introspection refuses a client authenticating with none, so it publishes every other token endpoint method.
     [Fact]
     public async Task Discovery_names_the_methods_the_introspection_endpoint_accepts()
     {

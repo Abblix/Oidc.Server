@@ -15,31 +15,17 @@ using Xunit;
 
 namespace Abblix.Jwt.Azure.UnitTests;
 
-/// <summary>
-/// Verifies what is specific to <c>AddAzureCustodian</c>: the vault client is registered as the custodian, and the
-/// placement call chained onto it installs the key provider. What the placement call itself enforces is custodian-agnostic
-/// and lives in the core's own wiring tests.
-/// </summary>
 public class AddAzureCustodianTests
 {
     private static void AddCustodian(IServiceCollection services)
     {
-        // The placement call composes onto the in-process crypto backends, so they must be registered first - the same
-        // order a host follows via AddOidcServices, which also brings logging the custodian now takes.
+        // The placement call composes onto the in-process crypto backends, so they are registered first.
         services.AddLogging();
         services.AddJsonWebTokens();
 
         services.AddAzureCustodian(options => options.KeyVaultUri = new Uri("https://contoso.vault.azure.net/"));
     }
 
-    /// <summary>
-    /// What this package is responsible for: the vault client is what answers as the custodian.
-    /// </summary>
-    /// <remarks>
-    /// What is then done with that custodian - which key provider a placement call installs, and what guards a
-    /// missing one - belongs to whoever consumes the keys, and is covered once in that consumer's own tests
-    /// rather than repeated in every backend package.
-    /// </remarks>
     [Fact]
     public void RegistersTheVaultClientAsTheCustodian()
     {
@@ -66,9 +52,8 @@ public class AddAzureCustodianTests
 
         using var provider = services.BuildServiceProvider();
 
-        // required guards a `new` the compiler sees, but the options binder builds this by reflection, so an
-        // unset URI arrives null. ValidateOnStart is suppressed in the test host; the lazy check fires here on
-        // first .Value access, and names the option so the mistake is diagnosable.
+        // The options binder builds by reflection, past required, so an unset URI arrives null. No host is
+        // started here, so the check fires on first .Value access rather than through ValidateOnStart.
         var error = Assert.Throws<OptionsValidationException>(
             () => provider.GetRequiredService<IOptions<AzureKeyVaultOptions>>().Value);
 
@@ -82,8 +67,6 @@ public class AddAzureCustodianTests
         services.AddJsonWebTokens();
         services.AddAzureCustodian(options => options.KeyVaultUri = new Uri("https://contoso.vault.azure.net/"));
 
-        // Reached through the JWT layer's ring registration rather than the server's placement call: this
-        // package no longer depends on the server, and this is the path any other consumer takes.
         services
             .AddKeyRing(new MintedKeys { KeyEncryptionKeyName = "oidc-kek" })
 
@@ -100,16 +83,8 @@ public class AddAzureCustodianTests
         Assert.Contains("ServiceUri", error.Message);
     }
 
-    /// <summary>
-    /// The published name is what a host configures the ring's transport through - a resilience pipeline, a proxy -
-    /// so what it names must be the client the ring registration builds.
-    /// </summary>
-    /// <remarks>
-    /// Asserted on the handler chain rather than by making the ring load: the store authenticates through a
-    /// credential of its own, which does not travel over this client, so driving a real load would reach for a
-    /// token over the network. Registration and consumption of this name sit in one method, so what a wider test
-    /// would add is the compiler's job here.
-    /// </remarks>
+    // Asserted on the handler chain: the store's credential does not travel over this client, so driving a
+    // real load would reach for a token over the network.
     [Fact]
     public void HostConfiguration_ByPublishedName_ReachesTheRingClient()
     {
@@ -134,10 +109,6 @@ public class AddAzureCustodianTests
         Assert.Contains(Chain(handler), link => link is HostHandler);
     }
 
-    /// <summary>
-    /// The shortest path a host has to resilience on this package's clients: one call naming none of them, which
-    /// must cover the typed vault client and the named ring client alike.
-    /// </summary>
     [Theory]
     [InlineData(AzureKeyVaultTransport.HttpClientName)]
     [InlineData(AzureKeyRingTransport.HttpClientName)]
@@ -147,7 +118,6 @@ public class AddAzureCustodianTests
         services.AddLogging();
         services.AddJsonWebTokens();
 
-        // The whole of what a host writes, naming nothing this library owns.
         services.ConfigureHttpClientDefaults(builder => builder.AddResilienceOfATypicalHost());
 
         services.AddAzureCustodian(options => options.KeyVaultUri = new Uri("https://contoso.vault.azure.net/"));
@@ -180,6 +150,5 @@ public class AddAzureCustodianTests
         }
     }
 
-    /// <summary>Stands in for whatever a host chains onto the client - a resilience pipeline, a proxy.</summary>
     private sealed class HostHandler : DelegatingHandler;
 }

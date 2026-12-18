@@ -12,15 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests;
 
-/// <summary>
-/// The startup refusal that fires when an application carries both OIDC transport adapters.
-/// </summary>
-/// <remarks>
-/// Both adapters map the same paths, and the routing error the first request would meet names neither package,
-/// which is what this guard is for. The assembly decision runs over a supplied list rather than the ambient
-/// AppDomain, because loading the other adapter into this process is irreversible and would then trip every
-/// test that maps endpoints.
-/// </remarks>
+// The adapter list is supplied rather than read from the AppDomain: loading the other adapter here is
+// irreversible and would trip every test that maps endpoints.
 public class TransportAdapterConflictTests
 {
     private const string Message = "remove one of the two packages";
@@ -40,11 +33,8 @@ public class TransportAdapterConflictTests
         Assert.Equal(Message, exception.Message);
     }
 
-    /// <summary>
-    /// Nothing but the named adapter may trip the guard. A name that merely starts or ends the same way
-    /// belongs to a different assembly, and refusing over one would be the worse failure: a host that has done
-    /// nothing wrong, told to remove a package it does not reference.
-    /// </summary>
+    // A name merely starting or ending the same way is another assembly: refusing over it would fail a host that
+    // has done nothing wrong.
     [Theory]
     [InlineData("Abblix.Oidc.Server")]
     [InlineData("Abblix.Oidc.Server.MinimalApi")]
@@ -61,11 +51,7 @@ public class TransportAdapterConflictTests
         Assert.Null(exception);
     }
 
-    /// <summary>
-    /// The registration signal, which is what each adapter checks when the other one's registration ran first.
-    /// A contract declared in this test assembly stands in for one an adapter would register, and the guard is
-    /// pointed at this assembly's name.
-    /// </summary>
+    // The contract declared here stands in for one an adapter registers, with the guard pointed at this assembly.
     [Fact]
     public void An_application_that_registered_the_other_adapter_is_refused()
     {
@@ -78,10 +64,6 @@ public class TransportAdapterConflictTests
         Assert.Equal(Message, exception.Message);
     }
 
-    /// <summary>
-    /// A collection holding nothing from the other adapter is left alone - the case that must never be
-    /// refused, since it is what every single-adapter host looks like.
-    /// </summary>
     [Fact]
     public void An_application_without_the_other_adapter_registered_starts()
     {
@@ -96,7 +78,6 @@ public class TransportAdapterConflictTests
 
     private static string ThisAssemblyName => typeof(IAdapterContract).Assembly.GetName().Name!;
 
-    /// <summary>A stand-in for a contract one of the adapters would register.</summary>
     private interface IAdapterContract;
 
     private sealed class AdapterContract : IAdapterContract;

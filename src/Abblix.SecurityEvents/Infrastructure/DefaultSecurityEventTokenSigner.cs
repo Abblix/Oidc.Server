@@ -35,16 +35,8 @@ public sealed class DefaultSecurityEventTokenSigner(
     {
         var signingKey = await signingKeySource(cancellationToken);
 
-        // Refused here rather than left to the key, because the core's rule for a key that names no
-        // algorithm and a header that names none either is to fall through to "none" - which would emit
-        // an event stating nothing about who issued it. A key whose algorithm this deployment did not
-        // allow is the same failure with a name on it: the host configured a policy and a key that
-        // disagree, and the honest moment to say so is before a receiver has to.
-        // The same value the core will resolve, computed here so it can be judged before anything is
-        // signed. The core's rule after its own two refusals - a header and a key naming different
-        // algorithms, and a header saying "none" with a key present - is exactly this expression, so
-        // nothing is written back: doing so would agree with the core at the cost of making both of
-        // those refusals unreachable, and neither of them is ours to remove.
+        // Refused here, or the core would sign "none" when neither key nor header names an algorithm. Not written
+        // back, or the core's own mismatch refusals could not fire.
         if ((signingKey.Algorithm ?? token.Token.Header.Algorithm) is not { } algorithm ||
             !Array.Exists(allowedAlgorithms, allowed => allowed == algorithm))
         {

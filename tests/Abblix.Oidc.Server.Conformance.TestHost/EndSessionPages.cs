@@ -17,16 +17,8 @@ using EndSessionRequest = Abblix.Oidc.Server.Model.EndSessionRequest;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// The two logout pages the server leaves to its host: asking the end user to confirm a logout no client vouched for,
-/// and telling them they are signed out when no client asked to be returned to.
-/// </summary>
-/// <remarks>
-/// The confirmation page sends the request back as it came, with the value the server issued for it, which is how
-/// the server learns the end user agreed. Every other answer is the library's own. Each transport adapter answers
-/// with its own result type, so each host derives these pages for its adapter and says how a page becomes a result.
-/// </remarks>
-/// <typeparam name="TResult">The result type of the host's transport adapter.</typeparam>
+// The confirmation page posts the request back with the value the server issued for it, which is how the server
+// learns the end user agreed.
 public abstract class EndSessionPages<TResult>(
     IEndSessionResponseFormatter<TResult> inner,
     IOidcEndpointResolver endpointResolver) : IEndSessionResponseFormatter<TResult>
@@ -91,7 +83,5 @@ public abstract class EndSessionPages<TResult>(
         </html>
         """;
 
-    /// <summary>The adapter's result carrying an HTML page.</summary>
-    /// <param name="content">The page.</param>
     protected abstract TResult Html(string content);
 }

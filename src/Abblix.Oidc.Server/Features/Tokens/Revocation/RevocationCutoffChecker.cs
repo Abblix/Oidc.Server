@@ -90,9 +90,8 @@ public partial class RevocationCutoffChecker(
         var (resolved, subject) = await TryResolveSubjectAsync(tenant, clients, payload);
         if (!resolved)
         {
-            // The subject could not be recovered, so whether a cutoff covers this token is unknown - and a
-            // revocation control that cannot evaluate its input must not answer "not revoked". The sibling
-            // call sites of ConvertBack refuse on the same input for the same reason.
+            // Whether a cutoff covers this token is unknown, and a revocation control that cannot evaluate its input must
+            // not answer "not revoked".
             LogSubjectCouldNotBeResolved(payload.NamedClientId());
             return new JwtValidationError(
                 JwtError.TokenRevoked,
@@ -121,14 +120,8 @@ public partial class RevocationCutoffChecker(
     /// <inheritdoc />
     public async Task<bool> IsSessionRefusedAsync(TenantDefinition tenant, AuthSession session)
     {
-        // The subject here is the one a host would revoke, with no pseudonym to open: pairwise conversion
-        // happens later, in the token services, against the client the token is being minted for. So this
-        // side needs neither the client lookup nor ConvertBack, and has none of their failure modes.
-        // A cutoff at one client is not asked here: the session serves the end user's other clients too, and
-        // the client itself is reached again only through a new authorization, which asks for consent anew.
-        // Session first, then subject, matching the order the token side asks in. The boolean is the same
-        // either way, but the scope is what the log line names, so a principal caught by both would
-        // otherwise be reported differently depending on which door it came through.
+        // No pseudonym to open here, and a per-client cutoff is not asked, as the session serves other clients.
+        // Session before subject, as on the token side, so the log names the same scope.
         if (await IsBeforeCutoffAsync(
                 tenant,
                 RevocationScope.Session, session.SessionId, session.AuthenticationTime, TimeSpan.Zero))
@@ -149,9 +142,8 @@ public partial class RevocationCutoffChecker(
     /// <inheritdoc />
     public async Task<bool> IsGrantRefusedAtItsClientAsync(TenantDefinition tenant, AuthorizedGrant grant)
     {
-        // The token side's tolerance, unlike the session side: a grant approved on a node whose clock runs ahead
-        // of the one that wrote the cutoff would otherwise pass and found a refresh family outliving it, while the
-        // tokens a grant approved inside the window mints are refused by the token side all the same
+        // The token side's clock tolerance: a grant approved on a node running ahead of the cutoff's writer would
+        // otherwise found a refresh family outliving it.
         var authorizedAt = grant.AuthorizedAt ?? grant.AuthSession.AuthenticationTime;
         var principal = RevocationPrincipal.ClientSubject(grant.Context.ClientId, grant.AuthSession.Subject);
         if (!await IsBeforeCutoffAsync(tenant, RevocationScope.ClientSubject, principal, authorizedAt, Skew))
@@ -197,15 +189,13 @@ public partial class RevocationCutoffChecker(
         IClientInfoProvider clients,
         JsonWebTokenPayload payload)
     {
-        // The client whose sector sealed the subject, which the payload names, rather than the client the token belongs
-        // to: a registration access token belongs to the client its subject names, and that subject is a client
-        // identifier no sector sealed
+        // The subject was sealed for the client the payload names; a registration access token's subject is a client id
+        // no sector sealed.
         if (payload.Subject is not { Length: > 0 } subject || payload.NamedClientId() is not { Length: > 0 } clientId)
             return (true, payload.Subject);
 
-        // A client_id names a client, so a token whose client is gone is refused. An azp or an audience is a client
-        // on an ID token but may be a resource or this server's own address on another token, so one that names no
-        // existing client leaves the subject as it is.
+        // A client_id names a client, so one that is gone refuses; an azp or audience may name a resource, so an
+        // unknown one leaves the subject as it is.
         if (!(await clients.FindClientAsync(tenant, clientId)).TryGetSuccess(out var clientInfo))
             return payload.ClientId is { Length: > 0 } ? (false, null) : (true, subject);
 
@@ -214,9 +204,7 @@ public partial class RevocationCutoffChecker(
 
         try
         {
-            // Throws rather than answering null when pairwise identifiers are not configured at all, which a
-            // client registered as pairwise can still reach by presenting an assertion it never received a
-            // token for. Same unknown, same answer.
+            // Throws when pairwise is not configured, which a pairwise client reaches with an assertion; same answer.
             return subjectTypeConverter.ConvertBack(tenant, subject, clientInfo) is { } realSubject
                 ? (true, realSubject)
                 : (false, null);

@@ -99,10 +99,8 @@ public sealed class LogoutTokenValidator(
                         ?? throw new LogoutTokenValidationException(
                             "The Logout Token carries no expiry, so there is no window to remember it for.");
 
-        // Remembered for as long as the token can still be ACCEPTED, which is past its own expiry:
-        // the profile allows the same clock tolerance here that it allows an issue time, because
-        // the receiver's clock is not the provider's. Reserving until "exp" alone would forget the
-        // token while it is still being let in, and every replay inside that window would succeed.
+        // Remembered while still acceptable, past exp by the clock tolerance: until exp alone, a replay in that window
+        // would succeed.
         var rememberUntil = expiresAt + options.IssuedAtTolerance;
 
         if (!await replayCache.TryReserveAsync(

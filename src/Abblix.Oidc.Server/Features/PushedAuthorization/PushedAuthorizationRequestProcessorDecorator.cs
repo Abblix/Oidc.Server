@@ -20,9 +20,12 @@ namespace Abblix.Oidc.Server.Features.PushedAuthorization;
 /// authorization request processor. Once processing yields a terminal success - an authorization code or
 /// token has been minted - the <c>request_uri</c> is removed from storage so it cannot be replayed within
 /// its remaining time-to-live. Interactive continuations (login, consent, account selection) leave it in
-/// place so the user agent can re-enter the authorization endpoint with the same <c>request_uri</c>, except
-/// the one a request came back with from the login or account-creation page, which it is done with. A success
-/// also ends the flow, under the <c>request_uri</c> it began with, for as long as a page stored then can be
+/// place so the user agent can re-enter the authorization endpoint with the same <c>request_uri</c>. Once the server
+/// has stamped the request for a page (<c>AuthorizationRequest.Prompted</c>) - every login or account-creation page
+/// the session selection sends it to, and an account selection or consent page the request asks for - each
+/// <c>request_uri</c> it comes back with is consumed on its first return, from that page and from every page after
+/// it, consent and interaction pages included. A success also ends the flow,
+/// under the <c>request_uri</c> it began with, for as long as a page stored then can be
 /// presented, so the other pages of the flow are refused, and a page whose flow another page ended first is answered
 /// with an error.
 /// </summary>
@@ -42,7 +45,7 @@ public class PushedAuthorizationRequestProcessorDecorator(
     /// <summary>
     /// Delegates to the wrapped processor and consumes the <c>request_uri</c> values the request is done with: on a
     /// successful authentication the one it came by and the one it was first fetched under, and on any answer the
-    /// one it came back with from a page its prompt sent the end user to.
+    /// one it came back with from a page the server stamped the request for (<c>AuthorizationRequest.Prompted</c>).
     /// </summary>
     /// <param name="tenant">The tenant the request is served at.</param>
     /// <param name="request">The validated authorization request to process.</param>
@@ -52,12 +55,8 @@ public class PushedAuthorizationRequestProcessorDecorator(
     {
         var response = await EndFlowAsync(tenant, request, await inner.ProcessAsync(tenant, request));
 
-        // PushedRequestFetcher carries the URN forward onto the resolved request (surfaced as
-        // ValidAuthorizationRequest.RequestUri) and deliberately does not consume on fetch, so multi-step UI re-reads
-        // the same URN until a code or token is issued here. A request coming back from a page its prompt sent the
-        // end user to is done with the request_uri it came back with whatever it is answered: a next page
-        // gets a request_uri of its own, and this one would let the end user's browser come back past signing in
-        // until it expires.
+        // The URN is not consumed on fetch, so UI steps can re-read it. A request back from a stamped page spends it:
+        // the next page gets its own, and this one would let a browser skip signing in.
         if ((response is SuccessfullyAuthenticated || request.Model.Prompted is { Count: > 0 }) &&
             request.RequestUri is { } requestUri &&
             requestUri.OriginalString.StartsWith(RequestUrn.Prefix))
@@ -65,10 +64,8 @@ public class PushedAuthorizationRequestProcessorDecorator(
             await authorizationRequestStorage.TryGetAsync(tenant, requestUri, shouldRemove: true);
         }
 
-        // The URN the request was first fetched under - usually the one the client pushed - outlives the pages the
-        // request went through, and is done with once a code or token is issued. So are the pages it led to that the
-        // code did not come by, as a refresh of one made: each carries this URN, and PushedRequestFetcher refuses
-        // them by the record of the ended flow.
+        // The originally pushed URN is spent once a code or token is issued; other pages it led to carry it too and are
+        // refused by the ended flow's record.
         if (response is SuccessfullyAuthenticated &&
             request.Model.OriginRequestUri is { } originRequestUri &&
             originRequestUri != request.RequestUri)

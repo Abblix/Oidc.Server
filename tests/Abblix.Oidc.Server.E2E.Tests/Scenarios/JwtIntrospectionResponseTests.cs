@@ -19,12 +19,7 @@ using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// JWT Response for OAuth Token Introspection (RFC 9701). A client registered with
-/// <c>introspection_signed_response_alg</c> that introspects a token with
-/// <c>Accept: application/token-introspection+jwt</c> receives the RFC 7662 response wrapped in a signed JWT under
-/// the <c>token_introspection</c> claim; otherwise it receives the plain JSON document.
-/// </summary>
+// RFC 9701, JWT Response for OAuth Token Introspection
 public class JwtIntrospectionResponseTests(TestFactory factory) : TestBase(factory)
 {
     private const string IntrospectionJwtMediaType = MediaTypes.TokenIntrospectionJwt;
@@ -52,8 +47,7 @@ public class JwtIntrospectionResponseTests(TestFactory factory) : TestBase(facto
             discovery.Issuer.AbsoluteUri.TrimEnd('/'),
             payload[IanaClaimTypes.Iss]!.GetValue<string>().TrimEnd('/'));
 
-        // The RFC 7662 response is carried under the token_introspection claim and reports the token as active.
-        // RFC 7662 section 2.2 types active as a JSON boolean, so the assertion reads it as bool.
+        // RFC 7662 section 2.2 types active as a JSON boolean, so it is read as bool.
         var introspection = payload[IanaClaimTypes.TokenIntrospection]!.AsObject();
         Assert.True(introspection[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
     }
@@ -77,10 +71,7 @@ public class JwtIntrospectionResponseTests(TestFactory factory) : TestBase(facto
         Assert.True(body[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
     }
 
-    /// <summary>
-    /// RFC 9701 section 6: introspection_signed_response_alg is OPTIONAL and "The default, if omitted, is RS256". A
-    /// client that registered none and Accepts the +jwt media type gets a JWT signed RS256.
-    /// </summary>
+    // RFC 9701 section 6: introspection_signed_response_alg is OPTIONAL and "The default, if omitted, is RS256".
     [Fact]
     public async Task Introspection_with_jwt_accept_signs_rs256_for_a_client_that_registered_no_algorithm()
     {
@@ -102,11 +93,7 @@ public class JwtIntrospectionResponseTests(TestFactory factory) : TestBase(facto
             .GetValue<bool>());
     }
 
-    /// <summary>
-    /// RFC 9701 section 5: the server "MUST refuse to serve introspection requests that don't authenticate the caller
-    /// and return an HTTP status code 400". A request naming a client and carrying no credential of it is answered
-    /// 400 with invalid_client, which RFC 6749 section 5.2 defines for "no client authentication included".
-    /// </summary>
+    // RFC 9701 section 5 requires 400 for an unauthenticated caller; RFC 6749 section 5.2 names it invalid_client.
     [Fact]
     public async Task Introspection_without_client_authentication_is_answered_400()
     {
@@ -131,10 +118,7 @@ public class JwtIntrospectionResponseTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidClient, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// RFC 7662 section 2.3: a caller whose client credential "is invalid" is answered "HTTP 401 (Unauthorized) as
-    /// described in Section 5.2 of OAuth 2.0", so a wrong secret stays a 401, unlike a missing one.
-    /// </summary>
+    // RFC 7662 section 2.3: a credential that "is invalid" is answered 401, unlike a missing one.
     [Fact]
     public async Task Introspection_with_a_wrong_client_secret_is_answered_401()
     {
@@ -148,11 +132,7 @@ public class JwtIntrospectionResponseTests(TestFactory factory) : TestBase(facto
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    /// <summary>
-    /// A registered introspection algorithm no signing key of the server produces (ES256 at a server holding an RSA
-    /// key alone) makes the JWT a representation the server cannot supply: RFC 9110 section 15.5.7, 406 Not
-    /// Acceptable, rather than a server error.
-    /// </summary>
+    // The server holds an RSA key only, so ES256 cannot be produced: 406 (RFC 9110 section 15.5.7), not a server error.
     [Fact]
     public async Task Introspection_with_a_registered_algorithm_no_key_produces_is_answered_406()
     {

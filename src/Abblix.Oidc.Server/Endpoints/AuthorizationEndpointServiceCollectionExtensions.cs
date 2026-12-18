@@ -52,9 +52,7 @@ public static class AuthorizationEndpointServiceCollectionExtensions
         services.TryAddSingleton<IConsentConstraintEnforcer, ConsentConstraintEnforcer>();
         services.TryAddScoped<IAuthorizationRequestProcessor, AuthorizationRequestProcessor>();
 
-        // Single-use PAR (RFC 9126 section 7.3): decorate the processor so a pushed request_uri is consumed once a
-        // terminal success has minted a code or token. Mirrors the session-management decorator and stacks
-        // with it; both act independently on a SuccessfullyAuthenticated outcome.
+        // Single-use PAR (RFC 9126 section 7.3): the request_uri is consumed once a code or token is issued.
         services.Decorate<IAuthorizationRequestProcessor, PushedAuthorizationRequestProcessorDecorator>();
         services.AddTelemetryDecorator<IAuthorizationRequestProcessor, ObservedAuthorizationRequestProcessor>();
 
@@ -62,21 +60,14 @@ public static class AuthorizationEndpointServiceCollectionExtensions
         // runs from the handler after the full processing chain. Scoped: it reads per-request issuer state.
         services.TryAddScoped<IAuthorizationResponseEncoder, AuthorizationResponseEncoder>();
 
-        // Authorization Code Flow is registered by default. Implicit / Hybrid Flow components
-        // (token, id_token response processors) are registered only when the host calls
-        // EnableImplicitFlow(); without that call those response types are not in the DI graph
-        // and the authorization endpoint rejects them per OAuth 2.1 (draft) deprecation guidance.
+        // Only the code flow is registered here; without EnableImplicitFlow() the implicit and hybrid response types
+        // are not in the container (OAuth 2.1 deprecates them).
         services.AddAuthorizationResponseProcessor<AuthorizationCodeBuilder>();
 
-        // Each registered IAuthorizationResponseBuilder now contributes its own grant types directly to the
-        // IGrantTypeInformer set, so the IGrantTypeInformer chain stays Singleton-friendly
-        // (every contributor is Singleton - no captive-dep risk for Singleton consumers).
-        // TryAddAlias keeps the host-first contract on this seam (issue #226).
+        // TryAddAlias keeps a host's own handler.
         services.TryAddAlias<IAuthorizationHandler, AuthorizationHandler>();
 
-        // The decorator records the tokens the endpoint hands out, naming the end user by a fingerprint. The common
-        // services register the same singleton; added here too, idempotently, because this method is public and a
-        // host may call it on its own
+        // The decorator fingerprints end users; added here too because this method is public and may be called alone.
         services.TryAddSingleton<CredentialFingerprints>();
         return services.AddTelemetryDecorator<IAuthorizationHandler, ObservedAuthorizationHandler>();
     }
@@ -91,17 +82,14 @@ public static class AuthorizationEndpointServiceCollectionExtensions
     /// <returns>The updated IServiceCollection with the added authorization request fetchers.</returns>
     public static IServiceCollection AddAuthorizationRequestFetchers(this IServiceCollection services)
     {
-        // Add a JSON object binder as a singleton
         services.TryAddSingleton<IJsonObjectBinder, JsonSerializationBinder>();
 
-        // Add individual authorization request fetchers as enumerable strategy set
         services.TryAddEnumerable([
             ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, PushedRequestFetcher>(),
             ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, RequestUriFetcher>(),
             ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, Authorization.RequestFetching.RequestObjectFetchAdapter>()
         ]);
 
-        // Compose the individual fetchers into a composite fetcher
         return services
             .Compose<IAuthorizationRequestFetcher, CompositeRequestFetcher>();
     }
@@ -126,9 +114,7 @@ public static class AuthorizationEndpointServiceCollectionExtensions
         ServiceLifetime lifetime = ServiceLifetime.Singleton)
         where TImpl : class, IAuthorizationResponseBuilder
     {
-        // The IAuthorizationResponseBuilder / IGrantTypeInformer aliases inherit this lifetime
-        // (BuildAliasDescriptor preserves the source lifetime), so a builder with scoped
-        // dependencies registers Scoped and its aliases follow - no captive dependency.
+        // The aliases inherit this lifetime, so a builder with scoped dependencies registers Scoped, not captive.
         services.TryAdd(new ServiceDescriptor(typeof(TImpl), typeof(TImpl), lifetime));
         services.TryAddEnumerableAlias<IAuthorizationResponseBuilder, TImpl>();
         services.TryAddEnumerableAlias<IGrantTypeInformer, TImpl>();

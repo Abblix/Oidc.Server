@@ -21,16 +21,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.RequestFetching;
 
-/// <summary>
-/// The request object passed by reference (RFC 9101 section 5.2).
-/// </summary>
+// The request object passed by reference (RFC 9101 section 5.2).
 public class RequestUriFetcherTests
 {
-    /// <summary>
-    /// RFC 9101 section 5: "client_id REQUIRED. OAuth 2.0 [RFC6749] "client_id". The value MUST match the "request" or
-    /// "request_uri" Request Object's (Section 2.1) "client_id"." A request_uri without a client_id beside it is refused
-    /// with invalid_request before anything is fetched, as a request object passed by value is.
-    /// </summary>
+    // RFC 9101 section 5 makes client_id REQUIRED beside request_uri, so it is refused before any fetch.
     [Fact]
     public async Task ARequestUriWithoutAnOuterClientId_IsAnInvalidRequest()
     {
@@ -47,10 +41,7 @@ public class RequestUriFetcherTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// A request object a client serves as a file may end in a line break, which is not part of the token: it is
-    /// passed on without it.
-    /// </summary>
+    // A request object served as a file may end in a line break, which is not part of the token.
     [Theory]
     [InlineData("\n")]
     [InlineData("\r\n")]

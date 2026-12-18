@@ -12,9 +12,8 @@ namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 
 partial class TokenRevoker
 {
-    // The principal is deliberately absent: it is a subject or a session identifier, and this line is
-    // written on every suspension. What an operator needs from it is that a revocation happened, how far
-    // back it reaches and how long it will hold - the identity is in whatever asked for the revocation.
+    // The principal is absent, being a subject or session id logged on every suspension; who it was is in the
+    // request that asked.
     [LoggerMessage(
         EventId = LogEvents.Revocation.TokenRevoker.CutoffRecorded,
         Level = LogLevel.Information,

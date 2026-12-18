@@ -43,15 +43,12 @@ public static class TransmitterServiceCollectionExtensions
         services.TryAddSingleton<IStreamStore, InMemoryStreamStore>();
         services.TryAddSingleton<IEventOutbox, InMemoryEventOutbox>();
 
-        // Every instance of the application runs the sweep below, so something must decide which
-        // one delivers a given stream. The default reaches only inside this process, which is
-        // right for one instance and named so a deployment reading its own startup log can see
-        // that it is what got wired; the Redis delivery lease is the one that spans instances.
+        // Every instance sweeps, so a lease decides who delivers a stream. The default spans one process; the Redis
+        // delivery lease spans instances.
         services.TryAddSingleton<IDeliveryLease, ProcessLocalDeliveryLease>();
 
-        // The SETs, the streams a receiver creates and the discovery document take the issuer from this one
-        // identity, so they cannot name different issuers - a receiver applying SSF 1.0 Section 7.2.2 would refuse
-        // every token while this side records the POST as delivered.
+        // One identity for SETs, created streams and discovery, or a receiver applying SSF 1.0 section 7.2.2 would
+        // refuse every token.
         services.TryAddSingleton<ITransmitterIdentity, OptionsTransmitterIdentity>();
         services.AddMetrics();
         services.TryAddSingleton<SharedSignalsInstruments>();
@@ -70,14 +67,8 @@ public static class TransmitterServiceCollectionExtensions
         services.TryAddSingleton<StreamManagementService>();
         services.TryAddSingleton<PollEndpointHandler>();
 
-        // A receiver names the address its stream is delivered to, so that address is input from outside. The
-        // policy judges it, and the validating handler puts that judgment on the connection itself - refusing
-        // redirects and connecting only to an address it judged - so a redirect or a DNS rebinding cannot carry a
-        // delivery past the check.
-        // Built here rather than by the container's own constructor selection, which would fill the policy's
-        // optional resolution parameter from any registration of that delegate - and a host that registered one
-        // for something else would silently decide what every delivery address resolves to. A host that means to
-        // replace the resolution registers this policy itself.
+        // A delivery address is outside input, so the handler holds the connection to the policy (no redirects or
+        // rebinding). Built here, or any host registration could fill the resolution delegate.
         services.TryAddSingleton(serviceProvider => new ReceiverAddressPolicy(
             serviceProvider.GetRequiredService<SharedSignalsTransmitterOptions>()));
         services.TryAddTransient<ReceiverAddressValidatingHandler>();
@@ -88,18 +79,8 @@ public static class TransmitterServiceCollectionExtensions
             .ConfigurePrimaryHttpMessageHandler<ReceiverAddressValidatingHandler>();
         services.TryAddSingleton<IPushDeliverySweep, PushDeliverySweep>();
 
-        // Something has to drain the queues, and nothing else does: a host that wires the transmitter
-        // and maps its endpoints watches events pile up with no error anywhere. A deployment driving
-        // passes of its own opts out by setting PushDeliveryInterval to null, and this sweeper carries
-        // no backoff, so leaving both running puts two pacing policies on one queue and the host's
-        // configured ceiling means nothing while the flat one retries beside it.
-        //
-        // The opt-out is read INSIDE the scheduler rather than here, and that is the whole reason it is
-        // registered unconditionally. TryAddSingleton above lets a host's own options instance win -
-        // which the parameter documentation promises - so the argument and the container are two
-        // sources for one fact. Deciding here would judge by the argument while every other reader saw
-        // the host's, and the disagreement is silent in both directions: no sweeper where the host
-        // configured one, or a sweeper the host opted out of.
+        // Without a sweeper events pile up silently. A null interval opts out, read in the scheduler, as a host's own
+        // options instance may differ from the argument.
         services.AddHostedService<PushDeliveryScheduler>();
 
         return services;

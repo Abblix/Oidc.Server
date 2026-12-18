@@ -45,10 +45,8 @@ public class EndSessionResponseFormatterDecorator(
     {
         var result = await inner.FormatResponseAsync(request, response);
 
-        // Only where the session actually ended. The cookie is how a client's own page reads whether somebody is
-        // still signed in, so deleting it for an answer that merely asks the end user would tell every watching
-        // client that the session is over while it is still live, and a question the end user declines would
-        // leave them signed in with nothing saying so.
+        // Only where the session actually ended: clients read this cookie to tell whether someone is signed in, and an
+        // unanswered logout question leaves the session live.
         if (sessionManagementService.Enabled && response.TryGetSuccess(out var succeeded) && succeeded is EndSessionSuccess)
         {
             // Written only to be removed, so it is given no expiry

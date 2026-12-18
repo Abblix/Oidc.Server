@@ -10,14 +10,9 @@ using System.Collections.Generic;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <summary>
-/// What the <see cref="HostLimiter"/> instances of one container were handed.
-/// </summary>
 public sealed class HostLimiterLog
 {
-    /// <summary>How many limiters were built.</summary>
     public int Built { get; set; }
 
-    /// <summary>Every resource a permit was asked for.</summary>
     public List<string> Seen { get; } = [];
 }

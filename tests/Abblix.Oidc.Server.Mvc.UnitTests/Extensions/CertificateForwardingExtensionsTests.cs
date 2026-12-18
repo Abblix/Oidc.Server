@@ -15,26 +15,11 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Extensions;
 
-/// <summary>
-/// Tests the header converter registered by
-/// <see cref="CertificateForwardingExtensions.AddMtlsCertificateForwarding"/>.
-/// </summary>
-/// <remarks>
-/// This converter turns a header written by a reverse proxy into the client certificate that mTLS client
-/// authentication then treats as the client's identity. Two failures matter and neither is cosmetic: producing
-/// a certificate other than the one the header carried would authenticate the wrong client, and failing to
-/// parse a shape a real proxy emits would lock a correctly configured client out.
-///
-/// The converter is exercised through the options the extension registers rather than as a private function,
-/// because what the middleware calls is what is registered, and testing a copy proves nothing about it.
-/// </remarks>
+// The header's certificate becomes the mTLS client identity, so a different one would authenticate the wrong
+// client; exercised through the registered options, which are what the middleware calls.
 public class CertificateForwardingExtensionsTests
 {
-    /// <summary>
-    /// Fixed validity window rather than one measured from the clock: the certificate here is a carrier for
-    /// bytes, and nothing under test reads its dates, so a moving window would only add a way to fail on a
-    /// slow machine.
-    /// </summary>
+    // A fixed validity window: nothing reads the dates, and a moving one could only fail on a slow machine.
     private static readonly DateTimeOffset NotBefore = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     private static X509Certificate2 CreateCertificate()
@@ -69,9 +54,7 @@ public class CertificateForwardingExtensionsTests
     [Fact]
     public void A_pem_header_yields_the_very_certificate_it_carried()
     {
-        // nginx with ssl_client_escaped_cert emits PEM. Comparing thumbprints rather than merely asserting
-        // that something parsed is the point: a converter returning a different certificate authenticates a
-        // different client.
+        // Thumbprints are compared, since a different certificate would authenticate a different client.
         using var certificate = CreateCertificate();
 
         var parsed = ConverterOf()(certificate.ExportCertificatePem());
@@ -99,6 +82,18 @@ public class CertificateForwardingExtensionsTests
         using var certificate = CreateCertificate();
 
         var parsed = ConverterOf()(Uri.EscapeDataString(Convert.ToBase64String(certificate.RawData)));
+
+        Assert.NotNull(parsed);
+        Assert.Equal(certificate.Thumbprint, parsed.Thumbprint);
+    }
+
+    [Fact]
+    public void A_url_encoded_pem_header_yields_the_very_certificate_it_carried()
+    {
+        // nginx ssl_client_escaped_cert percent-encodes the PEM, so the BEGIN marker has %20 for its space.
+        using var certificate = CreateCertificate();
+
+        var parsed = ConverterOf()(Uri.EscapeDataString(certificate.ExportCertificatePem()));
 
         Assert.NotNull(parsed);
         Assert.Equal(certificate.Thumbprint, parsed.Thumbprint);

@@ -77,11 +77,8 @@ internal class CompositeClientAuthenticator(params IClientAuthenticator[] client
 		if (presented.Count > 1)
 			return ClientAuthenticationFailures.MoreThanOneMethod;
 
-		// A presented credential is answered by the authenticators reading it alone. The none one reads nothing and
-		// would serve a public client on its client_id over the refusal of the credential it did present, while
-		// OpenID Connect Core 1.0 section 9 gives none only to "a Public Client with no Client Secret or other
-		// authentication mechanism" and RFC 6749 section 5.2 answers an "unsupported authentication method" with
-		// invalid_client
+		// A presented credential is judged by authenticators reading it alone: "none" would serve a public client over
+		// a refused credential (OpenID Connect Core 1.0 section 9, RFC 6749 section 5.2).
 		var asked = presented.Count > 0 ? readingIt.ToArray() : clientAuthenticators;
 
 		OidcError? refused = null;

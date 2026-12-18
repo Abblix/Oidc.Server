@@ -9,10 +9,16 @@ namespace Abblix.Jwt;
 
 /// <summary>
 /// A factory for creating JsonWebKey objects for various cryptographic key types.
-/// Supports RSA, Elliptic Curve, and symmetric (HMAC) keys for JWT operations.
+/// Supports RSA, elliptic curve, ML-DSA and symmetric (HMAC) keys for JWT operations.
 /// </summary>
 public static class JsonWebKeyFactory
 {
+    /// <summary>Generates an ML-DSA signing key whose ID is its RFC 9964 thumbprint.</summary>
+    /// <param name="algorithm">ML-DSA-44, ML-DSA-65, or ML-DSA-87.</param>
+    /// <exception cref="ArgumentException">The algorithm is not one of the three ML-DSA parameter sets.</exception>
+    /// <exception cref="PlatformNotSupportedException">The runtime cannot generate ML-DSA keys.</exception>
+    public static AlgorithmKeyPair CreateMlDsa(string algorithm) => MlDsaKeyFactory.Create(algorithm);
+
     /// <summary>
     /// Creates an RSA JsonWebKey with a specified algorithm.
     /// </summary>

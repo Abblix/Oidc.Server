@@ -14,10 +14,7 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the payloads of the framework's own events - verification (SSF 1.0 Section 8.1.4.1) and
-/// stream-updated (Section 8.1.5) - against the specification's figures.
-/// </summary>
+// SSF 1.0 Sections 8.1.4.1 (verification) and 8.1.5 (stream-updated).
 public class SharedSignalsEventPayloadTests
 {
     [Fact]

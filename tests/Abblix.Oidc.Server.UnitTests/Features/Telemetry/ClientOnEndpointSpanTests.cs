@@ -31,10 +31,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// The client a request is served for is named on the endpoint's span once a stage authenticated or found it, and
-/// only there: never on a stage's span, never on a measurement, and not at all when the stage refused.
-/// </summary>
 public sealed class ClientOnEndpointSpanTests : IDisposable
 {
     private const string ClientId = "client-on-the-span";
@@ -66,10 +62,7 @@ public sealed class ClientOnEndpointSpanTests : IDisposable
         _services.Dispose();
     }
 
-    /// <summary>
-    /// Runs <paramref name="act"/> under a trace of its own, and returns the server's spans of that trace: the source is
-    /// shared by every test in the process, so what this test produced is told apart by its trace.
-    /// </summary>
+    // Every test in the process shares the source, so this test's spans are told apart by their trace
     private async Task<Activity[]> SpansOf(Func<Task> act)
     {
         var trace = ActivityTraceId.CreateRandom();
@@ -79,10 +72,6 @@ public sealed class ClientOnEndpointSpanTests : IDisposable
         return _stopped.Where(span => span.TraceId == trace).ToArray();
     }
 
-    /// <summary>
-    /// Runs <paramref name="stage"/> inside the handling of an endpoint, and returns the endpoint's span and the spans
-    /// of its stages.
-    /// </summary>
     private async Task<(Activity Endpoint, Activity[] Stages)> UnderAnEndpoint<TResult>(Func<Task<TResult>> stage)
     {
         var spans = await SpansOf(() => EndpointObservation.RunAsync(

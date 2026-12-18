@@ -48,9 +48,7 @@ internal sealed class JweDecryption(
         if (keyId.HasValue())
             decryptionKeys = decryptionKeys.Where(key => string.Equals(key.KeyId, keyId, StringComparison.Ordinal));
 
-        // Resolve the content decryptor by 'enc'. The registered set is the allow-list of content
-        // encryption algorithms for incoming JWE - an unregistered 'enc' yields no decryptor and is
-        // rejected outright.
+        // The registered set is the allow-list of content encryption algorithms: an unregistered 'enc' is rejected.
         var contentDecryptor = encryptionAlgorithms.FindContentEncryptionAlgorithm(envelope.EncryptionAlgorithm);
         if (contentDecryptor == null)
             return new JwtValidationError(JwtError.InvalidToken, "Unsupported 'enc' content encryption algorithm in JWE");
@@ -59,11 +57,8 @@ internal sealed class JweDecryption(
         var keysForAnotherAlgorithm = 0;
         await foreach (var key in decryptionKeys.WithCancellation(cancellationToken))
         {
-            // RFC 8725 section 3.1: "each key MUST be used with exactly one algorithm, and this MUST be checked when
-            // the cryptographic operation is performed". A key declaring its 'alg' opens only that algorithm, as on
-            // the JWS side; one declaring none, which RFC 7517 section 4.4 permits, opens what is registered for its
-            // type and accepts its material. Discovery asks the same question of the same keys to say which algorithms
-            // it accepts.
+            // RFC 8725 section 3.1: each key is used with exactly one algorithm. A key declaring no 'alg' (RFC 7517
+            // section 4.4 permits it) opens what is registered for its type and accepts its material.
             if (!encryptionAlgorithms.CanEncrypt(key, algorithm))
             {
                 keysForAnotherAlgorithm++;

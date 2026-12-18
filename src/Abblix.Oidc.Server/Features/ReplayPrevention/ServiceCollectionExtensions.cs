@@ -54,10 +54,8 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton(AlreadyRegistered.Instance);
 
-        // The shared store is one the host registered by now, unless it registered its own under the shared key;
-        // otherwise it is the store over the entity storage, in place of the one a receiver registered by now. A
-        // receiver registering after this finds the unkeyed registration below and adds nothing, so either order ends
-        // with this one store.
+        // The host's own shared store wins; otherwise the entity-storage one replaces a receiver's. Either registration
+        // order ends with this one store.
         services.AddEntityStorage();
         var registered = Abblix.DependencyInjection.ServiceCollectionExtensions.RemoveAll<IReplayCache>(services);
         services.TryAdd(registered is [.., var last] && !ReplayCacheServiceCollectionExtensions.IsDefaultStore(last)
@@ -69,9 +67,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IReplayCache>(
             provider => provider.GetRequiredKeyedService<IReplayCache>(TenantServiceKeys.Shared));
 
-        // Decorated rather than composed in one factory, so this server's policy also reaches a store some other
-        // package registered first, and which of them registered it does not decide whether the server's clock skew
-        // and log events apply. The tenant's form is outermost, so each tenant reserves in a space of its own.
+        // Decorated, so this server's skew and logging reach a store another package registered first. The tenant form
+        // is outermost, giving each tenant a space of its own.
         services.Decorate<IReplayCache, ConfiguredReplayCache>();
         services.TryAddSingleton<ITenantAccessor, AmbientTenantAccessor>();
         services.Decorate<IReplayCache, TenantReplayCache>();

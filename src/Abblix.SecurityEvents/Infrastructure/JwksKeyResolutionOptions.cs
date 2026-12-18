@@ -130,9 +130,7 @@ public sealed class JwksKeyResolutionOptions
     {
         public static readonly IssuerComparer Instance = new();
 
-        // Both halves normalise through the same method, because a comparer whose Equals and
-        // GetHashCode disagree does not fail - it files an entry in one bucket and looks for it in
-        // another, so the map reads as empty for a key that is in it.
+        // One normalisation for both halves: a comparer whose Equals and GetHashCode disagree reads the map as empty.
         public bool Equals(string? x, string? y)
             => string.Equals(
                 x is null ? null : NormaliseIssuer(x),

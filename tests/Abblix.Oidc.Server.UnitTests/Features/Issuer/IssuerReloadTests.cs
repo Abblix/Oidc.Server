@@ -30,11 +30,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Issuer;
 
-/// <summary>
-/// What is built from the issuer's settings - its scopes and resources, and its clients in the reloading store - is
-/// built again when a reload brings other settings, so it never disagrees with the settings read beside it. The
-/// default client store keeps the clients it started with.
-/// </summary>
 public class IssuerReloadTests
 {
     private static readonly Uri Api = new("https://api.example.com");
@@ -102,10 +97,7 @@ public class IssuerReloadTests
     private static RegisteredClient Registration(string clientId, string? name = null, string tokenId = "jti-1")
         => new(new ClientInfo(clientId) { ClientName = name }, tokenId);
 
-    /// <summary>
-    /// A client registered under an id the settings later configure gives way to the configured one: otherwise a
-    /// registrant choosing an id ahead of the administrator would be served in the configured client's place.
-    /// </summary>
+    // Otherwise a registrant who picked the id ahead of the administrator would take the configured client's place.
     [Fact]
     public async Task ARegistrationUnderAnIdAReloadConfigures_GivesWayToTheConfiguredClient()
     {
@@ -118,10 +110,7 @@ public class IssuerReloadTests
         Assert.Equal("configured", (await clients.FindClientAsync("partner-app")).GetSuccess().ClientName);
     }
 
-    /// <summary>
-    /// A registration under an id a reload configures is dropped rather than hidden, so it does not come back once
-    /// the settings let the id go.
-    /// </summary>
+    // Dropped rather than hidden, so it does not come back once the settings let the id go.
     [Fact]
     public async Task ARegistrationUnderAnIdAReloadConfigures_IsDropped()
     {
@@ -152,11 +141,7 @@ public class IssuerReloadTests
         Assert.Equal(LogEvents.ClientInformation.ReloadableClientInfoStorage.RegistrationEvicted, entry.EventId.Id);
     }
 
-    /// <summary>
-    /// A client added under an id the settings configure - as when a registration decided under earlier settings
-    /// lands after a reload that configures its id - is answered as not added and not kept: nothing would evict it
-    /// later, and it would come back once the id leaves the settings.
-    /// </summary>
+    // Kept, it would have nothing to evict it, and would come back once the id leaves the settings.
     [Fact]
     public async Task AClientAddedUnderAConfiguredId_DoesNotComeBackWhenTheIdLeaves()
     {
@@ -178,10 +163,6 @@ public class IssuerReloadTests
         Assert.False((await clients.FindClientAsync("partner-app")).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// An update landing once the settings configure the id of the registration it was decided on is not made, and
-    /// says so: the registration it would replace is gone with the reload.
-    /// </summary>
     [Fact]
     public async Task AnUpdateUnderAnIdAReloadConfigured_IsNotMade()
     {
@@ -201,9 +182,6 @@ public class IssuerReloadTests
         Assert.False((await clients.FindClientAsync("partner-app")).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The settings own the ids they configure, so the store changes nothing under one.
-    /// </summary>
     [Fact]
     public async Task AConfiguredClient_IsNeitherAddedOverNorChangedNorRemoved()
     {
@@ -245,10 +223,6 @@ public class IssuerReloadTests
         Assert.Null(await clients.TryFindRegisteredClientAsync("app"));
     }
 
-    /// <summary>
-    /// A change or removal decided on a registration since rotated changes nothing: of two updates decided on one
-    /// registration only the first lands, and an update or removal racing another comes too late to undo it.
-    /// </summary>
     [Fact]
     public async Task AChangeDecidedOnARotatedRegistration_ChangesNothing()
     {
@@ -266,9 +240,6 @@ public class IssuerReloadTests
         Assert.Equal("jti-2", held?.RegistrationAccessTokenId);
     }
 
-    /// <summary>
-    /// An update landing after the removal it raced does not bring the client back.
-    /// </summary>
     [Fact]
     public async Task AnUpdateAfterARemoval_DoesNotBringTheClientBack()
     {
@@ -292,10 +263,6 @@ public class IssuerReloadTests
         Assert.Equal("first", (await clients.TryFindRegisteredClientAsync("app"))?.ClientInfo.ClientName);
     }
 
-    /// <summary>
-    /// Removing a client registration made no removal of a configured client, so it leaves nothing behind to hide a
-    /// client of that id the settings configure later.
-    /// </summary>
     [Fact]
     public async Task ARemovedRegistration_HidesNoClientAReloadConfigures()
     {
@@ -309,9 +276,6 @@ public class IssuerReloadTests
         Assert.True((await clients.FindClientAsync("app")).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Options a test replaces, as a configuration reload does.
-    /// </summary>
     private sealed class ReloadableOptions(TestIssuer initial) : IOptionsMonitor<TestIssuer>
     {
         public TestIssuer CurrentValue { get; private set; } = initial;
@@ -323,9 +287,6 @@ public class IssuerReloadTests
         public IDisposable? OnChange(Action<TestIssuer, string?> listener) => null;
     }
 
-    /// <summary>
-    /// Records the level and event of each entry.
-    /// </summary>
     private sealed class CapturingLogger<T> : ILogger<T>
     {
         public List<(LogLevel Level, EventId EventId)> Entries { get; } = [];
@@ -340,10 +301,7 @@ public class IssuerReloadTests
             => Entries.Add((logLevel, eventId));
     }
 
-    /// <summary>
-    /// The store asked as a request of the tenant the settings describe at the moment of each call would ask it, so a
-    /// reload of the settings is a change of the tenant's definition.
-    /// </summary>
+    // Asks as a request of the tenant the settings describe at each call, so a reload changes the tenant.
     private sealed class ReloadedTenantClients(ReloadableClientInfoStorage store, IOptionsMonitor<TestIssuer> options)
     {
         private TenantDefinition Tenant => options.CurrentValue.ToTenant();

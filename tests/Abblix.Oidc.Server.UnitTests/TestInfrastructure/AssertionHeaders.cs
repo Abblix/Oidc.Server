@@ -13,21 +13,13 @@ using Abblix.Jwt;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// Client assertions shaped only as far as an authenticator reads one before validating it: the algorithm the header
-/// names, and whether it is a JWE.
-/// </summary>
+// Shaped only as far as an authenticator reads an assertion before validating it: the header algorithm and JWE-ness
 public static class AssertionHeaders
 {
-    /// <summary>The form of an assertion a test presents.</summary>
     public const string Unreadable = "unreadable";
 
-    /// <summary>The form of an assertion a test presents: a compact JWE.</summary>
     public const string Encrypted = "encrypted";
 
-    /// <summary>
-    /// An assertion whose header names <paramref name="form"/> as its algorithm, or one of the forms above.
-    /// </summary>
     public static string Assertion(string form) => form switch
     {
         Unreadable => "not-base64!.payload.signature",

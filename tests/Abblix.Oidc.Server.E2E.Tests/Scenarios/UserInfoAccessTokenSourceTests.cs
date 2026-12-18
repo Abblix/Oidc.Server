@@ -15,12 +15,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 5.1: "resource servers MUST ignore access tokens in a URI query
-/// parameter". The userinfo endpoint reads the access token from the Authorization header or the form-encoded body
-/// (sections 5.1.1 and 5.1.2) and never from the query, so a token there neither authenticates the request nor counts
-/// as a second method beside another. Driven through both hosts.
-/// </summary>
+// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 5.1: "resource servers MUST ignore access tokens in a URI query
+// parameter", so a token there neither authenticates nor counts as a second method (sections 5.1.1 and 5.1.2).
 public class UserInfoAccessTokenSourceTests(TestFactory factory) : TestBase(factory)
 {
     private async Task<(HttpClient Client, Uri Endpoint, string AccessToken)> ObtainAccessTokenAsync()
@@ -37,10 +33,7 @@ public class UserInfoAccessTokenSourceTests(TestFactory factory) : TestBase(fact
     private static FormUrlEncodedContent TokenInForm(string accessToken)
         => new(new Dictionary<string, string> { [UserInfoRequest.Parameters.AccessToken] = accessToken });
 
-    /// <summary>
-    /// A token in the query alone is ignored, so the request carries no token, which RFC 6750 section 3.1 answers with
-    /// 401 and a bare Bearer challenge, no error code.
-    /// </summary>
+    // RFC 6750 section 3.1 answers a request with no token 401 and a bare Bearer challenge, no error code.
     [Fact]
     public async Task A_token_in_the_query_alone_is_answered_as_no_token()
     {
@@ -63,10 +56,6 @@ public class UserInfoAccessTokenSourceTests(TestFactory factory) : TestBase(fact
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// A token in the query beside one in the body or the header is ignored, so the request presents one token and is
-    /// answered, whatever the query copy holds, an empty one included.
-    /// </summary>
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -91,11 +80,7 @@ public class UserInfoAccessTokenSourceTests(TestFactory factory) : TestBase(fact
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// RFC 6750 section 3.1: the token in the Authorization header and again in the body "uses more than one method
-    /// for including an access token", which is an invalid_request answered with 400, whichever scheme the header
-    /// names.
-    /// </summary>
+    // RFC 6750 section 3.1: header and body "uses more than one method for including an access token", a 400.
     [Theory]
     [InlineData(TokenTypes.Bearer)]
     [InlineData(TokenTypes.Basic)]

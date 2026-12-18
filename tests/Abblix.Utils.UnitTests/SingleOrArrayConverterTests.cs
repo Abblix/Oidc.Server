@@ -16,13 +16,8 @@ public class SingleOrArrayConverterTests
 {
     private readonly SingleOrArrayConverter<string> _converter = new();
 
-    /// <summary>
-    /// A DTO whose single-or-array value is a property inside an object, with another property
-    /// after it. This is the real-world shape (e.g. a "resource" array in a JWT request object) that
-    /// exposed the over-read bug: the top-level-array row of
-    /// <see cref="SingleOrArrayConverterTests.Read_ValidJson_ReturnsExpectedArray"/> cannot, because at end
-    /// of stream the stray read past EndArray simply returns false.
-    /// </summary>
+    // A property after the array, as in a request object: a read past EndArray lands on it, while a top-level array
+    // lets that read pass unnoticed at end of stream.
     private sealed class Dto
     {
         [JsonPropertyName("values")]
@@ -34,14 +29,11 @@ public class SingleOrArrayConverterTests
     }
 
     [Theory]
-    // Array value followed by another property - the read past EndArray would land on the next
-    // property name and throw before the fix.
+    // Array value followed by another property: a read past EndArray would land on the next property name.
     [InlineData("{\"values\":[\"a\",\"b\"],\"other\":\"x\"}", new[] { "a", "b" }, "x")]
     // Array value as the last property - the read past EndArray would land on the object's EndObject.
     [InlineData("{\"other\":\"x\",\"values\":[\"a\",\"b\"]}", new[] { "a", "b" }, "x")]
-    // Single scalar form inside an object still works.
     [InlineData("{\"values\":\"a\",\"other\":\"x\"}", new[] { "a" }, "x")]
-    // Single-element array inside an object.
     [InlineData("{\"values\":[\"a\"],\"other\":\"x\"}", new[] { "a" }, "x")]
     public void Read_ArrayInsideObject_DeserializesWithoutOverReading(
         string json, string[] expectedValues, string expectedOther)
@@ -60,8 +52,7 @@ public class SingleOrArrayConverterTests
     public void Read_ValidJson_ReturnsExpectedArray(string json, string[]? expected)
     {
         var reader = new Utf8JsonReader(new ReadOnlySpan<byte>(Encoding.UTF8.GetBytes(json)));
-        reader.Read(); // Move to the first token
-
+        reader.Read();
         var result = _converter.Read(ref reader, typeof(string[]), new JsonSerializerOptions());
 
         Assert.Equal(expected, result);
@@ -75,7 +66,7 @@ public class SingleOrArrayConverterTests
         Assert.Throws<JsonException>(() =>
         {
             var reader = new Utf8JsonReader(new ReadOnlySpan<byte>(Encoding.UTF8.GetBytes(json)));
-            reader.Read(); // Move to the first token
+            reader.Read();
             return _converter.Read(ref reader, typeof(string[]), new JsonSerializerOptions());
         });
     }

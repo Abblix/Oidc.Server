@@ -22,19 +22,8 @@ using Xunit;
 
 namespace Abblix.SharedSignals.E2E.Tests;
 
-/// <summary>
-/// What a transmitter set up with nothing but an issuer actually publishes, measured through a real host
-/// and the receiver's own client rather than off the options object.
-/// </summary>
-/// <remarks>
-/// The CAEP Interoperability Profile 1.0 requires both members: Section 2.3.3 for jwks_uri and Section
-/// 2.3.7 for authorization_schemes, whose value must include OAuth 2.0. The two are not equally optional
-/// outside that profile. Shared Signals Framework 1.0 Section 7.1 attaches a condition to jwks_uri -
-/// "This value MUST be specified if the Transmitter intends to generate signed JWTs" - and this package
-/// always signs, so its absence is a violation there too. To authorization_schemes SSF attaches nothing.
-/// A host is refused for neither, but a document that fails a conformance run should not do so in
-/// silence.
-/// </remarks>
+// CAEP Interoperability Profile 1.0 Sections 2.3.3 and 2.3.7 require jwks_uri and an OAuth 2.0 scheme.
+// SSF 1.0 Section 7.1 also requires jwks_uri of a signing Transmitter, and this package always signs.
 public sealed class CaepProfileMetadataTests
 {
     private const string Issuer = "https://transmitter.example";
@@ -53,11 +42,6 @@ public sealed class CaepProfileMetadataTests
         Assert.Contains(metadata.AuthorizationSchemes, IsOAuth);
     }
 
-    /// <summary>
-    /// The control, and the boundary of the default: a host supplying its own list gets exactly that
-    /// list. Without this a builder that appended the OAuth entry to everything would pass
-    /// <see cref="ATransmitterWithNothingButAnIssuer_AdvertisesOAuth"/>.
-    /// </summary>
     [Fact]
     public async Task AHostThatSuppliesItsOwnSchemes_GetsExactlyThose()
     {
@@ -73,11 +57,6 @@ public sealed class CaepProfileMetadataTests
         Assert.Equal(MutualTls, SpecUrnOf(scheme));
     }
 
-    /// <summary>
-    /// A host that takes the member over and leaves OAuth 2.0 out is told once, at startup. The silence
-    /// is the whole defect: the document is served, every request succeeds, and the conformance run is
-    /// where the deployment would otherwise find out.
-    /// </summary>
     [Fact]
     public async Task AHostThatDropsOAuth_IsWarnedAtStartup()
     {
@@ -98,17 +77,7 @@ public sealed class CaepProfileMetadataTests
         Assert.Contains(recorder.Warnings, message => message.Contains("The 1 configured"));
     }
 
-    /// <summary>
-    /// The control for the warnings that can be silenced by configuring something. One that fires on
-    /// every deployment regardless is not a check - and the subjects-mode warning DOES fire on the
-    /// shipped default, deliberately, which is why the arrange block below has to move that option to
-    /// stay green here.
-    /// </summary>
-    /// <remarks>
-    /// Scoped to what this check looks at, and no count is given: the list grows, and a fixture that fires
-    /// none of them is not thereby conformant overall - the check speaks about what a host configured, and
-    /// the profile has requirements no configuration can be wrong about.
-    /// </remarks>
+    // The subjects-mode warning fires on the shipped default, deliberately, so this fixture overrides it.
     [Fact]
     public async Task AHostInsideTheProfile_IsNotWarned()
     {
@@ -127,22 +96,8 @@ public sealed class CaepProfileMetadataTests
         Assert.Empty(recorder.Warnings);
     }
 
-    /// <summary>
-    /// A transmitter whose new streams would cover nothing is told so, because a receiver following the
-    /// profile will never populate one.
-    /// </summary>
-    /// <remarks>
-    /// Section 2.4.4 tells the receiver to "assume that all subjects are implicitly included in a Stream,
-    /// without any Add Subject method invocations". Section 2.3 puts no mirror on the transmitter, so this
-    /// is not a clause a deployment violates - which is exactly why the default is left alone and the
-    /// consequence is said out loud instead. The failure it prevents is the quietest kind: the dispatcher
-    /// matches no stream, answers zero, and the receiver waits on a stream that reads as healthy.
-    /// <para>
-    /// The check reads the OPTION, which is what the name says: a declared stream set carries its own
-    /// <c>SubjectsMode</c> and this cannot see it, so a configured stream at <c>None</c> is warned about
-    /// by nothing.
-    /// </para>
-    /// </remarks>
+    // CAEP Section 2.4.4 has receivers "assume that all subjects are implicitly included in a Stream", so a
+    // None default matches no stream. The check reads the option only, not a declared stream's SubjectsMode.
     [Fact]
     public async Task ATransmitterWhoseNewStreamsWouldCoverNoSubject_IsWarnedAtStartup()
     {
@@ -153,11 +108,8 @@ public sealed class CaepProfileMetadataTests
         Assert.Contains(recorder.Warnings, message => message.Contains("DefaultSubjectsMode"));
     }
 
-    /// <summary>
-    /// The other member the profile requires and this package cannot default, because only the host knows
-    /// where its JWK Set is published. Section 2.4.2 sends a receiver to it for the signing keys, so
-    /// without it a receiver under that profile can verify nothing at all.
-    /// </summary>
+    // No default for jwks_uri: only the host knows where its JWK Set is, and CAEP Section 2.4.2 sends
+    // receivers there for the signing keys.
     [Fact]
     public async Task ATransmitterWithNoJwksUri_IsWarnedAtStartup()
     {
@@ -168,10 +120,7 @@ public sealed class CaepProfileMetadataTests
         Assert.Contains(recorder.Warnings, message => message.Contains("jwks_uri"));
     }
 
-    /// <summary>
-    /// An empty list is the host saying it advertises no scheme at all. The member is omitted rather than
-    /// published empty, and nothing warns, because that is a decision rather than an oversight.
-    /// </summary>
+    // An empty list is a decision to advertise no scheme: the member is omitted and nothing warns.
     [Fact]
     public async Task AHostThatAdvertisesNoScheme_PublishesNoMemberAndIsNotWarned()
     {
@@ -194,14 +143,7 @@ public sealed class CaepProfileMetadataTests
         Assert.Empty(recorder.Warnings);
     }
 
-    /// <summary>
-    /// The member is raw JSON because its shape is scheme-specific and belongs to the host, so reading it
-    /// must answer the question rather than fault on a shape this package does not own.
-    /// </summary>
-    /// <remarks>
-    /// A <c>spec_urn</c> that is not a string used to throw a JSON type error out of the route-mapping
-    /// call, naming neither the member nor the option - an operator would have had nothing to go on.
-    /// </remarks>
+    // The scheme is raw JSON whose shape belongs to the host, so a non-string spec_urn must not throw.
     [Fact]
     public async Task AHostWithANonStringSpecUrn_StartsAndIsWarned()
     {
@@ -218,16 +160,8 @@ public sealed class CaepProfileMetadataTests
         Assert.Contains(recorder.Warnings, message => message.Contains(SchemeUrns.OAuth2));
     }
 
-    /// <summary>
-    /// The third thing this deployment can be outside the profile on, and the only one invisible from
-    /// outside: the configuration document says the management API is OAuth-protected while the
-    /// transmitter checks no scope at all.
-    /// </summary>
-    /// <remarks>
-    /// Section 2.7.2 makes verifying a token's sufficiency a MUST. A host that never set
-    /// <c>GrantedScopesSelector</c> has that switched off wholesale, and a receiver cannot tell -
-    /// nothing it fetches differs. So the only place it can be said is the startup log.
-    /// </remarks>
+    // CAEP Section 2.7.2 makes checking token sufficiency a MUST. A host without GrantedScopesSelector
+    // skips it and no receiver can tell, so the startup log is the only place to say it.
     [Fact]
     public async Task AHostThatChecksNoScope_IsWarnedAtStartup()
     {
@@ -273,10 +207,7 @@ public sealed class CaepProfileMetadataTests
                 JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)));
         builder.Services.AddSharedSignalsTransmitter(options);
 
-        // Scope checking is one of the things the startup check looks at, so a fixture asserting NO
-        // warning has to be inside the profile on that count too - otherwise it is asserting the absence
-        // of the warnings it means while another fires, which is a criterion that stops meaning what its
-        // name says. No count, because the list grows and a count in a comment does not.
+        // The startup check looks at scope checking too, so a fixture asserting NO warning must enable it.
         if (checksScopes)
         {
             builder.Services.AddSingleton(new SharedSignalsEndpointOptions
@@ -302,11 +233,7 @@ public sealed class CaepProfileMetadataTests
         public const string OAuth2 = TransmitterConfiguration.AuthorizationSchemeUrns.OAuth2;
     }
 
-    /// <summary>
-    /// Records warning-level messages so a test can assert on what an operator would have seen. Written
-    /// by hand rather than mocked, because the assertion is about the RENDERED text: the template and its
-    /// arguments composed, which is what reaches a log and what neither half proves on its own.
-    /// </summary>
+    // Hand-written rather than mocked: the assertions are on the RENDERED text, template plus arguments.
     private sealed class RecordingProvider : ILoggerProvider
     {
         public List<string> Warnings { get; } = [];

@@ -40,15 +40,8 @@ public class TokenAuthorizationContextEvaluator : ITokenAuthorizationContextEval
             authContext.Resources,
             from definition in request.Resources select definition.Resource);
 
-        // Return a new authorization context updated with the determined scopes and resources.
-        // Certificate-bound confirmation thumbprint (RFC 8705 section 3): preserve the binding the
-        // grant already carries. RFC 8705 section 4 says the AS SHOULD keep a refreshed token bound to
-        // the original certificate and check that binding, so an existing thumbprint is never
-        // overwritten - neither dropped when no certificate is re-presented on refresh, nor
-        // rebound to a rotated certificate. A fresh thumbprint is computed only at initial
-        // issuance (no prior binding), for a client its registration or profile binds. A client so bound that
-        // presents no certificate gets an unbound token: RFC 8705 section 3.4 leaves "an error or ... an
-        // unbound token" to the server, and a profile requiring a sender-constrained token refuses it earlier.
+        // RFC 8705 section 4: an existing certificate binding is kept, never dropped or rebound on refresh. A new one is
+        // made at first issuance, else the token is unbound (section 3.4).
         var thumbprint = authContext.CertificateSha256Thumbprint;
         if (thumbprint == null &&
             request.ClientCertificate != null &&

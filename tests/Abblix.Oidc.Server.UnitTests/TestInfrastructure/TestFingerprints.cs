@@ -12,10 +12,7 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// One fingerprint source for every test, so a test that asks which fingerprint a record carries asks the same source
-/// the component under test wrote it with.
-/// </summary>
+// One source, so a test asking which fingerprint a record carries asks the one the component wrote it with
 internal static class TestFingerprints
 {
     public static CredentialFingerprints Instance { get; } = new(Options.Create(new OidcOptions()));

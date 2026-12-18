@@ -14,10 +14,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DPoP;
 
-/// <summary>
-/// A DPoP proof's <c>htu</c> claim is told apart as absent, not an absolute http or https URI, or another URI than the request's
-/// (RFC 9449 section 4.3), each with a reason of its own.
-/// </summary>
+// RFC 9449 section 4.3: an htu that is absent, not an absolute http(s) URI, or another URI, each with its reason
 public class ProofBindingClaimsTests
 {
     private static readonly Uri RequestUri = new("https://auth.example.com/token");

@@ -16,9 +16,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Licensing;
 
-/// <summary>
-/// A store of tenants the manager of the tenants writes to, held in memory.
-/// </summary>
 internal sealed class WritableTenantStore : ITenantStore, ITenantStoreWriter
 {
     private readonly Dictionary<string, StoredTenant> _tenants = new(StringComparer.Ordinal);

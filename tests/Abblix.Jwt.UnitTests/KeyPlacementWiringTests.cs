@@ -17,16 +17,8 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Pins that a host wiring a custodian needs nothing but this package. The placement choice is armed here, so it
-/// has to be answerable here: a host that consumes JWTs without being an OpenID Provider - a transmitter signing
-/// security event tokens, a client protecting its own state - references this assembly and no other.
-/// </summary>
-/// <remarks>
-/// This project references only Abblix.Jwt, which is what makes the assertion real rather than nominal: were any
-/// part of the placement wiring to live in the OIDC server, these tests would not compile. That guarantee rests on
-/// the project file, so adding a reference to Abblix.Oidc.Server for some unrelated test would retire it silently.
-/// </remarks>
+// A host wiring a custodian needs only Abblix.Jwt, and this project references no other part of the library:
+// a reference to the OIDC server added for an unrelated test would silently retire that guarantee.
 public class KeyPlacementWiringTests
 {
     private const string SigningKeyName = "sign";
@@ -148,10 +140,8 @@ public class KeyPlacementWiringTests
         services.AddJsonWebTokens();
         services.RequireKeyPlacement().UseKeysInCustodian(Keys);
 
-        // Not a mistake a host can be told to avoid: the OIDC registration performs AddJsonWebTokens, and so does
-        // the security-event one, so anything registered after a placement must not be able to unseat the composed
-        // seam. It could: TryAddEnumerable dedupes against plain descriptors and a composed family is keyed, so the
-        // local backend landed a second time beside the composite and won the singular resolve, in silence.
+        // Another registration may call AddJsonWebTokens after the placement. TryAddEnumerable does not see the
+        // keyed composed family, so a second local backend would win the singular resolve.
         services.AddJsonWebTokens();
 
         using var provider = services.BuildServiceProvider();
@@ -166,9 +156,8 @@ public class KeyPlacementWiringTests
         var services = new ServiceCollection();
         services.AddJsonWebTokens();
 
-        // Half a sentence: a placement says where a CUSTODIAN's keys live. Recorded rather than refused, it passes
-        // startup validation - the choice looks made - and dies on the first key operation as the container's own
-        // "unable to resolve IKeyCustodian", naming neither this call nor the registration that is missing.
+        // Recorded without a custodian, the choice passes startup validation and fails on the first key operation,
+        // with a DI error naming neither this call nor the missing registration.
         var error = Assert.Throws<InvalidOperationException>(
             () => services.RequireKeyPlacement().UseKeysInCustodian(Keys));
 
@@ -214,10 +203,8 @@ public class KeyPlacementWiringTests
     {
         var services = new ServiceCollection();
 
-        // A host may keep a signer of its own under a key it resolves by name. That is neither a member of the
-        // signing family nor a composition of it, so the JWT registration must not read it as either - taken for
-        // a composition it aborts the whole registration, taken for a member it withholds the local backend and
-        // leaves nothing to sign with.
+        // A keyed signer of the host's own is outside the signing family: read as a composition it aborts the JWT
+        // registration, read as a member it withholds the local backend and nothing signs.
         services.AddKeyedSingleton<IDataSigner, HostSigner>("hsm");
 
         services.AddJsonWebTokens();
@@ -236,9 +223,8 @@ public class KeyPlacementWiringTests
         custodian.Setup(c => c.ServesKeyManagement(It.IsAny<string>())).Returns(true);
         services.AddSingleton(custodian.Object);
 
-        // A host may bring its own IDataSigner and compose the family under its own composite. The local backend
-        // must still end up INSIDE that family: added beside it, it would win the singular resolve; skipped
-        // entirely, nothing would sign a key that carries its private half.
+        // The local backend has to end up inside the host's composite: beside it, it wins the singular resolve,
+        // and left out, nothing signs a key that carries its private half.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataSigner, HostSigner>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataSigner, ExternalKeySigner>());
         services.Compose<IDataSigner, CompositeSigner>();
@@ -264,9 +250,8 @@ public class KeyPlacementWiringTests
         // ValidateScopes, so this also asserts nothing on the placement's path captures a scope.
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
-        // The type overload exists so a custodian may depend on the host's own services, which is only true if the
-        // container builds it. A parameterless stub could not tell the two apart, so this one takes a dependency
-        // and the assertion is that the container supplied it.
+        // The type overload lets a custodian depend on host services, so this one takes a dependency: a
+        // parameterless stub could not show that the container built it.
         var custodian = Assert.IsType<DependentCustodian>(provider.GetRequiredService<IKeyCustodian>());
         Assert.Same(provider.GetRequiredService<TimeProvider>(), custodian.TimeProvider);
 
@@ -284,9 +269,8 @@ public class KeyPlacementWiringTests
 
         var builder = services.RequireKeyPlacement();
 
-        // Both overloads must leave the same shape behind. The factory one relies on overload resolution picking
-        // ServiceDescriptor.Singleton's FACTORY overload over its instance one - pick the instance overload and the
-        // container would hold a delegate under its own type, with CustodianHeldKeys resolving to nothing.
+        // The factory overload relies on ServiceDescriptor.Singleton resolving to its factory overload; the instance
+        // one would register the delegate itself and leave CustodianHeldKeys unresolved.
         if (fromFactory)
             builder.UseKeysInCustodian(_ => Keys);
         else
@@ -294,16 +278,11 @@ public class KeyPlacementWiringTests
 
         using var provider = services.BuildServiceProvider();
 
-        // What a JWT-only host does with the placement: it asks which keys were named, enumerates their versions
-        // through the custodian, and hands the public half to whatever signs. Without this registration the
-        // selection would be visible only to the OIDC server's key provider.
+        // A JWT-only host learns the named keys from this registration alone.
         Assert.Equal(SigningKeyName, provider.GetRequiredService<CustodianHeldKeys>().SigningKeyName);
     }
 
-    /// <summary>
-    /// A host whose keys are named per issuer chooses the placement without naming any: the choice is recorded and
-    /// no selection is left for a consumer to take as the one for every issuer.
-    /// </summary>
+    // A host naming its keys per issuer names none here, so no selection may stand for every issuer.
     [Fact]
     public async Task ThePlacementChosenWithoutNames_LeavesNoSelection()
     {
@@ -340,10 +319,6 @@ public class KeyPlacementWiringTests
         Assert.Contains(nameof(IKeyRingStore), Assert.Single(error.Failures));
     }
 
-    /// <summary>
-    /// A key ring registered by itself, with no placement call in front of it, is refused at startup without a
-    /// store just as the minting placement is, and starts with one.
-    /// </summary>
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -375,10 +350,6 @@ public class KeyPlacementWiringTests
         Assert.Equal(typeof(KeyRingOptions), error.OptionsType);
     }
 
-    /// <summary>
-    /// A custodian that answers nothing and takes one dependency: these tests are about the wiring, and no key
-    /// operation is reached. The dependency is what makes DI construction observable.
-    /// </summary>
     private sealed class DependentCustodian(TimeProvider timeProvider) : StubCustodian
     {
         public TimeProvider TimeProvider { get; } = timeProvider;

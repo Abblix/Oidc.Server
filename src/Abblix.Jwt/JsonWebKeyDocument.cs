@@ -17,7 +17,7 @@ internal static class JsonWebKeyDocument
 {
     /// <summary>The key the object on <paramref name="reader"/> holds, as the subtype its <c>kty</c> names.</summary>
     /// <exception cref="JsonException">The value is not an object, names a member twice, its <c>kty</c> is missing
-    /// or empty or not one of the three, or a member does not read.</exception>
+    /// or empty or unknown, or a member does not read.</exception>
     public static JsonWebKey? Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
     {
         if (reader.TokenType != JsonTokenType.StartObject)

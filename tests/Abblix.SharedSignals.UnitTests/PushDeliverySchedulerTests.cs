@@ -20,17 +20,12 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Push delivery happens on its own, which is the whole point: every part of it worked before this
-/// and none of them was called, so a host saw events queued and nothing delivered, with nothing
-/// logged and no error anywhere.
-/// </summary>
 public class PushDeliverySchedulerTests
 {
     private const string ReceiverEndpoint = "https://receiver.test/events";
     private const string Issuer = "https://transmitter.test";
 
-    /// <summary>Answers every delivery with the 202 RFC 8935 Section 2.2 defines, and counts them.</summary>
+    // Answers every delivery with the 202 RFC 8935 Section 2.2 defines.
     private sealed class AcceptingOrigin : HttpMessageHandler
     {
         private int _requests;
@@ -45,7 +40,7 @@ public class PushDeliverySchedulerTests
         }
     }
 
-    /// <summary>Never answers, so a pass reaching it runs until something stops it.</summary>
+    // Never answers, so a pass reaching it runs until something stops it.
     private sealed class HangingOrigin : HttpMessageHandler
     {
         private int _requests;
@@ -61,9 +56,6 @@ public class PushDeliverySchedulerTests
         }
     }
 
-    /// <summary>
-    /// One stream, one queued event, and a transmitter wired the way the tests in this class need it.
-    /// </summary>
     private static ServiceProvider NewTransmitter(
         HttpMessageHandler origin,
         TimeProvider clock,
@@ -78,9 +70,8 @@ public class PushDeliverySchedulerTests
         services.AddSingleton<ISecurityEventTokenSigner, NamingSigner>();
         services.AddSecurityEvents();
 
-        // Registered BEFORE the package, so its TryAddSingleton keeps this instance - the shape the
-        // method's own parameter documentation advertises, and the only way to hand the argument and
-        // the container two different answers about one setting.
+        // Registered BEFORE the package so TryAddSingleton keeps it: the one way the argument and the
+        // container give two answers about one setting.
         if (hostOptions is not null)
         {
             services.AddSingleton(hostOptions);
@@ -117,15 +108,8 @@ public class PushDeliverySchedulerTests
         },
     };
 
-    /// <summary>
-    /// Every instance of the application runs the scheduler, so what keeps two of them from POSTing
-    /// one stream's queue twice over is the claim - and the case is modeled by holding that claim
-    /// the way another instance would.
-    /// </summary>
-    /// <remarks>
-    /// The "nothing was delivered" half is a negative, so the same test releases the claim and
-    /// requires the delivery to happen: one setup, both verdicts, and neither reading as the other.
-    /// </remarks>
+    // Every instance runs the scheduler, so only the claim stops double POSTs; it is held here as another
+    // instance would. Releasing it then proves that nothing delivered was the claim's doing.
     [Fact]
     public async Task AStreamClaimedByAnotherInstance_IsPassedBy_AndDeliveredOnceTheClaimIsReleased()
     {
@@ -179,16 +163,8 @@ public class PushDeliverySchedulerTests
         }
     }
 
-    /// <summary>
-    /// A claim expires whether or not the pass holding it has finished, so the pass is cut at the
-    /// same deadline - otherwise the instance taking the stream over next would be delivering it
-    /// alongside one still POSTing, which is what the claim exists to prevent.
-    /// </summary>
-    /// <remarks>
-    /// The verdict is a SECOND request rather than the absence of anything: a pass that was never
-    /// cut off is still inside the first one, so the sweep never comes round again and the counter
-    /// cannot reach two by any other route.
-    /// </remarks>
+    // A claim expires even mid-pass, so the pass is cut at that deadline or two instances deliver at once. The
+    // verdict is a SECOND request: an uncut pass never leaves the first.
     [Fact]
     public async Task APassOutlivingItsClaim_IsCutOff_SoTheSweepComesRoundAgain()
     {
@@ -292,28 +268,8 @@ public class PushDeliverySchedulerTests
         }
     }
 
-    /// <summary>
-    /// A deployment that drives its own passes gets no sweep from the package, and the setting it is
-    /// read from is the one in the CONTAINER.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This sweeper carries no backoff, so running it beside a host's own scheduler puts two pacing
-    /// policies on one queue: the host's ceiling is honoured by one of them and ignored by the other,
-    /// and nothing but the log says a second sweeper exists.
-    /// </para>
-    /// <para>
-    /// The pre-registered case is the one that needs saying. The registration takes the options as an
-    /// argument and hands them to the container with TryAddSingleton, so a host that registered its
-    /// own instance first keeps it - which the parameter documentation promises. Deciding from the
-    /// argument would therefore judge by a value no other reader sees, and be wrong in both
-    /// directions: no sweeper where the host configured one, or a sweeper the host opted out of.
-    /// </para>
-    /// <para>
-    /// Both verdicts come from one setup, so neither reads as the other: nothing swept, then the same
-    /// wiring with the interval in place sweeps.
-    /// </para>
-    /// </remarks>
+    // A host's pre-registered options win over the argument (TryAddSingleton), so the opt-in must be read from
+    // the CONTAINER. The sweeper has no backoff, so it must not run beside a host's own.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -359,20 +315,8 @@ public class PushDeliverySchedulerTests
         Assert.Equal(1, sweeping.Requests);
     }
 
-    /// <summary>Starts the sweeper if there is one, advances until it has delivered, and stops it.</summary>
-    /// <remarks>
-    /// <para>
-    /// An absent scheduler is a way of not sweeping rather than a broken arrangement, so it returns
-    /// instead of throwing. The measurement is what the receiver got, which is the same question
-    /// whether the sweeper stood down, was never registered, or ran and found nothing - and only that
-    /// makes the caller's assertion about DELIVERY rather than about the shape of the container.
-    /// </para>
-    /// <para>
-    /// Advanced repeatedly rather than once: the timer is created inside the service's own task, so a
-    /// single advance can land before it exists and be lost. The loop stops on the first delivery, so
-    /// a case expecting none pays the full count exactly once.
-    /// </para>
-    /// </remarks>
+    // An absent scheduler returns rather than throws, so the caller asserts DELIVERY, not container shape.
+    // Advanced repeatedly: the timer is created inside the service's task and one advance can be lost.
     private static async Task SweepAndWaitAsync(
         ServiceProvider provider,
         FakeTimeProvider clock,

@@ -9,17 +9,12 @@ using Microsoft.Extensions.Logging;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// One record a <see cref="RecordingLogger{T}"/> received, with the values its message was formatted from.
-/// </summary>
 public sealed record Entry(LogLevel Level, int EventId, IReadOnlyList<KeyValuePair<string, object?>> State)
 {
     public object? Value(string name) => State.Single(pair => pair.Key == name).Value;
 }
 
-/// <summary>
-/// A logger that keeps what it was given, so a test asserts the event and its values rather than the message text.
-/// </summary>
+// Keeps events and their values, so tests assert those rather than message text.
 public sealed class RecordingLogger<T> : ILogger<T>
 {
     private readonly List<Entry> _entries = [];

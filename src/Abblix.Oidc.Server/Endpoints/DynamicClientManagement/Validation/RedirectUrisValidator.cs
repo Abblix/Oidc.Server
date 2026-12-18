@@ -39,19 +39,8 @@ internal class RedirectUrisValidator : SyncClientRegistrationContextValidator
     {
         var request = context.Request;
 
-        // Two different questions, and only the first one depends on the grant types. Whether a redirect
-        // URI is REQUIRED is asked of a client that cannot deliver a response without one; whether a
-        // registered one is VALID is asked of every client that registered any. Behind one gate, a
-        // CIBA-only registration carrying "/cb" was stored unread and echoed back to the caller.
-        // Absent, explicitly null, and empty are one answer: the client registered no redirect URI for a
-        // grant type that cannot deliver a response without one. The property is declared non-nullable,
-        // but a registration body is attacker-shaped JSON and the deserializer honours neither the
-        // annotation nor a member initialiser against an explicit null, so the null is real, and reading
-        // Length on it turned a rejected registration into an unhandled exception. The error code is the
-        // one this validator already returns for the empty case: RFC 7591 section 3.2.2 defines
-        // invalid_redirect_uri as "The value of one or more redirection URIs is invalid", which names bad
-        // values rather than absent ones, so answering absence with it is this library's choice and not
-        // something the document requires.
+        // REQUIRED depends on the grant types, VALID is asked of every registered URI. An explicit JSON null counts as
+        // none, as the deserializer honours no annotation against it.
         if (request.RedirectUris is not { Length: > 0 }
             && request.GrantTypes.Intersect(RequiringRedirectUri, StringComparer.Ordinal).Any())
         {
@@ -67,7 +56,7 @@ internal class RedirectUrisValidator : SyncClientRegistrationContextValidator
             }
         }
 
-        return null; // All validations passed successfully
+        return null;
     }
 
     /// <summary>
@@ -102,19 +91,15 @@ internal class RedirectUrisValidator : SyncClientRegistrationContextValidator
                 return ErrorFactory.InvalidRedirectUri(
                     $"{Parameters.RedirectUris} must not use host name {uri.Host}");
 
-            // OpenID Connect Dynamic Client Registration 1.0 section 2: "loopback URLs use localhost or the IP
-            // loopback literals 127.0.0.1 or [::1] as the hostname". The refusal recommends the IP literals, as RFC
-            // 8252 section 8.3 calls localhost NOT RECOMMENDED for a native app
+            // OpenID Connect Dynamic Client Registration 1.0 section 2 allows localhost, 127.0.0.1 or [::1]; the refusal
+            // recommends the IPs, as RFC 8252 section 8.3 advises against localhost.
             case ApplicationTypes.Native when uri.Scheme == Uri.UriSchemeHttp
                                               && !LoopbackHosts.IsNativeLoopbackHost(uri):
                 return ErrorFactory.InvalidRedirectUri(
                     $"Native Clients MUST only register http: {Parameters.RedirectUris} with localhost, 127.0.0.1 or [::1] as the host; use 127.0.0.1 or [::1]");
 
-            // OpenID Connect Dynamic Client Registration 1.0 section 2: "Native Clients MUST only register
-            // redirect_uris using custom URI schemes or loopback URLs using the http scheme", and "The
-            // Authorization Server MUST verify that all the registered redirect_uris conform". The claimed https
-            // redirect RFC 8252 section 7.2 offers a native app is "indistinguishable to the authorization server
-            // from a regular web-based client redirect URI", so the refusal names the registration serving it
+            // OpenID Connect Dynamic Client Registration 1.0 section 2 bars https for native apps; a claimed https URI
+            // (RFC 8252 section 7.2) looks like a web client, so the refusal names that registration.
             case ApplicationTypes.Native when uri.Scheme == Uri.UriSchemeHttps:
                 return ErrorFactory.InvalidRedirectUri(
                     $"Native Clients MUST only register {Parameters.RedirectUris} using custom URI schemes or "
@@ -122,25 +107,18 @@ internal class RedirectUrisValidator : SyncClientRegistrationContextValidator
                     + $"{ApplicationTypes.Web} with '{Parameters.TokenEndpointAuthMethod}' "
                     + $"{ClientAuthenticationMethods.None}");
 
-            // RFC 8252 section 8.4: "At a minimum, any private-use URI scheme that doesn't contain a period
-            // character (".") SHOULD be rejected". The javascript, data and vbscript schemes carry none, and a
-            // response posted to one of them would run in this server's origin
+            // RFC 8252 section 8.4: a private-use scheme without a period is rejected; javascript, data and vbscript have
+            // none and would run in this server's origin.
             case ApplicationTypes.Native when !RedirectUriSchemes.IsAllowed(uri, native: true):
                 return ErrorFactory.InvalidRedirectUri(
                     $"Native Clients MUST only register {Parameters.RedirectUris} using a private-use URI "
                     + "scheme based on a domain name in reverse order, such as com.example.app (RFC 8252 section 7.1)");
 
-            // Any other case of Web or Native application types is correct
             case ApplicationTypes.Web:
             case ApplicationTypes.Native:
                 break;
 
-            // A REFUSAL, not a throw. The [AllowedValues] attribute on the member is not
-            // enforced against a JSON body - the same gap the nullability annotation has above -
-            // so this arm is reachable by anybody who posts a registration, and a throw here
-            // leaves the request as a server fault rather than as an answer the caller can act
-            // on. It became reachable for a whole class of clients when these checks stopped
-            // being gated on the grant types.
+            // A refusal, not a throw: [AllowedValues] is not enforced on a JSON body, so anybody can reach this arm.
             default:
                 return ErrorFactory.InvalidClientMetadata(
                     $"'{Parameters.ApplicationType}' names no application type this server "

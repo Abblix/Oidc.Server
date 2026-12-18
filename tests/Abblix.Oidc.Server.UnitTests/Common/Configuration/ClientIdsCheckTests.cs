@@ -15,9 +15,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// What a tenant's client registry could not hold is refused at startup rather than when a request first builds it.
-/// </summary>
 public class ClientIdsCheckTests
 {
     private static TenantDefinition TenantWith(params ClientInfo[] clients) => new()
@@ -50,10 +47,7 @@ public class ClientIdsCheckTests
         Assert.Empty(refusals);
     }
 
-    /// <summary>
-    /// A client is known only at the tenant that lists it, so two tenants may each register a client under the same
-    /// id; the check judges each tenant's registry on its own.
-    /// </summary>
+    // A client is known only at the tenant that lists it, so two tenants may use the same id.
     [Fact]
     public void OneIdAtTwoTenants_PassesTheCheck()
     {

@@ -18,15 +18,7 @@ using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 9101 JWT-Secured Authorization Request (JAR) + RFC 9396 Rich Authorization Requests (RAR)
-/// interaction. The client signs a JWT containing all the authorize parameters -- including
-/// <c>authorization_details</c> -- and presents it as the <c>request</c> parameter at the
-/// authorization endpoint. The AS unpacks the JWT, validates its signature against the client's
-/// registered <c>jwks</c>, and runs the standard authorize pipeline (including the RAR per-type
-/// validator) on the unpacked claims. The end-to-end invariant: AD propagates from inside the
-/// signed request object all the way to the access-token claim byte-exact.
-/// </summary>
+// RFC 9101 (JAR) with RFC 9396 (RAR): authorization_details signed into the request object
 public partial class JarRichAuthorizationRequestsTests(TestFactory factory) : TestBase(factory)
 {
     private const string PaymentInitiationWireJson =
@@ -50,14 +42,8 @@ public partial class JarRichAuthorizationRequestsTests(TestFactory factory) : Te
         var discovery = await FetchDiscoveryAsync(httpClient);
         var (verifier, challenge) = GeneratePkcePair();
 
-        // 1. Generate an RSA signing keypair for the test client. The PRIVATE key stays in the
-        // test for request-object signing; the PUBLIC key goes into the client's jwks via DCR.
         var clientKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 
-        // 2. Register a client via DCR with the public key inline as jwks. The client uses
-        // client_secret_post for token-endpoint authentication (DCR returns a generated secret),
-        // the registered jwks is used only by IClientJwtValidator to verify the signed request
-        // object at /authorize.
         var dcrBody = new JsonObject
         {
             [RegistrationMembers.RedirectUris] = new JsonArray { TestConstants.RedirectUri },
@@ -71,11 +57,7 @@ public partial class JarRichAuthorizationRequestsTests(TestFactory factory) : Te
         var clientId = registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>();
         var clientSecret = registered[ClientRegistrationResponse.Parameters.ClientSecret]!.GetValue<string>();
 
-        // 3. Build the request JWT containing every authorize parameter -- including the wire-shape
-        // authorization_details JSON array attached as a custom claim. RFC 9101 section 6: iss = client_id,
-        // aud = the AS issuer; iat / exp pin the request lifetime. The aud must be the issuer
-        // identifier byte-exact: AbsoluteUri appends a trailing slash to a root URL, which the
-        // server's exact-match audience validation rightly rejects.
+        // aud is the issuer identifier byte-exact: AbsoluteUri appends a slash to a root URL.
         var now = TimeProvider.System.GetUtcNow();
         var requestJwt = new JsonWebToken
         {
@@ -101,16 +83,13 @@ public partial class JarRichAuthorizationRequestsTests(TestFactory factory) : Te
         var creator = JwtServices.GetRequiredService<IJsonWebTokenCreator>();
         var signedRequest = await creator.IssueAsync(requestJwt, clientKey);
 
-        // 4. Submit /authorize with request=<signed JWT> + client_id. RFC 9101 section 5 allows every
-        // wire parameter inside the JWT plus client_id outside (so the AS can resolve jwks before
-        // verifying the signature).
+        // RFC 9101 section 5: parameters travel inside the JWT, client_id outside so its jwks is found first.
         var code = await AuthorizeAndExtractCodeAsync(httpClient, discovery, new Dictionary<string, string>
         {
             [AuthorizationRequest.Parameters.ClientId] = clientId,
             [AuthorizationRequest.Parameters.Request] = signedRequest,
         });
 
-        // 5. /token exchange.
         var tokenResponse = await ExchangeCodeForTokensAsync(httpClient, discovery, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
@@ -121,22 +100,13 @@ public partial class JarRichAuthorizationRequestsTests(TestFactory factory) : Te
             [ClientRequest.Parameters.ClientSecret] = clientSecret,
         });
 
-        // 6. The access token must carry the same authorization_details the request JWT carried,
-        // byte-exact. This is the JAR + RAR invariant: signed request object preserves nested
-        // claims through every layer (JWT validation -> request-object fetcher -> standard
-        // authorize pipeline -> RAR per-type validator -> consent -> token emission).
         var payload = DecodeJwtPayload(tokenResponse[TokenResponse.Parameters.AccessToken]!.GetValue<string>());
         var claim = (payload[IanaClaimTypes.AuthorizationDetails] as JsonArray)!;
         Assert.NotNull(claim);
         Assert.Equal(PaymentInitiationWireJson, claim.ToJsonString());
     }
 
-    /// <summary>
-    /// Strips the private RSA components from a signing key, leaving only the modulus (n) and
-    /// public exponent (e) plus identifying metadata. RFC 7517 section 6: a public JWK MUST NOT include
-    /// private fields; sending the full private key over the wire to a registration endpoint is a
-    /// catastrophic leak even in a test.
-    /// </summary>
+    // The public half only: a private key must never reach a registration endpoint, even in a test.
     private static JsonWebKeySet PublicJwksFor(RsaJsonWebKey privateKey)
     {
         var publicJwk = new RsaJsonWebKey

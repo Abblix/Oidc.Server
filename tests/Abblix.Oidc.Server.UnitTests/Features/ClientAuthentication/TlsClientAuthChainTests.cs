@@ -36,10 +36,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// RFC 8705 section 2.1: tls_client_auth "relies on a validated certificate chain [RFC5280]", built against the
-/// certificate authorities the tenant lists (section 7.4), whatever certificate the TLS layer let through.
-/// </summary>
+// RFC 8705 section 2.1 has tls_client_auth rely on a validated chain, built here against the authorities the
+// tenant lists (section 7.4), whatever certificate the TLS layer let through
 public class TlsClientAuthChainTests
 {
     private const string ClientId = "pki-client";
@@ -75,9 +73,6 @@ public class TlsClientAuthChainTests
             clients.Object);
     }
 
-    /// <summary>
-    /// A certificate the tenant's authority issued for the registered subject authenticates the client.
-    /// </summary>
     [Fact]
     public async Task CertificateIssuedByTheTrustedAuthority_Authenticates()
     {
@@ -89,9 +84,6 @@ public class TlsClientAuthChainTests
         Assert.Equal(ClientId, client.ClientId);
     }
 
-    /// <summary>
-    /// A certificate no listed authority issued authenticates no client, whatever subject it names.
-    /// </summary>
     [Fact]
     public async Task ACertificateOfNoListedAuthority_IsRefused()
     {
@@ -102,9 +94,6 @@ public class TlsClientAuthChainTests
         Assert.Same(ClientAuthenticationFailures.InvalidCredential, result.GetFailure());
     }
 
-    /// <summary>
-    /// RFC 8705 section 7.4: an authority the tenant does not list vouches for no subject, the registered one included.
-    /// </summary>
     [Fact]
     public async Task CertificateOfAnAuthorityTheTenantDoesNotList_IsRefused()
     {
@@ -115,10 +104,6 @@ public class TlsClientAuthChainTests
         Assert.Same(ClientAuthenticationFailures.InvalidCredential, result.GetFailure());
     }
 
-    /// <summary>
-    /// A tenant listing no certificate authority serves no tls_client_auth, so even a certificate a real authority
-    /// issued authenticates a client stored with that method nowhere.
-    /// </summary>
     [Fact]
     public async Task TenantListingNoAuthority_RefusesEveryCertificate()
     {
@@ -129,10 +114,7 @@ public class TlsClientAuthChainTests
         Assert.Same(ClientAuthenticationFailures.InvalidCredential, result.GetFailure());
     }
 
-    /// <summary>
-    /// Only the client's own certificate reaches the server, so an intermediate authority is listed beside the root
-    /// and the chain passes through it.
-    /// </summary>
+    // Only the client's own certificate reaches the server, so an intermediate is listed beside its root
     [Fact]
     public async Task CertificateUnderAnIntermediateListedWithItsRoot_Authenticates()
     {
@@ -143,10 +125,7 @@ public class TlsClientAuthChainTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Without the intermediate the chain cannot reach the root: nothing is downloaded from the addresses the
-    /// certificate names.
-    /// </summary>
+    // Nothing is downloaded from the addresses the certificate names
     [Fact]
     public async Task CertificateUnderAnIntermediateNotListed_IsRefused()
     {
@@ -157,11 +136,7 @@ public class TlsClientAuthChainTests
         Assert.Same(ClientAuthenticationFailures.InvalidCredential, result.GetFailure());
     }
 
-    /// <summary>
-    /// The chain passes only through the authorities the tenant lists: an intermediate under a listed root that the
-    /// chain engine finds elsewhere, as a certificate store of the host would supply it, does not carry it, while the
-    /// same intermediate listed does.
-    /// </summary>
+    // The chain engine can find an intermediate elsewhere, as in a host certificate store; it must not carry the chain
     [Fact]
     public void AnIntermediateTheTenantDoesNotList_DoesNotCarryTheChain()
     {
@@ -176,9 +151,6 @@ public class TlsClientAuthChainTests
             Trusting(layered.RootEncoded, layered.IntermediateEncoded), certificate, now, [intermediate]));
     }
 
-    /// <summary>
-    /// An intermediate listed alone is not a trust anchor, so a chain through it ends nowhere trusted.
-    /// </summary>
     [Fact]
     public async Task IntermediateListedWithoutItsRoot_IsNoTrustAnchor()
     {
@@ -189,9 +161,6 @@ public class TlsClientAuthChainTests
         Assert.Same(ClientAuthenticationFailures.InvalidCredential, result.GetFailure());
     }
 
-    /// <summary>
-    /// RFC 5280 section 6.1.3: a certificate is valid only within its validity period.
-    /// </summary>
     [Fact]
     public async Task ExpiredCertificate_IsRefused()
     {
@@ -203,10 +172,7 @@ public class TlsClientAuthChainTests
         Assert.Same(ClientAuthenticationFailures.InvalidCredential, result.GetFailure());
     }
 
-    /// <summary>
-    /// RFC 5280 section 4.2.1.12: a certificate whose extended key usage names server authentication alone was not
-    /// issued for a client.
-    /// </summary>
+    // RFC 5280 section 4.2.1.12: a key usage naming server authentication alone is not for a client
     [Fact]
     public async Task CertificateIssuedForServerAuthenticationOnly_IsRefused()
     {
@@ -217,10 +183,6 @@ public class TlsClientAuthChainTests
         Assert.Same(ClientAuthenticationFailures.InvalidCredential, result.GetFailure());
     }
 
-    /// <summary>
-    /// A tenant's list of authorities is judged when the tenant enters the server: every entry a certificate
-    /// authority's certificate, at least one of them a self-signed anchor.
-    /// </summary>
     [Fact]
     public void AuthoritiesList_IsJudged()
     {
@@ -235,11 +197,7 @@ public class TlsClientAuthChainTests
         Assert.Single(TlsClientAuthCertificateAuthorities.Refusals([Layered.IntermediateEncoded]));
     }
 
-    /// <summary>
-    /// The discovery document names tls_client_auth exactly where registration accepts it and a certificate the
-    /// tenant's authority issued authenticates a client registered with it: RFC 8414 section 2 lists the methods
-    /// "supported by this token endpoint".
-    /// </summary>
+    // RFC 8414 section 2 lists the methods the token endpoint supports
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -283,9 +241,6 @@ public class TlsClientAuthChainTests
         Assert.Equal(trustsAnAuthority, authenticated.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The tenant check refuses a tenant whose list cannot be served, naming the tenant.
-    /// </summary>
     [Fact]
     public void TenantWithAnUnservableList_IsRefusedByTheTenantCheck()
     {

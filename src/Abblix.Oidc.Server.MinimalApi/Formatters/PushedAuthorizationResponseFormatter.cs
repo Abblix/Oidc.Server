@@ -41,9 +41,8 @@ public class PushedAuthorizationResponseFormatter(ITenantAccessor tenantAccessor
                 StatusCodes.Status400BadRequest,
                 tenantAccessor.CurrentTenant().IssuerAsWritten()),
 
-            // RFC 9126 section 2.3: errors take "the same format as is specified for error responses from the token
-            // endpoint in Section 5.2 of [RFC6749]", so through the token endpoint's own policy, whose invalid_client
-            // carries the Basic challenge where the refusal says one is owed.
+            // RFC 9126 section 2.3: errors take the token endpoint's format (RFC 6749 section 5.2), through its policy,
+            // Basic challenge included.
             AuthorizationError error => new OidcError(error.Error, error.ErrorDescription).Format(
                 StatusCodes.Status400BadRequest,
                 tenantAccessor.CurrentTenant().IssuerAsWritten()),

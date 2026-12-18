@@ -38,11 +38,6 @@ using Abblix.Oidc.Server.Mvc;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// The host the library is installed into notices nothing of it on its own endpoints: the same application built
-/// with and without the library answers its own controller and its own Minimal API endpoint alike, and carries the
-/// same application-wide MVC, JSON and routing settings.
-/// </summary>
 public sealed class HostIsolationTests : IAsyncLifetime
 {
     private WebApplication _plain = null!;
@@ -130,9 +125,6 @@ public sealed class HostIsolationTests : IAsyncLifetime
         Assert.True(JsonNode.DeepEquals(expected.Body, actual.Body), $"{expected.Body} != {actual.Body}");
     }
 
-    /// <summary>
-    /// A path of the library's stays the library's beside a host pattern that would also match it.
-    /// </summary>
     [Fact]
     public async Task ALibraryPathIsServedBesideAHostPatternMatchingIt()
     {
@@ -143,10 +135,6 @@ public sealed class HostIsolationTests : IAsyncLifetime
         Assert.NotNull(body?[Abblix.Oidc.Server.Model.ConfigurationResponse.Parameters.Issuer]);
     }
 
-    /// <summary>
-    /// A convention the host applies through what the mapping call returns reaches the library's endpoints and none
-    /// of the host's own.
-    /// </summary>
     [Fact]
     public void AConventionOnTheMappingReachesTheLibrarysEndpointsAlone()
     {
@@ -182,16 +170,10 @@ public sealed class HostIsolationTests : IAsyncLifetime
         });
     }
 
-    /// <summary>
-    /// The path an endpoint answers, written with its leading slash, which an attribute route template drops.
-    /// </summary>
+    // Adds the leading slash, which an attribute route template drops.
     private static string PathOf(RouteEndpoint endpoint)
         => "/" + (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
 
-    /// <summary>
-    /// The host's own actions are described in its API description as without the library: the library adds the
-    /// descriptions of its endpoints and changes or repeats none of the host's.
-    /// </summary>
     [Fact]
     public void TheHostsOwnActionsAreDescribedAsWithoutTheLibrary()
         => Assert.Equal(HostDescriptions(_plain), HostDescriptions(_withLibrary));
@@ -205,7 +187,6 @@ public sealed class HostIsolationTests : IAsyncLifetime
             .Order(StringComparer.Ordinal)
             .ToList();
 
-    /// <summary>Everything a document generator reads from a description, written out to compare.</summary>
     private static string Snapshot(ApiDescription description)
         => string.Join(" | ",
             $"{description.HttpMethod} {description.RelativePath} group={description.GroupName}",
@@ -238,13 +219,11 @@ public sealed class HostIsolationTests : IAsyncLifetime
 
     private const string MinimalEchoPath = "/host/minimal";
 
-    /// <summary>Metadata the host puts on the library's endpoints through what the mapping call returns.</summary>
     private static readonly object LibraryConvention = new();
 
-    /// <summary>Metadata the host adds last, through the finishing convention of what the mapping call returns.</summary>
     private static readonly object FinalLibraryConvention = new();
 
-    /// <summary>A pattern of the host's that two-segment paths of the library also match.</summary>
+    // Two-segment paths of the library match this pattern of the host's too.
     private const string HostPagePattern = "/{section}/{page}";
 
     private static object OptionsOf(WebApplication app, Type options)
@@ -253,10 +232,6 @@ public sealed class HostIsolationTests : IAsyncLifetime
         return accessor.GetType().GetProperty(nameof(IOptions<object>.Value))!.GetValue(accessor)!;
     }
 
-    /// <summary>
-    /// What an options object holds, member by member, nested settings objects followed one level down: a value as
-    /// itself, a delegate as the method it calls, a list as the types of what it holds, anything else as its type.
-    /// </summary>
     private static List<string> Shape(object options, string prefix = "", int depth = 0)
     {
         var shape = new List<string>();

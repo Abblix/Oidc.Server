@@ -17,13 +17,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// An issuer of software statements a test host trusts: it signs statements with its own key and serves that key
-/// where the server fetches a statement issuer's keys from. It is no tenant of the test host.
-/// </summary>
+// Trusted by the test host but no tenant of it, serving its own key set
 internal static class TrustedStatementIssuer
 {
-    /// <summary>The issuer the statements name.</summary>
     public const string Issuer = "https://statements.example.org";
 
     private static readonly JsonWebKey Key = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
@@ -39,9 +35,6 @@ internal static class TrustedStatementIssuer
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// Has the host trust this issuer, serving its key set to the server's statement key fetch.
-    /// </summary>
     public static void TrustIn(IServiceCollection services)
     {
         services.PostConfigure<OidcOptions>(options => options.SoftwareStatement.TrustedIssuers =
@@ -53,10 +46,6 @@ internal static class TrustedStatementIssuer
             new ServedKeySet(new JsonWebKeySet([Key.Sanitize(includePrivateKeys: false)])));
     }
 
-    /// <summary>
-    /// A statement carrying <paramref name="metadata"/>, signed by this issuer, valid until <paramref name="expiresAt"/>
-    /// when one is given.
-    /// </summary>
     public static Task<string> IssueAsync(JsonObject metadata, DateTimeOffset? expiresAt = null)
     {
         var token = new JsonWebToken
@@ -74,9 +63,6 @@ internal static class TrustedStatementIssuer
         return Signer.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(token, Key);
     }
 
-    /// <summary>
-    /// The issuer's key set, served where the server fetches it from.
-    /// </summary>
     private sealed class ServedKeySet(JsonWebKeySet keys) : ISecureHttpFetcher
     {
         public Task<Result<T, OidcError>> FetchAsync<T>(Uri uri, bool refetch = false)

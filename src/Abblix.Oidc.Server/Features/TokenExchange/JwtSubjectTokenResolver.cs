@@ -70,10 +70,8 @@ public sealed class JwtSubjectTokenResolver(
                 ErrorCodes.InvalidRequest, $"The token type '{tokenType}' is not a JWT this server reads.");
         }
 
-        // An RFC 8693 subject_token may name a client (an ID token) or, under RFC 8707, a resource server in its
-        // audience rather than this server, so a resource-scoped access token presented for exchange is not refused
-        // for it. Its binding to the requesting client is enforced by the confused-deputy guard in
-        // TokenExchangeGrantHandler.
+        // The audience may name a client or a resource server (RFC 8707), not this server; the grant handler checks
+        // the token's binding to the requesting client.
         var validation = await jwtValidator.ValidateAsync(
             tenant,
             client,
@@ -86,10 +84,8 @@ public sealed class JwtSubjectTokenResolver(
             return new OidcError(ErrorCodes.InvalidRequest, "The token is invalid or has expired.");
         }
 
-        // A revocation of a session reaches a token through the session it names. Every token this server issues
-        // for a session names it, the ID token of a client that does not use the session at logout excepted, so a
-        // token naming none cannot be checked against a session revocation and would keep working after one. It is
-        // refused whichever role it plays in the exchange, subject or actor.
+        // A session revocation reaches a token only through its session id (a logout-less client's ID token has none),
+        // so a token naming none is refused in either role.
         if (jwt.Payload.SessionId is not { Length: > 0 } sessionId)
         {
             return new OidcError(
@@ -123,10 +119,7 @@ public sealed class JwtSubjectTokenResolver(
 
         var real = opened.GetSuccess();
 
-        // Direct raw access to authorization_details preserves byte-exact payload; DeepClone
-        // detaches it from the subject_token's payload before it flows into a fresh
-        // AuthorizationContext (and onward into a new JWT) -- without the clone System.Text.Json
-        // rejects the second serialisation because the JsonNode is parented twice.
+        // Cloned: the node is still parented in the subject token, and System.Text.Json refuses to parent it again.
         var authorizationDetails = Extract<JsonArray>(jwt, IanaClaimTypes.AuthorizationDetails);
 
         return new SubjectTokenContext(
@@ -140,18 +133,12 @@ public sealed class JwtSubjectTokenResolver(
             // when the request also supplies an actor_token.
             Act = real.Actor,
 
-            // Origin tracking for the confused-deputy guard. Access and refresh tokens name their
-            // client in the client_id claim, but an id_token carries no such claim -- it identifies
-            // its client through a sole audience, or through azp when several audiences are present.
-            // Without this fallback the guard would silently skip every id_token exchange, letting
-            // any client exchange any user's id_token. The preference order matches how each token
-            // shape encodes its client; a token with several audiences and neither client_id nor azp
-            // stays null, i.e. its origin is genuinely undeterminable.
+            // An ID token has no client_id, only a sole audience or azp; without these the cross-client guard would skip
+            // it. Several audiences and neither leave the origin undeterminable.
             OriginalClientId = originalClientId,
 
-            // Whom an access token is addressed to, which a client exchanging tokens issued for it as a resource
-            // server is matched by. An ID token names a client there and an untyped JWT says nothing of the kind, so
-            // neither is addressed to a resource server
+            // Only an access token is addressed to resource servers, by which its client is matched; an ID token names a
+            // client there, an untyped JWT nothing.
             Audiences = JwtTypeName.Matches(jwt.Header.Type, JsonWebTokenTypes.AccessToken)
                 ? [.. jwt.Payload.Audiences]
                 : null,

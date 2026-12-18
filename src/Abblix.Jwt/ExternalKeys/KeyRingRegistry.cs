@@ -36,8 +36,12 @@ internal sealed class KeyRingRegistry(KeyRingFactory factory, KeyRingSetup setup
     /// <summary>
     /// The ring of <paramref name="partition"/> when it is built, and a new one, not kept yet, otherwise.
     /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="partition"/> cannot name a partition, so a ring over it
+    /// would read and write the entries of another.</exception>
     public KeyRing Built(string partition)
-        => _rings.TryGetValue(partition, out var built) ? built : factory.Build(partition);
+        => _rings.TryGetValue(partition, out var built)
+            ? built
+            : factory.Build(KeyRingOptions.PartitionNamed(partition));
 
     /// <summary>
     /// Keeps <paramref name="ring"/> as the ring of <paramref name="partition"/>, refreshed by an opening at

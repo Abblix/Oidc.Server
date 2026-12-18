@@ -34,12 +34,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
-/// <summary>
-/// Unit tests for <see cref="ConsentConstraintEnforcer"/>: the anti-escalation backstop asserts the
-/// consent decision is a subset of the request and throws when a scope, resource or type escapes it, a
-/// host-side <see cref="IUserConsentsProvider"/> contract violation, and answers access_denied when a
-/// per-type validator finds a granted entry wider than the requested ones.
-/// </summary>
+// A grant outside the request breaks the host's IUserConsentsProvider contract and throws,
+// while a per-type validator finding a granted entry too wide answers access_denied.
 public class ConsentConstraintEnforcerTests
 {
     private const string ClientId = "test-client";
@@ -160,10 +156,6 @@ public class ConsentConstraintEnforcerTests
             Times.Never);
     }
 
-    /// <summary>
-    /// A per-type validator refusing a granted entry, handed the requested ones to hold it to, is answered
-    /// with access_denied and a warning in the log, not an exception.
-    /// </summary>
     [Fact]
     public async Task EnforceAsync_GrantedAuthorizationDetailsFailRevalidation_IsAccessDenied()
     {
@@ -192,9 +184,8 @@ public class ConsentConstraintEnforcerTests
     [Fact]
     public async Task EnforceAsync_PolicyNormalisesGrantedDetails_ReturnsWhatThePolicyReturned()
     {
-        // A per-type validator that narrows by RETURNING a capped entry is making the decision in its
-        // return value, so the enforcer must hand that value on. Returning the granted array instead
-        // would leave the cap behind in a variable nobody reads.
+        // A validator may narrow through its RETURN value, so the enforcer must hand that value on:
+        // returning the granted array would lose the cap.
         var request = CreateRequest(authorizationDetails:
             new JsonArray(new JsonObject { ["type"] = "payment_initiation", ["amount"] = "1000" }));
         var granted = Granted(authorizationDetails:
@@ -215,11 +206,8 @@ public class ConsentConstraintEnforcerTests
     [Fact]
     public async Task EnforceAsync_PolicyReturnsATypeTheUserDidNotGrant_Throws()
     {
-        // The array that leaves this method is the one the grant is built from, so the type check has
-        // to cover it - and against what the consent decision GRANTED, not merely against what was
-        // requested. Here the user was asked about two types and granted one; an entry of the other
-        // coming back from re-validation resurrects what they refused. It is the SECOND entry, because
-        // a guard that stops at the first reads as working on every single-entry fixture.
+        // The returned array builds the grant, so its types are checked against what was GRANTED, not requested.
+        // The escaping entry is second, as a guard stopping at the first would pass a single-entry fixture.
         var request = CreateRequest(authorizationDetails: new JsonArray(
             new JsonObject { ["type"] = "payment_initiation" },
             new JsonObject { ["type"] = "account_information" }));
@@ -243,9 +231,8 @@ public class ConsentConstraintEnforcerTests
     [Fact]
     public async Task EnforceAsync_PolicyReturnsAnEntryWithoutAType_Throws()
     {
-        // A missing type passes "not among the types nobody granted" by being unreadable, and RFC 9396
-        // section 2 makes type REQUIRED on every entry - so the answer is a refusal, not a skip. Change the
-        // type and the guard refuses; delete it and it must not wave the entry through.
+        // RFC 9396 section 2 makes type REQUIRED on every entry, so a typeless one must be refused,
+        // not pass the escaped-type check by being unreadable.
         var request = CreateRequest(authorizationDetails:
             new JsonArray(new JsonObject { ["type"] = "payment_initiation" }));
         var granted = Granted(authorizationDetails:
@@ -285,9 +272,8 @@ public class ConsentConstraintEnforcerTests
     [Fact]
     public async Task EnforceAsync_PolicyReturnsAnEntryWithoutATypeAndTheRequestNamedTheStandIn_Throws()
     {
-        // A missing type must not be compared as a value. If it were folded into a stand-in string, a
-        // client could ask for a type spelled exactly that way and thereby admit every typeless entry
-        // the validators return - the guard would read them as a type the request carried.
+        // A missing type must not be compared as a stand-in string: a client could request a type spelled
+        // that way and thereby admit every typeless entry the validators return.
         const string standIn = "(no type)";
 
         var request = CreateRequest(authorizationDetails:
@@ -310,9 +296,7 @@ public class ConsentConstraintEnforcerTests
     [Fact]
     public async Task EnforceAsync_PolicyReturnsSeveralEntriesAndOneEscapes_Throws()
     {
-        // The granted array here has two entries, so a guard that read only the first would pass. The
-        // escaping entry is the second on BOTH sides, which is the shape a single-entry fixture cannot
-        // tell apart from a guard that works.
+        // The escaping entry is second on both sides, so a guard reading only the first would not refuse it.
         var request = CreateRequest(authorizationDetails: new JsonArray(
             new JsonObject { ["type"] = "payment_initiation" },
             new JsonObject { ["type"] = "account_information" }));
@@ -337,9 +321,8 @@ public class ConsentConstraintEnforcerTests
     [Fact]
     public async Task EnforceAsync_PolicyReturnsAnEntryThatIsNotAnObject_Throws()
     {
-        // The shape guard has to cover the array that LEAVES, not only the one that arrived: the entry
-        // the caller emits is the policy's output, and the conversion the guard reads through drops a
-        // non-object silently.
+        // The shape guard covers the array that LEAVES too: the conversion it reads through
+        // silently drops a non-object in the policy's output.
         var request = CreateRequest(authorizationDetails:
             new JsonArray(new JsonObject { ["type"] = "payment_initiation" }));
         var granted = Granted(authorizationDetails:
@@ -360,10 +343,8 @@ public class ConsentConstraintEnforcerTests
     [Fact]
     public async Task EnforceAsync_ValidatorEditsTheTypeInPlace_Throws()
     {
-        // Every narrowing validator in this repository's own fixtures edits the entry IN PLACE and
-        // returns the same wrapper, and the typed wrappers alias the source nodes - so what a policy
-        // answers with can be the very array it rewrote, carrying a type nobody granted. The types read
-        // before the call are the only untouched copy, and that path has to be guarded too.
+        // Typed wrappers alias the source nodes, so a policy can rewrite the very array it returns.
+        // Only the types read before the call are untouched.
         var grantedAd = new JsonArray(new JsonObject { ["type"] = "payment_initiation" });
         var request = CreateRequest(authorizationDetails:
             new JsonArray(new JsonObject { ["type"] = "payment_initiation" }));
@@ -388,9 +369,8 @@ public class ConsentConstraintEnforcerTests
     [Fact]
     public async Task EnforceAsync_PolicyReturnsAnEmptySet_Throws()
     {
-        // The call is made only for a non-empty granted set, so an empty answer says every entry was
-        // removed - and this same request answers access_denied to a consent decision that granted
-        // none, so emitting the granted set here would put back exactly what the validators took out.
+        // The policy is called only for a non-empty set, so an empty answer means every entry was removed,
+        // and emitting the granted set would put back what the validators took out.
         var grantedAd = new JsonArray(new JsonObject { ["type"] = "payment_initiation" });
         var request = CreateRequest(authorizationDetails:
             new JsonArray(new JsonObject { ["type"] = "payment_initiation" }));
@@ -409,9 +389,8 @@ public class ConsentConstraintEnforcerTests
     [Fact]
     public async Task EnforceAsync_GrantedCarriesNoAuthorizationDetails_ReturnsEmpty()
     {
-        // No list is how a consent provider says it has no authorization_details opinion at all, and the
-        // caller keys its fall-back to the request on the empty answer. The policy is never consulted,
-        // which the strict mock asserts by construction.
+        // No list means the consent provider has no authorization_details opinion,
+        // and the caller falls back to the request on the empty answer.
         var request = CreateRequest(authorizationDetails:
             new JsonArray(new JsonObject { ["type"] = "payment_initiation" }));
         var granted = Granted();
@@ -439,13 +418,8 @@ public class ConsentConstraintEnforcerTests
     [Fact]
     public async Task EnforceAsync_ConsentEnrichedTheEntry_DoesNotThrow()
     {
-        // RFC 9396 section 7.1, worked in Figures 16 and 17: the client asks for account information
-        // with empty placeholders, the user picks the accounts, and the server writes the identifiers
-        // in. A validator implementing section 5 refuses populated placeholders in a REQUEST, because
-        // the client must not choose the accounts - so re-running the granted entry through the
-        // request-time question rejects what the specification says the server may do.
-        //
-        // A real composite policy, not a mock: the permissive stub is what kept this green.
+        // RFC 9396 section 7.1: the server fills the placeholders a request must leave empty, so a granted entry
+        // must not face the request-time rules. The policy is real, as a permissive mock would hide that.
         var services = new ServiceCollection();
         services.AddRichAuthorizationRequests();
         services.AddAuthorizationDetailValidator<PlaceholderAccountValidator>(
@@ -478,10 +452,6 @@ public class ConsentConstraintEnforcerTests
         Assert.Null(exception);
     }
 
-    /// <summary>
-    /// A real dispatch and a validator comparing the granted amount with the requested ones: a consent granting
-    /// more than was asked is answered with access_denied and recorded under its own log event.
-    /// </summary>
     [Fact]
     public async Task EnforceAsync_ValidatorFindsTheGrantWiderThanTheRequest_IsAccessDeniedAndLogged()
     {
@@ -505,9 +475,6 @@ public class ConsentConstraintEnforcerTests
             Assert.Single(_log.Entries).EventId.Id);
     }
 
-    /// <summary>
-    /// Accepts a granted entry whose amount is no higher than that of a requested one.
-    /// </summary>
     private sealed class CeilingValidator : IAuthorizationDetailValidator
     {
         public const string PaymentInitiation = "payment_initiation";
@@ -534,11 +501,8 @@ public class ConsentConstraintEnforcerTests
             => decimal.Parse(detail.Json["amount"]!.ToString(), CultureInfo.InvariantCulture);
     }
 
-    /// <summary>
-    /// A conforming validator for an enrichable type: it refuses a request whose placeholders are
-    /// already filled (RFC 9396 section 5, "invalid values for the authorization details type"), and
-    /// accepts the filled shape once the consent decision produced it (section 7.1).
-    /// </summary>
+    // RFC 9396 section 5 refuses a request with filled placeholders, while section 7.1 allows
+    // the filled shape once the consent decision produced it.
     private sealed class PlaceholderAccountValidator : IAuthorizationDetailValidator
     {
         public const string AccountInformation = "account_information";

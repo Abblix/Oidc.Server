@@ -15,16 +15,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.UriValidation;
 
-/// <summary>
-/// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 2.3: "The query string component MUST NOT include any parameters
-/// defined for use in the authorization response".
-/// </summary>
+// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 2.3: the query MUST NOT include authorization response parameters
 public class RedirectUriQueryTests
 {
-    /// <summary>
-    /// The parameters the rule refuses are those the server puts in an authorization response, every one of them: a
-    /// parameter the response model gains is refused in a redirect URI without a second list to keep in step.
-    /// </summary>
+    // A parameter the response model gains is refused too, without a second list to keep in step
     [Fact]
     public void TheRefusedParameters_AreTheOnesAnAuthorizationResponseCarries()
     {

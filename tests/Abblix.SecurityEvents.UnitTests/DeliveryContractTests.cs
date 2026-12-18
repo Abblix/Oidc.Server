@@ -13,11 +13,6 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Pins the delivery DTOs to the wire documents RFC 8936 prints: each example body of
-/// Section 2.4 round-trips through the typed model, absence stays absence, and the error-code
-/// mapping covers every validation verdict.
-/// </summary>
 public class DeliveryContractTests
 {
     private static void AssertSameJson(string expected, object value)
@@ -139,9 +134,8 @@ public class DeliveryContractTests
     [Fact]
     public void EveryValidationVerdict_MapsToARegisteredDeliveryCode()
     {
-        // The mapping throws for a verdict its table has no entry for; walking every enum value is
-        // what turns "a new verdict was added without extending the table" into a red test
-        // instead of a runtime surprise.
+        // The mapping throws for a verdict its table has no entry for, so walking every enum value turns a verdict
+        // added without its entry into a red test.
         var registered = new[]
         {
             DeliveryErrorCodes.InvalidRequest,
@@ -161,9 +155,8 @@ public class DeliveryContractTests
     [Fact]
     public void TransportVerdicts_AreNotProducedByTheTokenPipeline()
     {
-        // authentication_failed and access_denied judge the transmitter, not the token, so no
-        // validation verdict may map to them - a pipeline that produced them would be claiming
-        // knowledge of a transport it never sees.
+        // authentication_failed and access_denied judge the transmitter, not the token: mapping a validation
+        // verdict to them would claim knowledge of a transport the pipeline never sees.
         var transportOnly = new[] { DeliveryErrorCodes.AuthenticationFailed, DeliveryErrorCodes.AccessDenied };
 
         foreach (var code in Enum.GetValues<SecurityEventTokenErrorCode>())

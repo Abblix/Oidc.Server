@@ -7,10 +7,12 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Formats.Asn1;
 using System.Net;
 using System.Threading.Tasks;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
 using Abblix.Oidc.Server.Features.ClientInformation;
@@ -25,10 +27,6 @@ using Abblix.Tests.Shared;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// Unit tests for <see cref="TlsMetadataClientAuthenticator"/> verifying RFC 8705
-/// metadata-based TLS client authentication via Subject DN and SAN validation.
-/// </summary>
 public class TlsMetadataClientAuthenticatorTests
 {
     private readonly Mock<ILogger<TlsMetadataClientAuthenticator>> _loggerMock;
@@ -45,14 +43,8 @@ public class TlsMetadataClientAuthenticatorTests
             TimeProvider.System);
     }
 
-    /// <summary>
-    /// The authority issuing the client certificates of these tests.
-    /// </summary>
     private static readonly TestCertificateAuthority Authority = TestCertificateAuthority.Create();
 
-    /// <summary>
-    /// The test's tenant, trusting <see cref="Authority"/> for tls_client_auth.
-    /// </summary>
     private static TenantDefinition Tenant => TrustingAuthorities(Authority.RootEncoded);
 
     private static TenantDefinition TrustingAuthorities(params string[] authorities) => new()
@@ -62,69 +54,48 @@ public class TlsMetadataClientAuthenticatorTests
         TlsClientAuthCertificateAuthorities = authorities,
     };
 
-    /// <summary>
-    /// Verifies authenticator advertises tls_client_auth method.
-    /// </summary>
     [Fact]
     public void ClientAuthenticationMethodsSupported_ShouldContainTlsClientAuth()
     {
-        // Act
         var methods = _authenticator.ClientAuthenticationMethodsSupported;
 
-        // Assert
         Assert.Contains(ClientAuthenticationMethods.TlsClientAuth, methods);
     }
 
-    /// <summary>
-    /// Verifies authentication fails when no client certificate is provided.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithNoCertificate_ShouldReturnNull()
     {
-        // Arrange
         var request = new ClientRequest
         {
             ClientId = "test-client",
             ClientCertificate = null,
         };
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies authentication fails when client_id is not provided.
-    /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
     public async Task TryAuthenticateClientAsync_WithNoClientId_ShouldReturnNull(string? clientId)
     {
-        // Arrange
         var request = new ClientRequest
         {
             ClientId = clientId!,
             ClientCertificate = CreateCertificate("CN=Test Client"),
         };
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.IsType<UnauthenticatedCallerError>(result.GetFailure());
     }
 
-    /// <summary>
-    /// Verifies authentication fails when client is not found.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithUnknownClient_ShouldReturnNull()
     {
-        // Arrange
         var request = new ClientRequest
         {
             ClientId = "unknown-client",
@@ -135,23 +106,17 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "unknown-client"))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.IsType<UnauthenticatedCallerError>(result.GetFailure());
     }
 
-    /// <summary>
-    /// Verifies authentication fails when client uses different authentication method.
-    /// </summary>
     [Theory]
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic)]
     [InlineData(ClientAuthenticationMethods.ClientSecretPost)]
     [InlineData(ClientAuthenticationMethods.SelfSignedTlsClientAuth)]
     public async Task TryAuthenticateClientAsync_WithDifferentAuthMethod_ShouldReturnNull(string authMethod)
     {
-        // Arrange
         var request = new ClientRequest
         {
             ClientId = "test-client",
@@ -167,20 +132,14 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.IsType<UnauthenticatedCallerError>(result.GetFailure());
     }
 
-    /// <summary>
-    /// Verifies authentication fails when client has no TLS metadata configured.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithNoTlsMetadata_ShouldReturnNull()
     {
-        // Arrange
         var request = new ClientRequest
         {
             ClientId = "test-client",
@@ -197,20 +156,14 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies authentication succeeds with matching Subject DN only.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithMatchingSubjectDn_ShouldReturnClient()
     {
-        // Arrange
         const string subjectDn = "CN=client.example.com,O=Example Corp,C=US";
         var cert = CreateCertificate(subjectDn);
 
@@ -233,21 +186,15 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         Assert.Equal(client, result);
     }
 
-    /// <summary>
-    /// Verifies authentication fails with non-matching Subject DN.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithNonMatchingSubjectDn_ShouldReturnNull()
     {
-        // Arrange
         var cert = CreateCertificate("CN=client.example.com,O=Example Corp");
 
         var request = new ClientRequest
@@ -269,20 +216,14 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies authentication succeeds with matching SAN DNS name.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithMatchingSanDns_ShouldReturnClient()
     {
-        // Arrange
         var cert = CreateCertificateWithSan(
             "CN=Test Client",
             dnsNames: ["client.example.com"]);
@@ -306,21 +247,15 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         Assert.Equal(client, result);
     }
 
-    /// <summary>
-    /// Verifies authentication fails with non-matching SAN DNS name.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithNonMatchingSanDns_ShouldReturnNull()
     {
-        // Arrange
         var cert = CreateCertificateWithSan(
             "CN=Test Client",
             dnsNames: ["client.example.com"]);
@@ -344,20 +279,14 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies DNS name matching is case-insensitive.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithDnsNameDifferentCase_ShouldReturnClient()
     {
-        // Arrange
         var cert = CreateCertificateWithSan(
             "CN=Test Client",
             dnsNames: ["CLIENT.EXAMPLE.COM"]);
@@ -381,20 +310,14 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies authentication succeeds with matching SAN URI.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithMatchingSanUri_ShouldReturnClient()
     {
-        // Arrange
         var cert = CreateCertificateWithSan(
             "CN=Test Client",
             uris: [new Uri("https://example.com/client")]);
@@ -418,21 +341,15 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         Assert.Equal(client, result);
     }
 
-    /// <summary>
-    /// Verifies authentication succeeds with matching SAN IP address.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithMatchingSanIp_ShouldReturnClient()
     {
-        // Arrange
         var cert = CreateCertificateWithSan(
             "CN=Test Client",
             ipAddresses: [IPAddress.Parse("192.168.1.1")]);
@@ -456,21 +373,15 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         Assert.Equal(client, result);
     }
 
-    /// <summary>
-    /// Verifies authentication succeeds with IPv6 address.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithMatchingIpv6_ShouldReturnClient()
     {
-        // Arrange
         var cert = CreateCertificateWithSan(
             "CN=Test Client",
             ipAddresses: [IPAddress.Parse("2001:db8::1")]);
@@ -494,20 +405,14 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies authentication succeeds with matching SAN email address.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithMatchingSanEmail_ShouldReturnClient()
     {
-        // Arrange
         var cert = CreateCertificateWithSan(
             "CN=Test Client",
             emails: ["client@example.com"]);
@@ -531,58 +436,77 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         Assert.Equal(client, result);
     }
 
-    /// <summary>
-    /// Verifies email matching is case-insensitive.
-    /// </summary>
-    [Fact]
-    public async Task TryAuthenticateClientAsync_WithEmailDifferentCase_ShouldReturnClient()
+    // RFC 5280 section 7.5
+    [Theory]
+    [InlineData("client@example.com", "client@EXAMPLE.COM", true)]
+    [InlineData("client@EXAMPLE.COM", "client@example.com", true)]
+    [InlineData("client@example.com", "CLIENT@example.com", false)]
+    [InlineData("client@example.com", "client@example.com.example", false)]
+    [InlineData("client@example.com", "client@example.co", false)]
+    [InlineData("\"a@b\"@example.com", "\"a@b\"@EXAMPLE.COM", true)]
+    [InlineData("\"a@b\"@example.com", "\"a@B\"@example.com", false)]
+    public async Task TryAuthenticateClientAsync_SanEmail_MatchesLocalPartExactlyAndHostIgnoringCase(
+        string registered, string presented, bool matches)
     {
-        // Arrange
-        var cert = CreateCertificateWithSan(
-            "CN=Test Client",
-            emails: ["CLIENT@EXAMPLE.COM"]);
+        var cert = CreateCertificateWithSan("CN=Test Client", emails: [presented]);
 
-        var request = new ClientRequest
+        Assert.Equal(matches, await AuthenticatesBySanEmailAsync(registered, cert));
+    }
+
+    [Fact]
+    public async Task TryAuthenticateClientAsync_SanEmail_PicksTheExactEntryAmongThoseDifferingInCase()
+    {
+        var cert = CreateCertificateWithSan("CN=Test Client", emails: ["CLIENT@example.com", "client@example.com"]);
+
+        Assert.True(await AuthenticatesBySanEmailAsync("client@example.com", cert));
+    }
+
+    [Theory]
+    [InlineData("client@b\u00FCcher.example", true)]
+    [InlineData("client@b\u00FCcher.EXAMPLE", true)]
+    [InlineData("client@B\u00DCCHER.example", false)]
+    public async Task TryAuthenticateClientAsync_SanEmail_FoldsCaseOfAsciiLettersOnly(string presented, bool matches)
+    {
+        // The SAN builder writes a host in ASCII form, so these bytes are encoded by hand
+        var writer = new AsnWriter(AsnEncodingRules.DER);
+        using (writer.PushSequence())
         {
-            ClientId = "test-client",
-            ClientCertificate = cert,
-        };
+            writer.WriteOctetString(Encoding.UTF8.GetBytes(presented), new Asn1Tag(TagClass.ContextSpecific, 1));
+        }
 
+        var extension = new X509Extension("2.5.29.17", writer.Encode(), critical: false);
+        var cert = Authority.Issue("CN=Test Client", request => request.CertificateExtensions.Add(extension));
+
+        Assert.Equal(matches, await AuthenticatesBySanEmailAsync("client@b\u00FCcher.example", cert));
+    }
+
+    private async Task<bool> AuthenticatesBySanEmailAsync(string registered, X509Certificate2 cert)
+    {
         var client = new ClientInfo("test-client")
         {
             TokenEndpointAuthMethod = ClientAuthenticationMethods.TlsClientAuth,
-            TlsClientAuth = new TlsClientAuthOptions
-            {
-                SanEmails = ["client@example.com"],
-            },
+            TlsClientAuth = new TlsClientAuthOptions { SanEmails = [registered] },
         };
 
         _clientInfoProviderMock
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
+        var request = new ClientRequest { ClientId = "test-client", ClientCertificate = cert };
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
-        Assert.True(result.TryGetSuccess(out _));
+        return result.TryGetSuccess(out _);
     }
 
-    /// <summary>
-    /// Verifies authentication succeeds with all metadata types matching.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithAllMetadataMatching_ShouldReturnClient()
     {
-        // Arrange
         const string subjectDn = "CN=client.example.com,O=Example Corp";
         var cert = CreateCertificateWithSan(
             subjectDn,
@@ -614,21 +538,15 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         Assert.Equal(client, result);
     }
 
-    /// <summary>
-    /// Verifies authentication fails when certificate has no SAN but SAN is required.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithNoSanButSanRequired_ShouldReturnNull()
     {
-        // Arrange
         var cert = CreateCertificate("CN=Test Client");
 
         var request = new ClientRequest
@@ -650,21 +568,14 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies authentication fails when some required SAN entries are missing.
-    /// All required entries must be present.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithSomeSanEntriesMissing_ShouldReturnNull()
     {
-        // Arrange
         var cert = CreateCertificateWithSan(
             "CN=Test Client",
             dnsNames: ["client.example.com"]);
@@ -680,7 +591,7 @@ public class TlsMetadataClientAuthenticatorTests
             TokenEndpointAuthMethod = ClientAuthenticationMethods.TlsClientAuth,
             TlsClientAuth = new TlsClientAuthOptions
             {
-                SanDns = ["client.example.com", "www.example.com"], // Requires 2 but cert has only 1
+                SanDns = ["client.example.com", "www.example.com"],
             },
         };
 
@@ -688,21 +599,14 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Verifies authentication succeeds when certificate has more SAN entries than required.
-    /// Certificate can have additional entries not specified in requirements.
-    /// </summary>
     [Fact]
     public async Task TryAuthenticateClientAsync_WithExtraSanEntries_ShouldReturnClient()
     {
-        // Arrange
         var cert = CreateCertificateWithSan(
             "CN=Test Client",
             dnsNames: ["client.example.com", "www.example.com", "api.example.com"]);
@@ -718,7 +622,7 @@ public class TlsMetadataClientAuthenticatorTests
             TokenEndpointAuthMethod = ClientAuthenticationMethods.TlsClientAuth,
             TlsClientAuth = new TlsClientAuthOptions
             {
-                SanDns = ["client.example.com"], // Requires only 1, cert has 3
+                SanDns = ["client.example.com"],
             },
         };
 
@@ -726,21 +630,13 @@ public class TlsMetadataClientAuthenticatorTests
             .Setup(x => x.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(client);
 
-        // Act
         var result = await _authenticator.TryAuthenticateClientAsync(Tenant, request, _clientInfoProviderMock.Object);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Creates a certificate with specified subject DN, issued by <see cref="Authority"/>.
-    /// </summary>
     private static X509Certificate2 CreateCertificate(string subjectName) => Authority.Issue(subjectName);
 
-    /// <summary>
-    /// Creates a certificate with specified Subject DN and SAN extension, issued by <see cref="Authority"/>.
-    /// </summary>
     private static X509Certificate2 CreateCertificateWithSan(
         string subjectName,
         string[]? dnsNames = null,
@@ -778,9 +674,6 @@ public class TlsMetadataClientAuthenticatorTests
         return Authority.Issue(subjectName, request => request.CertificateExtensions.Add(extension));
     }
 
-    /// <summary>
-    /// Without a certificate the request presents no credential to this authenticator.
-    /// </summary>
     [Fact]
     public async Task NoCertificate_PresentsNoCredential()
     {
@@ -790,11 +683,8 @@ public class TlsMetadataClientAuthenticatorTests
         Assert.IsType<UnauthenticatedCallerError>(result.GetFailure());
     }
 
-    /// <summary>
-    /// RFC 8705 sections 2 and 4: a certificate is a client credential only for a client registered for mutual-TLS
-    /// client authentication, and binds the tokens of any other. So the certificate of a client registered for another
-    /// method is not presented to this authenticator, and is not counted as a second method beside that one.
-    /// </summary>
+    // RFC 8705 sections 2 and 4: a certificate is a credential only for a mutual-TLS client, and only binds the tokens
+    // of any other
     [Theory]
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic)]
     [InlineData(ClientAuthenticationMethods.ClientSecretPost)]
@@ -814,10 +704,6 @@ public class TlsMetadataClientAuthenticatorTests
         Assert.IsType<UnauthenticatedCallerError>(result.GetFailure());
     }
 
-    /// <summary>
-    /// The certificate of a client registered for this method is the credential it presents, named by the request
-    /// member it is read from.
-    /// </summary>
     [Fact]
     public async Task CertificateOfAClientRegisteredForThisMethod_IsPresented()
     {
@@ -831,10 +717,7 @@ public class TlsMetadataClientAuthenticatorTests
             await _authenticator.FindPresentedCredentialsAsync(Tenant, request, _clientInfoProviderMock.Object));
     }
 
-    /// <summary>
-    /// RFC 8705 section 2 has the client include client_id with mutual-TLS client authentication, so a certificate
-    /// without one presents no credential.
-    /// </summary>
+    // RFC 8705 section 2 has the client include client_id with mutual-TLS client authentication
     [Fact]
     public async Task CertificateWithoutClientId_IsNotPresented()
     {
@@ -843,9 +726,6 @@ public class TlsMetadataClientAuthenticatorTests
         Assert.Empty(await _authenticator.FindPresentedCredentialsAsync(Tenant, request, _clientInfoProviderMock.Object));
     }
 
-    /// <summary>
-    /// A certificate beside a client_id naming no client presents no credential, so it is not counted as a method.
-    /// </summary>
     [Fact]
     public async Task CertificateOfAnUnknownClient_IsNotPresented()
     {

@@ -9,12 +9,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// The algorithms the library registers by default, read from the same registrations a host gets.
-/// </summary>
+// Read from the same registrations a host gets.
 internal static class RegisteredAlgorithms
 {
-    /// <summary>The default signature algorithms.</summary>
     public static SigningAlgorithmsProvider Signing { get; } = new ServiceCollection()
         .AddSingleton(TimeProvider.System)
         .AddLogging()

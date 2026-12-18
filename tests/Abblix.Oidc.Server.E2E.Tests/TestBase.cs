@@ -24,16 +24,8 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests;
 
-/// <summary>
-/// Helpers for driving the test OIDC host as a non-interactive RP:
-/// discovery, DCR, PAR, /authorize, /token, and JWT decoding, so every
-/// scenario file reads the same way.
-/// </summary>
 public abstract class TestBase(TestFactory factory)
 {
-    /// <summary>
-    /// Asserts the request is refused with a 400 whose body names invalid_request.
-    /// </summary>
     protected static async Task AssertInvalidRequestAsync(HttpClient client, Uri uri)
     {
         using var response = await client.GetAsync(uri, TestContext.Current.CancellationToken);
@@ -43,10 +35,6 @@ public abstract class TestBase(TestFactory factory)
         Assert.Equal(ErrorCodes.InvalidRequest, JsonNode.Parse(raw)![ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// Sends the request as it stands, which must be answered <paramref name="expected"/>, and then with
-    /// <paramref name="field"/> added, which must be answered the same, with the same error code where there is one.
-    /// </summary>
     protected static async Task AssertAnsweredAsWithoutAsync(
         Func<IEnumerable<KeyValuePair<string, string>>, Task<HttpResponseMessage>> send,
         Dictionary<string, string> parameters,
@@ -80,10 +68,6 @@ public abstract class TestBase(TestFactory factory)
         return (response.StatusCode, error, body);
     }
 
-    /// <summary>
-    /// The shared test host factory, exposed for tests that need to build an isolated host variant
-    /// (for example to turn on an opt-in option) via <see cref="Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory{TEntryPoint}.WithWebHostBuilder"/>.
-    /// </summary>
     protected TestFactory Factory => factory;
 
     protected HttpClient CreateClient()
@@ -133,10 +117,6 @@ public abstract class TestBase(TestFactory factory)
         return parsed;
     }
 
-    /// <summary>
-    /// The parameters of an OpenID authorization code request with PKCE for <paramref name="clientId"/>, redirected
-    /// to the test redirect address, with a fresh state and nonce.
-    /// </summary>
     protected static Dictionary<string, string> CodeFlowParameters(string clientId, string codeChallenge) => new()
     {
         [AuthorizationRequest.Parameters.ClientId] = clientId,
@@ -156,33 +136,18 @@ public abstract class TestBase(TestFactory factory)
         await AuthorizeAndExtractFromCallbackAsync(
             client, discovery, queryParams, ResponseParameters.Code);
 
-    /// <summary>
-    /// Drives /authorize and asserts the AS redirected back to <c>redirect_uri</c> with an
-    /// <c>error</c> query parameter (the OAuth 2.0 error-response shape). Returns that error
-    /// code -- callers assert on its value (e.g. <c>access_denied</c>).
-    /// </summary>
     protected static async Task<string> AuthorizeAndExtractErrorAsync(
         HttpClient client,
         DiscoveryDocument discovery,
         Dictionary<string, string> queryParams) =>
         await AuthorizeAndExtractFromCallbackAsync(client, discovery, queryParams, ResponseParameters.Error);
 
-    /// <summary>
-    /// Drives /authorize for a JARM (JWT Secured Authorization Response Mode) request and returns the value of
-    /// the single <c>response</c> callback parameter - the signed (and optionally encrypted) response JWT.
-    /// </summary>
     protected static async Task<string> AuthorizeAndExtractResponseJwtAsync(
         HttpClient client,
         DiscoveryDocument discovery,
         Dictionary<string, string> queryParams) =>
         await AuthorizeAndExtractFromCallbackAsync(client, discovery, queryParams, ResponseParameters.Response);
 
-    /// <summary>
-    /// Drives /authorize, asserts the AS responded with a 302/303 back to <c>redirect_uri</c>,
-    /// and returns the value of the requested callback-URI query parameter. Shared body of
-    /// <see cref="AuthorizeAndExtractCodeAsync"/> and <see cref="AuthorizeAndExtractErrorAsync"/>, and called
-    /// directly by a scenario repeating a parameter, as one naming two resources does.
-    /// </summary>
     protected static async Task<string> AuthorizeAndExtractFromCallbackAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -212,7 +177,6 @@ public abstract class TestBase(TestFactory factory)
         return parsed;
     }
 
-    /// <summary>Runs the auth-code flow for the given client and returns its access token.</summary>
     protected static async Task<string> ObtainAccessTokenAsync(
         HttpClient client, DiscoveryDocument discovery, string clientId, string clientSecret)
     {
@@ -243,10 +207,6 @@ public abstract class TestBase(TestFactory factory)
         return tokens[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
     }
 
-    /// <summary>
-    /// Redeems <paramref name="refreshToken"/> at the token endpoint as the confidential test client, the client the
-    /// offline tokens of <see cref="ObtainConfidentialOfflineTokensAsync"/> are issued to.
-    /// </summary>
     protected static async Task<HttpResponseMessage> RefreshAsync(
         HttpClient client, DiscoveryDocument discovery, string refreshToken) =>
         await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
@@ -257,10 +217,6 @@ public abstract class TestBase(TestFactory factory)
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
 
-    /// <summary>
-    /// Asks the revocation endpoint to revoke <paramref name="token"/> as <paramref name="clientId"/>, a confidential
-    /// test client authenticating with the shared secret.
-    /// </summary>
     protected static async Task<HttpResponseMessage> RevokeAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -273,11 +229,6 @@ public abstract class TestBase(TestFactory factory)
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
 
-    /// <summary>
-    /// Drives a plain auth-code flow with <c>offline_access</c> for the confidential test client and
-    /// returns the parsed token response - its <c>refresh_token</c> is the first member of a fresh
-    /// family. Shared by the refresh-token rotation and tampering scenarios so the flow lives in one place.
-    /// </summary>
     protected static async Task<JsonObject> ObtainConfidentialOfflineTokensAsync(
         HttpClient client, DiscoveryDocument discovery)
     {
@@ -306,13 +257,7 @@ public abstract class TestBase(TestFactory factory)
         });
     }
 
-    /// <summary>
-    /// The audiences a token payload names, whether its <c>aud</c> claim is one string or an array.
-    /// </summary>
-    /// <remarks>
-    /// RFC 7519 section 4.1.3: aud is in the general case an array, and a token with one audience MAY carry it as a
-    /// single string.
-    /// </remarks>
+    // RFC 7519 section 4.1.3: aud is in general an array, and a single audience MAY be carried as a string.
     protected static string[] ExtractAudiences(JsonObject payload) =>
         payload[JwtClaimTypes.Audience] switch
         {
@@ -321,10 +266,6 @@ public abstract class TestBase(TestFactory factory)
             _ => [],
         };
 
-    /// <summary>
-    /// The token response of an authorization code grant the confidential client is given for the registered
-    /// resource, with a refresh token.
-    /// </summary>
     protected static async Task<JsonObject> ObtainResourceGrantTokensAsync(
         HttpClient client, DiscoveryDocument discovery)
     {
@@ -345,9 +286,6 @@ public abstract class TestBase(TestFactory factory)
         });
     }
 
-    /// <summary>
-    /// The member of a token response that carries a token of the RFC 8693 type named.
-    /// </summary>
     protected static string ResponseMemberOf(string tokenType) => tokenType switch
     {
         TokenExchangeTokenTypes.AccessToken => TokenResponse.Parameters.AccessToken,
@@ -356,9 +294,6 @@ public abstract class TestBase(TestFactory factory)
         _ => throw new ArgumentOutOfRangeException(nameof(tokenType), tokenType, null),
     };
 
-    /// <summary>
-    /// Exchanges a subject token as the confidential test client and returns the successful token response.
-    /// </summary>
     protected static Task<JsonObject> ExchangeAsConfidentialClientAsync(
         HttpClient client, DiscoveryDocument discovery, string subjectToken, string subjectTokenType)
         => ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
@@ -370,10 +305,6 @@ public abstract class TestBase(TestFactory factory)
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
 
-    /// <summary>
-    /// The token request parameters naming <paramref name="scope"/>, and the test resource too when
-    /// <paramref name="namesResource"/>.
-    /// </summary>
     protected static KeyValuePair<string, string>[] ScopeNaming(string[] scope, bool namesResource) =>
     [
         new(TokenRequest.Parameters.Scope, string.Join(' ', scope)),
@@ -382,7 +313,6 @@ public abstract class TestBase(TestFactory factory)
             : Array.Empty<KeyValuePair<string, string>>(),
     ];
 
-    /// <summary>Asserts that a token request was answered with tokens, and returns the response.</summary>
     protected static async Task<JsonObject> AssertAnsweredAsync(HttpResponseMessage response)
     {
         var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
@@ -391,10 +321,6 @@ public abstract class TestBase(TestFactory factory)
         return body;
     }
 
-    /// <summary>
-    /// Asserts that a token response states <paramref name="expected"/> as its scope and that its access token carries
-    /// exactly that scope, in any order.
-    /// </summary>
     protected static void AssertIssuedScope(string[] expected, JsonObject tokens)
     {
         var stated = tokens[TokenResponse.Parameters.Scope]?.GetValue<string>().Split(' ') ?? [];
@@ -417,11 +343,7 @@ public abstract class TestBase(TestFactory factory)
         return parsed;
     }
 
-    /// <summary>
-    /// Posts a token to the introspection endpoint as the named client and returns the parsed response.
-    /// The caller authenticates with the shared confidential secret, which every confidential test client
-    /// carries, so scenarios vary only the identity that is asking.
-    /// </summary>
+    // Every confidential test client carries the same secret, so only the caller's identity varies.
     protected static async Task<JsonObject> IntrospectAsync(
         HttpClient client, DiscoveryDocument discovery, string token, string callerClientId)
     {
@@ -444,12 +366,6 @@ public abstract class TestBase(TestFactory factory)
         return body;
     }
 
-    /// <summary>
-    /// Drives PAR -> /authorize -> /token for the supplied client and
-    /// authorization_details payload. Returns the parsed token response
-    /// JsonObject. Throws on any non-success HTTP status - use the
-    /// lower-level helpers for negative scenarios.
-    /// </summary>
     protected async Task<JsonObject> PerformParFlowAsync(
         string clientId,
         string clientSecret,
@@ -495,11 +411,6 @@ public abstract class TestBase(TestFactory factory)
         });
     }
 
-    /// <summary>
-    /// Submits a PAR request and returns the raw HTTP response (without
-    /// asserting success). Use when a negative test expects PAR itself
-    /// to fail (e.g. allowlist enforcement).
-    /// </summary>
     private async Task<HttpResponseMessage> PushAuthorizationRequestRawAsync(
         IEnumerable<KeyValuePair<string, string>> form)
     {
@@ -508,13 +419,6 @@ public abstract class TestBase(TestFactory factory)
         return await FormPostHelpers.PostFormAsync(client, discovery.PushedAuthorizationRequestEndpoint!, form);
     }
 
-    /// <summary>
-    /// Negative-test helper: builds a PAR submission with the boilerplate
-    /// pre-filled, sends it, and asserts the AS responded with
-    /// <c>invalid_authorization_details</c>. The supplied
-    /// <paramref name="authorizationDetailsWireJson"/> is the only
-    /// variable across all rejection scenarios.
-    /// </summary>
     protected async Task AssertParRejectedWithInvalidAuthorizationDetailsAsync(
         string clientId,
         string authorizationDetailsWireJson)

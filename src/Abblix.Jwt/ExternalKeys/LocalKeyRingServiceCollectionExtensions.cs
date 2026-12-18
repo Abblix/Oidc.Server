@@ -43,9 +43,8 @@ internal static class LocalKeyRingServiceCollectionExtensions
         if (services.Any(descriptor => descriptor.ServiceType == typeof(IKeyRing)))
             return services;
 
-        // The announcement of a new key is a setting, final only once every configuration has run, so the
-        // retention is checked against it when the host starts: the ring itself is made on its first use, which
-        // would let the host start and then fail every request for a key
+        // The announcement is final only once every configuration has run, so retention is checked at host start, not
+        // on first use, where the host would start and then fail every key request.
         services.AddOptions<KeyRingOptions>()
             .Validate(
                 ring => KeyRingPolicyChecks.IsRetainedThroughAnnouncement(policy, ring.KeyRolloverPropagation),

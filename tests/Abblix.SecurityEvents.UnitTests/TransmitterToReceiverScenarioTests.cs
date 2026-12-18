@@ -21,14 +21,6 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// The remaining two consumers of the plan's readiness criterion, run as one story over real
-/// cryptography: a tenant transmitter emitting its custom membership event, and a receiver
-/// validating, guarding against replay, and processing idempotently. Everything a real pair would
-/// do happens here - typed payload with an RFC 9493 subject, RS256 signature through the core,
-/// the full default pipeline, the replay cache deciding process-versus-acknowledge - so a green
-/// run means the public API carried both consumers without the core needing another line.
-/// </summary>
 public class TransmitterToReceiverScenarioTests
 {
     private const string TenantIssuer = "https://tenant.example.com";
@@ -37,11 +29,6 @@ public class TransmitterToReceiverScenarioTests
 
     private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1754040000);
 
-    /// <summary>
-    /// The tenant's own event payload, exactly as the architecture sketches it: the subject named
-    /// by an RFC 9493 identifier pointing at the account issuer, plus the tenant's business
-    /// members.
-    /// </summary>
     private sealed class MembershipChangedPayload : IEventPayload
     {
         [JsonPropertyName("subject")]
@@ -108,11 +95,8 @@ public class TransmitterToReceiverScenarioTests
                 transmitter.GetRequiredService<ISecurityEventTokenSigner>(),
                 TestContext.Current.CancellationToken);
 
-    /// <summary>
-    /// The receiver's whole handling of one delivery, in the order the design fixes: validate,
-    /// then register the identifier, then act - and act only when the identifier was new, because
-    /// a transmitter may deliver the same SET again and processing is idempotent by contract.
-    /// </summary>
+    // Validate, register the identifier, then act only when it was new: a transmitter may deliver the same SET
+    // again, and processing is idempotent by contract.
     private static async Task<bool> ReceiveAndProcess(
         IServiceProvider receiver,
         string compact,
@@ -201,8 +185,7 @@ public class TransmitterToReceiverScenarioTests
     [Fact]
     public async Task TheWirePayload_IsTheArchitectureDocumentShape()
     {
-        // The claims set the architecture document sketches for the membership event, verified as
-        // the actual wire bytes: the subject travels as an RFC 9493 identifier, not as anybody's
+        // Verified as the actual wire bytes: the subject travels as an RFC 9493 identifier, not as anybody's
         // internal key.
         await using var pair = BuildPair();
 

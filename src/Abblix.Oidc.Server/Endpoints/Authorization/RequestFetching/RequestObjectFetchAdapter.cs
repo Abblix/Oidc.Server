@@ -50,18 +50,13 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
         AuthorizationRequest request,
         IClientInfoProvider clients)
     {
-        // A request read back from storage had its object validated and applied before it was stored, and carries what
-        // the server set on it since: the URN it is consumed under, the pages the end user was sent to, the DPoP key the
-        // code is bound to. Applying the object again would rebuild the request without them under strict processing,
-        // and would refuse an end user returning from a slow login once the object expired
+        // A stored request already had its object applied and carries what the server set since (URN, pages, DPoP
+        // key); reapplying would drop that, or refuse an object expired meanwhile.
         if (request.PushedRequestUri is not null)
             return request;
 
-        // RFC 9101 section 5: "client_id REQUIRED. OAuth 2.0 [RFC6749] "client_id". The value MUST match the "request"
-        // or "request_uri" Request Object's (Section 2.1) "client_id"", and section 6.3 has a failed client ID check
-        // answered as "specified in Section 5.2 of [RFC6749]". So the client is known before the object
-        // is read, and the object is held to its profile up front; a request naming no client it may be read for is
-        // refused as one naming no client, before any layer of the object is decrypted or its keys fetched
+        // RFC 9101 sections 5 and 6.3: the object's client_id must match this one, so the client is known before the
+        // object is read; a request naming none is refused before any decryption or key fetch.
         ClientInfo? namedClient = null;
         if (request.Request is not null)
         {
@@ -83,10 +78,8 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
             namedClient, request, request.Request, client => client.RequestObjectSigningAlgorithm, ForbiddenMembers,
             WhyRefused);
 
-        // Strict processing (RFC 9101 section 6.3) rebuilds the request from the object alone, which drops the request
-        // parameter carrying that object, so the validated object is carried on: without it a client required to sign
-        // its request objects is refused for having sent one. A response mode that is empty or whitespace alone is
-        // none, as both hosts read the same value in the query
+        // Strict processing (RFC 9101 section 6.3) drops `request`, so the validated object is carried on, or a client
+        // required to sign it would be refused. A blank response_mode is none.
         return fetchResult
             .Bind(merged => ValidateMergedParameters(request, merged with
             {
@@ -186,10 +179,8 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
                 "does not match the one outside of it");
         }
 
-        // After the two bindings above: a request object rebinding the request is the graver fault, and the client
-        // is told about that one first
-        // The request object is read past the adapters' models, whose declared value list refuses an unsupported
-        // prompt in the query, so the same list refuses it here
+        // After the bindings above, whose fault is graver. The object bypasses the adapters' declared prompt values,
+        // so the same list is applied here.
         if (merged.Prompt?.Any(value => !SupportedPrompts.Contains(value, StringComparer.Ordinal)) == true)
         {
             return new OidcError(

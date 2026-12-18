@@ -23,10 +23,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A tenant's client's refresh token reuse policy is checked when the tenant is read, rather than when the client is
-/// first issued a refresh token.
-/// </summary>
 public class RefreshTokenReusePolicyCheckTests
 {
     private static TenantDefinition TenantWith(params ClientInfo[] clients) => new()
@@ -48,9 +44,6 @@ public class RefreshTokenReusePolicyCheckTests
         Assert.Equal("acme", Assert.Single(refusal.TenantIds));
     }
 
-    /// <summary>
-    /// The shipped composition refuses it too, which a check nobody registers would not.
-    /// </summary>
     [Fact]
     public void TheComposition_RefusesAnUndefinedPolicy()
     {
@@ -81,10 +74,8 @@ public class RefreshTokenReusePolicyCheckTests
         Assert.Empty(new RefreshTokenReusePolicyCheck(NullLogger<RefreshTokenReusePolicyCheck>.Instance).Check([tenant], new OidcOptions()));
     }
 
-    /// <summary>
-    /// Reuse declared for a public client that does not require DPoP is served, since its tokens bound to no key rotate
-    /// at runtime (RFC 9700 section 2.2.2), and a warning names the tenant and the client.
-    /// </summary>
+    // Reuse for a public client without DPoP is served: its tokens bound to no key rotate at runtime
+    // (RFC 9700 section 2.2.2).
     [Fact]
     public void Reuse_ForAPublicClientWithoutDPoP_IsServed_WithAWarning()
     {
@@ -107,10 +98,7 @@ public class RefreshTokenReusePolicyCheckTests
         Assert.Equal("spa", entry.Value("ClientId"));
     }
 
-    /// <summary>
-    /// The settings are validated again for every request scope, and a store is read again every period, so a client
-    /// is warned of once rather than at each check.
-    /// </summary>
+    // Settings are validated for every request scope and a store is read again every period.
     [Fact]
     public void TheWarning_IsLoggedOncePerClient()
     {
@@ -128,10 +116,6 @@ public class RefreshTokenReusePolicyCheckTests
         Assert.Single(log.Entries);
     }
 
-    /// <summary>
-    /// A client is warned of by its tenant and its identifier together: two such clients of one tenant, and a client
-    /// of another tenant with the same identifier, are each warned of.
-    /// </summary>
     [Fact]
     public void TheWarning_IsLoggedForEachClientOfEachTenant()
     {
@@ -153,9 +137,6 @@ public class RefreshTokenReusePolicyCheckTests
             log.Entries.Select(entry => $"{entry.Value("TenantId")}/{entry.Value("ClientId")}").Order().ToArray());
     }
 
-    /// <summary>
-    /// A client whose setting stopped calling for the warning and calls for it again is warned of again.
-    /// </summary>
     [Fact]
     public void TheWarning_IsLoggedAgain_WhenTheSettingComesBack()
     {
@@ -175,10 +156,6 @@ public class RefreshTokenReusePolicyCheckTests
         Assert.Equal(2, log.Entries.Count);
     }
 
-    /// <summary>
-    /// A public client on another policy is warned of by nothing: its policy says nothing a token rotating could
-    /// contradict.
-    /// </summary>
     [Theory]
     [InlineData(RefreshTokenReusePolicy.Rotate)]
     [InlineData(RefreshTokenReusePolicy.WhenSenderConstrained)]
@@ -198,10 +175,7 @@ public class RefreshTokenReusePolicyCheckTests
         Assert.Empty(log.Entries);
     }
 
-    /// <summary>
-    /// The warning is logged exactly where a token the client is issued now rotates although it declares Reuse: a client
-    /// requiring DPoP is issued tokens bound to its key, which it keeps reusing.
-    /// </summary>
+    // A client requiring DPoP is issued tokens bound to its key, which it keeps reusing.
     [Theory]
     [InlineData(ClientAuthenticationMethods.None, false)]
     [InlineData(ClientAuthenticationMethods.None, true)]

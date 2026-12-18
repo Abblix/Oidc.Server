@@ -98,9 +98,7 @@ public static class SharedSignalsEndpointRouteBuilderExtensions
     /// </summary>
     private static void ApplyGroupConventions(RouteGroupBuilder group)
     {
-        // Every management response travels uncacheable, as the specification's own examples
-        // show (SSF 1.0 Section 8.1) - stream state answers are moments, not documents. First, so the
-        // refusals below carry it too.
+        // Every management response is uncacheable (SSF 1.0 section 8.1), set first so refusals carry it too.
         group.AddEndpointFilter(async (context, next) =>
         {
             context.HttpContext.Response.Headers.CacheControl = "no-store";
@@ -111,36 +109,11 @@ public static class SharedSignalsEndpointRouteBuilderExtensions
         group.AddEndpointFilter(TransmitterPresence.RefuseWhereNoneServesAsync);
         group.AddEndpointFilter(TransmitterPresence.RefuseForeignReceiverAsync);
 
-        // The scope each route requires (CAEP Interoperability Profile Section 2.7.3). The profile names
-        // five of these eleven operations - Read Stream Configuration and Get Stream Status for
-        // ssf.read, Create Stream, Delete Stream and Stream Verification for ssf.manage - and says
-        // nothing about the other six.
-        //
-        // Those six are OUR reading, not the profile's, and they go the stricter way: everything that
-        // CHANGES a stream requires ssf.manage, because refusing a caller who should have been allowed
-        // is recoverable and the reverse is not.
-        //
-        // Poll is the exception and takes ssf.read, at a price worth naming. It is not a pure read: a
-        // poll acknowledges, and IEventOutbox.AcknowledgeAsync removes what was acknowledged -
-        // RFC 8936 Section 2.2's acknowledge-only poll is that half by itself. So a token carrying only
-        // ssf.read can empty its own queue. The alternative is worse: requiring ssf.manage for poll makes
-        // every polling receiver hold the scope that also lets it delete streams, which is the whole
-        // split gone.
-        //
-        // What was supposed to bound the damage is ownership: the handler looks the stream up BY the
-        // caller's identity. That bound holds only while stream identifiers are unique ACROSS receivers,
-        // which the dynamic path guarantees by minting a GUID and the declared path does not - the
-        // outbox is keyed by stream id alone while a stream is keyed by the pair, so two receivers
-        // naming one stream share one queue and either can acknowledge the other's events. That is
-        // issue 462 and it is not this scope's doing; it is named here because the sentence that used to
-        // stand in this place asserted the bound without its condition.
+        // CAEP Interoperability Profile section 2.7.3 names five; the rest need ssf.manage if they change a stream,
+        // except Poll: it acknowledges, but requiring manage would let every poller delete streams.
         group.AddEndpointFilter(ScopeRequirement.EnforceScopeAsync);
 
-        // The refusals that belong to the GROUP rather than to any handler: 401 where nothing named the
-        // caller or its credentials do not come from the issuer the transmitter takes its receivers from, 403
-        // where the caller was named and its token carries neither scope the route needs, and 404 where no
-        // transmitter serves the request. Declared once here, so a route added later inherits them instead
-        // of restating them.
+        // The group's refusals (401, 403, and 404 with no transmitter) are declared once, so later routes inherit them.
         group.Answers(StatusCodes.Status401Unauthorized, StatusCodes.Status403Forbidden, StatusCodes.Status404NotFound);
     }
 
@@ -157,10 +130,7 @@ public static class SharedSignalsEndpointRouteBuilderExtensions
                 StatusCodes.Status409Conflict,
                 StatusCodes.Status415UnsupportedMediaType);
 
-        // The read is the one route whose success carries two shapes: the configuration when
-        // "stream_id" names a stream, an array of them when it names none (SSF 1.0 Section 8.1.1.2).
-        // A response type is one type, so this declares the status without one rather than picking
-        // the half that would make a generated client wrong on the other.
+        // The read answers one configuration or an array (SSF 1.0 section 8.1.1.2), so its status has no type.
         group.MapGet(ManagementRoutes.Stream, StreamManagementHandlers.GetStreamsAsync)
             .RequiresScope(SsfScopes.Read)
             .Answers(StatusCodes.Status200OK, StatusCodes.Status404NotFound);
@@ -275,13 +245,8 @@ public static class SharedSignalsEndpointRouteBuilderExtensions
         IEndpointRouteBuilder endpoints,
         SharedSignalsEndpointOptions endpointOptions)
     {
-        // Said out loud because a stream STORES its poll address: the transmitter mints it at create time
-        // and a receiver polls it for as long as the stream lives, so an address that does not lead back
-        // to this route is a 404 arriving long after the create that succeeded. Single-sourced from the
-        // poll route for the same reason the configuration document is single-sourced from the five it
-        // advertises, and from the ADVERTISED prefix, because that is the one the outside world uses.
-        // How an identifier is carried into that address, and why one that cannot be carried is refused
-        // here rather than met by a receiver later, is on PollEndpointAddresses.PollEndpointOf.
+        // A stream stores its poll address, so a wrong one is a 404 long after a successful create: built from the poll
+        // route and the advertised prefix.
         var advertisedPrefix = PollEndpointAddresses.AdvertisedPrefixOf(endpointOptions);
         var pollLogger = endpoints.ServiceProvider.GetRequiredService<ILoggerFactory>()
             .CreateLogger(typeof(SharedSignalsEndpointRouteBuilderExtensions));
@@ -292,9 +257,7 @@ public static class SharedSignalsEndpointRouteBuilderExtensions
             return PollEndpointAddresses.PollEndpointOf(pollLogger, authority, prefix, streamId);
         });
 
-        // And the same declaration for the management routes just mapped, which is what lets the
-        // configuration document name them. Without it the document has no way to tell this
-        // deployment from one that maps the document alone and serves no management API.
+        // Declared so the configuration document can name these routes, unlike a document-only deployment.
         routes.ServeManagementAt((identity, route) =>
         {
             var (authority, prefix) = PollEndpointAddresses.ReachedAt(identity, advertisedPrefix);
@@ -330,10 +293,7 @@ public static class SharedSignalsEndpointRouteBuilderExtensions
 
         CaepProfileWarnings.WarnIfTheDocumentIsOutsideTheCaepProfile(endpoints.ServiceProvider, options);
 
-        // Answers 200: it takes no parameter to get wrong and no credentials to lack - discovery has to
-        // work before a receiver has any - and 404 only where no transmitter serves the request. Declared,
-        // because an undeclared status is INFERRED into the document rather than left out, and an
-        // inference that happens to be right is indistinguishable from one that is not.
+        // 200 always, as discovery precedes credentials, and 404 where no transmitter serves. Declared, or inferred.
         var document = endpoints.MapGet(
             endpointOptions.ConfigurationDocumentRoute.HasValue
                 ? endpointOptions.ConfigurationDocumentRoute.Value

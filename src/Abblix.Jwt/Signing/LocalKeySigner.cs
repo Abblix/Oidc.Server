@@ -29,9 +29,8 @@ internal sealed class LocalKeySigner(IServiceProvider serviceProvider) : IDataSi
         byte[] data,
         CancellationToken cancellationToken)
     {
-        // LocalKeySigner owns only private-bearing keys (see CanSign). When no external backend is composed it
-        // is resolved as the sole signer, so it enforces its own ownership here too: refuse a public-only key
-        // and fail closed rather than sign with nothing.
+        // Refuses a public-only key even when no external backend is composed, failing closed rather than sign with
+        // nothing.
         if (!key.HasPrivateKey)
             throw new InvalidOperationException(
                 $"Signing requires private key material for key (kid={key.KeyId}); it carries none " +
@@ -42,6 +41,7 @@ internal sealed class LocalKeySigner(IServiceProvider serviceProvider) : IDataSi
             RsaJsonWebKey rsaKey => SignBy(rsaKey, algorithm, data),
             EllipticCurveJsonWebKey ecKey => SignBy(ecKey, algorithm, data),
             OctetJsonWebKey octetKey => SignBy(octetKey, algorithm, data),
+            AlgorithmKeyPair akp => SignBy(akp, algorithm, data),
             _ => throw new InvalidOperationException($"No signer registered for key type: {key.GetType().Name}"),
         };
 
@@ -50,8 +50,5 @@ internal sealed class LocalKeySigner(IServiceProvider serviceProvider) : IDataSi
 
     private byte[] SignBy<TJsonWebKey>(TJsonWebKey jwk, string algorithm, byte[] data)
         where TJsonWebKey : JsonWebKey
-    {
-        var signer = serviceProvider.GetRequiredKeyedService<ISignatureAlgorithm<TJsonWebKey>>(algorithm);
-        return signer.Sign(jwk, data);
-    }
+        => serviceProvider.SignRegistered(jwk, algorithm, data);
 }

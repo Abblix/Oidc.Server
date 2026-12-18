@@ -16,20 +16,12 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// The intake: what a back-channel logout request must look like to be read at all
-/// (OpenID Connect Back-Channel Logout 1.0 Section 2.5), and what the answer is in each outcome
-/// (Section 2.8).
-/// </summary>
 public class BackChannelLogoutHandlerTests
 {
     private const string Issuer = "https://op.example.com";
     private const string Token = "header.payload.signature";
 
-    /// <summary>
-    /// Accepts whatever it is given and reports the token it was asked about, so a case can say
-    /// which string reached validation rather than only that one did.
-    /// </summary>
+    // Reports the token it was asked about, so a case can say which string reached validation.
     private sealed class StubValidator(string? refuseWith = null, string? tokenId = "jti-1") : ILogoutTokenValidator
     {
         public string? Received { get; private set; }
@@ -57,7 +49,6 @@ public class BackChannelLogoutHandlerTests
         }
     }
 
-    /// <summary>Records what the handler gave back, and fails to give it back when told to.</summary>
     private sealed class ReleasingCache(Exception? releaseFails = null) : IReplayCache
     {
         public List<string> Released { get; } = [];
@@ -87,12 +78,8 @@ public class BackChannelLogoutHandlerTests
         StubValidator validator, ILogoutNotificationSink sink)
         => new(NullLogger<BackChannelLogoutHandler>.Instance, validator, sink, new ReleasingCache());
 
-    /// <summary>Keeps EVERY line this handler wrote: its level, its identifier and its message.</summary>
-    /// <remarks>
-    /// Every line, not only the warnings: a test asserting "no warning" on the success path is
-    /// satisfied by a handler that chatters at Information, so it cannot tell silence from
-    /// something quieter than the thing it names.
-    /// </remarks>
+    // Every line, not only the warnings: asserting "no warning" alone cannot tell silence from chatter at
+    // Information.
     private sealed class RecordingLogger : ILogger<BackChannelLogoutHandler>
     {
         public List<(LogLevel Level, EventId EventId, string Message)> Lines { get; } = [];
@@ -132,11 +119,8 @@ public class BackChannelLogoutHandlerTests
         Assert.Equal(Issuer, Assert.Single(sink.Consumed).Issuer);
     }
 
-    /// <summary>
-    /// Section 2.5: "The POST body MAY contain other values in addition to logout_token. Values
-    /// that are not understood by the implementation MUST be ignored." A stricter reading refuses
-    /// a conformant provider, and only over a parameter this endpoint has no opinion about.
-    /// </summary>
+    // Section 2.5: "The POST body MAY contain other values in addition to logout_token. Values that are not
+    // understood by the implementation MUST be ignored."
     [Fact]
     public async Task ParametersItDoesNotUnderstand_AreIgnored()
     {
@@ -152,10 +136,8 @@ public class BackChannelLogoutHandlerTests
         Assert.Equal(Token, validator.Received);
     }
 
-    /// <summary>
-    /// The content type is a media type, so a charset parameter beside it is still the encoding
-    /// Section 2.5 requires - refusing over it would fail a conformant provider.
-    /// </summary>
+    // The content type is a media type, so a charset parameter beside it is still the encoding Section 2.5
+    // requires - refusing over it would fail a conformant provider.
     [Fact]
     public async Task AContentTypeCarryingACharset_IsStillAccepted()
     {
@@ -188,11 +170,8 @@ public class BackChannelLogoutHandlerTests
         Assert.Empty(sink.Consumed);
     }
 
-    /// <summary>
-    /// A refusal quoting the request carries only the characters RFC 6749 section 5.2 allows in error_description,
-    /// %x20-21 / %x23-5B / %x5D-7E, which Back-Channel Logout 1.0 Section 2.8 refers to: the quote and the backslash
-    /// of a media type parameter do not come back.
-    /// </summary>
+    // Back-Channel Logout 1.0 Section 2.8 refers to RFC 6749 section 5.2, which limits error_description to
+    // %x20-21 / %x23-5B / %x5D-7E.
     [Fact]
     public async Task ARefusalQuotingTheRequest_CarriesOnlyTheCharactersAllowed()
     {
@@ -220,11 +199,8 @@ public class BackChannelLogoutHandlerTests
         Assert.Null(validator.Received);
     }
 
-    /// <summary>
-    /// Section 2.6: "If any of the validation steps fails, reject the Logout Token and return an
-    /// HTTP 400 Bad Request error." The reason travels in the description, which is what
-    /// Section 2.8 says the body is for.
-    /// </summary>
+    // Section 2.6: "If any of the validation steps fails, reject the Logout Token and return an HTTP 400 Bad
+    // Request error."
     [Fact]
     public async Task ARefusedToken_AnswersBadRequest_CarryingTheReason()
     {
@@ -241,11 +217,8 @@ public class BackChannelLogoutHandlerTests
         Assert.Empty(sink.Consumed);
     }
 
-    /// <summary>
-    /// Section 2.8 makes the failed logout the RP's own statement - "if the logout request was
-    /// invalid or the logout failed" - so a sink that could not end the sessions is answered as a
-    /// failure rather than acknowledged.
-    /// </summary>
+    // Section 2.8 answers 400 "if the logout request was invalid or the logout failed", so a sink that could not
+    // end the sessions is answered as a failure.
     [Fact]
     public async Task ASinkThatCouldNotEndTheSessions_AnswersBadRequest()
     {
@@ -259,20 +232,8 @@ public class BackChannelLogoutHandlerTests
         Assert.Contains("unreachable", result.Error!.Description);
     }
 
-    /// <summary>
-    ///     Every way of refusing is recorded here, not only reported to the provider.
-    /// </summary>
-    /// <remarks>
-    ///     The description travels back in the response, which Section 2.8 asks for - but the
-    ///     provider is the other party, and a receiver that kept nothing leaves its operator an
-    ///     even stream of 400s with no way in. A provider signing with untrusted keys and a
-    ///     receiver pointed at the wrong key document look identical without it.
-    ///
-    ///     A theory over all four paths rather than one case, because each reaches the recording
-    ///     through a different branch. It cannot see a FIFTH path - what makes a later one recorded
-    ///     is that the shaping and the recording are one method, so a refusal that skipped it would
-    ///     have to be built by hand.
-    /// </remarks>
+    // Each refusal path reaches the log through its own branch. The log is the operator's only way in: untrusted
+    // keys and a wrong key document look identical from the 400s alone.
     [Theory]
     [InlineData("application/json", "logout_token=x", "Section 2.5 requires")]
     [InlineData(MediaTypeNames.Application.FormUrlEncoded, "other=x", "carries no 'logout_token'")]
@@ -301,10 +262,8 @@ public class BackChannelLogoutHandlerTests
         Assert.Equal(LogEvents.BackChannelLogout.RequestRefused, eventId.Id);
     }
 
-    /// <summary>
-    /// The endpoint is unauthenticated, and the refusal of a wrong media type quotes the request's Content-Type, so
-    /// an anonymous caller chooses what that record says: it is written cut short and without its line breaks.
-    /// </summary>
+    // The endpoint is unauthenticated and this refusal quotes Content-Type, so an anonymous caller chooses what
+    // the record says: it is written cut short and without its line breaks.
     [Fact]
     public async Task ARefusalQuotingTheCaller_IsRecordedCutShortAndOnOneLine()
     {
@@ -324,12 +283,7 @@ public class BackChannelLogoutHandlerTests
     // Longer than the part of a value the log keeps, so the record shows it was cut.
     private const int LongerThanAnyRecordKeeps = 5000;
 
-    /// <summary>Success is silent at EVERY level, so the refusals stay findable among ordinary traffic.</summary>
-    /// <remarks>
-    /// Asserting the absence of a warning would leave the handler free to write a line per accepted
-    /// logout at Information - which is the volume this endpoint would produce most of, and the
-    /// noise a refusal has to be found in.
-    /// </remarks>
+    // Success is silent at EVERY level, so the refusals stay findable among ordinary traffic.
     [Fact]
     public async Task AnAcceptedRequest_RecordsNoWarning()
     {
@@ -346,10 +300,6 @@ public class BackChannelLogoutHandlerTests
         Assert.Empty(logger.Lines);
     }
 
-    /// <summary>
-    /// A release that fails does not change what the provider is told: it gets the sink's own
-    /// answer, and the operator gets a line saying the token stays refused until it expires.
-    /// </summary>
     [Fact]
     public async Task AReleaseThatFails_LeavesTheSinksRefusalStanding_AndIsRecorded()
     {
@@ -371,10 +321,7 @@ public class BackChannelLogoutHandlerTests
             warning => warning.EventId.Id == LogEvents.BackChannelLogout.ReservationKept);
     }
 
-    /// <summary>
-    /// And a sink that threw is what the caller sees, not the release that failed after it: the
-    /// sink's failure is the one that explains the open session.
-    /// </summary>
+    // The sink's failure, not the release's, is the one that explains the open session.
     [Fact]
     public async Task AReleaseThatFails_LeavesTheSinksExceptionStanding()
     {
@@ -393,10 +340,6 @@ public class BackChannelLogoutHandlerTests
         Assert.Same(sinkFailure, thrown);
     }
 
-    /// <summary>
-    /// A host that registered no replay cache has nothing to give back, and its refusals carry no
-    /// report of a reservation kept.
-    /// </summary>
     [Fact]
     public async Task WithNoReplayCache_ARefusalIsRecordedAloneAsARefusal()
     {
@@ -413,10 +356,7 @@ public class BackChannelLogoutHandlerTests
         Assert.Equal(LogEvents.BackChannelLogout.RequestRefused, Assert.Single(logger.Warnings).EventId.Id);
     }
 
-    /// <summary>
-    /// A notification naming no token identifier, which only a host's own validator can produce, had
-    /// nothing reserved under it, so nothing is released and no reservation is reported kept.
-    /// </summary>
+    // Only a host's own validator can produce a notification naming no token identifier.
     [Fact]
     public async Task ANotificationWithNoTokenIdentifier_ReleasesNothing()
     {
@@ -437,10 +377,8 @@ public class BackChannelLogoutHandlerTests
         Assert.Equal(LogEvents.BackChannelLogout.RequestRefused, Assert.Single(logger.Warnings).EventId.Id);
     }
 
-    /// <summary>
-    /// A canceled request is one of the failures the release answers, so the release does not carry
-    /// the request's cancellation: a store that honors it would refuse the release at once.
-    /// </summary>
+    // A canceled request is one of the failures the release answers, so the release must not carry the request's
+    // cancellation: a store that honors it would refuse the release at once.
     [Fact]
     public async Task AReleaseAfterACanceledRequest_IsNotCanceledWithIt()
     {

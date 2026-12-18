@@ -61,26 +61,20 @@ public static class CertificateForwardingExtensions
 
                 try
                 {
-                    // PEM format (nginx with ssl_client_escaped_cert)
-                    if (headerValue.Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal))
+                    // nginx ssl_client_escaped_cert percent-encodes the PEM, and base64 never holds a percent sign
+                    var value = Uri.UnescapeDataString(headerValue);
+
+                    // PEM format
+                    if (value.Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal))
                     {
-                        return X509Certificate2.CreateFromPem(headerValue);
+                        return X509Certificate2.CreateFromPem(value);
                     }
 
-                    // Try URL-decoded then Base64 (common for nginx with ssl_client_cert)
-                    try
-                    {
-                        return LoadCertificate2(Uri.UnescapeDataString(headerValue));
-                    }
-                    catch
-                    {
-                        // Try raw Base64 (Envoy, HAProxy)
-                        return LoadCertificate2(headerValue);
-                    }
+                    // Base64 DER (Envoy, HAProxy)
+                    return LoadCertificate2(value);
                 }
                 catch
                 {
-                    // Invalid certificate format - return null to reject
                     return null!;
                 }
             };
@@ -113,7 +107,6 @@ public static class CertificateForwardingExtensions
     /// <returns>A properly formatted Base64 string with correct padding.</returns>
     private static string NormalizeBase64(string value)
     {
-        // Remove whitespace and add padding if needed
         var cleaned = new string(value.Where(c => !char.IsWhiteSpace(c)).ToArray());
         var padding = cleaned.Length % 4;
         return padding == 0 ? cleaned : cleaned + new string('=', 4 - padding);

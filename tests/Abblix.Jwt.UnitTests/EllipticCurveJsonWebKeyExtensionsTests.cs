@@ -10,10 +10,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// How a key imported from the platform's elliptic-curve parameters is named, and refused on a curve the library
-/// does not support. A key imported without an algorithm, as from a certificate, takes the one its curve binds.
-/// </summary>
 public class EllipticCurveJsonWebKeyExtensionsTests
 {
     public static TheoryData<string, string, string> SupportedCurves => new()
@@ -23,9 +19,7 @@ public class EllipticCurveJsonWebKeyExtensionsTests
         { EllipticCurveOids.P521, EllipticCurveTypes.P521, SigningAlgorithms.ES512 },
     };
 
-    /// <summary>
-    /// Each supported curve gets its JWK name and the one ECDSA algorithm RFC 7518 section 3.4 binds to it.
-    /// </summary>
+    // RFC 7518 section 3.4 binds one ECDSA algorithm to each curve.
     [Theory]
     [MemberData(nameof(SupportedCurves))]
     public void AnImportedKey_IsNamedAfterItsCurve(string oid, string curve, string algorithm)
@@ -38,13 +32,11 @@ public class EllipticCurveJsonWebKeyExtensionsTests
         Assert.Equal(algorithm, key.Algorithm);
     }
 
-    /// <summary>A key is not generated on a curve outside the three, and the caller's argument is what is refused.</summary>
     [Fact]
     public void GeneratingAKeyOnAnUnsupportedCurve_IsRefused()
         => Assert.Throws<ArgumentException>(
             () => JsonWebKeyFactory.CreateEllipticCurve("secp256k1", SigningAlgorithms.ES256));
 
-    /// <summary>A curve outside the three is refused rather than imported under a name it does not have.</summary>
     [Fact]
     public void AnImportedKeyOnAnUnsupportedCurve_IsRefused()
     {
@@ -54,10 +46,6 @@ public class EllipticCurveJsonWebKeyExtensionsTests
         Assert.Throws<InvalidOperationException>(() => new EllipticCurveJsonWebKey().Apply(parameters));
     }
 
-    /// <summary>
-    /// A key naming a curve outside the three is refused when it is turned into the platform's parameters, rather
-    /// than read as one of the three and failing later at a signature.
-    /// </summary>
     [Fact]
     public void AKeyOnAnUnsupportedCurve_IsRefusedAsPlatformParameters()
     {

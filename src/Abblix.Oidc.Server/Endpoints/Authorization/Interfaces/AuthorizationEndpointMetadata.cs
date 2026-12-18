@@ -49,8 +49,7 @@ public record AuthorizationEndpointMetadata
         ResponseModes.Fragment,
         ResponseModes.FormPost,
 
-        // JARM (JWT Secured Authorization Response Mode). A client opts in per request by selecting one of
-        // these modes; the response is then signed (and optionally encrypted) per the client's registered
+        // JARM: opted into per request; signed, and optionally encrypted, per the client's
         // authorization_signed/encrypted_response_* metadata.
         ResponseModes.QueryJwt,
         ResponseModes.FragmentJwt,

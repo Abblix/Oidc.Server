@@ -123,9 +123,8 @@ public abstract class AddressValidatingHttpMessageHandler : DelegatingHandler
     /// </remarks>
     public SslClientAuthenticationOptions SslOptions { get; } = new()
     {
-        // A client registers an endpoint whose certificate names an internal address as its issuer's location (AIA)
-        // or its revocation list's, and the server fetches that address while validating the certificate - a request
-        // made by the platform, past every address this handler judges.
+        // AIA and revocation-list addresses in a client's certificate are fetched by the platform during validation,
+        // past every address this handler judges.
         CertificateChainPolicy = new X509ChainPolicy
         {
             DisableCertificateDownloads = true,
@@ -342,9 +341,8 @@ public abstract class AddressValidatingHttpMessageHandler : DelegatingHandler
         // No ambient credentials, so a request cannot authenticate to an internal server by accident.
         Credentials = null,
 
-        // No cookie jar, so a cookie one fetched host set is not sent back to it on the next fetch: the handler
-        // is shared by every fetch of its client, and draft-ietf-oauth-client-id-metadata-document section 11.1
-        // has an authorization server "avoid sending cookies" when fetching a client's metadata document.
+        // No cookie jar, as this handler serves every fetch of its client (draft-ietf-oauth-client-id-metadata-document
+        // section 11.1 asks to avoid cookies).
         UseCookies = false,
 
         // No automatic decompression, so a hostile response cannot spend the caller's memory on a bomb.
@@ -384,9 +382,7 @@ public abstract class AddressValidatingHttpMessageHandler : DelegatingHandler
             if (!request.Options.TryGetValue(DestinationOfTheRequest, out var destination))
                 throw new InvalidOperationException("A request reached the transport without a judged destination.");
 
-            // HTTP/3 runs over QUIC, whose connections the transport makes without the connection step above, so a
-            // request that may be sent over it - asked for, or reached by upgrading - would go to an address nobody
-            // judged.
+            // HTTP/3 connections bypass the connection step, so a request that may use QUIC would reach an unjudged address.
             if (request.Version >= HttpVersion.Version30 ||
                 request.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher)
             {

@@ -13,11 +13,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientInformation;
 
-/// <summary>
-/// A host that keeps its clients as JSON must find each hash written once and the stored value in force.
-/// The string aliases exist for the configuration binder; written into JSON as well, they repeat every hash
-/// and, being read after the hash itself, overwrite whatever an operator edited there.
-/// </summary>
 public class ClientSecretJsonTests
 {
     private static readonly byte[] Original = [0x2b, 0xb8, 0x0d, 0x53];
@@ -27,6 +22,7 @@ public class ClientSecretJsonTests
     private static readonly byte[] Edited = [0x01, 0x02, 0x03, 0x04];
     private const string EditedBase64 = "AQIDBA==";
 
+    // The string aliases exist for the configuration binder; written to JSON they would overwrite an edited hash.
     [Fact]
     public void Serialize_WritesEachHashOnce()
     {
@@ -75,10 +71,6 @@ public class ClientSecretJsonTests
         Assert.Equal(Edited, read.Sha512Hash);
     }
 
-    /// <summary>
-    /// JSON a host stored before the fix still carries the stale aliases next to the hash it edited.
-    /// The edited hash is the one in force.
-    /// </summary>
     [Fact]
     public void Deserialize_EditedHashBesideStaleAliases_KeepsTheEditedHash()
     {
@@ -101,9 +93,6 @@ public class ClientSecretJsonTests
         Assert.Equal(Edited, read.Sha512Hash);
     }
 
-    /// <summary>
-    /// JSON written by the previous release, every hash in three forms that agree, reads to the same hashes.
-    /// </summary>
     [Fact]
     public void Deserialize_ThreeFormJsonFromEarlierRelease_ReadsTheSameHashes()
     {

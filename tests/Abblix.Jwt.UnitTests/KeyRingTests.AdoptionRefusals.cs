@@ -16,10 +16,7 @@ namespace Abblix.Jwt.UnitTests;
 
 public sealed partial class KeyRingTests
 {
-    /// <summary>
-    /// An opening judges the adopted keys before any partition opens, so keys adopted where no partition takes them
-    /// refuse it with nothing minted, whether the host has started or not.
-    /// </summary>
+    // The adopted keys are judged before any partition opens, so a refusal leaves nothing minted.
     [Fact]
     public async Task AnOpening_WithKeysAdoptedWhereNoPartitionTakesThem_IsRefusedBeforeAnyKeyIsMinted()
     {
@@ -32,10 +29,6 @@ public sealed partial class KeyRingTests
         Assert.Empty(store.Entries);
     }
 
-    /// <summary>
-    /// A host without the OIDC server whose settings keep fixed partitions refuses to start with keys adopted into a
-    /// partition it never keeps, before its refresh mints a key into any.
-    /// </summary>
     [Fact]
     public async Task AHostWithFixedPartitions_RefusesToStart_WithKeysAdoptedIntoAPartitionItNeverKeeps()
     {
@@ -70,10 +63,6 @@ public sealed partial class KeyRingTests
         Assert.Empty(store.Entries);
     }
 
-    /// <summary>
-    /// A ring refreshed by host code before the host starts judges the adopted keys before it mints, so keys adopted
-    /// into a partition the ring never keeps refuse the refresh with nothing minted.
-    /// </summary>
     [Fact]
     public async Task ARefreshBeforeTheStart_WithKeysAdoptedIntoAPartitionTheRingNeverKeeps_IsRefusedBeforeAnyKeyIsMinted()
     {
@@ -101,10 +90,7 @@ public sealed partial class KeyRingTests
         Assert.Empty(store.Entries);
     }
 
-    /// <summary>
-    /// Keys adopted into the unnamed partition of a ring whose partitions come and go are served by no partition it
-    /// opens, so the ring refuses to start with them; keys adopted into a named partition wait for it.
-    /// </summary>
+    // Partitions that come and go never include the unnamed one, while a named one may still appear.
     [Fact]
     public void KeysAdoptedIntoTheUnnamedPartition_WhenThePartitionsComeAndGo_RefuseTheStart()
     {
@@ -121,10 +107,6 @@ public sealed partial class KeyRingTests
         Assert.Throws<InvalidOperationException>(unnamed.CheckAdoption);
     }
 
-    /// <summary>
-    /// Keys adopted into a partition the settings do not keep are served by no partition, so the ring refuses to start
-    /// with them; adopted into one they keep, it starts.
-    /// </summary>
     [Theory]
     [InlineData("initech")]
     [InlineData(KeyRingOptions.DefaultPartition)]
@@ -141,10 +123,6 @@ public sealed partial class KeyRingTests
         Assert.Throws<InvalidOperationException>(unkept.CheckAdoption);
     }
 
-    /// <summary>
-    /// One key adopted into two partitions, under any key id and whether the partitions are known at the start or come
-    /// and go, refuses the start naming both.
-    /// </summary>
     [Theory]
     [InlineData("globex", false, true)]
     [InlineData("globex", true, true)]
@@ -171,10 +149,7 @@ public sealed partial class KeyRingTests
         Assert.Contains($"'{other}'", refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A key adopted into a partition the ring never keeps and into one it keeps is refused for the partition never
-    /// kept, which names the one edit that fixes both, rather than as a key two partitions share.
-    /// </summary>
+    // The unkept partition is the refusal reported, since removing it fixes the sharing too.
     [Fact]
     public void OneKeyAdoptedIntoAKeptAndAnUnkeptPartition_IsRefusedForTheUnkeptOne()
     {
@@ -192,10 +167,7 @@ public sealed partial class KeyRingTests
         Assert.DoesNotContain("'acme'", refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A key adopted into the unnamed partition of a ring whose partitions come and go and into a named one is refused
-    /// for the unnamed partition, which names the one edit that fixes both, rather than as a key two partitions share.
-    /// </summary>
+    // The unnamed partition is the refusal reported, since removing it fixes the sharing too.
     [Fact]
     public void OneKeyAdoptedIntoTheUnnamedAndANamedPartition_IsRefusedForTheUnnamedOne()
     {
@@ -212,9 +184,6 @@ public sealed partial class KeyRingTests
         Assert.DoesNotContain("'acme'", refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// One key adopted twice into the same partition is a repeat, not sharing, so the ring starts.
-    /// </summary>
     [Fact]
     public void OneKeyAdoptedTwiceIntoOnePartition_Starts()
     {

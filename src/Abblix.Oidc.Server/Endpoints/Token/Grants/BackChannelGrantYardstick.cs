@@ -15,9 +15,8 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// What a backchannel authentication request asked for, read once before the processor is handed the request.
 /// </summary>
 /// <remarks>
-/// The comparison after redemption exists because what is stored can change between the two checks,
-/// and taking its yardstick from the same object the processor holds would let one change move both
-/// sides together.
+/// What a host could change in place is copied, so a change to the stored request after it was read does not move
+/// the yardstick with it.
 /// </remarks>
 /// <param name="Request">The stored request as it was read.</param>
 /// <param name="NamedEndUsers">A copy of the end users the request named, or null when it named nobody.</param>

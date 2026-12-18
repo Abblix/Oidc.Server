@@ -13,11 +13,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Tests for the RFC 3394 AES Key Wrap implementation: the six known-answer vectors of RFC 3394 section 4
-/// pin the wrap construction byte-exact, tamper tests prove the integrity check register rejects
-/// every single-byte forgery, and JWE round-trips cover A128KW/A192KW/A256KW end to end.
-/// </summary>
 public class AesKeyWrapTests
 {
 	private static readonly IServiceProvider ServiceProvider = CreateServiceProvider();
@@ -31,9 +26,7 @@ public class AesKeyWrapTests
 		return services.BuildServiceProvider();
 	}
 
-	/// <summary>
-	/// The 128-bit KEK of the RFC 3394 section 4.1 vector, shared with the negative tests in this class.
-	/// </summary>
+	// The 128-bit KEK of the RFC 3394 section 4.1 vector.
 	private const string KeyEncryptionKey128Hex = "000102030405060708090A0B0C0D0E0F";
 
 	private static byte[] Wrap(byte[] keyEncryptionKey, byte[] keyData)
@@ -50,43 +43,40 @@ public class AesKeyWrapTests
 		return aes.TryUnwrapKey(wrappedKey, out keyData);
 	}
 
-	/// <summary>
-	/// The six complete known-answer vectors of RFC 3394 section 4.1-section 4.6, covering every
-	/// KEK-size × key-data-size combination the specification defines.
-	/// </summary>
+	// RFC 3394 sections 4.1-4.6: every KEK size and key data size combination the specification defines.
 	public static TheoryData<string, string, string> Rfc3394Vectors => new()
 	{
-		// section 4.1: 128 bits of Key Data with a 128-bit KEK
+		// Section 4.1: 128 bits of Key Data with a 128-bit KEK
 		{
 			KeyEncryptionKey128Hex,
 			"00112233445566778899AABBCCDDEEFF",
 			"1FA68B0A8112B447AEF34BD8FB5A7B829D3E862371D2CFE5"
 		},
-		// section 4.2: 128 bits of Key Data with a 192-bit KEK
+		// Section 4.2: 128 bits of Key Data with a 192-bit KEK
 		{
 			"000102030405060708090A0B0C0D0E0F1011121314151617",
 			"00112233445566778899AABBCCDDEEFF",
 			"96778B25AE6CA435F92B5B97C050AED2468AB8A17AD84E5D"
 		},
-		// section 4.3: 128 bits of Key Data with a 256-bit KEK
+		// Section 4.3: 128 bits of Key Data with a 256-bit KEK
 		{
 			"000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F",
 			"00112233445566778899AABBCCDDEEFF",
 			"64E8C3F9CE0F5BA263E9777905818A2A93C8191E7D6E8AE7"
 		},
-		// section 4.4: 192 bits of Key Data with a 192-bit KEK
+		// Section 4.4: 192 bits of Key Data with a 192-bit KEK
 		{
 			"000102030405060708090A0B0C0D0E0F1011121314151617",
 			"00112233445566778899AABBCCDDEEFF0001020304050607",
 			"031D33264E15D33268F24EC260743EDCE1C6C7DDEE725A936BA814915C6762D2"
 		},
-		// section 4.5: 192 bits of Key Data with a 256-bit KEK
+		// Section 4.5: 192 bits of Key Data with a 256-bit KEK
 		{
 			"000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F",
 			"00112233445566778899AABBCCDDEEFF0001020304050607",
 			"A8F9BC1612C68B3FF6E6F4FBE30E71E4769C8B80A32CB8958CD5D17D6B254DA1"
 		},
-		// section 4.6: 256 bits of Key Data with a 256-bit KEK
+		// Section 4.6: 256 bits of Key Data with a 256-bit KEK
 		{
 			"000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F",
 			"00112233445566778899AABBCCDDEEFF000102030405060708090A0B0C0D0E0F",
@@ -111,11 +101,7 @@ public class AesKeyWrapTests
 		Assert.Equal(Convert.FromHexString(keyHex), keyData);
 	}
 
-	/// <summary>
-	/// RFC 3394 section 2.2.2: the integrity check register comparison is the sole integrity mechanism of the
-	/// construction, so flipping ANY single byte of the wrapped key must make unwrapping fail -
-	/// every byte position is exercised, not a sample.
-	/// </summary>
+	// RFC 3394 section 2.2.2: the register check is the only integrity mechanism, so every byte is tampered.
 	[Fact]
 	public void TryUnwrap_AnySingleByteTampered_Fails()
 	{
@@ -145,10 +131,11 @@ public class AesKeyWrapTests
 	}
 
 	[Theory]
-	[InlineData(0)]  // empty
-	[InlineData(16)] // two semiblocks only - a valid wrap is at least three
-	[InlineData(23)] // not a multiple of 8
-	[InlineData(25)] // not a multiple of 8
+	[InlineData(0)]
+	// Two semiblocks only - a valid wrap is at least three.
+	[InlineData(16)]
+	[InlineData(23)]
+	[InlineData(25)]
 	public void TryUnwrap_InvalidWrappedKeyLength_Fails(int length)
 	{
 		var keyEncryptionKey = Convert.FromHexString(KeyEncryptionKey128Hex);
@@ -158,9 +145,10 @@ public class AesKeyWrapTests
 	}
 
 	[Theory]
-	[InlineData(8)]  // single semiblock - below the NIST SP 800-38F two-semiblock minimum
-	[InlineData(15)] // not a multiple of 8
-	[InlineData(20)] // not a multiple of 8
+	// Single semiblock - below the NIST SP 800-38F two-semiblock minimum
+	[InlineData(8)]
+	[InlineData(15)]
+	[InlineData(20)]
 	public void Wrap_InvalidKeyDataLength_Throws(int length)
 	{
 		var keyEncryptionKey = Convert.FromHexString(KeyEncryptionKey128Hex);
@@ -168,10 +156,6 @@ public class AesKeyWrapTests
 		Assert.Throws<ArgumentException>(() => Wrap(keyEncryptionKey, new byte[length]));
 	}
 
-	/// <summary>
-	/// Full JWE round-trips for every AES Key Wrap size × every content encryption algorithm.
-	/// Verifies RFC 7518 Section 4.4 through the complete encrypt → decrypt pipeline.
-	/// </summary>
 	[Theory]
 	[InlineData(EncryptionAlgorithms.KeyManagement.Aes128KW, 16, EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256)]
 	[InlineData(EncryptionAlgorithms.KeyManagement.Aes128KW, 16, EncryptionAlgorithms.ContentEncryption.Aes192CbcHmacSha384)]
@@ -196,7 +180,6 @@ public class AesKeyWrapTests
 		int keyEncryptionKeySize,
 		string contentEncryption)
 	{
-		// Arrange
 		var keyEncryptionKey = new OctetJsonWebKey
 		{
 			KeyId = $"test-kw-{keyEncryptionKeySize * 8}",
@@ -206,16 +189,13 @@ public class AesKeyWrapTests
 		var signingKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 		var token = CreateTestToken();
 
-		// Act: Encrypt
 		var creator = ServiceProvider.GetRequiredService<IJsonWebTokenCreator>();
 		var jwe = await creator.IssueAsync(token, signingKey, keyEncryptionKey, keyManagementAlgorithm, contentEncryption);
 
-		// Assert: JWE compact serialization with a non-empty encrypted_key (CEK + 8-byte register)
 		var parts = jwe.Split('.');
 		Assert.Equal(5, parts.Length);
 		Assert.NotEmpty(parts[1]);
 
-		// Act: Decrypt and validate
 		var validator = ServiceProvider.GetRequiredService<IJsonWebTokenValidator>();
 		var result = await validator.ValidateAsync(jwe, new ValidationParameters
 		{
@@ -226,16 +206,12 @@ public class AesKeyWrapTests
 			ResolveIssuerSigningKeys = _ => signingKey.ToAsync(),
 		});
 
-		// Assert: claims round-tripped
 		Assert.True(result.TryGetSuccess(out var decrypted));
 		Assert.Equal(token.Payload.JwtId, decrypted.Payload.JwtId);
 		Assert.Equal("test-value", decrypted.Payload.Json["test-claim"]?.GetValue<string>());
 	}
 
-	/// <summary>
-	/// Per RFC 7518 Section 4.4 the KEK size must match the algorithm name exactly -
-	/// a wrong-family key must be rejected, not silently truncated or padded.
-	/// </summary>
+	// RFC 7518 section 4.4: the KEK size must match the algorithm name, never truncated or padded.
 	[Fact]
 	public async Task AesKeyWrap_WrongKekSize_ThrowsException()
 	{
@@ -243,7 +219,7 @@ public class AesKeyWrapTests
 		{
 			KeyId = "wrong-size",
 			Algorithm = EncryptionAlgorithms.KeyManagement.Aes128KW,
-			KeyValue = CryptoRandom.GetRandomBytes(32), // Wrong: A128KW requires 16 bytes
+			KeyValue = CryptoRandom.GetRandomBytes(32),
 		};
 		var signingKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 

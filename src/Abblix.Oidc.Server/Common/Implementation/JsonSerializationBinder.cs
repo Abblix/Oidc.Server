@@ -77,13 +77,11 @@ public class JsonSerializationBinder : IJsonObjectBinder
         {
             writer.WriteStartObject();
 
-            // Write properties from the JSON model
             foreach (var property in jsonModel.EnumerateObject())
             {
                 property.WriteTo(writer);
             }
 
-            // Write/overwrite properties from the JSON properties to overwrite
             foreach (var property in jsonProperties.EnumerateObject())
             {
                 property.WriteTo(writer);

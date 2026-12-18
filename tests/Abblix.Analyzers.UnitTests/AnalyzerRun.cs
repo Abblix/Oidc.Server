@@ -13,14 +13,8 @@ using Xunit;
 
 namespace Abblix.Analyzers.UnitTests;
 
-/// <summary>
-/// Compiles a sample in memory and runs one analyzer over it, the way the compiler does in a build.
-/// </summary>
 internal static class AnalyzerRun
 {
-    /// <summary>
-    /// The framework the tests run on, so a sample can use any type a real project here can.
-    /// </summary>
     private static readonly ImmutableArray<MetadataReference> Framework =
     [
         .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
@@ -33,20 +27,12 @@ internal static class AnalyzerRun
             .Select(path => MetadataReference.CreateFromFile(path)),
     ];
 
-    /// <summary>
-    /// The diagnostics the analyzer reports over the sample, after the sample itself compiled clean.
-    /// </summary>
-    /// <remarks>
-    /// A sample that does not compile would leave the analyzer looking at error symbols, and silence
-    /// over a broken sample reads exactly like silence over a clean one.
-    /// </remarks>
+    // A sample that does not compile would leave the analyzer looking at error symbols, and silence
+    // over a broken sample reads exactly like silence over a clean one.
     public static Task<ImmutableArray<Diagnostic>> DiagnosticsOf(DiagnosticAnalyzer analyzer, string source)
         => DiagnosticsOf(analyzer, ("Sample.cs", source));
 
-    /// <summary>
-    /// The same over several files, each under its own name, since the compiler decides by a file's name
-    /// or header whether it is generated.
-    /// </summary>
+    // Each file keeps its own name: the compiler decides by a file's name or header whether it is generated.
     public static async Task<ImmutableArray<Diagnostic>> DiagnosticsOf(
         DiagnosticAnalyzer analyzer,
         params (string Path, string Source)[] files)
@@ -70,10 +56,6 @@ internal static class AnalyzerRun
             .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// The diagnostics over a consumer that references a library as a built assembly, the way a build references a
-    /// neighbour project.
-    /// </summary>
     public static async Task<ImmutableArray<Diagnostic>> DiagnosticsAcross(
         DiagnosticAnalyzer analyzer,
         (string Assembly, string Source) library,

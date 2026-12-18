@@ -66,41 +66,26 @@ public static class ReceiverServiceCollectionExtensions
         services.TryAddSingleton(options);
         services.AddSharedSignalsEventTypes();
 
-        // Every call this receiver makes outward goes through the factory, so one line of a host's
-        // - ConfigureHttpClientDefaults, or a call naming one of the published transport names -
-        // reaches all of them. A client the library merely ACCEPTS an HttpClient for is not on
-        // that path: the host would have to build and wire it, and nothing would say so.
+        // Through the factory, so a host's ConfigureHttpClientDefaults or named transport reaches every outward call.
         services.AddHttpClient<PollClient>();
         services.AddHttpClient<TransmitterConfigurationClient>();
 
-        // Named rather than typed, because the client it feeds is paired with the transmitter's
-        // metadata, which a receiver learns at run time - so the factory builds it, not the
-        // container.
+        // Named, not typed: the client pairs with transmitter metadata learnt at run time, so the factory builds it.
         services.AddHttpClient(StreamManagementTransport.HttpClientName);
         services.TryAddSingleton<StreamManagementClientFactory>();
 
-        // The push intake is RFC 8935's, not this framework's, so it takes the profile, the
-        // expectations and the sink as parameters. Bound here because only this call knows which
-        // profile is meant - and a keyed-service attribute could not say it, since an attribute
-        // takes a compile-time constant while the key belongs to the registration.
+        // Bound here, as only this call knows the profile, and a keyed-service attribute needs a compile-time key.
         services.TryAddSingleton(provider => provider.CreateService<PushDeliveryHandler>(
             Dependency.Override<ISecurityEventTokenValidator>(
                 serviceProvider => serviceProvider.GetRequiredKeyedService<ISecurityEventTokenValidator>(
                     ValidationProfileKeys.SecurityEvent)),
-            // Resolved, not captured. TryAddSingleton above lets a host's own instance win, so
-            // closing over the argument would judge tokens by the placeholder while every other
-            // reader of the container saw the host's - one value with two sources, disagreeing
-            // silently.
+            // Resolved, not captured: a host's own registration wins, or tokens would be judged by the placeholder.
             Dependency.Override<SecurityEventTokenValidationOptions>(
                 serviceProvider => serviceProvider.GetRequiredService<SharedSignalsValidationOptions>())));
 
         services.AddSecurityEventValidationProfileOnce(ValidationProfileKeys.SecurityEvent, profile =>
         {
-            // The whole order a SET is judged in, written out: parse, then the rejections cheap
-            // enough to make before any signature work, then the signature, then the checks that
-            // read claims the issuer has now vouched for. The three SSF steps sit where that order
-            // puts them - "sub" among the cheap ones, the stream issuer beside the audience it
-            // qualifies, the critical members last, once payloads are typed.
+            // The whole SET order: cheap refusals before signature work, then claims the issuer has vouched for.
             profile
                 .Use<ParseStep>()
                 .Use<TypHeaderStep>()
@@ -117,9 +102,7 @@ public static class ReceiverServiceCollectionExtensions
                 .Use<PayloadDeserializationStep>()
                 .Use<CriticalSubjectMembersStep>();
 
-            // Two of the three carry the security-critical marker, and the marker only binds a
-            // profile that knows about them: declared here, beside the listing that adds them, so
-            // the two statements cannot drift apart.
+            // The security-critical marker binds only a profile that declares these steps, so declare them beside the list.
             profile
                 .AddCriticalStep<ForbidSubStep>()
                 .AddCriticalStep<StreamIssuerStep>();

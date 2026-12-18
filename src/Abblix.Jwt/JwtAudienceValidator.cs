@@ -29,8 +29,7 @@ internal static class JwtAudienceValidator
                 : token;
         }
 
-        // The same split as in JwtIssuerValidator: requiring aud to be present says nothing about who may check
-        // it.
+        // Presence and validity are separate flags: requiring aud says nothing about who may check it.
         if (!parameters.Options.HasFlag(ValidationOptions.ValidateAudience))
             return token;
 

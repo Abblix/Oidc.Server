@@ -23,10 +23,7 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A tenant the settings declare that the license in force would refuse on every request stops the server at
-/// startup, rather than leaving it to answer that tenant's requests with errors.
-/// </summary>
+// A tenant the license would refuse on every request stops the server at startup instead of answering with errors.
 public sealed class TenantLicenseStartupTests
 {
     private const string Host = "https://auth.example.com";
@@ -59,10 +56,7 @@ public sealed class TenantLicenseStartupTests
         Assert.Equal(System.Net.HttpStatusCode.OK, discovery.StatusCode);
     }
 
-    /// <summary>
-    /// A host starting its services at once still has the tenants judged against the license it supplies, not against
-    /// the limits of an installation with no license, which would refuse these two tenants.
-    /// </summary>
+    // With no license these two tenants would be over the limits, so the check has to wait for the license to load.
     [Fact]
     public async Task Tenants_the_license_allows_start_when_the_services_start_at_once()
     {
@@ -78,10 +72,7 @@ public sealed class TenantLicenseStartupTests
         Assert.Equal(System.Net.HttpStatusCode.OK, discovery.StatusCode);
     }
 
-    /// <summary>
-    /// A license that cannot be loaded refuses the start of a host starting its services at once, rather than
-    /// leaving the tenants' check waiting for it.
-    /// </summary>
+    // A license that fails to load must refuse the start, not leave the tenants' check waiting for it.
     [Fact]
     public async Task A_license_that_cannot_be_loaded_refuses_the_start_when_the_services_start_at_once()
     {
@@ -103,10 +94,6 @@ public sealed class TenantLicenseStartupTests
 
     private static WebApplication Build(params string[] issuerPaths) => BuildHost(null, issuerPaths);
 
-    /// <summary>
-    /// A host serving tenants under <paramref name="issuerPaths"/> that supplies <paramref name="licenseJwt"/> itself
-    /// and starts its services at once.
-    /// </summary>
     private static WebApplication BuildLicensed(string licenseJwt, params string[] issuerPaths)
         => BuildHost(licenseJwt, issuerPaths);
 

@@ -31,9 +31,7 @@ public sealed class StreamIssuerStep : ISecurityCriticalValidator
     {
         context.Require(SecurityEventTokenValidationStates.SignatureVerified);
 
-        // A missing expectation is a configuration bug, not a token defect: without the stream's
-        // issuer there is nothing to bind the event to, and reporting that as a token error would
-        // blame every token for the receiver's wiring.
+        // A missing stream issuer is a configuration bug: as a token error it would blame every token.
         if (context.Options is not SharedSignalsValidationOptions { StreamIssuer: { Length: > 0 } streamIssuer })
         {
             throw new InvalidOperationException(

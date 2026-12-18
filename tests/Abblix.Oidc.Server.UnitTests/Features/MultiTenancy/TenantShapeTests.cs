@@ -26,21 +26,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.MultiTenancy;
 
-/// <summary>
-/// A null wherever a tenant's definition holds a value - every member of every type it reaches, and every element of
-/// every collection - set on a tenant otherwise whole and judged by every check the server registers.
-/// </summary>
-/// <remarks>
-/// The places are found by walking the definition, not listed, so a member added later is driven too.
-/// </remarks>
+// The places a null can stand are found by walking the definition, not listed, so a member added later is driven too
 public class TenantShapeTests
 {
     private const string TenantId = "acme";
 
-    /// <summary>
-    /// A null the types declare a value for refuses the tenant, and one they allow does not throw; no place makes the
-    /// judgement of the list fail, which would leave every tenant unserved.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Places))]
     public void ANullAnywhere_IsRefusedOrAllowed_NeverThrows(Root root, string path, bool asElement)
@@ -60,13 +50,11 @@ public class TenantShapeTests
         }
     }
 
-    /// <summary>The whole tenants the places are set on.</summary>
     public enum Root
     {
-        /// <summary>A tenant declaring its keys in its settings, refused for nothing.</summary>
         KeysInSettings,
 
-        /// <summary>A tenant naming its keys in a custodian, refused only for the custodian no test host has.</summary>
+        // Refused only for the custodian, which no test host has
         KeysInCustodian,
     }
 
@@ -82,10 +70,6 @@ public class TenantShapeTests
         _ => throw new ArgumentOutOfRangeException(nameof(root), root, null),
     };
 
-    /// <summary>
-    /// Every place a null can stand, by its path from the tenant, once as the member itself and once as an element of
-    /// a collection.
-    /// </summary>
     public static TheoryData<Root, string, bool> Places()
     {
         var data = new TheoryData<Root, string, bool>();
@@ -107,10 +91,6 @@ public class TenantShapeTests
             data.Add(root, place.Path, true);
     }
 
-    /// <summary>
-    /// The places the theory drives reach every type of the server's own a definition declares, so a type the whole
-    /// tenant leaves out would show here rather than go undriven.
-    /// </summary>
     [Fact]
     public void ThePlaces_ReachEveryOwnTypeOfTheDefinition()
     {
@@ -126,13 +106,13 @@ public class TenantShapeTests
         Assert.Empty(missing);
     }
 
-    /// <summary>
-    /// The members of a definition's types the walk does not read: computed from others, or the id
-    /// <see cref="TenantKey"/> judges. A member added later that the walk would not read - one with no setter, or a
-    /// dictionary - fails the test below until it is decided here, rather than going unjudged.
-    /// </summary>
+    // Computed from other members, or the id TenantKey judges. A new member the walk would not read (no setter, or a
+    // dictionary) fails the test until it is decided here
     private static readonly string[] NotWalked =
     [
+        "AlgorithmKeyPair.HasPrivateKey",
+        "AlgorithmKeyPair.HasPublicKey",
+        "AlgorithmKeyPair.KeyType",
         "ClientInfo.ClientType",
         "ClientInfo.EffectiveGrantTypes",
         "ClientInfo.EffectivePkceRequired",
@@ -175,17 +155,9 @@ public class TenantShapeTests
         Assert.Equal(NotWalked.Order(StringComparer.Ordinal), notWalked);
     }
 
-    /// <summary>
-    /// Whether the walk reads a member, as the walk itself tells, and can read what it holds: a collection only of one
-    /// kind of element.
-    /// </summary>
     private static bool IsWalkable(PropertyInfo property)
         => TenantShape.IsWalked(property) && HoldsOneKindOfElement(property.PropertyType);
 
-    /// <summary>
-    /// Whether a member can hold a null, itself or beneath: a reference, or a value of the server's own whose members
-    /// may.
-    /// </summary>
     private static bool HoldsANullOrBelow(PropertyInfo property)
         => TenantShape.IsWalked(property) &&
            (!property.PropertyType.IsValueType ||
@@ -199,10 +171,6 @@ public class TenantShapeTests
         return type is { IsGenericType: true } && type.GetGenericArguments().Length == 1;
     }
 
-    /// <summary>
-    /// The whole tenant the places are set on, and the same tenant with every member that may be null left null, are
-    /// not refused for a null: the walk refuses what the types rule out and nothing they allow.
-    /// </summary>
     [Fact]
     public void AWholeTenant_AndOneWithEveryOptionalMemberNull_HoldNoRefusedNull()
     {
@@ -216,9 +184,6 @@ public class TenantShapeTests
         Assert.Empty(TenantShape.NullsOf(sparse));
     }
 
-    /// <summary>
-    /// A refusal names the tenant, the client by its id and the member, and an element by its index.
-    /// </summary>
     [Fact]
     public void ARefusal_NamesTheTenantTheClientAndTheMember()
     {
@@ -239,9 +204,6 @@ public class TenantShapeTests
         return [..TenantRefusal.AllOf(provider.GetServices<ITenantsCheck>(), [tenant], new OidcOptions())];
     }
 
-    /// <summary>
-    /// A tenant with every member of every type it reaches set, keys in a custodian aside, so the places beneath each are there to be found.
-    /// </summary>
     private static TenantDefinition Whole()
     {
         var key = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
@@ -302,14 +264,6 @@ public class TenantShapeTests
         };
     }
 
-    /// <summary>
-    /// A member of a reference type, or a collection, found on an object the definition holds.
-    /// </summary>
-    /// <param name="Path">Where the member stands, from the tenant.</param>
-    /// <param name="Owner">The object holding the member.</param>
-    /// <param name="Property">The member.</param>
-    /// <param name="Nullability">What the member's declaration says of null.</param>
-    /// <param name="Commit">Writes the owner back where it is held, for an owner that is a value copied out.</param>
     private sealed record Place(
         string Path,
         object Owner,
@@ -324,10 +278,6 @@ public class TenantShapeTests
         public bool ElementCanBeNull
             => ElementOf(Nullability) is { Type.IsValueType: false } && Property.PropertyType != typeof(string);
 
-        /// <summary>
-        /// Writes the null: as the member itself, or as the one element of the collection it holds. Whether the types
-        /// declare a value there, and so whether the tenant has to be refused for it.
-        /// </summary>
         public bool Set(bool asElement)
         {
             if (!asElement)
@@ -388,10 +338,6 @@ public class TenantShapeTests
     private static NullabilityInfo? ElementOf(NullabilityInfo collection)
         => collection.ElementType ?? (collection.GenericTypeArguments is [var element] ? element : null);
 
-    /// <summary>
-    /// Every type of the server's own reachable from <paramref name="root"/> through the declared types of its
-    /// settable members and their elements.
-    /// </summary>
     private static HashSet<Type> DeclaredOwnTypes(Type root)
     {
         var found = new HashSet<Type>();

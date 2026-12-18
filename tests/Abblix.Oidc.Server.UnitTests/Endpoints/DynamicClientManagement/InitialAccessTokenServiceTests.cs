@@ -24,10 +24,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// Unit tests for <see cref="InitialAccessTokenService"/> verifying token issuance
-/// per RFC 7591 Section 3.
-/// </summary>
 public class InitialAccessTokenServiceTests
 {
     private static readonly DateTimeOffset FixedIssuedAt = new(2026, 3, 12, 10, 0, 0, TimeSpan.Zero);
@@ -61,11 +57,7 @@ public class InitialAccessTokenServiceTests
         Assert.Equal(SigningAlgorithms.RS256, capturedToken.Header.Algorithm);
     }
 
-    /// <summary>
-    /// RFC 7591 Section 3 has this token authorize a registration call at this server, so this server is what
-    /// consumes it - and the audience is where a token says so. Without it this would be the only token issued
-    /// here whose intended recipient is unstated, and the only one whose audience could not be checked.
-    /// </summary>
+    // RFC 7591 section 3: this server consumes the token, and its audience is where a token says so.
     [Fact]
     public async Task IssueTokenAsync_ShouldSetAudienceToIssuer()
     {
@@ -129,9 +121,6 @@ public class InitialAccessTokenServiceTests
         Assert.Equal("eyJhbGciOiJSUzI1NiJ9.test.signature", result.EncodedJwt);
     }
 
-    /// <summary>
-    /// Each token carries an identifier of its own, which is what it is revoked by.
-    /// </summary>
     [Fact]
     public async Task IssueTokenAsync_ShouldSetTheIdentifierItIsRevokedBy()
     {

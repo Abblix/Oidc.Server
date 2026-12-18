@@ -34,10 +34,8 @@ internal static class JwtBearerGrants
 		string sessionId,
 		DateTimeOffset authenticatedAt)
 	{
-		// jwt-bearer is a direct grant: the token request itself IS the authorization, so the
-		// RFC 8707 resource indicators are the authorized audience and are passed to the context
-		// so they reach the issued token's aud claim. The resource validator has already rejected
-		// any unregistered target with invalid_target before this handler runs.
+		// A direct grant: the token request is the authorization, so its RFC 8707 resources, already validated, are
+		// the audience.
 		var context = new AuthorizationContext(clientId, scope, null, resources);
 
 		var authSession = new AuthSession(
@@ -46,6 +44,6 @@ internal static class JwtBearerGrants
 			AuthenticationTime: authenticatedAt,
 			IdentityProvider: ctx.Issuer);
 
-		return new AuthorizedGrant(authSession, context);
+		return new AuthorizedGrant(authSession, context) { Redemption = ctx.SingleUse };
 	}
 }

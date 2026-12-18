@@ -18,13 +18,6 @@ using Abblix.Oidc.Server.E2E.Tests;
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// End-to-end coverage of the Minimal API adapter's core form-encoded POST endpoints, driven through a real
-/// ASP.NET Core request pipeline. Every request is bound by a source-generated <c>BindAsync</c> (TokenRequest,
-/// ClientRequest, AuthorizationRequest via PAR, IntrospectionRequest, RevocationRequest), so a green run confirms
-/// the generated models read <c>application/x-www-form-urlencoded</c> bodies identically to the hand-written
-/// models they replaced.
-/// </summary>
 public sealed class FormEncodedAdapterTests(TestFactory factory) : IClassFixture<TestFactory>
 {
     private HttpClient CreateClient() => factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -51,9 +44,7 @@ public sealed class FormEncodedAdapterTests(TestFactory factory) : IClassFixture
         var client = CreateClient();
         var discovery = await client.FetchDiscoveryAsync();
 
-        // client_credentials + ClientSecretPost + an RFC 8707 resource indicator. The resource parameter exercises
-        // the generated TokenRequest's Uri[] ParseUris binding; grant_type / client_id / client_secret exercise the
-        // plain-string bindings of TokenRequest and ClientRequest.
+        // The RFC 8707 resource parameter is there to exercise the generated TokenRequest's Uri[] binding.
         var token = await client.PostFormJsonAsync(
             OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.TokenEndpoint),
             new Dictionary<string, string>
@@ -96,9 +87,8 @@ public sealed class FormEncodedAdapterTests(TestFactory factory) : IClassFixture
         var client = CreateClient();
         var discovery = await client.FetchDiscoveryAsync();
 
-        // A stored (stateful) access token via the auth-code path, so the introspection endpoint can look it up -
-        // unlike the stateless client_credentials JWT. The PAR step also exercises the generated AuthorizationRequest
-        // binding from a form POST.
+        // The auth-code path gives a stored access token that introspection can look up, unlike the stateless
+        // client_credentials JWT.
         var accessToken = (await client.AuthCodeTokensViaParAsync(discovery, TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret))
             [TokenResponse.Parameters.AccessToken]!.GetValue<string>();
 

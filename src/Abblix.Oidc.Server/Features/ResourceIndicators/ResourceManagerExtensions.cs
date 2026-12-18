@@ -68,7 +68,6 @@ public static class ResourceManagerExtensions
                 return false;
             }
 
-            // Filter the scopes of the resource to include only those that are requested
             var requestedScopes = definition.Scopes
                 .Where(def => scopeSet.Contains(def.Scope))
                 .ToArray();

@@ -11,9 +11,7 @@ using Abblix.SecurityEvents.Abstractions;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Signs a SET as "signed.{jti}", for a test that measures which event went out rather than how it was signed.
-/// </summary>
+// For a test that measures which event went out rather than how it was signed.
 internal sealed class NamingSigner : ISecurityEventTokenSigner
 {
     public Task<string> SignAsync(SecurityEventToken token, CancellationToken cancellationToken = default)

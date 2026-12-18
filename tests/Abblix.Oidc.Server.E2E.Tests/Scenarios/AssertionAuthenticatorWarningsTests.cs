@@ -27,11 +27,8 @@ using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// The token endpoint asks both assertion authenticators about a client assertion, since the request does not say
-/// which method its client registered. An assertion is answered by the authenticator its signature belongs to: a
-/// client authenticating as it registered logs no warning, and a refused assertion warns once, from one of them.
-/// </summary>
+// The request does not name the client's method, so both assertion authenticators are asked,
+// and the assertion is answered by the one its signature belongs to.
 public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase(factory)
 {
     private const string PrivateKeyJwtClient = "private_key_jwt";
@@ -47,10 +44,6 @@ public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase
     private static readonly string PrivateKeyJwtCategory = typeof(PrivateKeyJwtAuthenticator).FullName!;
     private static readonly string ClientSecretJwtCategory = typeof(ClientSecretJwtAuthenticator).FullName!;
 
-    /// <summary>
-    /// A client signing its assertion as it registered is issued a token, and nothing in the server warns about it:
-    /// the authenticator of the other method does not read an assertion signed otherwise than it signs.
-    /// </summary>
     [Theory]
     [InlineData(PrivateKeyJwtClient, OwnKey)]
     // client_secret_jwt is asked first and its success ends the search, so this row pins that order, not the reading
@@ -63,9 +56,6 @@ public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase
         Assert.DoesNotContain(warnings, entry => entry.Category.StartsWith(nameof(Abblix), StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// An assertion refused by the authenticator of its own method warns from that authenticator alone.
-    /// </summary>
     [Theory]
     [InlineData(PrivateKeyJwtClient, ForeignKey, nameof(PrivateKeyJwtAuthenticator))]
     [InlineData(ClientSecretJwtClient, ForeignSecret, nameof(ClientSecretJwtAuthenticator))]
@@ -85,11 +75,7 @@ public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase
         Assert.DoesNotContain(warnings, entry => entry.Category == otherCategory);
     }
 
-    /// <summary>
-    /// An assertion signed as the other method signs is refused with the same error, and still warns once, from the
-    /// authenticator its signature belongs to: neither authenticator answering it would turn the refusal into a
-    /// request presenting no credential.
-    /// </summary>
+    // Were neither authenticator to answer it, the refusal would read as a request with no credential.
     [Theory]
     [InlineData(PrivateKeyJwtClient, OwnSecret)]
     [InlineData(ClientSecretJwtClient, OwnKey)]
@@ -103,10 +89,7 @@ public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase
             entry => entry.Category == PrivateKeyJwtCategory || entry.Category == ClientSecretJwtCategory);
     }
 
-    /// <summary>
-    /// An assertion signed with an algorithm neither method signs with is refused with the same error, and warns once,
-    /// from private_key_jwt, which reads it: client_secret_jwt claims its HS algorithms alone.
-    /// </summary>
+    // private_key_jwt reads an algorithm neither method signs with: client_secret_jwt claims HS alone.
     [Theory]
     [InlineData(PrivateKeyJwtClient, Unsigned)]
     [InlineData(PrivateKeyJwtClient, UnknownAlgorithm)]
@@ -122,10 +105,6 @@ public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase
         Assert.DoesNotContain(warnings, entry => entry.Category == ClientSecretJwtCategory);
     }
 
-    /// <summary>
-    /// Posts a client_credentials token request of <paramref name="client"/> authenticated by an assertion
-    /// <paramref name="signer"/> signs, and answers the response with the warnings the host logged while serving it.
-    /// </summary>
     private async Task<(HttpResponseMessage Response, IReadOnlyList<(string Category, EventId EventId)> Warnings)>
         PresentAsync(string client, string signer)
     {
@@ -172,10 +151,6 @@ public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase
         return (response, recorder.Warnings);
     }
 
-    /// <summary>
-    /// An assertion of <paramref name="clientId"/> whose header names <paramref name="algorithm"/>, with a signature
-    /// no key verifies, as a client would send one signed with an algorithm this server does not take.
-    /// </summary>
     private static string UnverifiableAssertion(string clientId, string issuer, string algorithm)
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -209,10 +184,6 @@ public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase
             JsonNode.Parse(body)![ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// Registers a private_key_jwt client verified with the public half of <paramref name="clientKey"/> and signing
-    /// with PS256, allowed the client_credentials grant.
-    /// </summary>
     private static async Task<string> RegisterPrivateKeyJwtClientAsync(
         HttpClient http, Model.DiscoveryDocument discovery, RsaJsonWebKey clientKey)
     {
@@ -230,9 +201,6 @@ public class AssertionAuthenticatorWarningsTests(TestFactory factory) : TestBase
         return registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>();
     }
 
-    /// <summary>
-    /// Keeps the category and event of every warning or worse the host logs.
-    /// </summary>
     private sealed class WarningRecorder : ILoggerProvider
     {
         private readonly ConcurrentQueue<(string Category, EventId EventId)> _warnings = new();

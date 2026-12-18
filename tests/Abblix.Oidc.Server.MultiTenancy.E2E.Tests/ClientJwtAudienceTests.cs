@@ -36,17 +36,8 @@ using CibaParameters = Abblix.Oidc.Server.Model.BackChannelAuthenticationRequest
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A request object and a login_hint_token carrying an audience must name this server, which RFC 7519 section 4.1.3
-/// has reject a JWT whose aud it does not "identify itself with", and this server identifies itself by its issuer
-/// identifier: for a signed request object RFC 9101 section 4 says "The value of "aud" should be the value of the
-/// authorization server (AS) "issuer"", OpenID Connect Core 1.0 section 6.1 "The aud value SHOULD be or include the
-/// OP's Issuer Identifier URL", and RFC 9126 section 3 applies the JAR rules to a pushed one; for a login_hint_token,
-/// whose details CIBA Core 1.0 section 7.1 leaves to the deployment, the issuer alone is this server's policy. A host serving its one tenant without <c>UseMultiTenancy()</c> answers on whatever name a request
-/// uses, so an audience spelled from the request would match an object a client signed for another server reached by
-/// the same path; each one naming the endpoint as the request spells it is refused, and the same one naming the issuer
-/// is served, so the refusal is the audience's and not the client's or the endpoint's.
-/// </summary>
+// Audiences name the issuer (RFC 9101 section 4; for login_hint_token, this server's policy): a host without
+// multi-tenancy answers on any name, so an audience spelled from the request would accept another server's object.
 public sealed class ClientJwtAudienceTests
 {
     private const string Issuer = "https://auth.example.com";
@@ -146,9 +137,6 @@ public sealed class ClientJwtAudienceTests
             }),
             TestContext.Current.CancellationToken);
 
-    /// <summary>
-    /// A request object carrying a whole code flow request, addressed to <paramref name="audience"/>.
-    /// </summary>
     private static async Task<string> RequestObjectAsync(string audience)
     {
         var token = Token(audience);
@@ -189,10 +177,6 @@ public sealed class ClientJwtAudienceTests
         .AddJsonWebTokens()
         .BuildServiceProvider();
 
-    /// <summary>
-    /// The path of the endpoint the discovery document fetched on the client's host publishes as
-    /// <paramref name="member"/>.
-    /// </summary>
     private static async Task<string> EndpointAsync(HttpClient http, string member)
     {
         using var discovery = await http.GetAsync("/.well-known/openid-configuration", TestContext.Current.CancellationToken);
@@ -201,9 +185,6 @@ public sealed class ClientJwtAudienceTests
         return new Uri(document[member]!.GetValue<string>()).AbsolutePath;
     }
 
-    /// <summary>
-    /// The error a response carries: in the query of the redirect it answers with, or in its body.
-    /// </summary>
     private static async Task<string?> ErrorOfAsync(HttpResponseMessage response)
     {
         if (response.Headers.Location is { } location)
@@ -223,10 +204,6 @@ public sealed class ClientJwtAudienceTests
         return http;
     }
 
-    /// <summary>
-    /// A host serving its one tenant, at an issuer without a path, without <c>UseMultiTenancy()</c>, so it answers on
-    /// whatever host name a request uses.
-    /// </summary>
     private static async Task<WebApplication> StartAsync()
     {
         await TestLicense.Loaded;
@@ -280,9 +257,6 @@ public sealed class ClientJwtAudienceTests
         SigningKeys = [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature)],
     };
 
-    /// <summary>
-    /// The end-user a login_hint_token names is always reachable on their device, so a decoupled authentication starts.
-    /// </summary>
     private sealed class ReachableUserDeviceHandler(TimeProvider clock) : IUserDeviceAuthenticationHandler
     {
         public Task<Result<AuthSession, OidcError>> InitiateAuthenticationAsync(

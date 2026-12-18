@@ -16,31 +16,21 @@ using Abblix.Tests.Shared;
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// Unit tests for <see cref="AddressValidatingHttpMessageHandler"/>, the message-handler half of protecting a
-/// request whose address came from outside.
-/// </summary>
 [SuppressMessage("Minor Code Smell", "S1313:IP addresses should not be hardcoded",
     Justification = "The addresses are the values the guard under test judges; none of them is reached.")]
 public class AddressValidatingHttpMessageHandlerTests
 {
-    /// <summary>A public address, which no rule refuses.</summary>
     private static readonly IPAddress PublicAddress = IPAddress.Parse("8.8.8.8");
 
-    /// <summary>Another public address, the answer a name gives the second time it is asked.</summary>
+    // The answer a name gives the second time it is asked.
     private static readonly IPAddress OtherPublicAddress = IPAddress.Parse("1.1.1.1");
 
     private static readonly IPAddress PrivateAddress = IPAddress.Parse("10.0.0.1");
 
-    /// <summary>
-    /// The resolution a row gets when it has no business resolving anything.
-    /// </summary>
     private static readonly ResolveHostDelegate RefusesToResolve = (host, _) => throw new NotSupportedException(
         $"This test resolved '{host}'; a unit test decides an address without leaving the process.");
 
-    /// <summary>
-    /// Answers <paramref name="answers"/> in turn, the last one for every later question, recording each name asked.
-    /// </summary>
+    // The last answer repeats for every later question.
     private sealed class Resolver(params IPAddress[][] answers)
     {
         private int _asked;
@@ -56,11 +46,8 @@ public class AddressValidatingHttpMessageHandlerTests
         }
     }
 
-    /// <summary>
-    /// A handler that records what it was asked to judge and under whose cancellation, refuses whatever it is told
-    /// to, connects by whichever rule a row sets, and records each address a connection is made to while reaching
-    /// <see cref="Origin"/> instead, so an address that is not reachable from a test can still be connected to.
-    /// </summary>
+    // Records each address a connection is made to while reaching Origin instead, so an address that is not
+    // reachable from a test can still be connected to.
     private sealed class Recording(ResolveHostDelegate? resolveHost, string? refusal = null, Uri? proxy = null)
         : AddressValidatingHttpMessageHandler(resolveHost, proxy)
     {
@@ -111,9 +98,6 @@ public class AddressValidatingHttpMessageHandlerTests
         }
     }
 
-    /// <summary>
-    /// A client over the handler, reaching a transport that counts requests instead of making them.
-    /// </summary>
     private static (HttpClient Client, CountingTransport Transport) Sending(Recording handler)
     {
         var transport = new CountingTransport();
@@ -122,14 +106,8 @@ public class AddressValidatingHttpMessageHandlerTests
         return (new HttpClient(handler), transport);
     }
 
-    /// <summary>
-    /// Puts a row's own transport under the handler, releasing the one the handler built for itself: this is the
-    /// last moment anything holds it, because the assignment below drops the only reference to it.
-    /// </summary>
-    /// <remarks>
-    /// Whatever a row then wraps the handler in owns it - a client and an invoker both dispose the handler they
-    /// are given - so a row disposes that and nothing else.
-    /// </remarks>
+    // Disposes the handler's own transport before the only reference is dropped. Whatever a row wraps the handler
+    // in owns the new one, so a row disposes that and nothing else.
     private static void Replacing(Recording on, HttpMessageHandler with)
     {
         Assert.NotNull(on.InnerHandler);
@@ -140,16 +118,8 @@ public class AddressValidatingHttpMessageHandlerTests
     private static Task<HttpResponseMessage> GetAsync(HttpMessageInvoker invoker, string url)
         => invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, url), TestContext.Current.CancellationToken);
 
-    /// <summary>
-    /// The transport this handler builds for every rule follows no redirect, carries no ambient credentials, keeps no
-    /// cookies, decompresses nothing, goes through no proxy and makes its connections itself.
-    /// </summary>
-    /// <remarks>
-    /// A followed 3xx re-sends the request to an address nothing vetted, and a proxy resolves the target on its own,
-    /// so the connection would be made to the proxy rather than to the address judged. The others are the values
-    /// the platform starts from, so stating them catches somebody setting a wrong one and not somebody dropping the
-    /// line.
-    /// </remarks>
+    // A followed 3xx re-sends to an address nothing vetted, and a proxy resolves the target itself. The other
+    // settings are platform defaults, so this catches a wrong value but not a dropped line.
     [Theory]
     [InlineData(OutboundAddressRule.Unrestricted)]
     [InlineData(OutboundAddressRule.NoPrivateOrReserved)]
@@ -168,9 +138,6 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.NotNull(transport.ConnectCallback);
     }
 
-    /// <summary>
-    /// A proxy named for the handler is the one its transports use, and the only one.
-    /// </summary>
     [Fact]
     public void TheTransportItBuilds_GoesThroughTheProxyItWasGiven()
     {
@@ -182,10 +149,6 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal(proxy, Assert.IsType<WebProxy>(transport.Proxy).Address);
     }
 
-    /// <summary>
-    /// Through a named proxy a request reaches the proxy, naming its target as a proxy is asked to, and the connection
-    /// is made to the proxy rather than to the target's answer.
-    /// </summary>
     [Fact]
     public async Task ThroughANamedProxy_APlainRequestReachesTheProxyNamingItsTarget()
     {
@@ -202,13 +165,8 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal([new IPEndPoint(IPAddress.Loopback, proxy.Port)], handler.Dialed);
     }
 
-    /// <summary>
-    /// Through a named proxy an HTTPS request asks the proxy for a tunnel to its target.
-    /// </summary>
-    /// <remarks>
-    /// The origin standing for the proxy answers the tunnel and then speaks no TLS, so the request fails after the
-    /// proxy was asked; what the row reads is the asking.
-    /// </remarks>
+    // The origin standing for the proxy answers the tunnel and then speaks no TLS, so the request fails after the
+    // proxy was asked: only the asking is under test.
     [Fact]
     public async Task ThroughANamedProxy_AnHttpsRequestAsksTheProxyForATunnel()
     {
@@ -226,10 +184,6 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal(["CONNECT public.example.com:443 HTTP/1.1"], proxy.RequestLines);
     }
 
-    /// <summary>
-    /// Through a named proxy the addresses the handler's own lookup returns are still judged: a refused one is refused
-    /// before the proxy is contacted at all.
-    /// </summary>
     [Fact]
     public async Task ThroughANamedProxy_ARefusedAddressIsRefusedBeforeTheProxyIsContacted()
     {
@@ -246,9 +200,6 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Empty(handler.Dialed);
     }
 
-    /// <summary>
-    /// Every send is judged, and judged on the address of the request being sent.
-    /// </summary>
     [Fact]
     public async Task EverySend_IsJudgedOnItsOwnAddress()
     {
@@ -268,16 +219,8 @@ public class AddressValidatingHttpMessageHandlerTests
         }
     }
 
-    /// <summary>
-    /// The check and the resolution run under the caller's cancellation, which is what lets a request nobody is
-    /// waiting for any more stop waiting rather than hold the caller for however long the check's own work would
-    /// take.
-    /// </summary>
-    /// <remarks>
-    /// Driven through an invoker rather than a client, because a client hands its handler a token of its own that
-    /// merely follows the caller's - so the token arriving here would be nobody's in particular, and the row could
-    /// not tell the caller's from one this handler invented.
-    /// </remarks>
+    // Through an invoker: a client hands its handler a token of its own that only follows the caller's, so the row
+    // could not tell the caller's token from one this handler invented.
     [Fact]
     public async Task TheCheck_RunsUnderTheCallersCancellation()
     {
@@ -300,10 +243,6 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal(cancellation.Token, resolvedUnder);
     }
 
-    /// <summary>
-    /// A refused address never reaches the transport, which is the whole point of judging here rather than after
-    /// the connection has been made.
-    /// </summary>
     [Fact]
     public async Task ARefusedAddress_NeverReachesTheTransport()
     {
@@ -321,14 +260,8 @@ public class AddressValidatingHttpMessageHandlerTests
         }
     }
 
-    /// <summary>
-    /// A request carrying no address is refused rather than judged, because there is nothing to judge and whatever
-    /// the request then reached would be an address this handler never saw.
-    /// </summary>
-    /// <remarks>
-    /// Driven through an invoker rather than a client: a client refuses such a request before any handler runs, so
-    /// a row built on one would be reading the client's own check and would stay green with this one deleted.
-    /// </remarks>
+    // Through an invoker: a client refuses a request with no address before any handler runs, so a row built on one
+    // would stay green with this handler's check deleted.
     [Fact]
     public async Task ARequestWithNoAddress_IsRefusedWithoutBeingJudged()
     {
@@ -342,17 +275,13 @@ public class AddressValidatingHttpMessageHandlerTests
         var refusal = await Assert.ThrowsAsync<InvalidOperationException>(
             () => invoker.SendAsync(request, TestContext.Current.CancellationToken));
 
-        // The reason, not merely a refusal of that kind: the two counters below hold for any refusal at all, so
-        // without this the row would pass on a handler that refuses everything for some other reason.
+        // The reason too: the two counters below hold for a handler that refuses for any other reason.
         Assert.Equal("A request through this handler must carry a target URI.", refusal.Message);
         Assert.Empty(handler.Judged);
         Assert.Equal(0, transport.Requests);
     }
 
-    /// <summary>
-    /// The connection is made to the address the send judged, and the name is not resolved a second time for it: a
-    /// name answering one address to the check and another to the socket is how a rebinding gets past a check.
-    /// </summary>
+    // A name answering one address to the check and another to the socket is how a rebinding gets past a check.
     [Fact]
     public async Task TheConnection_IsMadeToTheAnswerTheSendJudged_NotToASecondOne()
     {
@@ -368,10 +297,8 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal(["rebind.example.com"], resolver.Asked);
     }
 
-    /// <summary>
-    /// One refused address among the answers is enough to refuse the send, before any connection: the next connection
-    /// to the same name may take another of them.
-    /// </summary>
+    // One refused address among the answers refuses the send: the next connection to the same name may take another
+    // of them.
     [Fact]
     public async Task OneRefusedAddressAmongTheAnswers_RefusesTheSendBeforeAnyConnection()
     {
@@ -386,10 +313,8 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal(0, origin.Connections);
     }
 
-    /// <summary>
-    /// The rule a row sets decides what is refused: the same private answer is connected to for a destination
-    /// permitted outright, which is what keeps the refusal above the rule's and not the handler's own.
-    /// </summary>
+    // The same private answer is connected to under a permissive rule, so a refusal of it is the rule's and not the
+    // handler's own.
     [Fact]
     public async Task ADestinationPermittedOutright_IsConnectedToWhateverItResolvesTo()
     {
@@ -407,14 +332,8 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal([new IPEndPoint(PrivateAddress, origin.Port)], handler.Dialed);
     }
 
-    /// <summary>
-    /// A connection opened under one rule does not carry a request judged by another, even to the same host: the
-    /// first request's answer, permitted outright, is an address the second request's rule refuses.
-    /// </summary>
-    /// <remarks>
-    /// The second answer passes its own rule, so its send is not refused; what the row reads is whether a connection
-    /// is made for it, to its own answer, rather than the first one being reused.
-    /// </remarks>
+    // The second answer passes its own rule, so its send is not refused: what is read is whether it gets its own
+    // connection instead of reusing one opened to an address its rule refuses.
     [Fact]
     public async Task AConnectionOpenedUnderOneRule_DoesNotCarryARequestJudgedByAnother()
     {
@@ -438,10 +357,8 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal(2, origin.Connections);
     }
 
-    /// <summary>
-    /// The control for the row above: under one rule the connection is reused, so two connections there are the
-    /// rules kept apart and not a transport that never reuses one.
-    /// </summary>
+    // The control for AConnectionOpenedUnderOneRule_DoesNotCarryARequestJudgedByAnother: two connections there
+    // mean the rules are kept apart, not that the transport never reuses one.
     [Fact]
     public async Task UnderOneRule_TheConnectionIsReused()
     {
@@ -458,10 +375,6 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal(2, origin.Requests);
     }
 
-    /// <summary>
-    /// The TLS options a host gives the handler are the ones its connections validate the server's certificate by:
-    /// a callback accepting the origin's self-signed certificate lets the request through, under every rule.
-    /// </summary>
     [Theory]
     [InlineData(OutboundAddressRule.Unrestricted)]
     [InlineData(OutboundAddressRule.NoPrivateOrReserved)]
@@ -487,10 +400,8 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal([new IPEndPoint(PublicAddress, origin.Port)], handler.Dialed);
     }
 
-    /// <summary>
-    /// The control for the row above: with no options given the same certificate is refused, so the request passing
-    /// there is the options taking effect and not an origin any transport would accept.
-    /// </summary>
+    // The control for TheTlsOptionsItIsGiven_ValidateTheServersCertificate: passing there is the options taking
+    // effect and not an origin any transport would accept.
     [Fact]
     public async Task WithoutTlsOptions_ASelfSignedCertificateIsRefused()
     {
@@ -505,10 +416,7 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.IsType<AuthenticationException>(failure.InnerException);
     }
 
-    /// <summary>
-    /// Validating the server's certificate downloads nothing: a leaf whose issuer is missing and whose AIA extension
-    /// names an address of the endpoint's choosing does not make the guarded client fetch that address.
-    /// </summary>
+    // A certificate's AIA address is chosen by the endpoint, so fetching it would be a request nothing vetted.
     [Fact]
     public async Task ValidatingACertificate_DoesNotFetchItsIssuerFromTheAddressItNames()
     {
@@ -526,11 +434,8 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal(originsOwnFetches, issuerLocation.Connections);
     }
 
-    /// <summary>
-    /// The control for the row above, and the way a host turns downloads back on: its own chain policy allowing them
-    /// is kept as it is, and the same certificate then makes the client fetch its issuer, so no fetch there is the
-    /// default at work and not a certificate the platform would never fetch for.
-    /// </summary>
+    // Also the control for ValidatingACertificate_DoesNotFetchItsIssuerFromTheAddressItNames: no fetch there is the
+    // default at work, not a certificate the platform would never fetch for.
     [Fact]
     public async Task AHostsOwnChainPolicy_IsKept_AndMayFetchTheIssuer()
     {
@@ -556,14 +461,8 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.False(hostsPolicy.DisableCertificateDownloads);
     }
 
-    /// <summary>
-    /// What the origin's own TLS stack fetches of its certificate's issuer, by completing one handshake with a client
-    /// that downloads nothing.
-    /// </summary>
-    /// <remarks>
-    /// Some platforms complete the server's chain on the server's side as well, through the same AIA address, so a row
-    /// counting the client's fetches counts from there.
-    /// </remarks>
+    // Some platforms complete the server's chain on the server's side too, through the same AIA address, so the
+    // client's fetches are counted from here.
     private static async Task<int> FetchesOfTheOriginItselfAsync(
         LoopbackOrigin origin,
         X509Certificate2 certificate,
@@ -589,11 +488,7 @@ public class AddressValidatingHttpMessageHandlerTests
         return issuerLocation.Connections;
     }
 
-    /// <summary>
-    /// A certificate for <c>tls.example.com</c> issued by a CA that is nowhere to be found except at an address on
-    /// <paramref name="issuerLocation"/>, which its AIA extension names; a fresh path each time, so no fetch is
-    /// answered from a cache.
-    /// </summary>
+    // A fresh AIA path each time, so no fetch of the issuer is answered from a cache.
     private static X509Certificate2 LeafNamingItsIssuerAt(LoopbackOrigin issuerLocation)
     {
         var location = new Uri($"http://127.0.0.1:{issuerLocation.Port}/{Guid.NewGuid():N}.cer");
@@ -625,17 +520,11 @@ public class AddressValidatingHttpMessageHandlerTests
         return X509CertificateLoader.LoadPkcs12(withKey.Export(X509ContentType.Pkcs12), password: null);
     }
 
-    /// <summary>
-    /// Accepts the one certificate a row's origin presents, whatever the platform's own verdict on it, and refuses any
-    /// other.
-    /// </summary>
     private static RemoteCertificateValidationCallback AcceptingOnly(X509Certificate2 expected)
         => (_, presented, _, _)
             => presented is not null && presented.GetRawCertData().AsSpan().SequenceEqual(expected.RawData);
 
-    /// <summary>
-    /// A certificate for <paramref name="host"/> that no machine trusts, loaded so a server can authenticate with it.
-    /// </summary>
+    // Reloaded from PKCS#12 so a server can authenticate with it.
     private static X509Certificate2 SelfSignedCertificate(string host)
     {
         using var key = RSA.Create(2048);
@@ -649,9 +538,6 @@ public class AddressValidatingHttpMessageHandlerTests
         return X509CertificateLoader.LoadPkcs12(created.Export(X509ContentType.Pkcs12), password: null);
     }
 
-    /// <summary>
-    /// An address written as a literal is judged as it stands and never resolved.
-    /// </summary>
     [Fact]
     public async Task ARefusedLiteral_IsRefusedWithoutResolving()
     {
@@ -664,10 +550,8 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Empty(handler.Dialed);
     }
 
-    /// <summary>
-    /// An IPv6 literal is connected to as itself: the transport names it with brackets and the address form of the
-    /// URI without, and the connection still finds the address its send judged.
-    /// </summary>
+    // The transport names an IPv6 literal with brackets and the URI's address form without, and the connection must
+    // still find the address its send judged.
     [Fact]
     [SuppressMessage("Minor Vulnerability", "S5332:Using clear-text protocols is security-sensitive",
         Justification = "The origin is a plain HTTP listener on the loopback, inside the test process.")]
@@ -687,10 +571,8 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal([new IPEndPoint(IPAddress.IPv6Loopback, origin.Port)], handler.Dialed);
     }
 
-    /// <summary>
-    /// An internationalized name is resolved in the form the transport connects by, so the connection finds the
-    /// answer its send judged.
-    /// </summary>
+    // The name is resolved in the form the transport connects by, or the connection would not find the judged
+    // answer.
     [Fact]
     [SuppressMessage("Minor Vulnerability", "S5332:Using clear-text protocols is security-sensitive",
         Justification = "The origin is a plain HTTP listener on the loopback, inside the test process.")]
@@ -708,10 +590,6 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Equal([new IPEndPoint(PublicAddress, origin.Port)], handler.Dialed);
     }
 
-    /// <summary>
-    /// A name that cannot be resolved is refused, since there is no judged address to connect to - as an SSRF refusal
-    /// under a rule that refuses something, and as a plain failure to reach a destination permitted outright.
-    /// </summary>
     [Theory]
     [InlineData(OutboundAddressRule.NoPrivateOrReserved, typeof(OutboundAddressRefusedException))]
     [InlineData(OutboundAddressRule.NoSpecialPurpose, typeof(OutboundAddressRefusedException))]
@@ -730,10 +608,7 @@ public class AddressValidatingHttpMessageHandlerTests
         Assert.Empty(handler.Dialed);
     }
 
-    /// <summary>
-    /// A request that may go over HTTP/3 is refused: the transport makes a QUIC connection without the step that
-    /// connects to the judged address.
-    /// </summary>
+    // The transport makes a QUIC connection without the step that connects to the judged address.
     [Theory]
     [InlineData(3, 0, HttpVersionPolicy.RequestVersionExact)]
     [InlineData(2, 0, HttpVersionPolicy.RequestVersionOrHigher)]

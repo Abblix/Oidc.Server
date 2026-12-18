@@ -71,23 +71,14 @@ public static class AuthorizationContextExtensions
         payload.Scope = context.Scope;
         payload.Nonce = context.Nonce;
 
-        // RFC 8707 Resources (absolute URIs) + RFC 8693 section 2.1 Audiences (opaque logical names) both feed
-        // into the JWT aud claim. Resources take precedence in ordering for legacy compat.
-        //
-        // With neither set, the audience is the issuer. RFC 9068 section 3 requires a default resource
-        // indicator here, and section 4 tells a resource server to reject a token whose aud does not name it -
-        // so the client id, which names the party that asked for the token rather than the one that
-        // reads it, is a value a conforming resource server must refuse. Where nothing was requested
-        // the consumer is this server, and the issuer identifies it exactly, without a host having to
-        // invent a URI for a resource that does not exist.
-        //
-        // The issuer is read off the payload rather than taken as a parameter: every caller sets it
-        // before calling this, and threading it through would change a shipped public signature.
+        // RFC 8707 resources precede RFC 8693 audiences. With neither, the audience is the issuer: RFC 9068 section 3
+        // requires a default, and a resource server must refuse a client id in its place.
         var audienceParts = new List<string>();
         if (context.Resources is { Length: > 0 })
             audienceParts.AddRange(Array.ConvertAll(context.Resources, res => res.OriginalString));
         if (context.Audiences is { Length: > 0 })
             audienceParts.AddRange(context.Audiences);
+        // The issuer is read off the payload, so callers set it first; a parameter would break the shipped signature.
         payload.Audiences = audienceParts.Count > 0
             ? audienceParts.ToArray()
             : [payload.Issuer.NotNull(nameof(payload.Issuer))];
@@ -96,9 +87,7 @@ public static class AuthorizationContextExtensions
             context.RequestedClaims,
             JsonSerializerOptions);
 
-        // mTLS (RFC 8705) and DPoP (RFC 9449) can coexist on a single token; when both
-        // bindings are present the cnf object carries x5t#S256 and jkt side by side.
-        // When neither binding is present, no cnf claim is emitted.
+        // RFC 8705 and RFC 9449 bindings can coexist: cnf then carries x5t#S256 and jkt side by side.
         if (!string.IsNullOrWhiteSpace(context.CertificateSha256Thumbprint) ||
             !string.IsNullOrWhiteSpace(context.ProofKeyThumbprint))
         {
@@ -109,10 +98,8 @@ public static class AuthorizationContextExtensions
             };
         }
 
-        // RFC 9396 section 9: the AS MAY include the authorized authorization_details in the access
-        // token. We do, copying the raw JsonArray byte-exact so member order and type-specific
-        // payload are preserved without typed deserialise/re-serialise cycles. DeepClone keeps
-        // the payload's JsonNode tree independent of the source AuthorizationContext.
+        // RFC 9396 section 9 lets the AS include authorization_details; the JsonArray is cloned byte-exact, member
+        // order included.
         if (context.AuthorizationDetails is { Count: > 0 })
         {
             payload.Json[IanaClaimTypes.AuthorizationDetails] = context.AuthorizationDetails.DeepClone();
@@ -141,11 +128,8 @@ public static class AuthorizationContextExtensions
     {
         var audiences = payload.Audiences.ToArray();
 
-        // A lone audience naming this server, or the client that asked for the token, is what the write side
-        // puts there when the request named no resource - so reading it back must not produce a resource
-        // nobody requested, or a refresh would silently narrow the new token to it. The client identifier is
-        // still recognized here because tokens issued before the fallback became the issuer name the client,
-        // and they stay valid until they expire.
+        // A lone audience naming this server is the write side's fallback, not a requested resource: reading it back
+        // would narrow a refresh. The client id is matched too, as older tokens carry it there.
         Uri[]? resources = null;
         if (audiences.Length != 1 || (audiences[0] != payload.Issuer && audiences[0] != payload.ClientId))
         {

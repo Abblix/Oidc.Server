@@ -12,11 +12,6 @@ using System.Text.Json;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// Test double for <see cref="HttpMessageHandler"/>: records the request it received and returns the canned
-/// response the supplied responder builds, so the Vault clients in this suite are exercised against Vault's
-/// wire shapes without a live server.
-/// </summary>
 internal sealed class StubHttpMessageHandler(
     Func<HttpRequestMessage, string, HttpResponseMessage> responder) : HttpMessageHandler
 {
@@ -33,7 +28,7 @@ internal sealed class StubHttpMessageHandler(
         return responder(request, LastRequestBody ?? string.Empty);
     }
 
-    /// <summary>Builds a JSON response with the given status from an object serialized as-is (no camel casing).</summary>
+    // Serialized as-is, with no camel casing
     public static HttpResponseMessage Json(HttpStatusCode status, object body)
         => new(status)
         {

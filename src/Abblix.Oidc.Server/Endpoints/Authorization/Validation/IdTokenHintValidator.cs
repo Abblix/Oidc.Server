@@ -50,15 +50,11 @@ public class IdTokenHintValidator(IIdTokenHintParser hintParser) : IAuthorizatio
 
         var idToken = result.GetSuccess();
 
-        // OpenID Connect Core 1.0 Section 2: an ID Token's aud "MUST contain the OAuth 2.0 client_id of the
-        // Relying Party". A hint addressed to somebody else names a session this client has no business
-        // naming, whether or not it identifies a real end user.
+        // OpenID Connect Core 1.0 section 2: aud MUST contain the RP's client_id, so another client's hint is refused.
         if (!idToken.Payload.Audiences.Contains(context.ClientInfo.ClientId, StringComparer.Ordinal))
             return context.InvalidRequest("The id token hint was issued for another client");
 
-        // The last untyped own-issued shape that clears everything above is a JARM response JWT, which
-        // carries exp and this client's audience and no type. It has no sub, so this is what stops it - the
-        // header gate is not.
+        // A JARM response JWT has exp, this audience and no typ, so only its missing sub stops it.
         if (idToken.Payload.Subject is not { Length: > 0 } subject)
             return context.InvalidRequest("The id token hint names no subject");
 

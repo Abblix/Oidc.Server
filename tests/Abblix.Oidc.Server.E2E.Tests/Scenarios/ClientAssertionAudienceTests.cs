@@ -16,12 +16,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 10070 section 4, case B, as a client meets it at the token endpoint, and section 5 at the pushed
-/// authorization request endpoint: a client authentication assertion carries the server's issuer identifier as its
-/// sole audience, and one naming an endpoint URL - section 4 says the token endpoint URL "MUST NOT be used as an
-/// audience value" - or the issuer beside another recipient is refused as from a client that cannot authenticate.
-/// </summary>
+// RFC 10070 section 4 (case B): a client assertion carries the issuer identifier as its sole audience,
+// and the token endpoint URL "MUST NOT be used as an audience value".
 public class ClientAssertionAudienceTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -57,12 +53,8 @@ public class ClientAssertionAudienceTests(TestFactory factory) : TestBase(factor
         Assert.Equal(ErrorCodes.InvalidClient, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// RFC 9126 section 2 had the server accept "its issuer identifier, token endpoint URL, or pushed authorization
-    /// request endpoint URL"; RFC 10070 section 5 replaced that with the issuer alone. So a pushed request whose
-    /// assertion names the pushed authorization request endpoint URL is refused as from a client that cannot
-    /// authenticate, unless the host granted that client the URL, and the grant does not admit the token endpoint URL.
-    /// </summary>
+    // RFC 10070 section 5 replaced the audiences of RFC 9126 section 2 with the issuer alone. A host can
+    // still grant a client the PAR endpoint URL, which never admits the token endpoint URL.
     [Theory]
     [InlineData(TestConstants.PushedAuthorizationRequestAudienceClientId, PushedAuthorizationRequestEndpoint, HttpStatusCode.Created)]
     [InlineData(TestConstants.PushedAuthorizationRequestAudienceClientId, Issuer, HttpStatusCode.Created)]

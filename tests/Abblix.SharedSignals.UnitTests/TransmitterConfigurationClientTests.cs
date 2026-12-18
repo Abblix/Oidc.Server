@@ -13,11 +13,7 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the discovery client's contract (SSF 1.0 Sections 7.2, 7.2.1): the document comes from
-/// the insertion-derived well-known address, and it is accepted only when it asserts the issuer
-/// it was fetched for.
-/// </summary>
+// Discovery of SSF 1.0 Sections 7.2 and 7.2.1.
 public class TransmitterConfigurationClientTests
 {
     [Fact]
@@ -135,9 +131,8 @@ public class TransmitterConfigurationClientTests
     [InlineData("https://tr.example.com#fragment")]
     public async Task Get_IssuerDifferingOnlyInUserInfoOrFragment_IsStillRefused(string declared)
     {
-        // Uri.Equals disregards exactly these two components, so a naive Uri comparison would
-        // confirm the identity of a document asserting a DIFFERENT issuer string; the check
-        // compares normalized absolute URIs, where every component counts.
+        // Uri.Equals disregards exactly these two components, so the check compares normalized absolute URIs,
+        // where every component counts.
         var handler = new StubHttpHandler().Enqueue(
             HttpStatusCode.OK, $$"""{"issuer": "{{declared}}"}""");
         var client = new TransmitterConfigurationClient(handler.CreateClient());
@@ -150,9 +145,8 @@ public class TransmitterConfigurationClientTests
     [Fact]
     public async Task Get_NonJsonContentType_IsRefused()
     {
-        // "that document MUST be returned using the 'application/json' content type"
-        // (SSF 1.0 Section 7.2) - and the deserializer itself parses whatever it is handed, so
-        // the check must be the client's own.
+        // SSF 1.0 Section 7.2: "that document MUST be returned using the 'application/json' content type".
+        // The deserializer parses whatever it is handed, so the client has to check.
         var handler = new StubHttpHandler().Enqueue(
             HttpStatusCode.OK, """{"issuer": "https://tr.example.com"}""", MediaTypeNames.Text.Html);
         var client = new TransmitterConfigurationClient(handler.CreateClient());

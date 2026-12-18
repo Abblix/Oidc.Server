@@ -61,9 +61,7 @@ public sealed class PushDeliveryHandler(
         string? body,
         CancellationToken cancellationToken = default)
     {
-        // "The SET Transmitter ... [uses] a media type of 'application/secevent+jwt'"
-        // (RFC 8935 Section 2.1) - parsed as a media type, so parameters like charset do not
-        // fail a conformant transmitter.
+        // RFC 8935 section 2.1: application/secevent+jwt, parsed as a media type so a charset parameter does not fail.
         if (!MediaTypeHeaderValue.TryParse(contentType, out var mediaType)
             || !string.Equals(
                 mediaType.MediaType,
@@ -95,9 +93,7 @@ public sealed class PushDeliveryHandler(
 
         var validated = verdict.GetSuccess();
 
-        // The default profile requires each of these envelope claims with its own step, so a miss
-        // here means a weakened profile let an incomplete envelope through - and a token replay
-        // accounting cannot track must not slip past it. The miss fails closed.
+        // Only a weakened profile lets an envelope lack these; a token replay accounting cannot track fails closed.
         if (replayCache is not null
             && validated.Token is not { Issuer: not null, JwtId: not null, IssuedAt: not null })
         {

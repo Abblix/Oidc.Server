@@ -15,11 +15,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Model;
 
-/// <summary>
-/// A response this library writes leaves out the members it has no value for, whatever JSON options the host
-/// configured: the omission is declared on the members themselves, so the host's options carry nothing of the
-/// library's and no setting the library would otherwise have to make on them.
-/// </summary>
+// The omission is declared on the members themselves, so no host JSON option can bring the nulls back
 public class ResponseNullMembersTests
 {
     public static TheoryData<Type> Responses() =>
@@ -42,10 +38,7 @@ public class ResponseNullMembersTests
         Assert.DoesNotContain(written, member => member.Value is null);
     }
 
-    /// <summary>
-    /// A token response carries required members an uninitialized object would leave null, so it is built with
-    /// those alone: everything RFC 6749 section 5.1 makes optional, a refresh token above all, is then absent.
-    /// </summary>
+    // RFC 6749 section 5.1 makes every other member optional, a refresh token above all
     [Fact]
     public void ATokenResponseWithOnlyItsRequiredMembersWritesNoNull()
     {
@@ -56,10 +49,8 @@ public class ResponseNullMembersTests
         Assert.DoesNotContain(written, member => member.Value is null);
     }
 
-    /// <summary>
-    /// The tokens a push-mode CIBA client is sent carry the same optional members (CIBA Core section 10.3.1), and are
-    /// written with the serializer's defaults rather than any options of the host, so the member itself has to say it.
-    /// </summary>
+    // Push-mode tokens (CIBA Core section 10.3.1) are written without the host's JSON options, so the members declare
+    // it
     [Fact]
     public void ACibaPushNotificationWithOnlyItsRequiredMembersWritesNoNull()
     {

@@ -37,12 +37,8 @@ internal sealed partial class JwsSignatureVerifier(
         if (algorithm == null)
             return new JwtValidationError(JwtError.InvalidAlgorithm, "Missing algorithm in JWT header");
 
-        // Materialize once: we need to distinguish 'issuer returned zero keys' (configuration
-        // problem) from 'returned keys but none survived alg/kid filters' (kid-rotation /
-        // mis-cached-JWKS). Streaming the IAsyncEnumerable conflates the two cases at the
-        // foreach level. JWKS responses are bounded (typically 1-3 keys), so materializing
-        // is cheap; lazy-streaming would only matter for hosts that fan out per-issuer to
-        // unbounded sources, which is not a supported pattern.
+        // Materialized to tell 'issuer returned no keys' (configuration) from 'none survived the alg and kid filters'
+        // (rotation or a stale JWKS); JWKS sets are small.
         var allKeys = await signingKeys.ToArrayAsync(cancellationToken);
 
         var keyId = header.KeyId;
@@ -54,17 +50,8 @@ internal sealed partial class JwsSignatureVerifier(
                 "No signing keys configured for issuer (RFC 7515 section 6: cannot verify signature without keys)");
         }
 
-        // The binding a key declares over its algorithm comes from RFC 8725 Section 3.1, not from
-        // the JWK spec: "each key MUST be used with exactly one algorithm, and this MUST be
-        // checked when the cryptographic operation is performed". RFC 7517 Section 4.4 only
-        // introduces the parameter - it says 'alg' "identifies the algorithm intended for use
-        // with the key" and that "Use of this member is OPTIONAL", with no MUST NOT anywhere in
-        // it, so citing it for the prohibition (as this comment did until 2026-07-20) overstates
-        // it. Filtering here keeps a key registered for, say, RS256 from verifying a PS256 or
-        // RS384 token, closing within-family algorithm confusion alongside the cross-family
-        // protection the keyed-DI dispatch already gives. A key that declares no 'alg' stays a
-        // candidate, which is what makes the parameter's optionality workable.
-        // Per RFC 7515 Section 4.1.4, 'kid' parameter helps select the key.
+        // RFC 8725 section 3.1: each key is used with exactly one algorithm; a key declaring no 'alg' stays a
+        // candidate (RFC 7517 section 4.4 makes it optional). 'kid' selects the key (RFC 7515 section 4.1.4).
         var candidates = allKeys
             .Where(key =>
                 (key.Algorithm == null || key.Algorithm == algorithm) &&
@@ -90,12 +77,8 @@ internal sealed partial class JwsSignatureVerifier(
 
         if (!candidates.Any(key => signatureCheck.Verify(key, algorithm, signingInput, signature)))
         {
-            // Said here because this is the last place holding the keys. A key below the floor is refused
-            // by its signer without verifying - which is right, and indistinguishable downstream from a
-            // signature that genuinely did not match, since both arrive as InvalidSignature. The case that
-            // makes it sharp is not a hostile peer but a rotation: a key ring holding one retired
-            // sub-floor key signs new tokens with the leading key and fails every token signed before the
-            // upgrade, with the tampering label on it and nothing naming a size.
+            // Said here, the last place holding the keys: an undersized key reads downstream as a signature mismatch,
+            // e.g. every token signed by a retired short key after a rotation.
             foreach (var (key, bits, floor) in SigningKeyFloor.UndersizedKeys(candidates, algorithm))
             {
                 LogKeyBelowTheFloor(algorithm, key.KeyId, bits, floor);

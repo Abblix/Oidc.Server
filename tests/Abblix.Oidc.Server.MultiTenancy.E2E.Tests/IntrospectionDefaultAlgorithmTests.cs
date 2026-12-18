@@ -31,11 +31,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// RFC 9701 section 6, introspection_signed_response_alg: "The default, if omitted, is RS256". A client held to no
-/// security profile and registering no algorithm is answered with a JWT signed RS256 where a key of the tenant
-/// produces it, and with 406 Not Acceptable where none does, rather than with a JWT signed otherwise or a server error.
-/// </summary>
+// RFC 9701 section 6: introspection_signed_response_alg defaults to RS256, and no key for it is answered 406.
 public sealed class IntrospectionDefaultAlgorithmTests
 {
     private const string Host = "https://auth.example.com";
@@ -128,9 +124,6 @@ public sealed class IntrospectionDefaultAlgorithmTests
         return await http.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// A tenant holding an RSA key signs the response RS256.
-    /// </summary>
     [Fact]
     public async Task ATenantWithAnRsaKey_SignsRs256()
     {
@@ -144,11 +137,7 @@ public sealed class IntrospectionDefaultAlgorithmTests
         Assert.Equal(SigningAlgorithms.RS256, header[JwtClaimTypes.Algorithm]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// RFC 9701 section 6, introspection_encrypted_response_alg: "The default, if omitted, is that no encryption is
-    /// performed". A client publishing an RSA key that names no use, and registering no introspection encryption, gets
-    /// a signed JWT of three parts and not a JWE of five.
-    /// </summary>
+    // RFC 9701 section 6: no encryption by default, even for a client publishing a key that names no use.
     [Fact]
     public async Task AClientPublishingAKey_WithoutRegisteredEncryption_GetsASignedJwt()
     {
@@ -167,12 +156,6 @@ public sealed class IntrospectionDefaultAlgorithmTests
         Assert.Equal(3, jwt.Split('.').Length);
     }
 
-    /// <summary>
-    /// RFC 9701 section 6, introspection_encrypted_response_alg: "If this is specified, the response will be encrypted
-    /// using JWE and the configured content encryption algorithm (introspection_encrypted_response_enc)". A client
-    /// registering RSA-OAEP-256 with A256GCM and publishing an RSA encryption key for it gets a JWE of five parts whose
-    /// header names the registered algorithms.
-    /// </summary>
     [Fact]
     public async Task AClientRegisteringEncryption_GetsAJweWithTheRegisteredAlgorithms()
     {
@@ -198,10 +181,7 @@ public sealed class IntrospectionDefaultAlgorithmTests
             header[JwtClaimTypes.EncryptionAlgorithm]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// RFC 9110 content negotiation: where the JWT cannot be signed and the caller named JSON as acceptable too, JSON is
-    /// a representation it accepts and is served; 406 is left for a caller accepting the JWT alone.
-    /// </summary>
+    // RFC 9110 content negotiation: JSON is served where the caller accepts it; 406 is for a caller accepting JWT alone.
     [Fact]
     public async Task ATenantWithoutAKeyForRs256_ServesJsonWhereTheCallerAcceptsIt()
     {
@@ -216,10 +196,7 @@ public sealed class IntrospectionDefaultAlgorithmTests
         Assert.Equal(System.Net.Mime.MediaTypeNames.Application.Json, response.Content.Headers.ContentType?.MediaType);
     }
 
-    /// <summary>
-    /// RFC 9110 section 12.4.2: the quality value is a relative weight, so the representation the caller weights higher
-    /// is served, and the JWT where the two weigh the same.
-    /// </summary>
+    // RFC 9110 section 12.4.2: the higher weight wins, and the JWT wins a tie.
     [Theory]
     [InlineData(Json + ";q=1, " + Jwt + ";q=0.1", Json)]
     [InlineData(Jwt + ";q=1, " + Json + ";q=0.5", Jwt)]
@@ -234,10 +211,6 @@ public sealed class IntrospectionDefaultAlgorithmTests
         Assert.Equal(expected, response.Content.Headers.ContentType?.MediaType);
     }
 
-    /// <summary>
-    /// A registered algorithm no key of the tenant produces is a representation the server cannot supply either: ES256
-    /// registered at a tenant holding an RSA key alone is answered 406, not a server error.
-    /// </summary>
     [Fact]
     public async Task ARegisteredAlgorithmNoKeyProduces_AnswersNotAcceptable()
     {
@@ -251,12 +224,6 @@ public sealed class IntrospectionDefaultAlgorithmTests
         Assert.Equal(HttpStatusCode.NotAcceptable, response.StatusCode);
     }
 
-    /// <summary>
-    /// A tenant holding only a P-256 key cannot produce the default the specification names, so the request for the
-    /// JWT is refused with 406, RFC 9110 section 15.5.7: the resource "does not have a current representation that
-    /// would be acceptable to the user agent, according to the proactive negotiation header fields received in the
-    /// request".
-    /// </summary>
     [Fact]
     public async Task ATenantWithoutAKeyForRs256_AnswersNotAcceptable()
     {
@@ -269,11 +236,7 @@ public sealed class IntrospectionDefaultAlgorithmTests
         Assert.Equal(HttpStatusCode.NotAcceptable, response.StatusCode);
     }
 
-    /// <summary>
-    /// A tenant whose keys cannot sign the response for the client - ES256 registered at a tenant holding an RSA key
-    /// alone, or the RS256 default at one holding a P-256 key alone - is the server's misconfiguration, and is logged as
-    /// an error where the JWT is refused, as at every other endpoint; the caller is still answered 406.
-    /// </summary>
+    // The server's own misconfiguration, so it is logged as an error although the caller is only answered 406.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

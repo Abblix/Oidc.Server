@@ -16,11 +16,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A tenant's client authenticating with none that may use a grant kept for confidential clients stops the server at
-/// startup, while the same client authenticating itself does not, and a public client using the grants an end user
-/// takes part in is left alone.
-/// </summary>
 public class ConfidentialGrantTypesCheckTests
 {
     [Theory]

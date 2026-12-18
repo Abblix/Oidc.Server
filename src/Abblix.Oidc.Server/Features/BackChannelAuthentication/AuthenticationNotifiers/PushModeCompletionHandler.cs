@@ -135,25 +135,13 @@ public partial class PushModeCompletionHandler(
         if (await TakeRequestAsync(tenant, authenticationRequestId) is null)
             throw ClaimLost(authenticationRequestId);
 
-        // The client's profile and the revocation checks, both of which the token endpoint asks before redeeming a
-        // grant, asked HERE for the same reason as the per-type validators below: a push client never redeems, so
-        // without them a request whose client a raised profile no longer admits in this mode, whose session or
-        // subject was revoked, or which the end user approved before withdrawing consent from this client, would be
-        // answered with tokens in push mode and refused in poll or ping.
+        // Asked here, as a push client never redeems: otherwise a raised profile, a revocation or a withdrawn consent
+        // would refuse in poll or ping but not in push.
         if (await RefusedBeforeRedeemingAsync(tenant, authenticationRequestId, request, clientInfo))
             return;
 
-        // The per-type validators, asked HERE because this is where a push grant is spent. Poll and ping
-        // reach the same question at the token endpoint when their client redeems; a push client never
-        // goes there, so without this the content of an entry whose type was requested - a raised amount,
-        // a widened set of accounts - is never judged for push at all, while the identical client in
-        // another mode is refused.
-        //
-        // The refusal's own error code and words are not what the client is sent: CIBA Core 1.0 section 12
-        // allows a push error payload only access_denied, expired_token and transaction_failed, and the
-        // validator's reason is written for whoever fixes the host, so it goes to the log.
-        //
-        // No cancellation token, because nothing on the path from the router down carries one.
+        // Per-type validators run here, as a push client never redeems. CIBA Core 1.0 section 12 limits the error
+        // codes, so their reason goes to the log. No cancellation token reaches this path.
         GrantRefusal? refusal;
         try
         {
@@ -166,9 +154,8 @@ public partial class PushModeCompletionHandler(
         }
         catch (Exception exception)
         {
-            // A validator throws for an entry no end user could have produced, a fault in the host's code.
-            // The request is already taken and a push client never polls, so it is told the transaction
-            // failed before the fault goes on to the host that completed the request.
+            // A throwing validator is a host fault; the request is taken and never polled, so the client is told the
+            // transaction failed before the fault reaches the host.
             LogGrantedAuthorizationDetailsFaulted(exception, FingerprintOf(authenticationRequestId), clientInfo.ClientId);
             await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
             throw;
@@ -229,7 +216,9 @@ public partial class PushModeCompletionHandler(
 
     /// <summary>
     /// Refuses a taken request the token endpoint would refuse a poll or ping client redeeming it: its client's profile
-    /// first, then a revocation; answers whether it refused.
+    /// first, then a revocation; it refuses too a request whose notification endpoint the client no longer holds, as
+    /// <see cref="PairwiseSectors.AdmitsPushDeliveredTo"/> decides. Answers whether it
+    /// refused.
     /// </summary>
     private async Task<bool> RefusedBeforeRedeemingAsync(
         TenantDefinition tenant,
@@ -237,7 +226,29 @@ public partial class PushModeCompletionHandler(
         BackChannelAuthenticationRequest request,
         ClientInfo clientInfo)
         => await RefusedByProfileAsync(tenant, authenticationRequestId, request, clientInfo) ||
+           await RefusedAsMovedAsync(authenticationRequestId, request, clientInfo) ||
            await RefusedAsRevokedAsync(tenant, authenticationRequestId, request, clientInfo);
+
+    /// <summary>
+    /// Refuses a taken request whose notification endpoint its client no longer holds, telling the client the transaction
+    /// failed; answers whether it refused.
+    /// </summary>
+    /// <remarks>
+    /// The identifier the tokens carry is sealed for the client as it is now, while they go to the endpoint it had when
+    /// the request was taken, so the two have to be one.
+    /// </remarks>
+    private async Task<bool> RefusedAsMovedAsync(
+        [Credential] string authenticationRequestId,
+        BackChannelAuthenticationRequest request,
+        ClientInfo clientInfo)
+    {
+        if (HoldsTheEndpointOf(request, clientInfo))
+            return false;
+
+        LogEndpointNotTheOneRequested(FingerprintOf(authenticationRequestId), clientInfo.ClientId);
+        await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
+        return true;
+    }
 
     /// <summary>
     /// Refuses a taken request whose client its profile no longer admits in the push mode, telling the client the
@@ -317,10 +328,7 @@ public partial class PushModeCompletionHandler(
             AuthenticationRequestId = authenticationRequestId,
         };
 
-        // Says out loud that this is a push delivery, and hands over the identifier in the same breath.
-        // It is what turns on the two bindings CIBA Core 1.0 Section 10.3.1 requires here and nowhere
-        // else. Stated rather than left to be derived downstream, for the reasons PushDeliveryBindings
-        // sets out.
+        // Marking the delivery as push turns on the two bindings CIBA Core 1.0 section 10.3.1 requires here alone.
         var validTokenRequest = new ValidTokenRequest(
             tokenRequest,
             request.AuthorizedGrant,

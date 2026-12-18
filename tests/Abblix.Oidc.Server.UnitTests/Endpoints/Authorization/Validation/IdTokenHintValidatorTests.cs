@@ -20,15 +20,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.Validation;
 
-/// <summary>
-/// What the authorization endpoint does with a hint once it is known to be an ID token this server issued.
-/// </summary>
-/// <remarks>
-/// Whether it is one at all is <see cref="IIdTokenHintParser"/>'s question, covered in
-/// <c>IdTokenHintParserTests</c> and mocked here. What is left is the part specific to this endpoint: the
-/// audience must name the requesting client, and the subject it records is what the session filter compares
-/// against.
-/// </remarks>
+// The parser decides whether the hint is an ID token of this server; the audience check and the recorded
+// subject, which the session filter compares against, belong to this endpoint.
 public class IdTokenHintValidatorTests
 {
     private const string Hint = "hint.jwt";
@@ -67,10 +60,8 @@ public class IdTokenHintValidatorTests
         _hintParser.Setup(p => p.ParseAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), Hint)).ReturnsAsync(parsed);
     }
 
-    /// <summary>
-    /// FAPI 2.0 section 5.4.1 "when creating or processing JWTs": the hint is processed for the client sending it, so
-    /// it is validated under that client's profile.
-    /// </summary>
+    // FAPI 2.0 section 5.4.1 covers JWTs "when creating or processing", so the hint is validated under
+    // the profile of the client sending it.
     [Fact]
     public async Task TheHint_IsValidatedForTheRequestingClient()
     {
@@ -82,9 +73,6 @@ public class IdTokenHintValidatorTests
         _hintParser.Verify(p => p.ParseAsync(TestTenant.Matched, context.ClientInfo, Hint), Times.Once);
     }
 
-    /// <summary>
-    /// An ordinary hint records the end user it names, which is the whole output of this validator.
-    /// </summary>
     [Fact]
     public async Task AnIdTokenForThisClient_RecordsItsSubject()
     {
@@ -95,13 +83,7 @@ public class IdTokenHintValidatorTests
         Assert.Equal(Subject, context.IdTokenHintSubject);
     }
 
-    /// <summary>
-    /// A request without a hint records nothing and asks the parser nothing.
-    /// </summary>
-    /// <remarks>
-    /// Verified on a strict mock with no setup, so a validator that consulted it anyway would throw rather
-    /// than quietly pass.
-    /// </remarks>
+    // The strict mock has no setup here, so consulting the parser would throw.
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -113,9 +95,6 @@ public class IdTokenHintValidatorTests
         Assert.Null(context.IdTokenHintSubject);
     }
 
-    /// <summary>
-    /// A hint the parser refuses is an invalid request, and the reason it gave is what the client is told.
-    /// </summary>
     [Fact]
     public async Task AHintTheParserRefuses_IsAnInvalidRequest()
     {
@@ -131,15 +110,8 @@ public class IdTokenHintValidatorTests
         Assert.Null(context.IdTokenHintSubject);
     }
 
-    /// <summary>
-    /// A hint addressed to another client is refused, whether or not it names a real end user.
-    /// </summary>
-    /// <remarks>
-    /// This is the check that stops one client naming another client's session, and it is why the parser
-    /// leaves the audience alone: OpenID Connect Core 1.0 Section 3.1.2.1 says this server "need not be
-    /// listed as an audience of the ID Token when it is used as an id_token_hint value", so the audience
-    /// that matters is the requesting client's, tested here.
-    /// </remarks>
+    // OpenID Connect Core 1.0 section 3.1.2.1: the server "need not be listed as an audience" of an id_token_hint,
+    // so the parser skips the audience; this check stops one client naming another's session.
     [Theory]
     [InlineData("another-client")]
     [InlineData(null)]
@@ -155,13 +127,8 @@ public class IdTokenHintValidatorTests
         Assert.Null(context.IdTokenHintSubject);
     }
 
-    /// <summary>
-    /// A token carrying no subject is refused, which is what stops a JARM response JWT.
-    /// </summary>
-    /// <remarks>
-    /// That one is untyped, carries this client's audience and an expiry, so it clears the parser and the
-    /// audience check alike. The subject is the only thing it does not have.
-    /// </remarks>
+    // A JARM response JWT is untyped and carries this client's audience and an expiry, so only the
+    // missing subject stops it.
     [Theory]
     [InlineData(null)]
     [InlineData("")]

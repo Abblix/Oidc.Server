@@ -23,7 +23,6 @@ public static class CertificateJsonWebKeyExtensions
     /// <returns>A JsonWebKey representing the certificate.</returns>
     public static JsonWebKey ToJsonWebKey(this X509Certificate2 certificate, bool includePrivateKeys = false)
     {
-        // Try ECDSA first
         var ecdsaPublicKey = certificate.GetECDsaPublicKey();
         if (ecdsaPublicKey != null)
         {
@@ -45,7 +44,6 @@ public static class CertificateJsonWebKeyExtensions
             return jwk;
         }
 
-        // Fall back to RSA
         var rsaPublicKey = certificate.GetRSAPublicKey();
         if (rsaPublicKey != null)
         {
@@ -91,7 +89,8 @@ public static class CertificateJsonWebKeyExtensions
 
         return (sig, enc) switch
         {
-            (true, true) => null, // permits both: omit use per RFC 7517 section 4.2, never a multi-valued "sig enc"
+            // permits both: omit use per RFC 7517 section 4.2, never a multi-valued "sig enc"
+            (true, true) => null,
             (true, false) => PublicKeyUsages.Signature,
             (false, true) => PublicKeyUsages.Encryption,
             _ => defaultUsage,

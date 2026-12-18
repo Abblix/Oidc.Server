@@ -21,22 +21,12 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Model;
 
-/// <summary>
-/// The metadata the registration, read and update responses return is every value the server stores for the
-/// client (RFC 7591 section 3.2.1, RFC 7592 section 3).
-/// </summary>
-/// <remarks>
-/// The client is built from a registration request by the builder the server stores registrations through, so a
-/// value the builder drops or a mapping that reads the wrong stored member fails here. Every member carries a value
-/// of its own, apart from the server's default and from every other member.
-/// </remarks>
+// RFC 7591 section 3.2.1 and RFC 7592 section 3: the response returns every value stored. Each member has a value of
+// its own, apart from the server default, so a dropped or misread member shows
 public class RegisteredClientMetadataTests
 {
-    /// <summary>
-    /// The request members that are not client metadata: the identifier the server assigns, a software statement the
-    /// server keeps beside the metadata and returns as the client was registered with it, and the secret an update
-    /// carries back, which the server issued and the response returns beside the metadata.
-    /// </summary>
+    // The identifier is assigned by the server, the software statement is kept beside the metadata, the secret is its
+    // own
     private static readonly string[] NotMetadata =
     [
         ClientRegistrationRequest.Parameters.ClientId,
@@ -44,10 +34,6 @@ public class RegisteredClientMetadataTests
         ClientRegistrationRequest.Parameters.ClientSecret,
     ];
 
-    /// <summary>
-    /// Every member the registration request accepts comes back under the same name, so a member added to the
-    /// request without one in the response fails here rather than going missing on the wire.
-    /// </summary>
     [Fact]
     public void EveryRequestMember_HasAResponseMemberOfTheSameName()
     {
@@ -59,9 +45,6 @@ public class RegisteredClientMetadataTests
         Assert.Empty(missing);
     }
 
-    /// <summary>
-    /// Every member of a request with every member set comes back with the value the request carried.
-    /// </summary>
     [Fact]
     public void EveryRegisteredValue_ComesBackAsSent()
     {
@@ -79,10 +62,7 @@ public class RegisteredClientMetadataTests
         Assert.Empty(differing);
     }
 
-    /// <summary>
-    /// A UserInfo or introspection response registered as plain JSON is stored with the <c>none</c> algorithm and
-    /// returned the way the specifications say it: with the member left out.
-    /// </summary>
+    // Plain JSON is stored as the none algorithm and returned by leaving the member out
     [Fact]
     public void APlainJsonResponse_LeavesItsSigningAlgorithmOut()
     {
@@ -98,10 +78,7 @@ public class RegisteredClientMetadataTests
         Assert.Null(metadata.IntrospectionSignedResponseAlg);
     }
 
-    /// <summary>
-    /// The software statement a client was registered with comes back unmodified (RFC 7591 section 3.2.1), and a
-    /// client registered without one returns none.
-    /// </summary>
+    // RFC 7591 section 3.2.1 returns a registered software statement unmodified
     [Theory]
     [InlineData("eyJhbGciOiJSUzI1NiJ9.eyJyZWRpcmVjdF91cmlzIjpbXX0.c2lnbmF0dXJl")]
     [InlineData(null)]
@@ -113,9 +90,6 @@ public class RegisteredClientMetadataTests
         Assert.Equal(statement, RegisteredClientMetadata.Of(client).SoftwareStatement);
     }
 
-    /// <summary>
-    /// A client registering no PKCE choice is returned the choice the server applies to it.
-    /// </summary>
     [Fact]
     public void NoPkceChoice_ReturnsTheOneApplied()
     {
@@ -124,9 +98,6 @@ public class RegisteredClientMetadataTests
         Assert.True(metadata.PkceRequired);
     }
 
-    /// <summary>
-    /// A client registering no certificate returns none of the certificate members.
-    /// </summary>
     [Fact]
     public void AClientWithoutACertificate_ReturnsNoCertificateMembers()
     {
@@ -155,10 +126,7 @@ public class RegisteredClientMetadataTests
             .OfType<string>()
             .ToArray();
 
-    /// <summary>
-    /// The client the server stores for <paramref name="request"/>, its sector the host of the registered sector
-    /// identifier URI, as the registration validators derive it.
-    /// </summary>
+    // The sector is the host of the sector identifier URI, as the registration validators derive it
     private static ClientInfo Registered(ClientRegistrationRequest request)
         => new ClientInfoBuilder("client", request)
             .WithSectorIdentifier(request.SectorIdentifierUri?.Host)
@@ -210,8 +178,7 @@ public class RegisteredClientMetadataTests
         DefaultAcrValues = ["urn:example:loa:2"],
         InitiateLoginUri = new Uri("https://client.example.com/login"),
         RequestUris = [new Uri("https://client.example.com/request")],
-        // A native client uses PKCE whatever it states (ClientInfo.RequiresPkce), so its read-back is true; the false a
-        // confidential web client keeps is echoed by the end-to-end registration tests
+        // A native client uses PKCE whatever it states (ClientInfo.RequiresPkce), so its read-back is true
         PkceRequired = true,
         OfflineAccess = OfflineAccess.Disabled,
         DpopBoundAccessTokens = true,

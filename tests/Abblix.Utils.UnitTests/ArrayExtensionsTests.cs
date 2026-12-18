@@ -7,17 +7,8 @@
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// The array helpers that return an array rather than a sequence, which is why they exist alongside the LINQ
-/// members of the same name and why call sites that need a <c>T[]</c> bind to these.
-/// </summary>
-/// <remarks>
-/// Every case asserts the new array's contents AND that the source was left alone. These allocate a new array
-/// and copy into it, so an off-by-one in the copy offset would put the value in the wrong slot or overwrite a
-/// neighbour, and only reading the whole result catches that. The source-unchanged assertion is what stops a
-/// future rewrite from turning these into in-place mutation, which every one of the call sites would then be
-/// wrong about.
-/// </remarks>
+// These return T[], which is why they exist beside the LINQ members of the same name. Each case also asserts the
+// source is untouched: a rewrite to in-place mutation would break every caller.
 public class ArrayExtensionsTests
 {
     [Fact]
@@ -42,10 +33,7 @@ public class ArrayExtensionsTests
         Assert.Equal(["profile", "email"], source);
     }
 
-    /// <summary>
-    /// The empty source is the case the copy loop can get wrong while every other length works: it is the
-    /// only one where the copy has nothing to move and the single element is both first and last.
-    /// </summary>
+    // The only length where the copy has nothing to move and the single element is both first and last.
     [Fact]
     public void AppendAndPrepend_OnAnEmptyArray_ProduceTheSingleElement()
     {

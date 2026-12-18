@@ -13,7 +13,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.Conformance.TestHost;
 
-/// <summary>The host's logout pages as the MVC adapter's results.</summary>
 public sealed class MvcEndSessionPages(
     IEndSessionResponseFormatter<ActionResult> inner,
     IOidcEndpointResolver endpointResolver) : EndSessionPages<ActionResult>(inner, endpointResolver)

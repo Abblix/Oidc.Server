@@ -38,10 +38,8 @@ public partial class ClientIdValidator(
         var exists = (await clientInfoProvider.FindClientAsync(tenant, clientId)).TryGetSuccess(out _);
         switch (context.Operation)
         {
-            // For UPDATE: client MUST exist
             case DynamicClientOperation.Update when exists:
 
-            // For new registration: client must NOT exist
             case DynamicClientOperation.Register when !exists:
                 break;
 

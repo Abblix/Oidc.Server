@@ -39,10 +39,7 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// Two tenants served by one running server, each with a client of the same id and the same secret, so nothing
-/// but the tenant tells their requests apart: what one tenant issued must not be honoured by the other.
-/// </summary>
+// Both tenants register a client of the same id and secret, so nothing but the tenant tells their requests apart.
 public sealed partial class TenantIsolationTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -197,6 +194,10 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
     {
         var client = Client(PairwiseClientId);
         client.SubjectType = SubjectTypes.Pairwise;
+
+        // A sector of its own: the device grant gives a pairwise client an end user's identifier, which it may be given
+        // only through a URI or a key within its sector
+        client.RedirectUris = [];
         return client;
     }
 
@@ -217,10 +218,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
     private static async Task<JsonNode> ReadJsonAsync(HttpResponseMessage response)
         => JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
 
-    /// <summary>
-    /// A client one tenant registers authenticates there, and the other tenant, which never registered it, refuses
-    /// it as unknown.
-    /// </summary>
     [Fact]
     public async Task AClientOfOneTenant_IsUnknownToTheOther()
     {
@@ -242,10 +239,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidClient, (await ReadJsonAsync(atGlobex))[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A scope and a resource one tenant defines are granted there, and the other tenant, which never defined them,
-    /// refuses a request naming either.
-    /// </summary>
     [Fact]
     public async Task AScopeAndAResourceOfOneTenant_AreUnknownToTheOther()
     {
@@ -275,10 +268,7 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidTarget, (await ReadJsonAsync(resourceAtGlobex))[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// The same user signing in to the same pairwise client at two tenants gets a different pseudonym at each, since
-    /// each tenant seals them with its own key.
-    /// </summary>
+    // Each tenant seals pairwise subjects with a key of its own.
     [Fact]
     public async Task APairwiseSubject_DiffersFromTenantToTenant()
     {
@@ -290,10 +280,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.NotEqual(atAcme, atGlobex);
     }
 
-    /// <summary>
-    /// A party trusting one tenant's published keys verifies that tenant's tokens and no other's: each tenant signs
-    /// with keys of its own.
-    /// </summary>
     [Fact]
     public async Task ATokenOfOneTenant_IsVerifiedByThatTenantsKeysAlone()
     {
@@ -303,9 +289,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.False(SignedByOneOf(token, await PublishedKeysAsync(Globex)));
     }
 
-    /// <summary>
-    /// A tenant's discovery document lists the scopes that tenant declares, and another tenant's document does not.
-    /// </summary>
     [Fact]
     public async Task ATenantsDiscoveryDocument_ListsTheScopesOfThatTenantAlone()
     {
@@ -323,10 +306,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
             .Select(scope => scope!.GetValue<string>())
             .ToArray();
 
-    /// <summary>
-    /// A tenant's discovery document names its mutual-TLS aliases on its own mutual-TLS host under its issuer path,
-    /// and a request there is served as that tenant's.
-    /// </summary>
     [Fact]
     public async Task ATenantsMutualTlsAliases_AreOnItsHost_AndServeThatTenant()
     {
@@ -349,10 +328,7 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Equal(new Uri(MtlsHost + Acme + TokenPath), new Uri(aliasThere));
     }
 
-    /// <summary>
-    /// A request reaching the tenant's mutual-TLS host in another form the tenant is resolved by - another port, the
-    /// fully qualified name - is answered as one on that host: the ordinary endpoints on the issuer's host.
-    /// </summary>
+    // Another port or a trailing dot still resolves the tenant on its mutual-TLS host.
     [Theory]
     [InlineData("mtls.example.com:8443")]
     [InlineData("mtls.example.com.")]
@@ -371,10 +347,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Equal(new Uri(Host + Acme + TokenPath), new Uri(tokenEndpoint));
     }
 
-    /// <summary>
-    /// A tenant declaring its mutual-TLS host in Unicode is reached there in the ASCII form, and the document fetched
-    /// there names the ordinary endpoints on the issuer's host.
-    /// </summary>
     [Fact]
     public async Task ADocumentFetchedOnAMutualTlsHostDeclaredInUnicode_NamesTheOrdinaryEndpointsOnTheIssuersHost()
     {
@@ -389,9 +361,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Equal(new Uri(Host + Globex + TokenPath), new Uri(tokenEndpoint));
     }
 
-    /// <summary>
-    /// The keys <paramref name="tenant"/> publishes at the JWKS address its discovery document names.
-    /// </summary>
     private async Task<RsaJsonWebKey[]> PublishedKeysAsync(string tenant)
     {
         var configuration = JsonNode.Parse(await Http.GetStringAsync(
@@ -405,10 +374,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         return keys;
     }
 
-    /// <summary>
-    /// Whether one of <paramref name="keys"/> verifies the RS256 signature of <paramref name="token"/>, as a party
-    /// holding only those keys would check it.
-    /// </summary>
     private static bool SignedByOneOf(string token, RsaJsonWebKey[] keys)
     {
         var parts = token.Split('.');
@@ -424,10 +389,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         });
     }
 
-    /// <summary>
-    /// The subject of the access token the pairwise client gets at <paramref name="tenant"/> once the user the
-    /// verification page signs in approves its device.
-    /// </summary>
     private async Task<string> SubjectOfADeviceFlowAsync(string tenant)
     {
         var accessToken = await AccessTokenOfADeviceFlowAsync(tenant);
@@ -435,17 +396,9 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         return payload[IanaClaimTypes.Sub]!.GetValue<string>();
     }
 
-    /// <summary>
-    /// The access token the pairwise client gets at <paramref name="tenant"/> once the user the verification page
-    /// signs in approves its device.
-    /// </summary>
     private async Task<string> AccessTokenOfADeviceFlowAsync(string tenant)
         => (await TokensOfADeviceFlowAsync(tenant, Scopes.OpenId))[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
 
-    /// <summary>
-    /// The token response the pairwise client gets at <paramref name="tenant"/> for <paramref name="scope"/> once the
-    /// user the verification page signs in approves its device.
-    /// </summary>
     private async Task<JsonNode> TokensOfADeviceFlowAsync(string tenant, string scope)
     {
         var authorization = await ReadJsonAsync(await PostAsync(tenant, "/connect/deviceauthorization", PairwiseClientId,
@@ -470,10 +423,7 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
             }));
     }
 
-    /// <summary>
-    /// Each tenant's session cookie carries a name of its own, so two tenants on one host, whose cookies share the
-    /// host and the path, do not overwrite each other's, and each tenant's check-session page reads its own.
-    /// </summary>
+    // Tenants on one host share the cookie host and path, so each one's session cookie has a name of its own.
     [Fact]
     public async Task EachTenant_ReadsASessionCookieOfItsOwn()
     {
@@ -484,10 +434,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Contains("\"Abblix.SessionId.globex\"", atGlobex, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A pushed authorization request registered with one tenant is not found by the other: its request_uri
-    /// names a request the other tenant never received.
-    /// </summary>
     [Fact]
     public async Task APushedRequestOfOneTenant_IsUnknownToTheOther()
     {
@@ -509,17 +455,13 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
                            ?? await atGlobex.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains(ErrorCodes.InvalidRequestUri, globexAnswer, StringComparison.Ordinal);
 
-        // 303 rather than 302: the authorization endpoint also accepts POST, whose body may carry the user's
-        // credentials, and 303 makes the user agent follow with a GET that never re-sends that body. RFC 9700
-        // section 4.12: such a server "MUST NOT use the HTTP 307" and "SHOULD use HTTP status code 303 (See Other)".
+        // RFC 9700 section 4.12: a server accepting POST "MUST NOT use the HTTP 307" and "SHOULD use HTTP status code
+        // 303 (See Other)", so the user agent follows with a GET that never re-sends the user's credentials.
         var atAcme = await Http.GetAsync(Acme + query, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.SeeOther, atAcme.StatusCode);
         Assert.StartsWith(Host + Acme + "/login", atAcme.Headers.Location?.ToString(), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Each tenant sends its users to the sign-in page it declares, under its own path.
-    /// </summary>
     [Fact]
     public async Task EachTenant_SendsItsUsersToItsOwnSignInPage()
     {
@@ -541,9 +483,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.StartsWith(Host + Globex + "/sign-in", atGlobex.Headers.Location?.ToString(), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A device code one tenant issued is unknown at the other tenant's token endpoint, and still pending at its own.
-    /// </summary>
     [Fact]
     public async Task ADeviceCodeOfOneTenant_IsUnknownToTheOther()
     {
@@ -567,11 +506,6 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.AuthorizationPending, (await ReadJsonAsync(atAcme))[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A device flow completes: the device is sent to its own tenant's verification page, the user code entered
-    /// there is approved, and the device then gets its tokens, issued for the resource that tenant names as its
-    /// default. The other tenant's page does not know the code.
-    /// </summary>
     [Fact]
     public async Task ADeviceFlow_CompletesOnItsOwnTenantsVerificationPage()
     {
@@ -603,10 +537,7 @@ public sealed partial class TenantIsolationTests : IAsyncLifetime
         Assert.Contains(AcmeResource, payload[IanaClaimTypes.Aud]!.ToJsonString(), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A tenant that infers the resource from the scopes issues a token for the resource a requested scope belongs to,
-    /// ahead of its default resource, and the scope reaches the token through the device flow.
-    /// </summary>
+    // This tenant infers the resource from the requested scopes, which wins over its default resource.
     [Fact]
     public async Task AScopeOfOneOfATenantsResources_MakesTheTokenForThatResource()
     {

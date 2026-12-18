@@ -18,10 +18,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common;
 
-/// <summary>
-/// A configured key makes every holder of it - another node, the same node after a restart - write the same
-/// fingerprint for the same credential; without one each holder draws its own key.
-/// </summary>
+// A configured key makes every node, and a restarted one, write the same fingerprint for the same
+// credential.
 public class CredentialFingerprintsTests
 {
     private const string DeviceCode = "GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS";
@@ -62,10 +60,6 @@ public class CredentialFingerprintsTests
         Assert.True(validator.Validate(null, new OidcOptions()).Succeeded);
     }
 
-    /// <summary>
-    /// The check is part of what the server registers, so a key that cannot key the fingerprints stops the server when
-    /// its settings are read rather than at the first record.
-    /// </summary>
     [Fact]
     public void TheServerRefusesAShortKey_WhenItsSettingsAreRead()
     {
@@ -74,10 +68,6 @@ public class CredentialFingerprintsTests
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<OidcOptions>>().Value);
     }
 
-    /// <summary>
-    /// The same server with a key long enough reads its settings, so the refusal above is the key's and no other
-    /// check's.
-    /// </summary>
     [Fact]
     public void TheSameServerWithALongEnoughKey_ReadsItsSettings()
     {

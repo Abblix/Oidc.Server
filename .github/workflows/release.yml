@@ -38,11 +38,11 @@ jobs:
       # Promote to egress-policy: block + disable-sudo: true once the allowlist
       # is known (per the GHA security checklist rollout guidance).
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -111,6 +111,34 @@ jobs:
     with:
       projects: ${{ needs.tests.outputs.projects }}
 
+  # The shards' coverage reports are read by the summary alone, so they go once it has run, whatever it concluded:
+  # tied to its success, they would stay whenever the summary broke. A red shard keeps them, since re-running the
+  # failed jobs re-runs the summary and it needs the green shards' reports, which are not uploaded again.
+  delete-coverage-reports:
+    needs: [tests, coverage]
+    if: ${{ !cancelled() && needs.tests.result == 'success' && (needs.coverage.result == 'success' || needs.coverage.result == 'failure') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+        timeout-minutes: 3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+        timeout-minutes: 3
+      - name: Delete the coverage reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/delete-run-artifacts.sh prefix coverage-
+        timeout-minutes: 3
+    timeout-minutes: 5
+
   # The OpenID Foundation conformance plans, the certified OpenID Connect ones and the FAPI and FAPI-CIBA ones, run
   # against the release commit's own conformance host on each transport adapter, four jobs at once. release-tag
   # needs this job, which succeeds only when all four do, before it checks the tag, and for a pre-release creates
@@ -134,12 +162,12 @@ jobs:
       contents: read
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
       # Full history and every branch: the script checks that develop contains this commit.
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -172,17 +200,17 @@ jobs:
       VERSION_FULL: ${{ needs.versioning.outputs.version_full }}
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
         timeout-minutes: 3
       - name: Setup .NET
-        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           # No version here on purpose: with dotnet-version absent the action installs what
           # global.json names, which is the same file the local build resolves against. Naming a
@@ -222,25 +250,26 @@ jobs:
         # Above the step baseline: pack re-enters the build of every packable project first.
         timeout-minutes: 10
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: 'nupkg/*.nupkg'
         timeout-minutes: 3
       - name: Upload NuGet packages as artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nuget-packages
           path: |
             nupkg/*.nupkg
             nupkg/*.snupkg
           # Read only by the later jobs of this same run, behind the release-approval gate of release-tag and the
-          # publish-packages gate of the two publishes, so it lives long enough for both approvals, a re-run of a
-          # failed publish and the GitHub release after them, and not the 90-day default that holds the
-          # organization's shared artifact storage
-          retention-days: 3
+          # publish-packages gate of the two publishes; delete-nuget-packages removes it once they all succeeded. The
+          # retention covers a run that stops short of that. After it, an approval given late or a re-run of a failed
+          # job finds no packages to download
+          retention-days: 1
 
         timeout-minutes: 3
-    timeout-minutes: 5
+    # The Build step's ceiling, the seconds Pack takes after it and the steps around them
+    timeout-minutes: 13
   # The consumer path: what a reader builds from our documentation, built from the packages THIS run packed (the
   # nuget-packages artifact, restored through a source mapping that lets no Abblix package come from a feed) and
   # started. release-tag and both publishes need every job below, so a release whose quickstart, samples, guide or
@@ -278,24 +307,24 @@ jobs:
       COPY: ${{ matrix.copy }}
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
       - name: Checkout main repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: main-repo
           persist-credentials: false
         timeout-minutes: 3
       - name: Download NuGet packages
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nuget-packages
           path: local-packages
         timeout-minutes: 3
       - name: Setup .NET
-        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: main-repo/global.json
         timeout-minutes: 3
@@ -403,31 +432,31 @@ jobs:
       VERSION_FULL: ${{ needs.versioning.outputs.version_full }}
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
       - name: Checkout main repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: main-repo
           persist-credentials: false
         timeout-minutes: 3
       - name: Checkout GettingStarted repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Abblix/Oidc.Server.GettingStarted
           path: getting-started
           persist-credentials: false
         timeout-minutes: 3
       - name: Download NuGet packages
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nuget-packages
           path: local-packages
         timeout-minutes: 3
       - name: Setup .NET
-        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           # The working copy of THIS repository is under main-repo/, so the pin is there rather
           # than at the workspace root. The GettingStarted build below runs outside that
@@ -437,9 +466,9 @@ jobs:
         timeout-minutes: 3
       # Several samples bundle their client assets with Vite when they build, and Vite has a Node floor
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
         timeout-minutes: 3
       - name: Restore Abblix packages from this run only
         run: python3 -I main-repo/.github/scripts/consumer-packages.py use-local local-packages
@@ -478,39 +507,39 @@ jobs:
       PROVIDER: ${{ matrix.provider }}
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
       - name: Checkout main repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: main-repo
           persist-credentials: false
         timeout-minutes: 3
       - name: Checkout GettingStarted repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Abblix/Oidc.Server.GettingStarted
           path: getting-started
           persist-credentials: false
         timeout-minutes: 3
       - name: Download NuGet packages
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nuget-packages
           path: local-packages
         timeout-minutes: 3
       - name: Setup .NET
-        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: main-repo/global.json
         timeout-minutes: 3
       # The client and the provider bundle their client assets with Vite when they build
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
         timeout-minutes: 3
       - name: Restore Abblix packages from this run only
         run: python3 -I main-repo/.github/scripts/consumer-packages.py use-local local-packages
@@ -563,19 +592,19 @@ jobs:
       OTHER_TEMPLATES: abblix-react
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
       - name: Checkout main repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: main-repo
           persist-credentials: false
         timeout-minutes: 3
       - name: Checkout Templates repo
         id: templates_checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Abblix/Templates
           ref: ${{ env.TEMPLATES_REF }}
@@ -589,21 +618,21 @@ jobs:
           exit 1
         timeout-minutes: 3
       - name: Download NuGet packages
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nuget-packages
           path: local-packages
         timeout-minutes: 3
       - name: Setup .NET
-        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: main-repo/global.json
         timeout-minutes: 3
       # The Identity template bundles its client assets with Vite when it builds
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
         timeout-minutes: 3
       - name: Restore Abblix packages from this run only
         run: python3 -I main-repo/.github/scripts/consumer-packages.py use-local local-packages
@@ -703,12 +732,12 @@ jobs:
       VERSION_FULL: ${{ needs.versioning.outputs.version_full }}
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
       - name: Fetch the SDK pin
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: main-repo
           sparse-checkout: /global.json
@@ -716,20 +745,20 @@ jobs:
           persist-credentials: false
         timeout-minutes: 3
       - name: Checkout GettingStarted repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Abblix/Oidc.Server.GettingStarted
           path: getting-started
           persist-credentials: false
         timeout-minutes: 3
       - name: Download NuGet packages
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nuget-packages
           path: local-packages
         timeout-minutes: 3
       - name: Setup .NET
-        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: main-repo/global.json
         timeout-minutes: 3
@@ -767,14 +796,14 @@ jobs:
       VERSION: ${{ needs.versioning.outputs.version }}
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
       # This job pushes a tag on the pre-release path, so the checkout keeps its
       # git credentials (no persist-credentials: false). Stable releases must
       # already carry a human-created signed tag - see "Create or verify tag".
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
         timeout-minutes: 3
@@ -841,7 +870,7 @@ jobs:
       is_prerelease: ${{ steps.validate_inputs.outputs.is_prerelease }}
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
@@ -858,13 +887,13 @@ jobs:
         timeout-minutes: 3
       # Full history and the tags, the one release-tag pushed for a pre-release included: the changelog reads the
       # tag's annotation. Nothing here pushes; the release is created through the API.
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
         timeout-minutes: 3
       - name: Download NuGet packages
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nuget-packages
           path: nupkg
@@ -900,7 +929,7 @@ jobs:
           # section repeating their names is a list that goes stale the day a package is added.
         timeout-minutes: 3
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda # v3.0.0
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: v${{ needs.versioning.outputs.version }}
           name: v${{ needs.versioning.outputs.version }}
@@ -928,7 +957,7 @@ jobs:
       packages: write
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
@@ -937,7 +966,7 @@ jobs:
       # than naming a version here, which would drift from the build that produced the packages.
       # It runs before the download: checkout empties the workspace first, packages included.
       - name: Fetch the SDK pin
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: global.json
           sparse-checkout-cone-mode: false
@@ -945,7 +974,7 @@ jobs:
           persist-credentials: false
         timeout-minutes: 3
       - name: Setup .NET
-        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           # No version here on purpose: with dotnet-version absent the action installs what
           # global.json names, which is the same file the local build resolves against. Naming a
@@ -956,7 +985,7 @@ jobs:
           global-json-file: global.json
         timeout-minutes: 3
       - name: Download NuGet packages
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nuget-packages
           path: nupkg
@@ -1003,7 +1032,7 @@ jobs:
       id-token: write
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
@@ -1012,7 +1041,7 @@ jobs:
       # than naming a version here, which would drift from the build that produced the packages.
       # It runs before the download: checkout empties the workspace first, packages included.
       - name: Fetch the SDK pin
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: global.json
           sparse-checkout-cone-mode: false
@@ -1020,7 +1049,7 @@ jobs:
           persist-credentials: false
         timeout-minutes: 3
       - name: Setup .NET
-        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           # No version here on purpose: with dotnet-version absent the action installs what
           # global.json names, which is the same file the local build resolves against. Naming a
@@ -1031,7 +1060,7 @@ jobs:
           global-json-file: global.json
         timeout-minutes: 3
       - name: Download NuGet packages
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nuget-packages
           path: nupkg
@@ -1108,13 +1137,13 @@ jobs:
       VERSION_FULL: ${{ needs.versioning.outputs.version_full }}
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
         timeout-minutes: 3
       # The script that moves every Abblix reference, and the SDK pin it evaluates the projects with
       - name: Fetch the reference script and the SDK pin
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: main-repo
           sparse-checkout: |
@@ -1127,7 +1156,7 @@ jobs:
       # through the Contents API (last step), so nothing is git-pushed here and
       # the token must not be persisted as a git credential.
       - name: Checkout GettingStarted repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Abblix/Oidc.Server.GettingStarted
           token: ${{ secrets.RELEASE_UPDATE_GETTING_STARTED_TOKEN }}
@@ -1135,7 +1164,7 @@ jobs:
           persist-credentials: false
         timeout-minutes: 3
       - name: Setup .NET
-        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: main-repo/global.json
         timeout-minutes: 3
@@ -1184,5 +1213,33 @@ jobs:
               --title "Update Abblix packages to v$VERSION" \
               --body "Automated bump of every Abblix package reference of the samples to v$VERSION after the release. Requires code-owner review per branch protection."
           fi
+        timeout-minutes: 3
+    timeout-minutes: 5
+
+  # Once every job that downloads the packages succeeded, nothing in this run reads the artifact again. A failed
+  # reader keeps it, so re-running the failed jobs still finds it, and the upload's retention removes it if nobody
+  # does. Each reader is named rather than reached through create-release, so a reader that leaves that chain still
+  # holds the delete back.
+  delete-nuget-packages:
+    needs: [readme-quickstart, test-getting-started, getting-started-loop, templates, getting-started-guide, create-release, publish-github-packages, publish-nuget-org]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+        timeout-minutes: 3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+        timeout-minutes: 3
+      - name: Delete the NuGet packages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/delete-run-artifacts.sh name nuget-packages
         timeout-minutes: 3
     timeout-minutes: 5

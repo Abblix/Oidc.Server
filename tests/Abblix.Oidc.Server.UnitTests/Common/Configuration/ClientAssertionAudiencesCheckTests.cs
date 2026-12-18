@@ -17,11 +17,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A tenant's client's assertion audiences are bound as configuration writes a set of flags, a value left at zero reads
-/// as the issuer alone, and a non-zero set lacking the issuer identifier, or holding a bit the enumeration does not
-/// define, is refused at startup.
-/// </summary>
 public class ClientAssertionAudiencesCheckTests
 {
     [Theory]
@@ -47,10 +42,6 @@ public class ClientAssertionAudiencesCheckTests
     public void ATenantsClient_StartsOnlyWithAssertionAudiencesHoldingTheIssuer(string? configured, bool starts)
         => Assert.Equal(starts, !Refusals(Bind(configured)).Any());
 
-    /// <summary>
-    /// What a host writes is what the server applies, so a set the check lets through is the set it was written as,
-    /// its names read in any case, a number read as the bits it holds, and an unset or zero value is the issuer alone.
-    /// </summary>
     [Theory]
     [InlineData(null, ClientAssertionAudiences.Issuer)]
     [InlineData("0", ClientAssertionAudiences.Issuer)]
@@ -73,10 +64,6 @@ public class ClientAssertionAudiencesCheckTests
         return new ClientAssertionAudiencesCheck().Check([tenant], new OidcOptions());
     }
 
-    /// <summary>
-    /// Binds one client from configuration that writes <paramref name="configured"/> as its assertion audiences, or
-    /// leaves them out when it is null.
-    /// </summary>
     private static ClientInfo Bind(string? configured)
     {
         var settings = new Dictionary<string, string?> { ["Clients:0:ClientId"] = "configured" };

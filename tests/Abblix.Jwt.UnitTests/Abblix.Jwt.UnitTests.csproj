@@ -12,6 +12,7 @@
 
     <ItemGroup>
         <AssemblyAttribute Include="System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute" />
+        <EmbeddedResource Include="Rfc9964Vectors.json" />
     </ItemGroup>
 
     <ItemGroup>

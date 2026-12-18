@@ -58,16 +58,14 @@ public class PushedRequestFetcher(
         AuthorizationRequest request,
         IClientInfoProvider clients)
     {
-        // If the request contains a URN, attempt to retrieve the pushed authorization request from storage
         if (request is { RequestUri: { } requestUrn } &&
             requestUrn.OriginalString.StartsWith(RequestUrn.Prefix))
         {
             return await FetchPushedAsync(tenant, requestUrn, request.ClientId);
         }
 
-        // RFC 9126 section 4: where PAR is the only way in, the server "will refuse, using the "invalid_request" error
-        // code, to process any request to the authorization endpoint that does not have a "request_uri" parameter
-        // with a value obtained from the PAR endpoint"
+        // RFC 9126 section 4: where PAR is required, a request without a request_uri from the PAR endpoint is refused
+        // with invalid_request.
         if (options.Value.RequirePushedAuthorizationRequests)
         {
             return ErrorFactory.InvalidRequest("The Pushed Authorization Request (PAR) is required");
@@ -79,7 +77,6 @@ public class PushedRequestFetcher(
                 "The client is required to use Pushed Authorization Requests (PAR)");
         }
 
-        // If no URN is provided and PAR is not required, return the original request
         return request;
     }
 
@@ -97,15 +94,8 @@ public class PushedRequestFetcher(
         Uri requestUrn,
         string? namedClientId)
     {
-        // Do not consume the request_uri here. RFC 9126 section 7.3 says request_uri SHOULD be
-        // one-time-use, and the natural moment to consume is at authorization-code
-        // issuance - not at the first /authorize fetch. Consuming on fetch makes any
-        // multi-step UI flow brittle: page refresh during login, back-button after
-        // ConsentRequired, or the OIDF Conformance Suite's reuse-protection probes all
-        // produce a spurious "Can't find a request by urn:..." instead of the expected
-        // continuation. Single-use is still enforced - by the cache TTL upper bound and,
-        // when the flow completes, by PushedAuthorizationRequestProcessorDecorator, which
-        // consumes the request_uri carried forward below once a code or token is issued.
+        // Not consumed here (RFC 9126 section 7.3 one-time use), or a refresh or back button mid-flow would fail: the
+        // cache TTL and the code-issuing decorator enforce it.
         var requestObject = await authorizationRequestStorage.TryGetAsync(tenant, requestUrn, shouldRemove: false);
 
         // A page of a flow that already ended with a code, as a refresh of the page made
@@ -123,11 +113,8 @@ public class PushedRequestFetcher(
                 => ErrorFactory.InvalidRequestUri(
                     $"The request by {requestUrn} was pushed by a different client than the one this request names"),
 
-            // Carry the URN forward on a dedicated, non-wire field - not RequestUri, whose https
-            // validation a urn: value would fail in the next fetcher - so the validator can surface it
-            // on ValidAuthorizationRequest and the single-use decorator can consume it at code issuance.
-            // The first URN the request was fetched under is kept across the pages it is stored for, so it is
-            // consumed with the last one
+            // The URN travels in its own field (RequestUri would fail the next fetcher's https check), and the first one
+            // is kept across stored pages so it is consumed at code issuance.
             _ => requestObject with
             {
                 PushedRequestUri = requestUrn,

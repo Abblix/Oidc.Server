@@ -13,12 +13,6 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests;
 
-/// <summary>
-/// Unit coverage for the shared <see cref="CorsServiceCollectionExtensions.AddOidcCors"/> that both transport
-/// adapters call: the default policy, the host-wins override, the <see cref="OidcCorsOptions"/> supplement, and
-/// idempotency when more than one adapter registers it. The adapters' end-to-end wiring is covered separately in
-/// each adapter's E2E suite.
-/// </summary>
 public class AddOidcCorsTests
 {
     private static CorsPolicy? BuildOidcPolicy(Action<IServiceCollection>? afterAddOidcCors = null)

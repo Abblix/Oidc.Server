@@ -10,37 +10,16 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Unit tests for <see cref="RsaSigner"/> covering the minimum-key-size contract of RFC 7518:
-/// "A key of size 2048 bits or larger MUST be used with these algorithms", stated in those words in
-/// section 3.3 for RS256/RS384/RS512 and in section 3.5 for PS256/PS384/PS512.
-/// </summary>
-/// <remarks>
-/// Both directions, matching <see cref="HmacSigner"/>, which carries the same shape for its own floor:
-/// signing throws, because an undersized key is the caller's own mistake and the caller is this
-/// deployment; verifying returns false, because an undersized key from a peer is a signature that does
-/// not check out rather than a fault to raise.
-/// </remarks>
+// RFC 7518 sections 3.3 and 3.5: signing with a smaller key throws, as the caller's own mistake; verifying
+// returns false, as a peer's undersized key is a signature that does not check out.
 public class RsaSignerTests
 {
     private static readonly byte[] SampleData = "the quick brown fox"u8.ToArray();
 
-    /// <summary>
-    /// An undersized key that every algorithm here can still USE, which 1024 bits is not: PSS with
-    /// SHA-512 needs two hash outputs plus two bytes inside the modulus, so a 1024-bit key cannot
-    /// produce a PS512 signature at all and the arrangement fails before the guard is reached.
-    /// </summary>
-    /// <remarks>
-    /// The stronger fixture anyway. 1024 bits is obviously weak; 1536 is a size a deployment might
-    /// plausibly be holding, and it is the floor that has to refuse it rather than the arithmetic.
-    /// </remarks>
+    // Undersized yet usable by every algorithm here: PSS with SHA-512 cannot sign with 1024 bits at all.
     private const int BelowTheFloor = 1536;
 
-    /// <summary>
-    /// An undersized key with its private half, built here rather than through
-    /// <see cref="JsonWebKeyFactory"/>, which refuses to mint one at all - a size this library will not
-    /// sign with is not a size it should produce either.
-    /// </summary>
+    // Built here: the factory refuses to mint an undersized key.
     private static RsaJsonWebKey UndersizedKey(string algorithm)
     {
         using var rsa = System.Security.Cryptography.RSA.Create(BelowTheFloor);
@@ -62,10 +41,7 @@ public class RsaSignerTests
         };
     }
 
-    /// <summary>
-    /// Every algorithm this signer implements, since the floor is the same in both families and a
-    /// guard written for one of them is the shape that silently leaves the other open.
-    /// </summary>
+    // Every algorithm, since a guard written for one family silently leaves the other open.
     public static TheoryData<string> Algorithms =>
     [
         SigningAlgorithms.RS256,
@@ -90,34 +66,12 @@ public class RsaSignerTests
         Assert.Contains("2048", error.Message);
         Assert.Contains(BelowTheFloor.ToString(), error.Message);
 
-        // Which key, out of however many the deployment holds. The SECTION is asserted against
-        // hardcoded strings in RsaKeyFloorTests instead - computing it here from the mapping under test
-        // would prove only that the message carries whatever that mapping returns.
+        // Which key, out of however many the deployment holds.
         Assert.Contains("undersized", error.Message);
     }
 
-    /// <summary>
-    /// A weak key whose modulus is padded out to a respectable octet count must still be refused. This is
-    /// the case a size check written against <c>RSA.KeySize</c> walks straight past, because that property
-    /// reports the octets that were imported rather than the value they encode.
-    /// </summary>
-    /// <remarks>
-    /// The padding here is not the benign quirk RFC 7518 records: Section 6.3.1.1 describes a single
-    /// extra zero octet, which moves no check at all. A modulus padded to twice its length is a malformed
-    /// or hostile JWKS entry, and it is cheap to publish - only the public half is needed, which is
-    /// exactly what a peer publishes. The forgery arrives later, from whoever factored the real modulus.
-    /// <para>
-    /// Whether <c>RSA.KeySize</c> is fooled by it depends on the PLATFORM, which is the strongest reason
-    /// not to measure with it. Windows CNG keeps the padding and reports 2048 for the key below; Linux
-    /// (OpenSSL) strips the leading zeros on import and reports 1536, so the same size check refuses on
-    /// one operating system and admits on the other. That difference was invisible until CI ran the
-    /// suite on Linux, because every local run and every review of this branch was on Windows.
-    /// </para>
-    /// <para>
-    /// The assertions below are therefore the platform-independent ones: the modulus measures what it
-    /// really is, that measurement never exceeds what the import reports, and the signature is refused.
-    /// </para>
-    /// </remarks>
+    // RSA.KeySize counts imported octets: Windows CNG keeps a modulus's leading zeros and Linux strips them,
+    // so a padded weak key must be measured by its value.
     [Theory]
     [MemberData(nameof(Algorithms))]
     public void Verify_APaddedModulusHidingAWeakKey_IsStillRefused(string algorithm)
@@ -125,7 +79,7 @@ public class RsaSignerTests
         using var weak = System.Security.Cryptography.RSA.Create(BelowTheFloor);
         var parameters = weak.ExportParameters(false);
 
-        // Left-padded to the octet count of a 2048-bit key, which is what RSA.KeySize would then report.
+        // Left-padded to the octet count of a 2048-bit key.
         var padded = new byte[2048 / 8];
         parameters.Modulus!.CopyTo(padded, padded.Length - parameters.Modulus.Length);
 
@@ -146,18 +100,12 @@ public class RsaSignerTests
         Assert.Equal(BelowTheFloor, key.ModulusBitLength());
         Assert.False(new RsaSigner(algorithm).Verify(key, SampleData, signature));
 
-        // The safety property, which holds on every platform and is what makes the change incapable of
-        // ADMITTING a key the old check refused: the measured modulus never exceeds what the import
-        // reports. Where the import keeps the padding, it is strictly smaller, and that gap is the
-        // vulnerability.
+        // Holds on every platform: the measured modulus never exceeds what the import reports.
         using var imported = key.ToRsa();
         Assert.True(key.ModulusBitLength() <= imported.KeySize);
     }
 
-    /// <summary>
-    /// The control. Without it, a signer that refused everything would pass
-    /// <see cref="Sign_KeyBelowTheFloor_IsRefused"/>.
-    /// </summary>
+    // The control: a signer that refused everything would pass the below-the-floor case.
     [Theory]
     [MemberData(nameof(Algorithms))]
     public void Sign_KeyAtTheFloor_Signs(string algorithm)
@@ -171,11 +119,7 @@ public class RsaSignerTests
         Assert.True(signer.Verify(key, SampleData, signature));
     }
 
-    /// <summary>
-    /// A peer publishing an undersized key in its JWKS must not be able to have a signature accepted,
-    /// whatever the header says. Verified against a signature that is genuinely correct for that key,
-    /// so what the test measures is the refusal and not a mismatch.
-    /// </summary>
+    // A peer's undersized key must get no signature accepted, so the signature here is genuinely correct.
     [Theory]
     [MemberData(nameof(Algorithms))]
     public void Verify_KeyBelowTheFloor_IsRefusedWithoutChecking(string algorithm)

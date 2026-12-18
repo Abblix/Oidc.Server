@@ -76,9 +76,8 @@ public class AuthServiceJwtValidator(
 		TokenTypePolicy tokenTypes,
 		ValidationOptions options)
 	{
-		// The profile of the client presenting the token where it is known, else the tenant's, so a token this server
-		// signed or encrypted otherwise before that profile was in force is refused. Each JWE layer is recorded for
-		// the client the token was issued to, known only once it is read
+		// The presenting client's profile, else the tenant's, refuses tokens signed otherwise before it was in force;
+		// each JWE layer is recorded for the client the token names, known only once read.
 		var keyManagementAlgorithms = new List<string>();
 		var result = await validator.ValidateAsync(
 			SecurityProfileRequirements.For(tenant, client),
@@ -92,10 +91,8 @@ public class AuthServiceJwtValidator(
 				ResolveIssuerSigningKeys = _ => serviceKeysProvider.GetSigningKeys(tenant),
 				ResolveTokenDecryptionKeys = _ => serviceKeysProvider.GetEncryptionKeys(tenant, true),
 
-				// These are tokens this server issued and reads back, often on another instance whose clock lags
-				// the issuing one, so a token dated a little ahead is still this server's own. Only that direction
-				// is tolerated: the expiry the issuing instance set is a deadline no instance moves. A value above
-				// a tenant's profile ceiling gets that tenant refused by ClockSkewCeilingCheck
+				// Only a future-dated token is tolerated, as another instance's clock may lag the issuer's; the expiry it set
+				// is a deadline no instance moves.
 				ClockSkew = new ClockSkew { Past = TimeSpan.Zero, Future = oidcOptions.Value.ReplicaClockSkew },
 				ValidateKeyManagementAlgorithm = algorithm =>
 				{
@@ -114,10 +111,8 @@ public class AuthServiceJwtValidator(
 				$"The token uses {algorithm}, which the security profile of the client it was issued to does not admit");
 		}
 
-		// What is recorded about a refresh token, revoked, rotated or cut off, is kept for the tenant and creation it
-		// was issued at, so one of another creation of this tenant, or of a version before 3.0, which names none,
-		// would be judged against no records at all, at every endpoint that reads it. Refused before the records are
-		// read, since a replay found there revokes the grant it belongs to.
+		// A refresh token's records are kept per tenant creation, so one of another creation (or pre-3.0) would be
+		// judged against none. Refused before they are read, as a replay there revokes.
 		if (JwtTypeName.Matches(token.Header.Type, JwtTypes.RefreshToken) &&
 		    !RefreshTokenTenant.Names(token.Payload, TenantKey.PartitionOf(tenant)))
 		{

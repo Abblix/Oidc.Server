@@ -73,10 +73,8 @@ internal sealed class TokenHandler(TokenSource tokens) : DelegatingHandler
         var token = await tokens.GetTokenAsync(cancellationToken);
         if (token is null && tokens.AuthenticationConfigured)
         {
-            // A deployment that logs in has no token only while a failed login waits out its backoff. Sending
-            // the request anyway draws Vault's answer to a request with no credentials, and that answer reads
-            // as permanent - the caller would be told never to come back over a login that is retrying. The
-            // condition is ours and it is temporary, so it is reported as what it is.
+            // No token only while a failed login backs off; sending anyway would draw Vault's credential-less refusal,
+            // which reads as permanent, so it is reported as temporary.
             throw new KeyCustodianUnavailableException(
                 VaultPath(request),
                 "The vault login has no token yet; a failed login is waiting out its backoff.");

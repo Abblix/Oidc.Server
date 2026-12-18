@@ -37,11 +37,6 @@ using CibaParameters = Abblix.Oidc.Server.Model.BackChannelAuthenticationRequest
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// Two tenants each registering a client under the same id, one taking its tokens pushed and the other polling for
-/// them: a decoupled authentication started at one tenant and completed by the host is delivered as that tenant's
-/// client takes it, and only when the host completes it inside that tenant's scope.
-/// </summary>
 public sealed class CibaTenantIsolationTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -129,9 +124,6 @@ public sealed class CibaTenantIsolationTests : IAsyncLifetime
 
     private static Uri NotificationEndpointOf(string tenantId) => new($"https://{tenantId}.client.example.com/ciba");
 
-    /// <summary>
-    /// Starts a decoupled authentication of the client at <paramref name="tenant"/> and returns its auth_req_id.
-    /// </summary>
     private async Task<string> InitiateAtAsync(string tenant)
     {
         using var response = await Http.PostAsync(
@@ -151,12 +143,6 @@ public sealed class CibaTenantIsolationTests : IAsyncLifetime
         return body[BackChannelAuthenticationSuccess.Parameters.AuthenticationRequestId]!.GetValue<string>();
     }
 
-    /// <summary>
-    /// Completes <paramref name="authenticationRequestId"/> as the host does when the end user approves on their
-    /// device: reads the stored request at <paramref name="readIn"/> and hands it to the completion handler at
-    /// <paramref name="completeAt"/>, while the ambient scope names <paramref name="servedIn"/>, or outside any scope
-    /// when that is null.
-    /// </summary>
     private async Task CompleteAsync(
         string authenticationRequestId,
         TenantDefinition readIn,
@@ -190,12 +176,6 @@ public sealed class CibaTenantIsolationTests : IAsyncLifetime
         => (await _app!.Services.GetRequiredService<ITenantCatalog>()
             .FindByIdAsync(id, TestContext.Current.CancellationToken))!;
 
-    /// <summary>
-    /// A request started at one tenant and completed by the host at the other tenant is refused and delivered
-    /// nowhere, even inside its own tenant's scope; completed at its own tenant it reaches that tenant's client
-    /// alone, even inside the other tenant's scope, pushed as that client takes it rather than as the other
-    /// tenant's client of the same id would.
-    /// </summary>
     [Fact]
     public async Task ARequestOfOneTenant_IsCompletedOnlyAtItsTenant_AndReachesItsClientAlone()
     {
@@ -216,10 +196,7 @@ public sealed class CibaTenantIsolationTests : IAsyncLifetime
         Assert.Equal([acme.Id], _userInfo.AskedAt);
     }
 
-    /// <summary>
-    /// A host completing a request outside any request and any scope, as a push provider's callback does, hands the
-    /// tenant over, and the end user's claims are asked of that tenant, so the client receives its ID token.
-    /// </summary>
+    // A push provider's callback completes a request outside any request and scope, so the host hands the tenant over.
     [Fact]
     public async Task ARequestCompletedOutsideAnyScope_AsksTheClaimsOfItsTenant()
     {
@@ -234,9 +211,6 @@ public sealed class CibaTenantIsolationTests : IAsyncLifetime
         Assert.Equal([acme.Id], _userInfo.AskedAt);
     }
 
-    /// <summary>
-    /// The end user the request names is always reachable on their device, so a decoupled authentication can start.
-    /// </summary>
     private sealed class ReachableUserDeviceHandler(TimeProvider clock) : IUserDeviceAuthenticationHandler
     {
         public Task<Result<AuthSession, OidcError>> InitiateAuthenticationAsync(
@@ -246,9 +220,6 @@ public sealed class CibaTenantIsolationTests : IAsyncLifetime
                 request.Model.LoginHint!, Guid.NewGuid().ToString("N"), clock.GetUtcNow(), "local"));
     }
 
-    /// <summary>
-    /// The host's users, answering for whoever is asked about and noting the tenant each question is asked at.
-    /// </summary>
     private sealed class UserInfoByTenant : IUserInfoProvider
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> _askedAt = new();
@@ -263,13 +234,8 @@ public sealed class CibaTenantIsolationTests : IAsyncLifetime
         }
     }
 
-    /// <summary>What the server posted to a client's notification endpoint, and where.</summary>
     private sealed record Delivery(Uri Endpoint, JsonObject Payload);
 
-    /// <summary>
-    /// Stands in for the clients' notification endpoints: answers 200 to every POST and keeps where it went and what
-    /// it carried.
-    /// </summary>
     private sealed class NotificationRecorder : HttpMessageHandler
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<Delivery> _received = new();

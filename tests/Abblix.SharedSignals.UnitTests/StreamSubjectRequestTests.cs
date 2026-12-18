@@ -14,10 +14,7 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the add- and remove-subject request bodies (SSF 1.0 Sections 8.1.3.2, 8.1.3.3),
-/// including that the subject member rides the RFC 9493 polymorphic dispatch.
-/// </summary>
+// Add- and remove-subject bodies of SSF 1.0 Sections 8.1.3.2 and 8.1.3.3.
 public class StreamSubjectRequestTests
 {
     [Fact]
@@ -61,9 +58,8 @@ public class StreamSubjectRequestTests
     [Fact]
     public void RemoveSubject_RoundTripsWithThePhoneNumberFormat()
     {
-        // Figure 42's remove-subject example, with one correction: the figure writes
-        // "format": "phone", but RFC 9493 Section 3.2.5 registers the format as
-        // "phone_number" - the registry wins over the specification's own example.
+        // Figure 42 writes "format": "phone", but RFC 9493 Section 3.2.5 registers "phone_number":
+        // the registry wins over the specification's example.
         var request = JsonSerializer.Deserialize<RemoveSubjectRequest>(
             """
             {

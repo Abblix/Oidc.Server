@@ -9,7 +9,7 @@ One browser context per test module: a module visits several URLs in one session
 logout after a sign-in, a session check), exactly as the suite's own HtmlUnit browser shares its cookies between
 the visits of one module.
 
-Every action prints one line. A state the driver does not recognise fails that module loudly and is counted; the
+Every action prints one line. A state the driver does not recognize fails that module loudly and is counted; the
 process exits non-zero when any module failed, and stops at the deadline whatever happens.
 """
 
@@ -34,6 +34,8 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 # ImageAPI.UPLOAD_SIZE_LIMIT: the decoded image may not exceed this many bytes
 UPLOAD_SIZE_LIMIT = 500 * 1024
+# How long a document opened beside the terms screen may keep loading after its content is in place
+DOCUMENT_LOAD_MS = 5000
 
 # TestModule.Status values that end a module
 FINAL_STATES = {"FINISHED", "INTERRUPTED"}
@@ -48,9 +50,17 @@ MAX_STEPS_PER_VISIT = 15
 # The most sign-ins one visit may perform: a third login form means the credentials are not accepted
 MAX_SIGN_INS_PER_VISIT = 2
 
-# Modules whose end user signs in and then refuses the request, which the host's login page offers as #deny: the
-# module expects access_denied back from the authorization endpoint
+# Modules whose end user signs in and then refuses the request, which the host's login page offers as #deny and a
+# deployment asking for consent offers on its consent screen: the module expects access_denied back from the
+# authorization endpoint
 REFUSING_MODULE_SUFFIX = "-user-rejects-authentication"
+
+# The field the end user's email is typed into, on the login form or on the first screen of a two-step sign-in
+EMAIL_SELECTOR = "input[name='email']"
+
+# The buttons that can submit a form; with no button LOGIN_SUBMIT_SELECTOR names, the driver presses the one the
+# browser associates with the form of the field just filled
+FORM_SUBMIT_SELECTOR = "button:not([type]), button[type='submit'], input[type='submit']"
 
 # Modules that open the authorization endpoint twice with one request_uri and want no sign-in on the first visit
 # (FAPI 2.0 Security Profile section 5.3.2.2, note 3): the first visit stops at the login page
@@ -92,6 +102,17 @@ def positive_number_env(name: str, default: float | None = None) -> float:
     return value
 
 
+def optional_env(name: str) -> str | None:
+    return os.environ.get(name, "").strip() or None
+
+
+def flag_env(name: str) -> bool:
+    raw = os.environ.get(name, "").strip()
+    if raw not in ("", "0", "1"):
+        raise SystemExit(f"driver: environment variable {name} must be 0 or 1, got '{raw}'")
+    return raw == "1"
+
+
 def origin_of(url: str) -> str:
     parts = urlsplit(url)
     return f"{parts.scheme}://{parts.netloc}".lower()
@@ -109,6 +130,18 @@ class Settings:
     page_timeout_ms: float
     settle_ms: float
     screenshot_dir: str | None
+    insecure_tls: bool
+    two_step: bool
+    secret_selector: str
+    submit_selector: str
+    consent_grant_selector: str | None
+    consent_refuse_selector: str | None
+    terms_agree_selector: str | None
+    terms_accept_selector: str | None
+    client_logo_selector: str
+    client_policy_selector: str
+    client_terms_selector: str
+    logout_confirm_selector: str
 
     @property
     def suite_origin(self) -> str:
@@ -120,6 +153,14 @@ class Settings:
         if not suite_url.endswith("/"):
             suite_url += "/"
         host_origin = origin_of(required_env("HOST_ORIGIN"))
+        consent_grant_selector = optional_env("CONSENT_GRANT_SELECTOR")
+        consent_refuse_selector = optional_env("CONSENT_REFUSE_SELECTOR")
+        if (consent_grant_selector is None) != (consent_refuse_selector is None):
+            raise SystemExit("driver: CONSENT_GRANT_SELECTOR and CONSENT_REFUSE_SELECTOR are set together or not at all")
+        terms_agree_selector = optional_env("TERMS_AGREE_SELECTOR")
+        terms_accept_selector = optional_env("TERMS_ACCEPT_SELECTOR")
+        if (terms_agree_selector is None) != (terms_accept_selector is None):
+            raise SystemExit("driver: TERMS_AGREE_SELECTOR and TERMS_ACCEPT_SELECTOR are set together or not at all")
         return Settings(
             suite_url=suite_url,
             host_origin=host_origin,
@@ -131,6 +172,18 @@ class Settings:
             page_timeout_ms=positive_number_env("DRIVER_PAGE_TIMEOUT_SECONDS", 30) * 1000,
             settle_ms=positive_number_env("DRIVER_SETTLE_MS", 1500),
             screenshot_dir=os.environ.get("DRIVER_SCREENSHOT_DIR", "").strip() or None,
+            insecure_tls=flag_env("DRIVER_INSECURE_TLS"),
+            two_step=flag_env("LOGIN_TWO_STEP"),
+            secret_selector=optional_env("LOGIN_SECRET_SELECTOR") or "input[name='password']",
+            submit_selector=optional_env("LOGIN_SUBMIT_SELECTOR") or "#sign-in",
+            consent_grant_selector=consent_grant_selector,
+            consent_refuse_selector=consent_refuse_selector,
+            terms_agree_selector=terms_agree_selector,
+            terms_accept_selector=terms_accept_selector,
+            client_logo_selector=optional_env("CLIENT_LOGO_SELECTOR") or "#client-logo",
+            client_policy_selector=optional_env("CLIENT_POLICY_SELECTOR") or "#client-policy",
+            client_terms_selector=optional_env("CLIENT_TERMS_SELECTOR") or "#client-tos",
+            logout_confirm_selector=optional_env("LOGOUT_CONFIRM_SELECTOR") or "#sign-out",
         )
 
 
@@ -181,9 +234,11 @@ class VisitResult:
 
 @dataclass
 class WalkState:
-    """What one visit has seen so far: how often it signed in, and the last page of the server under test."""
+    """What one visit has seen so far: how often it signed in, the last page of the server under test, and whether
+    a refusal is still due on a consent screen."""
     sign_ins: int = 0
     last_server_page: Screenshot | None = None
+    refusal_pending: bool = False
 
 
 class SuiteApi:
@@ -193,8 +248,8 @@ class SuiteApi:
         headers = {}
         if settings.api_token:
             headers["Authorization"] = f"Bearer {settings.api_token}"
-        # The suite runs behind nginx with a self-signed certificate
-        self._client = httpx.AsyncClient(base_url=settings.suite_url, headers=headers, verify=False, timeout=30)
+        self._client = httpx.AsyncClient(base_url=settings.suite_url, headers=headers,
+                                         verify=not settings.insecure_tls, timeout=30)
 
     async def close(self) -> None:
         await self._client.aclose()
@@ -244,6 +299,15 @@ class SuiteApi:
         if not response.content.strip() or response.json() is None:
             raise ModuleFailure(f"the suite stored nothing for placeholder {placeholder}: no unfilled placeholder by that id")
 
+    async def cancel_test(self, test_id: str) -> bool:
+        """Whether the module was still running and is now being stopped; False when it had already ended."""
+        # TestRunner.cancelTest: DELETE /api/runner/{id}; 404 once the module has already ended
+        response = await self._client.delete(f"api/runner/{test_id}")
+        if response.status_code == 404:
+            return False
+        self._expect(response, 200, f"stop module {test_id}")
+        return True
+
     @staticmethod
     def _expect(response: httpx.Response, status: int, what: str) -> None:
         if response.status_code != status:
@@ -270,7 +334,8 @@ class ModuleDriver:
         self.missing_info_polls = 0
 
     async def run(self) -> None:
-        context = await self.browser.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 900})
+        context = await self.browser.new_context(ignore_https_errors=self.settings.insecure_tls,
+                                                 viewport={"width": 1280, "height": 900})
         context.set_default_timeout(self.settings.page_timeout_ms)
         try:
             running = True
@@ -377,7 +442,7 @@ class ModuleDriver:
             await page.evaluate("document.forms[0].submit()")
 
     async def walk(self, page: Page) -> VisitResult:
-        """Follows the page from the server under test back to the suite, acting on each page it recognises."""
+        """Follows the page from the server under test back to the suite, acting on each page it recognizes."""
         walk = WalkState()
         for _ in range(MAX_STEPS_PER_VISIT):
             await self.settle(page)
@@ -390,6 +455,9 @@ class ModuleDriver:
                 return VisitResult(walk.last_server_page)
 
             if origin == self.settings.suite_origin:
+                if walk.refusal_pending:
+                    raise ModuleFailure(f"the driver signed in to refuse on the consent screen, but the server sent "
+                                        f"the browser back to {current} without showing one")
                 await self.finish_on_suite(page)
                 return VisitResult(walk.last_server_page)
 
@@ -399,7 +467,8 @@ class ModuleDriver:
 
     async def step_on_server(self, page: Page, current: str, walk: WalkState) -> bool:
         """Acts on a page of the server under test; False when the visit stops on it."""
-        if await self.is_login_page(page):
+        screen = await self.login_screen(page)
+        if screen is not None:
             walk.sign_ins += 1
             if walk.sign_ins > MAX_SIGN_INS_PER_VISIT:
                 raise ModuleFailure(f"the login page came back after {MAX_SIGN_INS_PER_VISIT} sign-ins: "
@@ -410,17 +479,98 @@ class ModuleDriver:
                 self.abandoned_login = True
                 log(self.scope, "stop", f"login page left without signing in, as the module asks, at {current}")
                 return False
-            await self.sign_in(page)
+            await self.sign_in(page, screen, walk)
             return True
-        if await page.locator("#sign-out").count() > 0:
+        if await self.on_consent_screen(page):
+            await self.answer_consent(page, walk)
+            return True
+        confirm = self.shown(page, self.settings.logout_confirm_selector)
+        if await confirm.count() > 0:
             log(self.scope, "click", f"sign-out on {current}")
-            await page.locator("#sign-out").first.click()
+            button = confirm.first
+            await button.click()
+            # The confirmation may take a moment to leave, as on the consent screen: a button still shown would be
+            # clicked again, sending the logout twice
+            try:
+                await button.wait_for(state="hidden")
+            except PlaywrightTimeoutError:
+                raise ModuleFailure(f"the logout confirmation stays on {current} after it was confirmed") from None
             return True
+        # Before the chooser: a terms screen names the account too, as a button going back
+        if await self.on_terms_screen(page):
+            await self.accept_terms(page, current, walk)
+            return True
+        if await self.choose_account(page, current, walk):
+            return True
+        if walk.refusal_pending:
+            raise ModuleFailure(f"the driver signed in to refuse on the consent screen, but the visit stopped on "
+                                f"{current}, which shows neither CONSENT_GRANT_SELECTOR nor CONSENT_REFUSE_SELECTOR")
         # A page of the server under test that neither asks to sign in nor to confirm a logout and does not
         # move on: an error page or a logged-out page, the one a module expecting a screenshot wants
         walk.last_server_page = await self.capture(page, "server page")
         log(self.scope, "stop", f"server page '{await page.title()}' at {current}")
         return False
+
+    async def choose_account(self, page: Page, current: str, walk: WalkState) -> bool:
+        """Picks LOGIN_EMAIL on an account chooser, the screen a two-step server may show a browser it already signed in
+        when the client asks for a new sign-in (prompt=login, max_age); its secret screen follows, and that is the
+        login page a second-login module hands to a reviewer. A page showing the exact text of LOGIN_EMAIL, with no
+        login field, consent button or logout confirmation, is taken for the chooser, but only before the visit's first
+        sign-in: a screen naming the account after it (terms to accept, a choice of method) is another screen, and its email
+        typically leads back to signing in. The visit fails when clicking the email leads to no login field."""
+        if not self.settings.two_step or walk.sign_ins > 0:
+            return False
+        account = page.get_by_text(self.settings.login_email, exact=True).filter(visible=True)
+        if await account.count() == 0:
+            return False
+        log(self.scope, "click", f"account {self.settings.login_email} on {current}")
+        await account.first.click()
+        # The screen may change without navigating, and the next one may show the email too (the secret screen
+        # names the account it asks for), so the walk goes on only once a login field is shown: the page was a
+        # chooser only if choosing the account leads to signing in
+        try:
+            await self.shown(page, f"{EMAIL_SELECTOR}, {self.settings.secret_selector}").first.wait_for(
+                state="visible")
+        except PlaywrightTimeoutError:
+            raise ModuleFailure(f"{current} shows {self.settings.login_email} with no login field, and clicking it "
+                                f"led to none: a screen the driver does not recognize") from None
+        return True
+
+    async def on_terms_screen(self, page: Page) -> bool:
+        accept = self.settings.terms_accept_selector
+        return accept is not None and await self.shown(page, accept).count() > 0
+
+    async def accept_terms(self, page: Page, current: str, walk: WalkState) -> None:
+        """Captures the screen asking to accept documents, where a server may show the client's policy and terms,
+        then ticks TERMS_AGREE_SELECTOR and presses TERMS_ACCEPT_SELECTOR once. The capture becomes the page for
+        review unless the page captured before it already shows what the module asks and this one does not."""
+        shot = await self.capture(page, "terms page")
+        expectation = expectation_for(self.module_name)
+        earlier = walk.last_server_page
+        if expectation is None or earlier is None or expectation[1](shot) or not expectation[1](earlier):
+            walk.last_server_page = await self.with_asked_document(page, shot)
+        log(self.scope, "click", f"accept terms on {current}")
+        await self.shown(page, self.settings.terms_agree_selector).first.check()
+        accept = self.shown(page, self.settings.terms_accept_selector).first
+        await accept.click()
+        # The answer may take a moment to leave the screen, as on the consent screen: a button still shown would be
+        # clicked again
+        try:
+            await accept.wait_for(state="hidden")
+        except PlaywrightTimeoutError:
+            raise ModuleFailure(f"the terms screen stays on {current} after it was accepted") from None
+
+    async def with_asked_document(self, page: Page, shot: Screenshot) -> Screenshot:
+        """The terms screen with the client's document the module asks about, when it is one of the two modules
+        registering a policy or terms of service and the screen links that document."""
+        asked = {
+            "oidcc-registration-policy-uri": ("policy_uri", shot.facts.client_policy),
+            "oidcc-registration-tos-uri": ("tos_uri", shot.facts.client_terms),
+        }.get(self.module_name)
+        if asked is None or asked[1] is None:
+            return shot
+        name, address = asked
+        return await self.with_document(page, shot, address, name)
 
     async def settle(self, page: Page) -> None:
         """Waits until the page stops loading and its address holds still: auto-submitting forms move on by then."""
@@ -440,26 +590,98 @@ class ModuleDriver:
                                     f"last at {page.url}")
 
     @staticmethod
-    async def is_login_page(page: Page) -> bool:
-        return (await page.locator("input[name='email']").count() > 0
-                and await page.locator("input[name='password']").count() > 0)
+    def shown(page: Page, selector: str):
+        """The elements matching the selector that are visible: a single-page application keeps a screen it has left
+        in the document, hidden."""
+        return page.locator(selector).filter(visible=True)
 
-    async def sign_in(self, page: Page) -> None:
+    async def login_screen(self, page: Page) -> str | None:
+        """The sign-in screen the page shows: 'form' for the email and the secret together, 'email' or 'secret'
+        for one step of a two-step sign-in, None for a page that asks for neither."""
+        email = await self.shown(page, EMAIL_SELECTOR).count() > 0
+        secret = await self.shown(page, self.settings.secret_selector).count() > 0
+        if email and secret:
+            return "form"
+        if not self.settings.two_step:
+            return None
+        if email:
+            return "email"
+        if secret:
+            return "secret"
+        return None
+
+    async def sign_in(self, page: Page, screen: str, walk: WalkState) -> None:
         log(self.scope, "sign-in", f"as {self.settings.login_email} on {page.url}")
-        await page.locator("input[name='email']").first.fill(self.settings.login_email)
-        await page.locator("input[name='password']").first.fill(self.settings.login_password)
+        if screen != "secret":
+            await self.shown(page, EMAIL_SELECTOR).first.fill(self.settings.login_email)
+        if screen == "email":
+            await self.submit(page, EMAIL_SELECTOR)
+            try:
+                await self.shown(page, self.settings.secret_selector).first.wait_for(state="visible")
+            except PlaywrightTimeoutError:
+                raise ModuleFailure(f"the email was submitted on {page.url}, and no field "
+                                    f"{self.settings.secret_selector} followed") from None
+        await self.shown(page, self.settings.secret_selector).first.fill(self.settings.login_password)
+
+        if self.module_name.endswith(REFUSING_MODULE_SUFFIX):
+            deny = self.shown(page, "#deny")
+            if await deny.count() > 0:
+                log(self.scope, "click", f"deny on {page.url}")
+                await deny.first.click()
+                return
+            if self.settings.consent_refuse_selector is None:
+                raise ModuleFailure(f"the module expects the end user to refuse, the login page at {page.url} "
+                                    f"offers no #deny, and CONSENT_REFUSE_SELECTOR names no consent screen button")
+            walk.refusal_pending = True
+            log(self.scope, "plan", "signing in to refuse on the consent screen")
+        await self.submit(page, self.settings.secret_selector)
+        if self.settings.two_step:
+            # The page may change without navigating, so the next step waits for the secret field to go rather than
+            # for an address to change: a field still shown means the sign-in was not accepted
+            try:
+                await self.shown(page, self.settings.secret_selector).first.wait_for(state="detached")
+            except PlaywrightTimeoutError:
+                raise ModuleFailure(f"the secret field stays on {page.url} after the sign-in: the server under test "
+                                    f"does not accept LOGIN_EMAIL and LOGIN_PASSWORD") from None
+
+    async def submit(self, page: Page, field_selector: str) -> None:
+        """Presses LOGIN_SUBMIT_SELECTOR when the page shows it, or else the submit button of the form holding the
+        field just filled. The browser decides which form a button submits, so a button outside the form that the form
+        attribute joins to it counts as well."""
+        button = self.shown(page, self.settings.submit_selector)
+        if await button.count() > 0:
+            await button.first.click()
+            return
+        field = await self.shown(page, field_selector).first.element_handle()
+        candidates = self.shown(page, FORM_SUBMIT_SELECTOR)
+        for index in range(await candidates.count()):
+            candidate = candidates.nth(index)
+            if await candidate.evaluate("(button, field) => button.form !== null && button.form === field.form",
+                                        field):
+                await candidate.click()
+                return
+        raise ModuleFailure(f"the login page at {page.url} has no submit button")
+
+    async def on_consent_screen(self, page: Page) -> bool:
+        grant, refuse = self.settings.consent_grant_selector, self.settings.consent_refuse_selector
+        if grant is None or refuse is None:
+            return False
+        return (await self.shown(page, grant).count() > 0
+                or await self.shown(page, refuse).count() > 0)
+
+    async def answer_consent(self, page: Page, walk: WalkState) -> None:
         refusing = self.module_name.endswith(REFUSING_MODULE_SUFFIX)
-        submit = page.locator("#deny" if refusing else "#sign-in")
-        if refusing:
-            if await submit.count() == 0:
-                raise ModuleFailure(f"the module expects the end user to refuse, and the login page at {page.url} "
-                                    f"offers no #deny")
-            log(self.scope, "click", f"deny on {page.url}")
-        if await submit.count() == 0:
-            submit = page.locator("form button[type='submit'], form input[type='submit']")
-        if await submit.count() == 0:
-            raise ModuleFailure(f"the login page at {page.url} has no submit button")
-        await submit.first.click()
+        selector = self.settings.consent_refuse_selector if refusing else self.settings.consent_grant_selector
+        log(self.scope, "click", f"{'refuse' if refusing else 'grant'} consent on {page.url}")
+        button = self.shown(page, selector).first
+        await button.click()
+        # The answer may take a moment to leave the screen, and the walk goes on only once it has: a button still
+        # shown would be clicked again, and that click waits for a button the page then removes
+        try:
+            await button.wait_for(state="hidden")
+        except PlaywrightTimeoutError:
+            raise ModuleFailure(f"the consent screen stays on {page.url} after it was answered") from None
+        walk.refusal_pending = False
 
     async def finish_on_suite(self, page: Page) -> None:
         current = page.url
@@ -483,36 +705,112 @@ class ModuleDriver:
         log(self.scope, "done", f"back on the suite at {current}")
 
     async def capture(self, page: Page, kind: str) -> Screenshot:
+        facts = PageFacts(
+            login_form=await self.login_screen(page) is not None,
+            client_logo=await self.logo_of(page),
+            client_policy=await self.client_link(page, self.settings.client_policy_selector),
+            client_terms=await self.client_link(page, self.settings.client_terms_selector),
+        )
+        return await self.screenshot_within_limit(page, page.url, kind, facts)
+
+    async def screenshot_within_limit(self, page: Page, page_url: str, kind: str, facts: PageFacts,
+                                      whole_page: bool = False) -> Screenshot:
+        """A screenshot of the page in the first form that fits the suite's upload limit; with whole_page, only the
+        forms showing the whole page, for a page whose lower part matters."""
         attempts = [
             {"full_page": True, "type": "png"},
             {"full_page": True, "type": "jpeg", "quality": 80},
             {"full_page": True, "type": "jpeg", "quality": 60},
             {"full_page": True, "type": "jpeg", "quality": 40},
-            {"full_page": False, "type": "jpeg", "quality": 40},
         ]
-        facts = PageFacts(
-            login_form=await self.is_login_page(page),
-            client_logo=await self.attribute_of(page, "#client-logo", "src"),
-            client_policy=await self.attribute_of(page, "#client-policy", "href"),
-            client_terms=await self.attribute_of(page, "#client-tos", "href"),
-        )
+        if not whole_page:
+            attempts.append({"full_page": False, "type": "jpeg", "quality": 40})
         for options in attempts:
             image = await page.screenshot(**options)
             if len(image) <= UPLOAD_SIZE_LIMIT:
                 mime = "image/png" if options["type"] == "png" else "image/jpeg"
                 shot = Screenshot(
-                    f"data:{mime};base64,{base64.b64encode(image).decode('ascii')}", len(image), page.url, kind, facts)
-                log(self.scope, "screenshot", f"{kind}, {len(image)} bytes {mime}, of {page.url}")
+                    f"data:{mime};base64,{base64.b64encode(image).decode('ascii')}", len(image), page_url, kind, facts)
+                log(self.scope, "screenshot", f"{kind}, {len(image)} bytes {mime}, of {page_url}")
                 self.save_copy(image, options["type"])
                 return shot
-        raise ModuleFailure(f"no screenshot of {page.url} fits the suite's {UPLOAD_SIZE_LIMIT} byte upload limit")
+        raise ModuleFailure(f"no screenshot of {page_url} fits the suite's {UPLOAD_SIZE_LIMIT} byte upload limit")
 
-    @staticmethod
-    async def attribute_of(page: Page, selector: str, attribute: str) -> str | None:
-        element = page.locator(selector)
-        if await element.count() == 0:
-            return None
-        return await element.first.get_attribute(attribute)
+    async def with_document(self, page: Page, shot: Screenshot, address: str, name: str) -> Screenshot:
+        """The terms screen with the page its link to the client's document opens below it, captioned with that
+        address, so a reviewer sees where the link leads as well as the link. The document is opened in a page of
+        its own, leaving the terms screen as it is. The extra image costs the module nothing: when the document does
+        not open or answers an error, or the composite fits the upload limit only cut short, the terms screen goes
+        alone."""
+        try:
+            picture, opened = await self.document_picture(page, address)
+            return await self.compose(page, shot, picture, address, opened, name)
+        except (PlaywrightError, ModuleFailure) as error:
+            reason = (getattr(error, "message", None) or str(error)).split("\n", 1)[0]
+            log(self.scope, "document", f"{address} not shown beside the terms page ({reason}); it goes alone")
+            return shot
+
+    async def document_picture(self, page: Page, address: str) -> tuple[bytes, str]:
+        """A picture of the page the address opens, and the address it ended on after any redirect."""
+        document = await page.context.new_page()
+        try:
+            response = await document.goto(address, wait_until="domcontentloaded")
+            if response is None or not response.ok:
+                raise ModuleFailure(f"answered {response.status if response else 'nothing'}")
+            # A request the page keeps waiting on (a font, a counter) must not cost the whole page timeout
+            try:
+                await document.wait_for_load_state("load", timeout=DOCUMENT_LOAD_MS)
+            except PlaywrightTimeoutError:
+                pass
+            return await document.screenshot(type="jpeg", quality=70), document.url
+        finally:
+            await document.close()
+
+    async def compose(self, page: Page, shot: Screenshot, picture: bytes, address: str, opened: str,
+                      name: str) -> Screenshot:
+        """One image: the server's screen, then the page its link opened, each captioned with its address."""
+        landed = address if opened == address else f"{address}, which led to {opened}"
+        sheet = await page.context.new_page()
+        try:
+            await sheet.set_content(
+                '<body style="margin:0;font:16px sans-serif;background:#fff">'
+                '<p style="margin:0;padding:12px;border-bottom:4px solid #888">The page of the server under test: '
+                f'{html.escape(shot.page_url)}</p>'
+                f'<img src="{shot.data_uri}" style="display:block;width:100%">'
+                f'<p style="margin:0;padding:12px;border-top:4px solid #888">The page its link to the client\'s '
+                f'{html.escape(name)} opens: {html.escape(landed)}</p>'
+                f'<img src="data:image/jpeg;base64,{base64.b64encode(picture).decode("ascii")}" '
+                'style="display:block;width:100%"></body>',
+                wait_until="load")
+            return await self.screenshot_within_limit(sheet, shot.page_url, f"{shot.kind} with document", shot.facts,
+                                                      whole_page=True)
+        finally:
+            await sheet.close()
+
+    async def logo_of(self, page: Page) -> str | None:
+        """The picture the first shown CLIENT_LOGO_SELECTOR element draws: its src, or a CSS background image,
+        which is how a page drawing the logo inside markup it sanitizes may show it."""
+        logos = self.shown(page, self.settings.client_logo_selector)
+        for index in range(await logos.count()):
+            picture = await logos.nth(index).evaluate(
+                "element => element.getAttribute('src') || "
+                "(getComputedStyle(element).backgroundImage.startsWith('url(') ? "
+                "getComputedStyle(element).backgroundImage : null)")
+            if picture:
+                return picture
+        return None
+
+    async def client_link(self, page: Page, selector: str) -> str | None:
+        """The address of the first shown link matching the selector that leads off the server under test: the
+        client's own document. A relative or same-origin link is the server's own document, and an empty one
+        names no document, so neither counts."""
+        links = self.shown(page, selector)
+        for index in range(await links.count()):
+            address = await links.nth(index).evaluate("link => link.href")
+            if address and urlsplit(address).scheme in ("http", "https") and origin_of(address) != \
+                    self.settings.host_origin:
+                return address
+        return None
 
     def save_copy(self, image: bytes, extension: str) -> None:
         if not self.settings.screenshot_dir:
@@ -619,9 +917,22 @@ class Driver:
         except ModuleFailure as failure:
             log(module.scope, "FAIL", str(failure))
             self.failures.append(f"{module.scope}: {failure}")
+            await self.stop_on_suite(module)
         except httpx.HTTPError as error:
             log(module.scope, "FAIL", f"suite API unreachable: {error}")
             self.failures.append(f"{module.scope}: suite API unreachable: {error}")
+            # One request that timed out does not mean the next one will
+            await self.stop_on_suite(module)
+
+    @staticmethod
+    async def stop_on_suite(module: ModuleDriver) -> None:
+        """A module the driver gave up on waits for a browser that never comes, until the runner stops waiting for it;
+        it is stopped right away, so the suite marks it INTERRUPTED and the plan moves on."""
+        try:
+            stopped = await module.api.cancel_test(module.test_id)
+            log(module.scope, "stopped" if stopped else "already-ended", "on the suite")
+        except (ModuleFailure, httpx.HTTPError) as error:
+            log(module.scope, "stop-failed", str(error))
 
     async def cancel_unfinished(self) -> None:
         for test_id, task in self.tasks.items():

@@ -37,10 +37,8 @@ internal sealed class JwsSignatureValidator(IJsonWebTokenSigner signer)
             // Reached only by alg "none" when signatures are not required - accept the unsigned token.
             SigningAlgorithms.None => token,
 
-            // Two trust-model branches selected by the caller via UseEmbeddedVerificationKey:
-            // either the JOSE header's 'jwk' is the signing key (DPoP-style proofs), or the
-            // payload's 'iss' selects keys via the resolver delegate (id_token-style flows).
-            // The selection is binary; mixing leads to attacker-controlled trust escalation.
+            // Two exclusive trust models: the header 'jwk' signs (DPoP-style) or 'iss' selects the keys; mixing them
+            // invites attacker-controlled trust escalation.
             _ when parameters.Options.HasFlag(ValidationOptions.UseEmbeddedVerificationKey)
                 => await ValidateEmbeddedKeyAsync(token, jwtParts),
 
@@ -107,11 +105,8 @@ internal sealed class JwsSignatureValidator(IJsonWebTokenSigner signer)
                 JwtError.InvalidToken, "Missing issuer in JWT payload for signature validation");
         }
 
-        // Symmetric with the JWE path: the validator's other trust mode looks up signing
-        // keys by issuer (via parameters.ResolveIssuerSigningKeys, typically the host's
-        // JWKS lookup). A caller routed here without wiring that delegate is a category
-        // mismatch - surface a typed JwtValidationError so the request fails with a 401,
-        // not an unhandled NotNull throw that propagates as 500.
+        // A caller that wired no issuer-key resolver gets a typed validation error (401), not a NotNull throw that
+        // becomes a 500.
         var resolveIssuerSigningKeys = parameters.ResolveIssuerSigningKeys;
         if (resolveIssuerSigningKeys is null)
         {

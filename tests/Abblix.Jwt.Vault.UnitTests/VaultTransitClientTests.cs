@@ -20,16 +20,10 @@ using Abblix.Jwt.ExternalKeys;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// Exercises the Transit wire contract of <see cref="TransitCustodian"/> against a stub transport: the RSA and
-/// EC sign request shapes, the <c>vault:v&lt;n&gt;:</c> envelope framing, the 400-to-null decryption semantics,
-/// the algorithm gate, and the RSA / EC public-key import.
-/// </summary>
 public sealed class VaultTransitClientTests : IDisposable
 {
-    // Each test builds a custodian over a stub transport. In production IHttpClientFactory owns the HttpClient and
-    // nothing here disposes it (a client from the factory never owns the factory's handler), so the test owns that
-    // lifetime instead: track every created HttpClient and dispose them at test-class teardown.
+    // In production IHttpClientFactory owns the HttpClient and the custodian never disposes it, so the test
+    // tracks every created one and disposes it itself.
     private readonly List<HttpClient> _httpClients = [];
 
     private TransitCustodian ClientOver(StubHttpMessageHandler handler)
@@ -49,9 +43,7 @@ public sealed class VaultTransitClientTests : IDisposable
     }
 
 
-    /// <summary>
-    /// Transit decrypts under RSA-OAEP-256 alone and has no key agreement, which is what a host is held to at startup.
-    /// </summary>
+    // Transit decrypts under RSA-OAEP-256 alone and has no key agreement.
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256, true)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep, false)]
@@ -67,9 +59,8 @@ public sealed class VaultTransitClientTests : IDisposable
     [Fact]
     public async Task AFailureIsLoggedWhereTheVaultsAnswerIsStillVisible()
     {
-        // The endpoint that answers 503 knows only that something threw. This line is the only place that
-        // names the path and says whether waiting helps, which is the difference between paging the identity
-        // team and paging whoever runs the vault.
+        // The endpoint answering 503 knows only that something threw; this line names the path and says
+        // whether waiting helps.
         var logger = new RecordingLogger<TransitCustodian>();
         var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.Json(
             HttpStatusCode.ServiceUnavailable, new { errors = new[] { "Vault is sealed" } }));
@@ -86,8 +77,6 @@ public sealed class VaultTransitClientTests : IDisposable
     [Fact]
     public async Task AFailureThatWillNotClearSaysSoInTheSameLine()
     {
-        // The control for AFailureIsLoggedWhereTheVaultsAnswerIsStillVisible: without it the line could hard-code
-        // the word and still read as proof.
         var logger = new RecordingLogger<TransitCustodian>();
         var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.Json(
             HttpStatusCode.Forbidden, new { errors = new[] { "permission denied" } }));
@@ -127,7 +116,8 @@ public sealed class VaultTransitClientTests : IDisposable
         Assert.Equal("pkcs1v15", root.GetProperty("signature_algorithm").GetString());
         Assert.Equal("sha2-256", root.GetProperty("hash_algorithm").GetString());
         Assert.False(root.GetProperty("prehashed").GetBoolean());
-        Assert.Equal(2, root.GetProperty("key_version").GetInt32()); // the version the kid pins
+        // The version the kid pins
+        Assert.Equal(2, root.GetProperty("key_version").GetInt32());
     }
 
     [Fact]
@@ -148,7 +138,8 @@ public sealed class VaultTransitClientTests : IDisposable
         Assert.Equal("jws", root.GetProperty("marshaling_algorithm").GetString());
         Assert.Equal("sha2-256", root.GetProperty("hash_algorithm").GetString());
         Assert.Equal(4, root.GetProperty("key_version").GetInt32());
-        Assert.False(root.TryGetProperty("signature_algorithm", out _)); // EC has no signature_algorithm
+        // EC has no signature_algorithm.
+        Assert.False(root.TryGetProperty("signature_algorithm", out _));
     }
 
     [Theory]
@@ -161,9 +152,8 @@ public sealed class VaultTransitClientTests : IDisposable
     public async Task SignAsync_SendsTheTransitNameOfEveryRsaAlgorithmItAccepts(
         string algorithm, string expectedSignatureAlgorithm, string expectedHashAlgorithm)
     {
-        // A hand-written mapping table invites transposition, and a transposed arm here is not a crash: Vault
-        // signs happily with whatever it was told, so the token goes out signed under one algorithm while its JWS
-        // header advertises another. Nothing local notices - the failure lands on whoever verifies it.
+        // A transposed mapping arm is not a crash: Vault signs with whatever it is told, the JWS header
+        // advertises another algorithm, and only a verifier notices.
         var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.Json(
             HttpStatusCode.OK, new { data = new { signature = "vault:v1:AQID" } }));
 
@@ -182,7 +172,7 @@ public sealed class VaultTransitClientTests : IDisposable
     public async Task SignAsync_SendsTheTransitHashOfEveryEcAlgorithmItAccepts(
         string algorithm, string expectedHashAlgorithm)
     {
-        // Same exposure on the EC side, where the algorithm is carried by the hash alone.
+        // On the EC side the algorithm is carried by the hash alone.
         var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.Json(
             HttpStatusCode.OK, new { data = new { signature = "vault:v1:AQID" } }));
 
@@ -221,7 +211,8 @@ public sealed class VaultTransitClientTests : IDisposable
 
         Assert.Equal(plaintext, result);
         using var body = JsonDocument.Parse(handler.LastRequestBody!);
-        Assert.Equal("vault:v3:" + Convert.ToBase64String(ciphertext), // the kid's version frames the ciphertext
+        // The kid's version frames the ciphertext.
+        Assert.Equal("vault:v3:" + Convert.ToBase64String(ciphertext),
             body.RootElement.GetProperty("ciphertext").GetString());
     }
 
@@ -258,10 +249,8 @@ public sealed class VaultTransitClientTests : IDisposable
     [InlineData(HttpStatusCode.InternalServerError)]
     public async Task DecryptAsync_Throws_WhenTheFailureIsOurs(HttpStatusCode status)
     {
-        // Only a rejected ciphertext may become null, because null is how the seam says "this did not decrypt" and
-        // that is what keeps a wrong key indistinguishable from bad padding. A throttled, sealed or broken Vault is
-        // not a decryption failure. Reporting one as null would reject every encrypted token for as long as the
-        // fault lasts, silently, and blame the clients for a JWE that is perfectly good.
+        // Only a rejected ciphertext may become null, the seam's "did not decrypt". A throttled or sealed Vault
+        // read as null would silently reject every encrypted token and blame the clients.
         var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.Json(
             status, new { errors = new[] { "not a decryption failure" } }));
 
@@ -273,9 +262,8 @@ public sealed class VaultTransitClientTests : IDisposable
     [Fact]
     public async Task AFailureThatNeverReachedVaultIsAlsoTemporary()
     {
-        // A connection that could not be made says nothing about the request, and the next one may well succeed.
-        // Left as the transport's own exception it would escape to an endpoint that cannot read it, and the caller
-        // would be told nothing at all.
+        // A connection that could not be made says nothing about the request, and the transport's own exception
+        // would escape to an endpoint that cannot read it.
         var handler = new StubHttpMessageHandler((_, _) => throw new HttpRequestException("no route to host"));
 
         var failure = await Assert.ThrowsAsync<KeyCustodianUnavailableException>(() => ClientOver(handler).SignAsync(
@@ -287,9 +275,8 @@ public sealed class VaultTransitClientTests : IDisposable
     [Fact]
     public async Task TheCallersOwnCancellationIsNotACustodianFailure()
     {
-        // The control for AFailureThatNeverReachedVaultIsAlsoTemporary: cancelling is the caller getting what it
-        // asked for, so dressing it as the custodian being unavailable would report a shutdown as an outage for as
-        // long as the logs are read.
+        // Cancelling is the caller getting what it asked for; reported as the custodian unavailable, a shutdown
+        // would read as an outage.
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         var handler = new StubHttpMessageHandler((_, _) => throw new OperationCanceledException());
@@ -301,10 +288,8 @@ public sealed class VaultTransitClientTests : IDisposable
     [Fact]
     public async Task GetKeyVersionsAsync_RefusesAKeyTypeItCannotPublish()
     {
-        // Transit will happily hold an ed25519 or a symmetric key, and an operator can point this store at one by
-        // configuring a key name. Publishing it is impossible, so the refusal has to name the type - otherwise the
-        // failure surfaces as an import error from deep inside the crypto stack, far from the configuration that
-        // caused it.
+        // Transit may hold an ed25519 or symmetric key that cannot be published; the refusal names the type,
+        // not leaving an import error far from the configuration that caused it.
         using var rsa = RSA.Create(2048);
         var handler = KeyResponse("ed25519", rsa.ExportSubjectPublicKeyInfoPem());
 
@@ -320,12 +305,8 @@ public sealed class VaultTransitClientTests : IDisposable
         Assert.Contains("ed25519", exception.Message);
     }
 
-    /// <summary>
-    /// The store refuses ECDH-ES rather than pretending: Transit exposes no key-agreement primitive, so a
-    /// fallback would derive a shared secret that is not the one the peer derived. The refusal is a null, as for
-    /// any token that does not open: the algorithm is the sender's choice, so a thrown refusal would let any
-    /// sender turn a token into a server fault.
-    /// </summary>
+    // Transit has no key-agreement primitive. The refusal is a null: the algorithm is the sender's choice, and
+    // a throw would let any sender cause a server fault.
     [Fact]
     public async Task AgreeKeyAsync_IsRefused_BecauseTransitHasNoAgreementPrimitive()
     {
@@ -346,10 +327,7 @@ public sealed class VaultTransitClientTests : IDisposable
         Assert.Equal(LogLevel.Warning, entry.Level);
     }
 
-    /// <summary>
-    /// Transit decrypts under RSA-OAEP-256 only, and a token naming RSA-OAEP or RSA1_5 for the same RSA key is the
-    /// sender's choice: it is refused like any token that does not open, without calling Transit.
-    /// </summary>
+    // The algorithm is the sender's choice, so one Transit cannot serve reads as a token that does not open.
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.Rsa1_5)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep)]

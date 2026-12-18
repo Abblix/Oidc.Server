@@ -35,11 +35,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens;
 
-/// <summary>
-/// Unit tests for <see cref="AccessTokenService"/> verifying access token creation and validation
-/// as defined in OAuth 2.0 (RFC 6749) and OpenID Connect specifications.
-/// Tests cover token lifecycle, JWT formatting, claim embedding, and authentication.
-/// </summary>
 public class AccessTokenServiceTests
 {
     private static readonly string Issuer = TestConstants.DefaultIssuer.OriginalString;
@@ -62,8 +57,6 @@ public class AccessTokenServiceTests
 
         _jwtFormatter = new Mock<IAuthServiceJwtFormatter>(MockBehavior.Strict);
 
-        // These tests exercise only public clients (default SubjectType), so a converter with no pairwise settings is
-        // the exact production path: Convert and ConvertBack both pass the subject through unchanged.
         _service = new AccessTokenService(
             timeProvider,
             tokenIdGenerator.Object,
@@ -76,18 +69,11 @@ public class AccessTokenServiceTests
             NullLogger<AccessTokenService>.Instance);
     }
 
-    /// <summary>
-    /// A registry with nothing registered: these tests request no resource, so the audience-key lookup never
-    /// reaches it. Strict mocks would be equivalent here and noisier.
-    /// </summary>
     private static IResourceManager NoResources => Mock.Of<IResourceManager>();
 
     private static IResourceKeysProvider NoResourceKeys => Mock.Of<IResourceKeysProvider>();
 
-    /// <summary>
-    /// The address the user signed in with travels in the access token only for a client granted the email scope,
-    /// since every resource server the token reaches reads it.
-    /// </summary>
+    // Every resource server the token reaches reads it, so the email goes only to a client granted it.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -110,11 +96,6 @@ public class AccessTokenServiceTests
         Assert.Equal(emailGranted ? true : null, capturedToken.Payload.EmailVerified);
     }
 
-    /// <summary>
-    /// A client granted the email claim another way than by the email scope - by naming it for the
-    /// user-information endpoint, or through a scope the host declares with it - gets the address in its access
-    /// token too, so that endpoint answers with the address the user signed in with.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -155,10 +136,7 @@ public class AccessTokenServiceTests
         Assert.True(capturedToken.Payload.EmailVerified);
     }
 
-    /// <summary>
-    /// A token naming no resource is addressed to the tenant's default resource before its scope is narrowed, so it
-    /// keeps that resource's scope (RFC 8707 section 2.2).
-    /// </summary>
+    // RFC 8707 section 2.2 downscopes to the resource; the default one is applied first, or its scope is lost.
     [Fact]
     public async Task CreateAccessToken_KeepsTheScopeOfTheDefaultResource()
     {
@@ -181,10 +159,6 @@ public class AccessTokenServiceTests
         Assert.Equal([Scopes.OpenId, "orders.read"], capturedToken!.Payload.Scope);
     }
 
-    /// <summary>
-    /// The address the user signed in with is released by the scope the token carries once narrowed: a scope
-    /// releasing it that belongs to another resource leaves it out of a token for this one.
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_ReleasesTheSessionEmailByTheNarrowedScope()
     {
@@ -214,10 +188,6 @@ public class AccessTokenServiceTests
         Assert.Null(capturedToken!.Payload.Email);
     }
 
-    /// <summary>
-    /// A client that names the email claim for the ID token alone has the user-information endpoint ask for nothing
-    /// more, so the address stays out of its access token.
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_LeavesOutTheSessionEmailNamedForTheIdTokenAlone()
     {
@@ -240,15 +210,9 @@ public class AccessTokenServiceTests
         Assert.Null(capturedToken.Payload.EmailVerified);
     }
 
-    /// <summary>
-    /// Verifies that CreateAccessTokenAsync generates a JWT with correct header fields:
-    /// - Type: "at+jwt" (access token type per RFC 9068)
-    /// - Algorithm: "RS256" (RSA-SHA256 signature)
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_ShouldSetCorrectJwtHeader()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -259,27 +223,16 @@ public class AccessTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo?, ServiceJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateAccessTokenAsync(SingleIssuer.Tenant, authSession, authContext, clientInfo, grantId: null, null);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(JsonWebTokenTypes.AccessToken, capturedToken.Header.Type);
         Assert.Equal(SigningAlgorithms.RS256, capturedToken.Header.Algorithm);
     }
 
-    /// <summary>
-    /// Verifies that CreateAccessTokenAsync generates a JWT payload with correct timestamps:
-    /// - IssuedAt (iat): Current time
-    /// - NotBefore (nbf): Current time
-    /// - ExpiresAt (exp): Current time + client's AccessTokenExpiresIn
-    /// - Issuer (iss): From the tenant the request is served at
-    /// - JwtId (jti): Unique token identifier from ITokenIdGenerator
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_ShouldSetCorrectTimestampsAndMetadata()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo(accessTokenExpiresIn: TimeSpan.FromMinutes(30));
@@ -290,10 +243,8 @@ public class AccessTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo?, ServiceJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateAccessTokenAsync(SingleIssuer.Tenant, authSession, authContext, clientInfo, grantId: null, null);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(_currentTime, capturedToken.Payload.IssuedAt);
         Assert.Equal(_currentTime, capturedToken.Payload.NotBefore);
@@ -302,10 +253,6 @@ public class AccessTokenServiceTests
         Assert.Equal(TokenId, capturedToken.Payload.JwtId);
     }
 
-    /// <summary>
-    /// The token carries the refresh token family it was issued in, which is what lets a revoked family refuse it,
-    /// and carries no family at all when it was issued outside one.
-    /// </summary>
     [Theory]
     [InlineData("grant_family_1")]
     [InlineData(null)]
@@ -326,17 +273,9 @@ public class AccessTokenServiceTests
         Assert.Equal(grantId is not null, capturedToken.Payload.Json.ContainsKey(OidcClaimTypes.GrantId));
     }
 
-    /// <summary>
-    /// Verifies that CreateAccessTokenAsync applies AuthSession claims to the JWT payload:
-    /// - Subject (sub): User identifier
-    /// - SessionId (sid): Authentication session identifier
-    /// - AuthenticationTime (auth_time): When user authenticated
-    /// - IdentityProvider (idp): Identity provider used for authentication
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_ShouldApplyAuthSessionClaims()
     {
-        // Arrange
         var authTime = _currentTime.AddMinutes(-10);
         var authSession = new AuthSession(
             Subject: UserId,
@@ -353,10 +292,8 @@ public class AccessTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo?, ServiceJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateAccessTokenAsync(SingleIssuer.Tenant, authSession, authContext, clientInfo, grantId: null, null);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(UserId, capturedToken.Payload.Subject);
         Assert.Equal(SessionId, capturedToken.Payload.SessionId);
@@ -364,16 +301,9 @@ public class AccessTokenServiceTests
         Assert.Equal("google", capturedToken.Payload.IdentityProvider);
     }
 
-    /// <summary>
-    /// Verifies that CreateAccessTokenAsync applies AuthorizationContext claims to the JWT payload:
-    /// - ClientId (client_id): OAuth client identifier
-    /// - Scope (scope): Granted scopes
-    /// - Audiences (aud): Resource servers that can accept this token
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_ShouldApplyAuthorizationContextClaims()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var scopes = new[] { Scopes.OpenId, Scopes.Profile, Scopes.Email };
         var resources = new[] { new Uri("https://api.example.com"), new Uri("https://api2.example.com") };
@@ -389,26 +319,19 @@ public class AccessTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo?, ServiceJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateAccessTokenAsync(SingleIssuer.Tenant, authSession, authContext, clientInfo, grantId: null, null);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(ClientId, capturedToken.Payload.ClientId);
         Assert.Equal(scopes, capturedToken.Payload.Scope);
         Assert.Equal(["https://api.example.com", "https://api2.example.com"], capturedToken.Payload.Audiences);
     }
 
-    /// <summary>
-    /// Verifies that when no Resources are specified in AuthorizationContext, the audience is the issuer.
-    /// RFC 9068 Section 4 has a resource server reject a token whose audience does not name it, so the value
-    /// standing in for an unstated resource has to name a real consumer: with nothing requested, that is this
-    /// server, reached through UserInfo and introspection.
-    /// </summary>
+    // RFC 9068 section 4: a resource server rejects an audience not naming it, so the stand-in
+    // for an unstated resource is this server, reached through UserInfo and introspection.
     [Fact]
     public async Task CreateAccessToken_WithoutResources_ShouldUseIssuerAsAudience()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = new AuthorizationContext(ClientId, [Scopes.OpenId], null);
         var clientInfo = CreateClientInfo();
@@ -419,22 +342,15 @@ public class AccessTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo?, ServiceJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateAccessTokenAsync(SingleIssuer.Tenant, authSession, authContext, clientInfo, grantId: null, null);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal([Issuer], capturedToken.Payload.Audiences);
     }
 
-    /// <summary>
-    /// Verifies that CreateAccessTokenAsync includes additional claims from AuthSession
-    /// in the JWT payload (custom claims beyond standard OIDC claims).
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_ShouldIncludeAdditionalClaims()
     {
-        // Arrange
         var authSession = new AuthSession(
             Subject: UserId,
             SessionId: SessionId,
@@ -458,10 +374,8 @@ public class AccessTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo?, ServiceJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateAccessTokenAsync(SingleIssuer.Tenant, authSession, authContext, clientInfo, grantId: null, null);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal("Engineering", capturedToken.Payload["department"]?.GetValue<string>());
         Assert.Equal("EMP123", capturedToken.Payload["employee_id"]?.GetValue<string>());
@@ -472,14 +386,9 @@ public class AccessTokenServiceTests
         Assert.Equal("developer", roles[1]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// Verifies that CreateAccessTokenAsync returns an EncodedJsonWebToken
-    /// containing both the JsonWebToken object and its encoded string representation.
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_ShouldReturnEncodedToken()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -488,23 +397,16 @@ public class AccessTokenServiceTests
             .Setup(f => f.FormatAsync(TestTenant.Matched, It.IsAny<JsonWebToken>(), It.IsAny<ClientInfo?>(), It.IsAny<ServiceJwtEncryption>()))
             .ReturnsAsync(EncodedToken);
 
-        // Act
         var result = await _service.CreateAccessTokenAsync(SingleIssuer.Tenant, authSession, authContext, clientInfo, grantId: null, null);
 
-        // Assert
         Assert.NotNull(result);
         Assert.NotNull(result.Token);
         Assert.Equal(EncodedToken, result.EncodedJwt);
     }
 
-    /// <summary>
-    /// Verifies that AuthenticateByAccessTokenAsync correctly reconstructs AuthSession
-    /// from JWT payload claims.
-    /// </summary>
     [Fact]
     public async Task AuthenticateByAccessToken_ShouldReconstructAuthSession()
     {
-        // Arrange
         var authTime = _currentTime.AddMinutes(-5);
         var jwt = new JsonWebToken
         {
@@ -521,10 +423,8 @@ public class AccessTokenServiceTests
             }
         };
 
-        // Act
         var (authSession, _) = (await _service.AuthenticateByAccessTokenAsync(SingleIssuer.Tenant, jwt, CreateClientInfo())).GetSuccess();
 
-        // Assert
         Assert.Equal(UserId, authSession.Subject);
         Assert.Equal(SessionId, authSession.SessionId);
         Assert.Equal(authTime, authSession.AuthenticationTime);
@@ -533,14 +433,9 @@ public class AccessTokenServiceTests
         Assert.True(authSession.EmailVerified);
     }
 
-    /// <summary>
-    /// Verifies that AuthenticateByAccessTokenAsync correctly reconstructs AuthorizationContext
-    /// from JWT payload claims.
-    /// </summary>
     [Fact]
     public async Task AuthenticateByAccessToken_ShouldReconstructAuthorizationContext()
     {
-        // Arrange
         var scopes = new[] { Scopes.OpenId, Scopes.Profile };
         var jwt = new JsonWebToken
         {
@@ -556,10 +451,8 @@ public class AccessTokenServiceTests
             }
         };
 
-        // Act
         var (_, authContext) = (await _service.AuthenticateByAccessTokenAsync(SingleIssuer.Tenant, jwt, CreateClientInfo())).GetSuccess();
 
-        // Assert
         Assert.Equal(ClientId, authContext.ClientId);
         Assert.Equal(scopes, authContext.Scope);
         Assert.NotNull(authContext.Resources);
@@ -567,14 +460,9 @@ public class AccessTokenServiceTests
         Assert.Equal("https://api.example.com/", authContext.Resources[0].ToString());
     }
 
-    /// <summary>
-    /// Verifies that when audience equals client_id (self-audience pattern),
-    /// AuthenticateByAccessTokenAsync sets Resources to null.
-    /// </summary>
     [Fact]
     public async Task AuthenticateByAccessToken_WithSelfAudience_ShouldSetResourcesNull()
     {
-        // Arrange
         var jwt = new JsonWebToken
         {
             Payload =
@@ -585,25 +473,18 @@ public class AccessTokenServiceTests
                 IdentityProvider = "local",
                 ClientId = ClientId,
                 Scope = [Scopes.OpenId],
-                Audiences = [ClientId] // Self-audience
+                Audiences = [ClientId]
             }
         };
 
-        // Act
         var (_, authContext) = (await _service.AuthenticateByAccessTokenAsync(SingleIssuer.Tenant, jwt, CreateClientInfo())).GetSuccess();
 
-        // Assert
         Assert.Null(authContext.Resources);
     }
 
-    /// <summary>
-    /// Verifies that AuthenticateByAccessTokenAsync correctly reconstructs additional claims
-    /// from the JWT payload (custom claims beyond standard OIDC claims).
-    /// </summary>
     [Fact]
     public async Task AuthenticateByAccessToken_ShouldReconstructAdditionalClaims()
     {
-        // Arrange
         var jwt = new JsonWebToken
         {
             Payload =
@@ -619,19 +500,13 @@ public class AccessTokenServiceTests
             }
         };
 
-        // Act
         var (authSession, _) = (await _service.AuthenticateByAccessTokenAsync(SingleIssuer.Tenant, jwt, CreateClientInfo())).GetSuccess();
 
-        // Assert
         Assert.NotNull(authSession.AdditionalClaims);
         Assert.Equal("Engineering", authSession.AdditionalClaims["department"]?.GetValue<string>());
         Assert.Equal("EMP123", authSession.AdditionalClaims["employee_id"]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A bound on the expiry shortens the token when it falls within the client's lifetime, and is no extension
-    /// when it falls beyond it.
-    /// </summary>
     [Theory]
     [InlineData(30, 30)]
     [InlineData(300, 60)]
@@ -651,14 +526,9 @@ public class AccessTokenServiceTests
         Assert.Equal(_currentTime.AddMinutes(expectedMinutes), capturedToken!.Payload.ExpiresAt);
     }
 
-    /// <summary>
-    /// Verifies that AccessTokenService respects different token expiration times
-    /// based on client configuration.
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_WithCustomExpiration_ShouldRespectClientConfig()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var customExpiration = TimeSpan.FromHours(2);
@@ -670,23 +540,16 @@ public class AccessTokenServiceTests
             .Callback<TenantDefinition, JsonWebToken, ClientInfo?, ServiceJwtEncryption>((_, jwt, _, _) => capturedToken = jwt)
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateAccessTokenAsync(SingleIssuer.Tenant, authSession, authContext, clientInfo, grantId: null, null);
 
-        // Assert
         Assert.NotNull(capturedToken);
         Assert.Equal(_currentTime + customExpiration, capturedToken.Payload.ExpiresAt);
     }
 
-    /// <summary>
-    /// A pairwise access token whose 'sub' does not open for the presenting client (a foreign-sector or pre-change
-    /// token) is rejected as invalid_token rather than faulting: recovery returns a failure result, not an exception.
-    /// </summary>
     [Fact]
     public async Task AuthenticateByAccessToken_PairwiseSubjectDoesNotOpen_ReturnsInvalidToken()
     {
-        // Arrange: a service with real pairwise settings, and a 'sub' that is a valid pseudonym for a DIFFERENT
-        // sector, so it cannot open for the presenting client's sector.
+        // A valid pseudonym of another sector, so it cannot open for the presenting client.
         var converter = new SubjectTypeConverter(
             new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) });
         var service = new AccessTokenService(
@@ -723,19 +586,13 @@ public class AccessTokenServiceTests
             },
         };
 
-        // Act
         var result = await service.AuthenticateByAccessTokenAsync(SingleIssuer.Tenant, jwt, presentingClient);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidToken, error.Error);
     }
 
-    /// <summary>
-    /// A pairwise client sees every party by its per-sector pseudonym, so the actors of a delegated token, the prior
-    /// ones of the RFC 8693 section 4.1 chain included, are sealed for its sector as its sub is: otherwise act.sub
-    /// hands it the real identifier sub was sealed to hide. The server opens them all again when the token comes back.
-    /// </summary>
+    // RFC 8693 section 4.1 actors are sealed for the sector as sub is, or act.sub leaks the real identifier.
     [Fact]
     public async Task APairwiseDelegatedToken_SealsEveryActorAsItsSubject_AndOpensThemBack()
     {
@@ -781,14 +638,9 @@ public class AccessTokenServiceTests
         Assert.True(JsonNode.DeepEquals(actor, grant.Context.Actor));
     }
 
-    /// <summary>
-    /// Verifies that the JWT formatter is called exactly once during token creation
-    /// with the correctly constructed JWT.
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_ShouldCallFormatterOnce()
     {
-        // Arrange
         var authSession = CreateAuthSession();
         var authContext = CreateAuthorizationContext();
         var clientInfo = CreateClientInfo();
@@ -797,14 +649,10 @@ public class AccessTokenServiceTests
             .Setup(f => f.FormatAsync(TestTenant.Matched, It.IsAny<JsonWebToken>(), It.IsAny<ClientInfo?>(), It.IsAny<ServiceJwtEncryption>()))
             .ReturnsAsync(EncodedToken);
 
-        // Act
         await _service.CreateAccessTokenAsync(SingleIssuer.Tenant, authSession, authContext, clientInfo, grantId: null, null);
 
-        // Assert
         _jwtFormatter.Verify(f => f.FormatAsync(TestTenant.Matched, It.IsAny<JsonWebToken>(), It.IsAny<ClientInfo?>(), It.IsAny<ServiceJwtEncryption>()), Times.Once);
     }
-
-    // Helper methods to create test objects
 
     private static AuthSession CreateAuthSession() =>
         new(
@@ -824,15 +672,9 @@ public class AccessTokenServiceTests
         return clientInfo;
     }
 
-    // Encrypting to the audience rather than to this server
-
     private static readonly Uri OrdersApi = new("https://orders.example.com");
     private static readonly Uri BillingApi = new("https://billing.example.com");
 
-    /// <summary>
-    /// Builds a service whose resource registry answers for the given resources, each with the encryption keys
-    /// listed for it. A resource mapped to an empty array is registered but publishes no key.
-    /// </summary>
     private AccessTokenService CreateServiceWithResources(
         Dictionary<Uri, JsonWebKey[]> resources,
         bool filterByLocation = false,
@@ -864,10 +706,6 @@ public class AccessTokenServiceTests
             NullLogger<AccessTokenService>.Instance);
     }
 
-    /// <summary>
-    /// The issuing guard over a creator that performs the RSA-OAEP key management algorithms, which is all the
-    /// resolver asks it.
-    /// </summary>
     private static ProfiledJwtIssuer Encrypting()
     {
         var creator = new Mock<IJsonWebTokenCreator>(MockBehavior.Strict);
@@ -877,10 +715,6 @@ public class AccessTokenServiceTests
         return new ProfiledJwtIssuer(creator.Object, TestEncryptionAlgorithms.Every);
     }
 
-    /// <summary>
-    /// A resource set may hold a key declaring a signing algorithm, or a key management algorithm the host did not
-    /// register, ahead of its encryption key: the token is encrypted to the first key it can be encrypted to.
-    /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.RS256)]
     [InlineData(EncryptionAlgorithms.KeyManagement.Rsa1_5)]
@@ -909,10 +743,6 @@ public class AccessTokenServiceTests
         Assert.Same(resourceKey, capturedPolicy?.Key);
     }
 
-    /// <summary>
-    /// A resource whose published keys are all ones nothing can be encrypted to still asks for encryption, so no token
-    /// is issued for it, and the refusal names it rather than failing the request.
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_ResourcePublishesOnlyKeysNothingEncryptsTo_IsRefused()
     {
@@ -925,10 +755,6 @@ public class AccessTokenServiceTests
         Assert.Equal([OrdersApi], refused.Resources);
     }
 
-    /// <summary>
-    /// A host that turned access token encryption off issues a signed JWS whatever the resource publishes, so a
-    /// resource whose keys nothing can be encrypted to is not refused for them.
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_EncryptionTurnedOff_IgnoresTheResourceKeys()
     {
@@ -955,11 +781,6 @@ public class AccessTokenServiceTests
     private static AuthorizationContext ContextFor(params Uri[] resources) =>
         new(ClientId, [Scopes.OpenId], null) { Resources = resources };
 
-    /// <summary>
-    /// A resource that publishes an encryption key gets the access token encrypted to it, so the party named
-    /// in <c>aud</c> can read the token minted for it. Without this the token is encrypted to this server's
-    /// own key, which the audience cannot decrypt: it holds only the published public half.
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_ResourcePublishesKey_EncryptsToThatKey()
     {
@@ -979,11 +800,6 @@ public class AccessTokenServiceTests
         Assert.Same(resourceKey, capturedPolicy.Key);
     }
 
-    /// <summary>
-    /// A resource that publishes no key leaves the policy alone, so the token follows the server's own
-    /// settings exactly as it did before resources could carry keys. Publishing nothing is how a resource says
-    /// a signed JWS is what it expects.
-    /// </summary>
     [Fact]
     public async Task CreateAccessToken_ResourcePublishesNoKey_LeavesPolicyUntouched()
     {
@@ -1002,13 +818,9 @@ public class AccessTokenServiceTests
         Assert.Null(capturedPolicy.Key);
     }
 
-    /// <summary>
-    /// Two audiences that each publish a key have no correct answer, because compact JWE serialization carries
-    /// a single recipient. Encrypting to one would leave the token unreadable to the other while looking
-    /// successful, so the request is refused instead.
-    /// </summary>
+    // Compact JWE has a single recipient; RFC 8707 section 3 lets the server refuse several resources.
     [Fact]
-    public async Task CreateAccessToken_SeveralResourcesPublishKeys_Throws()
+    public async Task CreateAccessToken_SeveralResourcesPublishKeys_IsRefused()
     {
         var service = CreateServiceWithResources(new()
         {
@@ -1016,15 +828,12 @@ public class AccessTokenServiceTests
             [BillingApi] = [new RsaJsonWebKey { Modulus = TestKeyMaterial.Rsa2048Modulus, KeyId = "billing-enc" }],
         });
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        var refused = await Assert.ThrowsAsync<AudienceKeyRefusedException>(
             async () => await service.CreateAccessTokenAsync(
                 SingleIssuer.Tenant, CreateAuthSession(), ContextFor(OrdersApi, BillingApi), CreateClientInfo(), grantId: null, null));
 
-        Assert.Contains(OrdersApi.OriginalString, exception.Message);
-        Assert.Contains(BillingApi.OriginalString, exception.Message);
+        Assert.Equal([OrdersApi, BillingApi], refused.Resources);
     }
-
-    // Narrowing authorization_details to the audience the token is addressed to
 
     private static AuthorizationContext ContextAddressedTo(Uri[] resources, JsonArray details) =>
         new(ClientId, [Scopes.OpenId], null) { Resources = resources, AuthorizationDetails = details };
@@ -1055,20 +864,7 @@ public class AccessTokenServiceTests
         return captured;
     }
 
-    /// <summary>
-    /// A token minted for one resource server carries only the entries addressed to it.
-    /// </summary>
-    /// <remarks>
-    /// What a deployment opts into: an entry naming another server describes a permission its bearer
-    /// cannot exercise here, and carrying it tells this reader about the end user's other grants for
-    /// nothing in return. Section 7 leaves that to this server where the client did not ask, and section
-    /// 13 asks for need-to-know as local policy determines. Not section 9.1, whose own worked example
-    /// pairs a client-style aud with a resource URI in locations and retains the entry.
-    ///
-    /// The entry with no locations member survives, which is the half that keeps the filter honest:
-    /// section 2.2 makes it optional, so its absence means the entry names no server rather than
-    /// naming none.
-    /// </remarks>
+    // RFC 9396 section 2.2 makes locations optional: an entry without it names no server and stays.
     [Fact]
     public async Task CreateAccessToken_ForOneResource_KeepsOnlyTheDetailsAddressedToIt()
     {
@@ -1090,13 +886,6 @@ public class AccessTokenServiceTests
         Assert.DoesNotContain($"[\"{BillingApi.OriginalString}\"]", located);
     }
 
-    /// <summary>
-    /// A token whose every entry names another server carries no claim at all.
-    /// </summary>
-    /// <remarks>
-    /// An empty array would say the end user granted nothing, which is false. The member's absence says
-    /// this token authorises nothing detail-wise here, which is what happened.
-    /// </remarks>
     [Fact]
     public async Task CreateAccessToken_WhenEveryDetailNamesAnotherResource_OmitsTheClaim()
     {
@@ -1105,26 +894,11 @@ public class AccessTokenServiceTests
 
         var token = await MintAsync(service, context);
 
-        // ContainsKey rather than the indexer, which answers null for an absent member and for a present
-        // null alike. RFC 9396 section 14.2 registers the claim as a JSON array, so a null is a document no
-        // resource server owes us a reading of - and a test blind to the difference passes over the wrong
-        // one.
+        // ContainsKey, since the indexer answers null for an absent member and a present null alike;
+        // RFC 9396 section 14.2 registers the claim as a JSON array.
         Assert.False(token.Payload.Json.ContainsKey(IanaClaimTypes.AuthorizationDetails));
     }
 
-    /// <summary>
-    /// Without the switch, the audience decides nothing about what the token carries.
-    /// </summary>
-    /// <remarks>
-    /// The shipped default, so this is what every deployment that does not opt in keeps getting. The token
-    /// is addressed to one API and carries an entry located at another, which survives.
-    ///
-    /// It pins the default and nothing about the predicate: the mutation that drops every located entry
-    /// leaves this green, because a service built without the flag never reaches the filter. What
-    /// discriminates the predicate is <see cref="CreateAccessToken_ForOneResource_KeepsOnlyTheDetailsAddressedToIt"/>
-    /// and <see cref="CreateAccessToken_WhenEveryDetailNamesAnotherResource_OmitsTheClaim"/>, and saying so
-    /// here is the point - a control that is trusted for a guarantee it does not give is worse than none.
-    /// </remarks>
     [Fact]
     public async Task CreateAccessToken_WithoutTheSwitch_KeepsEveryDetail()
     {
@@ -1139,12 +913,7 @@ public class AccessTokenServiceTests
         Assert.Equal([OrdersApi.OriginalString], token.Payload.Audiences);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.6.1: "For JWE, both clients and authorization servers shall not use the RSA1_5
-    /// algorithm". A resource publishing an encryption key declaring RSA1_5 gets no access token at a tenant held to
-    /// FAPI 1.0 Advanced: nothing reaches the creator, so no such JWE leaves the server, and the refusal names the
-    /// resource, whose request the token endpoint answers. A tenant held to no profile encrypts to it as before.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6.1 forbids RSA1_5 for JWE.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, false)]
     [InlineData(ClientSecurityProfile.None, true)]
@@ -1211,11 +980,6 @@ public class AccessTokenServiceTests
         Assert.Equal(issued ? EncryptionAlgorithms.KeyManagement.Rsa1_5 : null, keyManagement);
     }
 
-    /// <summary>
-    /// The key and its algorithm are chosen together, so a key no token can be encrypted to under the tenant's
-    /// profile is passed over for the next one in the set: an RSA1_5 key at a FAPI 1.0 Advanced tenant, or a key
-    /// declaring no algorithm whose material does not fit the default RSA-OAEP-256 (an EC or a symmetric key).
-    /// </summary>
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, "rsa1_5")]
     [InlineData(ClientSecurityProfile.None, "ec")]

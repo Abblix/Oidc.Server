@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests;
 
-/// <summary>A host controller whose route carries a token followed by an MVC token of its own.</summary>
 [Route("[route:ApiPrefix?v1]/[controller]")]
 public sealed class HostBracketController : ControllerBase
 {

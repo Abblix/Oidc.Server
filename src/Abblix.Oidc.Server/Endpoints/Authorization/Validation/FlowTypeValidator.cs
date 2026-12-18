@@ -52,19 +52,16 @@ public partial class FlowTypeValidator(
         var responseType = context.Request.ResponseType;
         var returnsTokenFromAuthorization = responseType.ReturnsTokenFromAuthorization();
 
-        // RFC 6749 section 4.1.2.1: response_type is REQUIRED, and a missing required parameter is
-        // invalid_request - not unsupported_response_type (no method was named at all) and not
-        // unauthorized_client (no client policy was consulted).
+        // RFC 6749 section 4.1.2.1: a missing response_type is invalid_request, not unsupported_response_type or
+        // unauthorized_client.
         if (responseType is not { Length: > 0 })
         {
             LogResponseTypeInvalid(Sanitized.Values(responseType));
             return Error(ErrorCodes.InvalidRequest, "The response type is required");
         }
 
-        // Server-level support: every part of response_type must have a registered processor. This
-        // is the gate that turns Implicit Flow opt-in: when EnableImplicitFlow() is not called,
-        // the token / id_token processors are absent from DI and the corresponding parts get
-        // rejected here regardless of client-level AllowedResponseTypes configuration.
+        // Gates the Implicit Flow: without EnableImplicitFlow() no token or id_token processor is registered, whatever
+        // the client allows.
         var unsupportedPart = responseType.FirstOrDefault(part => !_supportedResponseTypeParts.Contains(part));
         if (unsupportedPart != null)
         {
@@ -74,9 +71,8 @@ public partial class FlowTypeValidator(
                 $"The response type '{unsupportedPart}' is not supported by this server");
         }
 
-        // After the server-support gate, so a part no processor serves is answered with unsupported_response_type
-        // under a profile too, and before the client's own list, so a profiled client gets the profile-specific
-        // reason even where Implicit Flow is enabled and the client is registered for it
+        // After the server-support gate, so an unserved part stays unsupported_response_type, and before the client
+        // list, so a profiled client gets the profile's reason.
         var profile = SecurityProfileRequirements.For(context.ClientInfo, tenant.DefaultSecurityProfile);
         if (WhyTheProfileRefuses(profile, context.Request) is { } refusal)
         {
@@ -87,10 +83,8 @@ public partial class FlowTypeValidator(
         if (!ResponseTypeAllowed(context))
         {
             LogResponseTypeNotAllowed(Sanitized.Values(responseType));
-            // RFC 6749 section 4.1.2.1 / section 4.2.2.1: the server supports this response_type (the gate above
-            // passed), but this particular client is not registered to use it - that is
-            // unauthorized_client. unsupported_response_type (returned before) is reserved for
-            // methods the server itself cannot produce.
+            // RFC 6749 sections 4.1.2.1 and 4.2.2.1: a client not registered for a supported response_type gets
+            // unauthorized_client.
             return Error(ErrorCodes.UnauthorizedClient, "The response type is not allowed for the client");
         }
 
@@ -110,11 +104,8 @@ public partial class FlowTypeValidator(
             return context.Error(errorCode, message);
         }
 
-        // OAuth 2.0 Multiple Response Types section 5: when the requested response_type contains a
-        // value that requires fragment encoding (token / id_token), the error response MUST be
-        // returned in the fragment as well. The previous unconditional query default delivered
-        // the error to a channel the client never reads and exposed it to the server hosting
-        // the redirect URI via the query string.
+        // OAuth 2.0 Multiple Response Types section 5: errors for a token or id_token response go in the fragment; the
+        // query would reach the redirect URI's server and not the client.
         string GetDefaultResponseMode()
             => returnsTokenFromAuthorization ? ResponseModes.Fragment : ResponseModes.Query;
     }
@@ -127,19 +118,16 @@ public partial class FlowTypeValidator(
         SecurityProfileRequirements profile,
         Model.AuthorizationRequest request)
     {
-        // FAPI 2.0 Security Profile section 5.3.2.2: "authorization servers shall require the value of response_type
-        // described in [RFC6749] to be code". An implicit or hybrid response type is refused, and so is none, which
-        // returns no token, whatever the client's AllowedResponseTypes permits - the profile tightens, the granular
-        // whitelist cannot widen it
+        // FAPI 2.0 Security Profile section 5.3.2.2: response_type must be code, so none is refused too, whatever the
+        // client's whitelist allows.
         if (profile.RequireCodeResponseTypeOnly && !request.ResponseType.IsCodeAlone())
         {
             return (ErrorCodes.UnauthorizedClient,
                 "The security profile permits only the authorization code response type");
         }
 
-        // FAPI 1.0 Part 2 section 5.2.2: "code id_token", whose ID token signs the response, or "code" with the
-        // response mode "jwt"; FAPI 2.0 Message Signing section 5.4.1: signed responses "via JWT Secured
-        // Authorization Response Mode", any of its modes. A response nothing signs is refused
+        // FAPI 1.0 Part 2 section 5.2.2 and FAPI 2.0 Message Signing section 5.4.1: the response must be signed, by an
+        // ID token or JARM.
         if (profile.SignedAuthorizationResponseModes is { } signedModes && !IsSignedResponse(request, signedModes))
             return (RefusalOfAnUnsignedResponse(request), SignedResponseRequired(profile, signedModes));
 
@@ -194,11 +182,9 @@ public partial class FlowTypeValidator(
     {
         var responseType = context.Request.ResponseType;
 
-        // If the response type is not specified, it means the request is invalid
         if (responseType == null)
             return false;
 
-        // Convert the requested response type array into a hashset for faster lookup
         var responseTypeSet = responseType.ToHashSet(StringComparer.Ordinal);
 
         // A native app is held to the response types it may use whatever it lists, as a client the host's own
@@ -206,7 +192,6 @@ public partial class FlowTypeValidator(
         if (context.ClientInfo.ApplicationType == ApplicationTypes.Native && !responseType.ServesNativeApps())
             return false;
 
-        // Check if any of the allowed response types matches the requested response type
         return Array.Exists(
             context.ClientInfo.EffectiveResponseTypes,
             allowedResponseType => responseTypeSet.Count == allowedResponseType.Length &&
@@ -229,11 +214,8 @@ public partial class FlowTypeValidator(
         var code = responseType.HasFlag(ResponseTypes.Code);
         var token = responseType.ReturnsTokenFromAuthorization();
 
-        // OAuth 2.0 Multiple Response Type Encoding Practices section 4 says the `none` response type
-        // "SHOULD NOT be combined with other Response Types". We reject the combination outright rather
-        // than merely discouraging it: a none+anything request matches no case below, so detection fails
-        // and the caller returns unsupported_response_type. That is our choice, stricter than the text.
-        // The none flow defaults to the query response mode and carries no credentials.
+        // Stricter than the "SHOULD NOT" of OAuth 2.0 Multiple Response Types section 4: none combined with anything
+        // fails detection, giving unsupported_response_type.
         (var result, flowType, responseMode) = (none, code, token) switch
         {
             (none: true, code: false, token: false) => (true, FlowTypes.None, ResponseModes.Query),
@@ -243,10 +225,8 @@ public partial class FlowTypeValidator(
             _ => (false, default, null)
         };
 
-        // The postcondition is returned rather than asserted: the default arm above leaves the mode unset,
-        // and returning the test itself means no arm added later can claim success while leaving it so.
-        // The annotation alone would not catch that - Roslyn verifies a [NotNullWhen] postcondition on an
-        // out parameter, but only against what the method actually returns.
+        // Returned rather than asserted, so no arm added later can claim success with the mode unset, which the
+        // [NotNullWhen] annotation alone would not catch.
         return result && responseMode is not null;
     }
 }

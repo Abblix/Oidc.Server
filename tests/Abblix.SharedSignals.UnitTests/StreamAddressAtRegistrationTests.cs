@@ -20,34 +20,8 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// A delivery address the transmitter can never use is refused when the receiver proposes it, not
-/// every time delivery is attempted afterwards.
-/// </summary>
-/// <remarks>
-/// <para>
-/// Consulted only by the sender, the policy would accept a stream naming an address this transmitter
-/// refuses on principle - cleartext, or a host inside the transmitter's own network - and then refuse
-/// every pass over it, forever. The receiver cannot learn that from a 201, and the refusal reaches
-/// only a log it has no access to.
-/// </para>
-/// <para>
-/// Every verb that writes a delivery is covered here, and each refusal is paired with the same request
-/// over https. Three verbs write one field, so a check on one of them leaves the hole one call along -
-/// which is the door a receiver reaches by accident: create with what works, then move the endpoint.
-/// </para>
-/// <para>
-/// What a registration may judge is what the NAME settles: the scheme, a host spelling out this
-/// deployment's own network, an IP literal, an operator's permission. None of those can differ between
-/// registration and delivery, so refusing them later says nothing the transmitter did not already know.
-/// What the name RESOLVES to is not among them, and is left to delivery.
-/// </para>
-/// <para>
-/// One policy answers both, and the registration question is a strict PREFIX of the delivery one rather
-/// than a second copy - so the two cannot come to disagree. A rule restated at a call site is a rule
-/// with two versions, and nothing tells you which one an address met.
-/// </para>
-/// </remarks>
+// Registration judges only what the NAME settles (scheme, own-network host, IP literal, operator permission):
+// refusing only at delivery would answer 201 and then fail forever, in a log the receiver never sees.
 public class StreamAddressAtRegistrationTests
 {
     private const string Receiver = "receiver-a";
@@ -67,7 +41,6 @@ public class StreamAddressAtRegistrationTests
         Assert.Equal(HttpStatusCode.BadRequest, created.StatusCode);
     }
 
-    /// <summary>The control: the same request over https is created, so the refusal is about the address.</summary>
     [Fact]
     public async Task ASecureAddress_IsAccepted()
     {
@@ -79,11 +52,7 @@ public class StreamAddressAtRegistrationTests
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     }
 
-    /// <summary>An operator who named the origin gets it at registration too, not only at delivery.</summary>
-    /// <remarks>
-    /// Otherwise the escape hatch would be half an escape: the deployment that needs it is exactly the
-    /// one whose receiver cannot register.
-    /// </remarks>
+    // Honoured at delivery only, the permission would leave the deployment needing it unable to register.
     [Fact]
     public async Task ANamedOrigin_IsAcceptedEvenInCleartext()
     {
@@ -95,11 +64,6 @@ public class StreamAddressAtRegistrationTests
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     }
 
-    /// <summary>An update may not walk a live stream onto an address a create would have refused.</summary>
-    /// <remarks>
-    /// Checking only the create leaves the same hole one call further along, and that is the shape a
-    /// receiver reaches by accident: create with what works, then patch the endpoint.
-    /// </remarks>
     [Fact]
     public async Task AnUpdateOntoACleartextAddress_IsRefused()
     {
@@ -121,12 +85,7 @@ public class StreamAddressAtRegistrationTests
         Assert.Equal(HttpStatusCode.BadRequest, updated.StatusCode);
     }
 
-    /// <summary>The control for the update: the same call over https goes through.</summary>
-    /// <remarks>
-    /// Without it the refusal in <see cref="AnUpdateOntoACleartextAddress_IsRefused"/> is satisfied by an
-    /// update path that refuses every delivery it is
-    /// given, which is a check that cannot fail rather than a check.
-    /// </remarks>
+    // Without it, an update path refusing every delivery would satisfy the cleartext refusal.
     [Fact]
     public async Task AnUpdateOntoASecureAddress_IsAccepted()
     {
@@ -147,12 +106,7 @@ public class StreamAddressAtRegistrationTests
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
     }
 
-    /// <summary>A replacement may not walk a live stream onto an address a create would have refused.</summary>
-    /// <remarks>
-    /// PUT is the verb the specification points a receiver at for exactly this - "use PATCH or PUT to
-    /// update or replace the existing stream configuration" (SSF 1.0 Section 8.1.1.1) - so a check that
-    /// covers create and update and not replace covers two doors of three.
-    /// </remarks>
+    // SSF 1.0 Section 8.1.1.1 points a receiver at "PATCH or PUT" to change a stream, so PUT is checked too.
     [Fact]
     public async Task AReplacementOntoACleartextAddress_IsRefused()
     {
@@ -175,7 +129,6 @@ public class StreamAddressAtRegistrationTests
         Assert.Equal(HttpStatusCode.BadRequest, replaced.StatusCode);
     }
 
-    /// <summary>The control for the replacement: the same call over https goes through.</summary>
     [Fact]
     public async Task AReplacementOntoASecureAddress_IsAccepted()
     {
@@ -203,21 +156,8 @@ public class StreamAddressAtRegistrationTests
         Delivery = new PushDeliveryMethod(endpoint),
     };
 
-    /// <summary>A registration does not resolve the name, so a resolver that is down does not refuse one.</summary>
-    /// <remarks>
-    /// <para>
-    /// Resolution is the one part of the address question that is NOT settled when the receiver writes
-    /// it: the name is looked up again for every pass. Delivery treats a resolver failure as a condition
-    /// an operator recovers from - it holds the queue rather than emptying it - and the same fact
-    /// answered at registration would be a terminal 400 instead, with no way for the receiver to tell it
-    /// from a permanent refusal. The ordinary case is not exotic: a receiver registers as it starts, and
-    /// its own DNS record may still be propagating.
-    /// </para>
-    /// <para>
-    /// The count is asserted as well as the outcome, because a 201 alone would also be true of a
-    /// resolver that was consulted and happened to answer.
-    /// </para>
-    /// </remarks>
+    // Resolution fails for passing reasons, such as a receiver's DNS still propagating, and a 400 here would
+    // read as a permanent refusal. The count rules out a resolver that was consulted and answered.
     [Fact]
     public async Task ARegistration_DoesNotResolveTheName()
     {
@@ -235,13 +175,8 @@ public class StreamAddressAtRegistrationTests
         Assert.Equal(0, resolutions);
     }
 
-    /// <summary>The control: delivery still asks the whole question, resolution included.</summary>
-    /// <remarks>
-    /// Without it <see cref="ARegistration_DoesNotResolveTheName"/> is satisfied by a policy that stopped
-    /// resolving at all, which would
-    /// remove the check that keeps a public name resolving to a private address out of the network. Asked of the
-    /// delivery guard, the one place a delivery's address is judged.
-    /// </remarks>
+    // A policy that stopped resolving altogether would pass the registration test and let a public name that
+    // resolves to a private address into the network.
     [Fact]
     public async Task Delivery_StillJudgesWhatTheNameResolvesTo()
     {
@@ -291,11 +226,6 @@ public class StreamAddressAtRegistrationTests
             store, outbox, dispatcher, options, policy, PollEndpointsOf(options), clock);
     }
 
-    /// <summary>
-    /// The poll address, taken from the options the way the container would. These fixtures name it
-    /// through <see cref="SharedSignalsTransmitterOptions.PollEndpointFactory"/>; a host that maps the
-    /// endpoints instead has it declared by the mapping, which is covered end to end.
-    /// </summary>
     private static PollEndpointLocator PollEndpointsOf(SharedSignalsTransmitterOptions options)
         => new(options, new TransmitterRoutes(), new OptionsTransmitterIdentity(options));
 }

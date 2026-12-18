@@ -38,9 +38,8 @@ public partial class RedirectUriValidator(ILogger<RedirectUriValidator> logger) 
     /// </returns>
     protected override AuthorizationRequestValidationError? Validate(TenantDefinition tenant, AuthorizationValidationContext context)
     {
-        // FAPI 1.0 Part 1 section 5.2.2: "shall require the value of redirect_uri to exactly match one of the
-        // pre-registered redirect URIs" and "shall require redirect URIs to use the https scheme". Refusing http is
-        // what leaves no room for the loopback port allowance of RFC 8252 section 7.3, which applies to http alone
+        // FAPI 1.0 Part 1 section 5.2.2: exact match of a pre-registered https redirect_uri, which leaves no room for
+        // the loopback port allowance of RFC 8252 section 7.3 (http only).
         var profile = SecurityProfileRequirements.For(context.ClientInfo, tenant.DefaultSecurityProfile);
         var exactHttps = profile.RequireExactHttpsRedirectUris;
         var uriValidator = UriValidatorFactory.CreateForRedirectUris(context.ClientInfo.RedirectUris);
@@ -93,10 +92,12 @@ public partial class RedirectUriValidator(ILogger<RedirectUriValidator> logger) 
     }
 
     /// <remarks>
+    /// RFC 6749 section 3.1.2: the redirection endpoint URI "MUST NOT include a fragment component".
     /// The query is held to OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 2.3 too: it "MUST NOT include any parameters
     /// defined for use in the authorization response", which would reach the client beside the ones added here.
     /// </remarks>
     private static bool IsAllowedFor(ClientInfo client, Uri uri)
-        => RedirectUriSchemes.IsAllowed(uri, native: client.ApplicationType == ApplicationTypes.Native) &&
+        => !uri.OriginalString.Contains('#') &&
+           RedirectUriSchemes.IsAllowed(uri, native: client.ApplicationType == ApplicationTypes.Native) &&
            RedirectUriQuery.ResponseParameterIn(uri) is null;
 }

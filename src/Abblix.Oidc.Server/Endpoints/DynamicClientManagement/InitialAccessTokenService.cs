@@ -51,9 +51,7 @@ public class InitialAccessTokenService(
 
                 Issuer = issuer,
 
-                // RFC 7591 Section 3 has this token authorize a registration call at this server, so this
-                // server is what consumes it - and naming itself is what makes the audience checkable on the
-                // way back in. Every other token issued here for its own consumption does the same.
+                // RFC 7591 section 3: this server consumes the token, so it names itself as audience, checked on the way in.
                 Audiences = [issuer],
                 Subject = subject,
 

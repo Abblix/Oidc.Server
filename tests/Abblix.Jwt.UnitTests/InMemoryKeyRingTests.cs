@@ -15,9 +15,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Tests for <see cref="InMemoryKeyRing"/>, the ring a host gets when it has no HSM or KMS.
-/// </summary>
 public class InMemoryKeyRingTests
 {
     private static readonly LocalKeys Policy = new()
@@ -25,9 +22,7 @@ public class InMemoryKeyRingTests
         RotateEvery = TimeSpan.FromDays(30),
         KeepRetiredFor = TimeSpan.FromDays(7),
 
-        // These tests care about which keys are offered and in what order, never about the strength of
-        // one. The floor is what the factory will mint, so a smaller size is refused where it is created
-        // rather than at the first signature.
+        // Strength does not matter here; a size below the floor would be refused when the key is created.
         RsaKeySize = KeySizeFloors.MinimumRsaKeyBits,
     };
 
@@ -37,10 +32,7 @@ public class InMemoryKeyRingTests
             Options.Create(new KeyRingOptions { KeyRolloverPropagation = TimeSpan.Zero }),
             timeProvider);
 
-    /// <summary>
-    /// A ring asked before anything has refreshed it still answers with a key, rather than an empty set that
-    /// would read as "this provider signs with nothing".
-    /// </summary>
+    // Before any refresh an empty set would read as a provider that signs with nothing.
     [Fact]
     public void MintsOnFirstUse()
     {
@@ -51,10 +43,7 @@ public class InMemoryKeyRingTests
         Assert.Single(keys);
     }
 
-    /// <summary>
-    /// The ring reports when its newest key for a role appeared, which is what tells a stopped rotation from a
-    /// working one: a ring that has stopped keeps serving what it holds and looks healthy from every other angle.
-    /// </summary>
+    // The newest key's age is what tells a stopped rotation from a working one.
     [Fact]
     public async Task ReportsWhenItsNewestKeyAppeared()
     {
@@ -71,9 +60,6 @@ public class InMemoryKeyRingTests
         Assert.Equal(minted + Policy.RotateEvery, ring.NewestKeyCreatedAt(PublicKeyUsages.Signature));
     }
 
-    /// <summary>
-    /// A role the ring holds nothing for has no such moment, which is not the same answer as an old one.
-    /// </summary>
     [Fact]
     public void ReportsNothing_ForARoleItHoldsNoKeyFor()
     {
@@ -84,15 +70,8 @@ public class InMemoryKeyRingTests
         Assert.Null(ring.NewestKeyCreatedAt(PublicKeyUsages.Encryption));
     }
 
-    /// <summary>
-    /// Asking how stale the ring is does not freshen it: a caller that only reads must not be the thing that
-    /// mints, or a health check would report health it created itself.
-    /// </summary>
-    /// <remarks>
-    /// Read off what the ring holds AFTERWARDS rather than off the answer, because a body that minted and then
-    /// reported what it had before minting answers the same thing while doing the forbidden work. The clock moves
-    /// in between, so the key the ring ends up with dates from the call that was allowed to mint.
-    /// </remarks>
+    // A health check that minted would report health it created itself, so asking must not mint.
+    // Read off the keys held afterwards: a body that mints but reports the old age answers the same.
     [Fact]
     public void ReportingItsFreshness_MintsNothing()
     {
@@ -107,9 +86,6 @@ public class InMemoryKeyRingTests
         Assert.Equal(time.GetUtcNow(), ring.NewestKeyCreatedAt(PublicKeyUsages.Signature));
     }
 
-    /// <summary>
-    /// Nothing is minted for a role the policy did not ask for.
-    /// </summary>
     [Fact]
     public void MintsOnlyTheRolesThePolicyNames()
     {
@@ -119,9 +95,6 @@ public class InMemoryKeyRingTests
         Assert.Single(ring.Get(PublicKeyUsages.Signature, includePrivateKeys: false));
     }
 
-    /// <summary>
-    /// An encryption key is minted when the policy names an algorithm for it.
-    /// </summary>
     [Fact]
     public void MintsAnEncryptionKeyWhenAsked()
     {
@@ -132,9 +105,24 @@ public class InMemoryKeyRingTests
         Assert.Single(ring.Get(PublicKeyUsages.Encryption, includePrivateKeys: false));
     }
 
-    /// <summary>
-    /// Asking twice within the rotation period returns the same key rather than minting a fresh one each time.
-    /// </summary>
+    [Fact]
+    public void AKeyMintedWhileTheFirstIsAnnounced_DoesNotSignAheadOfAKeySetConsumersHold()
+    {
+        var time = new FakeTimeProvider();
+        var policy = Policy with { RotateEvery = TimeSpan.FromMinutes(40) };
+        var ring = new InMemoryKeyRing(
+            policy,
+            Options.Create(new KeyRingOptions { KeyRolloverPropagation = TimeSpan.FromHours(1) }),
+            time);
+
+        var held = Assert.Single(ring.Get(PublicKeyUsages.Signature, includePrivateKeys: false));
+        time.Advance(policy.RotateEvery);
+
+        var keys = ring.Get(PublicKeyUsages.Signature, includePrivateKeys: false).ToArray();
+        Assert.Equal(2, keys.Length);
+        Assert.Equal(held.ComputeJwkThumbprintBase64Url(), keys[0].ComputeJwkThumbprintBase64Url());
+    }
+
     [Fact]
     public void DoesNotMintOnEveryCall()
     {
@@ -146,11 +134,7 @@ public class InMemoryKeyRingTests
         Assert.Equal(first.KeyId, second.KeyId);
     }
 
-    /// <summary>
-    /// Once the rotation period has passed a fresh key leads, and the previous one is still offered. That
-    /// second half is the point of a ring: retire the old key immediately and everything it signed stops
-    /// verifying while its holders still believe it valid.
-    /// </summary>
+    // The retired key stays offered: dropping it at once would fail everything it signed.
     [Fact]
     public void RotatesWithoutDroppingTheRetiredKey()
     {
@@ -167,9 +151,6 @@ public class InMemoryKeyRingTests
         Assert.Contains(keys, key => key.KeyId == original.KeyId);
     }
 
-    /// <summary>
-    /// A key is dropped once it has been retired longer than anything it produced can still be in use for.
-    /// </summary>
     [Fact]
     public void DropsAKeyOnceNothingItProducedCanRemain()
     {
@@ -187,10 +168,7 @@ public class InMemoryKeyRingTests
         Assert.NotEmpty(keys);
     }
 
-    /// <summary>
-    /// A role always keeps its newest key, however long the process has run without a refresh. Dropping it
-    /// would leave the role with nothing to produce with, which is worse than serving one past its date.
-    /// </summary>
+    // Serving a key past its date is better than leaving a role with nothing to sign with.
     [Fact]
     public void NeverLeavesARoleWithNoKey()
     {
@@ -203,9 +181,6 @@ public class InMemoryKeyRingTests
         Assert.NotEmpty(ring.Get(PublicKeyUsages.Signature, includePrivateKeys: false));
     }
 
-    /// <summary>
-    /// Publication never carries the private half; signing does.
-    /// </summary>
     [Fact]
     public void HandsOverThePrivateHalfOnlyWhenAsked()
     {
@@ -215,11 +190,7 @@ public class InMemoryKeyRingTests
         Assert.False(ring.Get(PublicKeyUsages.Signature, includePrivateKeys: false).Single().HasPrivateKey);
     }
 
-    /// <summary>
-    /// Registering this ring alongside a key store is refused. A host that registered a store expects its keys
-    /// shared between processes, and this ring shares nothing - so the mismatch is named at startup rather
-    /// than discovered when a sign-in lands on the wrong replica.
-    /// </summary>
+    // A host that registered a store expects its keys shared between processes; this ring shares nothing.
     [Fact]
     public void RefusesToIgnoreAStoreTheHostRegistered()
     {
@@ -231,9 +202,6 @@ public class InMemoryKeyRingTests
         Assert.Contains(nameof(IKeyRingStore), exception.Message);
     }
 
-    /// <summary>
-    /// Without a store it registers, and what resolves is a ring.
-    /// </summary>
     [Fact]
     public void RegistersWithoutAStore()
     {
@@ -247,10 +215,7 @@ public class InMemoryKeyRingTests
         Assert.IsType<InMemoryKeyRing>(serviceProvider.GetRequiredService<IKeyRing>());
     }
 
-    /// <summary>
-    /// Two requests arriving as a key is due both sign with the new one: the one that read the clock first and
-    /// waited for the other to rotate does not choose its key as of a moment before the rotation it then sees.
-    /// </summary>
+    // A request that read the clock before another rotated must not choose its key as of that earlier moment.
     [Fact]
     public void RequestsDuringARotation_AllProduceWithTheNewKey()
     {
@@ -323,10 +288,7 @@ public class InMemoryKeyRingTests
         Assert.Equal(first, second);
     }
 
-    /// <summary>
-    /// A policy that never rotates, given as the longest span there is, keeps serving its key across years
-    /// instead of failing on the arithmetic of its own periods.
-    /// </summary>
+    // The longest span there is must not overflow the arithmetic on the ring's periods.
     [Fact]
     public async Task APolicyThatNeverRotates_KeepsItsKeyAcrossYears()
     {
@@ -340,10 +302,6 @@ public class InMemoryKeyRingTests
         Assert.Equal(key, ring.Get(PublicKeyUsages.Signature, includePrivateKeys: false).Single().KeyId);
     }
 
-    /// <summary>
-    /// A policy that never forgets a retired key, given as the longest span there is, keeps the retired key across
-    /// two rotations instead of failing on the arithmetic of its own periods.
-    /// </summary>
     [Fact]
     public async Task APolicyThatNeverForgets_KeepsTheRetiredKeys()
     {
@@ -361,10 +319,7 @@ public class InMemoryKeyRingTests
         Assert.Contains(first, keys);
     }
 
-    /// <summary>
-    /// A policy that never rotates keeps serving its key when the clock moves backwards, as it does when a host's
-    /// clock is corrected.
-    /// </summary>
+    // A host's clock can be corrected backwards.
     [Fact]
     public void APolicyThatNeverRotates_KeepsItsKey_WhenTheClockMovesBack()
     {
@@ -379,10 +334,7 @@ public class InMemoryKeyRingTests
         Assert.Equal(key, ring.Get(PublicKeyUsages.Signature, includePrivateKeys: false).Single().KeyId);
     }
 
-    /// <summary>
-    /// A policy the ring cannot rotate on stops the host while it registers the ring: a rotation period that is not
-    /// positive mints a key for every request, and a negative retention drops a key while it still signs.
-    /// </summary>
+    // A non-positive rotation period mints on every request; a negative retention drops a signing key.
     [Theory]
     [InlineData(0, 7)]
     [InlineData(-1, 7)]
@@ -398,10 +350,7 @@ public class InMemoryKeyRingTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new ServiceCollection().AddInMemoryKeyRing(policy));
     }
 
-    /// <summary>
-    /// A host whose settings announce a new key for longer than its policy keeps a retired one does not start, rather
-    /// than starting and failing every request for a key once the ring is first made.
-    /// </summary>
+    // Caught at startup, or every key request would fail once the ring is first made.
     [Fact]
     public async Task ARetentionShorterThanTheAnnouncementOfANewKey_StopsTheHostAtStartup()
     {
@@ -415,9 +364,6 @@ public class InMemoryKeyRingTests
             .ValidateAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A second registration takes no effect, so its policy does not stop the host: the ring registered first runs.
-    /// </summary>
     [Fact]
     public async Task ASecondRegistration_DoesNotStopTheHost_OverAPolicyNoRingRuns()
     {
@@ -432,10 +378,7 @@ public class InMemoryKeyRingTests
             .ValidateAsync(TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// A host that registered a ring of its own still gets the clock from the call: token validation reads it, and a
-    /// host using this package alone has nothing else registering one.
-    /// </summary>
+    // Token validation reads the clock, and a host using this package alone registers none elsewhere.
     [Fact]
     public async Task ARingOfTheHostsOwn_StillLeavesTheClockRegistered()
     {
@@ -447,11 +390,7 @@ public class InMemoryKeyRingTests
         Assert.NotNull(provider.GetService<TimeProvider>());
     }
 
-    /// <summary>
-    /// A ring keeping a retired key for less than the time a new key is announced before it signs would drop the
-    /// key still signing, so the new one would sign before clients could have fetched it. The ring refuses such a
-    /// policy when it is made, the moment it learns how long that announcement is.
-    /// </summary>
+    // A retention shorter than the announcement drops the signing key before its successor may sign.
     [Fact]
     public void ARetentionShorterThanTheAnnouncementOfANewKey_IsRefused()
     {

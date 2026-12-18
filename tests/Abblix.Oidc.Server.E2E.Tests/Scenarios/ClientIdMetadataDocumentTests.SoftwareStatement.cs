@@ -16,10 +16,6 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 // A software statement in a metadata document is not read: the document is judged under the rules its reader fixes
 public partial class ClientIdMetadataDocumentTests
 {
-    /// <summary>
-    /// A document carrying a statement from an issuer the host trusts is served by its own values alone: the statement's
-    /// opt-out of PKCE and its plain-http logo change nothing about the client resolved.
-    /// </summary>
     [Fact]
     public async Task AStatementInADocument_ChangesNothingAboutTheClient()
     {

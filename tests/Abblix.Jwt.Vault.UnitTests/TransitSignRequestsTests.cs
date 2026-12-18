@@ -10,11 +10,8 @@ using Xunit;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// The sign request each JWS algorithm turns into. The table behind <see cref="TransitSignRequests"/> is held
-/// complete here: every recognized algorithm is either signed or named below as one Transit cannot sign, so an
-/// algorithm added to <see cref="SigningAlgorithms.Known"/> fails until somebody decides which it is.
-/// </summary>
+// Every recognized algorithm is signed or named here as one Transit cannot sign, so a new one fails until
+// somebody decides which it is.
 public class TransitSignRequestsTests
 {
     private const string Input = "aW5wdXQ=";
@@ -26,6 +23,9 @@ public class TransitSignRequestsTests
         SigningAlgorithms.HS256,
         SigningAlgorithms.HS384,
         SigningAlgorithms.HS512,
+        SigningAlgorithms.MLDsa44,
+        SigningAlgorithms.MLDsa65,
+        SigningAlgorithms.MLDsa87,
     ];
 
     public static TheoryData<string> RecognizedAlgorithms => new(SigningAlgorithms.Known);

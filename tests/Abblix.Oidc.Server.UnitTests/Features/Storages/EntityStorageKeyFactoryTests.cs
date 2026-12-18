@@ -15,23 +15,12 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Storages;
 
-/// <summary>
-/// The storage keys are a wire format: a running deployment holds records under the names this factory
-/// produced yesterday, so changing one orphans them rather than renaming them.
-/// </summary>
-/// <remarks>
-/// The revocation cutoff is the one where that costs most. Orphaning it does not lose data anybody notices -
-/// it quietly un-revokes every suspended account and every ended session on deploy, with nothing failing.
-/// </remarks>
+// The keys are a wire format: changing one orphans stored records, and an orphaned revocation cutoff
+// silently un-revokes on deploy.
 public class EntityStorageKeyFactoryTests
 {
     private static readonly IEntityStorageKeyFactory Factory = new EntityStorageKeyFactory();
 
-    /// <summary>
-    /// Every key the factory builds is in the space of the tenant it is built for, once, so two tenants storing the
-    /// same entity never meet in the one storage they share, and what follows the space is the same for every tenant.
-    /// Each method of the factory is asked, a method added later included.
-    /// </summary>
     [Fact]
     public void EveryKey_IsInTheSpaceOfTheTenantItIsBuiltFor()
     {
@@ -79,21 +68,6 @@ public class EntityStorageKeyFactoryTests
         Assert.Equal(TenantKey.Of(SingleIssuer.Tenant, expected), Factory.RevocationCutoffKey(SingleIssuer.Tenant, scope, "user_42"));
     }
 
-    /// <summary>
-    /// A family's key cannot be spelled by another family with a different identifier inside it.
-    /// </summary>
-    /// <remarks>
-    /// Identifiers come from generators a host replaces, so a value carrying another family's segment is
-    /// an input that exists rather than one somebody must break in to supply. The danger is not two
-    /// families disagreeing about one identifier - it is one family's key for an awkward identifier
-    /// reading as another family's key for a plain one: nested under the request's own name, a next-poll
-    /// key would be spelled exactly like the request key of a code beginning with that segment, and the
-    /// poll would overwrite the authentication. Each family therefore starts with a segment of its own.
-    /// <para>
-    /// A row comparing one identifier across families cannot see this, and stayed green against the
-    /// nested spelling.
-    /// </para>
-    /// </remarks>
     [Theory]
     // One segment, not two: nested under the request's own name, the schedule key for "abc" is spelled
     // exactly like the request key for "NextPoll:abc".
@@ -110,14 +84,7 @@ public class EntityStorageKeyFactoryTests
             Factory.BackChannelAuthenticationNextPollKey(SingleIssuer.Tenant, plain));
     }
 
-    /// <summary>
-    /// A replay record cannot be spelled like a request key either.
-    /// </summary>
-    /// <remarks>
-    /// The same shape one family over: this one puts a client identifier in the FIRST segment, so a client
-    /// registered as "Device" spells a replay key exactly like the device request key of a code beginning
-    /// "Reuse:". A client identifier is chosen at registration, which makes it an input that exists.
-    /// </remarks>
+    // A replay key starts with the client identifier, chosen at registration, "Device" included.
     [Fact]
     public void AReplayRecord_IsNeverSpelledLikeARequestKey()
     {
@@ -130,10 +97,6 @@ public class EntityStorageKeyFactoryTests
             Factory.AuthorizationValueReuseKey(SingleIssuer.Tenant, "CIBA", "code_challenge", "a-hash"));
     }
 
-    /// <summary>
-    /// The record that a flow ended is never held under the key of a stored request, so writing it cannot replace
-    /// a request still in flight.
-    /// </summary>
     [Fact]
     public void ConsumedRequestUriKey_IsNeverSpelledLikeRequestKey()
     {
@@ -142,12 +105,7 @@ public class EntityStorageKeyFactoryTests
         Assert.NotEqual(Factory.AuthorizationRequestKey(SingleIssuer.Tenant, requestUri), Factory.ConsumedRequestUriKey(SingleIssuer.Tenant, requestUri));
     }
 
-    /// <summary>
-    /// Distinct attempts from distinct sources never share a key, however the source is spelled.
-    /// </summary>
-    /// <remarks>
-    /// The source is supplied by the caller and can carry colons, as an IPv6 address does.
-    /// </remarks>
+    // The source is supplied by the caller and can carry colons, as an IPv6 address does.
     [Fact]
     public void AnAttemptFromOneSource_IsNeverSpelledLikeAnotherSources()
     {
@@ -166,9 +124,6 @@ public class EntityStorageKeyFactoryTests
         Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
     }
 
-    /// <summary>
-    /// No two families name the same entry for one identifier either.
-    /// </summary>
     [Fact]
     public void EveryFamily_NamesItsOwnEntry()
     {
@@ -195,10 +150,6 @@ public class EntityStorageKeyFactoryTests
         Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
     }
 
-    /// <summary>
-    /// Every scope has a key, so a member added later fails here rather than at the throw inside the factory -
-    /// which a request would reach first, as a fault in the middle of validating somebody's token.
-    /// </summary>
     [Fact]
     public void RevocationCutoffKey_CoversEveryScope()
     {
@@ -212,10 +163,6 @@ public class EntityStorageKeyFactoryTests
         Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
     }
 
-    /// <summary>
-    /// A scope the factory does not know is refused loudly. Reading it as any existing scope would silently
-    /// revoke the wrong principal.
-    /// </summary>
     [Fact]
     public void RevocationCutoffKey_RefusesAnUnknownScope()
     {
@@ -224,10 +171,7 @@ public class EntityStorageKeyFactoryTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Factory.RevocationCutoffKey(SingleIssuer.Tenant, unknown, "user_42"));
     }
 
-    /// <summary>
-    /// A key built from a credential carries a digest of it: the store's listings and its client's faults quote keys,
-    /// and must not hand out an authorization code, a CIBA request id, a device code or a user code.
-    /// </summary>
+    // The store's listings and its client's faults quote keys.
     [Fact]
     public void AKeyBuiltFromACredential_DoesNotCarryIt()
     {
@@ -248,11 +192,7 @@ public class EntityStorageKeyFactoryTests
         Assert.All(keys, key => Assert.DoesNotContain(credential, key, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>
-    /// Every node and every later version builds the same key for the same credential, which is what lets one of them
-    /// find the entry another wrote. Pinned to the digest itself, so a key that differed per process or changed its
-    /// spelling between versions fails here rather than in a cluster.
-    /// </summary>
+    // Every node and later version must build the same key to find the entry another wrote.
     [Theory]
     [InlineData(nameof(IEntityStorageKeyFactory.AuthorizedGrantKey), "Abblix.Oidc.Server:Grant:" + CredentialDigest)]
     [InlineData(nameof(IEntityStorageKeyFactory.BackChannelAuthenticationRequestKey), "Abblix.Oidc.Server:CIBA:" + CredentialDigest)]

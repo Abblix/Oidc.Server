@@ -106,10 +106,8 @@ public class UserInfoResponseFormatter(
             found.ClientInfo,
             ClientJwtEncryption.ForUserInfo(found.ClientInfo));
 
-        // RFC 6750 section 3.1, invalid_token: "The access token provided is expired, revoked, malformed, or invalid
-        // for other reasons". The token's client registered userinfo_encrypted_response_alg and has no key it can be
-        // encrypted to under it, so the token cannot be answered, and a response sent in the clear would ignore what the
-        // client registered
+        // RFC 6750 section 3.1 invalid_token: the client registered userinfo encryption but has no key for it, and a
+        // response in the clear would ignore that registration.
         if (formatted.TryGetFailure(out var refusal))
         {
             return FormatError(new OidcError(ErrorCodes.InvalidToken, refusal.ErrorDescription)

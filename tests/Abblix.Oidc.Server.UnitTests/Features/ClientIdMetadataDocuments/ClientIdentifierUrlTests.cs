@@ -13,10 +13,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// Which client identifiers are Client Identifier URLs the server fetches (draft-ietf-oauth-client-id-metadata-document
-/// section 3), read as the string the client sent.
-/// </summary>
 public class ClientIdentifierUrlTests
 {
     [Theory]
@@ -32,10 +28,7 @@ public class ClientIdentifierUrlTests
         Assert.True(ClientIdentifierUrl.IsWithheldFromRegistration(clientId));
     }
 
-    /// <summary>
-    /// Registration withholds every spelling of an https URL, not only the one a document is fetched under, so no
-    /// registration holds an id reading as a document's URL.
-    /// </summary>
+    // Every spelling, so no registration holds an id reading as a document's URL
     [Theory]
     [InlineData("HTTPS://client.example.com/metadata.json")]
     [InlineData("Https://client.example.com/metadata.json")]
@@ -104,10 +97,6 @@ public class ClientIdentifierUrlTests
         Assert.Null(url);
     }
 
-    /// <summary>
-    /// Section 10.7's exception reaches loopback as written, and nothing else of the special-purpose registries: not a
-    /// private network, not link-local, and not a mapped or NAT64 form of a loopback address.
-    /// </summary>
     [Theory]
     [InlineData("https://127.0.0.1/metadata.json", OutboundAddressRule.NoSpecialPurposeButLoopback, true)]
     [InlineData("https://127.0.0.2:8443/metadata.json", OutboundAddressRule.NoSpecialPurposeButLoopback, true)]

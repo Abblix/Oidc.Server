@@ -10,7 +10,7 @@ namespace Abblix.Jwt.ExternalKeys;
 /// <summary>
 /// The keys a ring has opened, held in memory for signing and decryption, and the answers read off them.
 /// </summary>
-/// <param name="schedule">The clock and the propagation window that decide which key produces.</param>
+/// <param name="schedule">The clock and the announcement period that decide which key produces.</param>
 internal sealed class HeldKeys(KeyRingSchedule schedule)
 {
     private volatile IReadOnlyList<OpenedKey> _keys = [];
@@ -26,7 +26,7 @@ internal sealed class HeldKeys(KeyRingSchedule schedule)
         => _keys
             .Where(opened => OpenedKey.Serves(opened.Key, usage))
             .ToArray()
-            .ProduceFirst(opened => opened.CreatedAt, schedule.Now, schedule.Propagation)
+            .ProduceFirst(opened => opened.CreatedAt, schedule.Now, schedule.Announcement)
             .Select(opened => opened.Key.Sanitize(includePrivateKeys));
 
     /// <inheritdoc cref="IKeyRing.NewestKeyCreatedAt" />

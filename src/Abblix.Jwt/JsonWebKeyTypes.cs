@@ -31,4 +31,7 @@ public static class JsonWebKeyTypes
 	/// usable with HS* signing, AES-GCM key wrap, and direct encryption (dir).
 	/// </summary>
 	public const string Octet = "oct";
+
+	/// <summary>Algorithm key pair (RFC 9964).</summary>
+	public const string AlgorithmKeyPair = "AKP";
 }

@@ -18,24 +18,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// End-to-end proof that the refresh_token grant runs every presented token through the real JWT
-/// validation gate (<c>RefreshTokenGrantHandler</c> → <c>AuthServiceJwtValidator</c> → the real
-/// signer) before it ever touches the token store: a tampered refresh token is rejected with
-/// <c>invalid_grant</c> however it was mutated. Covers the RFC 8725 attack matrix on the refresh-token
-/// path - alg-stripping (section 3.1), payload tampering (section 2.1), signature corruption, and segment-count
-/// confusion (RFC 7515 section 7.1) - which the handler's unit tests cannot exercise because they mock the
-/// validator. Each test obtains its own genuine refresh token and only ever submits a mutated copy, so
-/// the real token is never spent and no rotation/family state is disturbed.
-/// </summary>
+// Driven through the real validator: the mutations of RFC 8725 sections 2.1 and 3.1 and of RFC 7515 section 7.1.
+// Only mutated copies are submitted, so the genuine token is never spent and its rotation state is untouched.
 public class RefreshTokenTamperingTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// alg-stripping: rewrite the header 'alg' to 'none' and drop the signature.
-    /// The library validates it through IAuthServiceJwtValidator with ValidationOptions.Default,
-    /// which carries RequireValidSignedTokens, so the downgraded token is rejected at the JWT
-    /// gate and the grant fails with invalid_grant.
-    /// </summary>
     [Fact]
     public async Task AlgStrippedToNone_RefreshToken_IsRejected()
     {
@@ -50,11 +36,6 @@ public class RefreshTokenTamperingTests(TestFactory factory) : TestBase(factory)
         await AssertRefreshRejectedAsync(client, discovery, tampered);
     }
 
-    /// <summary>
-    /// Payload tampering: rewrite the subject (a privilege-escalation attempt) but keep the original
-    /// signature. The signature no longer covers the mutated payload, so verification fails and the
-    /// grant is rejected with invalid_grant.
-    /// </summary>
     [Fact]
     public async Task TamperedPayload_RefreshToken_IsRejected()
     {
@@ -68,10 +49,6 @@ public class RefreshTokenTamperingTests(TestFactory factory) : TestBase(factory)
         await AssertRefreshRejectedAsync(client, discovery, tampered);
     }
 
-    /// <summary>
-    /// Segment-count confusion: append a fourth segment to the genuine three-part JWS. The validator
-    /// rejects the 4-part string as malformed rather than stripping the junk and trusting the prefix.
-    /// </summary>
     [Fact]
     public async Task AppendedSegment_RefreshToken_IsRejected()
     {
@@ -80,10 +57,6 @@ public class RefreshTokenTamperingTests(TestFactory factory) : TestBase(factory)
         await AssertRefreshRejectedAsync(client, discovery, refreshToken + ".injected");
     }
 
-    /// <summary>
-    /// Signature corruption: flip the final signature character so it no longer verifies. The grant is
-    /// rejected with invalid_grant, proving the signature is actually checked on the refresh path.
-    /// </summary>
     [Fact]
     public async Task CorruptedSignature_RefreshToken_IsRejected()
     {
@@ -97,10 +70,6 @@ public class RefreshTokenTamperingTests(TestFactory factory) : TestBase(factory)
         await AssertRefreshRejectedAsync(client, discovery, tampered);
     }
 
-    /// <summary>
-    /// Obtains a genuine refresh token (confidential client, auth-code flow with <c>offline_access</c>)
-    /// via the shared helper, returning it together with the client and discovery document used to get it.
-    /// </summary>
     private async Task<(HttpClient Client, DiscoveryDocument Discovery, string RefreshToken)> ObtainGenuineRefreshTokenAsync()
     {
         var client = CreateClient();

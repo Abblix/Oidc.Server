@@ -12,10 +12,7 @@ using Xunit;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// Covers what only a built provider can answer: how many of each service a host actually ends up with, and whose
-/// registration wins. Both are invisible in the registration code and silent at runtime when wrong.
-/// </summary>
+// How many of each service a host ends up with, and whose registration wins, is silent at runtime when wrong.
 public class DiProbeTests
 {
     private static IServiceCollection Configure()
@@ -47,15 +44,12 @@ public class DiProbeTests
         var services = Configure();
         services.AddVaultCustodian(options => options.Address = new Uri("https://vault.test:8200"));
 
-        // Reached through the JWT layer's ring registration rather than the server's placement call: this
-        // package no longer depends on the server, and this is the path any other consumer takes.
         services
             .AddKeyRing(new MintedKeys { KeyEncryptionKeyName = "oidc-kek" })
             .PersistRingToVaultKeyValue();
 
-        // Both engines wire the transport, but it must land once: AddHttpClient appends, so a second wiring would
-        // stack a second token handler on every request. The token handler's single registration is that
-        // guarantee, and nothing at runtime would report a doubled one.
+        // AddHttpClient appends, so a second wiring of the transport would stack a second token handler on every
+        // request, and nothing at runtime would report it.
         Assert.Equal(1, services.Count(descriptor => descriptor.ServiceType == typeof(TokenHandler)));
 
         using var provider = services.BuildServiceProvider();
@@ -83,8 +77,6 @@ public class DiProbeTests
 
         using var provider = services.BuildServiceProvider();
 
-        // The library registers after the host here, and the host still keeps its own: the repo's DI rule holds
-        // regardless of call order.
         Assert.Same(custodian, provider.GetRequiredService<IKeyCustodian>());
     }
 }

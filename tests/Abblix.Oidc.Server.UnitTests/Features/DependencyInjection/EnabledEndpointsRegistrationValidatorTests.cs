@@ -21,11 +21,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DependencyInjection;
 
-/// <summary>
-/// Locks the startup cross-check between <see cref="OidcOptions.EnabledEndpoints"/> and the opt-in feature
-/// registrations: advertising an opt-in endpoint without calling its <c>AddX()</c> must fail fast at options
-/// resolution (naming the endpoint) rather than 500 on every request to the unregistered handler.
-/// </summary>
+// An advertised endpoint whose handler is not registered would answer 500 on every request
 public class EnabledEndpointsRegistrationValidatorTests
 {
     [Fact]

@@ -27,13 +27,11 @@ public class PushModeValidator : IBackChannelAuthenticationContextValidator
     /// <returns>An error if validation fails, null if successful.</returns>
     public Task<OidcError?> ValidateAsync(TenantDefinition tenant, BackChannelAuthenticationValidationContext context)
     {
-        // Only validate if client is configured for push mode
         if (context.ClientInfo.BackChannelTokenDeliveryMode != BackchannelTokenDeliveryModes.Push)
             return Task.FromResult<OidcError?>(null);
 
-        // Push mode requires backchannel_client_notification_endpoint to be registered
-        // The client has authenticated, so its registration rather than its credentials is at fault: CIBA Core 1.0
-        // section 13, unauthorized_client, not invalid_client, whose 401 would challenge credentials that worked.
+        // The client has authenticated, so its registration is at fault: unauthorized_client (CIBA Core 1.0 section
+        // 13), not invalid_client, whose 401 would challenge credentials that worked.
         if (context.ClientInfo.BackChannelClientNotificationEndpoint == null)
         {
             return Task.FromResult<OidcError?>(new OidcError(
@@ -41,11 +39,8 @@ public class PushModeValidator : IBackChannelAuthenticationContextValidator
                 "The client is not configured with a backchannel_client_notification_endpoint"));
         }
 
-        // CIBA Core 1.0 Section 9 states both rules in one sentence: "It MUST be an HTTPS URL and
-        // Communication with the Client Notification Endpoint MUST utilize TLS." Only the first is a
-        // property of the registered value and checkable here; the second is the transport the host
-        // establishes when it calls the endpoint. Section 10.3.1 is about what is delivered and says
-        // nothing about the scheme.
+        // CIBA Core 1.0 section 9 requires HTTPS and TLS; only the scheme is checkable here, TLS is the host's
+        // transport.
         if (!string.Equals(
             context.ClientInfo.BackChannelClientNotificationEndpoint.Scheme,
             Uri.UriSchemeHttps,

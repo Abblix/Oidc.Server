@@ -10,11 +10,7 @@ using Abblix.SharedSignals.Transmitter;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// An identity whose issuer the test changes between calls, the way a host answering as one issuer per tenant
-/// changes it between requests.
-/// </summary>
-/// <param name="issuer">The issuer it answers with until the test changes it.</param>
+// A host answering as one issuer per tenant changes its issuer between requests.
 internal sealed class SwitchableTransmitterIdentity(string issuer) : ITransmitterIdentity
 {
     public string Issuer { get; set; } = issuer;

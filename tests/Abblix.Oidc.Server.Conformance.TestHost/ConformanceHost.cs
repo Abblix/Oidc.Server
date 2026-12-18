@@ -23,26 +23,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// The server the OpenID Foundation conformance suite is pointed at, apart from its transport adapter: its listeners,
-/// its tenant and clients, the features the plans exercise, and the pages the server leaves to its host.
-/// </summary>
-/// <remarks>
-/// The host runs as a container on the suite's own Docker network, so the suite's browser and its back channel reach
-/// it by one name, and it reaches the suite by the name the suite writes into every URL it hands out.
-/// conformance/run.ps1 drives a run. The OpenID Connect plans register their clients with the suite as they go; the
-/// FAPI and CIBA plans authenticate as static clients, which the host mints at startup with their keys and
-/// certificates and writes the suite's configuration for (<see cref="FapiPlanFamily"/>).
-/// </remarks>
+// The host runs on the suite's Docker network: the suite reaches it by one name, and it reaches the suite by
+// the name the suite writes into every URL it hands out.
 public static class ConformanceHost
 {
-    /// <summary>
-    /// Configures everything but the transport adapter, which registers the server through
-    /// <paramref name="addOidcServices"/>.
-    /// </summary>
-    /// <param name="builder">The host's application builder.</param>
-    /// <param name="addOidcServices">The adapter's <c>AddOidcServices</c>, called with the server's options.</param>
-    /// <returns>The pages the host serves itself, mapped once the application is built.</returns>
     public static async Task<ConformancePages> ConfigureAsync(
         WebApplicationBuilder builder,
         Action<Action<OidcOptions>> addOidcServices)
@@ -79,7 +63,6 @@ public static class ConformanceHost
             .Select(family => family.Declare(issuer, mtlsBase, suite, userEmail))
             .ToArray();
 
-        // The run script names a directory for the configurations of the plans run with static clients
         if (settings["PlanConfigurations"] is { Length: > 0 } planConfigurations)
         {
             await PlanConfigurationFiles.WriteAsync(
@@ -98,9 +81,8 @@ public static class ConformanceHost
         services.Decorate<IAuthServiceKeysProvider, RotatingSigningKeys>();
         services.Decorate<IUserConsentsProvider, RefusedAuthorizations>();
 
-        // Every client the suite registers keeps its key set, request objects and logout endpoints on the suite's
-        // host, which sits at a private address on this network: name that one destination instead of lifting the
-        // refusal
+        // The suite's key sets, request objects and logout endpoints sit at a private address on this network:
+        // name that one destination instead of lifting the refusal.
         services.Configure<SecureHttpFetchOptions>(fetch => fetch.AllowedDestinations = [suite]);
         services.TrustSuiteCertificate(suite.Host);
 

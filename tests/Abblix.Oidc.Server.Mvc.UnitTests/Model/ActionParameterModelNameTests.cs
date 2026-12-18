@@ -14,13 +14,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Model;
 
-/// <summary>
-/// Every model a library action reads from the request carries a model name of its own. Without one MVC
-/// reads the model's fields under the action parameter's name whenever the request carries a field of that name, so
-/// a client's unrecognized field <c>tokenRequest</c> would hide <c>grant_type</c>, and RFC 6749 section 3.2 says "The
-/// authorization server MUST ignore unrecognized request parameters". The end-to-end rows prove it for the actions
-/// that exist; this holds it for an action added later.
-/// </summary>
+// Without a model name MVC reads fields under the parameter's name, so a stray "tokenRequest" field would hide
+// grant_type. RFC 6749 section 3.2: "MUST ignore unrecognized request parameters".
 public class ActionParameterModelNameTests
 {
     [Fact]

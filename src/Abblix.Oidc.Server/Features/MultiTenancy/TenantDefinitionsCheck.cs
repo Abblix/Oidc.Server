@@ -91,9 +91,8 @@ public sealed class TenantDefinitionsCheck : ITenantsCheck
                 $"The mutual-TLS address '{tenant.MtlsBaseUri}' of tenant '{tenant.Id}' must be an absolute " +
                 "https URL with no path, query or fragment: its aliases keep the tenant's issuer path."));
 
-        // Compared as a request is resolved - host in one spelling, path without a trailing slash, scheme and
-        // port left out - since two addresses equal on those would claim the same requests; a tenant's mutual-TLS
-        // host under its issuer path is one of its addresses too.
+        // Compared as a request resolves (one host spelling, no trailing slash, scheme or port), since equal addresses
+        // would claim the same requests; a mutual-TLS host under the issuer path counts.
         failures.AddRange(
             from tenant in tenants
             where IsIssuer(tenant.Issuer) && (tenant.MtlsBaseUri is null || IsMtlsHost(tenant.MtlsBaseUri))

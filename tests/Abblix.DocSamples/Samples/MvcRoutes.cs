@@ -15,9 +15,6 @@ using Abblix.Oidc.Server.Mvc;
 
 namespace Abblix.DocSamples.Samples;
 
-/// <summary>
-/// The compiled copy of the MVC README sample that moves an endpoint and mounts the library's routes under a prefix.
-/// </summary>
 internal static class MvcRoutesSample
 {
     internal static void Configure(WebApplicationBuilder builder, WebApplication app)

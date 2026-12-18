@@ -13,17 +13,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.UriValidation;
 
-/// <summary>
-/// Unit tests for <see cref="CompositeUriValidator"/> verifying composite pattern for URI validation.
-/// Tests the ability to validate URIs against multiple registered redirect URIs,
-/// supporting scenarios where clients have multiple valid callback endpoints.
-/// </summary>
 public class CompositeUriValidatorTests
 {
-    /// <summary>
-    /// Verifies that a composite validator with a single validator works correctly for matching URIs.
-    /// Basic test ensuring the composite pattern doesn't break single validator functionality.
-    /// </summary>
     [Fact]
     public void Composite_WithSingleValidator_MatchingUri_ReturnsTrue()
     {
@@ -35,10 +26,6 @@ public class CompositeUriValidatorTests
         Assert.True(result);
     }
 
-    /// <summary>
-    /// Verifies that matching the first registered URI returns true.
-    /// Tests early-exit optimization where validation stops after first match.
-    /// </summary>
     [Fact]
     public void Composite_WithMultipleValidators_MatchingFirstUri_ReturnsTrue()
     {
@@ -53,10 +40,6 @@ public class CompositeUriValidatorTests
         Assert.True(result);
     }
 
-    /// <summary>
-    /// Verifies that matching a non-first registered URI returns true.
-    /// Ensures all validators in the chain are checked until a match is found.
-    /// </summary>
     [Fact]
     public void Composite_WithMultipleValidators_MatchingSecondUri_ReturnsTrue()
     {
@@ -71,10 +54,6 @@ public class CompositeUriValidatorTests
         Assert.True(result);
     }
 
-    /// <summary>
-    /// Verifies that when no registered URI matches, validation returns false.
-    /// Critical security check ensuring unregistered URIs are rejected.
-    /// </summary>
     [Fact]
     public void Composite_WithMultipleValidators_NoMatch_ReturnsFalse()
     {
@@ -89,10 +68,6 @@ public class CompositeUriValidatorTests
         Assert.False(result);
     }
 
-    /// <summary>
-    /// Verifies that composite validators scale correctly with many registered URIs.
-    /// Tests scenarios where clients have multiple callback endpoints (e.g., multi-tenant apps).
-    /// </summary>
     [Fact]
     public void Composite_WithManyValidators_MatchingAny_ReturnsTrue()
     {
@@ -110,10 +85,6 @@ public class CompositeUriValidatorTests
         Assert.True(result);
     }
 
-    /// <summary>
-    /// Verifies that validators can handle multiple hosts/domains.
-    /// Supports scenarios like multi-domain applications or separate dev/staging/production endpoints.
-    /// </summary>
     [Fact]
     public void Composite_WithDifferentHosts_MatchesCorrectly()
     {
@@ -129,10 +100,6 @@ public class CompositeUriValidatorTests
         Assert.False(validator.IsValid(new Uri("https://app4.example.com/callback")));
     }
 
-    /// <summary>
-    /// Verifies that validators can handle multiple URI schemes (https, http, custom).
-    /// Supports web apps, local development, and mobile app deep linking scenarios.
-    /// </summary>
     [Fact]
     public void Composite_WithDifferentSchemes_MatchesCorrectly()
     {
@@ -148,10 +115,6 @@ public class CompositeUriValidatorTests
         Assert.False(validator.IsValid(new Uri("ftp://example.com/callback")));
     }
 
-    /// <summary>
-    /// Verifies that validators with different query/fragment handling configurations work together.
-    /// Tests complex scenarios where some URIs accept query parameters and others don't.
-    /// </summary>
     [Fact]
     public void Composite_WithMixedIgnoreQueryFragment_MatchesCorrectly()
     {
@@ -165,10 +128,6 @@ public class CompositeUriValidatorTests
         Assert.False(validator.IsValid(new Uri("https://example.com/callback2?query=value")));
     }
 
-    /// <summary>
-    /// Verifies that a composite validator with no registered validators rejects all URIs.
-    /// Edge case handling for empty validator lists.
-    /// </summary>
     [Fact]
     public void Composite_EmptyValidatorList_ReturnsFalse()
     {
@@ -180,10 +139,6 @@ public class CompositeUriValidatorTests
         Assert.False(result);
     }
 
-    /// <summary>
-    /// Verifies that localhost (development) and production URIs can coexist.
-    /// Common real-world scenario supporting both local testing and deployed environments.
-    /// </summary>
     [Fact]
     public void Composite_WithLocalhostAndProduction_MatchesBoth()
     {

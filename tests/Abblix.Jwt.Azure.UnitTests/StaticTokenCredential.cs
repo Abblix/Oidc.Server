@@ -10,10 +10,7 @@ using Azure.Core;
 
 namespace Abblix.Jwt.Azure.UnitTests;
 
-/// <summary>
-/// Credential that returns a fixed token without any network call, so the Azure SDK's authentication pipeline
-/// never reaches Entra ID during a test.
-/// </summary>
+// Keeps the Azure SDK's authentication pipeline from reaching Entra ID.
 internal sealed class StaticTokenCredential : TokenCredential
 {
     public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken)

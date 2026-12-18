@@ -18,14 +18,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// A client authenticating with <c>client_secret_jwt</c> (OpenID Connect Core section 9) signs its
-/// assertion with the client secret as the HMAC key. Per RFC 7518 section 3.2 an HS256 key must be at
-/// least 32 bytes, and the JWT layer enforces that floor. This locks the default DCR-issued secret
-/// length to a value whose UTF-8 encoding is usable as an HS256 key, so a client that received a
-/// default secret can actually authenticate with it - the mismatch that the mocked
-/// <c>ClientSecretJwtAuthenticator</c> unit tests could not surface.
-/// </summary>
+// RFC 7518 section 3.2: an HS256 key is at least 32 bytes, so a default client secret must be that long to sign a
+// client_secret_jwt assertion
 public class ClientSecretHmacKeyLengthTests
 {
     private static readonly IServiceProvider Jwt = BuildJwtServices();
@@ -39,11 +33,6 @@ public class ClientSecretHmacKeyLengthTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// The default client secret, encoded to UTF-8 as an HMAC key, must satisfy the RFC 7518 section 3.2
-    /// HS256 floor (32 bytes). A shorter default (as before, 16 characters) leaves every
-    /// default-secret client unable to use HS256 client_secret_jwt at all.
-    /// </summary>
     [Fact]
     public void DefaultSecret_UsableAsHs256Key()
     {
@@ -53,11 +42,6 @@ public class ClientSecretHmacKeyLengthTests
             $"Default client secret is {Encoding.UTF8.GetBytes(secret).Length} bytes, below the 32-byte HS256 key floor.");
     }
 
-    /// <summary>
-    /// End to end through the real JWT stack: a client_secret_jwt assertion signed with a
-    /// default-length secret as its HS256 key must both sign and verify. With a below-floor secret
-    /// the signer rejects the key, so a default-secret client cannot produce a usable assertion.
-    /// </summary>
     [Fact]
     public async Task DefaultSecret_SignsAndVerifiesHs256Assertion()
     {

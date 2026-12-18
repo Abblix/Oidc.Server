@@ -33,10 +33,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="SoftwareStatementValidator"/> verifying software statement
-/// validation per RFC 7591 Section 2.3.
-/// </summary>
+// RFC 7591 section 2.3 defines the software statement
 public class SoftwareStatementValidatorTests
 {
     private readonly OidcOptions _oidcOptions = new();
@@ -76,11 +73,8 @@ public class SoftwareStatementValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// A required statement not sent is a missing metadata value, not a statement presented: RFC 7591 section 3.2.2
-    /// defines invalid_software_statement as "The software statement presented is invalid", and invalid_client_metadata
-    /// as "The value of one of the client metadata fields is invalid and the server has rejected this request".
-    /// </summary>
+    // A required statement not sent is a missing value, not a presented one: RFC 7591 section 3.2.2 keeps
+    // invalid_software_statement for "The software statement presented is invalid"
     [Fact]
     public async Task ValidateAsync_WithNoSoftwareStatement_WhenRequired_ShouldReturnError()
     {
@@ -92,10 +86,8 @@ public class SoftwareStatementValidatorTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
     }
 
-    /// <summary>
-    /// A server trusting no issuer approves no statement: RFC 7591 section 3.2.2, unapproved_software_statement, "The
-    /// software statement presented is not approved for use by this authorization server".
-    /// </summary>
+    // RFC 7591 section 3.2.2, unapproved_software_statement: "The software statement presented is not approved for
+    // use by this authorization server", and a server trusting no issuer approves none
     [Fact]
     public async Task ValidateAsync_WithSoftwareStatement_WhenNoTrustedIssuers_ShouldReturnError()
     {
@@ -108,12 +100,8 @@ public class SoftwareStatementValidatorTests
         Assert.Contains("No trusted issuers", result.ErrorDescription);
     }
 
-    /// <summary>
-    /// A statement of an issuer the server does not trust, or of one of its own tenants, is not approved for use by
-    /// this server (RFC 7591 section 3.2.2, unapproved_software_statement), whichever check of the validator asked
-    /// first: the keys are resolved for the issuer before its signature is verified, the issuer is judged after.
-    /// A trusted issuer's statement whose signature fails is invalid (invalid_software_statement), the control.
-    /// </summary>
+    // Keys are resolved for the issuer before the signature is verified and the issuer is judged after, so an
+    // untrusted or own-tenant issuer is unapproved (RFC 7591 section 3.2.2) whichever check runs first
     [Theory]
     [InlineData("https://untrusted-issuer.example.com", true, ErrorCodes.UnapprovedSoftwareStatement)]
     [InlineData("https://untrusted-issuer.example.com", false, ErrorCodes.UnapprovedSoftwareStatement)]
@@ -159,10 +147,7 @@ public class SoftwareStatementValidatorTests
         Assert.Equal(expected, result.Error);
     }
 
-    /// <summary>
-    /// The key lookup is asked again when the statement names a kid the first answer lacked: an issuer refused at the
-    /// first lookup is not judged, nor recorded as untrusted, a second time.
-    /// </summary>
+    // The key lookup runs again for a kid the first answer lacked, and the issuer must not be judged or logged twice
     [Fact]
     public async Task AnUntrustedIssuer_IsJudgedOnce_WhenItsKeysAreAskedAgain()
     {
@@ -252,11 +237,8 @@ public class SoftwareStatementValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// A statement whose issuer is a tenant this server serves is refused even when the settings trust that issuer,
-    /// since nothing this server records about its own tokens is read for a statement and a revoked one would pass;
-    /// another trusted issuer is accepted.
-    /// </summary>
+    // Nothing this server records about its own tokens is read for a statement, so a tenant's revoked token would
+    // pass as one: its own issuers are refused even where trusted
     [Fact]
     public async Task AnIssuerThatIsATenantOfThisServer_IsRefused_EvenWhereTrusted()
     {
@@ -283,10 +265,6 @@ public class SoftwareStatementValidatorTests
         Assert.True(await validateIssuer("https://trusted-issuer.example.com"));
     }
 
-    /// <summary>
-    /// The keys read again on an unfamiliar kid are the trusted issuer's, fetched past the copy held, while the keys
-    /// first returned come from the copy.
-    /// </summary>
     [Fact]
     public async Task TheTrustedIssuersKeys_AreReadPastTheCopyOnlyForTheRefetch()
     {
@@ -312,10 +290,7 @@ public class SoftwareStatementValidatorTests
         _secureFetcher.Verify(f => f.FetchAsync<JsonWebKeySet>(jwksUri, true), Times.Once);
     }
 
-    /// <summary>
-    /// A signed JWT of another kind this server names, such as an access token of a trusted issuer, is refused as a
-    /// software statement rather than read as one (RFC 8725 Section 3.11).
-    /// </summary>
+    // Explicit typing (RFC 8725 section 3.11): a signed JWT of another kind is not read as a software statement
     [Theory]
     [InlineData(JsonWebTokenTypes.AccessToken)]
     [InlineData(JwtTypes.RegistrationAccessToken)]
@@ -439,11 +414,8 @@ public class SoftwareStatementValidatorTests
         Assert.Equal(ErrorCodes.UnapprovedSoftwareStatement, result.Error);
     }
 
-    /// <summary>
-    /// A software statement is a JWS this server processes, so at a tenant held to FAPI 1.0 Advanced it is accepted only
-    /// under the algorithms Part 2 section 8.6 names, as a JWT bearer assertion is; a tenant held to no profile names no
-    /// list.
-    /// </summary>
+    // A software statement is a JWS this server processes, so at a tenant held to FAPI 1.0 Advanced it is bound by
+    // the algorithms of Part 2 section 8.6
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, true)]
     [InlineData(ClientSecurityProfile.None, false)]
@@ -468,10 +440,7 @@ public class SoftwareStatementValidatorTests
             Assert.Null(captured!.AllowedSigningAlgorithms);
     }
 
-    /// <summary>
-    /// An update is judged under the profile the stored client is held to: the software statement of a client held to
-    /// FAPI 1.0 Advanced at a tenant held to none is accepted only under the algorithms that profile names.
-    /// </summary>
+    // An update is judged under the profile the stored client is held to, not the tenant's
     [Fact]
     public async Task AnUpdatesSignatureAlgorithms_AreTheStoredClientsOwnProfiles()
     {
@@ -498,10 +467,6 @@ public class SoftwareStatementValidatorTests
         Assert.Equal([SigningAlgorithms.ES256, SigningAlgorithms.PS256], captured!.AllowedSigningAlgorithms!.Order());
     }
 
-    /// <summary>
-    /// Trusts one issuer and has the JWT validator accept <c>eyJ.valid.jwt</c> as a statement carrying
-    /// <paramref name="claims"/>.
-    /// </summary>
     private void AcceptStatement(JsonObject claims)
     {
         _oidcOptions.SoftwareStatement.TrustedIssuers =
@@ -513,11 +478,8 @@ public class SoftwareStatementValidatorTests
             .ReturnsAsync(new JsonWebToken { Payload = new JsonWebTokenPayload(claims) });
     }
 
-    /// <summary>
-    /// RFC 7591 section 3.1.1: "client metadata values conveyed in the software statement MUST take precedence over
-    /// those conveyed using plain JSON elements", so a member both carry is the statement's in what the pipeline
-    /// leaves, and a member only the body carries stays the body's.
-    /// </summary>
+    // RFC 7591 section 3.1.1: "client metadata values conveyed in the software statement MUST take precedence over
+    // those conveyed using plain JSON elements"
     [Fact]
     public async Task AMemberTheStatementCarries_OverridesTheBodys()
     {
@@ -542,10 +504,6 @@ public class SoftwareStatementValidatorTests
         Assert.Equal("eyJ.valid.jwt", context.Request.SoftwareStatement);
     }
 
-    /// <summary>
-    /// A member the statement names is the statement's whatever its value, so an explicit null clears what the body
-    /// gave for it.
-    /// </summary>
     [Fact]
     public async Task AnExplicitNullTheStatementCarries_ClearsTheBodysValue()
     {
@@ -562,10 +520,7 @@ public class SoftwareStatementValidatorTests
         Assert.Null(context.Request.LogoUri);
     }
 
-    /// <summary>
-    /// A member only the statement carries becomes the client's metadata, a stated <c>offline_access</c> among them,
-    /// whose absence the request tells apart from its default.
-    /// </summary>
+    // offline_access is included because the request tells its absence apart from its default
     [Fact]
     public async Task AMemberOnlyTheStatementCarries_BecomesTheClientsMetadata()
     {
@@ -586,11 +541,8 @@ public class SoftwareStatementValidatorTests
         Assert.Equal([TestConstants.DefaultRedirectUri], context.Request.RedirectUris!);
     }
 
-    /// <summary>
-    /// A statement carries client metadata, not the values the server issues or the request names: its
-    /// <c>client_id</c>, <c>client_secret</c> and <c>software_statement</c> claims leave the request's as they are,
-    /// and its JWT claims are not taken for metadata the server does not model.
-    /// </summary>
+    // Values the server issues and JWT claims are not client metadata, so the statement's client_id, client_secret,
+    // software_statement, iss and iat leave the request alone
     [Fact]
     public async Task TheStatementsNonMetadataClaims_LeaveTheRequestAsItIs()
     {
@@ -619,10 +571,7 @@ public class SoftwareStatementValidatorTests
         Assert.Equal("gold", context.Request.AdditionalMembers[VendorTier].GetString());
     }
 
-    /// <summary>
-    /// A metadata member the server does not model is the statement's too where both carry it, so an extension
-    /// reading it reads the value the statement gives.
-    /// </summary>
+    // An unmodeled member follows the statement too, so an extension reading it gets the statement's value
     [Fact]
     public async Task AnUnmodelledMemberTheStatementCarries_OverridesTheBodys()
     {
@@ -644,10 +593,7 @@ public class SoftwareStatementValidatorTests
         Assert.Equal("eu", context.Request.AdditionalMembers[VendorRegion].GetString());
     }
 
-    /// <summary>
-    /// A claim whose value is not of its member's type is a statement that does not read as client metadata:
-    /// RFC 7591 section 3.2.2 names invalid_software_statement for "The software statement presented is invalid".
-    /// </summary>
+    // A claim not matching its member's type makes the statement invalid (RFC 7591 section 3.2.2)
     [Fact]
     public async Task AClaimOfTheWrongType_IsAnInvalidStatement()
     {
@@ -663,11 +609,8 @@ public class SoftwareStatementValidatorTests
         Assert.Equal([TestConstants.DefaultRedirectUri], context.Request.RedirectUris!);
     }
 
-    /// <summary>
-    /// The values the statement a client registered with fixed stay its own through an RFC 7592 update: the statement
-    /// is laid over the update body last, over the metadata of a statement the update itself presents too, and a
-    /// member the registered statement does not name stays the update's.
-    /// </summary>
+    // The statement a client registered with fixes its values through an RFC 7592 update: it is laid over the
+    // update body last, even over a statement the update presents
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -702,9 +645,6 @@ public class SoftwareStatementValidatorTests
             context.Request.LogoUri);
     }
 
-    /// <summary>
-    /// A new registration is not an update of anything stored, so no stored statement is laid over it.
-    /// </summary>
     [Fact]
     public async Task ARegistration_TakesNoStoredStatement()
     {

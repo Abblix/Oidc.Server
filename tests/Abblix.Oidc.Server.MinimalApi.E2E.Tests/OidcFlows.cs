@@ -19,11 +19,6 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// Shared flow helpers for driving the Minimal API test host as a non-interactive RP: discovery, PKCE, form posts,
-/// PAR, /authorize (query or PAR), code exchange, dynamic client registration and JWT decoding. Centralised so each
-/// scenario file reads as a sequence of intent, not HTTP plumbing.
-/// </summary>
 internal static class OidcFlows
 {
     public static async Task<JsonObject> FetchDiscoveryAsync(this HttpClient client, string prefix = "")
@@ -61,16 +56,13 @@ internal static class OidcFlows
 
     public static string Endpoint(JsonObject discovery, string key) => discovery[key]!.GetValue<string>();
 
-    /// <summary>Builds <paramref name="baseUrl"/> with a query string, preserving repeated keys (e.g. multiple
-    /// <c>resource</c> values) so the generated <c>Uri[]</c> binding can be exercised.</summary>
+    // Repeated keys are preserved, so the generated Uri[] binding can be exercised.
     public static string BuildQuery(string baseUrl, IEnumerable<KeyValuePair<string, string>> query)
     {
         var pairs = query.Select(kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}");
         return $"{baseUrl}?{string.Join('&', pairs)}";
     }
 
-    /// <summary>Drives a GET /authorize and returns the value of a callback query parameter (e.g. <c>code</c> or
-    /// <c>response</c>), asserting the server redirected back to the client.</summary>
     public static async Task<string> AuthorizeGetCallbackAsync(
         this HttpClient client,
         string authorizeEndpoint,
@@ -87,7 +79,6 @@ internal static class OidcFlows
             ?? throw new InvalidOperationException($"No '{param}' in callback: {location}");
     }
 
-    /// <summary>Pushes an authorization request (RFC 9126) and returns the issued <c>request_uri</c>.</summary>
     public static async Task<string> PushAuthorizationRequestAsync(
         this HttpClient client,
         JsonObject discovery,
@@ -98,11 +89,7 @@ internal static class OidcFlows
         return par[PushedAuthorizationResponse.Parameters.RequestUri]!.GetValue<string>();
     }
 
-    /// <summary>
-    /// Drives the full PAR -> /authorize -> /token code flow for the given client and returns the token response.
-    /// The auto-auth / auto-consent stubs make /authorize a non-interactive redirect carrying the code. Extra
-    /// authorize parameters (e.g. RAR <c>authorization_details</c> or a <c>resource</c>) are merged into the PAR form.
-    /// </summary>
+    // The host's auto-authentication and auto-consent stubs make /authorize redirect back with a code.
     public static async Task<JsonObject> AuthCodeTokensViaParAsync(
         this HttpClient client,
         JsonObject discovery,
@@ -138,7 +125,6 @@ internal static class OidcFlows
         return await client.ExchangeCodeAsync(discovery, code, verifier, clientId, clientSecret);
     }
 
-    /// <summary>Exchanges an authorization code for tokens at the token endpoint.</summary>
     public static async Task<JsonObject> ExchangeCodeAsync(
         this HttpClient client,
         JsonObject discovery,

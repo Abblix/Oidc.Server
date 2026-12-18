@@ -14,12 +14,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Tests for ECDH-ES key agreement (RFC 7518 Section 4.6). The canonical Appendix C example pins
-/// the Concat KDF byte-exact (OtherInfo layout, round counter, truncation), JWE round-trips cover
-/// Direct Key Agreement and the RFC 3394 key-wrapping variants across all NIST curves, and the
-/// negative tests exercise the header validation the spec mandates.
-/// </summary>
 public class EcdhEsKeyAgreementTests
 {
 	private static readonly IServiceProvider ServiceProvider = CreateServiceProvider();
@@ -33,9 +27,7 @@ public class EcdhEsKeyAgreementTests
 		return services.BuildServiceProvider();
 	}
 
-	/// <summary>
-	/// The consumer's (Bob's) static P-256 key from RFC 7518 Appendix C, private part included.
-	/// </summary>
+	// Bob's static key from RFC 7518 Appendix C, private part included.
 	private static EllipticCurveJsonWebKey CreateAppendixCRecipientKey() => new()
 	{
 		KeyId = "bob",
@@ -45,10 +37,7 @@ public class EcdhEsKeyAgreementTests
 		PrivateKey = Base64Url.DecodeFromChars("VEmDZpDXXK8p8N0Cndsxs924q6nS1RXFASRl6BfUqdw"),
 	};
 
-	/// <summary>
-	/// The JWE header of RFC 7518 Appendix C: ECDH-ES Direct Key Agreement for A128GCM with
-	/// Alice's ephemeral public key as 'epk', apu = base64url("Alice"), apv = base64url("Bob").
-	/// </summary>
+	// The JWE header of RFC 7518 Appendix C: Alice's ephemeral key, apu "Alice", apv "Bob".
 	private static JsonWebTokenHeader CreateAppendixCHeader() => new(new JsonObject
 	{
 		[JwtClaimTypes.Algorithm] = EncryptionAlgorithms.KeyManagement.EcdhEs,
@@ -64,13 +53,7 @@ public class EcdhEsKeyAgreementTests
 		},
 	});
 
-	/// <summary>
-	/// RFC 7518 Appendix C, the canonical worked ECDH-ES example: deriving with Bob's private key
-	/// and Alice's ephemeral public key must yield exactly the 128-bit CEK the appendix lists.
-	/// This known-answer test pins the whole Concat KDF construction - the length-prefixed
-	/// AlgorithmID/PartyUInfo/PartyVInfo, the SuppPubInfo bit length, the round counter and the
-	/// hash-output truncation.
-	/// </summary>
+	// The RFC 7518 Appendix C worked example pins the whole Concat KDF against the CEK it lists.
 	[Fact]
 	public void TryDecryptKey_Rfc7518AppendixC_DerivesExpectedCek()
 	{
@@ -83,10 +66,7 @@ public class EcdhEsKeyAgreementTests
 		Assert.Equal("VqqN6vgjbSBcIijNcacQGg", Base64Url.EncodeToString(contentEncryptionKey));
 	}
 
-	/// <summary>
-	/// RFC 7518 section 4.6: in Direct Key Agreement mode the JWE Encrypted Key is the empty octet
-	/// sequence - a non-empty value signals a malformed or tampered token and must be rejected.
-	/// </summary>
+	// RFC 7518 section 4.6: in Direct Key Agreement the JWE Encrypted Key is the empty octet sequence.
 	[Fact]
 	public void TryDecryptKey_DirectModeWithNonEmptyEncryptedKey_Fails()
 	{
@@ -99,10 +79,8 @@ public class EcdhEsKeyAgreementTests
 		Assert.Null(contentEncryptionKey);
 	}
 
-	/// <summary>
-	/// 'apu' and 'epk' come from the token, so a malformed one is a refusal of it rather than a fault: RFC 7516
-	/// section 11.5 has the caller answer it like any key that does not open.
-	/// </summary>
+	// apu and epk come from the token, so a malformed one is a refusal, answered like any key that does
+	// not open (RFC 7516 section 11.5).
 	[Theory]
 	[InlineData(ExternalKeyDecryptorTests.MalformedAgreementPartyUInfo)]
 	[InlineData(ExternalKeyDecryptorTests.MalformedEphemeralKey)]
@@ -116,10 +94,7 @@ public class EcdhEsKeyAgreementTests
 		Assert.False(encryptor.TryDecryptKey(header, CreateAppendixCRecipientKey(), [], out _));
 	}
 
-	/// <summary>
-	/// RFC 7518 section 4.6.2: when both PartyUInfo and PartyVInfo are present they must be distinct -
-	/// equal values collapse the producer and recipient identities the KDF is meant to bind.
-	/// </summary>
+	// RFC 7518 section 4.6.2: apu and apv must differ when both are present.
 	[Fact]
 	public void TryDecryptKey_EqualApuAndApv_Fails()
 	{
@@ -143,11 +118,7 @@ public class EcdhEsKeyAgreementTests
 		Assert.False(encryptor.TryDecryptKey(header, CreateAppendixCRecipientKey(), [], out _));
 	}
 
-	/// <summary>
-	/// An ephemeral key on a curve different from the recipient key's makes the agreement
-	/// meaningless (and is the classic invalid-curve attack shape) - it must be rejected
-	/// before any computation.
-	/// </summary>
+	// A different curve is the invalid-curve attack shape, refused before any computation.
 	[Fact]
 	public void TryDecryptKey_EphemeralKeyOnDifferentCurve_Fails()
 	{
@@ -161,11 +132,7 @@ public class EcdhEsKeyAgreementTests
 		Assert.False(encryptor.TryDecryptKey(header, CreateAppendixCRecipientKey(), [], out _));
 	}
 
-	/// <summary>
-	/// Tampered ephemeral coordinates produce a point that is not on the curve; the platform
-	/// rejects it during import and no key material may come back. Accepting such a point would
-	/// open the invalid-curve attack on the recipient's static private key.
-	/// </summary>
+	// Accepting a point off the curve would open the invalid-curve attack on the static private key.
 	[Fact]
 	public void TryDecryptKey_TamperedEphemeralCoordinates_Fails()
 	{
@@ -180,11 +147,6 @@ public class EcdhEsKeyAgreementTests
 		Assert.False(encryptor.TryDecryptKey(header, CreateAppendixCRecipientKey(), [], out _));
 	}
 
-	/// <summary>
-	/// The encryption side must generate a fresh ephemeral key on the recipient's curve, publish
-	/// it as 'epk' with public members only, and derive a CEK the recipient can re-derive from
-	/// that header - the round-trip at the encryptor level, independent of content encryption.
-	/// </summary>
 	[Fact]
 	public void GenerateContentEncryptionKey_DirectMode_PublishesEpkAndDerivesRecoverableCek()
 	{
@@ -197,11 +159,9 @@ public class EcdhEsKeyAgreementTests
 
 		var encryptor = new EcdhEsKeyEncryptor(EncryptionAlgorithms.KeyManagement.EcdhEs, ServiceProvider);
 
-		// Act: encryption-side derivation
 		var contentEncryptionKey = encryptor.GenerateContentEncryptionKey(header, recipientKey, 32);
 		var encryptedKey = encryptor.EncryptKey(header, recipientKey, contentEncryptionKey);
 
-		// Assert: 'epk' carries a public-only EC key on the recipient's curve; encrypted key is empty
 		Assert.Empty(encryptedKey);
 		Assert.True(header.TryReadEphemeralPublicKey(out var epk));
 		var ephemeralKey = Assert.IsType<EllipticCurveJsonWebKey>(epk);
@@ -213,16 +173,11 @@ public class EcdhEsKeyAgreementTests
 			["crv", "kty", "x", "y"],
 			((JsonObject)header.Json[JwtClaimTypes.EphemeralPublicKey]!).Select(member => member.Key).Order());
 
-		// Assert: the recipient re-derives exactly the same CEK from the published header
 		Assert.True(encryptor.TryDecryptKey(header, recipientKey, encryptedKey, out var rederivedKey));
 		Assert.Equal(contentEncryptionKey, rederivedKey);
 	}
 
-	/// <summary>
-	/// Full JWE round-trips: ECDH-ES Direct Key Agreement across every content encryption
-	/// algorithm (the CBC-HMAC entries exercise the multi-round Concat KDF for 384/512-bit CEKs)
-	/// and every NIST curve.
-	/// </summary>
+	// The 384 and 512-bit CBC-HMAC CEKs drive more than one Concat KDF round.
 	[Theory]
 	[InlineData(EllipticCurveTypes.P256, EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256)]
 	[InlineData(EllipticCurveTypes.P256, EncryptionAlgorithms.ContentEncryption.Aes192CbcHmacSha384)]
@@ -239,10 +194,6 @@ public class EcdhEsKeyAgreementTests
 		await TestEcdhEsRoundTrip(EncryptionAlgorithms.KeyManagement.EcdhEs, curve, contentEncryption, emptyEncryptedKey: true);
 	}
 
-	/// <summary>
-	/// Full JWE round-trips for the key-wrapping variants: the agreement derives the KEK,
-	/// which wraps a random CEK per RFC 3394.
-	/// </summary>
 	[Theory]
 	[InlineData(EncryptionAlgorithms.KeyManagement.EcdhEsAes128KW, EncryptionAlgorithms.ContentEncryption.Aes128Gcm)]
 	[InlineData(EncryptionAlgorithms.KeyManagement.EcdhEsAes128KW, EncryptionAlgorithms.ContentEncryption.Aes256CbcHmacSha512)]
@@ -255,10 +206,6 @@ public class EcdhEsKeyAgreementTests
 		await TestEcdhEsRoundTrip(keyManagementAlgorithm, EllipticCurveTypes.P256, contentEncryption, emptyEncryptedKey: false);
 	}
 
-	/// <summary>
-	/// Decrypting with a different EC key than the one the token was encrypted to must fail -
-	/// the agreement yields a different CEK and the content authentication tag rejects it.
-	/// </summary>
 	[Fact]
 	public async Task EcdhEs_WrongDecryptionKey_DecryptionFails()
 	{
@@ -291,25 +238,22 @@ public class EcdhEsKeyAgreementTests
 		string contentEncryption,
 		bool emptyEncryptedKey)
 	{
-		// Arrange: the recipient key declares the key management algorithm it opens, as RFC 8725 section 3.1 binds it
+		// The recipient key declares the key management algorithm it opens (RFC 8725 section 3.1).
 		var recipientKey = JsonWebKeyFactory.CreateEllipticCurve(curve, keyManagementAlgorithm);
 		var signingKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 		var token = CreateTestToken();
 
-		// Act: Encrypt
 		var creator = ServiceProvider.GetRequiredService<IJsonWebTokenCreator>();
 		var jwe = await creator.IssueAsync(token, signingKey, recipientKey, keyManagementAlgorithm, contentEncryption);
 
-		// Assert: JWE structure per RFC 7518 section 4.6 - the encrypted key is empty exactly in direct mode
+		// RFC 7518 section 4.6: the encrypted key is empty exactly in direct mode.
 		var parts = jwe.Split('.');
 		Assert.Equal(5, parts.Length);
 		Assert.Equal(emptyEncryptedKey, parts[1].Length == 0);
 
-		// Act: Decrypt and validate
 		var validator = ServiceProvider.GetRequiredService<IJsonWebTokenValidator>();
 		var result = await validator.ValidateAsync(jwe, CreateValidationParameters(recipientKey, signingKey));
 
-		// Assert: claims round-tripped
 		Assert.True(result.TryGetSuccess(out var decrypted));
 		Assert.Equal(token.Payload.JwtId, decrypted.Payload.JwtId);
 		Assert.Equal("test-value", decrypted.Payload.Json["test-claim"]?.GetValue<string>());

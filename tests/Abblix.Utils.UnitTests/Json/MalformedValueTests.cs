@@ -12,11 +12,8 @@ using Abblix.Utils.Json;
 
 namespace Abblix.Utils.UnitTests.Json;
 
-/// <summary>
-/// Every converter that reads what a client sent refuses a value it cannot read with a <see cref="JsonException"/>,
-/// the one exception a caller of the serializer is told to expect, so a malformed member of a request object is
-/// answered as an invalid request object rather than reaching the host as a server error.
-/// </summary>
+// A caller of the serializer expects only JsonException: any other exception for a malformed request object
+// member would reach the host as a server error.
 public class MalformedValueTests
 {
     private static void AssertRefused<T>(string json, JsonConverter converter)

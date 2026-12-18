@@ -13,10 +13,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A configuration still naming the obsolete <see cref="JwtBearerOptions.StrictAudienceValidation"/> binds as before,
-/// the setting and the ones beside it alike, so a deployment carrying it keeps starting.
-/// </summary>
+// A deployment whose configuration still names the obsolete setting must keep starting.
 public class JwtBearerOptionsBindingTests
 {
     [Fact]

@@ -26,13 +26,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Revocation;
 
-/// <summary>
-/// Unit tests for <see cref="TokenStatusCheck"/> covering the two revocations it enforces:
-/// the refresh-token family per the OAuth 2.0 Security BCP (RFC 9700 Section 4.14.2) rotation model, and
-/// the subject- and session-level cutoffs an administrator writes. The check turns a replay of a
-/// superseded refresh token into a whole-family revocation and enforces the family kill switch on every
-/// subsequent use, so a compromised grant is shut down rather than leaving the attacker's active token working.
-/// </summary>
 public class TokenStatusCheckTests
 {
     private const string ActiveJwtId = "rt_jti_active";
@@ -80,11 +73,7 @@ public class TokenStatusCheckTests
             .ReturnsAsync(new ClientInfo(ClientId) { SubjectType = SubjectTypes.Public });
     }
 
-    /// <summary>
-    /// Replay of a superseded (already-rotated) refresh token: the check cannot tell an attacker from a
-    /// lagging client, so it revokes the whole family and reports the token as already used. This is the
-    /// breach signal of RFC 9700 Section 4.14.2 - the point at which the active token in the lineage is doomed.
-    /// </summary>
+    // The check cannot tell an attacker from a lagging client, so the whole family goes (RFC 9700 section 4.14.2).
     [Fact]
     public async Task CheckAsync_ReusedRefreshToken_RevokesFamilyAndReportsAlreadyUsed()
     {
@@ -102,12 +91,6 @@ public class TokenStatusCheckTests
         _registry.Verify(r => r.SetStatusAsync(TestTenant.Matched, GrantId, JsonWebTokenStatus.Revoked, Expiry), Times.Once);
     }
 
-    /// <summary>
-    /// A structurally valid, not-yet-used refresh token whose family has already been revoked is rejected.
-    /// This is the kill switch that outlives any single token: once a replay elsewhere in the lineage revoked
-    /// the family, the currently active token dies on its next use, even though its own <c>jti</c> is still
-    /// Unknown. The per-token status is never consulted - the family check short-circuits first.
-    /// </summary>
     [Fact]
     public async Task CheckAsync_ActiveTokenOfRevokedFamily_IsRejected()
     {
@@ -121,10 +104,6 @@ public class TokenStatusCheckTests
         _registry.Verify(r => r.GetStatusAsync(It.IsAny<TenantDefinition>(), ActiveJwtId), Times.Never);
     }
 
-    /// <summary>
-    /// A fresh refresh token of a live family passes through unchanged: neither the family nor the token has a
-    /// non-neutral status, so the check returns the inner validator's success without any registry write.
-    /// </summary>
     [Fact]
     public async Task CheckAsync_LiveRefreshToken_PassesThrough()
     {
@@ -139,11 +118,6 @@ public class TokenStatusCheckTests
         Assert.Same(token, validated);
     }
 
-    /// <summary>
-    /// Tokens without a family claim (access tokens, ID tokens - anything that is not a rotating refresh token)
-    /// keep the pre-existing single-token behavior: a used token is rejected, but no family cascade fires. This
-    /// proves the family logic is inert for non-refresh tokens rather than reaching for a null family key.
-    /// </summary>
     [Fact]
     public async Task CheckAsync_UsedTokenWithoutFamily_RejectsWithoutTouchingAnyFamily()
     {
@@ -159,11 +133,6 @@ public class TokenStatusCheckTests
             Times.Never);
     }
 
-    /// <summary>
-    /// A cutoff recorded against the subject rejects a token issued before it. This is what an account
-    /// suspension or a "sign out everywhere" acts through: one write, and every token minted earlier - across
-    /// every session of that user - stops being accepted.
-    /// </summary>
     [Fact]
     public async Task CheckAsync_TokenIssuedBeforeTheSubjectCutoff_IsRejected()
     {
@@ -176,11 +145,6 @@ public class TokenStatusCheckTests
         Assert.Equal(JwtError.TokenRevoked, error.Error);
     }
 
-    /// <summary>
-    /// A token issued after the cutoff passes, which is the property that makes a cutoff usable at all: the
-    /// user signs in again and their new tokens work, with nothing to clean up. A boolean flag could not do
-    /// this - it would keep refusing every later session too.
-    /// </summary>
     [Fact]
     public async Task CheckAsync_TokenIssuedAfterTheSubjectCutoff_IsAccepted()
     {
@@ -196,10 +160,6 @@ public class TokenStatusCheckTests
             c => c.GetCutoffAsync(TestTenant.Matched, RevocationScope.Subject, Subject, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    /// <summary>
-    /// A session cutoff reaches a token of that session, leaving the same user's other sessions alone. Signing
-    /// out of one device must not sign the user out of the rest.
-    /// </summary>
     [Fact]
     public async Task CheckAsync_TokenOfACutOffSession_IsRejected()
     {
@@ -212,12 +172,7 @@ public class TokenStatusCheckTests
         Assert.Equal(JwtError.TokenRevoked, error.Error);
     }
 
-    /// <summary>
-    /// A cutoff reaches a token carrying no identifier of its own. The per-token arms are all guarded by
-    /// <c>jti</c>, which RFC 7519 Section 4.1.7 makes OPTIONAL, so a cutoff checked alongside them would let
-    /// exactly the tokens with no <c>jti</c> through - and nothing about a suspended account says its tokens
-    /// happen to be identified.
-    /// </summary>
+    // RFC 7519 section 4.1.7 makes jti OPTIONAL, so the cutoff cannot hang on the per-token checks.
     [Fact]
     public async Task CheckAsync_TokenWithoutAnIdentifier_IsStillReachedByACutoff()
     {
@@ -239,10 +194,6 @@ public class TokenStatusCheckTests
         Assert.Equal(JwtError.TokenRevoked, error.Error);
     }
 
-    /// <summary>
-    /// A token carrying no issue time is left alone: with nothing to measure against the cutoff, refusing it
-    /// would revoke tokens on the strength of a claim that was never there.
-    /// </summary>
     [Fact]
     public async Task CheckAsync_TokenWithoutAnIssueTime_IsNotReachedByACutoff()
     {
@@ -271,11 +222,6 @@ public class TokenStatusCheckTests
             Times.Never);
     }
 
-    /// <summary>
-    /// A pairwise client's token carries a per-sector pseudonym rather than the subject a host revoked, and
-    /// the cutoff still reaches it. Without opening the pseudonym, a suspension refuses every public client's
-    /// tokens and silently misses every pairwise one - the deployment most likely to need it.
-    /// </summary>
     [Fact]
     public async Task CheckAsync_PairwiseTokenOfARevokedSubject_IsRejected()
     {
@@ -287,7 +233,8 @@ public class TokenStatusCheckTests
         _clients.Setup(p => p.FindClientAsync(TestTenant.Matched, ClientId)).ReturnsAsync(pairwiseClient);
 
         var pseudonym = SubjectConverter.Convert(SingleIssuer.Tenant, Subject, pairwiseClient);
-        Assert.NotEqual(Subject, pseudonym); // the fixture is only meaningful if the two actually differ
+        // The fixture is only meaningful if the two actually differ
+        Assert.NotEqual(Subject, pseudonym);
 
         Checking(new JsonWebToken
         {
@@ -311,12 +258,8 @@ public class TokenStatusCheckTests
         Assert.Equal(JwtError.TokenRevoked, error.Error);
     }
 
-    /// <summary>
-    /// A caller that has switched lifetime validation off is not refused by a cutoff. The logout endpoint is
-    /// the case: an <c>id_token_hint</c> names the session that just ended, so a session cutoff written by
-    /// that very logout would refuse the hint on any second attempt - a browser refresh, a retrying relying
-    /// party, or the second relying party of a multi-party logout.
-    /// </summary>
+    // The logout endpoint reads id_token_hint without lifetime: the cutoff its own logout writes would
+    // otherwise refuse the hint on a retry.
     [Fact]
     public async Task CheckAsync_WhenTheCallerDoesNotValidateLifetime_ACutoffDoesNotRefuse()
     {
@@ -350,10 +293,6 @@ public class TokenStatusCheckTests
     private JsonWebToken Checked => _token ?? throw new InvalidOperationException("No token is being checked.");
 
 
-    /// <summary>
-    /// The real cutoff checker over the mocked stores, not a stub of it: what these tests are about is the
-    /// decision it makes, so a stub told to return the right answer would measure nothing.
-    /// </summary>
     private IRevocationCutoffChecker CutoffChecker(TimeSpan skew) => new RevocationCutoffChecker(
         NullLogger<RevocationCutoffChecker>.Instance,
         _cutoffs.Object,
@@ -374,17 +313,6 @@ public class TokenStatusCheckTests
         }
     };
 
-    /// <summary>
-    /// A token this server did not issue escapes the cutoff entirely, however its subject reads.
-    /// </summary>
-    /// <remarks>
-    /// The same validator sees assertions minted elsewhere - a client's <c>private_key_jwt</c>, where
-    /// RFC 7523 Section 3 makes <c>sub</c> the <c>client_id</c>, and grants asserted by a federated issuer.
-    /// Those subjects are strings from another namespace, so matching one against a local cutoff refuses a
-    /// stranger's token for a revocation that has nothing to do with it. The collision is not hypothetical:
-    /// under <c>client_credentials</c> this server's own <c>sub</c> is a <c>client_id</c> too, so revoking a
-    /// compromised machine identity would otherwise start refusing that same client's assertions.
-    /// </remarks>
     [Fact]
     public async Task CheckAsync_TokenFromAnotherIssuer_IsNotReachedByACutoff()
     {
@@ -414,15 +342,7 @@ public class TokenStatusCheckTests
             Times.Never);
     }
 
-    /// <summary>
-    /// A pairwise pseudonym that cannot be opened is refused rather than let through.
-    /// </summary>
-    /// <remarks>
-    /// This is what a rotated pairwise salt, a moved sector identifier or a deleted client leaves behind.
-    /// Falling back to the sealed value would look safe and is the opposite: nobody records a cutoff against
-    /// a pseudonym, so the lookup would miss and every affected token would be accepted - a revocation
-    /// silently undone for exactly the deployment that chose the stricter privacy setting.
-    /// </remarks>
+    // No cutoff is recorded against a pseudonym, so falling back to the sealed value would accept the token.
     [Fact]
     public async Task CheckAsync_PairwisePseudonymThatCannotBeOpened_IsRefused()
     {
@@ -455,14 +375,6 @@ public class TokenStatusCheckTests
         Assert.Equal(JwtError.TokenRevoked, error.Error);
     }
 
-    /// <summary>
-    /// A client the store no longer knows leaves the subject unresolvable, and the token is refused.
-    /// </summary>
-    /// <remarks>
-    /// Separate from <see cref="CheckAsync_PairwisePseudonymThatCannotBeOpened_IsRefused"/> because the two
-    /// fail at different steps and only one of them involves the converter at all - a lookup returning nothing would
-    /// otherwise read as "not pairwise, carry on".
-    /// </remarks>
     [Fact]
     public async Task CheckAsync_TokenNamingAClientThatIsGone_IsRefused()
     {
@@ -487,15 +399,6 @@ public class TokenStatusCheckTests
         Assert.Equal(JwtError.TokenRevoked, error.Error);
     }
 
-    /// <summary>
-    /// The skew widens what a cutoff catches, so a token stamped slightly after it is still refused.
-    /// </summary>
-    /// <remarks>
-    /// The two instants come from different machines. A token reading as older than it is costs one retry;
-    /// a token reading as newer escapes the revocation, and because a refresh rotation carries the original
-    /// issue time forward it keeps escaping on every use. Seconds of drift would otherwise become access
-    /// that never ends.
-    /// </remarks>
     [Fact]
     public async Task CheckAsync_TokenIssuedWithinTheSkewAfterACutoff_IsStillRefused()
     {

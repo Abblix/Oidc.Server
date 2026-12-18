@@ -21,16 +21,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.MultiTenancy;
 
-/// <summary>
-/// The tenants a store holds, as the server serves them: what the checks refuse is left out and logged, the rest
-/// is served, and a change in the store reaches the server with the next reading.
-/// </summary>
 public class StoreTenantCatalogTests
 {
-    /// <summary>
-    /// A store whose tenants a test changes between readings, can make unreadable, and can hold the next reading
-    /// back until the test lets it answer with what it held when asked.
-    /// </summary>
     private sealed class FakeStore : ITenantStore
     {
         public List<StoredTenant> Tenants { get; } = [];
@@ -68,7 +60,6 @@ public class StoreTenantCatalogTests
         }
     }
 
-    /// <summary>Counts the records of refused tenants, and keeps each error's event and the tenant it names.</summary>
     private sealed class RecordingLogger : ILogger<StoreTenantCatalog>
     {
         public List<string> Errors { get; } = [];
@@ -97,20 +88,13 @@ public class StoreTenantCatalogTests
         }
     }
 
-    /// <summary>
-    /// Readies each tenant it is asked to, failing those named in <see cref="Failing"/>, and holds every opening
-    /// back while <see cref="Hold"/> is set, as a custodian that does not answer.
-    /// </summary>
     private sealed class FakeOpening : ITenantOpening
     {
         public HashSet<string> Failing { get; } = [];
 
         public TaskCompletionSource? Hold { get; set; }
 
-        /// <summary>
-        /// Whether a stop while held is reported as failures of the tenants not in <see cref="ReadyBeforeTheStop"/>,
-        /// as the key rings report the partitions they did not reach.
-        /// </summary>
+        // An opening may report a stop as failures of the tenants it did not reach instead of throwing
         public bool ReportsAStopAsFailures { get; set; }
 
         public HashSet<string> ReadyBeforeTheStop { get; } = [];
@@ -153,7 +137,6 @@ public class StoreTenantCatalogTests
 
     private readonly FakeTimeProvider _time = new();
 
-    /// <summary>Reads the store once a refresh period has passed, as the refresh loop does.</summary>
     private async Task ReadAfterAPeriodAsync(StoreTenantCatalog catalog, CancellationToken ct)
     {
         _time.Advance(_options.RefreshTenantsEvery);
@@ -172,9 +155,6 @@ public class StoreTenantCatalogTests
     private static StoredTenant Stored(string id, string issuer, string version = Version)
         => new(new TenantDefinition { Id = id, Issuer = new Uri(issuer), Generation = "g1" }, version);
 
-    /// <summary>
-    /// A tenant the checks refuse is left out and logged by name, and the others are served.
-    /// </summary>
     [Theory]
     [InlineData("https://bro\u200Dken.example.com")]
     [InlineData("https://auth.example.com//broken")]
@@ -192,10 +172,7 @@ public class StoreTenantCatalogTests
         Assert.Contains("broken", Assert.Single(_logger.Errors), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Every party to a conflict is left out, so every instance reading the store serves the same tenants however
-    /// the conflict was written.
-    /// </summary>
+    // Every party to a conflict is left out, so instances reading one store serve the same tenants in any order
     [Fact]
     public async Task TwoTenantsAtOneAddress_AreBothLeftOut()
     {
@@ -211,10 +188,6 @@ public class StoreTenantCatalogTests
         Assert.Null(await catalog.FindByAddressAsync("auth.example.com", "/tenants/x/token", ct));
     }
 
-    /// <summary>
-    /// A refusal standing from one reading to the next is logged once, so a bad row does not fill the log at every
-    /// reading.
-    /// </summary>
     [Fact]
     public async Task ARefusalStandingAcrossReadings_IsLoggedOnce()
     {
@@ -228,10 +201,6 @@ public class StoreTenantCatalogTests
         Assert.Single(_logger.Errors);
     }
 
-    /// <summary>
-    /// A tenant the store gains is served after the next reading, and one it loses is no longer found by id or by
-    /// address.
-    /// </summary>
     [Fact]
     public async Task ANextReading_ServesWhatTheStoreGained_AndDropsWhatItLost()
     {
@@ -249,10 +218,6 @@ public class StoreTenantCatalogTests
         Assert.NotNull(await catalog.FindByAddressAsync("globex.example.com", "/", ct));
     }
 
-    /// <summary>
-    /// A tenant the store gains that cannot be readied is left out of that reading and logged while the others are
-    /// served, and is served by the first reading that readies it.
-    /// </summary>
     [Fact]
     public async Task ATenantThatCannotBeOpened_IsLeftOutAndLogged_UntilAReadingOpensIt()
     {
@@ -276,10 +241,6 @@ public class StoreTenantCatalogTests
         Assert.NotNull(await catalog.FindByIdAsync("globex", ct));
     }
 
-    /// <summary>
-    /// A tenant of a store of the host's own that cannot be readied on the reading the server starts with is left
-    /// out and logged like any other, so one failing tenant does not stop the server serving the rest.
-    /// </summary>
     [Fact]
     public async Task ATenantOfAStoreThatCannotBeOpened_OnTheFirstReading_IsLeftOut()
     {
@@ -296,10 +257,6 @@ public class StoreTenantCatalogTests
         Assert.Single(_logger.Errors);
     }
 
-    /// <summary>
-    /// A tenant the settings declare that cannot be readied on the reading the server starts with refuses the start,
-    /// as the settings would refuse it; the reading is not kept.
-    /// </summary>
     [Fact]
     public async Task ATenantTheSettingsDeclare_ThatCannotBeOpened_FailsTheFirstReading()
     {
@@ -317,10 +274,6 @@ public class StoreTenantCatalogTests
         Assert.NotNull(await catalog.FindByIdAsync("acme", ct));
     }
 
-    /// <summary>
-    /// While a tenant new to the catalog is being readied, the changes and removals of the tenants served before
-    /// are served already, so a custodian slow to answer holds back only the new tenant.
-    /// </summary>
     [Fact]
     public async Task WhileANewTenantIsReadied_ARemovalIsServedAlready()
     {
@@ -343,10 +296,7 @@ public class StoreTenantCatalogTests
         Assert.NotNull(await catalog.FindByIdAsync("globex", ct));
     }
 
-    /// <summary>
-    /// The server starts only once every tenant the settings declare is readied, so on the reading it starts with
-    /// their openings are not cut short by the refresh period.
-    /// </summary>
+    // The server starts only once every declared tenant is readied, so those openings are not cut short
     [Fact]
     public async Task TheTenantsTheSettingsDeclare_AreOpenedWithoutALimit_OnTheFirstReading()
     {
@@ -368,11 +318,6 @@ public class StoreTenantCatalogTests
         Assert.NotNull(await catalog.FindByIdAsync("acme", ct));
     }
 
-    /// <summary>
-    /// A reading stopped while its new tenants are readied, as the host stopping, is a stop: it serves nothing new,
-    /// keeps the tenants read last and logs no tenant as not readied, though the opening reports the stop as
-    /// failures of the tenants it did not reach.
-    /// </summary>
     [Fact]
     public async Task AReadingStoppedWhileOpening_IsAStop_AndNoTenantIsLoggedAsNotReadied()
     {
@@ -394,10 +339,7 @@ public class StoreTenantCatalogTests
         Assert.Null(await catalog.FindByIdAsync("globex", ct));
     }
 
-    /// <summary>
-    /// Openings that run out of their refresh period serve the tenants they readied by then, so new tenants too
-    /// many to ready within one period come into service over several readings rather than never.
-    /// </summary>
+    // New tenants too many to ready within one period come into service over several readings rather than never
     [Fact]
     public async Task OpeningsThatRunOutOfTime_ServeWhatTheyReadiedByThen()
     {
@@ -416,10 +358,6 @@ public class StoreTenantCatalogTests
         Assert.Null(await catalog.FindByIdAsync("globex", ct));
     }
 
-    /// <summary>
-    /// The openings of one reading may take one refresh period, so a custodian that never answers leaves the new
-    /// tenants out of that reading instead of stopping the readings.
-    /// </summary>
     [Fact]
     public async Task OpeningsThatDoNotFinishWithinTheRefreshPeriod_LeaveTheNewTenantsOut()
     {
@@ -435,11 +373,7 @@ public class StoreTenantCatalogTests
         Assert.Single(_logger.Errors);
     }
 
-    /// <summary>
-    /// A tenant the store no longer holds is released at the first reading one refresh period after a reading found
-    /// it gone, however often the store is read, so a request begun while it was served finishes with what was kept
-    /// for it; the definition last served is forgotten with it.
-    /// </summary>
+    // The period's grace lets a request begun while the tenant was served finish with what was kept for it
     [Fact]
     public async Task ATenantGoneFromTheStore_IsReleased_OneRefreshPeriodAfterAReadingMissedIt()
     {
@@ -463,10 +397,6 @@ public class StoreTenantCatalogTests
         Assert.Null(catalog.InForce(acme));
     }
 
-    /// <summary>
-    /// A request asking for a creation's token while that creation is being released gets one canceled, never one
-    /// that is not, so nothing it keeps then outlives the creation.
-    /// </summary>
     [Fact]
     public async Task ACreationAskedForWhileItIsReleased_IsReleasedAlready()
     {
@@ -485,10 +415,6 @@ public class StoreTenantCatalogTests
         Assert.True(askedMeanwhile);
     }
 
-    /// <summary>
-    /// A creation released again while its last release is still remembered, as when the wall clock is set back and
-    /// the tenant is listed and dropped once more, is released again rather than fail every reading after it.
-    /// </summary>
     [Fact]
     public async Task ACreationReleasedAgain_AfterTheClockWasSetBack_DoesNotFailTheReading()
     {
@@ -528,10 +454,6 @@ public class StoreTenantCatalogTests
         Assert.NotNull(await catalog.FindByIdAsync("globex", ct));
     }
 
-    /// <summary>
-    /// Something kept for a released tenant that fails to be let go is logged, and neither fails the reading nor
-    /// keeps the other tenants gone with it from being released.
-    /// </summary>
     [Fact]
     public async Task AReleaseThatFails_IsLogged_AndTheOthersAreReleased()
     {
@@ -552,11 +474,6 @@ public class StoreTenantCatalogTests
         Assert.Single(_logger.Errors);
     }
 
-    /// <summary>
-    /// A tenant released is handed to every closing within the reading that releases it, in the creation that was
-    /// served; one closing that fails for it is logged and keeps neither the other closings nor the other tenants from
-    /// running, nor fails the reading.
-    /// </summary>
     [Fact]
     public async Task AReleasedTenant_IsClosed_AndAClosingThatFailsIsLogged()
     {
@@ -579,10 +496,6 @@ public class StoreTenantCatalogTests
             _logger.ErrorEvents);
     }
 
-    /// <summary>
-    /// Two creations of one id released by one reading are each reported and logged with their generation, so the
-    /// failure of one does not hide the other's.
-    /// </summary>
     [Fact]
     public async Task TwoCreationsOfOneIdReleasedTogether_AreEachLoggedNotClosed()
     {
@@ -603,11 +516,6 @@ public class StoreTenantCatalogTests
         Assert.Equal([("acme", "g1"), ("acme", "g2")], _logger.NotClosed.Order());
     }
 
-    /// <summary>
-    /// A closing that does not answer is cut off one refresh period into its call and every tenant of the call is
-    /// logged, and the closings after it get a period of their own, so a closing that heeds its token still closes
-    /// every tenant.
-    /// </summary>
     [Fact]
     public async Task AClosingThatDoesNotAnswer_IsCutOffAndCostsNoOtherClosing()
     {
@@ -638,10 +546,7 @@ public class StoreTenantCatalogTests
                 .Order());
     }
 
-    /// <summary>
-    /// A reading stopped while a closing runs, as when the server shuts down, still hands every released tenant over
-    /// and logs each one not closed with its id, since none is handed over again.
-    /// </summary>
+    // No released tenant is handed to a closing again, so each one not closed is logged with its id
     [Fact]
     public async Task AReadingStoppedWhileClosing_LogsEveryTenantNotClosed()
     {
@@ -668,10 +573,6 @@ public class StoreTenantCatalogTests
                 .Order());
     }
 
-    /// <summary>
-    /// A creation released after its tenant was created again under the same id is closed in the definition last
-    /// served for that creation, not the one the new creation serves nor the one it was first listed in.
-    /// </summary>
     [Fact]
     public async Task ACreationReplacedByANewOne_IsClosedInItsOwnLastDefinition()
     {
@@ -693,10 +594,7 @@ public class StoreTenantCatalogTests
         Assert.Equal(["https://acme.example.net"], _closing.Issuers);
     }
 
-    /// <summary>
-    /// A tenant whose definition changed within its creation, as to another issuer, is closed in the definition last
-    /// served, since that is the one what it kept was kept under.
-    /// </summary>
+    // What the creation kept was kept under the definition last served, so it is closed in that one
     [Fact]
     public async Task ATenantChangedWithinItsCreation_IsClosedInTheDefinitionLastServed()
     {
@@ -715,10 +613,7 @@ public class StoreTenantCatalogTests
         Assert.Equal(["https://acme.example.net"], _closing.Issuers);
     }
 
-    /// <summary>
-    /// A tenant the store still holds is not released while the checks refuse it, so what was kept for it, the
-    /// clients registered with it included, outlives a mistake in its definition.
-    /// </summary>
+    // What was kept for the tenant, its registered clients included, has to outlive a mistake in its definition
     [Fact]
     public async Task ATenantTheChecksRefuse_IsNotReleased()
     {
@@ -737,10 +632,6 @@ public class StoreTenantCatalogTests
         Assert.False(released.IsCancellationRequested);
     }
 
-    /// <summary>
-    /// A tenant created again under the same id is a new creation, so the former one is released while the new
-    /// one is not.
-    /// </summary>
     [Fact]
     public async Task ATenantCreatedAgain_ReleasesItsFormerCreation()
     {
@@ -761,11 +652,7 @@ public class StoreTenantCatalogTests
         Assert.False(catalog.Released((await catalog.FindByIdAsync("acme", ct))!).IsCancellationRequested);
     }
 
-    /// <summary>
-    /// A creation the last reading released, as a late request still carries, is released from the start, so what
-    /// such a request keeps for it is let go at once; a creation the store never listed is never released, since
-    /// the catalog cannot tell it is gone.
-    /// </summary>
+    // A creation the store never listed is never released: the catalog cannot tell it is gone
     [Fact]
     public async Task ACreationReleasedLately_IsReleasedAlready_AndOneNeverListed_IsNeverReleased()
     {
@@ -790,10 +677,7 @@ public class StoreTenantCatalogTests
         Assert.False(catalog.Released(acme).CanBeCanceled);
     }
 
-    /// <summary>
-    /// A tenant the store holds unchanged keeps the definition served before, so what was built from it is kept;
-    /// a new version of it replaces the definition.
-    /// </summary>
+    // What was built from the definition is kept only while the same definition is served
     [Fact]
     public async Task AnUnchangedTenant_KeepsItsDefinition_AndAChangedOneIsReplaced()
     {
@@ -812,10 +696,6 @@ public class StoreTenantCatalogTests
         Assert.NotSame(served, await catalog.FindByIdAsync("acme", ct));
     }
 
-    /// <summary>
-    /// A reading that fails keeps the tenants of the last one: an outage of the store is not an outage of every
-    /// tenant.
-    /// </summary>
     [Fact]
     public async Task AFailedReading_KeepsTheTenantsOfTheLastOne()
     {
@@ -830,10 +710,6 @@ public class StoreTenantCatalogTests
         Assert.NotNull(await catalog.FindByIdAsync("acme", ct));
     }
 
-    /// <summary>
-    /// A reading begun before a newer one does not replace it: they run one at a time, so a tenant created between
-    /// them stays served.
-    /// </summary>
     [Fact]
     public async Task AnOlderReading_DoesNotReplaceANewerOne()
     {
@@ -852,9 +728,6 @@ public class StoreTenantCatalogTests
         Assert.NotNull(await catalog.FindByIdAsync("globex", ct));
     }
 
-    /// <summary>
-    /// A first reading made on a question and failed is not kept: the next question reads the store again.
-    /// </summary>
     [Fact]
     public async Task AFailedFirstReading_IsNotKept()
     {
@@ -867,10 +740,6 @@ public class StoreTenantCatalogTests
         Assert.NotNull(await catalog.FindByIdAsync("acme", ct));
     }
 
-    /// <summary>
-    /// An id the store holds twice, or a tenant with no id, is left out and logged once, reading after reading,
-    /// while the other tenants are served.
-    /// </summary>
     [Fact]
     public async Task AnIdHeldTwice_OrNone_IsLeftOut_ReadingAfterReading()
     {
@@ -890,10 +759,6 @@ public class StoreTenantCatalogTests
         Assert.Equal(2, _logger.Errors.Count);
     }
 
-    /// <summary>
-    /// Questions arriving together before anything read the store wait for one reading rather than each make
-    /// their own.
-    /// </summary>
     [Fact]
     public async Task QuestionsArrivingBeforeAnyReading_ShareOne()
     {
@@ -913,10 +778,7 @@ public class StoreTenantCatalogTests
         async Task<TenantDefinition?> AskAsync() => await catalog.FindByIdAsync("acme", ct);
     }
 
-    /// <summary>
-    /// Asked before anything refreshed it, as in a container no host started, the catalog reads the store once
-    /// itself.
-    /// </summary>
+    // As in a container no host started, where nothing refreshes the catalog
     [Fact]
     public async Task AskedBeforeAnyReading_TheCatalogReadsTheStore()
     {
@@ -925,10 +787,6 @@ public class StoreTenantCatalogTests
         Assert.NotNull(await Catalog().FindByIdAsync("acme", TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A closing that records each tenant it closed, by id and generation, reports the tenants named as failing, and
-    /// does not answer once it reaches a tenant named as hanging.
-    /// </summary>
     private sealed class FakeClosing : ITenantClosing
     {
         public HashSet<string> Failing { get; } = new(StringComparer.Ordinal);
@@ -968,10 +826,6 @@ public class StoreTenantCatalogTests
         }
     }
 
-    /// <summary>
-    /// A stored tenant whose id or generation could spell another tenant's data is left out and logged, while the
-    /// others are served, even when the host has replaced every check of the tenant list.
-    /// </summary>
     [Theory]
     [InlineData("acme:eu", "")]
     [InlineData("acme~eu", "")]
@@ -998,10 +852,7 @@ public class StoreTenantCatalogTests
         Assert.Contains(id, Assert.Single(_logger.Errors), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A store whose deserializer leaves a tenant's generation null serves that tenant as one with no generation,
-    /// and the reading serves the others rather than failing.
-    /// </summary>
+    // A store's deserializer can leave the generation null despite its declared type
     [Fact]
     public async Task ATenantStoredWithANullGeneration_IsServedAsOneWithNone()
     {

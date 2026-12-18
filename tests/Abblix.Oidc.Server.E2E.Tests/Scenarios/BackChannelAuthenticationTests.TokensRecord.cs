@@ -20,15 +20,9 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class BackChannelAuthenticationTests
 {
-    /// <summary>
-    /// The event id an operator alerts on for the tokens a token request is answered with, as the server publishes it.
-    /// </summary>
+    // The published event id operators alert on when tokens are issued
     private const int TokensIssuedEventId = 11120;
 
-    /// <summary>
-    /// A push delivery mints its tokens without a request to the token endpoint, and they are recorded as any token
-    /// request's are, under the CIBA grant, for the client and the subject the host completed the request for.
-    /// </summary>
     [Fact]
     public async Task The_tokens_a_push_delivery_mints_are_recorded_under_the_ciba_grant()
     {

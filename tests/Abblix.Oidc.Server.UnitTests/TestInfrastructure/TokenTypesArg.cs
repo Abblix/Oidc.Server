@@ -12,19 +12,9 @@ using Moq;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// Matches the token types a call site hands to a mocked JWT validator, for a test that pins which types that site
-/// accepts.
-/// </summary>
-/// <remarks>
-/// The policy's own equality compares its list of types by reference, so a policy built in the test never equals
-/// the one the site built; this compares the rule and the types themselves, in order.
-/// </remarks>
+// TokenTypePolicy compares its list of types by reference, so a policy built in a test never equals the site's
 public static class TokenTypesArg
 {
-    /// <summary>
-    /// Matches a policy with the same rule and the same types as <paramref name="expected"/>.
-    /// </summary>
     public static TokenTypePolicy Is(TokenTypePolicy expected) => Match.Create<TokenTypePolicy>(
         actual => actual.Rule == expected.Rule && actual.Types.SequenceEqual(expected.Types));
 }

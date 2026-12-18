@@ -48,10 +48,8 @@ public static class ServiceCollectionExtensions
     public static IKeyCustodianBuilder AddAzureCustodian(
         this IServiceCollection services, Action<AzureKeyVaultOptions> configureOptions)
     {
-        // Validate at startup, not on first key use: a missing or relative vault URI is a deployment mistake, and
-        // catching it here names the option rather than surfacing an opaque SDK error the first time a token is
-        // signed. required guards a `new` the compiler sees; the config binder builds this by reflection, so the
-        // URI can still arrive null and the check is what holds.
+        // Validated at startup, naming the option, rather than failing opaquely at the first signature; the config
+        // binder builds the options by reflection, so required does not stop a null URI.
         services.AddOptions<AzureKeyVaultOptions>()
             .Configure(configureOptions)
             .Validate(
@@ -59,11 +57,8 @@ public static class ServiceCollectionExtensions
                 "AddAzureCustodian needs KeyVaultUri set to the vault endpoint, e.g. https://<name>.vault.azure.net/.")
             .ValidateOnStart();
 
-        // Typed client so the Azure SDK's transport is the host's IHttpClientFactory pipeline, mirroring the Vault
-        // package. The SDK sets absolute request URIs and authenticates via the credential, so the HttpClient needs
-        // no base address or header configuration here. The SDK keeps one client for the vault, so this HttpClient is
-        // held long-lived: disable handler rotation and let SocketsHttpHandler.PooledConnectionLifetime recycle
-        // connections to pick up DNS changes, the pattern Microsoft recommends for a long-lived HttpClient.
+        // Typed client so the Azure SDK runs on the host's IHttpClientFactory pipeline. The SDK keeps it long-lived,
+        // so handler rotation is off and PooledConnectionLifetime picks up DNS changes.
         services
             .AddHttpClient<KeyVaultClient>()
             .ConfigurePrimaryHttpMessageHandler(provider =>
@@ -76,11 +71,8 @@ public static class ServiceCollectionExtensions
             })
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
 
-        // TryAdd rather than the typed-client registration itself: AddHttpClient registers its client TRANSIENT,
-        // so each of the four singletons that inject a custodian would get its own KeyVaultClient, and with
-        // it its own DefaultAzureCredential, its own Entra token cache and its own per-key CryptographyClient
-        // cache - defeating the caching this client exists for. It also let the library silently beat a host that
-        // pre-registered its own custodian, which the repo's DI rule forbids.
+        // TryAdd, not the typed-client registration: that one is TRANSIENT, so each consumer would get its own
+        // credential and caches, and a host's own custodian would be silently beaten.
         services.TryAddSingleton<IKeyCustodian>(provider => provider.GetRequiredService<KeyVaultClient>());
 
         // The clock the custodian lets its cached crypto clients go by; a host's own wins
@@ -121,10 +113,8 @@ public static class ServiceCollectionExtensions
                 "PersistRingToAzureBlob needs ServiceUri set to the blob endpoint, e.g. https://<account>.blob.core.windows.net.")
             .ValidateOnStart();
 
-        // Named rather than typed, because the store takes a container client rather than an HttpClient. The
-        // pipeline matters all the same: every other client in this package rides IHttpClientFactory, the README
-        // promises it, and without it the ring gets none of the host's handlers or logging, and no
-        // PooledConnectionLifetime to recycle connections for DNS changes.
+        // Named, not typed: the store takes a container client. It still rides IHttpClientFactory, for the host's
+        // handlers, logging and connection recycling.
         services
             .AddHttpClient(AzureKeyRingTransport.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(provider =>

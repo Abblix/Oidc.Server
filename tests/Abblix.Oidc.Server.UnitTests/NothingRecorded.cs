@@ -15,21 +15,11 @@ using Moq;
 
 namespace Abblix.Oidc.Server.UnitTests;
 
-/// <summary>
-/// The token status check of a server that has recorded nothing about any token: no rotation, no revocation and no
-/// cutoff, as for a test whose subject is not revocation.
-/// </summary>
 internal static class NothingRecorded
 {
-    /// <summary>
-    /// The identifier of the registration access token every registration of this server holds.
-    /// </summary>
     public const string RegistrationAccessTokenId = "registration-access-token";
 
-    /// <summary>
-    /// A check that refuses no token: every client has a registration managed by the registration access token
-    /// <see cref="RegistrationAccessTokenId"/> identifies.
-    /// </summary>
+    // Refuses no token: every client has a registration managed by the token RegistrationAccessTokenId identifies
     public static TokenStatusCheck StatusCheck
     {
         get

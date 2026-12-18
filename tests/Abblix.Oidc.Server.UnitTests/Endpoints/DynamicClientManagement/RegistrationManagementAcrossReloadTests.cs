@@ -29,11 +29,8 @@ using Abblix.Oidc.Server.Features.Tokens.Revocation;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// A registration access token manages the registration holding its jti and nothing else: a client the store
-/// serves from the settings is held by no registration, so no token manages it, and a registration the store drops when
-/// the settings come to configure its id takes its token's reach with it.
-/// </summary>
+// A token manages only the registration holding its jti, so a client served from the settings has none, and
+// a registration the store drops for a configured id takes its token's reach with it.
 public class RegistrationManagementAcrossReloadTests
 {
     private const string ClientId = TestConstants.DefaultClientId;
@@ -99,11 +96,7 @@ public class RegistrationManagementAcrossReloadTests
         Assert.Null(await ManagesAsync(clients, "first"));
     }
 
-    /// <summary>
-    /// The shape a restart leaves: the registration is gone with the memory that held it, the settings now configure
-    /// its id, and the registrant still holds its token. No registration is held under the id, so the token manages
-    /// nothing, before and after the settings change again.
-    /// </summary>
+    // The shape a restart leaves: the registration is gone with its memory, the id is configured, the token remains.
     [Fact]
     public async Task ATokenOutlivingItsRegistration_ManagesNoConfiguredClient()
     {
@@ -124,9 +117,6 @@ public class RegistrationManagementAcrossReloadTests
         public IDisposable? OnChange(Action<TestIssuer, string?> listener) => null;
     }
 
-    /// <summary>
-    /// A token is the jti it was issued under.
-    /// </summary>
     private sealed class TokenIsItsJti : IRegistrationAccessTokenValidator
     {
         public Task<Result<string, OidcError>> ValidateAsync(TenantDefinition tenant, AuthenticationHeaderValue? header, string clientId)

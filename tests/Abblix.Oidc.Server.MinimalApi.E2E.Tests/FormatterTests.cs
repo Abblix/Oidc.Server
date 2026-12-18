@@ -27,12 +27,6 @@ using Abblix.Oidc.Server.E2E.Tests;
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// Coverage for the adapter's parallel <c>IResult</c> formatter set - the half that does not exist in the core and
-/// differs from the MVC <c>ActionResult</c> formatters: JARM response packaging, RFC 6749 cache headers, the JWT vs
-/// JSON introspection content negotiation, the form_post HTML response, the check-session document and the
-/// UserInfo challenge.
-/// </summary>
 public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFactory>
 {
     private HttpClient CreateClient() => factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -49,9 +43,6 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
         var (verifier, challenge) = OidcFlows.Pkce();
         var state = Guid.NewGuid().ToString("N");
 
-        // JARM: response_mode=query.jwt makes the AS pack the authorization response into one signed `response` JWT
-        // delivered as a query parameter, instead of bare query parameters. Exercises AuthorizationResponseFormatter's
-        // JARM branch.
         var responseJwt = await client.AuthorizeGetCallbackAsync(
             OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.AuthorizationEndpoint),
             new Dictionary<string, string>
@@ -78,7 +69,6 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
         Assert.NotNull(payload[IanaClaimTypes.Exp]);
         Assert.Equal(state, payload[ResponseParameters.State]!.GetValue<string>());
 
-        // The code inside the JWT is real and redeemable.
         var code = payload[ResponseParameters.Code]!.GetValue<string>();
         var token = await OidcFlows.ExchangeCodeAsync(
             client, discovery, code, verifier, TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret);
@@ -102,8 +92,7 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
 
         response.EnsureSuccessStatusCode();
 
-        // RFC 6749 section 5.1: the token response MUST carry Cache-Control: no-store. The adapter applies it through
-        // OidcResults.WithNoCacheHeaders rather than MVC response filters.
+        // RFC 6749 section 5.1: the token response MUST carry Cache-Control: no-store.
         Assert.True(response.Headers.CacheControl?.NoStore,
             $"expected Cache-Control: no-store, got '{response.Headers.CacheControl}'");
     }
@@ -116,8 +105,6 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
         var (_, challenge) = OidcFlows.Pkce();
         var state = Guid.NewGuid().ToString("N");
 
-        // response_mode=form_post answers with a 200 text/html auto-submitting form that POSTs the authorization
-        // response back to redirect_uri - a custom IResult (the ported AutoPostFormatter), not a redirect.
         var response = await client.GetAsync(OidcFlows.BuildQuery(
             OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.AuthorizationEndpoint), new Dictionary<string, string>
             {
@@ -161,8 +148,7 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
         var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        // The UserInfo formatter advertises both an RFC 6750 Bearer and an RFC 9449 DPoP challenge on a 401 -
-        // the dual-challenge OidcResults.Format overload that does not exist in the MVC formatter set.
+        // A 401 advertises both an RFC 6750 Bearer and an RFC 9449 DPoP challenge.
         Assert.Contains(response.Headers.WwwAuthenticate, h => h.Scheme == TokenTypes.Bearer);
         Assert.Contains(response.Headers.WwwAuthenticate, h => h.Scheme == TokenTypes.DPoP);
     }
@@ -173,9 +159,8 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
         var client = CreateClient();
         var discovery = await client.FetchDiscoveryAsync();
 
-        // RFC 9701: a client registered with introspection_signed_response_alg gets its introspection response wrapped
-        // in a signed JWT when it Accepts the +jwt media type, and the plain RFC 7662 JSON otherwise. Register such a
-        // client, then introspect its own auth-code token.
+        // RFC 9701: a client registered with introspection_signed_response_alg gets a signed JWT when
+        // it accepts the +jwt media type, and plain RFC 7662 JSON otherwise.
         var registerResponse = await client.PostAsync(
             OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.RegistrationEndpoint),
             JsonContent.Create(new JsonObject
@@ -196,13 +181,11 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
             [TokenResponse.Parameters.AccessToken]!.GetValue<string>();
         var introspectionEndpoint = OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.IntrospectionEndpoint);
 
-        // The +jwt media type yields a 3-segment signed JWT carried under that content type.
         var jwt = await IntrospectWithAcceptAsync(
             client, introspectionEndpoint, clientId, clientSecret, accessToken, MediaTypes.TokenIntrospectionJwt);
         Assert.Equal(MediaTypes.TokenIntrospectionJwt, jwt.Content.Headers.ContentType?.MediaType);
         Assert.Equal(3, (await jwt.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Split('.').Length);
 
-        // A plain JSON Accept yields the RFC 7662 document reporting the token active.
         var json = await IntrospectWithAcceptAsync(
             client, introspectionEndpoint, clientId, clientSecret, accessToken, MediaTypeNames.Application.Json);
         Assert.NotEqual(MediaTypes.TokenIntrospectionJwt, json.Content.Headers.ContentType?.MediaType);
@@ -211,10 +194,8 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
         Assert.True(body[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
     }
 
-    /// <summary>
-    /// RFC 9701 section 6: introspection_signed_response_alg is OPTIONAL and "The default, if omitted, is RS256". A
-    /// client that registered none and Accepts the +jwt media type gets a JWT signed RS256.
-    /// </summary>
+    // RFC 9701 section 6: introspection_signed_response_alg is OPTIONAL and
+    // "The default, if omitted, is RS256".
     [Fact]
     public async Task Introspection_signs_with_rs256_for_a_client_that_registered_no_algorithm()
     {
@@ -249,11 +230,8 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
         Assert.Equal(SigningAlgorithms.RS256, header[JwtClaimTypes.Algorithm]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// RFC 9701 section 5: the server "MUST refuse to serve introspection requests that don't authenticate the caller
-    /// and return an HTTP status code 400". A request naming a client and carrying no credential of it is answered
-    /// 400 with invalid_client, which RFC 6749 section 5.2 defines for "no client authentication included".
-    /// </summary>
+    // RFC 9701 section 5: the server "MUST refuse to serve introspection requests that don't authenticate the
+    // caller and return an HTTP status code 400"; invalid_client is RFC 6749 section 5.2's code for that.
     [Fact]
     public async Task Introspection_without_client_authentication_is_answered_400()
     {

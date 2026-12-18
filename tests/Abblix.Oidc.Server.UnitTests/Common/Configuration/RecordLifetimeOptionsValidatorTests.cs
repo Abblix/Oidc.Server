@@ -14,9 +14,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A retention too short to keep and renew the record of a session's clients is refused at startup.
-/// </summary>
 public class RecordLifetimeOptionsValidatorTests
 {
     private static bool Fails(TimeSpan retention)
@@ -36,10 +33,7 @@ public class RecordLifetimeOptionsValidatorTests
         Assert.False(Fails(RecordLifetimeOptionsValidator.MinSessionClientsRetention));
     }
 
-    /// <summary>
-    /// A positive retention shorter than a renewal of the record could take is refused too, rather than failing an
-    /// authorization when the storage refuses an expiry already past.
-    /// </summary>
+    // A retention shorter than a renewal could take would give the storage an expiry already past.
     [Fact]
     public void A_retention_just_under_the_shortest_allowed_is_refused()
     {
@@ -58,9 +52,6 @@ public class RecordLifetimeOptionsValidatorTests
         Assert.True(Fails(TimeSpan.FromDays(-1)));
     }
 
-    /// <summary>
-    /// The shipped composition refuses the value too, which a validator nobody registers would not.
-    /// </summary>
     [Fact]
     public void The_composition_refuses_a_retention_of_zero()
     {
@@ -75,10 +66,8 @@ public class RecordLifetimeOptionsValidatorTests
         Assert.Contains(refusal.Failures, failure => failure.Contains(nameof(OidcOptions.SessionClientsRetention)));
     }
 
-    /// <summary>
-    /// The same refusal covers the logout confirmation's lifetime, whose record the storage would decline to write
-    /// at all: without this, a deployment boots and every logout question faults instead.
-    /// </summary>
+    // The storage would decline to write such a record, so a deployment would boot and every logout
+    // question would fault.
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -92,10 +81,6 @@ public class RecordLifetimeOptionsValidatorTests
         Assert.Contains(nameof(OidcOptions.LogoutConfirmationLifetime), refused.FailureMessage);
     }
 
-    /// <summary>
-    /// A client assertion lifetime of zero or less would refuse every client assertion, so it stops the host at
-    /// startup instead.
-    /// </summary>
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -110,9 +95,6 @@ public class RecordLifetimeOptionsValidatorTests
         Assert.False(new RecordLifetimeOptionsValidator().Validate(null, new OidcOptions()).Failed);
     }
 
-    /// <summary>
-    /// The shipped composition refuses it too, which a check nobody registers would not.
-    /// </summary>
     [Fact]
     public void The_composition_refuses_a_logout_confirmation_lifetime_of_zero()
     {

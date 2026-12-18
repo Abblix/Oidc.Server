@@ -25,10 +25,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Configuration;
 
-/// <summary>
-/// The discovery document names an HS algorithm for client_secret_jwt only where a secret of the length the server
-/// generates keys it (RFC 7518 section 3.2), since the client's assertion is verified with no other key.
-/// </summary>
+// An HS algorithm is advertised for client_secret_jwt only where a generated secret is long enough to key it
+// (RFC 7518 section 3.2), as the assertion is verified with no other key.
 public class ClientSecretJwtDiscoveryTests
 {
     [Theory]

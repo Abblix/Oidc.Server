@@ -9,11 +9,6 @@ using Microsoft.Extensions.Logging;
 
 namespace Abblix.Tests.Shared;
 
-/// <summary>
-/// Keeps what was logged, so a test can assert on the line an operator will read. A message that nobody checks
-/// is a promise, and this suite has one claim that only a log can carry: that a failure names the custodian and
-/// says whether waiting helps.
-/// </summary>
 internal sealed class RecordingLogger<T> : ILogger<T>
 {
     private readonly List<(LogLevel Level, int EventId, string Message)> _entries = [];
@@ -21,7 +16,7 @@ internal sealed class RecordingLogger<T> : ILogger<T>
 
     public IReadOnlyList<(LogLevel Level, int EventId, string Message)> Entries => _entries;
 
-    /// <summary>The exception each entry carried, in the order of <see cref="Entries"/>.</summary>
+    // In the order of Entries
     public IReadOnlyList<Exception?> Exceptions => _exceptions;
 
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

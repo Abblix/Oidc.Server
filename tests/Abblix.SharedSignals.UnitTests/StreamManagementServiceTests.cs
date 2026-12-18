@@ -20,11 +20,7 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the transmitter's management semantics per SSF 1.0 Section 8.1: what a create supplies
-/// and refuses, what PATCH leaves alone and PUT deletes, how status changes treat the held
-/// queue, the anti-probing posture of the subject endpoints, and the verification throttle.
-/// </summary>
+// The transmitter's stream management of SSF 1.0 Section 8.1.
 public class StreamManagementServiceTests
 {
     private const string Receiver = "receiver-a";
@@ -42,10 +38,7 @@ public class StreamManagementServiceTests
         }
     }
 
-    /// <summary>
-    /// A store that takes every call except the conditional write, so an update reaches the end of
-    /// the retry loop with nothing written.
-    /// </summary>
+    // Takes every call except the conditional write, so an update exhausts its retries with nothing written.
     private sealed class RefusingUpdates(IStreamStore inner) : IStreamStore
     {
         public bool Refuse { get; set; }
@@ -122,10 +115,7 @@ public class StreamManagementServiceTests
         return created.Body!;
     }
 
-    /// <summary>
-    /// A stream created after the identity changed names the issuer serving the request - the one its SETs carry,
-    /// which a receiver compares against the stream's (SSF 1.0 Section 7.2.2).
-    /// </summary>
+    // A receiver compares the SETs' issuer with the stream's (SSF 1.0 Section 7.2.2).
     [Fact]
     public async Task Create_NamesTheIssuerServingTheRequest()
     {
@@ -138,11 +128,7 @@ public class StreamManagementServiceTests
         Assert.Equal("https://second.example.com", configuration.Issuer);
     }
 
-    /// <summary>
-    /// A stream created before the identity changed is answered under the issuer serving the request, read alone, in
-    /// the receiver's list and in the answer to a change, though its stored record keeps the issuer it was created
-    /// under (SSF 1.0 Section 8.1.1).
-    /// </summary>
+    // The stored record keeps the old issuer; every answer names the current one (SSF 1.0 Section 8.1.1).
     [Fact]
     public async Task AStreamCreatedBeforeTheIdentityChanged_IsAnsweredUnderTheIssuerServingTheRequest()
     {
@@ -169,11 +155,7 @@ public class StreamManagementServiceTests
         Assert.Equal("https://second.example.com", replaced.Body!.Issuer);
     }
 
-    /// <summary>
-    /// A poll stream created before the identity changed is answered with the address its events are polled at under
-    /// the issuer serving the request, read alone, in the receiver's list and in the answer to a change, though its
-    /// stored record keeps the address it was created with.
-    /// </summary>
+    // The stored record keeps the old poll address; every later answer gives the current one.
     [Fact]
     public async Task APollStreamCreatedBeforeTheIdentityChanged_IsAnsweredWithTheAddressItIsPolledAtNow()
     {
@@ -205,10 +187,7 @@ public class StreamManagementServiceTests
         Assert.Equal(pollAt, Assert.IsType<PollDeliveryMethod>(changed.Body!.Delivery).EndpointUrl);
     }
 
-    /// <summary>
-    /// A poll stream of a transmitter that no longer serves poll delivery is answered with the address it stored, as
-    /// a configuration names one for every poll stream.
-    /// </summary>
+    // A configuration names an address for every poll stream, so the stored one stands in.
     [Fact]
     public async Task APollStreamOfATransmitterNoLongerServingPoll_IsAnsweredWithTheAddressItStored()
     {
@@ -236,10 +215,7 @@ public class StreamManagementServiceTests
             Assert.IsType<PollDeliveryMethod>(read.Body!.Delivery).EndpointUrl);
     }
 
-    /// <summary>
-    /// A push stream of a transmitter that also serves poll delivery is answered with the push delivery it stored,
-    /// read alone and in the receiver's list: only a poll stream's address is the transmitter's own.
-    /// </summary>
+    // Only a poll stream's address is the transmitter's own to replace.
     [Fact]
     public async Task APushStream_IsAnsweredWithThePushDeliveryItStored()
     {
@@ -309,17 +285,8 @@ public class StreamManagementServiceTests
         Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
     }
 
-    /// <summary>
-    /// An update the store would not take answers "202 Accepted", and never "409 Conflict".
-    /// </summary>
-    /// <remarks>
-    /// SSF 1.0 lists 202 in both update tables - Sections 8.1.1.3 and 8.1.2.2 - for a request
-    /// accepted and not processed, and 8.1.2.2 makes it a MUST for a transmitter that cannot decide
-    /// whether to complete one. 409 belongs to the create endpoint of Section 8.1.1.1 and means "you
-    /// already have a stream", which is what a receiver branching on the code would be told here:
-    /// that everything is in order, while its change is gone. A discriminator in the body does not
-    /// repair that, because the code is what gets branched on.
-    /// </remarks>
+    // SSF 1.0 Sections 8.1.1.3 and 8.1.2.2 answer 202 to an unprocessed update. 409 is create's "stream exists"
+    // (Section 8.1.1.1) and would tell the receiver all is in order while its change is gone.
     [Fact]
     public async Task AnUpdateTheStoreRefuses_Answers202_NeverConflict()
     {
@@ -349,28 +316,17 @@ public class StreamManagementServiceTests
             new UpdateStreamRequest { StreamId = created.Body!.StreamId, EventsRequested = [TypeB] },
             ct);
 
-        // The create endpoint's "you already have a stream" is what this used to say, and it is the
-        // whole reason the code changed.
         Assert.Equal(HttpStatusCode.Accepted, updated.StatusCode);
 
-        // And nothing was written, whatever the code says: 202 promises the receiver that repeating
+        // Nothing may be written, whatever the status code: 202 promises the receiver that repeating
         // the call is the way forward, which is only true while the change really is absent.
         store.Refuse = false;
         var read = await service.GetStreamAsync(Receiver, created.Body.StreamId, ct);
         Assert.Equal([TypeA], read.Body!.EventsDelivered);
     }
 
-    /// <summary>
-    /// A contended subject or verification request must NOT answer any 2xx, 202 included.
-    /// </summary>
-    /// <remarks>
-    /// The error tables for these endpoints - Sections 8.1.3.2, 8.1.3.3 and 8.1.4.2 - list no 202,
-    /// and the reason to care is one layer further on: <c>StreamManagementClient</c> answers all
-    /// three of these calls with a bool, false only on 429, so every other 2xx becomes "done". A
-    /// contended add-subject reported as done leaves the receiver believing it is subscribed to a
-    /// subject nothing was ever written for, and no event about that subject will ever arrive -
-    /// a security signal announced as delivered and silently dropped.
-    /// </remarks>
+    // Sections 8.1.3.2, 8.1.3.3 and 8.1.4.2 list no 202, and a receiver taking a 2xx as done would believe
+    // itself subscribed while nothing was written, so events about the subject never arrive.
     [Fact]
     public async Task AContendedSubjectOrVerificationRequest_IsNeverAnswered2xx()
     {
@@ -414,12 +370,8 @@ public class StreamManagementServiceTests
         }
     }
 
-    /// <summary>
-    /// An update or a replacement that loses its write to another writer applies the receiver's members to the stream
-    /// as the other writer left it, so what that writer changed in the transmitter's half, such as the issuer of a
-    /// tenant that moved, is kept rather than written back from the first read, and the receiver is answered with the
-    /// stream as written.
-    /// </summary>
+    // A lost write is reapplied to the other writer's version, so its changes, such as a moved tenant's issuer,
+    // are not overwritten from the first read.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -596,16 +548,8 @@ public class StreamManagementServiceTests
             Receiver, created.StreamId, null, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A Complex Subject naming no member is refused: SSF 1.0 Section 3.3 requires at least one,
-    /// and here the rule is load-bearing rather than formal.
-    /// </summary>
-    /// <remarks>
-    /// Matching asks whether every member the stream named agrees with the event's, so a subject
-    /// that named none agrees with everything. Added to a stream in the conservative default mode -
-    /// the one chosen so that a misconfigured stream leaks nothing - one such request would turn it
-    /// into a subscription to every event the transmitter has.
-    /// </remarks>
+    // SSF 1.0 Section 3.3 requires at least one member. A subject naming none would match every event, so one
+    // request would subscribe a stream to all of them.
     [Fact]
     public async Task Subjects_AnEmptyComplexSubject_IsRefused_RatherThanCoveringEverything()
     {
@@ -723,20 +667,10 @@ public class StreamManagementServiceTests
         Assert.Equal(HttpStatusCode.NoContent, afterInterval.StatusCode);
     }
 
-    /// <summary>
-    /// The address policy these tests hand to the service, with a resolver of their own: the one branch
-    /// of the policy that is not a string comparison would otherwise reach a live DNS for a name nobody
-    /// owns, and the test would measure the network.
-    /// </summary>
+    // A fake resolver: a live DNS lookup for a name nobody owns would make the tests measure the network.
     private static ReceiverAddressPolicy PolicyFor(SharedSignalsTransmitterOptions options)
         => new(options, (_, _) => Task.FromResult<System.Net.IPAddress[]>(
             [System.Net.IPAddress.Parse("93.184.216.34")]));
-    /// <summary>
-    /// The poll address, taken from the options the way the container would. Most fixtures here name it
-    /// through <see cref="SharedSignalsTransmitterOptions.PollEndpointFactory"/>, and one deliberately
-    /// does not - the row that refuses a poll create on a push-only transmitter. A host that maps the
-    /// endpoints has the address declared by the mapping instead, which is covered end to end.
-    /// </summary>
     private static PollEndpointLocator PollEndpointsOf(SharedSignalsTransmitterOptions options)
         => new(options, new TransmitterRoutes(), new OptionsTransmitterIdentity(options));
 }

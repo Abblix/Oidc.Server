@@ -22,11 +22,6 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// Unit tests for <see cref="ClientSecretPostAuthenticator"/> verifying the client_secret_post authentication method
-/// as defined in RFC 6749 section 2.3.1.
-/// Tests cover credential extraction from request body, validation, and various error conditions.
-/// </summary>
 public class ClientSecretPostAuthenticatorTests : ClientAuthenticatorTestsBase<ClientSecretPostAuthenticator>
 {
     protected override string ExpectedAuthenticationMethod => ClientAuthenticationMethods.ClientSecretPost;
@@ -55,7 +50,6 @@ public class ClientSecretPostAuthenticatorTests : ClientAuthenticatorTestsBase<C
 
     protected override ClientRequest PrepareMissingPrimaryCredentialRequest()
     {
-        // Missing client_id is considered the primary credential for Post method
         return new ClientRequest
         {
             ClientSecret = ClientSecret
@@ -64,8 +58,7 @@ public class ClientSecretPostAuthenticatorTests : ClientAuthenticatorTestsBase<C
 
     protected override ClientRequest PrepareWrongFormatRequest()
     {
-        // For Post method, there's no "wrong format" per se - it's either present or not
-        // Return missing both credentials to simulate wrong format
+        // The post method has no wrong format, only presence, so an empty request stands in for one
         return new ClientRequest();
     }
 
@@ -96,9 +89,6 @@ public class ClientSecretPostAuthenticatorTests : ClientAuthenticatorTestsBase<C
         };
     }
 
-    /// <summary>
-    /// A secret of whitespace alone is still a secret presented, and refused.
-    /// </summary>
     [Fact]
     public async Task AWhitespaceSecret_IsAPresentedCredentialRefused()
     {
@@ -112,9 +102,6 @@ public class ClientSecretPostAuthenticatorTests : ClientAuthenticatorTestsBase<C
         Assert.IsNotType<UnauthenticatedCallerError>(failure);
     }
 
-    /// <summary>
-    /// A secret in the body without a client_id is a credential presented that names no client.
-    /// </summary>
     [Fact]
     public async Task ASecretWithoutAClientId_IsAPresentedCredentialRefused()
     {

@@ -22,14 +22,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.2: client_id is "OPTIONAL. The client identifier is needed when a
-/// form of client authentication that relies on the parameter is used, or the grant_type requires identification of
-/// public clients", and section 4.3.1 has the server "if a client_id is included in the request, ensure that the refresh
-/// token was issued to the matching client": the refresh token grant asks no client_id of a public client, whose refresh
-/// token names the client it was issued to. A confidential client still authenticates (section 4.3.1: "Confidential
-/// clients MUST authenticate").
-/// </summary>
+// OAuth 2.1 (draft-ietf-oauth-v2-1-17) sections 3.2.2 and 4.3.1: a public client's refresh grant needs no client_id,
+// its token naming it, while "Confidential clients MUST authenticate".
 public class RefreshWithoutClientIdTests(TestFactory factory) : TestBase(factory)
 {
     private const string PublicClientId = "e2e-public-refresh";
@@ -50,11 +44,8 @@ public class RefreshWithoutClientIdTests(TestFactory factory) : TestBase(factory
         Assert.Equal(PublicClientId, accessToken[IanaClaimTypes.ClientId]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A confidential client's refresh token names its client too, and still does not stand in for the client's
-    /// authentication; an unreadable refresh token names no client at all. Both are answered as a request that
-    /// authenticates no client, before any refresh token is spent.
-    /// </summary>
+    // Answered as unauthenticated before the token is spent: a confidential client's token does not stand in for its
+    // authentication, and an unreadable token names no client.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -139,10 +130,7 @@ public class RefreshWithoutClientIdTests(TestFactory factory) : TestBase(factory
             BaseAddress = TestServerAddress.BaseAddress,
         });
 
-    /// <summary>
-    /// The shared host with a public client of the code and refresh token grants, its refresh tokens rotated as OAuth
-    /// 2.1 section 4.3.1 has a public client's refresh tokens either rotated or sender-constrained.
-    /// </summary>
+    // OAuth 2.1 section 4.3.1 has a public client's refresh tokens rotated or sender-constrained, hence rotation here.
     private WebApplicationFactory<Program> Host()
         => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.PostConfigure<TestTenantSettings>(tenant =>

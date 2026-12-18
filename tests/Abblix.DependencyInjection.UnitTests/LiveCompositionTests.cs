@@ -10,12 +10,8 @@ using Xunit;
 
 namespace Abblix.DependencyInjection.UnitTests;
 
-/// <summary>
-/// Locks the property that makes the live editing cursor work: the composite factory reads its members via
-/// <c>GetKeyedServices</c> at resolve time, so a member added to the collection AFTER composition - with no
-/// recompose - is picked up when the composite is resolved. Which registrations count as members is the
-/// cursor's to decide, and only the cursor can produce one.
-/// </summary>
+// The composite reads its members at resolve time, so a member added after composing is picked up with no
+// recompose.
 public class LiveCompositionTests
 {
     [Fact]
@@ -42,9 +38,8 @@ public class LiveCompositionTests
         services.AddSingleton<IPipelineStep, StepB>();
         services.Compose<IPipelineStep, PipelineComposite>();
 
-        // The composite type used to be the member key, so this registration joined the family. A member is
-        // keyed by something only the composition machinery can build now, which is what keeps a host's own
-        // keyed registrations - by name, by type, by anything - its own business.
+        // A member's key is one only the composition machinery can build, so a host's own keyed registration,
+        // by name or by type, stays outside the family.
         services.AddKeyedSingleton<IPipelineStep, StepC>(typeof(PipelineComposite));
 
         using var provider = services.BuildServiceProvider();

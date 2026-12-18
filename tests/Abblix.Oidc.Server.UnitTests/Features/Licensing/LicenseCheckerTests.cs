@@ -19,19 +19,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Licensing;
 
-/// <summary>
-/// Tests for LicenseChecker enforcement of client and issuer licensing constraints.
-/// </summary>
-/// <remarks>
-/// WARNING: LicenseChecker uses static state (LicenseManager, known clients/issuers dictionaries).
-/// - Licenses added in one test persist and affect subsequent tests
-/// - Known clients/issuers accumulate across all tests in the test run
-/// - Tests use unique GUIDs to minimize interference but cannot be fully isolated
-/// - Test assertions account for state accumulated by tests that ran earlier
-///
-/// This is an inherent limitation of testing static classes with mutable state.
-/// The tests verify correct behavior but are not completely independent.
-/// </remarks>
 public class LicenseCheckerTests
 {
     private static void AddTestLicense()
@@ -46,9 +33,6 @@ public class LicenseCheckerTests
     }
 
 
-    /// <summary>
-    /// Verifies that a token is issued to distinct clients under a license that sets no client limit.
-    /// </summary>
     [Fact]
     public void CheckLicense_WithoutClientLimit_AllowsClients()
     {
@@ -64,9 +48,6 @@ public class LicenseCheckerTests
             TestLicense.Issuer, SingleIssuer.Tenant, SingleIssuer.LicensedCatalog, $"{uniquePrefix}-test-client-2"));
     }
 
-    /// <summary>
-    /// Verifies that tokens are issued to the same client again and again.
-    /// </summary>
     [Fact]
     public void CheckLicense_SameClientMultipleTimes_AllowsRepeatedAccess()
     {
@@ -79,9 +60,6 @@ public class LicenseCheckerTests
             TestLicense.Issuer, SingleIssuer.Tenant, SingleIssuer.LicensedCatalog, clientId));
     }
 
-    /// <summary>
-    /// Verifies that tokens are issued to every client when the license sets no client limit.
-    /// </summary>
     [Fact]
     public void CheckLicense_UnlimitedLicense_AllowsAllClients()
     {
@@ -100,7 +78,5 @@ public class LicenseCheckerTests
         }
     }
 
-    // CheckIssuer is exercised in LicenseEnforcementTests, which runs alone and starts from a known point -
-    // the only way to reach an issuer limit deliberately, since the checker keeps what it has seen in
-    // process-wide statics that every other test in the assembly also writes to.
+    // No issuer-limit case here: the checker keeps what it has seen in process-wide statics every test writes to
 }

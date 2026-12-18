@@ -71,10 +71,7 @@ public sealed class ValidationProfile
     /// <exception cref="InvalidOperationException">Nothing was listed.</exception>
     private IComposition<ISecurityEventTokenValidator> Compose()
     {
-        // Composition of an empty family is a NO-OP, not an error: it would leave no composite
-        // behind, so this profile would have no validator, and a cursor taken over it would be a
-        // view of nothing through which every later edit would land nowhere. Both failures are
-        // silent, and both are this one condition, so it is named here once.
+        // Composing an empty family is a silent no-op: no validator, and later edits through the cursor land nowhere.
         if (_services.All(descriptor => !(descriptor is { IsKeyedService: true }
                                           && descriptor.ServiceType == typeof(ISecurityEventTokenValidator)
                                           && Equals(descriptor.ServiceKey, Key))))
@@ -119,10 +116,8 @@ public sealed class ValidationProfile
         var descriptor = ServiceDescriptor.DescribeKeyed(
             typeof(ISecurityEventTokenValidator), Key, stepType, lifetime);
 
-        // Before composition the family IS the set of descriptors under this key, so the step is
-        // simply one of them. Afterwards that key belongs to the composite, and a descriptor added
-        // beside it would not be a member but a rival answer to the same question - so a late
-        // listing goes through the cursor, which knows where members live.
+        // Before composition the step joins the descriptors; after it the key is the composite's, so a descriptor
+        // beside it would rival it, not join it: go through the cursor.
         if (_steps is { } composed)
             composed.AddLast(descriptor);
         else

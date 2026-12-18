@@ -20,10 +20,7 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.E2E.Tests;
 
-/// <summary>
-/// A back-channel logout receiver registered as the package README shows, on a host that registers no cache of its
-/// own, answers a logout request by the protocol, and a cache the host does register is the one it reserves in.
-/// </summary>
+// The receiver is registered as the package README shows it.
 public sealed class BareReceiverHostTests
 {
     private const string Route = "/backchannel-logout";
@@ -32,10 +29,7 @@ public sealed class BareReceiverHostTests
     private const string LogoutTokenParameter = "logout_token";
     private const string TokenIdentifier = "jti-1";
 
-    /// <summary>
-    /// A token that is not a JWT is refused with the error body OpenID Connect Back-Channel Logout 1.0 Section 2.8
-    /// prescribes, rather than failing on a cache the host never registered.
-    /// </summary>
+    // A token that is not a JWT is refused with the error body Back-Channel Logout 1.0 Section 2.8 prescribes.
     [Fact]
     public async Task AReceiverWithoutADistributedCache_AnswersALogoutRequest()
     {
@@ -54,10 +48,6 @@ public sealed class BareReceiverHostTests
             body[BackChannelLogoutError.ParameterNames.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// The receiver reserves token identifiers in the distributed cache the host registered, in whichever order and by
-    /// whichever method the host registered it.
-    /// </summary>
     [Theory]
     [InlineData(HostRegistration.AddBefore)]
     [InlineData(HostRegistration.AddAfter)]
@@ -74,7 +64,7 @@ public sealed class BareReceiverHostTests
             .TryReserveAsync(TokenIdentifier, TimeProvider.System.GetUtcNow().AddMinutes(1), ct);
 
         Assert.True(reserved);
-        Assert.NotEmpty(own.Written);
+        Assert.NotEmpty(own.GetWritten());
     }
 
     private static async Task<WebApplication> StartAsync(

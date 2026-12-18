@@ -38,16 +38,12 @@ public class ConfirmationValidator(
     /// <inheritdoc />
     public async Task<OidcError?> ValidateAsync(TenantDefinition tenant, EndSessionValidationContext context)
     {
-        // The question is about the session this request would end, so it is asked of that session rather than of
-        // the request alone. With no session there is nothing to end and nobody to ask: the processing answers
-        // with the redirect and signs nobody out.
+        // Asked of the session the request would end; with none there is nobody to ask, and processing just redirects.
         var authSession = await authSessionService.AuthenticateAsync();
         if (authSession == null)
             return null;
 
-        // The end user's own answer, spent here so the same one cannot be sent twice, and asked of this session
-        // rather than of the value: a question issued for another session, one already answered and one that
-        // expired all lead to the same place below, which is that the end user is asked again.
+        // The answer is spent here, bound to this session; a foreign, used or expired one asks the end user again.
         if (context.Request.Confirmation is { } confirmation &&
             await confirmationStore.RedeemLogoutConfirmationAsync(tenant, authSession.SessionId, confirmation))
         {
@@ -57,9 +53,7 @@ public class ConfirmationValidator(
         if (await BelongsToTheCurrentSessionAsync(tenant, context, authSession))
             return null;
 
-        // Not a refusal: the request is one this server intends to honour once the end user has answered, so the
-        // processing issues the value that asks them. Saying so here, where the decision is made, keeps the
-        // question in one place.
+        // Not a refusal: the request is honoured once the end user answers, so processing issues the question.
         context.ConfirmationRequired = true;
         return null;
     }
@@ -96,9 +90,8 @@ public class ConfirmationValidator(
         if (context.IdToken is not { Payload: var hint })
             return false;
 
-        // The client is read rather than assumed: the members that resolve it run before this one, and the family
-        // is publicly editable, so a host that reorders it finds the request asking for a confirmation instead of
-        // skipping one.
+        // The client is read rather than assumed: a host reordering the validator family gets a confirmation asked,
+        // not skipped.
         if (context.ClientInfo is not { } clientInfo ||
             hint.Subject is not { } subject ||
             !subjectTypeConverter.Names(tenant, authSession, [subject], clientInfo))

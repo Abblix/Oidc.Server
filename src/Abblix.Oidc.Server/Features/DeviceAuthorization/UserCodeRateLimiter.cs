@@ -101,11 +101,8 @@ public partial class UserCodeRateLimiter(
         var life = await CurrentLifeAsync(tenant, userCode);
         var (attempts, firstAttemptAt, lastAttemptAt) = await FindHighestAttemptAsync(tenant, userCode, life);
 
-        // Every guess this code allows is spent, so there is nothing left to wait for: what the client is
-        // told covers the rest of the code's life. The first attempt happened after the code was issued, so
-        // the code's lifetime counted from there cannot end before the code does - and that instant is
-        // still ahead, because a first attempt older than one lifetime would have taken its own record with
-        // it and left nothing to count.
+        // All guesses spent: the retry covers the code's life counted from the first attempt, which cannot end before
+        // the code does and is still ahead, or its record would have expired.
         if (attempts >= deviceAuthOptions.MaxUserCodeAttempts && firstAttemptAt is { } firstAt)
         {
             LogUserCodeAttemptsSpent(fingerprints.Of(userCode), attempts);
@@ -139,9 +136,8 @@ public partial class UserCodeRateLimiter(
             return new UserCodeRateLimited(EndOf(window, deviceAuthOptions) - now, false);
         }
 
-        // The server's own budget for this window. This is what a guesser rotating addresses runs into:
-        // the per-code count never sees it, because it never submits one value twice, and the per-address
-        // count never sees it either.
+        // The server's own budget per window, which catches a guesser rotating addresses that the per-code and
+        // per-address counts never see.
         var budgetSpent = await storage.GetAsync<RateLimitAttempt>(
             keyFactory.FailedAttemptKey(tenant, window, deviceAuthOptions.MaxFailedAttemptsPerWindow),
             removeOnRetrieval: false);
@@ -172,24 +168,20 @@ public partial class UserCodeRateLimiter(
         var now = timeProvider.GetUtcNow();
         var deviceAuthOptions = options.Value.DeviceAuthorization.NotNull(nameof(OidcOptions.DeviceAuthorization));
 
-        // Read before the claim, so an attempt whose claim began before a verification started the next
-        // life lands in the life it read - the one being left behind - rather than on top of an empty
-        // ladder it never saw. That attempt is then not counted, the code having just been verified.
+        // Read before the claim, so an attempt racing a successful verification lands in the life it read and is not
+        // counted against the new one.
         var life = await CurrentLifeAsync(tenant, userCode);
 
         var attempts = await ClaimAttemptAsync(
             rung => keyFactory.UserCodeRateLimitAttemptKey(tenant, userCode, life, rung),
             AttemptLadderLength,
             now,
-            // Every rung outlives the code it belongs to: the lifetime is counted from this attempt, which
-            // is itself inside that lifetime. That is what keeps the claimed rungs an unbroken run while
-            // the code can still be verified, which is what lets a reader find the highest one by halving
-            // the range instead of walking it.
+            // Each rung outlives the code, so claimed rungs stay an unbroken run while it can be verified, letting a reader
+            // find the highest by halving.
             deviceAuthOptions.CodeLifetime);
 
-        // The pause this attempt earned, rather than the instant it ends at. Only the check that refuses
-        // an attempt works out that instant, and it anchors on the attempt rather than on the moment of
-        // asking - a second anchor here would agree only while the two coincide, which is exactly now.
+        // The pause, not its end: only the refusing check computes the end, anchored on the attempt, and a second
+        // anchor here would drift from it.
         if (attempts >= deviceAuthOptions.MaxFailuresBeforeBackoff)
             LogUserCodeBlocked(fingerprints.Of(userCode), BackoffAfter(attempts, deviceAuthOptions), attempts);
 
@@ -235,28 +227,12 @@ public partial class UserCodeRateLimiter(
     /// <inheritdoc />
     public async Task RecordSuccessAsync(TenantDefinition tenant, [Credential] string userCode, string? clientIdentifier)
     {
-        // The verified code leaves its attempt history behind by starting a new life, and nothing is removed:
-        // the reader finds the highest rung by halving the range, so it may not meet a gap. The records left
-        // behind expire on their own, with the code's lifetime from each attempt.
-        //
-        // The life is named rather than counted. A count is read before it is written, so it restarts whenever
-        // the record holding it expires - and the life it then hands out is one whose attempt records may still
-        // be stored, which is how a later holder of this code value would inherit failures that were cleared.
-        // A name is not read from anywhere, so nothing that expires can send it backwards. Drawn fresh rather
-        // than taken from the clock, because two verifications sharing an instant would share a life and clear
-        // nothing, which is the whole of what this call is for.
-        //
-        // The per-address count and the server's budget are deliberately untouched: they bound a source and
-        // a search across codes (RFC 8628 section 5.1), and one successful verification must not clear what
-        // an attacker spent of either.
+        // A new life instead of removal, as the halving reader needs no gaps; named randomly, as a counter restarts on
+        // expiry. Source and server budgets stay: one success must not clear them (RFC 8628 section 5.1).
         var deviceAuthOptions = options.Value.DeviceAuthorization.NotNull(nameof(OidcOptions.DeviceAuthorization));
 
-        // Kept longer than the rungs it names, the way the session client list keeps the record naming its own
-        // generation: a rung is written with the code's lifetime counted from the attempt that wrote it, and an
-        // attempt against a live code happens within the code's own life, so twice that lifetime from here
-        // covers the newest rung this life can acquire. Kept for the code's lifetime only, the record goes
-        // first, a reader finds the ladder of the life before any verification - empty - and hands out the whole
-        // allowance a second time, minutes after telling the client to wait the rest of the code's life.
+        // Kept twice the code lifetime, outliving the rungs it names: if it went first, a reader would find the empty
+        // ladder of the previous life and grant the whole allowance again.
         await storage.SetAsync(
             keyFactory.UserCodeRateLimitGenerationKey(tenant, userCode),
             new RateLimitGeneration { Id = Guid.NewGuid().ToString("N") },
@@ -312,9 +288,7 @@ public partial class UserCodeRateLimiter(
             }
         }
 
-        // From there upward, because another caller may have taken the same rung between the read and the
-        // claim. Each loss moves this caller one rung up, so two attempts arriving together are counted as
-        // two - which is the whole point of claiming rather than counting.
+        // Upward from there, as a concurrent caller may take the same rung: each loss moves one up, so both count.
         for (var rung = highestTaken + 1; rung <= ladderLength; rung++)
         {
             if (await storage.TrySetIfAbsentAsync(keyOfRung(rung), attempt, storageOptions))
@@ -340,10 +314,8 @@ public partial class UserCodeRateLimiter(
     private async Task<(int Attempts, DateTimeOffset? FirstAt, DateTimeOffset? LastAt)>
         FindHighestAttemptAsync(TenantDefinition tenant, [Credential] string userCode, string life)
     {
-        // The first rung decides whether there is anything to search for at all, and its absence is the
-        // ordinary case: every verification of a correct code asks this question with nothing on record.
-        // Halving an empty range costs as many reads as a full one, which would put that cost on the path
-        // people actually take.
+        // The first rung decides whether to search at all: a correct code usually has nothing on record, and halving an
+        // empty range costs as many reads as a full one.
         var first = await storage.GetAsync<RateLimitAttempt>(
             keyFactory.UserCodeRateLimitAttemptKey(tenant, userCode, life, 1), removeOnRetrieval: false);
 

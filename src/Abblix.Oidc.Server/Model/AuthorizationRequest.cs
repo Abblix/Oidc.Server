@@ -243,12 +243,13 @@ public record AuthorizationRequest
 	public Uri? PushedRequestUri { get; init; }
 
 	/// <summary>
-	/// When the server last sent the end user to the page of each <c>prompt</c> value the request asks for, set by the
-	/// server and kept with the request it stores for that page. The page is answered by what the host wrote since:
-	/// a session authenticated since then for <c>login</c> and <c>create</c>, a session signed in since then for
-	/// <c>select_account</c>, and a consent given since then for <c>consent</c>. So the request coming back from a
-	/// page proceeds rather than sending the end user there again, and an answer given before the page was shown
-	/// never counts. Kept off the wire, so no client can claim it.
+	/// When the server last sent the end user to the page of each <c>prompt</c> value, set by the server and kept with
+	/// the request it stores for that page. The page is answered by what the host wrote since: a session authenticated
+	/// since then for <c>login</c> and <c>create</c>, a session signed in since then for <c>select_account</c>, and a
+	/// consent given since then for <c>consent</c>. So the request coming back from a page proceeds rather than sending
+	/// the end user there again, and an answer given before the page was shown never counts. <c>login</c> is stamped by
+	/// <c>AuthSessionSelector.SendToLogin</c> and <c>SendToAccountSelection</c> whatever the request asks, since a
+	/// session authenticated there answers its max_age too. Kept off the wire, so no client can claim it.
 	/// </summary>
 	[JsonIgnore]
 	public IReadOnlyDictionary<string, DateTimeOffset>? Prompted { get; init; }

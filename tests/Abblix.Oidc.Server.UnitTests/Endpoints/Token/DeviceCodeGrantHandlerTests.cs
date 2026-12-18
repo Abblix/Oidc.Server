@@ -36,11 +36,6 @@ using StoredDeviceAuthorizationRequest = Abblix.Oidc.Server.Features.DeviceAutho
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
-/// <summary>
-/// Unit tests for <see cref="DeviceCodeGrantHandler"/> verifying the Device Authorization Grant
-/// as defined in RFC 8628. Tests cover authorization status checks, error conditions, rate limiting,
-/// and security validations.
-/// </summary>
 public class DeviceCodeGrantHandlerTests
 {
     private const string ClientId = "device_client_123";
@@ -83,10 +78,7 @@ public class DeviceCodeGrantHandlerTests
             options);
     }
 
-    /// <summary>
-    /// RFC 6749 section 5.2: a token request without the required device_code parameter is the caller's
-    /// protocol error and yields invalid_request - previously it threw and surfaced as HTTP 500.
-    /// </summary>
+    // RFC 6749 section 5.2: a token request without the required device_code parameter is invalid_request.
     [Fact]
     public async Task AuthorizeAsync_MissingDeviceCode_ReturnsInvalidRequest()
     {
@@ -96,27 +88,17 @@ public class DeviceCodeGrantHandlerTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
-    /// <summary>
-    /// Verifies that the handler supports the device_code grant type.
-    /// </summary>
     [Fact]
     public void GrantTypesSupported_ShouldContainDeviceCode()
     {
-        // Act
         var supportedGrantTypes = _handler.GrantTypesSupported;
 
-        // Assert
         Assert.Contains(GrantTypes.DeviceAuthorization, supportedGrantTypes);
     }
 
-    /// <summary>
-    /// Verifies that when the user has authorized the device, the handler returns the authorized grant
-    /// and removes the request from storage (single-use device code).
-    /// </summary>
     [Fact]
-    public async Task AuthorizedRequest_ShouldReturnGrantAndRemoveFromStorage()
+    public async Task AuthorizedRequest_ShouldReturnGrantThatRemovesItFromStorageWhenSpent()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -134,30 +116,21 @@ public class DeviceCodeGrantHandlerTests
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
         _storage.Setup(s => s.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode)).ReturnsAsync(true);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var grant));
         Assert.NotNull(grant);
         Assert.Equal(UserId, grant.AuthSession.Subject);
         Assert.Equal(ClientId, grant.Context.ClientId);
+        _storage.Verify(s => s.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode), Times.Never);
 
+        Assert.NotNull(grant.Redemption);
+        Assert.Null(await grant.Redemption.SpendAsync(SingleIssuer.Tenant, clientInfo));
         _storage.Verify(s => s.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode), Times.Once);
     }
 
-    /// <summary>
-    /// A stored grant carrying a type the device never asked for is refused when the code is redeemed.
-    /// </summary>
-    /// <remarks>
-    /// The approval path already refuses a widened grant, and that check is not enough on its own: a host
-    /// writes to that same storage through the public seam and can do so after approving, which a retried or
-    /// corrected approval does routinely. Between the two the device polls, and whatever is stored by then
-    /// is what would be issued.
-    ///
-    /// The comparison costs no new state because the record still carries what the client asked for, and it
-    /// is the same computation the approval path runs rather than a second one written to match.
-    /// </remarks>
+    // The redemption judges the grant again: a host writes storage through the public seam and can replace the
+    // grant after approving it.
     [Fact]
     public async Task AuthorizedGrantWideningTheRequest_IsRefusedWhenTheCodeIsRedeemed()
     {
@@ -173,7 +146,7 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(storage => storage.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(storage => storage.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode)).ReturnsAsync(true);
+        _storage.Setup(storage => storage.RemoveAsync(TestTenant.Matched, DeviceCode)).Returns(Task.CompletedTask);
 
         var result = await _handler.AuthorizeAsync(
             SingleIssuer.Tenant,
@@ -182,22 +155,12 @@ public class DeviceCodeGrantHandlerTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AccessDenied, error.Error);
 
-        // The arm that claims the code runs first, so the refusal follows a code that no longer exists and
-        // a second poll answers expired_token rather than access_denied. That is right - RFC 8628 section
-        // 3.5 has the client stop polling on any code other than authorization_pending or slow_down, and
-        // the user-denial refusal beside this one removes first for the same reason - but it depends on the
-        // order of the arms, which nothing else here would notice being changed.
-        _storage.Verify(storage => storage.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode), Times.Once);
+        // RFC 8628 section 3.5: any code but authorization_pending or slow_down ends polling, so the record is
+        // removed as on a user denial.
+        _storage.Verify(storage => storage.RemoveAsync(TestTenant.Matched, DeviceCode), Times.Once);
     }
 
-    /// <summary>
-    /// A stored grant that stays inside what the device asked for is redeemed.
-    /// </summary>
-    /// <remarks>
-    /// The control for <see cref="AuthorizedGrantWideningTheRequest_IsRefusedWhenTheCodeIsRedeemed"/>.
-    /// Without it the same assertions would hold over a handler that refused every request carrying
-    /// <c>authorization_details</c> at all, which is the shape a guard written slightly too wide takes.
-    /// </remarks>
+    // Control: a handler refusing every request carrying authorization_details would pass the widening case.
     [Fact]
     public async Task AuthorizedGrantInsideTheRequest_IsRedeemed()
     {
@@ -225,20 +188,8 @@ public class DeviceCodeGrantHandlerTests
         Assert.Equal(UserId, grant.AuthSession.Subject);
     }
 
-    /// <summary>
-    /// A device that asked for no <c>authorization_details</c> at all is not a device that asked for any.
-    /// </summary>
-    /// <remarks>
-    /// The escalation this whole gate exists for, and the one arrangement where the baseline is empty rather
-    /// than merely narrow: a request carrying nothing meets a stored grant carrying <c>admin_access</c>.
-    /// A null baseline is judged strictly rather than skipped, so every type in the grant escapes.
-    ///
-    /// Pinned separately because the strict reading is a decision rather than a consequence, and the
-    /// opposite one is a single early return away. CIBA takes that opposite reading deliberately, for a
-    /// reason that does not hold here: its stored member arrived after the flow shipped, so a null there
-    /// says the request predates the field, while the device record has carried this member since the
-    /// flow's first release and a null means the client asked for nothing.
-    /// </remarks>
+    // A null baseline is judged strictly, as nothing asked for. CIBA reads null the opposite way on purpose: its
+    // stored member postdates that flow, while the device record has carried it from the start.
     [Fact]
     public async Task AuthorizedGrantWhereTheRequestAskedForNone_IsRefusedWhenTheCodeIsRedeemed()
     {
@@ -254,7 +205,7 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(storage => storage.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(storage => storage.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode)).ReturnsAsync(true);
+        _storage.Setup(storage => storage.RemoveAsync(TestTenant.Matched, DeviceCode)).Returns(Task.CompletedTask);
 
         var result = await _handler.AuthorizeAsync(
             SingleIssuer.Tenant,
@@ -264,24 +215,8 @@ public class DeviceCodeGrantHandlerTests
         Assert.Equal(ErrorCodes.AccessDenied, error.Error);
     }
 
-    /// <summary>
-    /// A grant this comparison cannot read is refused rather than read as carrying nothing.
-    /// </summary>
-    /// <remarks>
-    /// Both shapes are refused, by different routes and with different amounts of help from the code. An
-    /// entry that is not a JSON object is dropped silently by the conversion, so without the arity guard
-    /// the count of survivors would describe what could be read rather than what was granted: that guard
-    /// carries the verdict, and removing it lets this grant through.
-    ///
-    /// An entry carrying no type is refused whether or not its own arm exists, because the request side
-    /// filters its types with OfType and so can never hold a null to match one with. That arm changes the
-    /// LOG rather than the verdict. This test therefore pins the outcome of the arrangement without
-    /// pinning the arm, and holding the arm would mean asserting on the logged sentinel, which needs a
-    /// recording logger this handler test does not have.
-    ///
-    /// The request asks for a type in both arrangements, so a refusal here cannot be the ordinary
-    /// escaped-type refusal wearing a different fixture.
-    /// </remarks>
+    // An entry that is not an object is dropped by conversion, so only the count of entries refuses that grant.
+    // The request asks for a type, so this is not the escaped-type refusal.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -303,7 +238,7 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(storage => storage.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(storage => storage.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode)).ReturnsAsync(true);
+        _storage.Setup(storage => storage.RemoveAsync(TestTenant.Matched, DeviceCode)).Returns(Task.CompletedTask);
 
         var result = await _handler.AuthorizeAsync(
             SingleIssuer.Tenant,
@@ -313,15 +248,8 @@ public class DeviceCodeGrantHandlerTests
         Assert.Equal(ErrorCodes.AccessDenied, error.Error);
     }
 
-    /// <summary>
-    /// A grant of a requested type whose CONTENT the per-type validator refuses is not redeemed.
-    /// </summary>
-    /// <remarks>
-    /// The type comparison structurally cannot see this: the type was asked for, so a raised amount or a
-    /// widened set of accounts inside the entry passes every check the flow can make on its own. RFC 9396
-    /// section 6.1 defines no standardized way to compare two arbitrary entries and leaves it to the
-    /// definition of the type, which is what the per-type validator is.
-    /// </remarks>
+    // The type comparison passes a requested type, so only the per-type validator sees raised content (RFC 9396
+    // section 6.1).
     [Fact]
     public async Task AuthorizedGrantTheValidatorRefuses_IsNotRedeemed()
     {
@@ -337,7 +265,7 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(storage => storage.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(storage => storage.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode)).ReturnsAsync(true);
+        _storage.Setup(storage => storage.RemoveAsync(TestTenant.Matched, DeviceCode)).Returns(Task.CompletedTask);
 
         var result = await handler.AuthorizeAsync(
             SingleIssuer.Tenant,
@@ -350,24 +278,14 @@ public class DeviceCodeGrantHandlerTests
         // refers to section 5: details not conforming to their type definition must be refused.
         Assert.Equal(ErrorCodes.InvalidAuthorizationDetails, error.Error);
 
-        // The validator's own words name a tenant, a ceiling or a configuration key, so they go to the log
-        // and a fixed string goes on the wire. A granted-phase rejection is a host-side defect, and no
-        // other one in this library reaches a client.
+        // The validator's words may name a tenant or a configuration key, so they go to the log and a fixed string
+        // goes on the wire.
         Assert.DoesNotContain("instructedAmount", error.ErrorDescription, StringComparison.Ordinal);
+        _storage.Verify(storage => storage.RemoveAsync(TestTenant.Matched, DeviceCode), Times.Once);
     }
 
-    /// <summary>
-    /// The question is asked on a copy, so a validator cannot rewrite the grant it was asked about.
-    /// </summary>
-    /// <remarks>
-    /// A normalising validator says what it wants by editing the entry it was handed, which is what every
-    /// narrowing fixture in this repository does. Here the grant already exists and the end user approved
-    /// it out of band, so an edit at this point changes what was approved where nobody is watching. The
-    /// answer is read as yes or no and the subject is left alone.
-    ///
-    /// Asserted through the object the validator SAW rather than through the grant, because the grant
-    /// being unchanged also holds over a handler that never asked - which is the reading this must exclude.
-    /// </remarks>
+    // The end user approved the grant out of band, so a validator's edits must not reach it. Asserted on what
+    // it saw: an unchanged grant also holds over a handler that never asked.
     [Fact]
     public async Task TheValidatorIsAskedOnACopy_NotOnTheGrant()
     {
@@ -399,12 +317,9 @@ public class DeviceCodeGrantHandlerTests
         Assert.Equal(granted.ToJsonString(), policy.LastSeen.ToJsonString());
     }
 
-    /// <summary>
-    /// A poll abandoned by its client after the device code has been claimed still yields the grant: the
-    /// claim cannot be undone, so abandoning past it would spend the code and issue nothing.
-    /// </summary>
+    // The device code is claimed only once tokens are issued, so giving up spends nothing.
     [Fact]
-    public async Task AnAbandonedPoll_PastTheClaim_StillYieldsTheGrant()
+    public async Task AnAbandonedPoll_GivesUpWithoutClaimingTheCode()
     {
         var policy = StubAuthorizationDetailsPolicy.HonouringCancellation;
         var handler = HandlerWith(policy);
@@ -418,21 +333,17 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(storage => storage.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(storage => storage.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode)).ReturnsAsync(true);
 
-        var result = await handler.AuthorizeAsync(
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => handler.AuthorizeAsync(
             SingleIssuer.Tenant,
             new TokenRequest { DeviceCode = DeviceCode }, new ClientInfo(ClientId),
-            Mock.Of<IClientInfoProvider>(), new CancellationToken(canceled: true));
+            Mock.Of<IClientInfoProvider>(), new CancellationToken(canceled: true)));
 
-        Assert.True(result.TryGetSuccess(out _));
         Assert.Equal(1, policy.GrantedCalls);
-        _storage.Verify(storage => storage.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode), Times.Once);
+        _storage.Verify(storage => storage.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode), Times.Never);
     }
 
-    /// <summary>
-    /// A poll schedule over a real memory cache, so what the handler wrote is what the next read sees.
-    /// </summary>
+    // Over a real memory cache, so the next read sees what the handler wrote.
     private static IPollScheduleStore NewPollSchedule()
         => new PollScheduleStore(
             new DistributedCacheStorage(
@@ -467,16 +378,10 @@ public class DeviceCodeGrantHandlerTests
                 AuthorizationDetails = authorizationDetails,
             });
 
-    /// <summary>
-    /// Verifies that when the removal does not come back with the record - a competitor claimed the
-    /// device code, or a claim expired mid-protocol with nobody to lose to - the handler returns an
-    /// ExpiredToken error per RFC 8628 Section 3.5, which is what stops a second set of tokens being
-    /// issued for one device code.
-    /// </summary>
+    // RFC 8628 section 3.5: a lost claim answers expired_token, so one device code never yields two token sets.
     [Fact]
     public async Task AuthorizedRequest_RaceCondition_ShouldReturnExpiredTokenError()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -492,44 +397,35 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(s => s.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode)).ReturnsAsync(false); // Removal failed - another thread won
+        _storage.Setup(s => s.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode)).ReturnsAsync(false);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
+        Assert.True(result.TryGetSuccess(out var grant));
+        var error = await grant.Redemption!.SpendAsync(SingleIssuer.Tenant, clientInfo);
 
-        // Assert
-        Assert.True(result.TryGetFailure(out var error));
+        Assert.NotNull(error);
         Assert.Equal(ErrorCodes.ExpiredToken, error.Error);
         Assert.Contains("already used", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
 
         _storage.Verify(s => s.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode), Times.Once);
     }
 
-    /// <summary>
-    /// A device code the storage does not hold and that carries no instant of expiry is an invalid grant
-    /// (RFC 6749 section 5.2).
-    /// </summary>
+    // RFC 6749 section 5.2: a code not held and carrying no expiry is invalid_grant.
     [Fact]
     public async Task DeviceCodeNotFound_ShouldReturnInvalidGrantError()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync((StoredDeviceAuthorizationRequest?)null);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
     }
 
-    /// <summary>
-    /// A code whose record is gone is told expired_token once the instant it carries has come, as a poll at the
-    /// expiry is while the record is still held, and invalid_grant before it.
-    /// </summary>
+    // The id's own instant decides: expired_token once it has come, as while the record is held.
     [Theory]
     [InlineData(-1, ErrorCodes.ExpiredToken)]
     [InlineData(0, ErrorCodes.ExpiredToken)]
@@ -549,22 +445,7 @@ public class DeviceCodeGrantHandlerTests
         Assert.Equal(expectedError, error.Error);
     }
 
-    /// <summary>
-    /// A poll at exactly the expiry is answered as expired, and the record agrees.
-    /// </summary>
-    /// <remarks>
-    /// The boundary the token endpoint decides a device code's lifetime on, and nothing held it: relaxing
-    /// the comparison to <c>&gt;</c> left both suites green, measured, so a code polled at its own
-    /// expiry would have been answered as still pending and the code would outlive its <c>expires_in</c>
-    /// by an amount nobody chose.
-    /// <para>
-    /// The row drives the endpoint and the record on the SAME instant, because the property is that the
-    /// two agree about it - <c>HasLifetimeLeft</c> answers the verification, approval and denial paths,
-    /// and a device code the token endpoint still accepts while the approval path has already refused it
-    /// is the drift worth stopping. The handler asks that predicate now, so agreement is a fact about one
-    /// expression rather than about two rows staying in step.
-    /// </para>
-    /// </remarks>
+    // At the exact expiry instant the endpoint and HasLifetimeLeft, which approval and denial ask, must agree.
     [Fact]
     public async Task PolledAtExactlyItsExpiry_TheCodeIsExpiredAndSoSaysTheRecord()
     {
@@ -595,16 +476,7 @@ public class DeviceCodeGrantHandlerTests
         _storage.Verify(s => s.RemoveAsync(TestTenant.Matched, DeviceCode), Times.Once);
     }
 
-    /// <summary>
-    /// A poll one tick BEFORE the expiry is still pending.
-    /// </summary>
-    /// <remarks>
-    /// The control on <see cref="PolledAtExactlyItsExpiry_TheCodeIsExpiredAndSoSaysTheRecord"/>, and measured
-    /// rather than assumed: a handler calling EVERY code
-    /// expired is already killed by nineteen other rows in this file, so that is not what this one buys.
-    /// What it alone catches is the boundary shifted one tick EARLY - planted, and it is the only row in
-    /// the suite that dies. The fifteen-minute rows cannot see a tick.
-    /// </remarks>
+    // One tick before expiry catches a boundary shifted early, which cases minutes away from it cannot.
     [Fact]
     public async Task PolledOneTickBeforeItsExpiry_TheCodeIsStillPending()
     {
@@ -636,14 +508,9 @@ public class DeviceCodeGrantHandlerTests
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
     }
 
-    /// <summary>
-    /// Verifies that when a different client tries to retrieve a device authorization result,
-    /// the handler returns an InvalidGrant error per RFC 8628.
-    /// </summary>
     [Fact]
     public async Task WrongClient_ShouldReturnInvalidGrantError()
     {
-        // Arrange
         var wrongClientInfo = new ClientInfo("different_client_456");
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -655,23 +522,16 @@ public class DeviceCodeGrantHandlerTests
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, wrongClientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         Assert.Contains("issued to another client", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Verifies that when the client polls too early (before the instant it was given),
-    /// the handler returns a SlowDown error and increases the interval.
-    /// </summary>
     [Fact]
     public async Task PendingRequest_PolledTooEarly_ShouldReturnSlowDownErrorAndIncreaseInterval()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -688,10 +548,8 @@ public class DeviceCodeGrantHandlerTests
         var pollKey = new EntityStorageKeyFactory().DeviceAuthorizationNextPollKey(SingleIssuer.Tenant, DeviceCode);
         await _pollSchedule.SetNextPollAtAsync(pollKey, nextPollAt, TimeSpan.FromMinutes(15));
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.SlowDown, error.Error);
 
@@ -704,15 +562,9 @@ public class DeviceCodeGrantHandlerTests
             Times.Never);
     }
 
-    /// <summary>
-    /// Verifies that when the authorization request is still pending
-    /// and the client polls at the correct time, the handler returns an AuthorizationPending error
-    /// and notes when it may ask again.
-    /// </summary>
     [Fact]
     public async Task PendingRequest_NormalPoll_ShouldReturnAuthorizationPendingErrorAndNoteTheNextPoll()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -724,10 +576,8 @@ public class DeviceCodeGrantHandlerTests
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
         Assert.Contains("pending", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
@@ -741,14 +591,9 @@ public class DeviceCodeGrantHandlerTests
             Times.Never);
     }
 
-    /// <summary>
-    /// Verifies that when the user denies the authorization request,
-    /// the handler returns an AccessDenied error and removes the request from storage.
-    /// </summary>
     [Fact]
     public async Task DeniedRequest_ShouldReturnAccessDeniedErrorAndRemoveFromStorage()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -761,10 +606,8 @@ public class DeviceCodeGrantHandlerTests
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
         _storage.Setup(s => s.RemoveAsync(TestTenant.Matched, DeviceCode)).Returns(Task.CompletedTask);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AccessDenied, error.Error);
         Assert.Contains("denied", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
@@ -772,32 +615,22 @@ public class DeviceCodeGrantHandlerTests
         _storage.Verify(s => s.RemoveAsync(TestTenant.Matched, DeviceCode), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that the device code parameter is validated as required.
-    /// </summary>
     [Fact]
     public async Task MissingDeviceCode_ShouldCallParameterValidator()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = null };
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, null!)).ReturnsAsync((StoredDeviceAuthorizationRequest?)null);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert: the missing required device_code is rejected by the parameter validator.
         Assert.True(result.TryGetFailure(out _));
     }
 
-    /// <summary>
-    /// Verifies that pending requests are NOT removed from storage (but are updated for rate limiting).
-    /// </summary>
     [Fact]
     public async Task PendingRequest_ShouldNotRemoveFromStorage()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -810,21 +643,14 @@ public class DeviceCodeGrantHandlerTests
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
         _storage.Setup(s => s.UpdateAsync(TestTenant.Matched, It.IsAny<Abblix.Oidc.Server.Features.DeviceAuthorization.DeviceAuthorizationReference>(), deviceRequest, It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
-        // Act
         await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         _storage.Verify(s => s.RemoveAsync(It.IsAny<TenantDefinition>(), It.IsAny<string>()), Times.Never);
     }
 
-    /// <summary>
-    /// Verifies that the handler correctly preserves all grant information
-    /// when returning an authorized request.
-    /// </summary>
     [Fact]
     public async Task AuthorizedRequest_ShouldPreserveGrantInformation()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -846,10 +672,8 @@ public class DeviceCodeGrantHandlerTests
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
         _storage.Setup(s => s.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode)).ReturnsAsync(true);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var grant));
         Assert.Equal(UserId, grant.AuthSession.Subject);
         Assert.Equal(sessionId, grant.AuthSession.SessionId);
@@ -859,14 +683,9 @@ public class DeviceCodeGrantHandlerTests
         Assert.Equal(scope, grant.Context.Scope);
     }
 
-    /// <summary>
-    /// Verifies that time-based rate limiting works correctly at the boundary condition
-    /// (asking exactly at the instant given should NOT trigger SlowDown).
-    /// </summary>
     [Fact]
     public async Task PendingRequest_ExactlyAtTheInstantGiven_ShouldReturnAuthorizationPending()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -881,22 +700,15 @@ public class DeviceCodeGrantHandlerTests
         var pollKey = new EntityStorageKeyFactory().DeviceAuthorizationNextPollKey(SingleIssuer.Tenant, DeviceCode);
         await _pollSchedule.SetNextPollAtAsync(pollKey, _currentTime, TimeSpan.FromMinutes(15));
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
     }
 
-    /// <summary>
-    /// Verifies that when the authorization is pending but the instant given has passed,
-    /// the handler returns an AuthorizationPending error (not SlowDown).
-    /// </summary>
     [Fact]
     public async Task PendingRequest_AfterTheInstantGiven_ShouldReturnAuthorizationPendingError()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -911,22 +723,17 @@ public class DeviceCodeGrantHandlerTests
         var pollKey = new EntityStorageKeyFactory().DeviceAuthorizationNextPollKey(SingleIssuer.Tenant, DeviceCode);
         await _pollSchedule.SetNextPollAtAsync(pollKey, _currentTime.AddSeconds(-1), TimeSpan.FromMinutes(15));
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
     }
 
-    /// <summary>
-    /// RFC 8628 section 3.2: once the device_code reaches its fixed lifetime the token endpoint returns
-    /// expired_token and the record is cleaned up - polling must not keep an expired code alive.
-    /// </summary>
+    // RFC 8628 section 3.2: an expired device_code answers expired_token and is cleaned up; polling must not
+    // keep it alive.
     [Fact]
     public async Task AuthorizeAsync_CodeExpired_ReturnsExpiredTokenAndRemoves()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -939,10 +746,8 @@ public class DeviceCodeGrantHandlerTests
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
         _storage.Setup(s => s.RemoveAsync(TestTenant.Matched, DeviceCode)).Returns(Task.CompletedTask);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.ExpiredToken, error.Error);
         _storage.Verify(s => s.RemoveAsync(TestTenant.Matched, DeviceCode), Times.Once);
@@ -951,19 +756,11 @@ public class DeviceCodeGrantHandlerTests
             Times.Never);
     }
 
-    /// <summary>
-    /// The instant a client is told to wait for never lands beyond the code's own expiry.
-    /// </summary>
-    /// <remarks>
-    /// Each early ask pushes it one interval further, so a client polling many times a second would
-    /// otherwise push it hours ahead - and from then on that client can only ever be told to slow down,
-    /// for a code that has expired in the meantime. Bounding it at the expiry keeps the answer a client
-    /// gets tied to the state of the code rather than to how rudely it polled.
-    /// </remarks>
+    // Bounded by the code's expiry: each early ask adds an interval, and a fast poller would otherwise be told
+    // to slow down long after the code died.
     [Fact]
     public async Task TheInstantToldToAClient_NeverPassesTheCodesExpiry()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -979,37 +776,19 @@ public class DeviceCodeGrantHandlerTests
         var pollKey = new EntityStorageKeyFactory().DeviceAuthorizationNextPollKey(SingleIssuer.Tenant, DeviceCode);
         await _pollSchedule.SetNextPollAtAsync(pollKey, _currentTime.AddSeconds(1), TimeSpan.FromSeconds(2));
 
-        // Act: asked early, so the instant is pushed - one interval past where it stands is past expiry.
+        // Asked early, so the instant is pushed - one interval past where it stands is past expiry.
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.SlowDown, error.Error);
         Assert.Equal(expiresAt, await _pollSchedule.TryGetNextPollAtAsync(pollKey));
     }
 
-    /// <summary>
-    /// A pending poll writes nothing to the request, so an approval landing beside it cannot be
-    /// overwritten.
-    /// </summary>
-    /// <remarks>
-    /// This used to be the narrowed version of that claim: the poll wrote the request back to note the
-    /// next-poll instant, and what kept an approval alive was the handler re-reading first and
-    /// re-dispatching when the status had advanced - which left a window one store round trip wide. The
-    /// instant lives under a key of its own now, so the poll has no reason to write the request and the
-    /// window has no width. One read is therefore the whole interaction, and that is what this row pins.
-    /// <para>
-    /// The approval surviving an interleaved poll, and being answered by that same poll, is driven end to
-    /// end over a real store in <c>LostUpdateTests</c>; what belongs here is that the handler does not
-    /// write. How many times it reads is not pinned: the pending arm reads again so that an approval
-    /// arriving beside the poll is answered at once rather than one interval later, and that is a choice
-    /// about latency which a count in a test would freeze.
-    /// </para>
-    /// </remarks>
+    // The poll keeps its schedule under its own key, so it never writes the request and cannot overwrite an
+    // approval. The read count is left free: reading again only answers an arriving approval sooner.
     [Fact]
     public async Task PendingPoll_WritesNothingToTheRequest()
     {
-        // Arrange
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -1021,10 +800,8 @@ public class DeviceCodeGrantHandlerTests
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(pending);
 
-        // Act
         var result = await _handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
 
@@ -1033,14 +810,11 @@ public class DeviceCodeGrantHandlerTests
             Times.Never);
     }
 
-    /// <summary>
-    /// RFC 8628 section 3.2: each poll refreshes the cache TTL with the code's remaining lifetime, never the full
-    /// CodeLifetime - so a client that keeps polling cannot extend the device_code past its fixed expiry.
-    /// </summary>
+    // RFC 8628 section 3.2: each poll refreshes the cache TTL with the remaining lifetime, never the full one.
     [Fact]
     public async Task PendingPoll_CapsCacheTtlAtRemainingLifetime_NotFullCodeLifetime()
     {
-        // Arrange: stored 12 minutes ago with a 15-minute lifetime, so only 3 minutes remain.
+        // Stored 12 minutes ago with a 15-minute lifetime, so only 3 minutes remain.
         var clientInfo = new ClientInfo(ClientId);
         var tokenRequest = new TokenRequest { DeviceCode = DeviceCode };
 
@@ -1053,7 +827,7 @@ public class DeviceCodeGrantHandlerTests
         TimeSpan capturedTtl = default;
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
 
-        // The span now reaches the poll schedule rather than the request, so that is where it is read.
+        // The span reaches the poll schedule, not the request.
         var schedule = new Mock<IPollScheduleStore>(MockBehavior.Loose);
         schedule
             .Setup(s => s.SetNextPollAtAsync(
@@ -1080,39 +854,16 @@ public class DeviceCodeGrantHandlerTests
                 },
             }));
 
-        // Act
         var result = await handler.AuthorizeAsync(SingleIssuer.Tenant, tokenRequest, clientInfo, Mock.Of<IClientInfoProvider>(), TestContext.Current.CancellationToken);
 
-        // Assert: the entry lives for the 3-minute remainder, not the 15-minute lifetime - so polling
-        // cannot keep the schedule, or anything keyed beside it, alive past the code's fixed expiry.
+        // The entry lives for the remainder, so polling cannot keep anything keyed beside it past the expiry.
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
         Assert.Equal(TimeSpan.FromMinutes(3), capturedTtl);
     }
 
-    /// <summary>
-    /// A record marked authorized with no grant on it is refused, not thrown at.
-    /// </summary>
-    /// <remarks>
-    /// Nothing in this library writes that record - the approval always sets the grant beside the status -
-    /// so it comes from a host writing the record itself, which takes one line: both members are public
-    /// and settable, and the storage that holds them is a public interface. What it used to reach was the
-    /// switch's default
-    /// arm, which threw naming the status: "Unexpected device authorization status: Authorized", about a
-    /// status the switch plainly handles. The client got HTTP 500 and an operator got a sentence pointing
-    /// at a state machine that is not the problem.
-    ///
-    /// The device code is already gone by then, because the claiming arm takes it before anything else is
-    /// judged - so a retry answers expired_token and the record cannot be looked at afterwards. That makes
-    /// the log line the only account of it, and the reason it names the missing member rather than the
-    /// status. Exchanging a device code once is this library's decision rather than an RFC 8628 rule, and
-    /// refusing here without consuming the code was declined as a quieter second rule about when a code
-    /// survives redemption.
-    ///
-    /// invalid_grant rather than a device-specific code: section 3.5 admits the errors of RFC 6749
-    /// section 5.2 alongside its own four, and this is a grant that is not usable rather than one the end
-    /// user denied or one that expired.
-    /// </remarks>
+    // A host can write this record through public setters, and the claim spends the code, so only the log tells
+    // what happened. RFC 8628 section 3.5 admits the invalid_grant of RFC 6749 section 5.2.
     [Fact]
     public async Task AuthorizedRecordWithNoGrant_IsRefusedRatherThanThrown()
     {
@@ -1127,7 +878,7 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(storage => storage.TryGetByDeviceCodeAsync(TestTenant.Matched, DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(storage => storage.TryRemoveAsync(TestTenant.Matched, DeviceCode, UserCode)).ReturnsAsync(true);
+        _storage.Setup(storage => storage.RemoveAsync(TestTenant.Matched, DeviceCode)).Returns(Task.CompletedTask);
 
         var result = await _handler.AuthorizeAsync(
             SingleIssuer.Tenant,
@@ -1135,5 +886,6 @@ public class DeviceCodeGrantHandlerTests
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+        _storage.Verify(storage => storage.RemoveAsync(TestTenant.Matched, DeviceCode), Times.Once);
     }
 }

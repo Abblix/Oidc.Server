@@ -9,10 +9,6 @@ using Microsoft.AspNetCore.Http;
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// Tests for the <see cref="UriBuilder"/> class, verifying URI construction,
-/// query parameter handling, and support for both absolute and relative URIs.
-/// </summary>
 public class UriBuilderTests
 {
     private const string ExampleComPath = "https://example.com/path";
@@ -37,9 +33,6 @@ public class UriBuilderTests
     private const string ExampleCallbackUri = "https://example.com/callback";
     private const string IPv6LocalhostUri = "https://[::1]:5000/api";
 
-    /// <summary>
-    /// Verifies that constructing with an absolute Uri creates a valid builder.
-    /// </summary>
     [Fact]
     public void Constructor_WithAbsoluteUri_CreatesValidBuilder()
     {
@@ -51,9 +44,6 @@ public class UriBuilderTests
         Assert.Equal(ExampleComPath, builder.Uri.ToString());
     }
 
-    /// <summary>
-    /// Verifies that constructing with a relative Uri creates a valid builder.
-    /// </summary>
     [Fact]
     public void Constructor_WithRelativeUri_CreatesValidBuilder()
     {
@@ -65,9 +55,6 @@ public class UriBuilderTests
         Assert.Equal(AuthPath, builder.Uri.ToString());
     }
 
-    /// <summary>
-    /// Verifies that query parameters are correctly appended to absolute URIs.
-    /// </summary>
     [Fact]
     public void AbsoluteUri_WithQueryParameters_BuildsCorrectly()
     {
@@ -87,9 +74,6 @@ public class UriBuilderTests
         Assert.Contains("param2=value2", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that query parameters are correctly appended to relative URIs with proper URL encoding.
-    /// </summary>
     [Fact]
     public void RelativeUri_WithQueryParameters_BuildsCorrectly()
     {
@@ -110,9 +94,6 @@ public class UriBuilderTests
         Assert.StartsWith("/auth?", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that multiple query parameters preserve the original path structure.
-    /// </summary>
     [Fact]
     public void RelativeUri_WithMultipleParameters_PreservesPath()
     {
@@ -131,9 +112,6 @@ public class UriBuilderTests
         Assert.StartsWith("/auth/callback?", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that fragments are correctly appended to relative URIs along with query parameters.
-    /// </summary>
     [Fact]
     public void RelativeUri_WithFragment_BuildsCorrectly()
     {
@@ -150,9 +128,6 @@ public class UriBuilderTests
         Assert.Contains("#section=top", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that fragments are correctly appended to absolute URIs along with query parameters.
-    /// </summary>
     [Fact]
     public void AbsoluteUri_WithFragment_BuildsCorrectly()
     {
@@ -169,9 +144,6 @@ public class UriBuilderTests
         Assert.Contains("#section=top", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies implicit conversion from UriBuilder to Uri works correctly.
-    /// </summary>
     [Fact]
     public void ImplicitConversionToUri_WorksForRelativeUri()
     {
@@ -184,9 +156,6 @@ public class UriBuilderTests
         Assert.Equal(AuthPath, result.ToString());
     }
 
-    /// <summary>
-    /// Verifies implicit conversion from UriBuilder to string works correctly.
-    /// </summary>
     [Fact]
     public void ImplicitConversionToString_WorksForRelativeUri()
     {
@@ -198,9 +167,6 @@ public class UriBuilderTests
         Assert.Equal(AuthPath, result);
     }
 
-    /// <summary>
-    /// Verifies that string constructor correctly handles various relative path formats.
-    /// </summary>
     [Theory]
     [InlineData(PathValue)]
     [InlineData("/path/subpath")]
@@ -215,10 +181,7 @@ public class UriBuilderTests
         Assert.Equal(relativePath, result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that string constructor correctly handles various absolute URI formats.
-    /// Note: URIs without paths automatically add a trailing slash.
-    /// </summary>
+    // An absolute URI without a path gains a trailing slash.
     [Theory]
     [InlineData("https://example.com", "https://example.com/")]
     [InlineData(ExampleComPath, ExampleComPath)]
@@ -232,9 +195,6 @@ public class UriBuilderTests
         Assert.Equal(expected, result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that relative path strings with query parameters build correctly.
-    /// </summary>
     [Fact]
     public void Constructor_WithRelativePathString_WithQueryParameters()
     {
@@ -254,10 +214,6 @@ public class UriBuilderTests
         Assert.Contains("state=xyz789", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that PathString.Value works correctly with UriBuilder.
-    /// PathString is commonly used in ASP.NET Core configuration (e.g., ExternalProvidersSettings.LinkedAccountsPath).
-    /// </summary>
     [Fact]
     public void Constructor_WithPathStringValue_CreatesRelativeUri()
     {
@@ -273,10 +229,6 @@ public class UriBuilderTests
         Assert.Equal("/manage/linked_accounts", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that PathString with query parameters works correctly.
-    /// This mirrors the production scenario in ExternalAdminResponseHandler.
-    /// </summary>
     [Fact]
     public void Constructor_WithPathStringValue_WithQueryParameters()
     {
@@ -301,9 +253,6 @@ public class UriBuilderTests
         Assert.Contains("error=ACCOUNT_ALREADY_EXISTS", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that PathString.ToString() works identically to PathString.Value.
-    /// </summary>
     [Fact]
     public void Constructor_WithPathStringToString_CreatesRelativeUri()
     {
@@ -316,9 +265,6 @@ public class UriBuilderTests
         Assert.Equal("/auth/api/signin-oidc", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that default HTTPS port (443) is omitted from the URI.
-    /// </summary>
     [Fact]
     public void AbsoluteUri_WithDefaultHttpsPort_OmitsPort()
     {
@@ -334,9 +280,6 @@ public class UriBuilderTests
         Assert.DoesNotContain(":443", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that default HTTP port (80) is omitted from the URI.
-    /// </summary>
     [Fact]
     public void AbsoluteUri_WithDefaultHttpPort_OmitsPort()
     {
@@ -349,9 +292,6 @@ public class UriBuilderTests
         Assert.DoesNotContain(":80", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that non-default ports are included in the URI.
-    /// </summary>
     [Fact]
     public void AbsoluteUri_WithNonDefaultPort_IncludesPort()
     {
@@ -367,9 +307,6 @@ public class UriBuilderTests
         Assert.Equal("https://localhost:5001/api?param=value", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that default FTP port (21) is omitted from the URI.
-    /// </summary>
     [Fact]
     public void AbsoluteUri_WithDefaultFtpPort_OmitsPort()
     {
@@ -382,9 +319,6 @@ public class UriBuilderTests
         Assert.DoesNotContain(":21", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that non-standard schemes with ports keep the port in the URI.
-    /// </summary>
     [Fact]
     public void AbsoluteUri_WithNonStandardScheme_KeepsPort()
     {
@@ -396,10 +330,6 @@ public class UriBuilderTests
         Assert.Contains(":8080", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that relative URIs without leading slash are correctly handled.
-    /// This is the Telegram webhook case: SetWebhookPath should become a valid path.
-    /// </summary>
     [Fact]
     public void Constructor_WithRelativePathWithoutLeadingSlash_CreatesValidUri()
     {
@@ -410,11 +340,6 @@ public class UriBuilderTests
         Assert.Equal(SetWebhookPath, result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that relative URIs without leading slash work correctly with query parameters.
-    /// This reproduces the Telegram webhook registration issue where
-    /// new UriBuilder(SetWebhookPath) { Query = { ["url"] = "..." } } should work.
-    /// </summary>
     [Fact]
     public void RelativeUri_WithoutLeadingSlash_WithQueryParameters_BuildsCorrectly()
     {
@@ -429,11 +354,7 @@ public class UriBuilderTests
         Assert.Contains("url=https%3a%2f%2fexample.com%2fwebhook", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that relative URIs without leading slash can be combined with HttpClient BaseAddress.
-    /// When HttpClient has BaseAddress="https://api.telegram.org/bot123/" and we POST to "setWebhook?url=...",
-    /// the resulting URL should be "https://api.telegram.org/bot123/setWebhook?url=..."
-    /// </summary>
+    // Without a leading slash the path resolves under the base address's path instead of replacing it.
     [Fact]
     public void RelativeUri_WithoutLeadingSlash_CanBeCombinedWithBaseAddress()
     {
@@ -449,9 +370,6 @@ public class UriBuilderTests
         Assert.Equal("https://api.telegram.org/bot123/setWebhook?url=https%3a%2f%2fexample.com%2fwebhook", combined.ToString());
     }
 
-    /// <summary>
-    /// Verifies that Path property can be read from absolute URI.
-    /// </summary>
     [Fact]
     public void Path_GetFromAbsoluteUri_ReturnsCorrectPath()
     {
@@ -462,9 +380,6 @@ public class UriBuilderTests
         Assert.Equal("/api/users", path);
     }
 
-    /// <summary>
-    /// Verifies that Path property can be read from relative URI.
-    /// </summary>
     [Fact]
     public void Path_GetFromRelativeUri_ReturnsCorrectPath()
     {
@@ -475,9 +390,6 @@ public class UriBuilderTests
         Assert.Equal(AuthCallbackPath, path);
     }
 
-    /// <summary>
-    /// Verifies that Path property can be modified.
-    /// </summary>
     [Fact]
     public void Path_SetNewPath_UpdatesUri()
     {
@@ -491,9 +403,6 @@ public class UriBuilderTests
         Assert.Equal("https://example.com/new/path", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that modifying Path preserves query parameters.
-    /// </summary>
     [Fact]
     public void Path_SetNewPath_PreservesQueryParameters()
     {
@@ -508,9 +417,6 @@ public class UriBuilderTests
         Assert.Equal("/new/path?param=value", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that modifying Path preserves fragment.
-    /// </summary>
     [Fact]
     public void Path_SetNewPath_PreservesFragment()
     {
@@ -526,9 +432,6 @@ public class UriBuilderTests
         Assert.Contains("#section=top", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that empty query parameters are handled correctly.
-    /// </summary>
     [Fact]
     public void Query_WithEmptyValue_BuildsCorrectly()
     {
@@ -542,9 +445,6 @@ public class UriBuilderTests
         Assert.Contains("empty=", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that empty fragment is handled correctly.
-    /// </summary>
     [Fact]
     public void Fragment_WithEmptyValue_BuildsCorrectly()
     {
@@ -558,9 +458,6 @@ public class UriBuilderTests
         Assert.Contains("#empty=", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that URI without query or fragment works correctly.
-    /// </summary>
     [Fact]
     public void Uri_WithoutQueryOrFragment_BuildsCorrectly()
     {
@@ -573,9 +470,6 @@ public class UriBuilderTests
         Assert.DoesNotContain("#", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies OAuth implicit flow fragment parameters (access_token in fragment).
-    /// </summary>
     [Fact]
     public void Fragment_WithOAuthImplicitFlowParameters_BuildsCorrectly()
     {
@@ -598,9 +492,6 @@ public class UriBuilderTests
         Assert.Contains("state=xyz789", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies OIDC implicit flow fragment parameters (id_token in fragment).
-    /// </summary>
     [Fact]
     public void Fragment_WithOidcImplicitFlowParameters_BuildsCorrectly()
     {
@@ -621,10 +512,6 @@ public class UriBuilderTests
         Assert.Contains("state=abc123", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that both query and fragment can contain different parameters.
-    /// Used in OAuth/OIDC hybrid flows.
-    /// </summary>
     [Fact]
     public void QueryAndFragment_WithDifferentParameters_BuildsCorrectly()
     {
@@ -650,10 +537,7 @@ public class UriBuilderTests
         Assert.Contains("token_type=Bearer", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that special characters in query parameters are URL encoded.
-    /// Note: Spaces are encoded as '+' (application/x-www-form-urlencoded standard).
-    /// </summary>
+    // A space is encoded as '+', as application/x-www-form-urlencoded has it.
     [Fact]
     public void Query_WithSpecialCharacters_EncodesCorrectly()
     {
@@ -672,10 +556,6 @@ public class UriBuilderTests
         Assert.Contains("filter=name%3dJohn%26age%3e25", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that spaces in query parameters are encoded as '+'.
-    /// This follows the application/x-www-form-urlencoded encoding standard.
-    /// </summary>
     [Fact]
     public void Query_WithSpaces_EncodesAsPlus()
     {
@@ -689,10 +569,6 @@ public class UriBuilderTests
         Assert.Contains("text=hello+world", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that Unicode characters in query parameters are preserved.
-    /// ParametersBuilder uses Uri.EscapeDataString which supports Unicode directly.
-    /// </summary>
     [Fact]
     public void Query_WithUnicodeCharacters_PreservesUnicode()
     {
@@ -703,16 +579,13 @@ public class UriBuilderTests
 
         var result = builder.Uri;
 
-        // .NET 10 changed URI encoding behavior - accept both encoded and unencoded forms
+        // .NET versions differ in URI encoding, so both the encoded and the unencoded form are accepted.
         var resultString = result.ToString();
         Assert.True(
             resultString.Contains("name=Jos%C3%A9+Garc%C3%ADa") || resultString.Contains("name=José+García"),
             $"Expected unicode to be preserved or encoded, but got: {resultString}");
     }
 
-    /// <summary>
-    /// Verifies that accessing Uri property multiple times returns consistent results.
-    /// </summary>
     [Fact]
     public void Uri_AccessedMultipleTimes_ReturnsConsistentResults()
     {
@@ -727,9 +600,6 @@ public class UriBuilderTests
         Assert.Equal(result1.ToString(), result2.ToString());
     }
 
-    /// <summary>
-    /// Verifies that Uri property reflects changes to Query after first access.
-    /// </summary>
     [Fact]
     public void Uri_AfterQueryModification_ReflectsChanges()
     {
@@ -746,9 +616,6 @@ public class UriBuilderTests
         Assert.Contains("param2=value2", result2.ToString());
     }
 
-    /// <summary>
-    /// Verifies that Uri property reflects changes to Fragment after first access.
-    /// </summary>
     [Fact]
     public void Uri_AfterFragmentModification_ReflectsChanges()
     {
@@ -765,9 +632,6 @@ public class UriBuilderTests
         Assert.Contains("section2=bottom", result2.ToString());
     }
 
-    /// <summary>
-    /// Verifies that root path "/" is handled correctly for relative URIs.
-    /// </summary>
     [Fact]
     public void Constructor_WithRootPath_CreatesValidUri()
     {
@@ -779,9 +643,6 @@ public class UriBuilderTests
         Assert.Equal("/", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that root path with query parameters works correctly.
-    /// </summary>
     [Fact]
     public void RootPath_WithQueryParameters_BuildsCorrectly()
     {
@@ -795,9 +656,6 @@ public class UriBuilderTests
         Assert.Equal("/?param=value", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that deeply nested paths work correctly.
-    /// </summary>
     [Fact]
     public void Constructor_WithDeeplyNestedPath_CreatesValidUri()
     {
@@ -809,9 +667,6 @@ public class UriBuilderTests
         Assert.Equal("/a/b/c/d/e/f/g", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that path with dots is handled correctly.
-    /// </summary>
     [Fact]
     public void Constructor_WithPathContainingDots_CreatesValidUri()
     {
@@ -822,9 +677,6 @@ public class UriBuilderTests
         Assert.Equal("/api/v1.0/users.json", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that IPv6 addresses in absolute URIs are handled correctly.
-    /// </summary>
     [Fact]
     public void Constructor_WithIPv6Address_CreatesValidUri()
     {
@@ -836,10 +688,6 @@ public class UriBuilderTests
         Assert.Contains("[::1]", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that query parameters with array-like names work correctly.
-    /// Common in API query strings like <c>?ids[]=1&amp;ids[]=2</c>
-    /// </summary>
     [Fact]
     public void Query_WithArrayLikeNames_BuildsCorrectly()
     {
@@ -858,9 +706,6 @@ public class UriBuilderTests
         Assert.Contains("filters%5bname%5d=test", result.ToString());
     }
 
-    /// <summary>
-    /// Verifies that our UriBuilder produces same results as System.UriBuilder for absolute URIs.
-    /// </summary>
     [Fact]
     public void AbsoluteUri_ProducesSameResultAsSystemUriBuilder()
     {

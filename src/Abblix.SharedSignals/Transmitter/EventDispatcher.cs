@@ -141,9 +141,7 @@ public sealed partial class EventDispatcher(
         var reached = 0;
         foreach (var stream in candidates)
         {
-            // One stream's failure is one stream's, the host's sharing policy included. Letting it out of the loop
-            // would drop the fan-out to every stream after it AND lose the count with the exception, so a caller
-            // would learn neither who received the event nor who did not.
+            // One stream's failure, sharing policy included, stays its own, or later streams and the count would be lost.
             try
             {
                 if (await DispatchIfMatchingAsync(stream, descriptor, cancellationToken))
@@ -222,12 +220,8 @@ public sealed partial class EventDispatcher(
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(descriptor);
 
-        // Deliberately unjudged. This door carries the framework's OWN signals - verification and
-        // stream-updated - minted by this library from payloads a host never built, and reached through a
-        // receiver's request: a refusal here would fire after the throttle or the status has already been
-        // written, turning a receiver's verification request into a fault mid-operation and breaking the
-        // very profile a policy was registered to claim. A policy is about what the HOST asks this
-        // transmitter to emit, and that is DispatchAsync.
+        // Not judged by the sharing policy: these are the framework's own signals, and a refusal after the throttle or
+        // status is written would fault a receiver mid-operation.
         return MintAndEnqueueAsync(stream, descriptor, asStatusAnnouncement, cancellationToken);
     }
 
@@ -311,13 +305,8 @@ public sealed partial class EventDispatcher(
         // across receivers is exactly the unintended-disclosure shape Section 4.1.8 warns about.
         var jwtId = Guid.NewGuid().ToString("N");
 
-        // Declared rather than merely true, and no test can hold it: a descriptor carries one event type,
-        // a single required string, so nothing here can add a second statement and the constraint has no
-        // input that makes it speak. What it buys is the day somebody widens this method - the widening
-        // fails here instead of reaching a receiver as a SET the CAEP Interoperability Profile forbids,
-        // whose Section 2.8.1 requires the "events" claim to contain only one event. The same reasoning
-        // as the unreachable arm in StreamManagementService.AddressRefusalOf, and said out loud for the
-        // same reason: an unreachable guard nobody explained reads as one nobody finished.
+        // Declared though nothing can reach it: widening this method then fails here, not at a receiver (CAEP
+        // Interoperability Profile section 2.8.1 allows one event).
         var builder = new SecurityEventTokenBuilder(clock) { SingleEventStatement = true }
             .WithIssuer(Issuer)
             .WithJwtId(jwtId)

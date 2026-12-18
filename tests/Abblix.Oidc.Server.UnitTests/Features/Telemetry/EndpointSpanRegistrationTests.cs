@@ -26,20 +26,13 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// Every endpoint handler a host registers through the library runs in its endpoint's span, and in one span however
-/// often its registration method is called.
-/// </summary>
 public sealed class EndpointSpanRegistrationTests
 {
     private const string TestSourceName = "Abblix.Oidc.Server.UnitTests.Telemetry.Registration";
 
     private static readonly ActivitySource TestSource = new(TestSourceName);
 
-    /// <summary>
-    /// Each endpoint handler the container hands out is its decorator: a stub of the host's stands for every handler,
-    /// so resolving reaches no further than the decorator and the stub it wraps.
-    /// </summary>
+    // A stub stands for every handler, so resolving reaches no further than the decorator and the stub it wraps
     [Fact]
     public void EveryEndpointHandler_IsWrappedInItsSpan()
     {

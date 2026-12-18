@@ -13,18 +13,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common;
 
-/// <summary>
-/// The one rule every place judging a session's authentication level shares.
-/// </summary>
 public class AuthenticationLevelsTests
 {
     private const string Strong = "urn:example:acr:strong";
     private const string Weak = "urn:example:acr:weak";
 
-    /// <summary>
-    /// A named level is met only by a session holding it; nothing named accepts any session; and a session
-    /// recording no level, or an empty one, meets no named level - even an empty one somebody named.
-    /// </summary>
     [Theory]
     [InlineData(new string[0], null, true)]
     [InlineData(new string[0], Weak, true)]
@@ -35,10 +28,7 @@ public class AuthenticationLevelsTests
     public void ASessionMeetsOnlyALevelItHolds(string[] accepted, string? level, bool meets)
         => Assert.Equal(meets, AuthenticationLevels.Accept(accepted, level));
 
-    /// <summary>
-    /// The levels recorded on a decoupled request decide, whatever its grant's claims say; a request stored
-    /// before they were recorded is judged by its grant's claims instead.
-    /// </summary>
+    // A request stored without recorded levels is judged by its grant's claims instead.
     [Theory]
     [InlineData(new[] { Strong }, false, false)]
     [InlineData(new string[0], true, true)]

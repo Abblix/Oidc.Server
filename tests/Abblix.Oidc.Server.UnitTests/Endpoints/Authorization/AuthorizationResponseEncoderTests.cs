@@ -27,11 +27,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
-/// <summary>
-/// A JARM response the server cannot produce - the client asked for its responses encrypted and publishes no key a
-/// token can be encrypted to - is answered on the client's redirect URI with unauthorized_client, in the plain mode
-/// the JARM mode delivers through (RFC 6749 section 4.1.2.1), the state kept, rather than failing as a server error.
-/// </summary>
+// RFC 6749 section 4.1.2.1: the refusal is returned on the redirect URI with the state.
 public class AuthorizationResponseEncoderTests
 {
     private const string State = "af0ifjsldkj";
@@ -67,10 +63,6 @@ public class AuthorizationResponseEncoderTests
         Assert.Equal(State, error.Model.State);
     }
 
-    /// <summary>
-    /// An error response that cannot be packed into a JWT either is still the error the request earned, delivered in
-    /// the plain mode.
-    /// </summary>
     [Fact]
     public async Task AnErrorTheClientCannotReceiveAsAJwt_IsDeliveredInThePlainMode()
     {
@@ -92,11 +84,8 @@ public class AuthorizationResponseEncoderTests
         Assert.Null(error.ResponseJwt);
     }
 
-    /// <summary>
-    /// RFC 6749 section 4.2.2 defines the scope response parameter as "The scope of the access token", and OpenID
-    /// Connect Core 1.0 sections 3.1.2.5, 3.2.2.5 and 3.3.2.5 list no scope for a response returning no access token.
-    /// So it rides only a response carrying an access token: code id_token gets none, code token does.
-    /// </summary>
+    // RFC 6749 section 4.2.2 defines scope as "The scope of the access token", and OpenID Connect Core 1.0
+    // sections 3.1.2.5, 3.2.2.5 and 3.3.2.5 list none for a response without an access token.
     [Theory]
     [InlineData(false, null)]
     [InlineData(true, "openid profile")]
@@ -138,9 +127,6 @@ public class AuthorizationResponseEncoderTests
         return builder.Object;
     }
 
-    /// <summary>
-    /// The clients of the request, which found <see cref="TestConstants.DefaultClientId"/>.
-    /// </summary>
     private static IClientInfoProvider Clients()
     {
         var clients = new Mock<IClientInfoProvider>();

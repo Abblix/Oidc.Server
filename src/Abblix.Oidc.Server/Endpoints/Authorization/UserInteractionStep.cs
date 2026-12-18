@@ -32,9 +32,8 @@ internal sealed class UserInteractionStep(IUserInteractionRequirement interactio
 
         var model = request.Model;
 
-        // OpenID Connect Core 1.0, section 3.1.2.6: interaction_required "MAY be returned when the prompt parameter
-        // value in the Authentication Request is none, but the Authentication Request cannot be completed without
-        // displaying a user interface for End-User interaction"
+        // OpenID Connect Core 1.0 section 3.1.2.6: interaction_required answers prompt=none when the request cannot
+        // complete without user interaction.
         if (PromptPages.Asks(model, Prompts.None))
         {
             return new AuthorizationError(

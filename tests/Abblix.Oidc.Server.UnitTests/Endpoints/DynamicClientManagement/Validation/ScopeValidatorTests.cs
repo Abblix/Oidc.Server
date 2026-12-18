@@ -19,10 +19,7 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="ScopeValidator"/> verifying scope validation
-/// per RFC 7591 Section 2.
-/// </summary>
+// RFC 7591 section 2 defines the scope client metadata
 public class ScopeValidatorTests
 {
     private readonly Mock<IScopeManager> _scopeManager = new();
@@ -92,18 +89,12 @@ public class ScopeValidatorTests
 
     private const string ResourceScope = "orders.read";
 
-    /// <summary>
-    /// A tenant declaring <see cref="ResourceScope"/> on a resource only, not among its own scopes.
-    /// </summary>
     private static TenantDefinition TenantWithResourceScope => new TestIssuer
     {
         Resources = [new ResourceDefinition(new Uri("https://api.example.com/orders"), new ScopeDefinition(ResourceScope))],
     }.ToTenant();
 
-    /// <summary>
-    /// A scope a resource of the tenant declares is served to an authorization request naming that resource, so a
-    /// client registering for it is accepted.
-    /// </summary>
+    // An authorization request naming a resource is served that resource's scopes, so registering for one is fine
     [Fact]
     public async Task AScopeOnlyAResourceDeclares_IsAccepted()
     {
@@ -114,10 +105,6 @@ public class ScopeValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// A scope neither the tenant nor any of its resources declares is still refused, on a tenant whose resources
-    /// do declare scopes.
-    /// </summary>
     [Fact]
     public async Task AScopeNoResourceDeclares_IsInvalidClientMetadata()
     {

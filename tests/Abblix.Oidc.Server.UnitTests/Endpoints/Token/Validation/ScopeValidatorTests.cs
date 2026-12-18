@@ -24,10 +24,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="ScopeValidator"/> verifying scope validation
-/// for token requests per OAuth 2.0 specification.
-/// </summary>
 public class ScopeValidatorTests
 {
     private readonly Mock<IScopeManager> _scopeManager;
@@ -63,9 +59,6 @@ public class ScopeValidatorTests
         return context;
     }
 
-    /// <summary>
-    /// Helper to setup TryGet mock for a collection of scopes.
-    /// </summary>
     private void SetupScopeManagerForScopes(params string[] scopes)
     {
         foreach (var scope in scopes)
@@ -84,150 +77,100 @@ public class ScopeValidatorTests
     private delegate bool ScopeManagerTryGetCallback(TenantDefinition tenant, string scope,
         out ScopeDefinition? definition);
 
-    /// <summary>
-    /// Verifies successful validation with valid scopes.
-    /// Per OAuth 2.0, scopes must be validated against scope manager.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithValidScopes_ShouldSucceed()
     {
-        // Arrange
         var context = CreateContext(scope: ["read", "write"]);
         SetupScopeManagerForScopes("read", "write");
 
-        // Act
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.Null(error);
         Assert.Equal(2, context.Scope.Length);
         Assert.Contains(context.Scope, s => s.Scope == "read");
         Assert.Contains(context.Scope, s => s.Scope == "write");
     }
 
-    /// <summary>
-    /// Verifies error when scope validation fails.
-    /// Per OAuth 2.0, invalid scopes must be rejected.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WhenScopeValidationFails_ShouldReturnError()
     {
-        // Arrange
         var context = CreateContext(scope: ["invalid_scope"]);
 
-        // Don't setup TryGet for "invalid_scope", so it returns false by default
         _scopeManager
             .Setup(m => m.TryGet(TestTenant.Matched, "invalid_scope", out It.Ref<ScopeDefinition?>.IsAny))
             .Returns(false);
 
-        // Act
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.NotNull(error);
         Assert.Equal(ErrorCodes.InvalidScope, error.Error);
         Assert.Contains("not available", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies scope manager receives correct scope requests via TryGet.
-    /// Manager should be called for each scope in the context.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldPassCorrectParametersToScopeManager()
     {
-        // Arrange
         var scopes = new[] { TestConstants.DefaultScope, Scopes.Profile, Scopes.Email };
         var context = CreateContext(scope: scopes);
         SetupScopeManagerForScopes(TestConstants.DefaultScope, Scopes.Profile, Scopes.Email);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
 
-        // Assert
         _scopeManager.Verify(m => m.TryGet(TestTenant.Matched, TestConstants.DefaultScope, out It.Ref<ScopeDefinition?>.IsAny), Times.Once);
         _scopeManager.Verify(m => m.TryGet(TestTenant.Matched, Scopes.Profile, out It.Ref<ScopeDefinition?>.IsAny), Times.Once);
         _scopeManager.Verify(m => m.TryGet(TestTenant.Matched, Scopes.Email, out It.Ref<ScopeDefinition?>.IsAny), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies context.Scope is set correctly on success.
-    /// Validated scope definitions should be assigned to context.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_OnSuccess_ShouldSetScopeInContext()
     {
-        // Arrange
         var context = CreateContext(scope: [TestConstants.DefaultScope, Scopes.Profile]);
         SetupScopeManagerForScopes(TestConstants.DefaultScope, Scopes.Profile);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.Equal(2, context.Scope.Length);
         Assert.Contains(context.Scope, s => s.Scope == TestConstants.DefaultScope);
         Assert.Contains(context.Scope, s => s.Scope == Scopes.Profile);
     }
 
-    /// <summary>
-    /// Verifies error description is generated when scope is not available.
-    /// Extension method generates "The scope is not available" message.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldPropagateErrorDescription()
     {
-        // Arrange
         var context = CreateContext(scope: ["admin"]);
 
         _scopeManager
             .Setup(m => m.TryGet(TestTenant.Matched, "admin", out It.Ref<ScopeDefinition?>.IsAny))
             .Returns(false);
 
-        // Act
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.NotNull(error);
         Assert.Contains("not available", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies validation with empty resources array.
-    /// Scopes should still be validated via scope manager.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithEmptyResources_ShouldWork()
     {
-        // Arrange
         var context = CreateContext(scope: ["read"], resources: []);
         SetupScopeManagerForScopes("read");
 
-        // Act
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.Null(error);
         Assert.Single(context.Scope);
         Assert.Equal("read", context.Scope[0].Scope);
     }
 
-    /// <summary>
-    /// Verifies validation with multiple scopes.
-    /// Validator should handle multiple scope values.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithMultipleScopes_ShouldValidateAll()
     {
-        // Arrange
         var scopes = new[] { TestConstants.DefaultScope, Scopes.Profile, Scopes.Email, Scopes.Address, Scopes.Phone };
         var context = CreateContext(scope: scopes);
         SetupScopeManagerForScopes(scopes);
 
-        // Act
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.Null(error);
         Assert.Equal(5, context.Scope.Length);
         foreach (var scopeName in scopes)
@@ -236,40 +179,25 @@ public class ScopeValidatorTests
         }
     }
 
-    /// <summary>
-    /// Verifies validation with empty scope array.
-    /// Per OAuth 2.0, TokenRequest.Scope defaults to empty array, not null.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithNullScope_ShouldWork()
     {
-        // Arrange
         var context = CreateContext(scope: []);
-        // No need to setup scope manager for empty scopes
 
-        // Act
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
 
-        // Assert
         Assert.Null(error);
         Assert.Empty(context.Scope);
     }
 
-    /// <summary>
-    /// Verifies scope manager TryGet is called once per scope.
-    /// Each scope should be looked up exactly once.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldCallScopeManagerOnce()
     {
-        // Arrange
         var context = CreateContext(scope: ["read"]);
         SetupScopeManagerForScopes("read");
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
 
-        // Assert
         _scopeManager.Verify(
             m => m.TryGet(TestTenant.Matched, "read", out It.Ref<ScopeDefinition?>.IsAny),
             Times.Once);
@@ -283,25 +211,17 @@ public class ScopeValidatorTests
         AuthorizedGrant = GrantFor([]),
     };
 
-    /// <summary>
-    /// Runs <paramref name="context"/> through both scope validators in the order the token endpoint does, each judging
-    /// the grants it owns.
-    /// </summary>
+    // Both scope validators in the token endpoint's order, each judging the grants it owns
     private async Task<OidcError?> JudgeAsync(TokenValidationContext context)
         => await _validator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken) ??
            await _grantedValidator.ValidateAsync(SingleIssuer.Tenant, context, TestContext.Current.CancellationToken);
 
-    /// <summary>A grant holding <paramref name="scope"/> and no resource, as the validator reads it once authorized.
-    /// </summary>
     private static AuthorizedGrant GrantFor(string[] scope) => new(
         new AuthSession("user", "session", DateTimeOffset.UnixEpoch, "local"),
         new AuthorizationContext("test-client", scope, null));
 
-    /// <summary>
-    /// A request of a grant starting from the client alone that names no scope is served with the client's default
-    /// scope, not with the wider set the client is allowed, and held to that set as a scope it named would be
-    /// (RFC 6749 section 3.3).
-    /// </summary>
+    // RFC 6749 section 3.3: a client-only grant naming no scope gets the client's default, not everything it is
+    // allowed, and that default is held to the allowed set like a scope the request named
     [Theory]
     [InlineData(GrantTypes.ClientCredentials)]
     [InlineData(GrantTypes.Password)]
@@ -318,10 +238,6 @@ public class ScopeValidatorTests
         Assert.Equal("read", Assert.Single(context.Scope).Scope);
     }
 
-    /// <summary>
-    /// A client with allowed scopes and no default is served a request naming no scope with no scope, as before the
-    /// default existed, rather than with everything it is allowed.
-    /// </summary>
     [Fact]
     public async Task ARequestNamingNoScope_OfAClientWithNoDefault_IsServedWithNoScope()
     {
@@ -333,10 +249,7 @@ public class ScopeValidatorTests
         Assert.Empty(context.Scope);
     }
 
-    /// <summary>
-    /// A client required to name its scope is refused a request of such a grant naming none with
-    /// <c>invalid_scope</c>, the other answer RFC 6749 section 3.3 allows.
-    /// </summary>
+    // invalid_scope is the other answer RFC 6749 section 3.3 allows to a request naming no scope
     [Theory]
     [InlineData(GrantTypes.ClientCredentials)]
     [InlineData(GrantTypes.Password)]
@@ -350,11 +263,8 @@ public class ScopeValidatorTests
         Assert.Equal(ErrorCodes.InvalidScope, error?.Error);
     }
 
-    /// <summary>
-    /// A request of a grant starting from the client alone naming only an offline_access the client may not receive a
-    /// refresh token for names no scope, as an authorization request naming it does: it is served with the client's
-    /// default, without offline_access, or refused with invalid_scope from a client required to name one.
-    /// </summary>
+    // An offline_access the client may not receive a refresh token for is no scope at all, so the default applies, or
+    // invalid_scope for a client required to name one
     [Theory]
     [InlineData(GrantTypes.Password, false, null)]
     [InlineData(GrantTypes.JwtBearer, false, null)]
@@ -385,9 +295,6 @@ public class ScopeValidatorTests
             Assert.Equal("read", Assert.Single(context.Scope).Scope);
     }
 
-    /// <summary>
-    /// A client that may receive a refresh token is served the offline_access it names.
-    /// </summary>
     [Fact]
     public async Task ARequestNamingOnlyOfflineAccess_FromAClientThatMayReceiveIt_IsServedWithIt()
     {
@@ -411,9 +318,6 @@ public class ScopeValidatorTests
         Assert.Equal(Scopes.OfflineAccess, Assert.Single(context.Scope).Scope);
     }
 
-    /// <summary>
-    /// A grant carrying the scope it was granted is not given the client's default, nor refused for naming none.
-    /// </summary>
     [Theory]
     [InlineData(GrantTypes.AuthorizationCode)]
     [InlineData(GrantTypes.RefreshToken)]

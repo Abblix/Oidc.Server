@@ -30,15 +30,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens;
 
-/// <summary>
-/// Two requests renewing one rotated refresh token, ordered so that the second runs whole between the first one's
-/// status check and its spending of the token - the order in which both used to be served.
-/// </summary>
-/// <remarks>
-/// Driven through the real token registry over the real storage the library registers by default. What it shows is
-/// that spending checks the token's status again at the moment it marks it, rather than trusting the earlier check;
-/// that the check and the mark are one step is the storage's own property.
-/// </remarks>
+// Spending checks the status again at the moment it marks the token, rather than trusting the earlier check.
 public class RefreshTokenSpendRaceTests
 {
     private const string ClientId = "client_1";
@@ -72,10 +64,6 @@ public class RefreshTokenSpendRaceTests
         Assert.Equal(JsonWebTokenStatus.Revoked, await registry.GetStatusAsync(SingleIssuer.Tenant, GrantId));
     }
 
-    /// <summary>
-    /// One renewal as the token endpoint runs it: the status check the validator makes, the new token, then the
-    /// spending of the presented one; true when the request is served.
-    /// </summary>
     private static async Task<bool> RenewAsync(
         TokenRegistry registry, RefreshTokenService service, JsonWebToken presented)
     {

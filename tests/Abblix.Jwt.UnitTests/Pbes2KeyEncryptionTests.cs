@@ -15,12 +15,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Tests for PBES2 password-based key encryption (RFC 7518 Section 4.8). The complete worked
-/// example of RFC 7517 Appendix C pins the PBKDF2 salt construction and the RFC 3394 wrap
-/// byte-exact; the negative tests exercise the inbound 'p2s'/'p2c' validation, including the
-/// denial-of-service cap on the attacker-controlled iteration count.
-/// </summary>
 public class Pbes2KeyEncryptionTests
 {
 	private static readonly IServiceProvider ServiceProvider = CreateServiceProvider();
@@ -36,18 +30,14 @@ public class Pbes2KeyEncryptionTests
 		return services.BuildServiceProvider();
 	}
 
-	/// <summary>
-	/// The passphrase of RFC 7517 Appendix C.2, carried as an octet key per this library's contract.
-	/// </summary>
+	// The passphrase of RFC 7517 Appendix C.2, carried as an octet key.
 	private static OctetJsonWebKey CreateAppendixCPasswordKey() => new()
 	{
 		KeyId = "pbes2-password",
 		KeyValue = Encoding.UTF8.GetBytes("Thus from my lips, by yours, my sin is purged."),
 	};
 
-	/// <summary>
-	/// The protected header of RFC 7517 Appendix C.3.
-	/// </summary>
+	// The protected header of RFC 7517 Appendix C.3.
 	private static JsonWebTokenHeader CreateAppendixCHeader() => new(new JsonObject
 	{
 		[JwtClaimTypes.Algorithm] = EncryptionAlgorithms.KeyManagement.Pbes2HmacSha256Aes128KW,
@@ -57,9 +47,7 @@ public class Pbes2KeyEncryptionTests
 		[JwtClaimTypes.ContentType] = "jwk+json",
 	});
 
-	/// <summary>
-	/// The Content Encryption Key of RFC 7517 Appendix C.4.
-	/// </summary>
+	// The Content Encryption Key of RFC 7517 Appendix C.4.
 	private static readonly byte[] AppendixCContentEncryptionKey =
 	[
 		111, 27, 25, 52, 66, 29, 20, 78, 92, 176, 56, 240, 65, 208, 82, 112,
@@ -69,12 +57,7 @@ public class Pbes2KeyEncryptionTests
 	// The JWE Encrypted Key of RFC 7517 Appendix C.5.
 	private const string AppendixCEncryptedKey = "TrqXOwuNUfDV9VPTNbyGvEJ9JMjefAVn-TR1uIxR9p6hsRQh9Tk7BA";
 
-	/// <summary>
-	/// RFC 7517 Appendix C, the canonical worked PBES2 example: deriving the KEK from the
-	/// passphrase with the listed 'p2s'/'p2c' and unwrapping the listed JWE Encrypted Key must
-	/// recover exactly the CEK the appendix lists. This known-answer test pins the PBKDF2 salt
-	/// construction (UTF8(alg) || 0x00 || p2s), the PRF choice and the RFC 3394 unwrap together.
-	/// </summary>
+	// RFC 7517 Appendix C worked example: pins the PBKDF2 salt (UTF8(alg) || 0x00 || p2s), PRF and unwrap.
 	[Fact]
 	public void TryDecryptKey_Rfc7517AppendixC_RecoversExpectedCek()
 	{
@@ -117,17 +100,14 @@ public class Pbes2KeyEncryptionTests
 			CreateAppendixCHeader(), CreateAppendixCPasswordKey(), encryptedKey, out _));
 	}
 
-	/// <summary>
-	/// The 'p2c' iteration count is attacker-controlled on inbound tokens. Values above the hard
-	/// cap must be rejected before any PBKDF2 work - otherwise a single crafted token demands an
-	/// arbitrary amount of computation (the CVE-2022-36083 class of denial of service; the cap of
-	/// 10,000 is the remediation consensus across JOSE implementations). Values below the
-	/// RFC 7518 section 4.8.1.2 recommended minimum signal a downgrade and are rejected as well.
-	/// </summary>
+	// p2c is attacker-controlled: a huge count buys unbounded PBKDF2 work (CVE-2022-36083 class), and a count
+	// below the RFC 7518 section 4.8.1.2 recommendation is a downgrade.
 	[Theory]
-	[InlineData(10_001)]        // above the DoS cap
-	[InlineData(int.MaxValue)]  // pathological
-	[InlineData(999)]           // below the spec minimum
+	// Above the DoS cap
+	[InlineData(10_001)]
+	[InlineData(int.MaxValue)]
+	// Below the spec minimum
+	[InlineData(999)]
 	[InlineData(0)]
 	[InlineData(-1)]
 	public void TryDecryptKey_IterationCountOutOfBounds_Fails(int iterationCount)
@@ -141,9 +121,7 @@ public class Pbes2KeyEncryptionTests
 			header, CreateAppendixCPasswordKey(), Base64Url.DecodeFromChars(AppendixCEncryptedKey), out _));
 	}
 
-	/// <summary>
-	/// RFC 7518 section 4.8.1.1: the 'p2s' salt input must be at least 8 octets.
-	/// </summary>
+	// RFC 7518 section 4.8.1.1: the p2s salt input is at least 8 octets.
 	[Fact]
 	public void TryDecryptKey_SaltInputTooShort_Fails()
 	{
@@ -170,11 +148,6 @@ public class Pbes2KeyEncryptionTests
 			header, CreateAppendixCPasswordKey(), Base64Url.DecodeFromChars(AppendixCEncryptedKey), out _));
 	}
 
-	/// <summary>
-	/// The encryption side must generate a fresh salt input of comfortable size and record both
-	/// PBKDF2 inputs in the header, so any conformant recipient (this library included) can
-	/// re-derive the KEK.
-	/// </summary>
 	[Fact]
 	public void EncryptKey_EmitsSaltAndIterationCountHeaders_AndRoundTrips()
 	{
@@ -202,30 +175,23 @@ public class Pbes2KeyEncryptionTests
 		Assert.Equal(contentEncryptionKey, recoveredKey);
 	}
 
-	/// <summary>
-	/// Full JWE round-trips through the complete encrypt → decrypt pipeline for every PBES2 variant.
-	/// </summary>
 	[Theory]
 	[InlineData(EncryptionAlgorithms.KeyManagement.Pbes2HmacSha256Aes128KW, EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256)]
 	[InlineData(EncryptionAlgorithms.KeyManagement.Pbes2HmacSha384Aes192KW, EncryptionAlgorithms.ContentEncryption.Aes192Gcm)]
 	[InlineData(EncryptionAlgorithms.KeyManagement.Pbes2HmacSha512Aes256KW, EncryptionAlgorithms.ContentEncryption.Aes256CbcHmacSha512)]
 	public async Task Pbes2_JweRoundTrip_Success(string keyManagementAlgorithm, string contentEncryption)
 	{
-		// Arrange
 		var passwordKey = CreateAppendixCPasswordKey();
 		var signingKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 		var token = CreateTestToken();
 
-		// Act: Encrypt
 		var creator = ServiceProvider.GetRequiredService<IJsonWebTokenCreator>();
 		var jwe = await creator.IssueAsync(token, signingKey, passwordKey, keyManagementAlgorithm, contentEncryption);
 
-		// Assert: JWE structure with a non-empty encrypted key
 		var parts = jwe.Split('.');
 		Assert.Equal(5, parts.Length);
 		Assert.NotEmpty(parts[1]);
 
-		// Act: Decrypt and validate
 		var validator = ServiceProvider.GetRequiredService<IJsonWebTokenValidator>();
 		var result = await validator.ValidateAsync(jwe, new ValidationParameters
 		{
@@ -236,7 +202,6 @@ public class Pbes2KeyEncryptionTests
 			ResolveIssuerSigningKeys = _ => signingKey.ToAsync(),
 		});
 
-		// Assert: claims round-tripped
 		Assert.True(result.TryGetSuccess(out var decrypted));
 		Assert.Equal(token.Payload.JwtId, decrypted.Payload.JwtId);
 		Assert.Equal("test-value", decrypted.Payload.Json["test-claim"]?.GetValue<string>());

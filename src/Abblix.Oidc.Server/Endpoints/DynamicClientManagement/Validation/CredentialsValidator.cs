@@ -39,24 +39,17 @@ public class CredentialsValidator : SyncClientRegistrationContextValidator
             // Note: Public clients (auth method = "none") MAY have JWKS for request object signing,
             // ID token encryption, or UserInfo encryption. JWKS contains public keys, not secrets.
 
-            // Private key JWT - requires JWKS or JWKS URI
             case ClientAuthenticationMethods.PrivateKeyJwt when !HasJwksCredentials(request):
                 return new OidcError(
                     ErrorCodes.InvalidClientMetadata,
                     "Clients using 'private_key_jwt' authentication must provide either 'jwks' or 'jwks_uri'.");
 
-            // client_secret_jwt needs no keys: OpenID Connect Core 1.0 section 9 has the client compute the HMAC "using
-            // the octets of the UTF-8 representation of the client_secret as the shared key", the secret this server
-            // issues on registration
+            // client_secret_jwt needs no keys: OpenID Connect Core 1.0 section 9 keys its HMAC with the client_secret this
+            // server issues.
 
-            // Note: Clients using client_secret_basic/post MAY optionally provide jwks/jwks_uri
-            // for ID token encryption, UserInfo encryption, or request object signing.
-            // This is allowed per OIDC Dynamic Client Registration spec.
+            // Clients of any method may give jwks or jwks_uri for encryption or request signing; self-signed TLS clients
+            // use them to convey certificates.
 
-            // Note: self_signed_tls_client_auth clients typically use jwks/jwks_uri to convey certificates.
-            // tls_client_auth clients MAY also provide jwks/jwks_uri for encryption or request signing.
-
-            // TLS auth with tls_client_auth - MUST have TLS metadata (DN or SAN fields)
             case ClientAuthenticationMethods.TlsClientAuth
                 when !HasTlsMetadata(request):
 
@@ -66,7 +59,6 @@ public class CredentialsValidator : SyncClientRegistrationContextValidator
                     "'tls_client_auth_subject_dn', 'tls_client_auth_san_dns', 'tls_client_auth_san_uri', " +
                     "'tls_client_auth_san_ip', or 'tls_client_auth_san_email'.");
 
-            // TLS auth with self_signed_tls_client_auth - MUST have either TLS metadata OR jwks/jwks_uri
             case ClientAuthenticationMethods.SelfSignedTlsClientAuth
                 when !HasTlsMetadata(request) && !HasJwksCredentials(request):
 
@@ -76,9 +68,8 @@ public class CredentialsValidator : SyncClientRegistrationContextValidator
                     "('tls_client_auth_subject_dn', 'tls_client_auth_san_dns', etc.) or 'jwks'/'jwks_uri' to convey the client certificate.");
         }
 
-        // RFC 7592 section 2.2 replaces the metadata, not the secret, and this server issues none on update: a client
-        // moved to a method its stored secrets cannot serve could no longer authenticate, an invalid value the section
-        // answers "with an error as described in [RFC7591]"
+        // RFC 7592 section 2.2 issues no new secret on update, so moving to a method the stored secrets cannot serve
+        // is refused.
         if (context.Operation == DynamicClientOperation.Update &&
             !ClientSecretsCheck.HoldsSecretFor(
                 request.TokenEndpointAuthMethod,

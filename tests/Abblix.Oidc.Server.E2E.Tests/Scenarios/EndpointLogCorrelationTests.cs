@@ -22,10 +22,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// With the OpenTelemetry logging bridge on, the record a refused request is logged with carries the trace and the
-/// span of its endpoint span, and the error code the span names.
-/// </summary>
 public sealed class EndpointLogCorrelationTests(TestFactory factory) : TestBase(factory)
 {
     private const string UnknownGrantType = "urn:example:grant-of-the-client";

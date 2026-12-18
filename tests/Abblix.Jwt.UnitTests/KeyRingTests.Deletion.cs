@@ -13,12 +13,8 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-// Removing the entries of partitions from the store, and the one store every part of the ring shares
 public sealed partial class KeyRingTests
 {
-    /// <summary>
-    /// Deleting a partition removes its entries from the store and leaves another partition's entries in place.
-    /// </summary>
     [Fact]
     public async Task DeletingAPartition_RemovesItsEntriesAlone()
     {
@@ -33,10 +29,7 @@ public sealed partial class KeyRingTests
         Assert.Contains(store.Entries, entry => entry.Id.StartsWith("globex.", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// A host's store registered for each resolution still gives the ring one store: the keys the refresh mints are
-    /// the ones a deletion removes.
-    /// </summary>
+    // A store registered per resolution must still be one store, or a deletion misses what a refresh wrote.
     [Fact]
     public async Task AStoreRegisteredPerResolution_IsOneStoreForTheWholeRing()
     {
@@ -70,10 +63,6 @@ public sealed partial class KeyRingTests
         Assert.Empty(stores.SelectMany(store => store.Entries));
     }
 
-    /// <summary>
-    /// A deletion stopped before it starts removes nothing and reports every partition it was asked for as
-    /// canceled.
-    /// </summary>
     [Fact]
     public async Task ACanceledDeletion_KeepsTheEntries_AndReportsEveryPartition()
     {

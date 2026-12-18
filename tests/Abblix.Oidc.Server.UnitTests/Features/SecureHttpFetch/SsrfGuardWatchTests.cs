@@ -20,11 +20,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.SecureHttpFetch;
 
-/// <summary>
-/// A host that replaces the primary handler of a client registered with SSRF validation removes that validation,
-/// and the build stays green. The library cannot forbid the swap without also forbidding a proxy or a client
-/// certificate, so it reports it instead.
-/// </summary>
+// Forbidding the swap would also forbid a host's proxy or client certificate, so it is only reported.
 public class SsrfGuardWatchTests
 {
     [Fact]
@@ -47,10 +43,6 @@ public class SsrfGuardWatchTests
         Assert.Equal(typeof(SsrfGuardWatch).FullName, entry.Category);
     }
 
-    /// <summary>
-    /// The half that makes the report worth having: the ordinary way to add resilience does not trigger it, so the
-    /// warning means what it says rather than crying wolf on every configured client.
-    /// </summary>
     [Fact]
     public void AddingAResiliencePipeline_IsNotReported()
     {
@@ -85,7 +77,6 @@ public class SsrfGuardWatchTests
     {
         private readonly List<Entry> _entries = [];
 
-        /// <summary>Only what this feature writes; the rest of the host's logging is noise here.</summary>
         public IReadOnlyList<Entry> Entries
             => _entries.Where(e => e.Category == typeof(SsrfGuardWatch).FullName).ToArray();
 

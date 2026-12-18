@@ -60,8 +60,6 @@ public class CompositeAuthorizationGrantHandler(IEnumerable<IAuthorizationGrantH
     /// <param name="cancellationToken">Abandons the operation when the caller stops waiting.</param>
     public async Task<Result<AuthorizedGrant, OidcError>> AuthorizeAsync(TenantDefinition tenant, TokenRequest request, ClientInfo clientInfo, IClientInfoProvider clients, CancellationToken cancellationToken)
     {
-        // Check if there is a handler for the requested grant type.
-        // If no handler exists, return an error indicating that the grant type is unsupported.
         if (!_grantHandlers.TryGetValue(request.GrantType, out var grantHandler))
         {
             return new OidcError(
@@ -69,7 +67,6 @@ public class CompositeAuthorizationGrantHandler(IEnumerable<IAuthorizationGrantH
                 "The grant type is not supported");
         }
 
-        // Delegate the authorization request to the handler that supports the specified grant type.
         return await grantHandler.AuthorizeAsync(tenant, request, clientInfo, clients, cancellationToken);
     }
 }

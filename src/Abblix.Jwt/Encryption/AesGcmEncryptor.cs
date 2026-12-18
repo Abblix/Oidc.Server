@@ -52,7 +52,6 @@ internal sealed class AesGcmEncryptor(string algorithm) : IContentEncryptionAlgo
 		// Per RFC 7518 Section 5.3: AES-GCM uses the CEK directly as the encryption key
 		using var aesGcm = new AesGcm(contentEncryptionKey, TagSizeInBytes);
 
-		// AES-GCM Encrypt: encrypts and generates authentication tag in one operation
 		aesGcm.Encrypt(
 			initializationVector,
 			plaintext,
@@ -87,7 +86,6 @@ internal sealed class AesGcmEncryptor(string algorithm) : IContentEncryptionAlgo
 
 			plaintext = new byte[encryptedData.Ciphertext.Length];
 
-			// AES-GCM Decrypt: validates authentication tag and decrypts in one operation
 			aesGcm.Decrypt(
 				encryptedData.InitializationVector,
 				encryptedData.Ciphertext,
@@ -99,7 +97,6 @@ internal sealed class AesGcmEncryptor(string algorithm) : IContentEncryptionAlgo
 		}
 		catch (CryptographicException)
 		{
-			// Authentication tag verification failed or other decryption error
 			plaintext = null;
 			return false;
 		}
@@ -113,15 +110,11 @@ internal sealed class AesGcmEncryptor(string algorithm) : IContentEncryptionAlgo
 	/// <exception cref="InvalidOperationException">Thrown when the algorithm is not supported.</exception>
 	private static int GetKeySize(string algorithm)
 	{
-		// Per RFC 7518 Section 5.3:
-		// - A128GCM: AES-GCM with 128-bit key
-		// - A192GCM: AES-GCM with 192-bit key
-		// - A256GCM: AES-GCM with 256-bit key
 		return algorithm switch
 		{
-			EncryptionAlgorithms.ContentEncryption.Aes128Gcm => 128 / 8, // 16 bytes
-			EncryptionAlgorithms.ContentEncryption.Aes192Gcm => 192 / 8, // 24 bytes
-			EncryptionAlgorithms.ContentEncryption.Aes256Gcm => 256 / 8, // 32 bytes
+			EncryptionAlgorithms.ContentEncryption.Aes128Gcm => 128 / 8,
+			EncryptionAlgorithms.ContentEncryption.Aes192Gcm => 192 / 8,
+			EncryptionAlgorithms.ContentEncryption.Aes256Gcm => 256 / 8,
 			_ => throw new InvalidOperationException($"Unsupported AES-GCM algorithm: {algorithm}")
 		};
 	}

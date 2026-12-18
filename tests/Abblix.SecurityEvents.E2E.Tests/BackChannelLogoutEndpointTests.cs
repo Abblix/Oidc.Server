@@ -17,15 +17,8 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.E2E.Tests;
 
-/// <summary>
-/// The back-channel logout route as a provider meets it: a real host, a real POST, and the answer
-/// OpenID Connect Back-Channel Logout 1.0 Section 2.8 prescribes.
-/// </summary>
-/// <remarks>
-/// The validator is substituted, not mocked, and the sink records - the question here is whether
-/// the mapping carries a request to the handler and the handler's verdict back out, which no
-/// amount of testing the handler alone can answer.
-/// </remarks>
+// The validator is substituted and the sink records: the question here is whether the mapping carries a request
+// to the handler and the handler's verdict back out.
 public sealed class BackChannelLogoutEndpointTests : IAsyncLifetime
 {
     private const string Route = "/backchannel-logout";
@@ -34,9 +27,7 @@ public sealed class BackChannelLogoutEndpointTests : IAsyncLifetime
     private readonly RecordingSink _sink = new();
     private WebApplication _host = null!;
 
-    /// <summary>
-    /// Accepts one token and refuses every other, so a case chooses its outcome by what it posts.
-    /// </summary>
+    // Accepts one token and refuses every other, so a case chooses its outcome by what it posts.
     private sealed class StubValidator : ILogoutTokenValidator
     {
         public const string Accepted = "accepted.logout.token";
@@ -117,10 +108,7 @@ public sealed class BackChannelLogoutEndpointTests : IAsyncLifetime
         Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
     }
 
-    /// <summary>
-    /// Section 2.5 fixes the encoding, and a request arriving as anything else never reaches
-    /// validation.
-    /// </summary>
+    // Section 2.5 fixes the encoding, and a request arriving as anything else never reaches validation.
     [Fact]
     public async Task AnotherContentType_Answers400()
     {

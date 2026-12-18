@@ -13,11 +13,6 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Pins the registry's two-sided contract: a known event type deserializes into its registered
-/// model and fails loudly when malformed, while an unknown type rides through as raw JSON - the
-/// forward-compatibility rule that keeps a receiver alive when its stream evolves first.
-/// </summary>
 public class EventTypeRegistryTests
 {
     private const string MembershipChanged = "https://tenant.example.com/events/membership-changed";
@@ -77,9 +72,8 @@ public class EventTypeRegistryTests
     [Fact]
     public void MalformedPayloadOfAKnownType_FailsLoudly()
     {
-        // Unlike an unknown type, a malformed payload of a KNOWN type means the transmitter and
-        // receiver disagree about a shape both claim to know - silence here would hide a real
-        // interoperability break.
+        // A malformed payload of a KNOWN type means both sides disagree about a shape they claim to know: silence
+        // would hide a real interoperability break.
         Assert.ThrowsAny<JsonException>(
             () => RegistryWithMembershipChanged().Deserialize(
                 MembershipChanged,
@@ -126,8 +120,6 @@ public class EventTypeRegistryTests
     [Fact]
     public void RegistryRoundTrip_TypedPayload_SurvivesTheWire()
     {
-        // Transmitter and receiver joined: what the typed WithEvent writes, Deserialize reads
-        // back into the same model.
         var token = new SecurityEventTokenBuilder()
             .WithIssuer("https://tenant.example.com")
             .WithJwtId("id-1")

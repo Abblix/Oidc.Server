@@ -20,14 +20,8 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.E2E.Tests;
 
-/// <summary>
-/// A receiver route mapped on a host that has not registered its handler names the missing service, rather than
-/// refusing every request as an unsupported media type.
-/// </summary>
-/// <remarks>
-/// Minimal API decides when the route is built whether a parameter is a service, and without a registration it would
-/// read the handler from a JSON body, which a sender never posts.
-/// </remarks>
+// Minimal API decides when the route is built whether a parameter is a service, and without a registration it
+// would read the handler from a JSON body, which a sender never posts.
 public sealed class ReceiverRouteServiceTests
 {
     private const string LogoutRoute = "/backchannel-logout";
@@ -45,9 +39,7 @@ public sealed class ReceiverRouteServiceTests
         { PushRoute, SecurityEventTokenMediaTypes.SecurityEventToken, typeof(PushDeliveryHandler) },
     };
 
-    /// <summary>
-    /// The handler parameter of the route is declared as a service, so a check of the host's endpoints finds it.
-    /// </summary>
+    // The handler parameter is declared as a service, so a check of the host's endpoints finds it.
     [Theory]
     [MemberData(nameof(Handlers))]
     public async Task TheHandlerParameter_IsDeclaredAsAService(string route, Type handler)
@@ -64,9 +56,6 @@ public sealed class ReceiverRouteServiceTests
         Assert.Contains(parameter.GetCustomAttributes(), attribute => attribute is IFromServiceMetadata);
     }
 
-    /// <summary>
-    /// A request in the form a sender posts reaches the service lookup, which names the handler nobody registered.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Posts))]
     public async Task ARequestWithoutTheHandlerRegistered_NamesTheMissingService(
