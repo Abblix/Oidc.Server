@@ -1152,8 +1152,8 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
         timeout-minutes: 3
-      # Read-only checkout to edit the project files locally; the signed commits are made
-      # through the Contents API (last step), so nothing is git-pushed here and
+      # Read-only checkout to edit the project files locally; the signed commit is made
+      # through the GraphQL API (last step), so nothing is git-pushed here and
       # the token must not be persisted as a git credential.
       - name: Checkout GettingStarted repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1184,28 +1184,41 @@ jobs:
             echo "No version change needed; skipping PR."
             exit 0
           fi
-          # The master branch ruleset requires signed commits AND a pull request,
-          # so a plain git push is rejected (GH013). Commit each bumped file
-          # through the Contents API instead: GitHub signs API commits (satisfies
-          # required_signatures) and the PR satisfies the pull_request rule. A
-          # code owner still reviews and merges (1 approval required).
-          # Existence is checked explicitly so real errors fail the job loudly
-          # instead of being masked by "|| echo".
+          # Every branch of the repository requires verified signatures and master also
+          # requires a pull request, so a plain git push is rejected (GH013) and the
+          # Contents API writes unsigned commits that the ruleset refuses. The
+          # createCommitOnBranch GraphQL mutation makes one commit signed by GitHub
+          # itself, carrying every bumped file; the pull request satisfies the
+          # pull_request rule, and a code owner still reviews and merges (1 approval
+          # required). Existence is checked explicitly so real errors fail the job
+          # loudly instead of being masked by "|| echo".
           if gh api "repos/$REPO/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
             echo "Branch $BRANCH already exists; reusing it."
           else
             BASE_SHA=$(gh api "repos/$REPO/git/ref/heads/master" --jq '.object.sha')
             gh api -X POST "repos/$REPO/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$BASE_SHA"
           fi
-          for FILE in "${FILES[@]}"; do
-            FILE_SHA=$(gh api "repos/$REPO/contents/$FILE?ref=$BRANCH" --jq '.sha')
-            CONTENT=$(base64 -w0 "getting-started/$FILE")
-            gh api -X PUT "repos/$REPO/contents/$FILE" \
-              -f "message=Update Abblix packages to v$VERSION in $FILE" \
-              -f "content=$CONTENT" \
-              -f "sha=$FILE_SHA" \
-              -f "branch=$BRANCH"
-          done
+          # The mutation refuses to move a branch whose head is not the one named here.
+          HEAD_OID=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq '.object.sha')
+          # The request body is built by python, so file content of any shape stays data.
+          python3 -I - "$REPO" "$BRANCH" "$HEAD_OID" "Update Abblix packages to v$VERSION" "${FILES[@]}" > commit-request.json <<'PY'
+          import base64, json, sys
+          repo, branch, head, headline, *files = sys.argv[1:]
+          additions = []
+          for name in files:
+              with open("getting-started/" + name, "rb") as f:
+                  additions.append({"path": name, "contents": base64.b64encode(f.read()).decode("ascii")})
+          print(json.dumps({
+              "query": "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+              "variables": {"input": {
+                  "branch": {"repositoryNameWithOwner": repo, "branchName": branch},
+                  "message": {"headline": headline},
+                  "expectedHeadOid": head,
+                  "fileChanges": {"additions": additions},
+              }},
+          }))
+          PY
+          gh api graphql --input commit-request.json
           if [ "$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq 'length')" != "0" ]; then
             echo "A pull request for $BRANCH is already open."
           else
