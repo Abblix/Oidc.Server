@@ -20,15 +20,9 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class ClientIdMetadataDocumentTests
 {
-    /// <summary>
-    /// The event id an operator alerts on for a client resolved from its document, as the server publishes it.
-    /// </summary>
+    // The published event id operators alert on when a client is resolved from its document
     private const int ClientResolvedEventId = 10628;
 
-    /// <summary>
-    /// A client resolved from its document is recorded once, by the lookup that first holds it, however many requests
-    /// then read it; each endpoint span of its requests names it.
-    /// </summary>
     [Fact]
     public async Task AClientResolvedFromItsDocument_IsRecordedOnce_AndNamedOnItsSpans()
     {

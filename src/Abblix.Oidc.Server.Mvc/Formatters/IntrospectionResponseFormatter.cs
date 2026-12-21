@@ -69,10 +69,8 @@ public class IntrospectionResponseFormatter(
     {
         var introspectionResponse = success.Claims ?? new JsonObject();
 
-        // RFC 7662 section 2.2: active is the only REQUIRED member and its type is a JSON boolean. Serializing it
-        // as the strings "true"/"false" (as before) broke strict deserializers and, worse, inverted the
-        // semantics for lenient ones: a non-empty string "false" is truthy, so a revoked token could be
-        // treated as active by the resource server.
+        // RFC 7662 section 2.2: active is a JSON boolean. The string "false" is truthy to lenient readers, so a
+        // revoked token would pass as active.
         introspectionResponse.SetProperty(IntrospectionSuccess.Parameters.Active, JsonValue.Create(success.Active));
 
         // RFC 9701 section 4: the caller requests a JWT response with the Accept header; otherwise the plain RFC 7662

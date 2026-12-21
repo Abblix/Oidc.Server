@@ -19,15 +19,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DependencyInjection;
 
-/// <summary>
-/// Guards the DI lifetime contract of the authorization response builders. A host that builds its
-/// service provider with scope validation (<c>ValidateScopes</c> / <c>ValidateOnBuild</c> - the
-/// ASP.NET Core default in Development and a production best practice) must not hit a captive
-/// dependency. Regression for the v2.3 release cycle: <c>EnableImplicitFlow()</c> registered the
-/// id-token response builder as a singleton that consumed the scoped identity-token service, so
-/// any host with scope validation failed to construct its service provider at startup. The
-/// library's own integration tests missed it because they build the provider without validation.
-/// </summary>
+// A host validating scopes, the ASP.NET Core default in Development, fails at startup on a captive dependency
 public class EnableImplicitFlowLifetimeTests
 {
     [Fact]
@@ -40,17 +32,13 @@ public class EnableImplicitFlowLifetimeTests
         services.AddSingleton(Mock.Of<IUserCredentialsAuthenticator>());
         services.AddSingleton(Mock.Of<IUserInfoProvider>());
 
-        // Host-supplied services the OIDC core depends on (a real ASP.NET host provides these via
-        // the MVC layer / its own session service). Stubbed so the graph is complete enough for
-        // ValidateOnBuild to focus on lifetime correctness rather than missing host registrations.
+        // Stand-ins for what a real host supplies, so ValidateOnBuild judges lifetimes, not missing registrations
         services.AddSingleton(Mock.Of<IParameterValidator>());
         services.AddSingleton(Mock.Of<IRequestInfoProvider>());
         services.AddSingleton(Mock.Of<IAuthSessionService>());
         services.AddHttpContextAccessor();
 
-        // AddOidcCore (not AddOidcServices) so validation targets the OIDC service graph where the
-        // captive dependency lived, without the ASP.NET Core MVC controller infrastructure that
-        // only a real web host can satisfy under ValidateOnBuild.
+        // AddOidcCore, not AddOidcServices: only a real web host satisfies the MVC controllers under ValidateOnBuild
         services.AddOidcCore(opts =>
         {
             opts.Tenants.Add(new TenantDefinition { Id = TestIssuer.TenantId, Issuer = TestConstants.DefaultIssuer, SigningKeys = [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)] });

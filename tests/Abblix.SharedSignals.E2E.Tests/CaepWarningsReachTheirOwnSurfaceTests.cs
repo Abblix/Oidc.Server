@@ -20,25 +20,12 @@ using Xunit;
 
 namespace Abblix.SharedSignals.E2E.Tests;
 
-/// <summary>
-/// Each startup warning reaches the host that has the surface it is about, and no other.
-/// </summary>
-/// <remarks>
-/// The two surfaces are mapped by separate calls and a host may map either alone. A transmitter whose
-/// streams come from configuration maps the document, because that is how a receiver finds it, and never
-/// maps the management routes; a transmitter behind a gateway that answers the canonical address maps the
-/// management routes with <c>MapWellKnownConfiguration</c> off. A warning attached to the wrong call is
-/// wrong in both directions at once: noise for the first host, silence for the second, and the second is
-/// the one exposing stream creation.
-/// </remarks>
+// The document and the management routes are mapped by separate calls and a host may map either alone:
+// configured streams need only the document, and a gateway may serve it while the routes are mapped.
 public sealed class CaepWarningsReachTheirOwnSurfaceTests
 {
     private const string Issuer = "https://transmitter.example";
 
-    /// <summary>
-    /// The document alone: a host with no management routes hears nothing about scope checking or the
-    /// default subjects mode, because it creates no streams and exposes no API to guard.
-    /// </summary>
     [Fact]
     public async Task AHostMappingOnlyTheDocument_IsNotWarnedAboutTheManagementApi()
     {
@@ -50,11 +37,6 @@ public sealed class CaepWarningsReachTheirOwnSurfaceTests
         Assert.DoesNotContain(recorder.Warnings, message => message.Contains("DefaultSubjectsMode"));
     }
 
-    /// <summary>
-    /// The control for <see cref="AHostMappingOnlyTheDocument_IsNotWarnedAboutTheManagementApi"/>: the same
-    /// host DOES hear what the document itself is missing, so an
-    /// empty warning list cannot pass for "the right warnings were suppressed".
-    /// </summary>
     [Fact]
     public async Task AHostMappingOnlyTheDocument_IsStillWarnedAboutTheDocument()
     {
@@ -65,10 +47,6 @@ public sealed class CaepWarningsReachTheirOwnSurfaceTests
         Assert.Contains(recorder.Warnings, message => message.Contains("jwks_uri"));
     }
 
-    /// <summary>
-    /// The management routes without the document: the host exposing stream creation with no scope check
-    /// is told so, which is the case that used to start in silence.
-    /// </summary>
     [Fact]
     public async Task AHostMappingTheManagementApiWithoutTheDocument_IsWarnedAboutScopeChecking()
     {
@@ -83,13 +61,6 @@ public sealed class CaepWarningsReachTheirOwnSurfaceTests
         Assert.Contains(recorder.Warnings, message => message.Contains("DefaultSubjectsMode"));
     }
 
-    /// <summary>
-    /// A host with both surfaces hears each warning once. This is the row a later edit would break by
-    /// duplicating the management checks under the document while leaving them where they are, so the
-    /// host that maps both hears them twice. Moving them back is a different edit, caught by the two
-    /// single-surface rows, <see cref="AHostMappingOnlyTheDocument_IsNotWarnedAboutTheManagementApi"/> and
-    /// <see cref="AHostMappingTheManagementApiWithoutTheDocument_IsWarnedAboutScopeChecking"/>.
-    /// </summary>
     [Fact]
     public async Task AHostMappingBothSurfaces_HearsEachWarningOnce()
     {
@@ -116,9 +87,8 @@ public sealed class CaepWarningsReachTheirOwnSurfaceTests
             o.SigningKeySource = _ => Task.FromResult<JsonWebKey>(
                 JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)));
 
-        // Deliberately outside the profile on every count the checks look at, so each row in this class asserts
-        // which warning ARRIVES rather than which configuration is clean: no jwks_uri, no scope selector,
-        // and new streams covering no subject.
+        // Outside the profile on every count the checks look at, so each row asserts which warning ARRIVES:
+        // no jwks_uri, no scope selector, and new streams covering no subject.
         builder.Services.AddSharedSignalsTransmitter(new SharedSignalsTransmitterOptions
         {
             Issuer = Issuer,

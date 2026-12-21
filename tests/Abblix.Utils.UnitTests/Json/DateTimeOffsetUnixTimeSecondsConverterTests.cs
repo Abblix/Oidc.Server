@@ -10,10 +10,7 @@ using Abblix.Utils.Json;
 
 namespace Abblix.Utils.UnitTests.Json;
 
-/// <summary>
-/// A Unix time is a NumericDate (RFC 7519 section 2), a number of seconds that may carry a fraction; the fraction is
-/// dropped, since the instants read here are kept to the second.
-/// </summary>
+// A NumericDate (RFC 7519 section 2) may carry a fraction; it is dropped, since instants are kept to the second.
 public class DateTimeOffsetUnixTimeSecondsConverterTests
 {
     private static readonly JsonSerializerOptions Options = new() { Converters = { new DateTimeOffsetUnixTimeSecondsConverter() } };

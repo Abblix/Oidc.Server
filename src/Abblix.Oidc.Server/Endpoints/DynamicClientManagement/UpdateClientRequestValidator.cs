@@ -36,7 +36,6 @@ public class UpdateClientRequestValidator(
     /// <inheritdoc />
     public async Task<Result<ValidUpdateClientRequest, OidcError>> ValidateAsync(TenantDefinition tenant, UpdateClientRequest request)
     {
-        // First validate client authentication (registration_access_token)
         var clientValidation = await clientRequestValidator.ValidateAsync(tenant, request.ClientRequest);
         var validClientRequest = clientValidation;
 

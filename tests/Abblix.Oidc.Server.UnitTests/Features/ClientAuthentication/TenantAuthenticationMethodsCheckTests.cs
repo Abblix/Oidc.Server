@@ -30,11 +30,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// A tenant whose security profile admits none of the client authentication methods the server offers it at the token
-/// endpoint is refused, the refusal naming it alone, and a tenant admitting one is let through; the methods discovery lists for the
-/// tenant are the ones the check finds admitted.
-/// </summary>
 public class TenantAuthenticationMethodsCheckTests
 {
     private const string SharedSecretsAndNone = "shared secrets and none";
@@ -72,10 +67,6 @@ public class TenantAuthenticationMethodsCheckTests
         { (ClientSecurityProfile)int.MaxValue, KeyBased, false, false },
     };
 
-    /// <summary>
-    /// The tenant is refused exactly where its profile, with the certificate authorities it lists for tls_client_auth,
-    /// admits no method the server offers; a refusal names the tenant alone.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]
     public void ATenant_IsRefused_WhereItAdmitsNoOfferedMethod(
@@ -95,10 +86,6 @@ public class TenantAuthenticationMethodsCheckTests
             Assert.Empty(refusals);
     }
 
-    /// <summary>
-    /// Discovery lists for the tenant's token endpoint exactly the methods the check finds the tenant admits, and lists
-    /// none where the check refuses the tenant: both ask one owner which methods a tenant admits.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]
     public async Task Discovery_ListsTheMethodsTheCheckAdmits(
@@ -120,10 +107,6 @@ public class TenantAuthenticationMethodsCheckTests
             Assert.Equal(tenant.AdmittedAuthenticationMethods(offered), document.TokenEndpointAuthMethodsSupported);
     }
 
-    /// <summary>
-    /// A client registers for a method exactly where discovery lists it for the tenant: the registration's check of
-    /// the method asks the same owner discovery does.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]
     public async Task Registration_AcceptsTheMethodsDiscoveryLists(

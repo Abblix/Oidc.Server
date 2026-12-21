@@ -16,11 +16,8 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 public partial class BackChannelAuthenticationTests
 {
-    /// <summary>
-    /// A field named after a parameter of the MVC action is unrecognized, and RFC 6749 section 3.2 says of the token
-    /// endpoint "The authorization server MUST ignore unrecognized request parameters". The other endpoints are held to
-    /// the same in <see cref="ActionParameterNamedFieldTests"/>.
-    /// </summary>
+    // RFC 6749 section 3.2 requires the token endpoint to ignore unrecognized parameters;
+    // the backchannel authentication endpoint is held to the same.
     [Theory]
     [InlineData("authenticationRequest")]
     [InlineData("clientRequest")]

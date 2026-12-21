@@ -46,10 +46,7 @@ internal static class StreamManagementHandlers
             return BearerChallenges.Unauthenticated(http);
         }
 
-        // Same reading of "named" as the two refusal routes below, so the three do not disagree
-        // about one word. Here an unnamed stream is an ANSWER rather than an error, so
-        // "?stream_id=" lists every stream instead of looking one up under the empty name and
-        // reporting it missing.
+        // An unnamed stream is an answer here: "?stream_id=" lists all rather than looking up the empty name.
         return string.IsNullOrEmpty(streamId)
             ? Render(await service.ListStreamsAsync(receiverId, cancellationToken))
             : Render(await service.GetStreamAsync(receiverId, streamId, cancellationToken));
@@ -84,11 +81,8 @@ internal static class StreamManagementHandlers
             return BearerChallenges.Unauthenticated(http);
         }
 
-        // "The DELETE request MUST include the 'stream_id'" per SSF 1.0 Section 8.1.1.5 -
-        // without it there is nothing to delete. The condition asks whether a stream was
-        // NAMED, not whether the parameter was absent: "?stream_id=" is present and names
-        // nothing, and RFC 6750 Section 3.1 puts an unusable value in the same
-        // invalid_request bucket as a missing one.
+        // SSF 1.0 section 8.1.1.5 requires stream_id; "?stream_id=" names nothing, invalid_request like a missing one
+        // (RFC 6750 section 3.1).
         return string.IsNullOrEmpty(streamId)
             ? BearerChallenges.MissingRequiredParameter(http, StreamMemberNames.StreamId)
             : Render(await service.DeleteStreamAsync(receiverId, streamId, cancellationToken));
@@ -105,9 +99,7 @@ internal static class StreamManagementHandlers
             return BearerChallenges.Unauthenticated(http);
         }
 
-        // The status read has no list fallback: "stream_id" is its REQUIRED parameter
-        // (SSF 1.0 Section 8.1.2.1). Named rather than merely present, for the reason the
-        // delete route states.
+        // SSF 1.0 section 8.1.2.1: stream_id is REQUIRED, with no list fallback.
         return string.IsNullOrEmpty(streamId)
             ? BearerChallenges.MissingRequiredParameter(http, StreamMemberNames.StreamId)
             : Render(await service.GetStreamStatusAsync(receiverId, streamId, cancellationToken));

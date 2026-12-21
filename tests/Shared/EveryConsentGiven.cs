@@ -16,22 +16,15 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Abblix.Tests.Shared;
 
-/// <summary>
-/// The consent of a test host whose end user grants every client everything it asks for while anybody may register a
-/// client: the server does not start with the provider AddConsentGrantedForEveryClient() registers in that case, so the
-/// host answers consent as a host's own provider does, with the answer that provider gives.
-/// </summary>
+// With open registration the server does not start with AddConsentGrantedForEveryClient()'s provider, so a
+// test host answers consent through a provider of its own.
 public sealed class EveryConsentGiven : IUserConsentsProvider
 {
     private readonly NullConsentService _granted = new();
 
-    /// <summary>
-    /// Puts this provider in place of any the server or the host registered, whichever registration came first.
-    /// </summary>
     public static void Register(IServiceCollection services)
         => services.Replace(ServiceDescriptor.Singleton<IUserConsentsProvider, EveryConsentGiven>());
 
-    /// <inheritdoc />
     public Task<UserConsents> GetUserConsentsAsync(
         TenantDefinition tenant, ValidAuthorizationRequest request, AuthSession authSession)
         => _granted.GetUserConsentsAsync(tenant, request, authSession);

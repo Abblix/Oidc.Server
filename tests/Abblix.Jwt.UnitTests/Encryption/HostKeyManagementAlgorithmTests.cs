@@ -13,14 +13,8 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests.Encryption;
 
-/// <summary>
-/// Keys are matched to a key management algorithm by the registry the algorithms are advertised from: a built-in one,
-/// and one a host registers under its own name, is served by a key of the type it is registered for whether or not the
-/// key declares it.
-/// </summary>
 public class HostKeyManagementAlgorithmTests
 {
-	/// <summary>The name a host registers its RSA key management algorithm under.</summary>
 	private const string HostAlgorithm = "X-HOST-RSA-OAEP-256";
 
 	private static readonly IServiceProvider ServiceProvider = CreateServiceProvider();
@@ -41,9 +35,6 @@ public class HostKeyManagementAlgorithmTests
 		return services.BuildServiceProvider();
 	}
 
-	/// <summary>
-	/// A host's algorithm, carried out by a built-in one under another name.
-	/// </summary>
 	private sealed class Renamed(IKeyManagementAlgorithm<RsaJsonWebKey> inner) : IKeyManagementAlgorithm<RsaJsonWebKey>
 	{
 		public string Algorithm => HostAlgorithm;
@@ -59,11 +50,7 @@ public class HostKeyManagementAlgorithmTests
 			=> inner.TryDecryptKey(header, decryptingKey, encryptedKey, out decryptedKey);
 	}
 
-	/// <summary>
-	/// A JWE encrypted under the host's algorithm opens with an RSA key of the server, whether the key declares that
-	/// algorithm or none (RFC 7517 section 4.4 makes alg optional, and a key imported from a certificate never has
-	/// one), as discovery and registration, which list the algorithm from the same registry, promise.
-	/// </summary>
+	// RFC 7517 section 4.4 makes alg optional, and a key imported from a certificate never has one.
 	[Theory]
 	[InlineData(null)]
 	[InlineData(HostAlgorithm)]
@@ -89,10 +76,7 @@ public class HostKeyManagementAlgorithmTests
 		Assert.True(plaintext.TryGetSuccess(out _));
 	}
 
-	/// <summary>
-	/// The algorithm is performed by keys of the type it is registered for alone, and by a key declaring another
-	/// algorithm by none (RFC 8725 section 3.1: "each key MUST be used with exactly one algorithm").
-	/// </summary>
+	// RFC 8725 section 3.1: a key has exactly one algorithm, so one declaring another never performs this one.
 	[Fact]
 	public void TheHostsAlgorithm_IsPerformedByTheKeyTypeItIsRegisteredFor()
 	{
@@ -109,10 +93,7 @@ public class HostKeyManagementAlgorithmTests
 		Assert.False(algorithms.CanEncrypt(JsonWebKeyFactory.CreateHmac(SigningAlgorithms.HS256) with { Algorithm = null }, HostAlgorithm));
 	}
 
-	/// <summary>
-	/// Every key management algorithm the library names, its opt-ins registered, is performed by a key of the type
-	/// RFC 7518 section 4.1 gives it, and by no key of another type.
-	/// </summary>
+	// Key types follow the algorithm table of RFC 7518 section 4.1.
 	[Theory]
 	[InlineData(EncryptionAlgorithms.KeyManagement.Rsa1_5, JsonWebKeyTypes.Rsa)]
 	[InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep, JsonWebKeyTypes.Rsa)]
@@ -146,10 +127,7 @@ public class HostKeyManagementAlgorithmTests
 			keys.Where(key => algorithms.CanEncrypt(key, algorithm)).Select(key => key.KeyType));
 	}
 
-	/// <summary>
-	/// AES Key Wrap and AES GCM key encryption take a key of exactly the size they name (RFC 7518 sections 4.4 and
-	/// 4.7), so a symmetric key of another size is passed over when a key is chosen rather than refused at the wrap.
-	/// </summary>
+	// RFC 7518 sections 4.4 and 4.7 fix the key size, so a wrong-sized key is passed over at selection.
 	[Theory]
 	[InlineData(EncryptionAlgorithms.KeyManagement.Aes128KW, 32)]
 	[InlineData(EncryptionAlgorithms.KeyManagement.Aes256KW, 16)]
@@ -161,10 +139,7 @@ public class HostKeyManagementAlgorithmTests
 		Assert.False(algorithms.CanEncrypt(new OctetJsonWebKey { KeyValue = CryptoRandom.GetRandomBytes(keySize) }, algorithm));
 	}
 
-	/// <summary>
-	/// A symmetric key whose bytes a custodian holds carries none in the server, so its size is the custodian's to
-	/// judge, and the key stays eligible.
-	/// </summary>
+	// A custodian holds the bytes, so the server cannot judge their size and the key stays eligible.
 	[Fact]
 	public void ASymmetricKeyACustodianHolds_IsChosenForAesKeyWrap()
 	{
@@ -173,11 +148,7 @@ public class HostKeyManagementAlgorithmTests
 		Assert.True(algorithms.CanEncrypt(new OctetJsonWebKey { KeyId = "held" }, EncryptionAlgorithms.KeyManagement.Aes128KW));
 	}
 
-	/// <summary>
-	/// The size of the symmetric key offered for <paramref name="algorithm"/>: the one AES Key Wrap and AES GCM key
-	/// encryption name, and a 256-bit key where the size is the content encryption's or the password's, and for the
-	/// algorithms no symmetric key performs.
-	/// </summary>
+	// 256 bits where the size comes from the content encryption or password, or no symmetric key applies.
 	private static int KeySizeFor(string algorithm) => algorithm switch
 	{
 		EncryptionAlgorithms.KeyManagement.Aes128KW or EncryptionAlgorithms.KeyManagement.Aes128Gcmkw => 16,

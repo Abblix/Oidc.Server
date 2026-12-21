@@ -23,7 +23,6 @@ namespace Abblix.Jwt.ExternalKeys;
 /// reach and every replica can; this one puts it somewhere only this process can reach. Which is right
 /// depends on how the host is deployed, so the host chooses rather than inheriting a default.
 /// </remarks>
-// An Adapter: presents the set of keys it rotates as a ring, on the host's settings
 public sealed class InMemoryKeyRing : IKeyRing
 {
     private readonly InMemoryKeySet _keys;
@@ -40,9 +39,8 @@ public sealed class InMemoryKeyRing : IKeyRing
 
     /// <inheritdoc />
     public IEnumerable<JsonWebKey> Get(string usage, bool includePrivateKeys)
-        // Minting here rather than only in RefreshAsync so a ring that is asked before its first refresh answers
-        // with a key instead of an empty set. A host without the refresh service running at all still gets a
-        // working ring, it simply never rotates.
+        // Minted here too, so a ring asked before its first refresh answers; without the refresh service it never
+        // rotates.
         => _keys.RotateAndServe(usage, includePrivateKeys);
 
     /// <inheritdoc />

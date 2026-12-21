@@ -16,13 +16,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.4: unsupported_grant_type is "The authorization grant type is not
-/// supported by the authorization server", unauthorized_client "The authenticated client is not authorized to use this
-/// authorization grant type". Through the host's own composition of the grant handlers, a type no handler serves is
-/// answered as unsupported for a client not allowed it, and a type the server serves but the client may not use as
-/// unauthorized.
-/// </summary>
+// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 3.2.4 tells unsupported_grant_type from unauthorized_client.
 public class UnsupportedGrantTypeTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

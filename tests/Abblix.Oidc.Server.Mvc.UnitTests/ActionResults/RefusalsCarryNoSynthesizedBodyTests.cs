@@ -24,30 +24,15 @@ using Xunit.Sdk;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.ActionResults;
 
-/// <summary>
-/// Every response this adapter produces for an error keeps the body the library chose, including the empty
-/// one.
-/// </summary>
-/// <remarks>
-/// The controllers of this adapter are marked as APIs, and the framework replaces any result it recognizes as
-/// a client error with a problem document of its own. A status result is exactly that, so a refusal built
-/// from one reaches the caller with a body the library never wrote, while the Minimal API adapter sends the
-/// status alone - and the two adapters answer the same request. What is checked is the property rather than
-/// the site: no result leaving the formatter or the refusal filter may be one the framework can attach a body
-/// to. Most of what it enumerates is safe by construction, so what the enumeration buys is that a new refusal
-/// written the wrong way is caught wherever it is added, not that every input here could fail.
-/// </remarks>
+// The controllers are marked as APIs, so the framework replaces a client error result it recognizes with a
+// problem document: no refusal may be a result it can attach a body to.
 public class RefusalsCarryNoSynthesizedBodyTests
 {
     private const string Realm = "test-realm";
 
     private static readonly string[] DPoPAlgs = [SigningAlgorithms.RS256];
 
-    /// <summary>
-    /// Every error code this library publishes, through each way an endpoint formats an error and each
-    /// fallback status the adapter formats with, since the arm taken depends on the error, the way and
-    /// the status together.
-    /// </summary>
+    // The arm taken depends on the error, the way it is formatted and the fallback status together.
     [Fact]
     public void NoFormattedError_IsAResultTheFrameworkWouldGiveABody()
     {
@@ -65,10 +50,7 @@ public class RefusalsCarryNoSynthesizedBodyTests
         }
     }
 
-    /// <summary>
-    /// And every shape of error the library declares, because the formatter tells some of them apart by type
-    /// rather than by code.
-    /// </summary>
+    // The formatter tells some error shapes apart by type rather than by code.
     [Fact]
     public void NoErrorShape_IsAResultTheFrameworkWouldGiveABody()
     {
@@ -92,10 +74,6 @@ public class RefusalsCarryNoSynthesizedBodyTests
         AssertNoSynthesizedBody(new TooManyRequestsError("too many", RetryAfter: null, CallerRateLimiters.Introspection), "naming no interval");
     }
 
-    /// <summary>
-    /// And every refusal the library raises as an exception, discovered by running the filter over every
-    /// exception these assemblies declare and keeping the ones it answers.
-    /// </summary>
     [Fact]
     public void NoRefusalTheFilterAnswers_IsAResultTheFrameworkWouldGiveABody()
     {
@@ -150,16 +128,7 @@ public class RefusalsCarryNoSynthesizedBodyTests
     private static void AssertNoBodyWouldBeAttached(IActionResult result, string whatWouldBeWrong)
         => Assert.False(result is IClientErrorActionResult, whatWouldBeWrong);
 
-    /// <summary>
-    /// The one check the rows of this class run refuses the result a refusal written the ordinary way would
-    /// be, and accepts the one this adapter returns in its place.
-    /// </summary>
-    /// <remarks>
-    /// Every result the rows build answers the same way, so a check that had stopped refusing anything
-    /// would read as a file of passing rows. This drives that check with the result it exists to catch and
-    /// requires it to fail. It covers every row because there is one check, and says nothing about what a
-    /// row hands that check.
-    /// </remarks>
+    // A check that stopped refusing anything would read as a file of passing rows.
     [Fact]
     public void TheCheckTheseRowsRun_RefusesAResultTheFrameworkWouldGiveABody()
     {

@@ -15,10 +15,7 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the poll transport (RFC 8936 Sections 2.2, 2.3): the request travels as posted JSON to
-/// the delivery's transmitter-supplied endpoint, and the response comes back as the typed model.
-/// </summary>
+// Poll transport of RFC 8936 Sections 2.2 and 2.3.
 public class PollClientTests
 {
     [Fact]

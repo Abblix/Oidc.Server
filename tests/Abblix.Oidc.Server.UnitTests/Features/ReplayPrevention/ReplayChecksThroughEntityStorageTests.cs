@@ -17,7 +17,10 @@ using Abblix.Jwt.ReplayPrevention;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Interfaces;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Endpoints;
+using Abblix.Oidc.Server.Endpoints.Token;
+using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Token.Grants;
 using Abblix.Oidc.Server.Features;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
@@ -29,6 +32,7 @@ using Abblix.Oidc.Server.Features.RandomGenerators;
 using Abblix.Oidc.Server.Features.ReplayPrevention;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Oidc.Server.Features.Storages;
+using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.Features.DPoP;
@@ -41,14 +45,6 @@ using JsonWebToken = Abblix.Jwt.JsonWebToken;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ReplayPrevention;
 
-/// <summary>
-/// The replay checks of DPoP proofs, client assertions and JWT bearer grants are decided by the add-if-absent of the
-/// host's entity storage, so a storage whose add-if-absent holds across nodes makes them hold across nodes too.
-/// </summary>
-/// <remarks>
-/// Driven through the server's registrations over a storage that refuses every read and plain write: a replay cache
-/// that decided by reading first, or kept its reservations anywhere else, fails here.
-/// </remarks>
 public class ReplayChecksThroughEntityStorageTests
 {
 
@@ -63,10 +59,6 @@ public class ReplayChecksThroughEntityStorageTests
 
     private readonly AddIfAbsentOnlyStorage _storage = new();
 
-    /// <summary>
-    /// Of many callers reserving one identifier at once, exactly one hears that it is new, with the storage's
-    /// add-if-absent the only operation that could decide between them.
-    /// </summary>
     [Fact]
     public async Task ConcurrentReservationsOfOneIdentifier_HaveOneWinner()
     {
@@ -81,9 +73,6 @@ public class ReplayChecksThroughEntityStorageTests
         Assert.Equal([Prefix + "one-token"], _storage.Held);
     }
 
-    /// <summary>
-    /// A reservation given back is removed from the storage, so the same identifier reads as fresh again.
-    /// </summary>
     [Fact]
     public async Task AReleasedReservation_IsFreshAgain()
     {
@@ -99,11 +88,7 @@ public class ReplayChecksThroughEntityStorageTests
         Assert.True(await replayCache.TryReserveAsync("one-token", expiresAt, ct));
     }
 
-    /// <summary>
-    /// A reservation is kept until the moment its caller named, widened by the server's default clock skew of five
-    /// minutes, and no longer; one whose widened moment has already passed is still kept for the floor of ten
-    /// seconds, so the store is never handed a lifetime it would refuse.
-    /// </summary>
+    // Widened by the server's default clock skew, with a floor so the store is never handed a lifetime it refuses
     [Theory]
     [InlineData(480, 780)]
     [InlineData(-400, 10)]
@@ -123,10 +108,7 @@ public class ReplayChecksThroughEntityStorageTests
         Assert.Null(lifetime.SlidingExpiration);
     }
 
-    /// <summary>
-    /// A DPoP proof's identifier is reserved under its digest rather than as the client wrote it, so the key stays
-    /// one length however long an identifier a client chooses (RFC 9449 section 11.1, "store only a hash thereof").
-    /// </summary>
+    // RFC 9449 section 11.1, "store only a hash thereof": the key stays one length whatever jti the client chooses
     [Theory]
     [InlineData(32)]
     [InlineData(16 * 1024)]
@@ -179,11 +161,7 @@ public class ReplayChecksThroughEntityStorageTests
         Assert.Equal([key, key], _storage.Claimed);
     }
 
-    /// <summary>
-    /// RFC 7519 section 4.1.7 has a jti unique to its issuer, "collisions MUST be prevented among values produced by
-    /// different issuers as well", so two clients presenting one jti each authenticate once, and each is refused the
-    /// second time.
-    /// </summary>
+    // RFC 7519 section 4.1.7: a jti is unique per issuer, so two clients may present the same one
     [Fact]
     public async Task TwoClientsPresentingOneJti_EachAuthenticatesOnce()
     {
@@ -213,10 +191,6 @@ public class ReplayChecksThroughEntityStorageTests
         Assert.True((await authenticator.TryAuthenticateClientAsync(Tenant, second, clients.Object)).TryGetFailure(out _));
     }
 
-    /// <summary>
-    /// The grant handler reserves a bearer assertion's jti in the replay cache the server registers, so the second
-    /// presentation is refused by the storage's add-if-absent.
-    /// </summary>
     [Fact]
     public async Task AJwtBearerAssertionPresentedTwice_IsRefusedByTheStorage()
     {
@@ -261,12 +235,28 @@ public class ReplayChecksThroughEntityStorageTests
             requestInfo.Object,
             sessions.Object,
             policy);
+        var inner = new Mock<ITokenRequestProcessor>(MockBehavior.Strict);
+        var issued = new TokenIssued(
+            new EncodedJsonWebToken(new JsonWebToken(), "access_token_jwt"),
+            TokenTypes.Bearer,
+            TimeSpan.FromMinutes(5),
+            new Uri(TokenExchangeTokenTypes.AccessToken));
+        inner
+            .Setup(p => p.ProcessAsync(It.IsAny<TenantDefinition>(), It.IsAny<ValidTokenRequest>()))
+            .ReturnsAsync(issued);
+        var decorator = new SingleUseRedemptionDecorator(inner.Object);
         var request = new TokenRequest { GrantType = GrantTypes.JwtBearer, Assertion = "assertion" };
         var client = new ClientInfo(ClientId);
         var ct = TestContext.Current.CancellationToken;
 
-        Assert.True((await handler.AuthorizeAsync(SingleIssuer.Tenant, request, client, Mock.Of<IClientInfoProvider>(), ct)).TryGetSuccess(out _));
-        Assert.True((await handler.AuthorizeAsync(SingleIssuer.Tenant, request, client, Mock.Of<IClientInfoProvider>(), ct)).TryGetFailure(out var error));
+        for (var presentation = 0; presentation < 2; presentation++)
+            Assert.True((await handler.AuthorizeAsync(SingleIssuer.Tenant, request, client, Mock.Of<IClientInfoProvider>(), ct)).TryGetSuccess(out _));
+
+        Assert.True((await handler.AuthorizeAsync(SingleIssuer.Tenant, request, client, Mock.Of<IClientInfoProvider>(), ct)).TryGetSuccess(out var grant));
+        var valid = new ValidTokenRequest(request, grant, client, [], []);
+        Assert.True((await decorator.ProcessAsync(SingleIssuer.Tenant, valid)).TryGetSuccess(out var first));
+        Assert.Same(issued, first);
+        Assert.True((await decorator.ProcessAsync(SingleIssuer.Tenant, valid)).TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         var key = Prefix + SingleUseTokenKey.JwtBearerGrant("https://idp.example.com", "bearer-jti");
         Assert.Equal([key, key], _storage.Claimed);

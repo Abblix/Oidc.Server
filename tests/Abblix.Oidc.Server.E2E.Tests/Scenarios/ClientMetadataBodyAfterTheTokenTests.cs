@@ -28,13 +28,8 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// The client configuration endpoint (RFC 7592 section 2.2) and the registration endpoint requiring an initial access
-/// token (RFC 7591 section 3) are protected resources, and a request reaching either without a usable token "does not
-/// contain an access token that enables access", which RFC 6750 section 3 has answered with the WWW-Authenticate
-/// field. Its body is judged only once the token passes, so whatever the body is, a request without a token learns
-/// that it needs one.
-/// </summary>
+// RFC 6750 section 3: a request without a usable token gets a WWW-Authenticate challenge. The body
+// is judged only once the token passes (RFC 7592 section 2.2, RFC 7591 section 3).
 public class ClientMetadataBodyAfterTheTokenTests(TestFactory factory) : TestBase(factory)
 {
     private const string RealmAttribute = "realm";
@@ -63,8 +58,7 @@ public class ClientMetadataBodyAfterTheTokenTests(TestFactory factory) : TestBas
         [
             NotJson, RedirectUrisNotAnArray, TextPlain, NoMediaType, NotAMediaType, UndecodableCharset,
 #if !MINIMAL_API_TRANSPORT
-            // The Minimal API host leaves the bound to the server, which the in-memory test server does not enforce;
-            // its suite holds these rows on Kestrel instead (RegistrationBodyBoundOnKestrelTests)
+            // The Minimal API host leaves the bound to the server, which the in-memory test server does not enforce.
             DeclaredOverTheBound, ChunkedOverTheBound,
 #endif
         ];
@@ -156,9 +150,8 @@ public class ClientMetadataBodyAfterTheTokenTests(TestFactory factory) : TestBas
                 return;
 
             case InvalidToken:
-                // RFC 6750 section 3.1: a token that is "expired, revoked, malformed, or invalid for other reasons"
-                // is invalid_token, answered with 401 whatever the body beside it, the error carried by the challenge
-                // alone
+                // RFC 6750 section 3.1: an invalid token is answered 401 whatever the body beside it,
+                // with the error carried by the challenge alone.
                 Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{(int)response.StatusCode}: {raw}");
                 Assert.Empty(raw);
                 ChallengeAssert.Carries(
@@ -180,11 +173,8 @@ public class ClientMetadataBodyAfterTheTokenTests(TestFactory factory) : TestBas
         }
     }
 
-    /// <summary>
-    /// A body of a media type the metadata is not read in is refused without being read, even where a JSON reader
-    /// of the framework takes that media type too: read ahead of the token, a body up to the server's own limit
-    /// would be parsed for a caller with no token at all.
-    /// </summary>
+    // A media type the metadata is not read in is refused unread, even where the JSON reader takes it:
+    // read ahead of the token, it would be parsed for a caller with none.
     [Fact]
     public async Task A_body_of_another_media_type_is_never_read()
     {

@@ -17,17 +17,9 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Pins the composition contract now that the pipeline is an ordinary composed family: the
-/// default order, profile editing through the live cursor, and above all the guard that judges
-/// the composed RESULT - a profile lacking a security-critical default demands a reasoned
-/// acknowledgement however it came to lack it, which no editing door can bypass.
-/// </summary>
 public class ValidationCompositionTests
 {
-    /// <summary>
-    /// Stands in for a consumer's profile step; composition tests read types, never run steps.
-    /// </summary>
+    // Stands in for a consumer's profile step; composition tests read types, never run steps.
     private sealed class CustomStep : ISecurityEventTokenValidator
     {
         public ValueTask<SecurityEventTokenValidationError?> ValidateAsync(
@@ -54,8 +46,7 @@ public class ValidationCompositionTests
     private static ServiceCollection HostWithProfile(Action<ValidationProfile>? configure = null)
     {
         var services = Host();
-        // The documented order first, since these cases are about editing it; a profile listing
-        // its own steps is the other suite's subject.
+        // The documented order first, since these cases are about editing it.
         services.AddSecurityEventValidationProfile("test", profile =>
         {
             profile.UseDefaultPipeline();
@@ -87,10 +78,8 @@ public class ValidationCompositionTests
     [Fact]
     public void PreRegisteredEventTypeRegistry_IsRefusedNamingTheOptionsDoor()
     {
-        // Two registry instances would split the registrations: the container would serve one
-        // while the options filled the other, and every event registered through the options
-        // would silently deserialize as unknown. The refusal happens at Add time, where the
-        // wiring mistake is one line away from its fix.
+        // Two registry instances would split the registrations, and every event registered through the options
+        // would silently deserialize as unknown.
         var services = new ServiceCollection();
         services.AddSingleton(new EventTypeRegistry());
 
@@ -161,9 +150,8 @@ public class ValidationCompositionTests
     [Fact]
     public void TheGuard_JudgesTheResult_NotTheDoor()
     {
-        // The edit happens AFTER the profile registration, through a cursor reopened by key - an
-        // editing door the profile builder does not provide - and the guard still fires, because
-        // it inspects what was composed rather than intercepting any API.
+        // Edited after registration through a cursor reopened by key, not through the profile builder: the guard
+        // still fires, because it inspects what was composed rather than intercepting any API.
         var services = HostWithProfile();
         services.DecomposeKeyed<ISecurityEventTokenValidator>("test")
             .Replace<TypHeaderStep>(

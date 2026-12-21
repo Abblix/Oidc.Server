@@ -29,10 +29,7 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A server serving two tenants under paths of one host, each registering a client under the same id, with a user
-/// signed in to both who has consented to everything, so the authorization endpoint answers with a code at once.
-/// </summary>
+// The user is signed in and has consented to everything, so the authorization endpoint answers with a code at once.
 internal sealed class SignedInTenantsHost : IAsyncDisposable
 {
     public const string Host = "https://auth.example.com";
@@ -53,13 +50,10 @@ internal sealed class SignedInTenantsHost : IAsyncDisposable
 
     public HttpClient Http { get; }
 
-    /// <summary>
-    /// Starts the server, with the client each tenant registers built by <paramref name="clientOf"/> from the tenant's
-    /// id, and the host's own services added by <paramref name="configure"/>.
-    /// </summary>
     public static async Task<SignedInTenantsHost> StartAsync(
         Func<string, ClientInfo> clientOf,
-        Action<IServiceCollection>? configure = null)
+        Action<IServiceCollection>? configure = null,
+        Func<string, JsonWebKey[]>? signingKeysOf = null)
     {
         await TestLicense.Loaded;
 
@@ -78,8 +72,8 @@ internal sealed class SignedInTenantsHost : IAsyncDisposable
 
         builder.Services.Configure<OidcOptions>(options =>
         {
-            options.Tenants.Add(Tenant("acme", Acme, clientOf("acme")));
-            options.Tenants.Add(Tenant("globex", Globex, clientOf("globex")));
+            options.Tenants.Add(Tenant("acme", Acme, clientOf("acme"), signingKeysOf?.Invoke("acme")));
+            options.Tenants.Add(Tenant("globex", Globex, clientOf("globex"), signingKeysOf?.Invoke("globex")));
         });
 
         var app = builder.Build();
@@ -95,13 +89,13 @@ internal sealed class SignedInTenantsHost : IAsyncDisposable
         return new SignedInTenantsHost(app, http);
     }
 
-    private static TenantDefinition Tenant(string id, string path, ClientInfo client) => new()
+    private static TenantDefinition Tenant(string id, string path, ClientInfo client, JsonWebKey[]? signingKeys) => new()
     {
         Id = id,
         Issuer = new Uri(Host + path),
         Clients = [client],
         LoginUri = new Uri("/login", UriKind.Relative),
-        SigningKeys = [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature)],
+        SigningKeys = signingKeys ?? [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature)],
 
         // A test serving dynamic client registration needs the key a registered client's secret is kept encrypted with
         ClientSecretEncryption = new ClientSecretEncryptionSettings
@@ -110,17 +104,14 @@ internal sealed class SignedInTenantsHost : IAsyncDisposable
         },
     };
 
-    /// <summary>
-    /// Asks <paramref name="tenant"/> to authorize its client for the signed-in user, which also puts the client among
-    /// those a logout of the user's session there notifies.
-    /// </summary>
-    public Task<HttpResponseMessage> AuthorizeAtAsync(string tenant, string redirectUri)
+    // Authorizing also adds the client to those a logout of the user's session at that tenant notifies.
+    public Task<HttpResponseMessage> AuthorizeAtAsync(string tenant, string redirectUri, string scope = Scopes.OpenId)
     {
         var query = HttpUtility.ParseQueryString(string.Empty);
         query[AuthorizationRequest.Parameters.ClientId] = ClientId;
         query[AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code;
         query[AuthorizationRequest.Parameters.RedirectUri] = redirectUri;
-        query[AuthorizationRequest.Parameters.Scope] = Scopes.OpenId;
+        query[AuthorizationRequest.Parameters.Scope] = scope;
         query[AuthorizationRequest.Parameters.Nonce] = "nonce";
         query[AuthorizationRequest.Parameters.CodeChallenge] = CodeChallenge;
         query[AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256;
@@ -128,12 +119,9 @@ internal sealed class SignedInTenantsHost : IAsyncDisposable
         return Http.GetAsync($"{tenant}{AuthorizePath}?{query}", TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// The authorization code <paramref name="tenant"/> issues to its client for the signed-in user.
-    /// </summary>
-    public async Task<string> CodeAtAsync(string tenant, string redirectUri)
+    public async Task<string> CodeAtAsync(string tenant, string redirectUri, string scope = Scopes.OpenId)
     {
-        using var response = await AuthorizeAtAsync(tenant, redirectUri);
+        using var response = await AuthorizeAtAsync(tenant, redirectUri, scope);
         Assert.Equal(HttpStatusCode.SeeOther, response.StatusCode);
         return HttpUtility.ParseQueryString(response.Headers.Location!.Query)[ResponseParameters.Code]!;
     }

@@ -58,14 +58,8 @@ internal sealed class StreamDeliveryFactory(ReceiverAddressPolicy addressPolicy,
     {
         if (Resolve(proposed, streamId) is not { } delivery)
         {
-            // Two refusals wearing one answer send half the readers to the wrong place. A transmitter
-            // that offers poll and still has no address for THIS stream advertises urn:ietf:rfc:8936 in
-            // its configuration document, so calling the method unsupported contradicts what the same
-            // host publishes.
-            //
-            // Who reads this at all: not the receiver. Render writes the status and drops the
-            // description, and nothing here logs it - so over HTTP the two refusals are one 400 either
-            // way, and this text reaches only a host driving this service directly.
+            // Offered poll with no address for this stream is not "unsupported", which the configuration document would
+            // contradict. Only a host driving the service sees this text; HTTP gets a plain 400.
             return ManagementResult<StreamDeliveryMethod>.BadRequest(
                 proposed is PollDeliveryMethod or null && pollEndpoints.IsOffered
                     ? "This transmitter serves poll delivery, but has no poll address for this stream: "

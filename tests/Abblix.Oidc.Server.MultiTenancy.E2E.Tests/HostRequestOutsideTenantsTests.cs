@@ -23,10 +23,6 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A request of the host's own that is addressed to no tenant passes the tenant resolution untouched: the host sees
-/// the path, the path base and the absence of a tenant it would see without the library.
-/// </summary>
 public sealed class HostRequestOutsideTenantsTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -73,7 +69,6 @@ public sealed class HostRequestOutsideTenantsTests : IAsyncLifetime
         await _multiTenant.DisposeAsync();
     }
 
-    /// <summary>What the host's own endpoint sees of the request that reached it.</summary>
     private static void MapEcho(WebApplication app) => app.MapGet(EchoPath, (HttpContext context) => new
     {
         pathBase = context.Request.PathBase.Value,
@@ -90,10 +85,7 @@ public sealed class HostRequestOutsideTenantsTests : IAsyncLifetime
         Assert.True(JsonNode.DeepEquals(expected, actual), $"{expected} != {actual}");
     }
 
-    /// <summary>
-    /// The resolution is at work in this host: the same endpoint under a tenant's path is told the tenant, which is
-    /// what makes the untouched request above a finding rather than a host with no resolution in it.
-    /// </summary>
+    // The control: resolution is at work in this host, so the untouched request is not a host without it.
     [Fact]
     public async Task ARequestUnderATenantsPathIsToldTheTenant()
     {

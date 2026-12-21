@@ -11,10 +11,6 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Pins the conditions RFC 9493 Section 3.2.8 places on the Aliases Identifier Format, on both
-/// doors: values built in code and values arriving over the wire must die on the same rule.
-/// </summary>
 public class AliasesSubjectTests
 {
     [Fact]
@@ -31,9 +27,8 @@ public class AliasesSubjectTests
     [Fact]
     public void NestedAliases_IsRejected_FromTheWire()
     {
-        // The document is well-formed JSON; only the specification's MUST NOT makes it invalid.
-        // Rejection must therefore come from our own rule, re-labeled as JsonException at the
-        // deserialization boundary, not from the JSON parser.
+        // Well-formed JSON that only the specification's MUST NOT makes invalid: the rejection must come from our
+        // own rule, re-labeled as JsonException at the deserialization boundary, not from the JSON parser.
         var json =
             """
             {
@@ -61,9 +56,8 @@ public class AliasesSubjectTests
     [Fact]
     public void MutatingTheSourceList_DoesNotReachTheConstructedValue()
     {
-        // The constructor's checks hold only if what was validated is what the object keeps: were
-        // the caller's list stored by reference, clearing it or inserting a nested alias would
-        // break both RFC MUSTs on an object already documented as valid.
+        // Were the caller's list stored by reference, clearing it or inserting a nested alias would break both RFC
+        // MUSTs on an object already validated.
         var source = new List<SubjectIdentifier> { new EmailSubject("user@example.com") };
         var aliases = new AliasesSubject(source);
 
@@ -91,9 +85,8 @@ public class AliasesSubjectTests
     [Fact]
     public void DuplicateEntries_AreKept()
     {
-        // RFC 9493 Section 3.2.8 says exact duplicates SHOULD NOT appear. A SHOULD NOT binds the
-        // producing application, not this library: silently deduplicating here would change what
-        // the caller said without telling anyone.
+        // RFC 9493 Section 3.2.8 says exact duplicates SHOULD NOT appear. That binds the producing application, not
+        // this library: silently deduplicating here would change what the caller said.
         var duplicate = new AliasesSubject(
             new EmailSubject("user@example.com"),
             new EmailSubject("user@example.com"));

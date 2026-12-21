@@ -43,14 +43,8 @@ public partial class LicenseManager
             var i = _licenses.BinarySearch(license, new ActivityPeriodComparer());
             _licenses.Insert(i < 0 ? ~i : i, license);
 
-            // The scan rather than the reporting wrapper, because the list is still arriving: a host
-            // loads licenses one at a time, so every insert but the last evaluates a PARTIAL list.
-            // Reporting from here announces an expiry, or a grace period, that a license still in the
-            // queue is about to supersede - and only when the provider happens to yield the older
-            // license first, which makes the log depend on arrival order.
-            //
-            // What an insert needs is the refreshed value. The report belongs where the license is
-            // consulted, on a list that has stopped growing.
+            // Scan, not the reporting wrapper: hosts load one license at a time, so an insert sees a partial list, and
+            // reporting here would announce an expiry a queued license supersedes.
             _currentLicense = Scan(TimeProvider.System.GetUtcNow()).InForce;
         }
         finally
@@ -103,10 +97,8 @@ public partial class LicenseManager
             {
                 var newLicense = GenerateActiveLicense(utcNow);
 
-                // Adopt the value the CAS actually witnessed. A lost race must re-test against the winner's
-                // value, not the stale local captured before the loop - otherwise the comparand never matches
-                // again and the loop spins forever at 100% CPU while holding the read lock, blocking every
-                // subsequent writer (AddLicense) permanently.
+                // Adopt the value the CAS witnessed: a stale comparand would never match, spinning under the read lock and
+                // blocking every AddLicense.
                 var witnessed = Interlocked.CompareExchange(ref _currentLicense, newLicense, currentLicense);
                 if (witnessed == currentLicense)
                 {
@@ -139,27 +131,14 @@ public partial class LicenseManager
     {
         var (result, expired, merged, next) = Scan(utcNow);
 
-        // What was MERGED is reported by whoever consults the licenses, for the same reason the expiry
-        // below is: the scan also runs on every insert, while the list is still arriving, and a license in
-        // its grace period announced there would be announced before the renewal superseding it has been
-        // read. The status is carried out of the scan so it can be said once, on a settled list.
+        // Not reported here: the scan also runs on every insert, so the status is carried out and said once the list
+        // has settled.
         if (merged is not null)
         {
             foreach (var (license, status) in merged)
             {
-                // An expiry a successor carries through is not worth a warning: "Please renew promptly
-                // to avoid service interruption" is untrue of a deployment that will not be interrupted,
-                // and the operator who acts on the record has nothing to do.
-                //
-                // What the successor is WORTH is a different sentence, and it gets its own record. One
-                // with fewer clients or a narrower issuer set carries the period and still changes what
-                // the deployment may do, on a day nobody announced - and saying that through "renew
-                // promptly" would be untrue the other way, since there is nothing to renew.
-                //
-                // Only the expiring-soon status is suppressed. The arithmetic already excludes the others,
-                // since a license in its grace period has expired and nothing can start after now and
-                // before that - but the status is named anyway, so a later reader changing the dates does
-                // not silently widen what this covers.
+                // No renewal warning when a successor carries the service through; what it narrows gets its own record. Only
+                // expiring-soon is suppressed, named so a date change does not widen it.
                 if (status == LicenseStatus.Active && CarriedThrough(license, next))
                 {
                     continue;
@@ -169,15 +148,8 @@ public partial class LicenseManager
             }
         }
 
-        // An expiry is reported only when nothing was left in force, which is the fact that makes it worth
-        // reporting and the one the scan can only know at its end. A superseded license expired too, and
-        // saying so daily at Critical for every license a deployment has ever loaded would bury the one
-        // record that means something under records that mean nothing - and they share an event id and a
-        // severity, so the operator who filters out the noise has filtered out the signal.
-        //
-        // With nothing in force the message is exactly true: the server is on the free tier, which allows
-        // one issuer, and a deployment serving more than one then refuses every issuer it has seen,
-        // including the first, until it restarts under a valid license.
+        // An expiry is reported only with nothing left in force, or superseded licenses logged at Critical daily would
+        // drown the one record that matters.
         ReportNextNarrowing(utcNow);
 
         if (result is null && expired is not null)
@@ -245,9 +217,7 @@ public partial class LicenseManager
         bool? activeLicenseFound = null;
         List<License>? expired = null;
 
-        // Allocated on first merge, like the expired list above. A deployment on the free tier merges
-        // nothing and consults the licenses several times per request, so a list allocated up front would
-        // be pure cost on the path that runs most.
+        // Allocated on first merge: the free tier merges nothing, and this runs several times per request.
         List<(License License, LicenseStatus Status)>? merged = null;
 
         for (var indexCurrent = 0; indexCurrent < _licenses.Count; indexCurrent++)
@@ -275,14 +245,8 @@ public partial class LicenseManager
                     break;
 
                 case LicenseStatus.NotActiveYet:
-                    // Licenses are held sorted by the moment they start, so everything past this one starts
-                    // later still and the scan is over for what is IN FORCE now.
-                    //
-                    // Not for what is worth SAYING, which is why this one moment travels out. The license
-                    // in hand is the EARLIEST-starting of the ones that have not begun, again because the
-                    // list is sorted, so a caller comparing it against an expiry learns whether the gap
-                    // between them is a gap at all - and a renewal already loaded that starts before the
-                    // current license ends leaves nothing to warn anybody about.
+                    // Sorted by start, so the rest are not in force yet. This one travels out: a renewal starting before the current
+                    // license ends leaves nothing to warn about.
                     return (result, expired, merged, license);
             }
         }
@@ -448,22 +412,16 @@ public partial class LicenseManager
 
         foreach (var moment in ChangeMoments(utcNow))
         {
-            // A moment with nothing in force ENDS the search rather than being stepped over. Walking past
-            // it announced a date on the far side of a fall to the free tier, in a sentence promising
-            // that nothing changes before it - while the free tier allows one issuer, so the fall is
-            // strictly worse than whatever was being announced. The expiry and grace records name that
-            // day in their own words, so saying it again here would put two sentences on one event.
+            // Stops at a moment with nothing in force: the free tier is worse than anything later, and the expiry and grace
+            // records already name that day.
             if (Scan(moment).InForce is not { } afterwards)
                 return;
 
             if (Narrowings(inForce, afterwards) is not { Count: > 0 } narrowed)
                 continue;
 
-            // Keyed by VALUES, not by the merged licenses: a merge allocates a fresh set for the issuers,
-            // and License compares a HashSet member by reference, so a key holding one is new on every
-            // scan and the window never closes. That matters per request rather than per day, because a
-            // merge carrying a grace-period license reads as expired and makes every license consult
-            // rescan.
+            // Keyed by VALUES: a merge builds a new issuer set each scan, compared by reference, so a key holding the
+            // license would never close the window.
             if (LicenseLogger.Instance.IsAllowed(
                     new { moment, narrowed = string.Join("|", narrowed) }, utcNow, TimeSpan.FromDays(1)))
             {

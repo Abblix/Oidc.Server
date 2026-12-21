@@ -23,11 +23,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="EncryptedResponseAlgorithmsValidator"/> verifying that the JWE algorithms a client
-/// registers for encrypted ID tokens, UserInfo responses, request objects and JARM authorization responses are
-/// checked against the server's supported key-management (<c>alg</c>) and content-encryption (<c>enc</c>) sets.
-/// </summary>
 public class EncryptedResponseAlgorithmsValidatorTests
 {
     private const string SupportedAlg = EncryptionAlgorithms.KeyManagement.RsaOaep256;
@@ -99,10 +94,7 @@ public class EncryptedResponseAlgorithmsValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// RFC 7591 section 3.2.2: an algorithm the server does not support is a client metadata value it rejects, answered
-    /// with <c>invalid_client_metadata</c> rather than <c>invalid_request</c>.
-    /// </summary>
+    // RFC 7591 section 3.2.2: an unsupported algorithm is invalid_client_metadata, not invalid_request.
     [Theory]
     [InlineData(ClientRegistrationRequest.Parameters.IdTokenEncryptedResponseAlg)]
     [InlineData(ClientRegistrationRequest.Parameters.UserInfoEncryptedResponseAlg)]
@@ -144,11 +136,8 @@ public class EncryptedResponseAlgorithmsValidatorTests
         Assert.Contains(ClientRegistrationRequest.Parameters.AuthorizationEncryptedResponseEnc, result.ErrorDescription);
     }
 
-    /// <summary>
-    /// A JWT this server sends is encrypted by issuance, a request object decrypted by the server, so each registered
-    /// algorithm is judged by the list of the side that carries it out: an algorithm only decryption knows is refused
-    /// for a response and accepted for a request object, and one only issuance knows the other way round.
-    /// </summary>
+    // Issuance encrypts what the server sends and decryption opens request objects, so each algorithm is judged
+    // by the list of the side that carries it out.
     [Theory]
     [InlineData(ClientRegistrationRequest.Parameters.IdTokenEncryptedResponseAlg, EncryptionAlgorithms.KeyManagement.RsaOaep, ErrorCodes.InvalidClientMetadata)]
     [InlineData(ClientRegistrationRequest.Parameters.UserInfoEncryptedResponseAlg, EncryptionAlgorithms.KeyManagement.RsaOaep, ErrorCodes.InvalidClientMetadata)]
@@ -169,10 +158,6 @@ public class EncryptedResponseAlgorithmsValidatorTests
         Assert.Equal(expected, result?.Error);
     }
 
-    /// <summary>
-    /// The content encryption algorithm likewise: one issuance encrypts with is accepted for a response and refused
-    /// for a request object the server cannot decrypt with it.
-    /// </summary>
     [Theory]
     [InlineData(false, null)]
     [InlineData(true, ErrorCodes.InvalidClientMetadata)]
@@ -190,11 +175,8 @@ public class EncryptedResponseAlgorithmsValidatorTests
         Assert.Equal(expected, result?.Error);
     }
 
-    /// <summary>
-    /// A request object is opened by the tenant's own published encryption keys, so its key management algorithm is
-    /// accepted only where one of them opens it - the list discovery advertises: a key declaring RSA-OAEP-256 opens that
-    /// algorithm alone (RFC 8725 section 3.1), and one declaring none opens what its material performs.
-    /// </summary>
+    // A request object is opened by the tenant's published encryption keys, so its algorithm must be one they open.
+    // A key declaring an algorithm opens that one alone (RFC 8725 section 3.1).
     [Theory]
     [InlineData("rsa for RSA-OAEP-256", EncryptionAlgorithms.KeyManagement.RsaOaep256, null)]
     [InlineData("rsa for RSA-OAEP-256", EncryptionAlgorithms.KeyManagement.RsaOaep, ErrorCodes.InvalidClientMetadata)]
@@ -225,12 +207,8 @@ public class EncryptedResponseAlgorithmsValidatorTests
         Assert.Equal(expected, result?.Error);
     }
 
-    /// <summary>
-    /// A symmetric key the tenant holds for its own tokens is never published, so no client can encrypt a request
-    /// object to it: a symmetric request object algorithm is refused even where the tenant holds an octet key declaring
-    /// exactly that algorithm, and even for a client whose secret the server keeps, rather than registered and every
-    /// request object encrypted under it refused.
-    /// </summary>
+    // A tenant's symmetric key is never published, so no client can encrypt a request object to it: symmetric
+    // request object algorithms are refused.
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.Aes128KW)]
     [InlineData(EncryptionAlgorithms.KeyManagement.Dir)]
@@ -258,11 +236,8 @@ public class EncryptedResponseAlgorithmsValidatorTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result?.Error);
     }
 
-    /// <summary>
-    /// Dynamic Client Registration 1.0 section 2, RFC 9701 section 6 and JARM section 3 each demand the key management
-    /// algorithm wherever its content encryption algorithm is registered, so one registered alone is refused, a
-    /// supported value included; registered together they pass (the positive control).
-    /// </summary>
+    // Dynamic Client Registration 1.0 section 2, RFC 9701 section 6 and JARM section 3 require the alg wherever
+    // the matching enc is registered.
     [Theory]
     [InlineData(ClientRegistrationRequest.Parameters.IdTokenEncryptedResponseEnc, false)]
     [InlineData(ClientRegistrationRequest.Parameters.UserInfoEncryptedResponseEnc, false)]
@@ -298,7 +273,6 @@ public class EncryptedResponseAlgorithmsValidatorTests
         Assert.Equal(withAlgorithm ? null : ErrorCodes.InvalidClientMetadata, result?.Error);
     }
 
-    /// <summary>The request registering <paramref name="algorithm"/> for the JWT <paramref name="wireName"/> names.</summary>
     private static ClientRegistrationRequest Registering(ClientRegistrationRequest request, string wireName, string algorithm)
         => wireName switch
         {
@@ -310,12 +284,8 @@ public class EncryptedResponseAlgorithmsValidatorTests
             _ => throw new ArgumentOutOfRangeException(nameof(wireName), wireName, null),
         };
 
-    /// <summary>
-    /// OpenID Connect Core 1.0 section 10.2: an asymmetric algorithm encrypts to "a public key used for encryption
-    /// published by the recipient in its JWK Set document", so a client registering one for a JWT this server sends,
-    /// with neither jwks nor jwks_uri, could never be sent it and is refused; a request object is encrypted by the
-    /// client to a key of this server, and is not.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 10.2: an asymmetric algorithm encrypts to a key in the recipient's JWK Set,
+    // so a client with neither jwks nor jwks_uri is refused. A request object is encrypted to the server instead.
     [Theory]
     [InlineData(ClientRegistrationRequest.Parameters.IdTokenEncryptedResponseAlg, ErrorCodes.InvalidClientMetadata)]
     [InlineData(ClientRegistrationRequest.Parameters.UserInfoEncryptedResponseAlg, ErrorCodes.InvalidClientMetadata)]
@@ -331,11 +301,7 @@ public class EncryptedResponseAlgorithmsValidatorTests
         Assert.Equal(expected, result?.Error);
     }
 
-    /// <summary>
-    /// A key set passed by value changes only by a registration, so it is judged here: it serves the algorithm when it
-    /// holds an encryption key that carries it, and not when it is empty, holds signing keys alone, or keys of another
-    /// type or algorithm.
-    /// </summary>
+    // A key set passed by value changes only by a registration, so it is judged at registration.
     [Theory]
     [InlineData("rsa encryption", null)]
     [InlineData("rsa for the algorithm", null)]
@@ -367,11 +333,8 @@ public class EncryptedResponseAlgorithmsValidatorTests
         Assert.Equal(expected, result?.Error);
     }
 
-    /// <summary>
-    /// OpenID Connect Core 1.0 section 10.2: a symmetric key is "derived from the client_secret value", so it is served
-    /// only where the server keeps the secret itself - for client_secret_jwt - and never for a public client ("Symmetric
-    /// encryption MUST NOT be used by public (non-confidential) Clients"); a secret kept only as its hash serves none.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 10.2 derives a symmetric key from the client_secret, so the server must keep
+    // the secret itself (client_secret_jwt). "Symmetric encryption MUST NOT be used by public" clients.
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.Aes128KW, ClientAuthenticationMethods.ClientSecretJwt, null)]
     [InlineData(EncryptionAlgorithms.KeyManagement.Dir, ClientAuthenticationMethods.ClientSecretJwt, null)]
@@ -394,10 +357,7 @@ public class EncryptedResponseAlgorithmsValidatorTests
         Assert.Equal(expected, result?.Error);
     }
 
-    /// <summary>
-    /// Section 10.2 derives a key "for the AES key wrapping or direct encryption algorithm used" and for nothing else,
-    /// so a password-based algorithm has no key, whatever the client authenticates with.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 10.2 derives a key only for AES key wrapping or direct encryption.
     [Fact]
     public async Task ValidateAsync_APasswordBasedAlgorithm_IsRefused()
     {
@@ -412,11 +372,8 @@ public class EncryptedResponseAlgorithmsValidatorTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result?.Error);
     }
 
-    /// <summary>
-    /// RFC 7592 section 2.2 keeps the client's secrets across an update, so a symmetric algorithm registered by one is
-    /// judged by the secret the stored client holds: served where it holds the secret itself, not where it holds only
-    /// the hash, nor where the update makes it a public client.
-    /// </summary>
+    // This server keeps the client's secrets across an RFC 7592 update, so a symmetric algorithm is judged by what
+    // the stored client holds.
     [Theory]
     [InlineData(true, ClientAuthenticationMethods.ClientSecretJwt, null)]
     [InlineData(true, ClientAuthenticationMethods.ClientSecretBasic, null)]

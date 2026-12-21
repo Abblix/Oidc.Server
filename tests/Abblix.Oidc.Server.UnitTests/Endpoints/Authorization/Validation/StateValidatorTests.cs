@@ -18,10 +18,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.Validation;
 
-/// <summary>
-/// FAPI 1.0 Part 1 section 5.2.2.3, which Part 2 section 5.2.2 takes in: "If the client does not requests the openid
-/// scope, the authorization server shall require the state parameter defined in Section 4.1.1 of RFC6749".
-/// </summary>
+// FAPI 1.0 Part 1 section 5.2.2.3, taken in by Part 2 section 5.2.2: "If the client does not requests the openid
+// scope, the authorization server shall require the state parameter defined in Section 4.1.1 of RFC6749".
 public class StateValidatorTests
 {
     private static AuthorizationValidationContext Context(
@@ -42,10 +40,6 @@ public class StateValidatorTests
         },
     };
 
-    /// <summary>
-    /// A client held to FAPI 1.0 Advanced naming no openid scope is refused a request without state; with state, or
-    /// with the openid scope, or held to no profile, it passes.
-    /// </summary>
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, Scopes.Profile, null, ErrorCodes.InvalidRequest)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, Scopes.Profile, "state-1", null)]
@@ -59,11 +53,8 @@ public class StateValidatorTests
         Assert.Equal(expectedError, result?.Error);
     }
 
-    /// <summary>
-    /// And the section 5.2.2.3 condition is that the client "does not requests the openid scope": a request naming no
-    /// scope is asked for state although the default it is served carries openid, on its first pass and on its way
-    /// back from a page.
-    /// </summary>
+    // The section 5.2.2.3 condition is what the client requests, so a default openid scope does not lift it,
+    // on the first pass or on the way back from a page.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

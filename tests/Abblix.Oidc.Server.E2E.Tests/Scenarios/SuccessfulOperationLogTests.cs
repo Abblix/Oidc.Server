@@ -31,17 +31,9 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A running server records each successful security-relevant operation through the host's own logging, at
-/// Information under a stable event id: who was handed which tokens, and which clients it came to serve. The subject is
-/// named only by its fingerprint, and no token value reaches a record.
-/// </summary>
 public sealed class SuccessfulOperationLogTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// The event ids an operator alerts on, as the server publishes them: they are the contract, and a renumbering is
-    /// a change this test refuses.
-    /// </summary>
+    // The event ids operators alert on: renumbering one is a breaking change.
     private static class EventIds
     {
         public const int TokensIssued = 11120;
@@ -51,10 +43,7 @@ public sealed class SuccessfulOperationLogTests(TestFactory factory) : TestBase(
         public const int ClientRemoved = 10682;
     }
 
-    /// <summary>
-    /// The names of the structured fields the records carry, as the server publishes them: a log consumer queries
-    /// by them, so they are the contract as much as the event ids are.
-    /// </summary>
+    // The field names a log consumer queries by, part of the contract like the event ids.
     private static class Fields
     {
         public const string ClientId = "ClientId";
@@ -142,7 +131,6 @@ public sealed class SuccessfulOperationLogTests(TestFactory factory) : TestBase(
 
         AssertNoSecretReached(events, SubjectId, tokens, refreshed, machine);
 
-        // The token endpoint's span names the client the request authenticated
         Assert.Contains(
             spans.Spans,
             span => Equals(span.GetTagItem(TelemetryTags.Endpoint), TelemetryEndpoints.Token) &&
@@ -228,10 +216,8 @@ public sealed class SuccessfulOperationLogTests(TestFactory factory) : TestBase(
 
         Assert.Equal(clientId, Assert.Single(events.Of(EventIds.ClientRemoved)).Attributes[Fields.ClientId]);
 
-        // Neither the secret nor a registration access token reaches a record
         AssertNoSecretReached(events, null, registered, updated);
 
-        // Each endpoint's span names the client it served
         Assert.Equal(
             new[] { TelemetryEndpoints.RegisterClient, TelemetryEndpoints.RemoveClient, TelemetryEndpoints.UpdateClient },
             spans.Spans
@@ -251,9 +237,6 @@ public sealed class SuccessfulOperationLogTests(TestFactory factory) : TestBase(
     private static string Fingerprint(WebApplicationFactory<Program> host, string value)
         => host.Services.GetRequiredService<CredentialFingerprints>().Of(value).ToString();
 
-    /// <summary>
-    /// The members of a response that carry a token or a secret.
-    /// </summary>
     private static readonly string[] SecretMembers =
     [
         TokenResponse.Parameters.AccessToken,
@@ -263,10 +246,6 @@ public sealed class SuccessfulOperationLogTests(TestFactory factory) : TestBase(
         RegistrationResponse.RegistrationAccessToken,
     ];
 
-    /// <summary>
-    /// No attribute of any record carries the raw subject or a token or a secret any of <paramref name="responses"/>
-    /// handed out.
-    /// </summary>
     private static void AssertNoSecretReached(OwnTraceEvents events, string? subject, params JsonObject[] responses)
     {
         var handedOut = responses

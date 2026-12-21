@@ -34,20 +34,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Licensing;
 
-/// <summary>
-/// Exercises the enforcement decisions by calling <see cref="LicenseChecker"/> itself.
-/// </summary>
-/// <remarks>
-/// These replace an earlier set that never called the product. Those built their own dictionary of seen
-/// issuers, re-computed the comparison the checker makes, and asserted the re-computation
-/// (<c>var shouldThrow = license.IssuerLimit &lt; knownIssuers.Count; Assert.True(shouldThrow)</c>). That form
-/// asserts arithmetic: it stays green if the enforcement is deleted outright, while reading as coverage and so
-/// discouraging anyone from looking again.
-///
-/// Each test starts from a known point and the class does not run beside others, because the checker keeps what
-/// it has seen in process-wide statics. Without that, a limit is reachable only by whichever test happens to
-/// run first.
-/// </remarks>
+// Calls LicenseChecker itself; the class runs alone and from a known point, since the checker keeps what it has
+// seen in process-wide statics
 [Collection(nameof(LicenseEnforcementTests))]
 [CollectionDefinition(nameof(LicenseEnforcementTests), DisableParallelization = true)]
 public sealed class LicenseEnforcementTests : IDisposable
@@ -58,7 +46,6 @@ public sealed class LicenseEnforcementTests : IDisposable
 
     public LicenseEnforcementTests() => TestLicense.ResetChecker();
 
-    /// <summary>Leaves the assembly's license in place for everything that runs afterwards.</summary>
     public void Dispose() => TestLicense.ResetChecker();
 
     [Fact]
@@ -100,9 +87,8 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public void An_issuer_the_licence_does_not_name_is_refused_every_time()
     {
-        // Refused on every call, not only the first. A rule that stops applying once it has been reported is
-        // not a rule: the caller only has to ask again, and a retry policy does that without anyone deciding
-        // to. Asserted separately from the single-call case because a single call cannot tell the two apart.
+        // Refused on every call, not only the first: a rule that stops once reported is not one, since the caller
+        // only has to ask again
         for (var attempt = 0; attempt < 5; attempt++)
         {
             Assert.Throws<LicenseViolationException>(
@@ -113,10 +99,8 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public void An_issuer_beyond_the_licensed_count_is_refused_every_time()
     {
-        // A license that caps the number of issuers without naming them, which is the only arrangement under
-        // which the count is ever consulted: a license that names its issuers refuses an unknown one on the
-        // name, before anything is counted. Written this way after the first attempt, which reused the
-        // assembly's license, turned out to exercise the whitelist while claiming to test the count.
+        // A license that caps issuers without naming them is the only one the count is consulted under: a named list
+        // refuses an unknown issuer on the name first
         ArrangeLicenceThatCountsIssuers();
 
         Assert.Equal(TestLicense.Issuer, LicenseChecker.CheckIssuer(TestLicense.Issuer, SingleIssuer.Tenant, SingleIssuer.HostCatalog));
@@ -131,10 +115,6 @@ public sealed class LicenseEnforcementTests : IDisposable
         }
     }
 
-    /// <summary>
-    /// The issuer beyond the count is the one refused: an issuer served within the limit keeps being served after a
-    /// further one has asked, so one extra issuer cannot stop the whole deployment.
-    /// </summary>
     [Fact]
     public void An_issuer_within_the_licensed_count_is_still_served_after_one_beyond_it_asked()
     {
@@ -150,9 +130,8 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public void A_client_is_accepted_while_the_licence_sets_no_client_limit()
     {
-        // The assembly license carries no client_limit, so clients are unbounded. Worth pinning: were a later
-        // license to introduce one, the whole suite would start tripping it, and the failure would look like
-        // anything except a change of license terms.
+        // The assembly license carries no client_limit: one introducing it would trip the whole suite, with failures
+        // looking like anything but a change of license terms
         var client = new ClientInfo("some-client");
 
         Assert.True(Issues(client, AtTheHost));
@@ -161,13 +140,8 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public void An_installation_running_before_a_licence_is_supplied_serves_one_issuer_and_refuses_the_second()
     {
-        // The one limit the free tier has. Its sibling
-        // An_installation_running_before_a_licence_is_supplied_still_serves_every_client pins the client half
-        // of the same fallback, and that asymmetry is how this went missing: every other test reaching CheckIssuer
-        // either runs under the assembly license, and so is refused on the whitelist before anything is counted, or
-        // supplies a license of its own carrying the limit. None of them asks the fallback what it allows, so the
-        // constant could be deleted outright with the whole suite still green - measured, not assumed. A deployment
-        // of one issuer may take its issuer from the address of each request, so there the address is what counts.
+        // The free tier allows one issuer, and a deployment of one may take it from the address of each request, so
+        // the address is what counts there
         ArrangeInstallationWithNoLicence();
 
         Assert.Equal(TestLicense.Issuer, LicenseChecker.CheckIssuer(TestLicense.Issuer, SingleIssuer.Tenant, SingleIssuer.HostCatalog));
@@ -183,15 +157,8 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public void The_refusal_past_the_issuer_limit_is_recorded()
     {
-        // The refusal is covered by An_issuer_beyond_the_licensed_count_is_refused_every_time; this covers
-        // the record of it, which an operator's alerting is built on. It went untested for a mechanical reason worth
-        // stating: the throttle window is process-wide and fifteen minutes long, so whichever test reached the limit
-        // first consumed the only record any test could observe, and every later one found the decision taken in
-        // silence.
-        //
-        // On a license of its own rather than on the unlicensed fallback, so that this test and the fallback
-        // test fail for different reasons: removing the fallback's limit must not be able to take this one
-        // down with it, or the two stop measuring two things.
+        // The record is throttled process-wide, so the throttle is cleared first. A license of its own, so removing
+        // the free tier's limit cannot fail this test together with the one for it
         ArrangeLicenceThatCountsIssuers();
         TestLicense.ClearLogThrottle();
 
@@ -217,28 +184,12 @@ public sealed class LicenseEnforcementTests : IDisposable
         Assert.Contains(TestLicense.Issuer, record.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Puts the checker where an installation is before any license has been supplied.
-    /// </summary>
-    /// <remarks>
-    /// The assembly installs its license before the first test runs, so reaching the state a deployment
-    /// starts in means removing it. That state is the subject of
-    /// <see cref="An_installation_running_before_a_licence_is_supplied_serves_one_issuer_and_refuses_the_second"/>
-    /// and <see cref="An_installation_running_before_a_licence_is_supplied_still_serves_every_client"/> rather
-    /// than a convenience for them: it is the only state in which the fallback is ever consulted.
-    /// </remarks>
+    // The assembly installs its license before any test, so only removing it reaches the state the free tier serves
     private static void ArrangeInstallationWithNoLicence() => TestLicense.ClearChecker();
 
-    /// <summary>
-    /// Puts the checker on a license for one issuer that names none, so the second issuer is the one refused.
-    /// </summary>
     private static void ArrangeLicenceThatCountsIssuers() => TestLicense.InstallWithIssuerLimit(1);
 
-    /// <summary>
-    /// A tenant that would take the server past the license's issuer limit is refused when the manager of the
-    /// tenants is asked to create it, so the tenants already served keep working instead of all being refused on
-    /// their next request; under a limit with room for it, the same tenant is created.
-    /// </summary>
+    // Refused at creation, so the tenants already served keep working instead of being refused at their next request
     [Theory]
     [InlineData(1, false)]
     [InlineData(2, true)]
@@ -264,10 +215,7 @@ public sealed class LicenseEnforcementTests : IDisposable
         }
     }
 
-    /// <summary>
-    /// A tenant whose issuer the license does not name would be refused on every request, so the manager of the
-    /// tenants refuses to create it, or to move a tenant to such an issuer.
-    /// </summary>
+    // A tenant on an issuer the license does not name would be refused on every request
     [Fact]
     public async Task A_tenant_whose_issuer_the_license_does_not_name_is_neither_created_nor_moved_there()
     {
@@ -297,10 +245,6 @@ public sealed class LicenseEnforcementTests : IDisposable
         Assert.Equal(new Uri("https://acme.example.com"), Assert.Single(store.Tenants).Tenant.Issuer);
     }
 
-    /// <summary>
-    /// The settings declaring more tenants than the issuers the license allows stop the server at startup, rather
-    /// than leaving the tenant asked last to be refused on every request.
-    /// </summary>
     [Theory]
     [InlineData(1, false)]
     [InlineData(2, true)]
@@ -321,10 +265,7 @@ public sealed class LicenseEnforcementTests : IDisposable
             Assert.IsType<OptionsValidationException>(refusal);
     }
 
-    /// <summary>
-    /// The check waits for the license to be loaded, so a host starting its services at once cannot have it judge the
-    /// tenants by the limits of an installation with no license.
-    /// </summary>
+    // Waiting keeps a host that starts its services at once from judging tenants by the limits of no license
     [Fact]
     public async Task The_tenants_are_judged_once_the_license_is_loaded()
     {
@@ -338,10 +279,6 @@ public sealed class LicenseEnforcementTests : IDisposable
         await Assert.ThrowsAsync<OptionsValidationException>(() => started);
     }
 
-    /// <summary>
-    /// With a store of the host's own the tenants the settings declare are not served, so the license does not judge
-    /// them.
-    /// </summary>
     [Fact]
     public async Task Tenants_the_settings_declare_but_a_host_store_replaces_are_not_judged()
     {
@@ -368,10 +305,7 @@ public sealed class LicenseEnforcementTests : IDisposable
         return new TenantLicenseStartupCheck(options, store ?? new OptionsTenantStore(options), clock ?? TimeProvider.System, loading);
     }
 
-    /// <summary>
-    /// A license that never arrives refuses the start once the wait is over, rather than keeping the server from
-    /// starting with nothing in the log.
-    /// </summary>
+    // Refused rather than left hanging, with nothing in the log
     [Fact]
     public async Task A_license_that_never_arrives_refuses_the_start_once_the_wait_is_over()
     {
@@ -383,9 +317,7 @@ public sealed class LicenseEnforcementTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => started);
     }
 
-    /// <summary>
-    /// A license that failed to load refuses the start through its own loading, so the check does not repeat it.
-    /// </summary>
+    // The failed loading refuses the start itself, so the check does not refuse it a second time
     [Fact]
     public async Task A_license_that_failed_to_load_is_left_to_its_loading()
     {
@@ -396,10 +328,7 @@ public sealed class LicenseEnforcementTests : IDisposable
         await StartupCheck(loading).StartAsync(TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// A provider of the license failing on a timeout of its own is a failed load, not a wait run out, so the start is
-    /// not refused with advice about the order of registration.
-    /// </summary>
+    // A provider's own timeout is a failed load, not the wait running out, so no registration-order advice
     [Fact]
     public async Task A_license_provider_timing_out_is_left_to_its_loading()
     {
@@ -410,10 +339,6 @@ public sealed class LicenseEnforcementTests : IDisposable
         await StartupCheck(loading).StartAsync(TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// A tenant left on an issuer a narrower license no longer names can still be changed in other ways, its keys or
-    /// clients, while the license is renewed.
-    /// </summary>
     [Fact]
     public async Task A_tenant_on_an_issuer_the_license_no_longer_names_can_still_be_changed_in_place()
     {
@@ -446,10 +371,8 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public void An_installation_running_before_a_licence_is_supplied_still_serves_every_client()
     {
-        // The terms meter company size and production issuers, never client applications, so the fallback an
-        // installation runs on before any license is supplied must not count clients either. Written against
-        // the fallback itself - no license is added after the clear - because that is the only state in which
-        // it is ever consulted, and a license carrying no client limit would pass whatever the fallback said.
+        // The terms never meter client applications, and only a state with no license consults the fallback: any added
+        // with no client limit would pass whatever it said
         ArrangeInstallationWithNoLicence();
 
         for (var index = 0; index < 20; index++)
@@ -462,9 +385,7 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public void A_client_far_beyond_the_licensed_count_is_turned_away()
     {
-        // The client limit is not refused at the limit but at a margin above it, so an operator who has grown
-        // slightly past their terms keeps serving while being told. Past the margin the client is turned away
-        // outright - the checker answers null and the caller treats it as an unknown client.
+        // The limit is refused only at a margin above it, so an operator slightly past their terms keeps being served
         TestLicense.ClearChecker();
         LicenseChecker.AddLicense(new License
         {
@@ -480,17 +401,12 @@ public sealed class LicenseEnforcementTests : IDisposable
             Assert.True(Issues(tolerated, AtTheHost));
         }
 
-        // Past it: a client never seen before is refused, every time it asks.
         for (var attempt = 0; attempt < 3; attempt++)
         {
             Assert.False(Issues(new ClientInfo("one-client-too-many"), AtTheHost));
         }
     }
 
-    /// <summary>
-    /// A license narrowing under the issuers already served leaves the deployment beyond its terms, and every issuer
-    /// is refused, the ones counted before included.
-    /// </summary>
     [Fact]
     public void Issuers_served_under_a_license_that_narrows_beneath_them_are_all_refused()
     {
@@ -506,9 +422,6 @@ public sealed class LicenseEnforcementTests : IDisposable
             () => LicenseChecker.CheckIssuer(UnlicensedIssuer, SingleIssuer.Tenant, SingleIssuer.HostCatalog));
     }
 
-    /// <summary>
-    /// Issuers asking at once for the last place under the limit take it one at a time, so exactly one is served.
-    /// </summary>
     [Fact]
     public async Task Issuers_asking_at_once_for_the_last_place_are_served_one()
     {
@@ -538,10 +451,6 @@ public sealed class LicenseEnforcementTests : IDisposable
         }
     }
 
-    /// <summary>
-    /// An issuer refused past the limit takes no place, so the one freed by a tenant gone for good goes to whichever
-    /// issuer asks next rather than to the one that was refused earlier.
-    /// </summary>
     [Fact]
     public async Task An_issuer_refused_past_the_limit_takes_no_place_freed_later()
     {
@@ -637,9 +546,8 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public async Task A_tenant_moved_to_another_address_keeps_one_place()
     {
-        // Through the server's own catalog: the issuers of a deployment of tenants are counted by tenant, so the
-        // address a tenant left does not take a place beside the one it serves now, and a request resolved before
-        // the move, still carrying the address it left, is counted as the same tenant
+        // Issuers are counted by tenant through the server's own catalog, so a left address takes no second place and
+        // a request resolved before the move, still carrying it, is the same tenant
         ArrangeInstallationWithNoLicence();
         var ct = TestContext.Current.CancellationToken;
         StoredTenant[] listed = [Acme("1")];
@@ -788,10 +696,7 @@ public sealed class LicenseEnforcementTests : IDisposable
         Assert.Equal(UnlicensedIssuer, LicenseChecker.CheckIssuer(UnlicensedIssuer, SingleIssuer.Tenant, SingleIssuer.HostCatalog));
     }
 
-    /// <summary>
-    /// A client removed through registration at an address its tenant's creation was never served at keeps its place:
-    /// the server does not vouch that this request is the tenant the client was counted with.
-    /// </summary>
+    // The server does not vouch that a request at an address the creation was never served at is that tenant
     [Fact]
     public async Task A_client_removed_at_an_address_its_tenant_is_not_served_at_keeps_the_tenants_place()
     {
@@ -813,10 +718,7 @@ public sealed class LicenseEnforcementTests : IDisposable
         Assert.False(Issues(new ClientInfo("newcomer"), Resolved(catalog, served)));
     }
 
-    /// <summary>
-    /// The clients counted at an address the server does not vouch for are counted with that address, and a removal
-    /// through registration there does not take them off the count.
-    /// </summary>
+    // Counted with an address the server does not vouch for, so a removal there cannot take the client off
     [Fact]
     public async Task A_client_removed_at_an_address_it_was_counted_with_keeps_its_place()
     {
@@ -900,7 +802,6 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public async Task A_client_removed_at_one_tenant_keeps_its_place_at_another()
     {
-        // Two tenants count a client under one id, each its own: deleting it at one leaves the other's counted
         ArrangeClientLimitOfTwo();
         var creations = new Creations();
         var acme = await creations.CreateAsync("acme");
@@ -919,8 +820,6 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public async Task A_client_a_tenant_no_longer_configures_frees_its_place_once_the_change_is_served()
     {
-        // A change of the tenant dropping one of its configured clients takes that client off the count when the
-        // catalog serves the change
         ArrangeClientLimitOfTwo();
         var ct = TestContext.Current.CancellationToken;
         var listed = new[] { Acme("1", "client-0", "client-1", "client-2") };
@@ -939,10 +838,6 @@ public sealed class LicenseEnforcementTests : IDisposable
         AssertOnePlaceFree(acme);
     }
 
-    /// <summary>
-    /// Counts <paramref name="first"/> and two more clients of <paramref name="issuer"/>, past the margin over a
-    /// limit of two, so a newcomer is refused.
-    /// </summary>
     private static void CountPastTheMargin(Served issuer, ClientInfo first)
     {
         _ = Issues(first, issuer);
@@ -952,10 +847,6 @@ public sealed class LicenseEnforcementTests : IDisposable
         Assert.False(Issues(new ClientInfo("newcomer"), issuer));
     }
 
-    /// <summary>
-    /// Exactly one place is free: a newcomer is served, and the one after it is refused, so the clients still served
-    /// kept theirs.
-    /// </summary>
     private static void AssertOnePlaceFree(Served issuer)
     {
         var newcomer = new ClientInfo("newcomer");
@@ -963,11 +854,6 @@ public sealed class LicenseEnforcementTests : IDisposable
         Assert.False(Issues(new ClientInfo("newcomer-2"), issuer));
     }
 
-    /// <summary>
-    /// Whether a token can be issued to <paramref name="client"/> at <paramref name="served"/>: the check that counts
-    /// the client, run where a token names its issuer, which is the one the tenant is served at unless
-    /// <paramref name="issuer"/> names another.
-    /// </summary>
     private static bool Issues(ClientInfo client, Served served, string? issuer = null)
     {
         try
@@ -1031,29 +917,19 @@ public sealed class LicenseEnforcementTests : IDisposable
             time ?? new FakeTimeProvider());
     }
 
-    /// <summary>
-    /// The tenant a request was resolved to, the catalog it was resolved from, and the issuer its tokens name.
-    /// </summary>
     private sealed record Served(TenantDefinition Tenant, ITenantCatalog ResolvedBy, string Issuer);
 
-    /// <summary>A request <paramref name="catalog"/> resolved to <paramref name="tenant"/>, served at the licensed issuer.</summary>
     private static Served Resolved(StoreTenantCatalog catalog, TenantDefinition tenant)
         => new(tenant, catalog, TestLicense.Issuer);
 
-    /// <summary>A request to the tenant <paramref name="id"/> a catalog of the host's own resolved.</summary>
     private static Served AtTheHostsOwn(string id)
         => new(new TenantDefinition { Id = id, Issuer = new Uri(TestLicense.Issuer) }, SingleIssuer.HostCatalog, TestLicense.Issuer);
 
-    /// <summary>A request to the tenant a test describes nothing of, which a catalog of the host's own resolved.</summary>
     private static Served AtTheHost => new(SingleIssuer.Tenant, SingleIssuer.HostCatalog, TestLicense.Issuer);
 
     private static string CheckIssuer(string issuer, Served served)
         => LicenseChecker.CheckIssuer(issuer, served.Tenant, served.ResolvedBy);
 
-    /// <summary>
-    /// The server's own catalog over a store a test lists tenants into: a creation is served once listed, and released
-    /// once the store no longer holds it and one refresh period has passed, as the catalog releases it in production.
-    /// </summary>
     private sealed class Creations
     {
         private readonly List<StoredTenant> _listed = [];
@@ -1067,10 +943,6 @@ public sealed class LicenseEnforcementTests : IDisposable
             _catalog = Catalog(store.Object, _time);
         }
 
-        /// <summary>
-        /// Lists the creation <paramref name="generation"/> of <paramref name="id"/> at <paramref name="issuer"/> in
-        /// place of any other of that id, and resolves a request to it.
-        /// </summary>
         public async Task<Served> CreateAsync(string id, string issuer = TestLicense.Issuer, string generation = "g1")
         {
             var ct = TestContext.Current.CancellationToken;
@@ -1082,7 +954,6 @@ public sealed class LicenseEnforcementTests : IDisposable
             return new Served((await _catalog.FindByIdAsync(id, ct))!, _catalog, issuer);
         }
 
-        /// <summary>Drops <paramref name="id"/> from the store and lets the catalog release it.</summary>
         public async Task DropAsync(string id)
         {
             _listed.RemoveAll(stored => stored.Tenant.Id == id);
@@ -1090,7 +961,6 @@ public sealed class LicenseEnforcementTests : IDisposable
             await PassThePeriodAsync();
         }
 
-        /// <summary>Lets one refresh period pass, so the catalog releases every creation the store no longer holds.</summary>
         public async Task PassThePeriodAsync()
         {
             _time.Advance(new OidcOptions().RefreshTenantsEvery);
@@ -1098,11 +968,7 @@ public sealed class LicenseEnforcementTests : IDisposable
         }
     }
 
-    /// <summary>
-    /// A catalog a host registers is asked nothing by the license, so it can neither say a tenant is gone nor that two
-    /// issuers are one tenant: a tenant it resolved stays counted, and the second issuer past a limit of one is
-    /// refused.
-    /// </summary>
+    // A host's own catalog is asked nothing, so it cannot say a tenant is gone or that two issuers are one tenant
     [Fact]
     public void A_catalog_of_the_hosts_own_is_asked_nothing_and_its_tenant_stays_counted()
     {
@@ -1116,10 +982,6 @@ public sealed class LicenseEnforcementTests : IDisposable
             () => LicenseChecker.CheckIssuer("https://globex.example.com", acme, hosts.Object));
     }
 
-    /// <summary>
-    /// A catalog a host registers does not tell the license which tenant a client belongs to: a client id two issuers
-    /// serve takes a place under each issuer the tokens name.
-    /// </summary>
     [Fact]
     public void Clients_of_a_tenant_a_catalog_of_the_hosts_own_resolved_are_counted_with_the_issuer_of_the_token()
     {
@@ -1133,10 +995,6 @@ public sealed class LicenseEnforcementTests : IDisposable
         Assert.False(Issues(new ClientInfo("mobile"), sameId, "https://globex.example.com"));
     }
 
-    /// <summary>
-    /// The clients of a tenant a catalog of the host's own resolved stay counted: the license asks that catalog
-    /// nothing, so it cannot take them off the count.
-    /// </summary>
     [Fact]
     public void Clients_of_a_tenant_a_catalog_of_the_hosts_own_resolved_stay_counted()
     {
@@ -1148,11 +1006,7 @@ public sealed class LicenseEnforcementTests : IDisposable
             new ClientInfo("client-0"));
     }
 
-    /// <summary>
-    /// A client removed through registration at a tenant a catalog of the host's own resolved stays counted: the
-    /// license cannot tell which of the issuers that tenant is served at it was counted with, even when its id spells
-    /// the issuer itself.
-    /// </summary>
+    // The id spells the issuer itself, and the client still cannot be matched to one of the tenant's issuers
     [Fact]
     public async Task A_client_removed_at_a_tenant_a_catalog_of_the_hosts_own_resolved_keeps_its_place()
     {
@@ -1169,9 +1023,8 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public void A_client_already_known_is_still_served_once_the_margin_is_passed()
     {
-        // The refusal applies to clients the deployment has not served before. One already in use keeps
-        // working, so exceeding the terms degrades the ability to add clients rather than breaking the ones
-        // already relying on it.
+        // Only clients not served before are refused, so exceeding the terms stops new clients without breaking those
+        // already relying on the deployment
         TestLicense.ClearChecker();
         LicenseChecker.AddLicense(new License
         {
@@ -1251,11 +1104,8 @@ public sealed class LicenseEnforcementTests : IDisposable
     [Fact]
     public void A_reporting_failure_does_not_change_the_decision()
     {
-        // Enforcement must not depend on reporting succeeding. The logger written through here is a
-        // process-wide singleton whose underlying logger is rebound by every host that starts and released by
-        // none, so it can be left pointing at a provider that is gone - which throws on write. Were that
-        // allowed to escape, the license decision would be replaced by an unrelated exception from the logging
-        // stack, and the request would fail for a reason having nothing to do with the license.
+        // The logger is a process-wide singleton rebound by every host and released by none, so it can point at a
+        // disposed provider and throw on write, which must not replace the license decision
         LicenseLogger.Instance.Init(new ThrowingLoggerFactory());
         try
         {
@@ -1268,7 +1118,6 @@ public sealed class LicenseEnforcementTests : IDisposable
         }
     }
 
-    /// <summary>A factory whose loggers fail on write, standing in for one whose provider has been disposed.</summary>
     private sealed class ThrowingLoggerFactory : ILoggerFactory
     {
         public ILogger CreateLogger(string categoryName) => new ThrowingLogger();

@@ -18,11 +18,7 @@ public class ParametersProviderTests
 {
     private readonly ParametersProvider _provider = new();
 
-    // Regression: an authorization response carrying expires_in (any response_type that delivers an access token
-    // from the authorization endpoint) serializes expires_in as a JSON number. GetParameters must render that
-    // numeric value rather than throw. The earlier implementation called JsonElement.GetString() on every property
-    // and raised InvalidOperationException on the numeric element, turning every implicit/hybrid token response into
-    // an HTTP 500.
+    // expires_in serializes as a JSON number, on which JsonElement.GetString() throws.
     [Fact]
     public void GetParameters_RendersNumericExpiresIn()
     {
@@ -33,8 +29,6 @@ public class ParametersProviderTests
         Assert.Contains(("expires_in", "3600"), parameters);
     }
 
-    // Every JSON value kind maps to its wire form: strings keep their value, numbers and booleans render via their
-    // raw JSON text, and JSON nulls become a null value that downstream query/fragment/form encoders drop.
     [Fact]
     public void GetParameters_RendersEachValueKind()
     {

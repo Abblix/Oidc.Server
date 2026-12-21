@@ -58,9 +58,8 @@ public class TokenController : ControllerBase
     /// OpenID Connect Token Endpoint Documentation
     /// </see>
     /// </remarks>
-    // RFC 6749 section 3.2: the token endpoint MUST accept POST with application/x-www-form-urlencoded.
-    // GET is rejected so credentials (code, client_secret, refresh_token) never travel in the URL,
-    // where they would be logged by proxies, servers and browser history.
+    // RFC 6749 section 3.2: POST form only; GET is rejected so codes and secrets never travel in URLs that proxies
+    // and browser histories log.
     [HttpPost]
     [ActionName(nameof(TokenAsync))]
     [Consumes(MediaTypes.FormUrlEncoded)]

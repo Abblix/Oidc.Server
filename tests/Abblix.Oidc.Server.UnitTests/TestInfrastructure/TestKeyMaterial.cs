@@ -10,14 +10,9 @@ using System.Linq;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// Key material for tests that choose a key but never sign with it: enough for the key to be chosen, nothing more.
-/// </summary>
+// Enough for a key to be chosen, never to sign with
 public static class TestKeyMaterial
 {
-    /// <summary>
-    /// A 2048-bit modulus, the smallest RFC 7518 sections 3.3 and 3.5 let an RSA key sign with, so a key carrying it
-    /// is chosen for an RSA signature algorithm.
-    /// </summary>
+    // 2048 bits is the smallest modulus RFC 7518 sections 3.3 and 3.5 let an RSA key sign with
     public static byte[] Rsa2048Modulus { get; } = [0x80, .. Enumerable.Repeat((byte)0x01, 255)];
 }

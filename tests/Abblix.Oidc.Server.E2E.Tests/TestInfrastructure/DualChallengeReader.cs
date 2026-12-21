@@ -12,16 +12,9 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// Reads the two challenges a response advertising both DPoP and Bearer carries (RFC 9449 section 7.2), each by the
-/// challenge grammar, so a test compares a parameter rather than looking for it as text.
-/// </summary>
+// RFC 9449 section 7.2: each challenge is read by the grammar, so a test compares a parameter, not a search in text.
 public static class DualChallengeReader
 {
-    /// <summary>
-    /// The DPoP and the Bearer challenge of the response, each exactly once and no other.
-    /// </summary>
-    /// <param name="response">The response to read.</param>
     internal static (ChallengeReader.Challenge DPoP, ChallengeReader.Challenge Bearer) Challenges(
         HttpResponseMessage response)
     {

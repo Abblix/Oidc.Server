@@ -68,15 +68,8 @@ public class IdTokenHintParser(IAuthServiceJwtValidator jwtValidator, IClientInf
 
         var idToken = result.GetSuccess();
 
-        // The one own-issued kind a type check cannot reach is a signed UserInfo response, which carries no
-        // type either and is signed with the same key for the same client. What parts the two is a claim
-        // rather than a header, which RFC 8725 Section 3.12 lists as an equal way to keep the validation
-        // rules of two kinds of JWT mutually exclusive: OpenID Connect Core 1.0 Section 2 makes exp REQUIRED
-        // in an ID Token, while Section 5.3.2 requires a signed UserInfo response to carry iss and aud and
-        // nothing more.
-        //
-        // Presence alone is the test - a hint is accepted after expiry on purpose, since it names a session
-        // that has ended - so the lifetime check stays switched off above.
+        // A signed UserInfo response also has no typ and shares the key; exp, REQUIRED of an ID Token (OpenID Connect
+        // Core 1.0 section 2), parts them. Presence only, as expired hints are accepted on purpose.
         if (idToken.Payload.ExpiresAt is null)
             return "The id token hint is not an ID Token: it has no expiration time";
 

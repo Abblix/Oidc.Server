@@ -22,11 +22,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// RFC 8705 section 2.1: the certificate's subject is compared with the registered DN by "a predictable treatment of
-/// DN values, such as the distinguishedNameMatch rule from [RFC4517]", whose values RFC 5280 section 7.1 compares
-/// after the RFC 4518 string preparation.
-/// </summary>
+// RFC 8705 section 2.1 compares subject DNs predictably, as RFC 4517 distinguishedNameMatch does, after the
+// RFC 4518 string preparation RFC 5280 section 7.1 applies
 public class TlsClientAuthSubjectDnTests
 {
     private const string ClientId = "dn-client";
@@ -60,10 +57,7 @@ public class TlsClientAuthSubjectDnTests
         return result.TryGetSuccess(out _);
     }
 
-    /// <summary>
-    /// The subject a certificate authority writes, with UTF8String values as OpenSSL does by default, encoded C, then
-    /// O, then CN: the builder encodes the name it is given most specific first, as RFC 4514 writes it.
-    /// </summary>
+    // UTF8String values, as OpenSSL writes by default; the builder encodes the name it is given most specific first
     private static X500DistinguishedName Utf8Subject()
     {
         var builder = new X500DistinguishedNameBuilder();
@@ -73,29 +67,19 @@ public class TlsClientAuthSubjectDnTests
         return builder.Build();
     }
 
-    /// <summary>
-    /// A certificate whose subject values are UTF8String matches the DN registered as a string, which parses to
-    /// PrintableString values: the two encode one name.
-    /// </summary>
+    // The registered string parses to PrintableString values, which name the same as the certificate's UTF8String ones
     [Fact]
     public async Task Utf8SubjectMatchesTheRegisteredString()
     {
         Assert.True(await AuthenticatesAsync("CN=client, O=Example Org, C=US", Utf8Subject()));
     }
 
-    /// <summary>
-    /// RFC 4518 caseIgnoreMatch with insignificant space handling: case and runs of spaces do not tell two values
-    /// apart.
-    /// </summary>
     [Fact]
     public async Task CaseAndInsignificantSpacesDoNotMatter()
     {
         Assert.True(await AuthenticatesAsync("CN=CLIENT, O=example   org, C=us", Utf8Subject()));
     }
 
-    /// <summary>
-    /// Another value, another order of the RDNs or another number of them is another name.
-    /// </summary>
     [Theory]
     [InlineData("CN=other, O=Example Org, C=US")]
     [InlineData("C=US, O=Example Org, CN=client")]
@@ -108,10 +92,7 @@ public class TlsClientAuthSubjectDnTests
         Assert.False(await AuthenticatesAsync(registeredDn, Utf8Subject()));
     }
 
-    /// <summary>
-    /// RFC 4517 section 4.2.15: an RDN is the same as another only when it holds "the same number of attribute value
-    /// assertions", so an RDN holding the registered common name beside another value is another RDN.
-    /// </summary>
+    // RFC 4517 section 4.2.15: RDNs match only with the same number of attribute value assertions
     [Fact]
     public async Task MultiValuedRdnDoesNotMatchOneOfItsValues()
     {

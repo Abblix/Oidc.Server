@@ -7,24 +7,23 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Diagnostics.CodeAnalysis;
+using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Model;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A JWT the server cannot sign for the client - here because no signing key of the tenant, which holds only an RSA key,
-/// produces the ES256 the client registered - is not issued, and the endpoint answers it in its own protocol rather than
-/// with a server error: the token endpoint with unauthorized_client (RFC 6749 section 5.2), the UserInfo endpoint with
-/// invalid_token (RFC 6750 section 3.1, as OpenID Connect Core 1.0 section 5.3.3 has it answer).
-/// </summary>
+// A JWT no tenant key can sign is answered in the endpoint's protocol: unauthorized_client (RFC 6749 section 5.2)
+// at the token endpoint, invalid_token (OpenID Connect Core 1.0 section 5.3.3) at UserInfo.
 public sealed class UnproducibleClientJwtTests
 {
     private const string Acme = SignedInTenantsHost.Acme;
@@ -35,7 +34,9 @@ public sealed class UnproducibleClientJwtTests
         Justification = "Canonical test redirect_uri the client registers; not a deployment URL.")]
     private const string RedirectUri = "https://client.example.com/callback";
 
-    private static Task<SignedInTenantsHost> StartAsync(Action<ClientInfo> configure)
+    private static Task<SignedInTenantsHost> StartAsync(
+        Action<ClientInfo> configure, Func<string, JsonWebKey[]>? signingKeysOf = null,
+        Action<IServiceCollection>? services = null)
         => SignedInTenantsHost.StartAsync(_ =>
         {
             var client = new ClientInfo(SignedInTenantsHost.ClientId)
@@ -51,7 +52,7 @@ public sealed class UnproducibleClientJwtTests
             };
             configure(client);
             return client;
-        });
+        }, services, signingKeysOf);
 
     private static Task<HttpResponseMessage> RedeemAsync(SignedInTenantsHost host, string code)
         => host.Http.PostAsync(
@@ -70,10 +71,110 @@ public sealed class UnproducibleClientJwtTests
     private static async Task<JsonNode> ReadJsonAsync(HttpResponseMessage response)
         => JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
 
-    /// <summary>
-    /// An ID token no tenant key can sign is refused with unauthorized_client, and the code it was asked for stays
-    /// spent: it was claimed before the tokens were issued, so a second redemption is invalid_grant.
-    /// </summary>
+    [Fact]
+    public async Task MlDsaRefreshTokenIsRedeemableOnlyAtItsIssuer()
+    {
+        Assert.SkipUnless(MLDsa.IsSupported, "The operating system does not provide ML-DSA.");
+        await using var host = await StartAsync(
+            client =>
+            {
+                client.AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken];
+                client.OfflineAccess = OfflineAccess.Allowed;
+            },
+            _ => [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature), JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa87)],
+            services => services.Configure<OidcOptions>(
+                options => options.ServiceTokens.RefreshToken.Signing.Algorithm = SigningAlgorithms.MLDsa87));
+
+        var code = await host.CodeAtAsync(Acme, RedirectUri, $"{Scopes.OpenId} {Scopes.OfflineAccess}");
+        using var tokens = await RedeemAsync(host, code);
+        tokens.EnsureSuccessStatusCode();
+        var refresh = (await ReadJsonAsync(tokens))[TokenResponse.Parameters.RefreshToken]!.GetValue<string>();
+        var header = JsonNode.Parse(Base64Url.DecodeFromChars(refresh.Split('.')[0]))!;
+        Assert.Equal(SigningAlgorithms.MLDsa87, header[JwtClaimTypes.Algorithm]!.GetValue<string>());
+        using var wrong = await RefreshAsync(SignedInTenantsHost.Globex);
+        Assert.Equal(ErrorCodes.InvalidGrant, (await ReadJsonAsync(wrong))[ErrorResponse.Parameters.Error]!.GetValue<string>());
+        using var own = await RefreshAsync(Acme);
+        own.EnsureSuccessStatusCode();
+        Assert.NotNull((await ReadJsonAsync(own))[TokenResponse.Parameters.AccessToken]);
+
+        Task<HttpResponseMessage> RefreshAsync(string tenant) => host.Http.PostAsync(tenant + TokenPath,
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
+                [TokenRequest.Parameters.RefreshToken] = refresh,
+                [ClientRequest.Parameters.ClientId] = SignedInTenantsHost.ClientId,
+                [ClientRequest.Parameters.ClientSecret] = ClientSecret,
+            }), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task DiscoveryAndIdTokenIssuanceUseOnlyTheTenantsMlDsaKey()
+    {
+        Assert.SkipUnless(MLDsa.IsSupported, "The operating system does not provide ML-DSA.");
+        var acmeKey = JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa65);
+        var globexKey = JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa44);
+        var mismatched = JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa87) with
+        {
+            PublicKey = JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa87).PublicKey,
+        };
+        await using var host = await StartAsync(
+            client =>
+            {
+                client.IdentityTokenSignedResponseAlgorithm = SigningAlgorithms.MLDsa65;
+                client.PostLogoutRedirectUris = [new Uri(RedirectUri)];
+                client.BackChannelLogout = new BackChannelLogoutOptions(new Uri("https://client.example.com/back-channel-logout"));
+            },
+            tenant => tenant == "acme"
+                ? [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature), acmeKey]
+                : [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature), globexKey, mismatched]);
+
+        await AssertDiscoveryAsync(Acme, SigningAlgorithms.MLDsa65);
+        await AssertDiscoveryAsync(SignedInTenantsHost.Globex, SigningAlgorithms.MLDsa44);
+        using var tokens = await RedeemAsync(host, await host.CodeAtAsync(Acme, RedirectUri));
+        tokens.EnsureSuccessStatusCode();
+        var idToken = (await ReadJsonAsync(tokens))[TokenResponse.Parameters.IdToken]!.GetValue<string>();
+        var token = idToken.Split('.');
+        var header = JsonNode.Parse(Base64Url.DecodeFromChars(token[0]))!;
+        Assert.Equal(SigningAlgorithms.MLDsa65, header[JwtClaimTypes.Algorithm]!.GetValue<string>());
+        using var verifier = MLDsa.ImportMLDsaPublicKey(MLDsaAlgorithm.MLDsa65, acmeKey.PublicKey!);
+        Assert.True(verifier.VerifyData(Encoding.ASCII.GetBytes($"{token[0]}.{token[1]}"), Base64Url.DecodeFromChars(token[2])));
+
+        using var wrongIssuer = await EndSessionAsync(SignedInTenantsHost.Globex);
+        Assert.Equal(HttpStatusCode.BadRequest, wrongIssuer.StatusCode);
+        using var issuingTenant = await EndSessionAsync(Acme);
+        Assert.Equal(HttpStatusCode.Found, issuingTenant.StatusCode);
+
+        Task<HttpResponseMessage> EndSessionAsync(string tenant) => host.Http.PostAsync(
+            tenant + "/connect/endsession",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                [EndSessionRequest.Parameters.IdTokenHint] = idToken,
+                [EndSessionRequest.Parameters.PostLogoutRedirectUri] = RedirectUri,
+            }),
+            TestContext.Current.CancellationToken);
+
+        async Task AssertDiscoveryAsync(string tenant, string expectedAlgorithm)
+        {
+            var discovery = JsonNode.Parse(await host.Http.GetStringAsync(
+                tenant + "/.well-known/openid-configuration", TestContext.Current.CancellationToken))!;
+            string[] fields =
+            [
+                ConfigurationResponse.Parameters.IdTokenSigningAlgValuesSupported,
+                ConfigurationResponse.Parameters.UserInfoSigningAlgValuesSupported,
+                ConfigurationResponse.Parameters.AuthorizationSigningAlgValuesSupported,
+                ConfigurationResponse.Parameters.IntrospectionSigningAlgValuesSupported,
+            ];
+            foreach (var field in fields)
+            {
+                var algorithms = discovery[field]!.AsArray().Select(value => value!.GetValue<string>()).ToArray();
+                Assert.Contains(SigningAlgorithms.RS256, algorithms);
+                Assert.Equal([expectedAlgorithm], algorithms.Where(alg => alg.StartsWith("ML-DSA-", StringComparison.Ordinal)));
+            }
+        }
+    }
+
+    // The code is claimed only once the tokens are issued, so a second redemption is refused the same way, not as
+    // a reuse.
     [Fact]
     public async Task AnIdTokenNoTenantKeySigns_IsRefusedWithUnauthorizedClient()
     {
@@ -90,14 +191,10 @@ public sealed class UnproducibleClientJwtTests
 
         var again = await RedeemAsync(host, code);
         Assert.Equal(
-            ErrorCodes.InvalidGrant,
+            ErrorCodes.UnauthorizedClient,
             (await ReadJsonAsync(again))[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A UserInfo response the client registered signed with an algorithm no tenant key produces is refused with
-    /// invalid_token, rather than sent unsigned or answered with a server error.
-    /// </summary>
     [Fact]
     public async Task AUserInfoResponseNoTenantKeySigns_IsRefusedWithInvalidToken()
     {

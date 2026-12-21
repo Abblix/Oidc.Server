@@ -99,32 +99,26 @@ public class BackChannelAuthenticationGrantHandler(
     /// <param name="cancellationToken">Abandons the operation when the caller stops waiting.</param>
     public async Task<Result<AuthorizedGrant, OidcError>> AuthorizeAsync(TenantDefinition tenant, TokenRequest request, ClientInfo clientInfo, IClientInfoProvider clients, CancellationToken cancellationToken)
     {
-        // RFC 6749 section 5.2: a missing required parameter is the caller's protocol error (invalid_request),
-        // not a server fault - the previous throw-on-access surfaced it as HTTP 500.
+        // RFC 6749 section 5.2: a missing required parameter is invalid_request, not a server fault.
         if (!request.AuthenticationRequestId.HasValue())
         {
             return ErrorFactory.MissingParameter(TokenRequest.Parameters.AuthenticationRequestId);
         }
 
-        // Both of these decide from the client's own registered metadata and need nothing from storage, so they
-        // run before the lookup. Ordering them the other way let a request that is refused on configuration
-        // grounds alone still cost a storage round trip, which hands an authenticated client a cheap way to
-        // make the server work: the refusal is free to produce and the lookup is not.
+        // Both decide from client metadata alone, so they run before the lookup: otherwise a free refusal would cost a
+        // storage round trip an authenticated client could repeat at will.
         if (ResolveProcessor(clientInfo) is not { } processor)
             return NotConfiguredForDelivery();
 
         if (TokenEndpointRefusal(clientInfo, processor) is { } refusal)
             return refusal;
 
-        // Try to retrieve the corresponding backchannel authentication request from storage
         var authenticationRequest = await storage.TryGetAsync(tenant, request.AuthenticationRequestId);
 
-        // Determine the outcome of the authorization based on the state of the backchannel authentication request
         return authenticationRequest switch
         {
-            // CIBA Core section 11: "If the auth_req_id is invalid or was issued to another Client, an
-            // invalid_grant error MUST be returned". A request is kept past its expiry, so a late poll reaches the
-            // expired_token answer below; one evicted after that cannot be told from one never issued.
+            // CIBA Core 1.0 section 11: an unknown or foreign auth_req_id is invalid_grant. Records outlive expiry, so a
+            // late poll still reaches expired_token.
             null => new OidcError(ErrorCodes.InvalidGrant, "The authentication request is not recognized"),
 
             // If the client making the request is not the same as the one that initiated the authentication
@@ -132,19 +126,14 @@ public class BackChannelAuthenticationGrantHandler(
             { AuthorizedGrant.Context.ClientId: var clientId } when clientId != clientInfo.ClientId
                 => new OidcError(ErrorCodes.InvalidGrant, "The authentication request was issued to another client"),
 
-            // If the user has been authenticated, process mode-specific token retrieval
             { Status: BackChannelAuthenticationStatus.Authenticated } authenticated
                 => await RedeemUnlessExpiredAsync(tenant,
-                    request.AuthenticationRequestId, authenticated, clientInfo, processor),
+                    request.AuthenticationRequestId, authenticated, clientInfo, processor, cancellationToken),
 
-            // If the user has not yet been authenticated and the request is still pending, either
-            // tell a client that asked early to slow down, or wait for a status change (long
-            // polling) and otherwise answer immediately
             { Status: BackChannelAuthenticationStatus.Pending } pendingRequest
                 => await HandlePendingRequestAsync(tenant, 
                     request.AuthenticationRequestId, pendingRequest, clientInfo, cancellationToken),
 
-            // If the user denied the authentication request, return an error indicating access is denied
             { Status: BackChannelAuthenticationStatus.Denied }
                 => new OidcError(ErrorCodes.AccessDenied, "The authorization request was denied."),
 
@@ -183,11 +172,9 @@ public class BackChannelAuthenticationGrantHandler(
         ClientInfo clientInfo,
         CancellationToken cancellationToken)
     {
-        // Calculate remaining time before expiration
         var expiresIn = authenticationRequest.ExpiresAt - timeProvider.GetUtcNow();
         if (expiresIn <= TimeSpan.Zero)
         {
-            // Request has expired, remove it
             await storage.TryRemoveAsync(tenant, authenticationRequestId);
             return new OidcError(ErrorCodes.ExpiredToken, "The authentication request has expired");
         }
@@ -201,22 +188,16 @@ public class BackChannelAuthenticationGrantHandler(
         var now = timeProvider.GetUtcNow();
         var askedEarly = nextPollAt is { } earliest && now < earliest;
 
-        // The authentication may have completed since the read this answer is decided on. Reading once
-        // more is about the answer being current, not about keeping that completion safe: nothing on this
-        // path writes the request, so there is nothing for a poll to overwrite. The same method the long
-        // poll hands its re-read to, so a client that waits and a client that asks again are answered by
-        // one piece of code.
+        // Read again so the answer is current; nothing on this path writes the request, so a poll overwrites nothing.
         if (await storage.TryGetAsync(tenant, authenticationRequestId) is
             { Status: not BackChannelAuthenticationStatus.Pending } advanced)
         {
             return await ProcessUpdatedRequest(tenant, 
-                advanced, authenticationRequestId, clientInfo);
+                advanced, authenticationRequestId, clientInfo, cancellationToken);
         }
 
-        // Asking early pushes the instant further out rather than resetting it from now: a client
-        // that ignores the interval does not get a fresh one. Bounded by the request's own expiry, which
-        // changes no answer a client can receive - the expiry check above runs first - and keeps the
-        // stored instant inside the life of what it describes.
+        // Asking early pushes the instant further out, so ignoring the interval earns no fresh one; the request's
+        // expiry bounds it.
         var pushedTo = (askedEarly ? nextPollAt!.Value : now) + pollingInterval;
         await pollSchedule.SetNextPollAtAsync(
             pollKey,
@@ -272,7 +253,7 @@ public class BackChannelAuthenticationGrantHandler(
 
         var updatedRequest = await storage.TryGetAsync(tenant, authenticationRequestId);
         return await ProcessUpdatedRequest(tenant, 
-            updatedRequest, authenticationRequestId, clientInfo);
+            updatedRequest, authenticationRequestId, clientInfo, cancellationToken);
     }
 
     /// <summary>
@@ -283,12 +264,14 @@ public class BackChannelAuthenticationGrantHandler(
     /// <param name="updatedRequest">The updated authentication request from storage, or null if expired.</param>
     /// <param name="authenticationRequestId">The authentication request identifier.</param>
     /// <param name="clientInfo">Client information for determining token delivery mode.</param>
+    /// <param name="cancellationToken">Abandons the redemption when the caller stops waiting.</param>
     /// <returns>Either an authorized grant, access denied error, expired token error, or authorization_pending.</returns>
     private async Task<Result<AuthorizedGrant, OidcError>> ProcessUpdatedRequest(
         TenantDefinition tenant,
         Features.BackChannelAuthentication.BackChannelAuthenticationRequest? updatedRequest,
         [Credential] string authenticationRequestId,
-        ClientInfo clientInfo)
+        ClientInfo clientInfo,
+        CancellationToken cancellationToken)
     {
         // Validate client ownership before processing (security critical)
         if (updatedRequest?.AuthorizedGrant.Context.ClientId != clientInfo.ClientId)
@@ -303,7 +286,7 @@ public class BackChannelAuthenticationGrantHandler(
         {
             case { Status: BackChannelAuthenticationStatus.Authenticated } authenticated:
                 return await RedeemUnlessExpiredAsync(tenant,
-                    authenticationRequestId, authenticated, clientInfo, grantProcessor);
+                    authenticationRequestId, authenticated, clientInfo, grantProcessor, cancellationToken);
 
             case { Status: BackChannelAuthenticationStatus.Denied }:
                 return new OidcError(
@@ -338,7 +321,8 @@ public class BackChannelAuthenticationGrantHandler(
         [Credential] string authenticationRequestId,
         Features.BackChannelAuthentication.BackChannelAuthenticationRequest authenticated,
         ClientInfo clientInfo,
-        IBackChannelGrantProcessor processor)
+        IBackChannelGrantProcessor processor,
+        CancellationToken cancellationToken)
     {
         if (authenticated.ExpiresAt <= timeProvider.GetUtcNow())
         {
@@ -346,7 +330,8 @@ public class BackChannelAuthenticationGrantHandler(
             return new OidcError(ErrorCodes.ExpiredToken, "The authentication request has expired");
         }
 
-        return await _redeemer.RedeemAsync(tenant, authenticationRequestId, authenticated, clientInfo, processor);
+        return await _redeemer.RedeemAsync(
+            tenant, authenticationRequestId, authenticated, clientInfo, processor, cancellationToken);
     }
 
     /// <summary>

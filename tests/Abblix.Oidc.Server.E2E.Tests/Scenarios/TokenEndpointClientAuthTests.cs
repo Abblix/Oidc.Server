@@ -17,11 +17,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 6749 section 5.2 client-authentication failures at the token endpoint: when the client attempted
-/// to authenticate via the Authorization header, the server MUST respond with 401 and a
-/// WWW-Authenticate challenge matching the scheme the client used.
-/// </summary>
 public class TokenEndpointClientAuthTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
@@ -54,12 +49,8 @@ public class TokenEndpointClientAuthTests(TestFactory factory) : TestBase(factor
         Assert.Equal(ErrorCodes.InvalidClient, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A public client (token_endpoint_auth_method none, which OpenID Connect Core 1.0 section 9 gives "a Public
-    /// Client with no Client Secret or other authentication mechanism") presenting a client_secret uses a method it is
-    /// not registered for, answered invalid_client (RFC 6749 section 5.2, "unsupported authentication method"). The
-    /// same request without the secret gets past client authentication to the grant, whose code it fails.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 9 and RFC 6749 section 5.2: a secret from a public client is an unsupported
+    // method, answered invalid_client; without it the request passes authentication and fails at the grant.
     [Theory]
     [InlineData("wrong-secret", ErrorCodes.InvalidClient)]
     [InlineData(null, ErrorCodes.InvalidGrant)]

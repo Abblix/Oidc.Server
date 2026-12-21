@@ -30,16 +30,11 @@ internal sealed class NestedJwtIssuer(IJsonWebTokenSigner signer, IJsonWebTokenE
         string keyEncryptionAlgorithm,
         string contentEncryptionAlgorithm)
     {
-        // IssueAsync does not yet carry a CancellationToken: the external key-custodian ports that would
-        // observe one arrive with remote signing / key-management, which is when it is threaded up from
-        // the callers. In-process crypto ignores cancellation, so None is passed until then.
         var jwtString = await signer.SignAsync(token, signingKey, CancellationToken.None);
 
         if (encryptionKey != null)
         {
-            // The encryptor is byte-oriented; wrap the inner JWS as its UTF-8 plaintext. RFC 7519 section 5.2: in
-            // nested signing or encryption "this Header Parameter MUST be present; in this case, the value MUST be
-            // "JWT"".
+            // RFC 7519 section 5.2: in nested signing or encryption "cty" MUST be present, with the value "JWT".
             jwtString = await encryptor.EncryptAsync(
                 Encoding.UTF8.GetBytes(jwtString),
                 encryptionKey,

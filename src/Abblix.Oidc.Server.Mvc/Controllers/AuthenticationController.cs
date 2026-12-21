@@ -67,7 +67,6 @@ public sealed class AuthenticationController : ControllerBase
     /// </remarks>
     [HttpGetOrPost]
     [ActionName(nameof(AuthorizeAsync))]
-    //[Consumes(MediaTypes.FormUrlEncoded)]
     [Produces(MediaTypeNames.Text.Html, MediaTypeNames.Application.Json)]
     public async Task<ActionResult<Core.AuthorizationResponse>> AuthorizeAsync(
         [FromServices] IAuthorizationHandler handler,
@@ -132,7 +131,6 @@ public sealed class AuthenticationController : ControllerBase
     /// </remarks>
     [HttpGetOrPost]
     [ActionName(nameof(EndSessionAsync))]
-    //[Consumes(MediaTypes.FormUrlEncoded, IsOptional = true)]
     [Produces(MediaTypeNames.Text.Html, MediaTypeNames.Application.Json)]
     [EnableCors(OidcConstants.CorsPolicyName)]
     public async Task<ActionResult> EndSessionAsync(
@@ -165,9 +163,8 @@ public sealed class AuthenticationController : ControllerBase
     /// </remarks>
     [HttpGet]
     [ActionName(nameof(CheckSessionAsync))]
-    // The frame is an HTML document loaded in an iframe, and the result writes text/html itself. The
-    // attribute never reaches the response, so its only readers are generated OpenAPI documents and content
-    // negotiation - which is exactly why it has to agree with what is sent.
+    // The attribute never reaches the text/html response; only OpenAPI documents and content negotiation read it,
+    // which is why it must match what is sent.
     [Produces(MediaTypeNames.Text.Html)]
     [EnableCors(OidcConstants.CorsPolicyName)]
     public async Task<ActionResult> CheckSessionAsync(

@@ -20,17 +20,8 @@ using CodeResponse = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.Autho
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// An offline_access the server ignores is as if never asked for (OpenID Connect Core 1.0 section 11), so a request
-/// naming it alone named no scope and is served the client's default, for the resource that default belongs to - sent
-/// by value and pushed alike, since a pushed request is validated, stored and read back before the code is issued.
-/// </summary>
-/// <remarks>
-/// The client receives offline access only when the request asks for consent, which this one does not, and its
-/// default scope is one only <see cref="TestConstants.ApiResource"/> declares, so the resources settled for the
-/// request and the scope it is served have to agree for it to pass at all: whether the request names that resource
-/// or the tenant infers it from the scope.
-/// </remarks>
+// OpenID Connect Core 1.0 section 11: the server ignores offline_access asked without consent. The default
+// scope exists only on ApiResource, so the served scope and resources have to agree to pass.
 public class IgnoredOfflineAccessTests(TestFactory factory) : TestBase(factory)
 {
     [Theory]

@@ -49,9 +49,8 @@ public class AuthorizationRequestProcessor(
 	// here from the constructor's arguments so the processor's public constructor stays as hosts call it.
 	private readonly UserConsentsReader _consentsReader = new(consentsProvider, clock);
 
-	// The ID token hashes the code and the access token issued beside it (OpenID Connect Core 1.0 sections 3.3.2.11
-	// and 3.2.2.10), so its builder runs after the others. Ordered here rather than left to registration order, which
-	// puts it ahead of the code builder for a host that enables the Implicit Flow before the core registration.
+	// The ID token hashes the code and access token (OpenID Connect Core 1.0 sections 3.3.2.11 and 3.2.2.10), so
+	// it is built last, whatever order the host enabled the flows in.
 	private readonly IAuthorizationResponseBuilder[] _responseBuilders =
 	[
 		..responseProcessors.OrderBy(builder => builder.ResponseType == ResponseTypes.IdToken),
@@ -96,19 +95,14 @@ public class AuthorizationRequestProcessor(
 		if (await _interactionStep.OwedAsync(tenant, request, authSession) is { } interactionAnswer)
 			return interactionAnswer;
 
-		// What the request asked for, read BEFORE the provider sees it. The provider is a host seam and it
-		// is handed the array this request carries, while every decision below is measured against that same
-		// array: whether the end user denied everything, what the granted set is checked against, and what
-		// is emitted when the provider has no opinion of its own. A provider that narrows by editing what it
-		// was given - which is how narrowing is written throughout this repository - would otherwise move the
-		// yardstick it is being measured by, and an emptied request reads exactly like one that never asked.
+		// Cloned BEFORE the consent provider sees the request: it narrows by editing what it was given, and this array
+		// is the yardstick every decision below measures against.
 		var requestedDetails = request.AuthorizationDetails is { } asRequested
 			? (JsonArray)asRequested.DeepClone()
 			: null;
 
-		// The response types this request was validated for, read the same way and for the same reason:
-		// they decide which builders run, and the loop that reads them runs long after the provider held
-		// the request.
+		// The validated response types, copied for the same reason: they pick the builders long after the provider
+		// held the request.
 		string[]? responseType = request.Model.ResponseType is { } asValidated
 			? [..asValidated]
 			: null;
@@ -132,14 +126,8 @@ public class AuthorizationRequestProcessor(
 				model.RedirectUri);
 		}
 
-		// RFC 9396 section 7.1: "The authorization details attached to the access token MAY differ from what
-		// the client requests", the user authorizing less than was asked being the named case. section 7 is what
-		// obliges the server to tell the client what it actually got.
-		//   Granted.AuthorizationDetails == null    -> legacy provider, no AD opinion; pass through what the
-		//                                              validator pipeline produced (backward compat with PR #135).
-		//   Granted.AuthorizationDetails is { Count: 0 } AND the request carried AD entries
-		//                                           -> user denied every entry; fail with access_denied.
-		//   Granted.AuthorizationDetails is non-empty -> explicit consent (possibly narrowed); emit as-is.
+		// RFC 9396 section 7.1 allows granting less: a null grant list passes the request through, an empty one with
+		// entries requested is access_denied, and a non-empty one is emitted as is.
 		if (userConsents.Granted.AuthorizationDetails is { Count: 0 }
 			&& requestedDetails is { Count: > 0 })
 		{
@@ -198,9 +186,7 @@ public class AuthorizationRequestProcessor(
 		// rather than following a code or a token already handed out.
 		await sessionClients.AddClientAsync(tenant, authSession.SessionId, request.ClientInfo.ClientId);
 
-		// Initialize a successful authentication result. GrantedScopes carries the consent-narrowed
-		// scope set (identical to what the issued token carries) so the response encoder advertises the
-		// granted scope on the front-channel scope parameter, not the broader requested set (RFC 6749 section 3.3)
+		// GrantedScopes is the consent-narrowed set, so the encoder advertises what was granted (RFC 6749 section 3.3).
 		var result = new SuccessfullyAuthenticated(
 			request.Model,
 			request.ResponseMode,
@@ -214,9 +200,8 @@ public class AuthorizationRequestProcessor(
 
 		var authorizedGrant = new AuthorizedGrant(authSession, authContext) { AuthorizedAt = clock.GetUtcNow() };
 
-		// Dispatch each requested response-type part to its registered builder. Parts whose builders are not
-		// registered (e.g. token / id_token when Implicit Flow is not enabled) cannot reach this point:
-		// FlowTypeValidator rejects the request earlier with unsupported_response_type.
+		// A part with no registered builder never gets here: FlowTypeValidator rejected it with
+		// unsupported_response_type.
 		foreach (var builder in _responseBuilders)
 		{
 			if (!responseType.HasFlag(builder.ResponseType))
@@ -226,7 +211,6 @@ public class AuthorizationRequestProcessor(
 				return refusal;
 		}
 
-		// Return the final authorization result containing codes and tokens as needed.
 		return result;
 	}
 }

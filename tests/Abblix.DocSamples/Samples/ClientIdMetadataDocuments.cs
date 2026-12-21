@@ -15,9 +15,6 @@ using Abblix.Oidc.Server.MinimalApi;
 
 namespace Abblix.DocSamples.Samples;
 
-/// <summary>
-/// The compiled copy of the Client ID Metadata Documents sample in the README of Abblix.Oidc.Server.
-/// </summary>
 internal static class ClientIdMetadataDocumentsSample
 {
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Minor Code Smell", "S1075",

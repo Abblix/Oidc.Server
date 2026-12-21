@@ -26,7 +26,7 @@ namespace Abblix.Oidc.Server.Mvc.Filters;
 [AttributeUsage(AttributeTargets.Method)]
 internal sealed class ChallengesInvalidRequestAsUserInfoAttribute : Attribute, IAsyncActionFilter, IOrderedFilter
 {
-	// One step ahead of ReturnsOidcInvalidRequestAttribute, which runs at -2001 and would answer without the challenges
+	// One step ahead of ReturnsOidcInvalidRequestAttribute, which would answer without the challenges
 	private const int OrderBeforeInvalidRequest = -2002;
 
 	/// <inheritdoc />

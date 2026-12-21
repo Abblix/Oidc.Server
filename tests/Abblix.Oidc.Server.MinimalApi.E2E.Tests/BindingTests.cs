@@ -24,12 +24,6 @@ using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// Coverage for the generated <c>BindAsync</c> over the GET (query-or-form) and JSON-body paths the core
-/// form-POST tests do not reach: the <c>SupportsGet</c> models (AuthorizationRequest, UserInfoRequest,
-/// EndSessionRequest) bound from a query string with their special-format markers, plus the device-authorization
-/// and dynamic-client-registration request shapes.
-/// </summary>
 public sealed class BindingTests(TestFactory factory) : IClassFixture<TestFactory>
 {
     private HttpClient CreateClient() => factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -45,10 +39,8 @@ public sealed class BindingTests(TestFactory factory) : IClassFixture<TestFactor
         var discovery = await client.FetchDiscoveryAsync();
         var (verifier, challenge) = OidcFlows.Pkce();
 
-        // A GET /authorize carrying one of every special-format field. If any fails to parse, the server answers
-        // with an error (or an error redirect) rather than a code, so a returned code proves the generated
-        // AuthorizationRequest.BindAsync read them all from the query: scope (space-separated), max_age (seconds),
-        // ui_locales (culture list), claims (JSON-in-a-field) and resource (repeated Uri[]).
+        // A field that fails to parse gets an error rather than a code, so a returned code proves the
+        // generated AuthorizationRequest.BindAsync read every special format from the query.
         var query = new Dictionary<string, string>
         {
             [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
@@ -69,7 +61,6 @@ public sealed class BindingTests(TestFactory factory) : IClassFixture<TestFactor
             OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.AuthorizationEndpoint), query, ResponseParameters.Code);
         Assert.False(string.IsNullOrEmpty(code));
 
-        // The code is real and redeemable - closes the loop that the bound request produced a usable grant.
         var token = await client.ExchangeCodeAsync(discovery, code, verifier, TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret);
         Assert.NotNull(token[TokenResponse.Parameters.AccessToken]);
     }
@@ -84,9 +75,8 @@ public sealed class BindingTests(TestFactory factory) : IClassFixture<TestFactor
             [TokenResponse.Parameters.AccessToken]!.GetValue<string>();
         var userInfoEndpoint = OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.UserInfoEndpoint);
 
-        // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 5.1: "resource servers MUST ignore access tokens in a URI query
-        // parameter", so the generated UserInfoRequest.BindAsync reads none from there, and a token sent there twice
-        // beside the header neither counts as a second method (RFC 6750 section 3.1) nor as a repeated parameter
+        // draft-ietf-oauth-v2-1-17 section 5.1 has resource servers ignore a token in the URI query, so one
+        // sent there twice is neither a second method (RFC 6750 section 3.1) nor a repeated parameter.
         using var viaQueryAndHeader = new HttpRequestMessage(
             HttpMethod.Get,
             new Uri($"{userInfoEndpoint}?{UserInfoRequest.Parameters.AccessToken}=a&{UserInfoRequest.Parameters.AccessToken}=b"));
@@ -119,9 +109,6 @@ public sealed class BindingTests(TestFactory factory) : IClassFixture<TestFactor
             client, discovery, TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret))
             [TokenResponse.Parameters.IdToken]!.GetValue<string>();
 
-        // GET /endsession binding the SupportsGet EndSessionRequest: id_token_hint (string), post_logout_redirect_uri
-        // (Uri) and ui_locales (culture list) from the query. With a valid hint and a registered post-logout URI the
-        // RP-initiated logout redirects back to that URI.
         var query = new Dictionary<string, string>
         {
             [EndSessionRequest.Parameters.IdTokenHint] = idToken,
@@ -143,9 +130,6 @@ public sealed class BindingTests(TestFactory factory) : IClassFixture<TestFactor
         var client = CreateClient();
         var discovery = await client.FetchDiscoveryAsync();
 
-        // RFC 8628: a confidential client (ClientSecretPost) starts the device grant. Binds the generated
-        // DeviceAuthorizationRequest + ClientRequest from the posted form. This is also the regression guard for the
-        // core bug where IDeviceAuthorizationHandler was unregistered and the endpoint mis-inferred a [FromBody] 415.
         var response = await client.PostFormJsonAsync(
             OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.DeviceAuthorizationEndpoint),
             new Dictionary<string, string>

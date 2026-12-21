@@ -14,25 +14,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// The authorization-request parameters that need a model binder of their own rather than the default string
-/// binding: <c>max_age</c>, a count of seconds (OpenID Connect Core 1.0 section 3.1.2.1), and
-/// <c>ui_locales</c> / <c>claims_locales</c>, space-separated lists of BCP 47 language tags (sections 3.1.2.1
-/// and 5.2).
-/// </summary>
-/// <remarks>
-/// These are driven end to end rather than at the binder, because what can break here is the composition: the
-/// generated MVC model declares the marker, the adapter must have a binder registered for it, and the two are
-/// wired by a source generator. A unit test on the binder answers none of that - it would pass while the
-/// binding silently fell back to the default and left the property null.
-/// </remarks>
+// Driven end to end: the generated MVC model marks these parameters and the adapter must register their binders,
+// while a unit test of a binder would pass with the binding silently fallen back to the default and left null.
 public class LocalisedAndTimedAuthorizationTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// The parameters bind and the request proceeds. Acceptance is the assertion available here: what the
-    /// server does with them afterwards (re-prompting on an aged session, rendering a localised UI) is a
-    /// decision this test host does not surface.
-    /// </summary>
+    // Acceptance is all this test host surfaces: what the server does with the values afterwards is not observable.
     [Fact]
     public async Task Authorize_WithMaxAgeAndLocales_BindsAndProceeds()
     {
@@ -58,11 +44,8 @@ public class LocalisedAndTimedAuthorizationTests(TestFactory factory) : TestBase
         Assert.False(string.IsNullOrEmpty(code));
     }
 
-    /// <summary>
-    /// A <c>max_age</c> that is not a number is the caller's protocol error, so the endpoint refuses it with a 400
-    /// rather than a server fault. This is also what proves the binder is in the path at all: were it absent, the
-    /// value would fail to bind quietly and the request would succeed with no max_age.
-    /// </summary>
+    // Also proves the binder is in the path: without it the value would fail to bind quietly
+    // and the request would succeed with no max_age.
     [Fact]
     public async Task Authorize_WithAMaxAgeThatIsNotANumber_IsRefusedAsACallerError()
     {
@@ -82,15 +65,8 @@ public class LocalisedAndTimedAuthorizationTests(TestFactory factory) : TestBase
         await AssertInvalidRequestAsync(client, uri);
     }
 
-    // Asserts the HTTP shape the MVC pipeline produces. The Minimal API transport reaches the same
-    // outcome by a route the in-memory server does not translate: a binding throw propagates to the
-    // caller instead of becoming a status, and the request-size limit is endpoint metadata that only
-    // Kestrel enforces. Both are asserted for that transport in its own suite, against the mechanism
-    // it actually uses. Compiled out here rather than deleted, so the exclusion names its reason.
+    // MVC only: under Minimal API a binding throw reaches the in-memory caller instead of becoming a status.
 #if !MINIMAL_API_TRANSPORT
-    /// <summary>
-    /// A language tag that is not a tag reaches the culture binder, which has to answer rather than throw.
-    /// </summary>
     [Fact]
     public async Task Authorize_WithAnUnparsableLocale_IsRefusedAsACallerError()
     {

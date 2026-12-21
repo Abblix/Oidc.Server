@@ -14,9 +14,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.RandomGenerators;
 
-/// <summary>
-/// A device code carrying the instant it expires.
-/// </summary>
 public class ExpiringIdentifierTests
 {
     private static readonly DateTimeOffset ExpiresAt = new(2026, 9, 29, 12, 30, 15, TimeSpan.Zero);
@@ -31,24 +28,20 @@ public class ExpiringIdentifierTests
         Assert.StartsWith("random-part", identifier, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// An identifier made some other way - by a host's own generator, or before identifiers carried the instant -
-    /// states no expiry, and so reads as unknown.
-    /// </summary>
+    // An identifier from a host's own generator, or one issued without an instant, states no expiry.
     [Theory]
     [InlineData("a-device-code-this-server-never-issued")]
     [InlineData("random-part.")]
     [InlineData("random-part.not!base64")]
     [InlineData("random-part.AAAA")]
-    [InlineData("random-part.f_________8")] // the largest instant eight bytes hold, past any date
-    [InlineData("random-part.gAAAAAAAAAA")] // the smallest, before any date
+    // The largest instant eight bytes hold, past any date
+    [InlineData("random-part.f_________8")]
+    // The smallest, before any date
+    [InlineData("random-part.gAAAAAAAAAA")]
     [InlineData("")]
     public void AnIdentifierNotCarryingAnInstant_StatesNoExpiry(string identifier)
         => Assert.False(ExpiringIdentifier.TryReadExpiry(identifier, out _));
 
-    /// <summary>
-    /// The first and last instants a date can hold are read back, and one second past either is no instant.
-    /// </summary>
     [Fact]
     public void TheInstantsAtTheEdgesOfTheDates_AreReadAndThoseBeyondAreNot()
     {

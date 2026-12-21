@@ -21,10 +21,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.EndSession;
 
-/// <summary>
-/// Unit tests for <see cref="EndSessionRequestValidator"/> verifying end session request
-/// validation per OIDC Session Management specification.
-/// </summary>
 public class EndSessionRequestValidatorTests
 {
     private readonly Mock<IEndSessionContextValidator> _contextValidator;
@@ -51,14 +47,9 @@ public class EndSessionRequestValidatorTests
         };
     }
 
-    /// <summary>
-    /// Verifies successful validation with valid end session request.
-    /// Per OIDC Session Management, validator should delegate to context validator.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithValidRequest_ShouldReturnValidEndSessionRequest()
     {
-        // Arrange
         var endSessionRequest = CreateEndSessionRequest(clientId: TestConstants.DefaultClientId);
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
 
@@ -67,24 +58,17 @@ public class EndSessionRequestValidatorTests
             .Callback(new Action<TenantDefinition, EndSessionValidationContext>((_, ctx) => ctx.ClientInfo = clientInfo))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, endSessionRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Same(endSessionRequest, validRequest.Model);
         Assert.Same(clientInfo, validRequest.ClientInfo);
         _contextValidator.Verify(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<EndSessionValidationContext>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies validation error propagation.
-    /// Context validator errors should be returned as-is.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithValidationError_ShouldReturnError()
     {
-        // Arrange
         var endSessionRequest = CreateEndSessionRequest();
         var error = new OidcError(
             ErrorCodes.InvalidRequest,
@@ -94,23 +78,16 @@ public class EndSessionRequestValidatorTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<EndSessionValidationContext>()))
             .ReturnsAsync(error);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, endSessionRequest);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var actualError));
         Assert.Same(error, actualError);
         _contextValidator.Verify(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<EndSessionValidationContext>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies context creation with request data.
-    /// Validator should create EndSessionValidationContext with correct request.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldCreateContextWithRequest()
     {
-        // Arrange
         var endSessionRequest = CreateEndSessionRequest();
         EndSessionValidationContext? capturedContext = null;
 
@@ -119,44 +96,30 @@ public class EndSessionRequestValidatorTests
             .Callback(new Action<TenantDefinition, EndSessionValidationContext>((_, ctx) => capturedContext = ctx))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, endSessionRequest);
 
-        // Assert
         Assert.NotNull(capturedContext);
         Assert.Same(endSessionRequest, capturedContext.Request);
         _contextValidator.Verify(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<EndSessionValidationContext>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies context validator is called exactly once.
-    /// Tests single invocation of validation logic.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldCallContextValidatorOnce()
     {
-        // Arrange
         var endSessionRequest = CreateEndSessionRequest();
 
         _contextValidator
             .Setup(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<EndSessionValidationContext>()))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, endSessionRequest);
 
-        // Assert
         _contextValidator.Verify(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<EndSessionValidationContext>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies ClientInfo is extracted from context.
-    /// ValidEndSessionRequest should contain ClientInfo set by context validator.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldExtractClientInfoFromContext()
     {
-        // Arrange
         var endSessionRequest = CreateEndSessionRequest();
         var expectedClientInfo = new ClientInfo("client_456");
 
@@ -165,22 +128,15 @@ public class EndSessionRequestValidatorTests
             .Callback(new Action<TenantDefinition, EndSessionValidationContext>((_, ctx) => ctx.ClientInfo = expectedClientInfo))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, endSessionRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Same(expectedClientInfo, validRequest.ClientInfo);
     }
 
-    /// <summary>
-    /// Verifies error details are preserved.
-    /// Error code and description should match context validator error.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_OnError_ShouldPreserveErrorDetails()
     {
-        // Arrange
         var endSessionRequest = CreateEndSessionRequest();
         var error = new OidcError(
             ErrorCodes.InvalidClient,
@@ -190,23 +146,16 @@ public class EndSessionRequestValidatorTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<EndSessionValidationContext>()))
             .ReturnsAsync(error);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, endSessionRequest);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var actualError));
         Assert.Equal(ErrorCodes.InvalidClient, actualError.Error);
         Assert.Equal("Client not found", actualError.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies request with all parameters is handled correctly.
-    /// Tests validation with id_token_hint, redirect URI, state, and clientId.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithAllParameters_ShouldSucceed()
     {
-        // Arrange
         var endSessionRequest = CreateEndSessionRequest(
             idTokenHint: "token_123",
             postLogoutRedirectUri: "https://app.example.com/signout",
@@ -219,10 +168,8 @@ public class EndSessionRequestValidatorTests
             .Callback(new Action<TenantDefinition, EndSessionValidationContext>((_, ctx) => ctx.ClientInfo = clientInfo))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, endSessionRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Same(endSessionRequest, validRequest.Model);
         Assert.Equal("token_123", validRequest.Model.IdTokenHint);
@@ -231,14 +178,9 @@ public class EndSessionRequestValidatorTests
         Assert.Equal("client_999", validRequest.Model.ClientId);
     }
 
-    /// <summary>
-    /// Verifies request with minimal parameters is handled correctly.
-    /// Tests validation with only required parameters.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithMinimalParameters_ShouldSucceed()
     {
-        // Arrange
         var endSessionRequest = CreateEndSessionRequest(
             idTokenHint: null,
             postLogoutRedirectUri: null,
@@ -249,22 +191,15 @@ public class EndSessionRequestValidatorTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<EndSessionValidationContext>()))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, endSessionRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Same(endSessionRequest, validRequest.Model);
     }
 
-    /// <summary>
-    /// Verifies ValidEndSessionRequest structure.
-    /// Tests that result contains both request and client info.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_OnSuccess_ShouldReturnCompleteValidRequest()
     {
-        // Arrange
         var endSessionRequest = CreateEndSessionRequest(clientId: TestConstants.DefaultClientId);
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
 
@@ -273,10 +208,8 @@ public class EndSessionRequestValidatorTests
             .Callback(new Action<TenantDefinition, EndSessionValidationContext>((_, ctx) => ctx.ClientInfo = clientInfo))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, endSessionRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.NotNull(validRequest.Model);
         Assert.NotNull(validRequest.ClientInfo);
@@ -284,14 +217,9 @@ public class EndSessionRequestValidatorTests
         Assert.Same(clientInfo, validRequest.ClientInfo);
     }
 
-    /// <summary>
-    /// Verifies validator doesn't modify request.
-    /// Request should remain unchanged after validation.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldNotModifyRequest()
     {
-        // Arrange
         var endSessionRequest = CreateEndSessionRequest(
             idTokenHint: "original_token",
             postLogoutRedirectUri: "https://original.example.com/logout",
@@ -302,10 +230,8 @@ public class EndSessionRequestValidatorTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<EndSessionValidationContext>()))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, endSessionRequest);
 
-        // Assert
         Assert.Equal("original_token", endSessionRequest.IdTokenHint);
         Assert.Equal("https://original.example.com/logout", endSessionRequest.PostLogoutRedirectUri?.ToString());
         Assert.Equal("original_state", endSessionRequest.State);

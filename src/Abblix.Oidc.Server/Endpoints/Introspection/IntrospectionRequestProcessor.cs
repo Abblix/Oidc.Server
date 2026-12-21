@@ -48,25 +48,13 @@ public class IntrospectionRequestProcessor(ISubjectTypeConverter subjectTypeConv
 	{
 		if (request.Token == null)
 		{
-			// https://datatracker.ietf.org/doc/html/rfc7662#section-2.2: 
+			// RFC 7662 section 2.2: an inactive, unknown or not-permitted token answers active=false, with no detail why.
 
-			// If the introspection call is properly authorized but the token is not active, does not exist on this server,
-			// or the protected resource is not allowed to introspect this particular token, then the authorization server
-			// MUST return an introspection response with the "active" field set to "false".
-
-			// Note that to avoid disclosing too much of the authorization server's state to a third party, the authorization server
-			// SHOULD NOT include any additional information about an inactive token, including why the token is inactive.
 			return new IntrospectionSuccess(false, null, request.ClientInfo);
 		}
 
-		// The authorization server MAY respond differently to different protected resources making the same request.
-		// For instance, an authorization server MAY limit which scopes from a given token are returned for each protected resource
-		// to prevent a protected resource from learning more about the larger network than is necessary for its operation.
-
-		// A pairwise client's 'sub' is its own opaque per-sector pseudonym - meaningful only to the issuing server
-		// (which can reverse it) - so echoing the payload as-is leaks nothing extra to the client the token was
-		// issued to. That reasoning does not carry to any other caller: the pseudonym belongs to somebody else's
-		// sector, and handing it over gives the caller a stable handle on a user it was never told about.
+		// A pairwise 'sub' means something only to its client's sector and would give another caller a stable handle
+		// on the user, so only the issuing client sees it as is.
 		var payload = request.Token.Payload.Json;
 		if (request.Token.Payload.ClientId != request.ClientInfo.ClientId)
 		{
@@ -85,11 +73,8 @@ public class IntrospectionRequestProcessor(ISubjectTypeConverter subjectTypeConv
 				payload[IanaClaimTypes.Sub] = forCaller.Subject;
 			}
 
-			// RFC 8693 section 4.1: "When included as a top-level member of an OAuth token introspection response,
-			// "act" has the same semantics and format as the claim of the same name." A resource server deciding
-			// access is to consider "the party identified as the current actor", so every caller learns that the
-			// token is a delegation and how deep its chain is, and each actor is identified as the subject is: by
-			// the caller's own pseudonym, or not at all.
+			// RFC 8693 section 4.1: act is reported so a resource server can judge the current actor; each actor is named
+			// by the caller's own pseudonym or not at all.
 			if (request.Token.Payload.Json[IanaClaimTypes.Act] is JsonObject act)
 			{
 				payload[IanaClaimTypes.Act] = forCaller?.Actor ?? WithoutIdentifiers(act);
@@ -114,12 +99,17 @@ public class IntrospectionRequestProcessor(ISubjectTypeConverter subjectTypeConv
 	/// identifiers, which is a statement about the tokens issued to it, not a license to learn the identity of
 	/// a user who authorized somebody else.
 	/// </para>
+	/// <para>
+	/// A pairwise caller gets it only where its sector is proven by a key it publishes there: no redirect carried
+	/// the token to it, so the sector it names says nothing about who it is.
+	/// </para>
 	/// Anything uncertain also yields nothing: an owner that no longer resolves, or a subject that will not
 	/// open, leaves the response as it would have been without this.
 	/// </remarks>
 	private TokenSubjects? SubjectsForCaller(TenantDefinition tenant, ValidIntrospectionRequest request)
 	{
-		if (request.ClientInfo.SubjectType != SubjectTypes.Pairwise)
+		if (request.ClientInfo.SubjectType != SubjectTypes.Pairwise ||
+		    !PairwiseSectors.AdmitsIdentifiersOfOtherClientsTokens(request.ClientInfo))
 			return null;
 
 		var token = request.Token.NotNull(nameof(request.Token));

@@ -28,11 +28,8 @@ using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.P
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// Strict request object processing (RFC 9101 section 6.3) uses only the parameters inside the object. A client
-/// registered with require_signed_request_object passes its parameters that way, so the signed object it sends is
-/// accepted at the pushed authorization endpoint and at the authorization endpoint alike.
-/// </remarks>
+// RFC 9101 section 6.3 strict processing uses only the object's parameters, which a client registered with
+// require_signed_request_object sends that way, so its signed object is accepted at both endpoints.
 public partial class JarRichAuthorizationRequestsTests
 {
     [Fact]
@@ -77,11 +74,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.False(string.IsNullOrEmpty(code));
     }
 
-    /// <summary>
-    /// RFC 9449 section 10.1: a DPoP proof sent with the pushed request binds the code to its key. The request read
-    /// back at the authorization endpoint keeps that binding, so a proof by another key is refused at the token
-    /// endpoint.
-    /// </summary>
+    // RFC 9449 section 10.1: a DPoP proof on the pushed request binds the code to its key, kept at /authorize.
     [Fact]
     public async Task StrictProcessing_PushedSignedRequestObjectWithDPoP_BindsTheCodeToTheKey()
     {
@@ -134,9 +127,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidDPoPProof, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// The same client pushing plain parameters is still refused, so the acceptance above is the signed object's.
-    /// </summary>
+    // Control: shows that the accepted push is the signed object's doing, not the client's.
     [Fact]
     public async Task StrictProcessing_PushedPlainParameters_AreRefused()
     {
@@ -155,12 +146,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// RFC 9126 section 3: "Request parameters required by a given client authentication method are included in the
-    /// "application/x-www-form-urlencoded" request directly and are the only parameters other than "request" in the
-    /// form body". A client_secret_basic client authenticates in the header, so its form holds the object alone, and
-    /// the pushed request is accepted with 201.
-    /// </summary>
+    // RFC 9126 section 3: besides request, the form holds only client authentication, nothing with HTTP Basic.
     [Fact]
     public async Task StrictProcessing_PushedObjectAlone_WithBasicAuthentication_IsAccepted()
     {
@@ -175,10 +161,7 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
-    /// <summary>
-    /// The object is read for the client that authenticated, so an object another client signed is refused as
-    /// invalid_request_object, the client_id inside it not being the one the request is for (RFC 9101 section 6.3).
-    /// </summary>
+    // RFC 9101 section 6.3: the client_id inside the object must be the one the request is for.
     [Fact]
     public async Task StrictProcessing_PushedObjectOfAnotherClient_IsAnInvalidRequestObject()
     {
@@ -195,10 +178,6 @@ public partial class JarRichAuthorizationRequestsTests
         Assert.Equal(ErrorCodes.InvalidRequestObject, await ErrorResponseReader.ErrorCodeOf(response));
     }
 
-    /// <summary>
-    /// Pushes <paramref name="requestObject"/> as the only form parameter, <paramref name="poster"/> authenticating
-    /// with HTTP Basic.
-    /// </summary>
     private static async Task<HttpResponseMessage> PushObjectAloneAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -217,19 +196,13 @@ public partial class JarRichAuthorizationRequestsTests
         return await client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// HTTP Basic client authentication (RFC 6749 section 2.3.1) as <paramref name="poster"/>.
-    /// </summary>
+    // RFC 6749 section 2.3.1: the id and secret are each encoded before the pair is Base64 encoded.
     private static AuthenticationHeaderValue BasicAuthenticationOf(SigningClient poster)
         => new(
             TokenTypes.Basic,
             Convert.ToBase64String(Encoding.UTF8.GetBytes(
                 Uri.EscapeDataString(poster.ClientId) + ":" + Uri.EscapeDataString(poster.ClientSecret))));
 
-    /// <summary>
-    /// A client that must sign its request objects and authenticates with client_secret_basic, serving them at
-    /// <paramref name="requestUri"/> where one is given.
-    /// </summary>
     private static async Task<SigningClient> RegisterBasicSigningClientAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -256,9 +229,6 @@ public partial class JarRichAuthorizationRequestsTests
 
     private sealed record SigningClient(string ClientId, string ClientSecret, RsaJsonWebKey Key);
 
-    /// <summary>
-    /// Builds an isolated host processing request objects strictly, leaving the shared default host untouched.
-    /// </summary>
     private WebApplicationFactory<Program> CreateStrictHost()
         => Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
@@ -274,9 +244,6 @@ public partial class JarRichAuthorizationRequestsTests
             BaseAddress = TestServerAddress.BaseAddress,
         });
 
-    /// <summary>
-    /// Registers a client that must sign its request objects, with the public half of a fresh key as its jwks.
-    /// </summary>
     private static async Task<SigningClient> RegisterSigningClientAsync(HttpClient client, DiscoveryDocument discovery)
     {
         var key = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
@@ -296,9 +263,6 @@ public partial class JarRichAuthorizationRequestsTests
             key);
     }
 
-    /// <summary>
-    /// A request object carrying a whole code flow request, signed with the client's key.
-    /// </summary>
     private static async Task<string> SignRequestObjectAsync(
         DiscoveryDocument discovery,
         SigningClient signing,

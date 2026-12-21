@@ -29,10 +29,6 @@ using CoreAuthorizationResponse = Abblix.Oidc.Server.Endpoints.Authorization.Int
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// Where the authorization endpoint sends a user who has to do something first: to the page the issuer serving
-/// the request declares, which under multi-tenancy is the tenant's own rather than one the whole server shares.
-/// </summary>
 public class AuthorizationResponseFormatterTests
 {
     private const string IssuerPages = "https://acme.example.com/";
@@ -82,10 +78,6 @@ public class AuthorizationResponseFormatterTests
         Assert.StartsWith(IssuerPages + "login?", sent.Headers.Location.ToString(), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The session management cookie is asked for as the session the response was issued under is kept, and for the
-    /// tenant serving the request.
-    /// </summary>
     [Fact]
     public async Task TheSessionManagementCookie_IsAskedForAsTheSessionIsKept()
     {
@@ -108,9 +100,6 @@ public class AuthorizationResponseFormatterTests
         Assert.Equal([(served.Id, persistence)], cookies.Asked);
     }
 
-    /// <summary>
-    /// A formatter serving <paramref name="tenant"/>, the tenant of the request, whose pages it reads.
-    /// </summary>
     private static AuthorizationResponseFormatter Formatter(
         TenantDefinition tenant,
         ISessionManagementService? sessionManagement = null)
@@ -126,10 +115,6 @@ public class AuthorizationResponseFormatterTests
             new HttpContextAccessor());
     }
 
-    /// <summary>
-    /// A tenant whose interaction pages are under <paramref name="baseAddress"/>, its registration page among
-    /// them unless <paramref name="registration"/> is false.
-    /// </summary>
     private static TenantDefinition PagesOf(string baseAddress, bool registration = true) => new()
     {
         Id = "main",
@@ -141,7 +126,6 @@ public class AuthorizationResponseFormatterTests
         RegistrationUri = registration ? new Uri(baseAddress + "registration") : null,
     };
 
-    /// <summary>Tells every request it is served by <paramref name="tenant"/>.</summary>
     private sealed class ServedBy(TenantDefinition tenant) : ITenantAccessor
     {
         public TenantContext Current { get; } = new() { Tenant = tenant };
@@ -159,7 +143,6 @@ public class AuthorizationResponseFormatterTests
             => throw new NotSupportedException();
     }
 
-    /// <summary>Session management that is on, and notes how each session cookie it hands out is kept.</summary>
     private sealed class AsksForTheSessionCookie : ISessionManagementService
     {
         public List<(string TenantId, SessionPersistence Persistence)> Asked { get; } = [];

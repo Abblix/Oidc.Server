@@ -10,11 +10,8 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Pins the boundary of the comparison utilities: each folds exactly what its specification
-/// settles and nothing further, because anything further is one provider's rules presented as
-/// everyone's.
-/// </summary>
+// Each utility folds exactly what its specification settles: anything further is one provider's rules presented
+// as everyone's.
 public class CanonicalizationTests
 {
     [Theory]
@@ -44,16 +41,14 @@ public class CanonicalizationTests
     }
 
     [Theory]
-    // The named presentation separators - spaces, hyphens, parentheses, dots - fold away.
     [InlineData("+1 (206) 555-0100", "+12065550100")]
     [InlineData("+1.206.555.0100", "+12065550100")]
     [InlineData("+12065550100", "+12065550100")]
     // Not E.164 going in, not E.164 coming out: no country code is invented.
     [InlineData("(206) 555-0100", "2065550100")]
     [InlineData("", "")]
-    // Anything that is not a named separator survives - a letter, a stray "+", a non-ASCII
-    // character. Deleting what the method does not understand would fold genuinely distinct
-    // values into one: "+1800A" and "+1800B" must not both become "+1800".
+    // Anything that is not a named separator survives: deleting what the method does not understand would fold
+    // distinct values into one, "+1800A" and "+1800B" both becoming "+1800".
     [InlineData("+1800A", "+1800A")]
     [InlineData("+1800B", "+1800B")]
     [InlineData("1+2065550100", "1+2065550100")]
@@ -65,7 +60,6 @@ public class CanonicalizationTests
     [Fact]
     public void PhoneNumber_ToComparableForm_KeepsDistinctValuesDistinct()
     {
-        // The property the docs promise, asserted as a property rather than through examples.
         Assert.NotEqual(
             PhoneNumberCanonicalization.ToComparableForm("+1800A"),
             PhoneNumberCanonicalization.ToComparableForm("+1800B"));

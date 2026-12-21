@@ -64,10 +64,8 @@ public partial class ClientJwtFormatter(
         if (WhyItCannotBeSigned(clientInfo, profile, algorithm, signingCredentials) is { } refusal)
             return Refused(clientInfo, refusal);
 
-        // OpenID Connect Dynamic Client Registration 1.0 section 2, id_token_encrypted_response_alg: "JWE alg algorithm
-        // [JWA] REQUIRED for encrypting the ID Token issued to this Client" and "The default, if omitted, is that no encryption
-        // is performed"; JARM section 3 and the userinfo and introspection members say the same. Only a registered
-        // algorithm asks for encryption, and the token is encrypted under exactly that algorithm
+        // Only a registered algorithm asks for encryption, under exactly that one (OpenID Connect Dynamic Client
+        // Registration 1.0 section 2, JARM section 3); omitted means none.
         if (encryption.KeyManagementAlgorithm is not { } keyEncryptionAlgorithm)
             return await issuer.IssueAsync(profile, token, signingCredentials);
 

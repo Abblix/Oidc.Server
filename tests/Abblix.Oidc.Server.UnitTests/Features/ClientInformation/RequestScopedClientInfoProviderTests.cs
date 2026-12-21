@@ -17,9 +17,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientInformation;
 
-/// <summary>
-/// One request asks the store once per client it names, whatever the answer, and the next request asks again.
-/// </summary>
 public sealed class RequestScopedClientInfoProviderTests
 {
     private const string ClientId = "https://client.example.com/metadata.json";
@@ -68,10 +65,6 @@ public sealed class RequestScopedClientInfoProviderTests
         _store.Verify(store => store.FindClientAsync(TestTenant.Matched, ClientId), Times.Exactly(2));
     }
 
-    /// <summary>
-    /// A request is refused as one whose client could not be had for now only where a client it named was answered
-    /// so: draft-ietf-oauth-client-id-metadata-document-03 section 6.1 tells a transient failure from a terminal one.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Answers))]
     public async Task TheUnavailableClientRefusal_FollowsOnlyATemporarilyUnavailableAnswer(int index)
@@ -89,10 +82,7 @@ public sealed class RequestScopedClientInfoProviderTests
         Assert.Equal(index == 3, clients.UnavailableClientRefusal() is not null);
     }
 
-    /// <summary>
-    /// A refusal of a request that met a client it could not have for now is answered as that, except a request using
-    /// more than one authentication method, which RFC 6749 section 5.2 names an invalid_request whatever else it met.
-    /// </summary>
+    // RFC 6749 section 5.2: a request using two authentication methods stays invalid_request whatever else it met.
     [Theory]
     [MemberData(nameof(Answers))]
     public async Task ARefusal_IsTheUnavailableClientRefusal_OnlyAfterATemporarilyUnavailableAnswer(int index)
@@ -107,10 +97,7 @@ public sealed class RequestScopedClientInfoProviderTests
         Assert.Same(moreThanOneMethod, clients.RefusalOf(moreThanOneMethod));
     }
 
-    /// <summary>
-    /// A refusal answered with success - a token reported inactive - is answered as the refusal of a client that could
-    /// not be had for now, as a refusal is.
-    /// </summary>
+    // A success-shaped refusal is one answered with success, such as a token reported inactive.
     [Theory]
     [MemberData(nameof(Answers))]
     public async Task ASuccessShapedRefusal_IsTheUnavailableClientRefusal_OnlyAfterATemporarilyUnavailableAnswer(int index)

@@ -14,10 +14,11 @@ namespace Abblix.Oidc.Server.Common.Configuration;
 /// Fails at startup on a negative key rollover propagation window.
 /// </summary>
 /// <remarks>
-/// The window is how long the key set may be cached, sent as its <c>max-age</c>, and how long a new key waits before
+/// The window is how long the key set may be cached, sent as its <c>max-age</c>, and the least a new key waits before
 /// it signs. A negative window would send a <c>max-age</c> no cache can read and would mean the same as none, so it
 /// is a mistake rather than a choice. No window at all is accepted: it is a deployment whose clients do not cache
-/// the key set, and a new key then signs at once.
+/// the key set. A new key then signs at once or, in a ring shared by several pods, once each has had two refreshes
+/// to load it.
 /// </remarks>
 public sealed class KeyRolloverPropagationValidator : IValidateOptions<OidcOptions>
 {

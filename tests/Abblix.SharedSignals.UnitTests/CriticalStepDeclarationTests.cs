@@ -20,11 +20,8 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Locks the promise <see cref="ISecurityCriticalValidator"/> makes: a step carrying it does not leave the
-/// validation profile without an allowance on record, wherever the step came from. The steps this package
-/// contributes come from outside the package that guards them, which is the case the promise used to miss.
-/// </summary>
+// ISecurityCriticalValidator promises a marked step never leaves the profile without an allowance on record,
+// and this package contributes marked steps from outside the package that guards them.
 public class CriticalStepDeclarationTests
 {
     private static IServiceCollection Receiver()
@@ -39,8 +36,7 @@ public class CriticalStepDeclarationTests
             .AddSharedSignalsReceiver(new SharedSignalsValidationOptions());
     }
 
-    // The receiver validates under its own named profile, so the resolve, the removal and the
-    // census below all address that profile's family - the plain one no longer carries SSF steps.
+    // The receiver validates under its own named profile, so resolve, removal and census address that one.
     private static ISecurityEventTokenValidator Resolve(IServiceCollection services)
     {
         using var provider = services.BuildServiceProvider();
@@ -56,15 +52,8 @@ public class CriticalStepDeclarationTests
             member => member.ResolveImplementationType() == stepType));
     }
 
-    /// <summary>
-    /// The rule that keeps the profile honest as it grows.
-    /// </summary>
-    /// <remarks>
-    /// Every step carrying the marker is checked, so a step added later is covered by this test the day it is
-    /// added. If it goes red, a marker-carrying step can now be removed in silence: declare it with
-    /// <c>AddCriticalValidationStep</c> beside the registration that contributes it, rather than removing the
-    /// marker or narrowing this test.
-    /// </remarks>
+    // Red means a marked step can be removed silently: declare it with AddCriticalValidationStep beside its
+    // registration rather than removing the marker.
     [Fact]
     public void NoStepCarryingTheMarkerCanLeaveTheProfileQuietly()
     {

@@ -13,10 +13,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientInformation;
 
-/// <summary>
-/// Whether a client came from its metadata document is the server's to say: a stored client, as a host's store keeps
-/// it in JSON, neither carries it nor brings it back.
-/// </summary>
 public class ResolvedFromMetadataDocumentJsonTests
 {
     [Fact]
@@ -29,9 +25,6 @@ public class ResolvedFromMetadataDocumentJsonTests
         Assert.False(json.ContainsKey(nameof(ClientInfo.ResolvedFromMetadataDocument)));
     }
 
-    /// <summary>
-    /// The setter is the server's alone, so a stored record naming the member true reads back as not resolved.
-    /// </summary>
     [Fact]
     public void Deserialize_IgnoresIt()
     {

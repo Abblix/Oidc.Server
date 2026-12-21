@@ -13,11 +13,6 @@ using Xunit;
 
 namespace Abblix.DependencyInjection.UnitTests;
 
-/// <summary>
-/// Locks what it means to be a member of a family: a member lands exactly once and reaches the composite,
-/// whether the family is still loose or already composed, and a registration keyed under the same interface
-/// by someone else is none of the family's business.
-/// </summary>
 public class FamilyMembershipTests
 {
     private static ServiceCollection LooseFamily()
@@ -71,7 +66,6 @@ public class FamilyMembershipTests
 
         services.Decompose<IPipelineStep>().AddLast(ServiceDescriptor.Singleton<IPipelineStep, StepC>());
 
-        // The member joined the family rather than landing beside it: the composite reports it as a child.
         Assert.Equal("A,B,C", Resolve(services));
     }
 
@@ -84,7 +78,6 @@ public class FamilyMembershipTests
 
         Assert.Equal("A,B", Resolve(services));
 
-        // Nothing was left beside the composite: the only plain registration is the composite itself.
         Assert.Single(
             services, descriptor => !descriptor.IsKeyedService && descriptor.ServiceType == typeof(IPipelineStep));
     }
@@ -126,7 +119,6 @@ public class FamilyMembershipTests
 
         services.Decompose<IPipelineStep>().AddLast(ServiceDescriptor.Singleton<IPipelineStep, StepC>());
 
-        // The keyed family is a different family: the member joins the plain one.
         using var provider = services.BuildServiceProvider();
         Assert.Equal(["B", "C"], provider.GetServices<IPipelineStep>().Select(step => step.Name));
     }
@@ -167,9 +159,8 @@ public class FamilyMembershipTests
     {
         var services = ComposedFamily();
 
-        // The single-generic factory overload types its delegate by the family interface, so the descriptor
-        // carries no implementation type. Two such members would compare equal to each other, and AddLast would
-        // drop the second in silence.
+        // The single-generic factory overload types its delegate by the family interface, so two such members
+        // would compare equal and AddLast would drop the second in silence.
         var exception = Assert.Throws<InvalidOperationException>(
             () => services.Decompose<IPipelineStep>()
                 .AddLast(ServiceDescriptor.Singleton<IPipelineStep>(_ => new StepC())));
@@ -204,9 +195,8 @@ public class FamilyMembershipTests
     {
         var services = ComposedFamily();
 
-        // The hazard this method exists to avoid. TryAddEnumerable deduplicates against plain descriptors,
-        // and composition moved the members to keyed ones, so it adds a plain descriptor beside the
-        // composite - which then wins the singular resolve, because last registration wins.
+        // TryAddEnumerable deduplicates against plain descriptors and composing keyed the members, so it adds
+        // a plain one beside the composite, which then wins the singular resolve as the last registration.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPipelineStep, StepC>());
 
         Assert.Equal("C", Resolve(services));

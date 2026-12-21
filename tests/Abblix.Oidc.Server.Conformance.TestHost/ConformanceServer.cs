@@ -17,15 +17,8 @@ using Abblix.Tests.Shared;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// The tenant the suite is pointed at and the server options it runs under.
-/// </summary>
 public static class ConformanceServer
 {
-    /// <summary>The one tenant the host serves.</summary>
-    /// <param name="issuer">The tenant's issuer.</param>
-    /// <param name="mtlsBase">The base of its mutual-TLS endpoint aliases.</param>
-    /// <param name="clients">The static clients the FAPI and CIBA plans authenticate as.</param>
     public static TenantDefinition DeclareTenant(Uri issuer, Uri mtlsBase, IEnumerable<ClientInfo> clients) => new()
     {
         Id = "conformance",
@@ -45,9 +38,6 @@ public static class ConformanceServer
         },
     };
 
-    /// <summary>The server options the plans run under, serving <paramref name="tenant"/>.</summary>
-    /// <param name="options">The options the transport adapter's registration hands over.</param>
-    /// <param name="tenant">The tenant <see cref="DeclareTenant"/> declared.</param>
     public static void Configure(OidcOptions options, TenantDefinition tenant)
     {
         options.Tenants.Add(tenant);
@@ -55,9 +45,8 @@ public static class ConformanceServer
         // The suite registers a fresh client for every test and carries no token to register with
         options.RequireInitialAccessToken = false;
 
-        // The suite's OpenID Connect plans write the token endpoint URL as the assertion audience (Core section 9) and
-        // ask for offline access beside a browser-borne access token, as clients written before RFC 10070 and against
-        // servers ignoring Core section 17.4 do; the host lets the clients it registers keep both
+        // The OpenID Connect plans write the token endpoint as assertion audience (Core section 9) and ask offline
+        // access beside a browser-borne token, so clients keep both, against RFC 10070 and Core section 17.4.
         options.NewClientOptions = options.NewClientOptions with
         {
             ClientAssertionAudiences = ClientAssertionAudiences.Issuer | ClientAssertionAudiences.TokenEndpoint,

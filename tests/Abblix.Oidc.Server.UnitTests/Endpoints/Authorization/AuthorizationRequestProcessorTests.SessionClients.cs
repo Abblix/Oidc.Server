@@ -21,34 +21,25 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
 public partial class AuthorizationRequestProcessorTests
 {
-    /// <summary>
-    /// The client is recorded against the session it signed in to, which is what the session's logout reads.
-    /// </summary>
+    // The session's logout reads this record.
     [Fact]
     public async Task ProcessAsync_ShouldRecordTheClientForItsSession()
     {
-        // Arrange
         var request = CreateRequest();
         var session = CreateAuthSession();
         SetupSuccessfulAuthCodeFlow(request, session, CreateConsents());
 
-        // Act
         await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         _sessionClients.Verify(
             r => r.AddClientAsync(TestTenant.Matched, session.SessionId, request.ClientInfo.ClientId, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
-    /// <summary>
-    /// The client is recorded before the code is issued, so a store that refuses the record fails the request
-    /// before anything is handed out.
-    /// </summary>
+    // Recorded first, so a store that refuses the record fails the request before anything is issued.
     [Fact]
     public async Task ProcessAsync_ShouldRecordTheClientBeforeIssuingTheCode()
     {
-        // Arrange
         var request = CreateRequest();
         var session = CreateAuthSession();
         SetupSuccessfulAuthCodeFlow(request, session, CreateConsents());
@@ -66,20 +57,14 @@ public partial class AuthorizationRequestProcessorTests
             .Callback(() => order.Add("issued"))
             .ReturnsAsync("code");
 
-        // Act
         await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.Equal(["recorded", "issued"], order);
     }
 
-    /// <summary>
-    /// The clients the response names are the ones recorded for the session.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_ShouldNameTheClientsRecordedForTheSession()
     {
-        // Arrange
         var request = CreateRequest();
         var session = CreateAuthSession();
         SetupSuccessfulAuthCodeFlow(request, session, CreateConsents());
@@ -87,21 +72,15 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(r => r.GetClientsAsync(TestTenant.Matched, session.SessionId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(["recorded-earlier", request.ClientInfo.ClientId]);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         var authenticated = Assert.IsType<SuccessfullyAuthenticated>(result);
         Assert.Equal(["recorded-earlier", request.ClientInfo.ClientId], authenticated.AffectedClientIds);
     }
 
-    /// <summary>
-    /// A request stopped for consent issues nothing, so its client is not recorded against the session.
-    /// </summary>
     [Fact]
     public async Task ProcessAsync_WithConsentPending_ShouldNotRecordTheClient()
     {
-        // Arrange
         var request = CreateRequest();
         var session = CreateAuthSession();
         var consents = CreateConsents(pendingScopes: [new ScopeDefinition(Scopes.OpenId)]);
@@ -114,10 +93,8 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(p => p.GetUserConsentsAsync(TestTenant.Matched, request, session))
             .ReturnsAsync(consents);
 
-        // Act
         var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.IsType<ConsentRequired>(result);
         _sessionClients.Verify(
             r => r.AddClientAsync(It.IsAny<TenantDefinition>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),

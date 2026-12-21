@@ -45,9 +45,7 @@ internal static class AuthorizationRequestMapper
         proto.ClaimsLocales.AddIfNotNull(source.ClaimsLocales, c => c.Name);
         proto.Resources.AddIfNotNull(source.Resources, u => u.OriginalString);
 
-        // RFC 9396 authorization_details persisted as the raw JsonArray's JSON string -
-        // byte-exact preservation for PAR storage between /par submission and the
-        // front-channel /authorize redemption.
+        // RFC 9396: the raw JSON string keeps the bytes exact for PAR storage between /par and /authorize.
         if (source.AuthorizationDetails is { Count: > 0 } authorizationDetails)
             proto.AuthorizationDetailsJson = authorizationDetails.ToJsonString();
 

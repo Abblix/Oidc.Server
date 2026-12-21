@@ -31,16 +31,9 @@ using Abblix.Oidc.Server.Common;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.PushedAuthorization;
 
-/// <summary>
-/// Unit tests for <see cref="PushedAuthorizationRequestValidator"/> covering the new
-/// RFC 9449 section 10 carry-over plumbing at the PAR endpoint: optional DPoP header
-/// validation, equality check between header-derived thumbprint and the
-/// <c>dpop_jkt</c> form parameter, back-fill behavior when only the header is
-/// presented, and nonce-policy enforcement when the deployment opts in.
-/// </summary>
+// RFC 9449 section 10: at PAR the key is named by the DPoP header, dpop_jkt or both, which must then match.
 public class PushedAuthorizationRequestValidatorTests
 {
-    /// <summary>The client store the class under test is given; the authenticator it calls is a double.</summary>
     private static readonly IClientInfoProvider Clients = new Mock<IClientInfoProvider>().Object;
 
     private const string ProofJwt = "eyJ.dummy.proof";
@@ -80,9 +73,6 @@ public class PushedAuthorizationRequestValidatorTests
             _proofValidator.Object);
     }
 
-    /// <summary>
-    /// Validates as the handler does: for the client the authenticator returns, which each test sets up.
-    /// </summary>
     private async Task<Result<ValidAuthorizationRequest, AuthorizationRequestValidationError>> ValidateAsync(
         AuthorizationRequest request,
         ClientRequest clientRequest)
@@ -129,10 +119,7 @@ public class PushedAuthorizationRequestValidatorTests
             .Setup(v => v.ValidateAsync(It.IsAny<SecurityProfileRequirements>(), ProofJwt, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Result<Proof, ProofError>)new ProofError(reason));
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.2: access tokens are sender-constrained via MTLS only, so a pushed request from a
-    /// client held to FAPI 1.0 Advanced carrying a DPoP proof is refused with invalid_request before the proof is read.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.2 sender-constrains access tokens via MTLS only, so a DPoP proof is refused unread.
     [Fact]
     public async Task ValidateAsync_Fapi1Advanced_ADPoPProof_IsRefusedUnread()
     {
@@ -151,10 +138,8 @@ public class PushedAuthorizationRequestValidatorTests
             Times.Never);
     }
 
-    /// <summary>
-    /// RFC 9126 section 2.1: the request_uri parameter "MUST NOT be provided" in a pushed request, and section 2.3
-    /// takes its codes from RFC 6749, where a request carrying it is malformed: invalid_request.
-    /// </summary>
+    // RFC 9126 section 2.1: request_uri "MUST NOT be provided". Section 2.3 takes its codes from RFC 6749,
+    // where a request carrying it is invalid_request.
     [Fact]
     public async Task ValidateAsync_RequestUriInThePushedRequest_ReturnsInvalidRequest()
     {
@@ -224,11 +209,8 @@ public class PushedAuthorizationRequestValidatorTests
         Assert.Equal(ErrorCodes.InvalidDPoPProof, error.Error);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 5.2.2: the server "shall require PAR requests, if supported, to use PKCE (RFC7636) with
-    /// S256 as the code challenge method". A pushed request from a client held to that profile is refused without a
-    /// code challenge or with the plain method, and passes with S256; a client held to no profile pushes without one.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 5.2.2: the server "shall require PAR requests, if supported, to use PKCE (RFC7636)
+    // with S256 as the code challenge method"
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, null, null, false)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, "challenge", CodeChallengeMethods.Plain, false)]
@@ -251,11 +233,7 @@ public class PushedAuthorizationRequestValidatorTests
                 result.TryGetFailure(out var error) ? error : null).Error);
     }
 
-    /// <summary>
-    /// The same clauses at the pushed authorization request endpoint: the proof is judged under the profile of the
-    /// client presenting it, which for FAPI 2.0 (section 5.4.1) refuses a proof signed RS256 and admits one signed
-    /// ES256. A client held to FAPI 1.0 Advanced sends no proof at all.
-    /// </summary>
+    // FAPI 2.0 section 5.4.1 judges the proof algorithm under the client's profile: RS256 refused, ES256 admitted.
     [Theory]
     [InlineData(SigningAlgorithms.RS256, false)]
     [InlineData(SigningAlgorithms.ES256, true)]

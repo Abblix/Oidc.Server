@@ -16,10 +16,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// RFC 9700 section 4.15.1: a client registering itself does not choose its client_id unless the host lets it, and an
-/// RFC 7592 update keeps the client_id it carries.
-/// </summary>
+// RFC 9700 section 4.15.1: a client registering itself should not choose its client_id, while an RFC 7592 update
+// keeps the one it carries
 public class ProposedClientIdValidatorTests
 {
     private const string Proposed = "proposed-client";

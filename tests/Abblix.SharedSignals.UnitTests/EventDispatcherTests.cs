@@ -19,23 +19,14 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the dispatcher's fan-out: which streams an event reaches - status, delivered types,
-/// subject coverage (SSF 1.0 Section 8.1.3.1) and the sharing policy (Section 9.2), in that
-/// order - and what the per-stream SET carries.
-/// </summary>
+// Fan-out matches status, delivered types, subject coverage (SSF 1.0 Section 8.1.3.1), then the sharing
+// policy (Section 9.2).
 public class EventDispatcherTests
 {
     private const string Issuer = "https://tr.example.com";
     private const string MembershipChanged = "https://example.com/events/membership-changed";
 
-    /// <summary>
-    /// A signer that records what it was asked to sign and returns an inspectable stand-in:
-    /// the dispatcher's contract is what it MINTS, and cryptography has its own tests.
-    /// </summary>
-    /// <remarks>
-    /// The dispatcher queues a SET unsigned, so what it minted is read by signing what it queued.
-    /// </remarks>
+    // The dispatcher queues a SET unsigned, so what it minted is read by signing what it queued.
     private sealed class CapturingSigner : ISecurityEventTokenSigner
     {
         public List<SecurityEventToken> Signed { get; } = [];
@@ -85,7 +76,6 @@ public class EventDispatcherTests
         Subject = subject ?? new EmailSubject("jdoe@example.com"),
     };
 
-    /// <summary>The SETs queued for <paramref name="streamId"/>, as they are signed when delivered.</summary>
     private static async Task<List<SecurityEventToken>> MintedAsync(
         InMemoryEventOutbox outbox,
         string streamId,
@@ -121,10 +111,7 @@ public class EventDispatcherTests
             policy), outbox);
     }
 
-    /// <summary>
-    /// An event queued before the transmitter's issuer changed is sent under the issuer the transmitter issues under
-    /// when it is sent, the one the stream's configuration names then (SSF 1.0 Section 4.1.6).
-    /// </summary>
+    // SSF 1.0 Section 4.1.6: a queued event is sent under the issuer the stream's configuration names at send.
     [Fact]
     public async Task AnEventQueuedBeforeTheIssuerChanged_IsSentUnderTheIssuerOfThatMoment()
     {
@@ -142,16 +129,13 @@ public class EventDispatcherTests
         Assert.Equal("https://second.example.com", Assert.Single(await MintedAsync(outbox, "s-1", identity)).Issuer);
     }
 
-    /// <summary>The outbox item as a version that signed on enqueue read it back from a durable outbox.</summary>
+    // The item shape a version that signs on enqueue reads back from a durable outbox.
     private sealed record PreviousOutboxItem(
         [property: JsonPropertyName("jti")] string JwtId,
         [property: JsonPropertyName("token")] string? CompactToken);
 
-    /// <summary>
-    /// An earlier instance sharing the outbox during a rolling deploy reads an item this one queued as carrying no
-    /// token, so its delivery fails and the item waits. Read as a token, the unsigned form would be sent, refused as
-    /// malformed and dropped.
-    /// </summary>
+    // In a rolling deploy an older instance must read no token, so the item waits. Read as a token, the
+    // unsigned form would be sent, refused as malformed and dropped.
     [Fact]
     public async Task AQueuedEvent_ReadByAnEarlierVersion_CarriesNoTokenForItToSend()
     {
@@ -188,18 +172,8 @@ public class EventDispatcherTests
         Assert.True(minted.Events.TryGetPayload(MembershipChanged, out _));
     }
 
-    /// <summary>
-    /// A stream nobody added a subject to: everything under <c>All</c>, nothing under <c>None</c>.
-    /// </summary>
-    /// <remarks>
-    /// The pair is what a conformant receiver meets. The CAEP Interoperability Profile 1.0 Section 2.4.4
-    /// tells it to "assume that all subjects are implicitly included in a Stream, without any Add Subject
-    /// method invocations", so it adds none - and against a transmitter whose new streams cover nothing it
-    /// receives nothing, with no error on either side. What each row uniquely holds is the EMPTY list on
-    /// its own side, measured rather than asserted: narrowing <c>None</c> to also cover a stream with no
-    /// added subjects kills this row alone out of the suite, and widening <c>All</c> to require a
-    /// non-empty removed list kills the other alone.
-    /// </remarks>
+    // CAEP Interoperability Profile 1.0 Section 2.4.4: a receiver assumes all subjects are included and adds
+    // none, so under None it gets nothing, with no error on either side.
     [Theory]
     [InlineData(StreamSubjectsMode.All, 1)]
     [InlineData(StreamSubjectsMode.None, 0)]

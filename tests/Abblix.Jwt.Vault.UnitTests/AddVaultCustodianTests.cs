@@ -19,11 +19,6 @@ using Xunit;
 
 namespace Abblix.Jwt.Vault.UnitTests;
 
-/// <summary>
-/// Verifies what is specific to <c>AddVaultCustodian</c>: the typed Transit client is pointed at the mount with
-/// its auth header and registered as the custodian, and the placement call chained onto it installs the key provider.
-/// What the placement call itself enforces is custodian-agnostic and lives in the core's own wiring tests.
-/// </summary>
 public class AddVaultCustodianTests
 {
     private static void AddCustodian(IServiceCollection services)
@@ -53,14 +48,6 @@ public class AddVaultCustodianTests
         return services;
     }
 
-    /// <summary>
-    /// What this package is responsible for: the Transit client is what answers as the custodian.
-    /// </summary>
-    /// <remarks>
-    /// What is then done with that custodian - which key provider a placement call installs, and what guards a
-    /// missing one - belongs to whoever consumes the keys, and is covered once in that consumer's own tests
-    /// rather than repeated in every backend package.
-    /// </remarks>
     [Fact]
     public void RegistersTheTransitClientAsTheCustodian()
     {
@@ -102,11 +89,7 @@ public class AddVaultCustodianTests
         Assert.True(options.ShouldRedactHeaderValue(TokenHandler.TokenHeaderName));
     }
 
-    /// <summary>
-    /// The published name is what a host configures resilience through, so it must reach the very client the
-    /// custodian sends on - a name that reached anything else would configure a client nobody uses and still read
-    /// as success.
-    /// </summary>
+    // A published name reaching any other client would configure one nobody uses and still look like success.
     [Fact]
     public async Task HostConfiguration_ByPublishedName_ReachesTheClientTheCustodianSendsOn()
     {
@@ -122,21 +105,12 @@ public class AddVaultCustodianTests
         var signature = await custodian.SignAsync(
             "oidc-sign:1", "RS256", [1, 2, 3], TestContext.Current.CancellationToken);
 
-        // The signature could only have come from the stub, so the custodian's request traveled through the
-        // handler the host chained onto the published name.
         Assert.Equal(SignatureBytes, signature);
         Assert.Equal(1, hostHandler.Requests);
     }
 
-    /// <summary>
-    /// The point of publishing the name: a host adds a resilience pipeline to the transport and the custodian's
-    /// calls retry, with nothing in this package aware of it.
-    /// </summary>
-    /// <remarks>
-    /// Asserted against the real resilience package rather than a hand-written retry, because what is in question
-    /// is whether Polly composes onto this client at all - a stand-in would only prove a delegating handler does.
-    /// The stub fails twice and then answers, so the count separates a retry from a single attempt.
-    /// </remarks>
+    // The real resilience package rather than a hand-written retry: what is in question is whether Polly
+    // composes onto this client at all.
     [Fact]
     public async Task HostResiliencePipeline_ByPublishedName_RetriesTheCustodiansCalls()
     {
@@ -158,18 +132,13 @@ public class AddVaultCustodianTests
         var signature = await custodian.SignAsync(
             "oidc-sign:1", "RS256", [1, 2, 3], TestContext.Current.CancellationToken);
 
-        // Two failures were absorbed by the pipeline and the third attempt answered, so the custodian saw one
-        // successful signature where without the pipeline it would have seen the first failure.
         Assert.Equal(SignatureBytes, signature);
         Assert.Equal(3, vault.Requests);
     }
 
     private static readonly byte[] SignatureBytes = [9, 8, 7];
 
-    /// <summary>
-    /// Stands in for whatever a host chains onto the client, and answers as Transit does so the custodian
-    /// completes rather than failing for a reason of its own.
-    /// </summary>
+    // Answers as Transit does, so the custodian completes rather than failing for a reason of its own.
     private sealed class StubVaultHandler : DelegatingHandler
     {
         public int Requests { get; private set; }
@@ -183,7 +152,6 @@ public class AddVaultCustodianTests
         }
     }
 
-    /// <summary>Fails a set number of times before answering, so a retry is visible as a request count.</summary>
     private sealed class FlakyVaultHandler(int failuresBeforeSuccess) : DelegatingHandler
     {
         public int Requests { get; private set; }
@@ -199,7 +167,7 @@ public class AddVaultCustodianTests
         }
     }
 
-    /// <summary>Transit answers a sign request with the signature under a "vault:v&lt;version&gt;:" prefix.</summary>
+    // Transit answers a sign request with the signature under a "vault:v<version>:" prefix.
     private static HttpResponseMessage SignResponse()
     {
         var body = $$$"""{"data":{"signature":"vault:v1:{{{Convert.ToBase64String(SignatureBytes)}}}"}}""";

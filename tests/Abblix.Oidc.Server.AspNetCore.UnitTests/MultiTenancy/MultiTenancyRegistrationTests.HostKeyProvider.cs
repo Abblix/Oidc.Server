@@ -19,9 +19,6 @@ namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
 public partial class MultiTenancyRegistrationTests
 {
-    /// <summary>
-    /// A key provider of the host's own that signs with the key ring, as a host wrapping the ring in a cache has.
-    /// </summary>
     private sealed class RingKeysProvider(IKeyRing ring) : IAuthServiceKeysProvider
     {
         public IAsyncEnumerable<JsonWebKey> GetEncryptionKeys(TenantDefinition tenant, bool includePrivateKeys = false)
@@ -31,11 +28,7 @@ public partial class MultiTenancyRegistrationTests
             => ring.Get(PublicKeyUsages.Signature, includePrivateKeys).ToAsyncEnumerable();
     }
 
-    /// <summary>
-    /// A host whose own key provider takes the key ring in its constructor starts, whether it registers the provider
-    /// before or after the server and whichever of the two it reads first; its tenant declares no key, since the
-    /// provider answers for each tenant's keys itself.
-    /// </summary>
+    // Its tenant declares no key: the provider answers for each tenant's keys itself.
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -73,11 +66,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotEmpty(await keys.GetSigningKeys(Acme).ToArrayAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// With the server minting its keys and a key provider of the host's own serving them, a tenant's keys are the
-    /// host's to judge and its ring the host's to open: keys the tenant declares are not refused, and opening the
-    /// tenant opens no ring.
-    /// </summary>
     [Fact]
     public async Task AHostsOwnKeyProvider_OverMintedKeys_LeavesEachTenantsKeysAndRingToTheHost()
     {
@@ -101,10 +89,7 @@ public partial class MultiTenancyRegistrationTests
             Moq.Times.Never);
     }
 
-    /// <summary>
-    /// A key provider the host registers under a key is not the one the server serves, so the server's own provider
-    /// still judges each tenant's keys.
-    /// </summary>
+    // A keyed registration is not the provider the server serves.
     [Fact]
     public void AKeyedKeyProviderOfTheHost_LeavesTheServersOwnProviderJudgingTheKeys()
     {
@@ -120,10 +105,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal(["acme"], Assert.Single(refusals).TenantIds);
     }
 
-    /// <summary>
-    /// With no key provider registered at all, as tenants served without the token services have, no tenant's keys
-    /// are judged, so a tenant declaring none is served.
-    /// </summary>
+    // Tenants served without the token services register no key provider at all.
     [Fact]
     public void WithoutAnyKeyProvider_NoTenantsKeysAreJudged()
     {
@@ -135,10 +117,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Empty(KeysCheckOf(provider).Check([Acme], new OidcOptions()));
     }
 
-    /// <summary>
-    /// A key provider of the host's own in front of the library's, as the short-lived cache a host puts before a
-    /// custodian is.
-    /// </summary>
     private sealed class WrappingKeysProvider(IAuthServiceKeysProvider inner) : IAuthServiceKeysProvider
     {
         public IAsyncEnumerable<JsonWebKey> GetEncryptionKeys(TenantDefinition tenant, bool includePrivateKeys = false)
@@ -148,10 +126,6 @@ public partial class MultiTenancyRegistrationTests
             => inner.GetSigningKeys(tenant, includePrivateKeys);
     }
 
-    /// <summary>
-    /// Registers a provider wrapping the library's on the collection the server was added to, as a host caching
-    /// the custodian's keys does.
-    /// </summary>
     private static void WrapTheKeyProvider(IServiceCollection services)
     {
         var library = services.Last(descriptor =>
@@ -161,10 +135,6 @@ public partial class MultiTenancyRegistrationTests
             new WrappingKeysProvider((IAuthServiceKeysProvider)create(serviceProvider)));
     }
 
-    /// <summary>
-    /// A provider of the host's own in front of the custodian still serves the keys each tenant names there, so a
-    /// tenant naming none is refused at startup as without it.
-    /// </summary>
     [Fact]
     public void AWrappedProviderOverACustodian_RefusesATenantNamingNoCustodianKey()
     {
@@ -176,9 +146,6 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Behind a provider of the host's own, two tenants naming one custodian key are refused at startup.
-    /// </summary>
     [Fact]
     public void AWrappedProviderOverACustodian_RefusesTwoTenantsNamingOneKey()
     {
@@ -192,10 +159,6 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Behind a provider of the host's own, a tenant encrypting under an algorithm the custodian does not serve is
-    /// refused at startup.
-    /// </summary>
     [Fact]
     public void AWrappedProviderOverACustodian_RefusesAnAlgorithmTheCustodianDoesNotServe()
     {
@@ -219,10 +182,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(EncryptionAlgorithms.KeyManagement.RsaOaep + "'", refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Behind a provider of the host's own, a tenant naming its key in the custodian starts and publishes that key
-    /// through the wrapper.
-    /// </summary>
     [Fact]
     public async Task AWrappedProviderOverACustodian_ServesATenantNamingItsKey()
     {

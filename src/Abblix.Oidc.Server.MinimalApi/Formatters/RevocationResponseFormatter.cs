@@ -34,9 +34,8 @@ public class RevocationResponseFormatter(ITenantAccessor tenantAccessor) : IRevo
             // RFC 7009 section 2.2: a successful revocation returns 200 with an empty body.
             onSuccess: IResult (_) => Results.Ok(),
 
-            // RFC 7009 section 2.2.1 defers to RFC 6749 section 5.2 for error semantics:
-            // invalid_client -> 401 with a Basic challenge where one is owed, the endpoint status otherwise, other
-            // errors -> 400.
+            // RFC 7009 section 2.2.1 defers to RFC 6749 section 5.2: invalid_client is 401 with a Basic challenge where
+            // one is owed, other errors 400.
             onFailure: error => error.Format(StatusCodes.Status400BadRequest, tenantAccessor.CurrentTenant().IssuerAsWritten()));
     }
 }

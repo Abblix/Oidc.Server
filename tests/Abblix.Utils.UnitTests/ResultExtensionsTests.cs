@@ -7,24 +7,12 @@
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// The combinators that lift a plain value into <see cref="Result{TSuccess,TFailure}"/>: a predicate gate and
-/// the null check, each in a synchronous and an awaited form.
-/// </summary>
-/// <remarks>
-/// Only the lambda-taking <c>FailIfNull</c> has a call site in this library today. The rest are public members
-/// of a published package that are deliberately retained, so they are exercised rather than left to be
-/// discovered by whoever calls them first. Both arms of every member are asserted, since a combinator that
-/// takes the wrong branch does not fail where it is written: it hands the caller a success that should have
-/// been a failure, and the request proceeds on it.
-/// </remarks>
+// Both arms are asserted: a combinator taking the wrong branch does not fail where it is written, it hands the
+// caller a success where a failure was due, and the request proceeds on it.
 public class ResultExtensionsTests
 {
-    /// <summary>A failure that is not a string, because the success here is one.</summary>
-    /// <remarks>
-    /// The two arms of a result are told apart by their type, so a result whose arms are the same type
-    /// cannot say which one it carries - and every accessor on it answers yes.
-    /// </remarks>
+    // Not a string like the success: the arms are told apart by type, so two arms of one type cannot say which is
+    // carried, and every accessor answers yes.
     private sealed record Refusal(string Reason);
 
     private static readonly Refusal Failure = new("refused");
@@ -76,10 +64,7 @@ public class ResultExtensionsTests
         Assert.Equal(Failure, failure);
     }
 
-    /// <summary>
-    /// The lambda overload exists so an expensive failure is built only when it is needed. Asserting that it
-    /// stays unbuilt on the success path is the whole difference between the two overloads.
-    /// </summary>
+    // The lambda overload exists so that an expensive failure is built only when it is needed.
     [Fact]
     public void FailIfNull_WithALambda_DoesNotBuildTheFailureOnSuccess()
     {

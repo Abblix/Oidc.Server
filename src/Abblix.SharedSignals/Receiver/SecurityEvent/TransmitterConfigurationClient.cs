@@ -58,10 +58,8 @@ public sealed class TransmitterConfigurationClient(HttpClient httpClient)
         using var response = await httpClient.GetAsync(metadataAddress, cancellationToken);
         response.EnsureSuccessStatusCode();
 
-        // Section 7.2 requires the document be returned as "application/json", and the check is
-        // real work this side must do - the deserializer parses whatever bytes it is handed, so
-        // without it a captive portal's page that happens to parse would be accepted as the
-        // transmitter's word.
+        // Section 7.2 requires application/json, checked here, or a captive portal's page that parses would be taken
+        // as the transmitter's word.
         var mediaType = response.Content.Headers.ContentType?.MediaType;
         if (!string.Equals(mediaType, MediaTypeNames.Application.Json, StringComparison.OrdinalIgnoreCase))
         {
@@ -74,11 +72,8 @@ public sealed class TransmitterConfigurationClient(HttpClient httpClient)
             ?? throw new InvalidOperationException(
                 $"The transmitter configuration document at '{metadataAddress}' deserialized to null.");
 
-        // Compared as normalized absolute URIs, not with Uri.Equals: Uri equality disregards
-        // userinfo and fragment, so "https://evil@tr.example.com" would pass for
-        // "https://tr.example.com". AbsoluteUri keeps every component while still folding the
-        // one artifact worth folding - a root issuer and its slash-terminated spelling are one
-        // identity.
+        // Not Uri.Equals, which ignores userinfo and fragment; AbsoluteUri keeps them while folding a root issuer's
+        // trailing slash.
         if (!Uri.TryCreate(metadata.Issuer, UriKind.Absolute, out var declaredIssuer)
             || !string.Equals(declaredIssuer.AbsoluteUri, issuer.AbsoluteUri, StringComparison.Ordinal))
         {

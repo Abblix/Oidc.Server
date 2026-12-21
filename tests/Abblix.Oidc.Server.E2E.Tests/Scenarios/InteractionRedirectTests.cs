@@ -23,29 +23,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// The authorization endpoint's other answer: instead of a response to the client, a redirect that sends the
-/// user's browser to an interaction the request cannot proceed without - signing in, choosing an account,
-/// creating one, or granting consent (OpenID Connect Core 1.0 section 3.1.2.1, and Initiating User
-/// Registration via OpenID Connect 1.0 for <c>prompt=create</c>).
-/// </summary>
-/// <remarks>
-/// None of these arms had been driven through either adapter. They are worth driving for what they do rather
-/// than for the count: this is the branch that sends an end user to the login page, and it can fail in two
-/// ways that no other test would notice. It can pick the wrong destination, which sends the user somewhere
-/// that cannot serve them. And it can lose the request, which leaves the interaction page with nothing to
-/// return to - the user signs in and their authorization request is gone.
-///
-/// So each case asserts both: which destination was chosen, and that the request reached it. The request
-/// does not travel as query parameters: the endpoint stores it and passes a single <c>request_uri</c>
-/// handle, which the interaction page resolves. Asserting the handle is therefore asserting the thing the
-/// page actually depends on.
-///
-/// The destinations are distinct paths in the test host on purpose. A host that configures only
-/// <c>LoginUri</c> - as this one did - cannot reach the other arms at all: they answer with a loud
-/// "not configured" failure rather than a redirect, so the branch stays dark and the omission looks like
-/// coverage rather than like a gap.
-/// </remarks>
+// OpenID Connect Core 1.0 section 3.1.2.1 and prompt=create: the request is stored and only its
+// request_uri handle travels, so each case checks both the destination and the handle.
 public class InteractionRedirectTests(TestFactory factory) : TestBase(factory)
 {
     private const string LoginPath = "/login";
@@ -68,10 +47,6 @@ public class InteractionRedirectTests(TestFactory factory) : TestBase(factory)
             [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
         };
 
-    /// <summary>
-    /// The interaction page is handed one parameter: a reference to the stored authorization request. Without
-    /// it the page cannot tell what was asked for and has nowhere to send the user afterwards.
-    /// </summary>
     private static void AssertCarriesTheStoredRequest(Uri location)
     {
         var handle = QueryOf(location)[AuthorizationRequest.Parameters.RequestUri];
@@ -81,22 +56,16 @@ public class InteractionRedirectTests(TestFactory factory) : TestBase(factory)
             $"the interaction redirect carried no {AuthorizationRequest.Parameters.RequestUri}: {location}");
     }
 
-    /// <summary>The query the endpoint appended, whether the location it answered with is relative or absolute.
-    /// </summary>
+    // The Location may be relative, which Uri.Query refuses.
     private static System.Collections.Specialized.NameValueCollection QueryOf(Uri location)
         => System.Web.HttpUtility.ParseQueryString(
             location.IsAbsoluteUri ? location.Query : location.OriginalString.Split('?').ElementAtOrDefault(1) ?? "");
 
-    /// <summary>The path the browser was sent to, whether the endpoint answered with a relative or an
-    /// absolute location.</summary>
     private static string PathOf(Uri location)
         => location.IsAbsoluteUri
             ? location.AbsolutePath
             : location.OriginalString.Split('?')[0];
 
-    /// <summary>
-    /// Drives /authorize and returns where the endpoint sent the browser, asserting it redirected at all.
-    /// </summary>
     private static async Task<Uri> InteractionRedirectAsync(
         HttpClient client, DiscoveryDocument discovery, string prompt, string state)
     {
@@ -142,10 +111,6 @@ public class InteractionRedirectTests(TestFactory factory) : TestBase(factory)
         AssertCarriesTheStoredRequest(location);
     }
 
-    /// <summary>
-    /// <c>prompt=create</c> takes the user to account creation whether or not they already have a session,
-    /// and the prompt travels with the request so a combined login and registration page can branch on it.
-    /// </summary>
     [Fact]
     public async Task Prompt_create_sends_the_user_to_registration_carrying_the_prompt()
     {
@@ -159,12 +124,8 @@ public class InteractionRedirectTests(TestFactory factory) : TestBase(factory)
         AssertCarriesTheStoredRequest(location);
     }
 
-    /// <summary>
-    /// The consent destination is reached when the consent provider reports something still pending, which no
-    /// prompt value can force on its own. The default host grants everything, so this one substitutes a
-    /// provider that withholds consent for the requested scope, which is the state a real deployment is in
-    /// the first time a user meets a client.
-    /// </summary>
+    // No prompt value forces a pending consent and the test host grants everything, so this host replaces
+    // the provider with one that withholds it.
     [Fact]
     public async Task A_pending_consent_sends_the_user_to_the_consent_page()
     {
@@ -186,10 +147,6 @@ public class InteractionRedirectTests(TestFactory factory) : TestBase(factory)
         AssertCarriesTheStoredRequest(location);
     }
 
-    /// <summary>
-    /// Reports the requested scope as still needing consent, and nothing as granted, so the endpoint has to
-    /// send the user to collect it.
-    /// </summary>
     private sealed class WithholdingConsentsProvider : IUserConsentsProvider
     {
         public Task<UserConsents> GetUserConsentsAsync(

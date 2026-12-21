@@ -36,13 +36,6 @@ using Xunit;
 
 namespace Abblix.SharedSignals.E2E.Tests;
 
-/// <summary>
-/// The whole framework as two real hosts talking HTTP: a transmitter serving discovery, the
-/// management API and poll delivery through the Minimal API adapter, and a receiver whose push
-/// intake runs the composed validation pipeline over a genuine RS256 signature. Every hop is
-/// the shipped code path - the receiver's clients, the transmitter's endpoints, the delivery
-/// senders - so a green run means the packages carry both roles end to end.
-/// </summary>
 public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
 {
     private const string TransmitterIssuer = "https://tr.example.com";
@@ -74,10 +67,6 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
         await _transmitter.DisposeAsync();
     }
 
-    /// <summary>
-    /// An event that waited in the outbox longer than the receiver tolerates for a token's issue time - a receiver
-    /// down for a while, or the queue behind it - still reaches that receiver.
-    /// </summary>
     [Fact]
     public async Task AnEventQueuedLongerThanTheIssuedAtTolerance_IsStillDelivered()
     {
@@ -106,7 +95,6 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
         var management = await DiscoverAndCreatePushStreamAsync(cancellationToken);
         var stream = management.Created;
 
-        // The receiver names its subject and asks the stream to prove itself.
         Assert.True(await management.Client.AddSubjectAsync(
             new AddSubjectRequest { StreamId = stream.StreamId, Subject = Jdoe() },
             cancellationToken));
@@ -114,7 +102,6 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
             new VerificationRequest { StreamId = stream.StreamId, State = "e2e-state" },
             cancellationToken));
 
-        // The transmitter drains its outbox into the receiver's real push endpoint.
         Assert.Equal(1, (await DrainPushAsync(stream.StreamId, cancellationToken)).Delivered);
 
         var verification = Assert.Single(_sink.Consumed);
@@ -126,7 +113,6 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
             Assert.IsType<VerificationEventPayload>(
                 verification.EventPayloads![SharedSignalsEventTypes.Verification]).State);
 
-        // A business event reaches the stream through the matching fan-out.
         var dispatcher = _transmitter.Services.GetRequiredService<EventDispatcher>();
         Assert.Equal(1, (await dispatcher.DispatchAsync(
             new SecurityEventDescriptor { EventType = MembershipChanged, Subject = Jdoe() },
@@ -140,19 +126,14 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
         Assert.Equal(1, (await DrainPushAsync(stream.StreamId, cancellationToken)).Delivered);
         Assert.Equal(2, _sink.Consumed.Count);
 
-        // RFC 8935 Section 2 lets the transmitter redeliver regardless of earlier responses, and
-        // asks the receiver to answer as though it had not seen the token before: the repeat earns
-        // the same 202 and reaches the sink again, whose contract is idempotency. Short-circuiting
-        // it here is what used to swallow a delivery the sink had refused.
+        // RFC 8935 Section 2 lets the transmitter redeliver and has the receiver answer as if unseen: the
+        // repeat earns a 202 and reaches the sink again, whose contract is idempotency.
         await outbox.EnqueueAsync(ReceiverId, stream.StreamId, minted, cancellationToken);
         Assert.Equal(1, (await DrainPushAsync(stream.StreamId, cancellationToken)).Delivered);
         Assert.Equal(3, _sink.Consumed.Count);
     }
 
-    /// <summary>
-    /// A running transmitter records every instrument of its meter, and every attribute on its spans and measurements
-    /// comes from the set its documentation names: nothing names a stream, a receiver's address or a subject.
-    /// </summary>
+    // Attributes must come from the documented set: nothing names a stream, a receiver's address or a subject.
     [Fact]
     public async Task ARunningTransmitter_RecordsEachInstrument_WithAdmittedAttributesOnly()
     {
@@ -212,9 +193,6 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
         Assert.All(tags, tag => Assert.True(IsAdmitted(tag), $"{tag.Key}={tag.Value} is not admitted"));
     }
 
-    /// <summary>
-    /// Whether an attribute is one the transmitter documents, with a value from the set it documents for it.
-    /// </summary>
     private static bool IsAdmitted(KeyValuePair<string, object?> tag) => tag.Key switch
     {
         SharedSignalsTags.EventType => tag.Value is MembershipChanged
@@ -287,7 +265,6 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
             cancellationToken);
         Assert.Single((await pollClient.PollAsync(poll, new PollRequest(), cancellationToken)).Sets);
 
-        // Deletion ends the stream; reading it back answers nothing.
         await client.DeleteAsync(streamId, cancellationToken);
         Assert.Null(await client.GetAsync(streamId, cancellationToken));
     }
@@ -341,9 +318,8 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
     [Fact]
     public async Task GatewayFrontedTransmitter_SuppressesWellKnown_AndServesTheDocumentOnItsOwnRoute()
     {
-        // The deployment behind a rewriting proxy: the canonical well-known address is answered
-        // by the gateway, the application serves the same document on an internal route, and the
-        // document advertises the EXTERNAL prefix the proxy exposes.
+        // Behind a rewriting proxy the gateway answers the canonical well-known address, the app serves the
+        // document on an internal route, and the document advertises the EXTERNAL prefix.
         var cancellationToken = TestContext.Current.CancellationToken;
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -354,8 +330,6 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
             Issuer = TransmitterIssuer,
             EventsSupported = [MembershipChanged],
         });
-        // The whole topology in one options object: internal routes, the external prefix the
-        // proxy exposes, and the suppressed canonical address the gateway owns.
         builder.Services.AddSingleton(new SharedSignalsEndpointOptions
         {
             ReceiverIdSelector = _ => ReceiverId,
@@ -388,18 +362,13 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
             $"{TransmitterIssuer}/api/ssf/",
             metadata.ConfigurationEndpoint!.AbsoluteUri);
 
-        // The management surface itself answers where it was actually mapped.
         using var streams = await http.GetAsync("/internal/ssf/stream", cancellationToken);
         Assert.Equal(HttpStatusCode.OK, streams.StatusCode);
     }
 
     private sealed record ManagementSurface(StreamManagementClient Client, StreamConfiguration Created);
 
-    /// <summary>
-    /// The receiver's opening moves, through its own shipped clients: discover the transmitter
-    /// at the well-known address, confirm its identity, and create a push stream - proving on
-    /// the way that a second create answers 409.
-    /// </summary>
+    // A second create is asserted here too: it must answer 409.
     private async Task<ManagementSurface> DiscoverAndCreatePushStreamAsync(
         CancellationToken cancellationToken)
     {

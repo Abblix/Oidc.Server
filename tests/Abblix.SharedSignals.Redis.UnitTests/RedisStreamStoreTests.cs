@@ -21,25 +21,17 @@ using StreamConfiguration = Abblix.SharedSignals.Model.StreamConfiguration;
 
 namespace Abblix.SharedSignals.Redis.UnitTests;
 
-/// <summary>
-/// The Redis stream store against a live wire-compatible server: registrations survive whole,
-/// ownership rides in the key, and the conditioned update refuses what nobody created.
-/// </summary>
 public sealed class RedisStreamStoreTests(RedisFixture redis)
 {
     private static readonly SharedSignalsTransmitterOptions Options = new() { Issuer = "https://transmitter.example.com" };
 
-    /// <summary>
-    /// The key the store writes under, spelled out here rather than asked of the store: the tests that
-    /// plant a broken entry or read the raw bytes have to address the same place the store does, and a
-    /// helper on the store would let both sides move together and prove nothing.
-    /// </summary>
+    // Spelled out rather than asked of the store: planting and raw reads must not move with the store.
     private static readonly RedisKey HashKey =
         $"Abblix.SharedSignals:RedisStreamStore:{Uri.EscapeDataString(Options.Issuer)}";
 
     private RedisStreamStore NewStore() => new(redis.Connection, Options);
 
-    /// <summary>A receiver unique per test, so the shared hash never couples test runs.</summary>
+    // A receiver unique per test, so the shared hash never couples test runs.
     private readonly string _receiver = $"receiver-{Guid.NewGuid():N}";
 
     private StreamState NewState(string streamId, string status = StreamStatuses.Enabled)
@@ -60,10 +52,7 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         },
     };
 
-    /// <summary>
-    /// A registration survives the round-trip whole - the polymorphic delivery method included, which
-    /// is the member a careless serialization flattens into an empty object without an error.
-    /// </summary>
+    // A careless serialization flattens the polymorphic delivery method into an empty object with no error.
     [Fact]
     public async Task ACreatedStream_IsFoundWhole_AndASecondCreateIsRefused()
     {
@@ -81,10 +70,7 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         Assert.Equal(new Uri("https://receiver.example.com/events"), delivery.EndpointUrl);
     }
 
-    /// <summary>
-    /// Update replaces what exists and refuses what does not, atomically: an exists-then-set pair
-    /// would let a concurrent delete be silently undone by the set that lost the race.
-    /// </summary>
+    // Update must be atomic: with exists-then-set, a concurrent delete is silently undone by the set.
     [Fact]
     public async Task Update_ReplacesTheExisting_AndRefusesTheAbsent()
     {
@@ -102,24 +88,13 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         Assert.True(await store.UpdateAsync(read! with { Status = StreamStatuses.Paused }, ct));
         Assert.Equal(StreamStatuses.Paused, (await store.FindAsync(_receiver, streamId, ct))!.Status);
 
-        // And the same write a second time is refused: it is now built from a stale copy, which is
-        // exactly the shape that used to overwrite whatever landed in between.
+        // The same write again is refused: it is built from a stale copy.
         Assert.False(await store.UpdateAsync(read with { Status = StreamStatuses.Disabled }, ct));
         Assert.Equal(StreamStatuses.Paused, (await store.FindAsync(_receiver, streamId, ct))!.Status);
     }
 
-    /// <summary>
-    /// A registration written before versions existed can still be changed, once, after which it
-    /// carries a version like any other.
-    /// </summary>
-    /// <remarks>
-    /// The version arrived after this store had been shipping, so registrations the earlier build
-    /// wrote carry no version member at all. A caller reads one, is handed a null version, and its
-    /// write is then judged against a marker the stored document cannot contain - so every change to
-    /// that stream is refused for as long as the stream exists, and the refusal reaches the receiver
-    /// as a lost race that never happened. Nothing about it improves with the retry that refusal
-    /// advises.
-    /// </remarks>
+    // A registration stored without a version member reads with a null version, and judging its write against
+    // a marker it cannot contain would refuse every change forever.
     [Fact]
     public async Task AStreamStoredBeforeVersionsExisted_CanStillBeUpdated()
     {
@@ -156,11 +131,7 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         }
     }
 
-    /// <summary>
-    /// The same state as the build before versions wrote it: the member absent, not present and
-    /// empty. Only absence is what those registrations carry, and the two are different shapes to
-    /// anything comparing text.
-    /// </summary>
+    // The version member must be ABSENT, not empty: the two differ to anything comparing text.
     private static string WithoutVersion(StreamState state)
     {
         var document = JsonSerializer.SerializeToNode(
@@ -172,11 +143,6 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         return document.ToJsonString();
     }
 
-    /// <summary>
-    /// Each partition keeps its streams on a hash of its own, so a partition's listing reads that hash alone: two
-    /// partitions holding a stream each under the same receiver list one stream apiece, and neither stream is on the
-    /// transmitter's own hash.
-    /// </summary>
     [Fact]
     public async Task EachPartition_KeepsItsStreamsOnAHashOfItsOwn()
     {
@@ -198,10 +164,6 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
             stream => stream.StreamId == firstStream || stream.StreamId == secondStream);
     }
 
-    /// <summary>
-    /// Ownership rides in the key: the wrong receiver finds nothing and lists nothing, while the
-    /// dispatcher's all-streams view still sees the registration.
-    /// </summary>
     [Fact]
     public async Task AStream_IsInvisible_UnderAnotherReceiver()
     {
@@ -216,18 +178,8 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
             stream => stream.ReceiverId == _receiver && stream.StreamId == streamId);
     }
 
-    /// <summary>
-    /// The composite field escapes its parts, so a receiver id containing the separator cannot
-    /// address another receiver's stream. The receiver id is whatever the host's authentication
-    /// produced; the store must not trust its alphabet.
-    /// </summary>
-    /// <remarks>
-    /// The pair is chosen so that UNESCAPED joining collides and escaped joining does not - both
-    /// ("a|b", "c") and ("a", "b|c") produce the field "a|b|c" raw. An earlier version of this test
-    /// used a receiver carrying the whole composite and an empty stream id, which does not collide
-    /// even raw (it grows a trailing separator): it passed with the escaping removed, and proved
-    /// nothing about it.
-    /// </remarks>
+    // The receiver id is whatever the host's authentication produced, so it may hold the separator: raw,
+    // ("a|b", "c") and ("a", "b|c") both give the field "a|b|c".
     [Fact]
     public async Task AReceiverIdCarryingTheSeparator_CannotReachAForeignStream()
     {
@@ -252,7 +204,6 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
                 .StreamId);
     }
 
-    /// <summary>Deletion answers what it did, once.</summary>
     [Fact]
     public async Task Delete_AnswersTrueOnce()
     {
@@ -265,18 +216,8 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         Assert.Null(await store.FindAsync(_receiver, streamId, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// An update keeps meaning "no such stream" while OTHER connections write to the same registry.
-    /// </summary>
-    /// <remarks>
-    /// The defect this pins is invisible from one multiplexer. A transaction conditioned on the field
-    /// watches the KEY, and every stream of every receiver lives under one key - so any concurrent
-    /// write aborts the commit, and the abort is indistinguishable from a missing stream. The
-    /// management service turns that into a 404 while the update is silently dropped, and it happens
-    /// precisely in the deployment this package is for: a transmitter past one replica. The second
-    /// connection is what makes the writes concurrent at the SERVER rather than serialized by the
-    /// client, so this test is worthless without it.
-    /// </remarks>
+    // A transaction conditioned on a field watches the whole KEY, so any neighbour's write would abort it.
+    // Only a second connection makes the writes concurrent at the SERVER.
     [Fact]
     public async Task Update_KeepsItsMeaning_WhileAnotherConnectionWrites()
     {
@@ -303,9 +244,8 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
 
         try
         {
-            // Each write reads first, so it carries the version it is replacing. The neighbour's
-            // traffic must not make any of these fail: the point is that a write is judged against
-            // ITS OWN stream, never against whatever else the connection is doing.
+            // Each write reads first, so it carries the version it replaces. A write is judged against ITS OWN
+            // stream, never against what else the connection is doing.
             var refusals = 0;
             for (var attempt = 0; attempt < 200; attempt++)
             {
@@ -332,11 +272,8 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         }
     }
 
-    /// <summary>
-    /// One unreadable entry costs its own registration and nothing else: the listings skip it, so the
-    /// dispatcher keeps delivering to everybody healthy, while a lookup naming that very stream still
-    /// fails loudly rather than reporting it absent.
-    /// </summary>
+    // Listings skip an unreadable entry so the dispatcher keeps delivering, while a lookup of that stream
+    // fails loudly rather than reporting it absent.
     [Fact]
     public async Task AnUnreadableEntry_IsSkippedByListings_AndThrowsOnItsOwnLookup()
     {
@@ -366,11 +303,7 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         }
     }
 
-    /// <summary>
-    /// Everything a registration carries survives the round trip - the subjects a receiver added and
-    /// removed above all, because they are polymorphic and a test building a minimal state never
-    /// touches them.
-    /// </summary>
+    // Added and removed subjects are polymorphic, and a minimal state never touches them.
     [Fact]
     public async Task AFullyPopulatedRegistration_SurvivesWhole()
     {
@@ -400,13 +333,8 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         Assert.IsType<OpaqueSubject>(Assert.Single(read.RemovedSubjects));
     }
 
-    /// <summary>
-    /// The stored shape does not follow C# names. Both halves matter and both fail silently: an enum
-    /// written as its ordinal turns reordering a vocabulary into a reinterpretation of every stored
-    /// registration - a stream covering everyone comes back covering nobody - and a member written
-    /// under its property name turns a rename into a reset, so a stream a receiver had paused comes
-    /// back enabled.
-    /// </summary>
+    // An enum stored as its ordinal is reinterpreted when reordered, and a property-named member resets on a
+    // rename: a paused stream would come back enabled.
     [Fact]
     public async Task TheStoredShape_IsPinned_NotDerivedFromCSharpNames()
     {
@@ -427,11 +355,8 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         Assert.DoesNotContain("\"StreamId\":", raw, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Two transmitters sharing one Redis keep separate registries. Without the issuer in the key they
-    /// would share a hash, and each would read the other's streams out of the dispatcher's view and
-    /// deliver its own signed events to the other's receivers.
-    /// </summary>
+    // Without the issuer in the key, two transmitters on one Redis would deliver their signed events to
+    // each other's receivers.
     [Fact]
     public async Task AnotherTransmittersRegistry_IsNotVisible()
     {
@@ -458,10 +383,6 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         }
     }
 
-    /// <summary>
-    /// The registration replaces the in-memory default whichever side registers first - the same
-    /// order-independence contract the outbox registration carries.
-    /// </summary>
     [Fact]
     public void TheRegistration_WinsOverTheDefault_InAnyOrder()
     {

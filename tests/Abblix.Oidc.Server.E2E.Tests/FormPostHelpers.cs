@@ -12,14 +12,6 @@ namespace Abblix.Oidc.Server.E2E.Tests;
 
 internal static class FormPostHelpers
 {
-    /// <summary>
-    /// Posts <paramref name="form"/> as <c>application/x-www-form-urlencoded</c> to
-    /// <paramref name="endpoint"/>, optionally attaching a DPoP proof header. Returns
-    /// the raw response so callers can inspect status, body, and headers. Used by every
-    /// E2E helper that hits /par, /token, /refresh, or other form-based OAuth endpoints
-    /// - keeps the HttpRequestMessage + FormUrlEncodedContent + WithDPoPHeader plumbing
-    /// in one place.
-    /// </summary>
     public static async Task<HttpResponseMessage> PostFormAsync(
         HttpClient client,
         Uri endpoint,

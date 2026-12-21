@@ -15,42 +15,32 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Storages;
 
-/// <summary>
-/// Tests for JsonNodeExtensions protobuf conversion methods.
-/// </summary>
 public class JsonNodeExtensionsTests
 {
     [Fact]
     public void ObjectToProtoValue_Null_ReturnsNull()
     {
-        // Act
         var result = ((object?)null).ToValue();
 
-        // Assert
         Assert.Null(result);
     }
 
     [Fact]
     public void ProtoValueToObject_Null_ReturnsNull()
     {
-        // Act
         var result = ((Value?)null).ToObject();
 
-        // Assert
         Assert.Null(result);
     }
 
     [Fact]
     public void ObjectToProtoValue_Bool_RoundTrip()
     {
-        // Arrange
         var value = true;
 
-        // Act
         var proto = value.ToValue();
         var result = proto.ToObject();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.Equal(Value.KindOneofCase.BoolValue, proto.KindCase);
         Assert.IsType<bool>(result);
@@ -60,14 +50,11 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ObjectToProtoValue_String_RoundTrip()
     {
-        // Arrange
         var value = "test@example.com";
 
-        // Act
         var proto = value.ToValue();
         var result = proto.ToObject();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.Equal(Value.KindOneofCase.StringValue, proto.KindCase);
         Assert.IsType<string>(result);
@@ -82,11 +69,9 @@ public class JsonNodeExtensionsTests
     [InlineData(int.MinValue)]
     public void ObjectToProtoValue_Int_PreservesType(int value)
     {
-        // Act
         var proto = value.ToValue();
         var result = proto.ToObject();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.Equal(Value.KindOneofCase.NumberValue, proto.KindCase);
         Assert.IsType<int>(result);
@@ -99,15 +84,12 @@ public class JsonNodeExtensionsTests
     [InlineData(long.MinValue)]
     public void ObjectToProtoValue_Long_PreservesType(long value)
     {
-        // Act
         var proto = value.ToValue();
         var result = proto.ToObject();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.Equal(Value.KindOneofCase.NumberValue, proto.KindCase);
 
-        // Note: values within int range will be converted to int
         if (value is >= int.MinValue and <= int.MaxValue)
         {
             Assert.IsType<int>(result);
@@ -126,11 +108,9 @@ public class JsonNodeExtensionsTests
     [InlineData(0.001)]
     public void ObjectToProtoValue_Double_RoundTrip(double value)
     {
-        // Act
         var proto = value.ToValue();
         var result = proto.ToObject();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.Equal(Value.KindOneofCase.NumberValue, proto.KindCase);
         Assert.IsType<double>(result);
@@ -140,14 +120,11 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ObjectToProtoValue_Float_ConvertsToDouble()
     {
-        // Arrange
         var value = 3.14f;
 
-        // Act
         var proto = value.ToValue();
         var result = proto.ToObject();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.Equal(Value.KindOneofCase.NumberValue, proto.KindCase);
         Assert.IsType<double>(result);
@@ -157,14 +134,11 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ObjectToProtoValue_Decimal_ConvertsToDouble()
     {
-        // Arrange
         var value = 123.456m;
 
-        // Act
         var proto = value.ToValue();
         var result = proto.ToObject();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.Equal(Value.KindOneofCase.NumberValue, proto.KindCase);
         Assert.IsType<double>(result);
@@ -174,7 +148,6 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ObjectToProtoValue_JsonObject_RoundTrip()
     {
-        // Arrange
         var value = new JsonObject
         {
             ["name"] = "John",
@@ -182,11 +155,9 @@ public class JsonNodeExtensionsTests
             ["active"] = true
         };
 
-        // Act
         var proto = value.ToValue();
         var result = proto.ToObject();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.Equal(Value.KindOneofCase.StructValue, proto.KindCase);
         Assert.IsType<JsonObject>(result);
@@ -200,14 +171,11 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ObjectToProtoValue_Array_RoundTrip()
     {
-        // Arrange
         object[] value = ["apple", "banana", "cherry"];
 
-        // Act
         var proto = value.ToValue();
         var result = proto.ToObject();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.Equal(Value.KindOneofCase.ListValue, proto.KindCase);
         Assert.IsType<object[]>(result);
@@ -222,14 +190,11 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ObjectToProtoValue_MixedArray_PreservesTypes()
     {
-        // Arrange
         object[] value = ["text", 42, true, 3.14];
 
-        // Act
         var proto = value.ToValue();
         var result = proto.ToObject();
 
-        // Assert
         Assert.NotNull(proto);
         var arrayResult = (object[])result!;
         Assert.Equal(4, arrayResult.Length);
@@ -245,34 +210,27 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ToProtoStruct_Null_ReturnsNull()
     {
-        // Act
         var result = ((JsonObject?)null).ToStruct();
 
-        // Assert
         Assert.Null(result);
     }
 
     [Fact]
     public void ToJsonObject_Null_ReturnsNull()
     {
-        // Act
         var result = ((Struct?)null).ToJsonObject();
 
-        // Assert
         Assert.Null(result);
     }
 
     [Fact]
     public void ToProtoStruct_EmptyObject_RoundTrip()
     {
-        // Arrange
         var jsonObject = new JsonObject();
 
-        // Act
         var proto = jsonObject.ToStruct();
         var result = proto.ToJsonObject();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.NotNull(result);
         Assert.Empty(result);
@@ -281,7 +239,6 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ToProtoStruct_NestedObject_RoundTrip()
     {
-        // Arrange
         var jsonObject = new JsonObject
         {
             ["user"] = new JsonObject
@@ -297,11 +254,9 @@ public class JsonNodeExtensionsTests
             ["roles"] = new JsonArray("admin", "user")
         };
 
-        // Act
         var proto = jsonObject.ToStruct();
         var result = proto.ToJsonObject();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.NotNull(result);
 
@@ -322,34 +277,27 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ObjectArrayToProtoListValue_Null_ReturnsNull()
     {
-        // Act
         var result = ((object[]?)null).ToListValue();
 
-        // Assert
         Assert.Null(result);
     }
 
     [Fact]
     public void ProtoListValueToObjectArray_Null_ReturnsNull()
     {
-        // Act
         var result = ((ListValue?)null).ToObjectArray();
 
-        // Assert
         Assert.Null(result);
     }
 
     [Fact]
     public void ObjectArrayToProtoListValue_Empty_RoundTrip()
     {
-        // Arrange
         var array = Array.Empty<object>();
 
-        // Act
         var proto = array.ToListValue();
         var result = proto.ToObjectArray();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.NotNull(result);
         Assert.Empty(result);
@@ -358,14 +306,11 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ObjectArrayToProtoListValue_StringArray_RoundTrip()
     {
-        // Arrange
         object[] array = ["en-US", "en-GB", "en"];
 
-        // Act
         var proto = array.ToListValue();
         var result = proto.ToObjectArray();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.NotNull(result);
         Assert.Equal(3, result.Length);
@@ -377,14 +322,11 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ObjectArrayToProtoListValue_NumberArray_PreservesIntType()
     {
-        // Arrange
         object[] array = [1, 2, 3, 42, 100];
 
-        // Act
         var proto = array.ToListValue();
         var result = proto.ToObjectArray();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.NotNull(result);
         Assert.Equal(5, result.Length);
@@ -401,7 +343,6 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void ObjectArrayToProtoListValue_ComplexArray_RoundTrip()
     {
-        // Arrange
         object[] array =
         [
             "text",
@@ -410,11 +351,9 @@ public class JsonNodeExtensionsTests
             new JsonObject { ["nested"] = "value" }
         ];
 
-        // Act
         var proto = array.ToListValue();
         var result = proto.ToObjectArray();
 
-        // Assert
         Assert.NotNull(proto);
         Assert.NotNull(result);
         Assert.Equal(4, result.Length);
@@ -428,17 +367,15 @@ public class JsonNodeExtensionsTests
     }
 
     [Theory]
-    [InlineData(0.0)]      // Should become int 0
-    [InlineData(1.0)]      // Should become int 1
-    [InlineData(42.0)]     // Should become int 42
-    [InlineData(-5.0)]     // Should become int -5
+    [InlineData(0.0)]
+    [InlineData(1.0)]
+    [InlineData(42.0)]
+    [InlineData(-5.0)]
     public void NumberTypePreservation_WholeNumberDouble_BecomesInt(double value)
     {
-        // Act
         var proto = Value.ForNumber(value);
         var result = proto.ToObject();
 
-        // Assert
         Assert.IsType<int>(result);
         Assert.Equal((int)value, result);
     }
@@ -449,11 +386,9 @@ public class JsonNodeExtensionsTests
     [InlineData(-2.7)]
     public void NumberTypePreservation_FractionalDouble_StaysDouble(double value)
     {
-        // Act
         var proto = Value.ForNumber(value);
         var result = proto.ToObject();
 
-        // Assert
         Assert.IsType<double>(result);
         Assert.Equal(value, (double)result, 0.0001);
     }
@@ -461,31 +396,15 @@ public class JsonNodeExtensionsTests
     [Fact]
     public void NumberTypePreservation_LargeWholeNumber_BecomesLong()
     {
-        // Arrange - number larger than int.MaxValue but whole
         var value = int.MaxValue + 1000.0;
 
-        // Act
         var proto = Value.ForNumber(value);
         var result = proto.ToObject();
 
-        // Assert
         Assert.IsType<long>(result);
         Assert.Equal((long)value, result);
     }
 
-    /// <summary>
-    /// The dictionary pair of the bridge: <c>ToStruct(IDictionary)</c> and <c>ToDictionary(Struct)</c>.
-    /// </summary>
-    /// <remarks>
-    /// Retained without a call site: the one production consumer of this bridge, <c>AuthSessionMapper</c>,
-    /// carries its additional claims as a <c>JsonObject</c> and uses the JsonObject overloads in both
-    /// directions. Since the type became internal these are reachable only from inside this library, so the
-    /// question of whether to keep them is now ours alone - they are exercised so that whoever answers it, or
-    /// becomes their first caller, does not have to find out how they behave.
-    /// The round trip is asserted rather than either direction alone, because the number handling is where a
-    /// pair like this loses information: protobuf carries every number as a double, so a whole one has to be
-    /// recognized on the way back or an integer claim returns as a fraction.
-    /// </remarks>
     [Fact]
     public void DictionaryRoundTrip_PreservesValuesAndTheirTypes()
     {
@@ -504,10 +423,8 @@ public class JsonNodeExtensionsTests
         Assert.True((bool)result["email_verified"]);
         Assert.Equal(1.5, result["score"]);
 
-        // Protobuf carries every number as a double, so the way back picks the narrowest whole type that
-        // holds the value: a Unix timestamp comes back an int even though it went in a long, and only a
-        // value too large for int stays one. Asserting the types is the point - a claim that changes shape
-        // across a storage round trip is the defect this pair can have.
+        // Protobuf carries numbers as doubles, so the way back picks the narrowest whole type that holds
+        // the value: a timestamp written as a long comes back an int.
         Assert.Equal(1700000000, result["auth_time"]);
         Assert.Equal(9_000_000_000L, result["issued_ticks"]);
     }

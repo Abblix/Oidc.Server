@@ -91,25 +91,8 @@ internal class AccessTokenService(
 		string? grantId,
 		DateTimeOffset? expiresNoLaterThan)
 	{
-		// Four claims answer four different questions, and keeping them apart is what stops any one of them
-		// from being asked to carry two meanings at once:
-		//
-		//   iss       - who issued it        (RFC 7519 Section 4.1.1)
-		//   aud       - who reads it         (RFC 7519 Section 4.1.3: "identifies the recipients that the JWT
-		//                                     is intended for"). For an access token the reader is the
-		//                                     resource server, so this doubles as where the token grants
-		//                                     access - the requested resource, the configured default, or
-		//                                     this server when nothing was asked for.
-		//   client_id - who asked for it     (RFC 8693 Section 4.3: "the client identifier of the OAuth 2.0
-		//                                     client that requested the token") - set by ApplyTo below.
-		//   sub       - who it is about      (RFC 9068 Section 2.2: the resource owner's identifier, or an
-		//                                     identifier for the client itself under client_credentials,
-		//                                     where there is no resource owner)
-		//
-		// So client_id and sub coincide only under client_credentials; under the authorization code grant the
-		// client asked and the token is about the user. The separation is also why the audience is checkable
-		// at all: RFC 7519 Section 4.1.3 says a principal that cannot identify itself in aud MUST reject the
-		// token, which is what keeps a token minted for somebody else's API from opening UserInfo.
+		// aud is who reads the token (RFC 7519 section 4.1.3), client_id who asked (RFC 8693 section 4.3), sub who it
+		// is about (RFC 9068 section 2.2). A token for another API must not open UserInfo.
 		var issuedAt = clock.GetUtcNow();
 		var signing = options.Value.ServiceTokens.AccessToken.Signing;
 
@@ -140,17 +123,14 @@ internal class AccessTokenService(
 
 		authSession.ApplyTo(accessToken.Payload);
 
-		// The audience is settled once, before anything reads it, so the payload below and the encryption
-		// policy further down agree on who this token is for instead of each deriving its own answer. The scope
-		// follows it: the token carries the scopes of the resources it names (RFC 8707 section 2.2).
+		// The audience is settled once, so the payload and encryption agree on it; the scope follows it (RFC 8707
+		// section 2.2).
 		var audienceContext = authContext
 			.WithDefaultResource(tenant.DefaultResourceIndicator)
 			.NarrowedToItsResources(tenant);
 
-		// Every resource server the token reaches reads its claims, so the user's address travels in it only when
-		// the user-information endpoint would ask the host's provider for it, because of a scope or because the
-		// client named it for that endpoint. The endpoint rebuilds the session from this token and asks for the same
-		// claims, so it loses nothing.
+		// Every resource server reads the claims, so the email travels only when UserInfo would ask the provider for
+		// it; UserInfo rebuilds from this token, so nothing is lost.
 		if (!ReleasesEmail(tenant, audienceContext))
 		{
 			accessToken.Payload.Email = null;
@@ -162,9 +142,8 @@ internal class AccessTokenService(
 		if (options.Value.FilterAuthorizationDetailsByLocation)
 			accessToken.Payload.NarrowAuthorizationDetailsToAudience();
 
-		// For a pairwise client, replace the real subject in 'sub' and every actor in 'act' with the client's reversible
-		// per-sector pseudonyms (the id_token carries the same 'sub'); a public client is left untouched. A pseudonym
-		// carries the real identifier, which the server opens back at UserInfo, refresh and token exchange.
+		// A pairwise client gets reversible per-sector pseudonyms in 'sub' and every 'act', which the server opens at
+		// UserInfo, refresh and exchange.
 		subjectTypeConverter.SealSubjects(tenant, accessToken.Payload, clientInfo);
 
 		var encryption = await AudienceKeyRefusal.WithAudienceKeyAsync(
@@ -209,10 +188,8 @@ internal class AccessTokenService(
 		var authSession = accessToken.Payload.ToAuthSession();
 		var authorizationContext = accessToken.Payload.ToAuthorizationContext();
 
-		// Open the real parties: for a pairwise token 'sub' and every 'act' member are per-sector pseudonyms the server
-		// opens back (their sector comes from clientInfo). A public client's are already real. One that does not open
-		// (a foreign-sector or pre-change token) yields null, so reject the token at the protocol level instead of
-		// faulting.
+		// Pairwise subjects open with the client's sector; one that does not (another sector or format) rejects the
+		// token instead of faulting.
 		var result = subjectTypeConverter.Open(tenant, TokenSubjects.Of(accessToken.Payload), clientInfo)
 			.FailIfNull(() => new OidcError(ErrorCodes.InvalidToken, "The access token subject could not be resolved for this client"))
 			.MapSuccess(real => new AuthorizedGrant(

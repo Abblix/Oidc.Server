@@ -27,12 +27,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ExternalKeys;
 
-/// <summary>
-/// Verifies that <see cref="ExternalKeysProvider"/> publishes every version of a custodian key public-only,
-/// stamps the configured use and algorithm while keeping each version's kid, and orders the set produce-first:
-/// the active version (newest past the server's key-rollover propagation window) leads, a freshly rotated version
-/// trails as announced-but-not-yet-signing, and a single non-rotating key is served as-is.
-/// </summary>
+// Produce-first order: the newest version past the key-rollover propagation window leads and signs, a fresher one
+// is published but does not sign yet
 public class ExternalKeysProviderTests
 {
     [Fact]
@@ -125,9 +121,9 @@ public class ExternalKeysProviderTests
         var now = new DateTimeOffset(2026, 7, 16, 12, 0, 0, TimeSpan.Zero);
         var propagation = TimeSpan.FromMinutes(30);
 
-        var old = VersionAt("v1", now - TimeSpan.FromDays(2));       // long past propagation
-        var active = VersionAt("v2", now - TimeSpan.FromHours(1));   // past propagation, newest such
-        var fresh = VersionAt("v3", now - TimeSpan.FromMinutes(5));  // within the 30-minute window, still pending
+        var old = VersionAt("v1", now - TimeSpan.FromDays(2));
+        var active = VersionAt("v2", now - TimeSpan.FromHours(1));
+        var fresh = VersionAt("v3", now - TimeSpan.FromMinutes(5));
 
         // Custodian enumeration order is irrelevant; the provider imposes the produce-first order.
         var custodian = CustodianWith("sign-key", fresh, active, old);
@@ -135,29 +131,52 @@ public class ExternalKeysProviderTests
 
         var keys = await ToListAsync(provider.GetSigningKeys(tenant), TestContext.Current.CancellationToken);
 
-        Assert.Equal(3, keys.Count); // every version is published for verification and rotation overlap
-        Assert.Equal("v2", keys[0].KeyId); // the produce role signs with the newest version PAST propagation
-        Assert.Contains(keys, k => k.KeyId == "v3"); // the still-propagating version is announced, never leads
+        // Every version is published for verification and rotation overlap.
+        Assert.Equal(3, keys.Count);
+        Assert.Equal("v2", keys[0].KeyId);
+        Assert.Contains(keys, k => k.KeyId == "v3");
     }
 
     [Fact]
-    public async Task GetSigningKeys_AllVersionsWithinPropagation_NewestLeads_Bootstrap()
+    public async Task GetSigningKeys_VersionsCreatedAtOneInstant_LeadWithTheSameOneBeforeAndAfterTheWindow()
     {
-        var now = new DateTimeOffset(2026, 7, 16, 12, 0, 0, TimeSpan.Zero);
+        var ct = TestContext.Current.CancellationToken;
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 7, 16, 12, 0, 0, TimeSpan.Zero));
         var propagation = TimeSpan.FromHours(1);
+        var custodian = CustodianWith(
+            "sign-key", VersionAt("v1", time.GetUtcNow()), VersionAt("v2", time.GetUtcNow()));
+        var (provider, tenant) = Provider(custodian, time, propagation);
 
-        var newer = VersionAt("v1", now - TimeSpan.FromMinutes(20));
-        var newest = VersionAt("v2", now - TimeSpan.FromMinutes(2));
+        var before = (await ToListAsync(provider.GetSigningKeys(tenant), ct))[0].KeyId;
+        time.Advance(propagation);
 
-        // Both are still inside the window; with no version past propagation the newest overall must lead, so the
-        // very first rollover still has something to sign with. There is no older version a client could hold.
-        var custodian = CustodianWith("sign-key", newer, newest);
-        var (provider, tenant) = Provider(custodian, TimeAt(now), propagation, signingKeyName: "sign-key");
+        Assert.Equal(before, (await ToListAsync(provider.GetSigningKeys(tenant), ct))[0].KeyId);
+    }
 
-        var keys = await ToListAsync(provider.GetSigningKeys(tenant), TestContext.Current.CancellationToken);
+    [Fact]
+    public async Task GetSigningKeys_SecondVersionWithinTheFirstOnesWindow_SignsOnlyAfterItsOwn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 7, 16, 12, 0, 0, TimeSpan.Zero));
+        var propagation = TimeSpan.FromHours(1);
+        var versions = new List<KeyVersion> { VersionAt("v1", time.GetUtcNow()) };
+        var custodian = new Mock<IKeyCustodian>();
+        custodian.Setup(c => c.GetKeyVersionsAsync("sign-key", It.IsAny<CancellationToken>()))
+            .Returns(() => versions.ToAsyncEnumerable());
+        var (provider, tenant) = Provider(custodian.Object, time, propagation);
 
-        Assert.Equal(2, keys.Count);
-        Assert.Equal("v2", keys[0].KeyId);
+        // A client fetches the key set just before the second version is created, and may hold it for the window
+        time.Advance(TimeSpan.FromMinutes(5));
+        var held = (await ToListAsync(provider.GetSigningKeys(tenant), ct)).Select(key => key.KeyId).ToArray();
+        versions.Add(VersionAt("v2", time.GetUtcNow()));
+
+        Assert.Contains((await ToListAsync(provider.GetSigningKeys(tenant), ct))[0].KeyId, held);
+
+        time.Advance(propagation - TimeSpan.FromSeconds(1));
+        Assert.Contains((await ToListAsync(provider.GetSigningKeys(tenant), ct))[0].KeyId, held);
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("v2", (await ToListAsync(provider.GetSigningKeys(tenant), ct))[0].KeyId);
     }
 
     private static (ExternalKeysProvider Provider, TenantDefinition Tenant) Provider(
@@ -190,10 +209,8 @@ public class ExternalKeysProviderTests
     [Fact]
     public async Task ThePublishedSetSurvivesAnOutageOnceItHasBeenRead()
     {
-        // The published set is what relying parties verify already-issued tokens against, so an outage that
-        // empties it stops them validating tokens that are perfectly good. A version cannot appear while the
-        // custodian is down either, because nothing can sign with it, so the previous set is not merely the
-        // best available answer - it is the right one.
+        // Relying parties verify issued tokens against the published set, and no version can appear while the
+        // custodian is down, so the previous set is the right answer, not just the best available
         using var rsa = RSA.Create(2048);
         var version = BareVersion(new RsaJsonWebKey().Apply(rsa.ExportParameters(false)));
         var custodian = new Mock<IKeyCustodian>();
@@ -286,10 +303,8 @@ public class ExternalKeysProviderTests
     [Fact]
     public async Task AColdStartHasNothingToServeAndSaysSo()
     {
-        // The control for ThePublishedSetSurvivesAnOutageOnceItHasBeenRead. Falling back to an empty set would
-        // publish a JWKS with no keys, which reads to a relying party as "this issuer signs nothing" rather than
-        // as an outage, and it would make ThePublishedSetSurvivesAnOutageOnceItHasBeenRead pass on a provider
-        // that swallows every failure.
+        // An empty fallback would publish a JWKS with no keys, which a relying party reads as "this issuer signs
+        // nothing" rather than as an outage
         var custodian = new Mock<IKeyCustodian>();
         custodian
             .Setup(c => c.GetKeyVersionsAsync("sign-key", It.IsAny<CancellationToken>()))
@@ -305,10 +320,8 @@ public class ExternalKeysProviderTests
     [Fact]
     public async Task AFailureThatWillNotClearStopsPublishingTheKey()
     {
-        // The direction where stale is unsafe. A permanent failure is an operator disabling a key or revoking
-        // this identity's read on it, so serving the previous set would keep publishing a key that was
-        // deliberately retired, keep offering it to sign with, and keep advertising an encryption key nothing
-        // can unwrap with - for the life of the process, since only a later success replaces the entry.
+        // Stale is unsafe here: a permanent failure means an operator retired the key or revoked read access, and
+        // only a later success would ever replace a remembered set
         using var rsa = RSA.Create(2048);
         var version = BareVersion(new RsaJsonWebKey().Apply(rsa.ExportParameters(false)));
         var custodian = new Mock<IKeyCustodian>();
@@ -331,8 +344,8 @@ public class ExternalKeysProviderTests
     [Fact]
     public async Task ASuccessfulReadReplacesWhatIsRemembered()
     {
-        // Without this row the provider could serve the remembered set on every call, freeze the key set at the
-        // first read, and publish nothing a rotation added - and every other row here would stay green.
+        // The remembered set is an outage fallback only: serving it on every call would hide the keys a rotation
+        // adds
         using var first = RSA.Create(2048);
         using var second = RSA.Create(2048);
         var rotated = false;
@@ -388,7 +401,6 @@ public class ExternalKeysProviderTests
     // A version with an unset creation time and no kid, standing for a single non-rotating custodian key.
     private static KeyVersion BareVersion(JsonWebKey publicKey) => new(publicKey, DateTimeOffset.MinValue);
 
-    // A version carrying the custodian-assigned kid and a creation time, for the produce-first ordering tests.
     private static KeyVersion VersionAt(string kid, DateTimeOffset createdAt)
     {
         using var rsa = RSA.Create(2048);

@@ -41,11 +41,9 @@ public partial class BackChannelLogoutNotifier(
     /// the notification has been successfully sent to the client's back-channel logout endpoint.</returns>
     public async Task NotifyClientAsync(TenantDefinition tenant, ClientInfo clientInfo, LogoutContext logoutContext)
     {
-        // Ensure the client supports back-channel logout
         if (clientInfo.BackChannelLogout == null)
             return;
 
-        // Create the logout token specific to the logout event and client
         var created = await logoutTokenService.CreateLogoutTokenAsync(tenant, clientInfo, logoutContext);
 
         // A client with no key its registered encryption algorithm can encrypt to cannot be sent a logout token it can
@@ -58,7 +56,6 @@ public partial class BackChannelLogoutNotifier(
 
         var logoutToken = created.GetSuccess();
 
-        // Send the logout token to the client's back-channel logout endpoint
         await logoutTokenSender.SendBackChannelLogoutAsync(clientInfo, logoutToken);
     }
 

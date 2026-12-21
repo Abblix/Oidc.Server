@@ -51,13 +51,8 @@ internal sealed class ProofValidator(
         string? accessToken = null,
         CancellationToken cancellationToken = default)
     {
-        // RFC 9449 section 7.1: a request MUST carry at most one DPoP header. ASP.NET Core's
-        // string FromHeader binder joins repeated header values with a comma. The DPoP
-        // proof is JWS compact serialization (RFC 7515 section 3.1), whose alphabet is
-        // base64url + '.' - no comma is permitted - so a comma in the proof string
-        // is unambiguous evidence that the client sent the header twice. Reject before
-        // the downstream JWS validator sees a string with 5 dot-separated parts (which
-        // it would route to the JWE branch and surface a category error).
+        // RFC 9449 section 7.1: at most one DPoP header. Repeated values are joined by a comma, which compact JWS
+        // (RFC 7515 section 3.1) cannot contain, so refuse before it parses as a JWE.
         if (proofJwt.Contains(','))
         {
             return new ProofError(
@@ -85,9 +80,8 @@ internal sealed class ProofValidator(
         var httpMethod = requestInfoProvider.RequestMethod;
         var requestUri = requestInfoProvider.RequestUri;
 
-        // The JWT validator verified the signature under the embedded 'jwk' and refused one carrying private
-        // material, which RFC 9449 section 4.3 lists as "The jwk JOSE Header Parameter does not contain a private
-        // key", so the header holds a public key on the success path.
+        // The validator verified the signature under the embedded jwk and refused private material (RFC 9449 section
+        // 4.3), so this is a public key.
         var jwk = jwt.Header.TryReadVerificationKey(out var embedded) && embedded is not null
             ? embedded
             : throw new InvalidOperationException(
@@ -100,15 +94,8 @@ internal sealed class ProofValidator(
         if (error != null)
             return error;
 
-        // The latest moment a same-iat replay could still pass the iat-window check is
-        // iat + tolerance; the replay-cache only needs to remember jti up to that point.
-        // TryAddAsync is single-call by contract - atomic-capable backends close the
-        // read-then-write race natively; the default IDistributedCache fallback retains
-        // the documented probabilistic guarantee accepted under RFC 9449 section 11.1.
-        // The jti is reserved as its digest under the proof's key, which section 11.1 offers against memory exhaustion:
-        // "a server that is tracking jti values should reject DPoP proof JWTs with unnecessarily large jti values or
-        // store only a hash thereof". It refuses no client, where a length limit would have to guess what every client
-        // generates.
+        // Kept until iat + tolerance, the last moment a same-iat replay passes. Reserved as a digest under the proof's
+        // key (RFC 9449 section 11.1): bounds memory without limiting the jti a client generates.
         var thumbprint = jwk.ComputeJwkThumbprintBase64Url();
         var fresh = await replayCache.TryReserveAsync(
             SingleUseTokenKey.DPoPProof(thumbprint, jwtId),
@@ -166,11 +153,8 @@ internal sealed class ProofValidator(
     {
         issuedAt = default;
 
-        // Read through the payload's own guarded reader rather than the accessor: the proof is
-        // validated without lifetime handling, so nothing before this line has touched the claim,
-        // and the accessor throws on a value it cannot read. A private list of the exceptions it
-        // throws is what stood here before, and the list was missing the one a number outside the
-        // representable range raises.
+        // The payload's guarded reader: with no lifetime check before this, nothing has read iat, and the accessor
+        // throws on an unreadable value.
         if (!payload.TryReadTimestamp(JwtClaimTypes.IssuedAt, out var iatNullable, out var whyUnreadable))
         {
             return new ProofError(ProofErrorReasons.IssuedAtInvalid, whyUnreadable);

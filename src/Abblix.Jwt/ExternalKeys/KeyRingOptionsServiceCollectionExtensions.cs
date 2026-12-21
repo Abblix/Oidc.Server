@@ -31,9 +31,8 @@ internal static class KeyRingOptionsServiceCollectionExtensions
             "once, and each of letters, digits, '-', '_' and '~' only: a partition's name goes in front of its " +
             "entries' ids in the store.")
 
-            // The ring needs somewhere to keep its keys, and a builder cannot force the call that supplies it.
-            // Checked at startup, because the ring resolves its store only when first asked for, and a container
-            // validating itself as it is built does not see that far
+            // Checked at startup: the ring resolves its store only on first use, which build-time container validation
+            // does not reach.
             .Validate<IServiceProvider>(
                 (_, serviceProvider) => serviceProvider.GetService<IKeyRingStore>() is not null,
                 $"The key ring needs an {nameof(IKeyRingStore)} to share the keys it mints, and none is registered. " +

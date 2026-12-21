@@ -17,10 +17,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A tenant's client's cross-client subject token exchange setting is bound by its name, and a number configuration
-/// binds whatever its value is refused at startup unless the enumeration names it.
-/// </summary>
+// Configuration binds any number to an enum, so a value the enumeration does not name is refused.
 public class CrossClientSubjectTokenExchangeCheckTests
 {
     private const string Issuer = "https://auth.example.com";
@@ -47,10 +44,8 @@ public class CrossClientSubjectTokenExchangeCheckTests
         Assert.Equal(starts, !refusals.Any());
     }
 
-    /// <summary>
-    /// A client exchanging tokens addressed to it starts only naming a location of its own, and none of its locations
-    /// may be the issuer, the audience of every access token whose request named no resource.
-    /// </summary>
+    // The issuer is the audience of every access token whose request named no resource, so it cannot
+    // be a location of a client.
     [Theory]
     [InlineData(CrossClientSubjectTokenExchange.AddressedToClient, new[] { "https://mcp.example.com/" }, true)]
     [InlineData(CrossClientSubjectTokenExchange.AddressedToClient, new string[0], false)]

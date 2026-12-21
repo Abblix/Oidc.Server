@@ -27,10 +27,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 
-/// <summary>
-/// Unit tests for <see cref="AuthorizationHandler"/> verifying request orchestration
-/// (fetch → validate → process) per OAuth 2.0/OIDC specifications.
-/// </summary>
 public class AuthorizationHandlerTests
 {
     private readonly Mock<IAuthorizationRequestFetcher> _fetcher;
@@ -84,12 +80,8 @@ public class AuthorizationHandlerTests
     private void SignedIn(params AuthSession[] sessions)
         => _sessions.Setup(s => s.GetAvailableAuthSessions()).Returns(sessions.ToAsyncEnumerable());
 
-    /// <summary>
-    /// RFC 9700 section 4.11.2: the server "MUST always authenticate the user first and, with the exception of the
-    /// silent authentication use case, prompt the user for credentials when needed, before redirecting the user". An
-    /// error bound for the client's redirect URI while nobody is signed in, or only somebody whose session a revocation
-    /// refuses, sends the end user to log in, carrying the request as it was fetched, and nothing is encoded.
-    /// </summary>
+    // RFC 9700 section 4.11.2: the server "MUST always authenticate the user first and, with the exception
+    // of the silent authentication use case, prompt the user for credentials when needed, before redirecting the user".
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -117,10 +109,8 @@ public class AuthorizationHandlerTests
             Times.Never);
     }
 
-    /// <summary>
-    /// The exceptions to the login first: a silent request, which may show no page, and an error with no redirect URI,
-    /// which the server answers itself. Both are answered at once, as an error.
-    /// </summary>
+    // A silent request may show no page, and an error with no redirect URI is the server's to answer,
+    // so neither owes a login first.
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
@@ -136,10 +126,6 @@ public class AuthorizationHandlerTests
         Assert.Equal(hasRedirectUri ? request.RedirectUri : null, error.RedirectUri);
     }
 
-    /// <summary>
-    /// The login is owed only before an error that is redirected: an error for a client whose redirect URIs are not
-    /// trusted is answered by the server at once, with nobody signed in, and nobody is asked who is.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_AnUntrustedClientsErrorWithoutAUser_IsAnsweredAtOnce()
     {
@@ -156,11 +142,8 @@ public class AuthorizationHandlerTests
         _sessions.Verify(s => s.GetAvailableAuthSessions(), Times.Never);
     }
 
-    /// <summary>
-    /// The trust in the client's redirect URIs is decided once per request, so the login owed before an error and the
-    /// error kept at the server rest on one verdict: a policy whose answer changes while the request is answered, as a
-    /// registration removed meanwhile changes it, cannot have the error skip the login and still be redirected.
-    /// </summary>
+    // Trust is decided once per request: a policy whose answer changed meanwhile must not let an error
+    // skip the login and still be redirected.
     [Fact]
     public async Task HandleAsync_AVerdictChangingDuringTheRequest_RedirectsNothingWithoutALogin()
     {
@@ -178,9 +161,6 @@ public class AuthorizationHandlerTests
         _redirectUriTrust.Verify(t => t.IsTrustedAsync(TestTenant.Matched, It.IsAny<ClientInfo>()), Times.Once);
     }
 
-    /// <summary>
-    /// A trusted or untrusted client's error answered with a session asks the policy once.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -198,9 +178,6 @@ public class AuthorizationHandlerTests
         _redirectUriTrust.Verify(t => t.IsTrustedAsync(TestTenant.Matched, It.IsAny<ClientInfo>()), Times.Once);
     }
 
-    /// <summary>
-    /// An error naming no client is not going to be redirected, so it owes no login either, with nobody signed in.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_AnErrorNamingNoClientWithoutAUser_IsAnsweredAtOnce()
     {
@@ -214,10 +191,7 @@ public class AuthorizationHandlerTests
         _sessions.Verify(s => s.GetAvailableAuthSessions(), Times.Never);
     }
 
-    /// <summary>
-    /// An error carrying a redirect URI but naming no client has no client whose redirect URIs could be trusted, so the
-    /// server answers it.
-    /// </summary>
+    // With no client there are no redirect URIs to trust, so the server answers the error itself.
     [Fact]
     public async Task HandleAsync_AnErrorNamingNoClient_StaysAtTheServer()
     {
@@ -241,12 +215,8 @@ public class AuthorizationHandlerTests
                     ErrorCodes.InvalidScope, "The scope is not allowed", redirectUri, ResponseModes.Query));
     }
 
-    /// <summary>
-    /// RFC 9700 section 4.11.2: the server "SHOULD only automatically redirect the user agent if it trusts the
-    /// redirection URI". An error for a client the policy does not trust, or for one no longer found, is answered by the
-    /// server without its redirect URI or a packed JWT, so the adapters answer it with status 400; a trusted client's
-    /// error is redirected as before.
-    /// </summary>
+    // RFC 9700 section 4.11.2: the server "SHOULD only automatically redirect the user agent if it
+    // trusts the redirection URI". A client the server cannot find is untrusted too.
     [Theory]
     [InlineData(true, true, true)]
     [InlineData(true, false, false)]
@@ -284,10 +254,7 @@ public class AuthorizationHandlerTests
         Assert.Equal(redirected ? "packed" : null, error.ResponseJwt);
     }
 
-    /// <summary>
-    /// A successful authorization follows the end user's consent to the client, so it reaches an untrusted client too,
-    /// and the policy is not asked.
-    /// </summary>
+    // A success follows the end user's consent to the client, so it reaches an untrusted client too.
     [Fact]
     public async Task HandleAsync_ASuccess_ReachesAnUntrustedClient()
     {
@@ -324,14 +291,9 @@ public class AuthorizationHandlerTests
         Scope = [Scopes.OpenId],
     };
 
-    /// <summary>
-    /// Verifies successful authorization flow: fetch → validate → process.
-    /// Tests happy path where all steps succeed.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_SuccessfulFlow_ShouldCallAllComponents()
     {
-        // Arrange
         var request = CreateRequest();
         var fetchedRequest = CreateRequest();
         var validationContext = new AuthorizationValidationContext(fetchedRequest)
@@ -355,24 +317,17 @@ public class AuthorizationHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, validRequest))
             .ReturnsAsync(processedResponse);
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.NotNull(result);
         _fetcher.Verify(f => f.FetchAsync(TestTenant.Matched, request, It.IsAny<IClientInfoProvider>()), Times.Once);
         _validator.Verify(v => v.ValidateAsync(TestTenant.Matched, fetchedRequest, It.IsAny<IClientInfoProvider>()), Times.Once);
         _processor.Verify(p => p.ProcessAsync(TestTenant.Matched, validRequest), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies fetch error handling.
-    /// Per OAuth 2.0, fetch errors (PAR, request object) should return error response.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_FetchError_ShouldReturnAuthorizationError()
     {
-        // Arrange
         var request = CreateRequest();
         var fetchError = new AuthorizationRequestValidationError(
             ErrorCodes.InvalidRequest,
@@ -384,10 +339,8 @@ public class AuthorizationHandlerTests
             .Setup(f => f.FetchAsync(TestTenant.Matched, request, It.IsAny<IClientInfoProvider>()))
             .ReturnsAsync((Result<AuthorizationRequest, AuthorizationRequestValidationError>)(fetchError));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         var error = Assert.IsType<AuthorizationError>(result);
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
         Assert.Equal("Failed to fetch request object", error.ErrorDescription);
@@ -396,14 +349,9 @@ public class AuthorizationHandlerTests
         _processor.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies validation error handling.
-    /// Per OAuth 2.0, validation errors should return error response.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ValidationError_ShouldReturnAuthorizationError()
     {
-        // Arrange
         var request = CreateRequest();
         var fetchedRequest = CreateRequest();
         var validationError = new AuthorizationRequestValidationError(
@@ -420,10 +368,8 @@ public class AuthorizationHandlerTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, fetchedRequest, It.IsAny<IClientInfoProvider>()))
             .ReturnsAsync((Result<ValidAuthorizationRequest, AuthorizationRequestValidationError>)(validationError));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         var error = Assert.IsType<AuthorizationError>(result);
         Assert.Equal(ErrorCodes.InvalidScope, error.Error);
         Assert.Equal("Invalid scope requested", error.ErrorDescription);
@@ -432,15 +378,10 @@ public class AuthorizationHandlerTests
         _processor.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies request passing from fetcher to validator.
-    /// Fetched request should be validated, not original request.
-    /// Critical for PAR and request object support.
-    /// </summary>
+    // PAR and request objects replace the parameters, so the fetched request is the one validated.
     [Fact]
     public async Task HandleAsync_ShouldPassFetchedRequestToValidator()
     {
-        // Arrange
         var originalRequest = CreateRequest();
         var fetchedRequest = new AuthorizationRequest
         {
@@ -471,24 +412,18 @@ public class AuthorizationHandlerTests
             .Setup(p => p.ProcessAsync(TestTenant.Matched, validRequest))
             .ReturnsAsync(processedResponse);
 
-        // Act
         await _handler.HandleAsync(SingleIssuer.Tenant, originalRequest);
 
-        // Assert
         _validator.Verify(v => v.ValidateAsync(
             TestTenant.Matched,
             It.Is<AuthorizationRequest>(r => r.State == "modified_state"),
             It.IsAny<IClientInfoProvider>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies error response includes error code.
-    /// Per OAuth 2.0, error responses MUST include error parameter.
-    /// </summary>
+    // RFC 6749 section 4.1.2.1: the error parameter is REQUIRED in an error response.
     [Fact]
     public async Task HandleAsync_OnError_ShouldIncludeErrorCode()
     {
-        // Arrange
         var request = CreateRequest();
         var fetchError = new AuthorizationRequestValidationError(
             ErrorCodes.UnauthorizedClient,
@@ -500,24 +435,17 @@ public class AuthorizationHandlerTests
             .Setup(f => f.FetchAsync(TestTenant.Matched, request, It.IsAny<IClientInfoProvider>()))
             .ReturnsAsync((Result<AuthorizationRequest, AuthorizationRequestValidationError>)(fetchError));
 
-        // Act
         var result = await _handler.HandleAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         var error = Assert.IsType<AuthorizationError>(result);
         Assert.NotNull(error.Error);
         Assert.NotEmpty(error.Error);
         Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
     }
 
-    /// <summary>
-    /// Verifies sequential execution: fetch before validate before process.
-    /// Tests that components are called in correct order.
-    /// </summary>
     [Fact]
     public async Task HandleAsync_ShouldCallComponentsInOrder()
     {
-        // Arrange
         var request = CreateRequest();
         var fetchedRequest = CreateRequest();
         var validationContext = new AuthorizationValidationContext(fetchedRequest)
@@ -555,10 +483,8 @@ public class AuthorizationHandlerTests
                 return processedResponse;
             });
 
-        // Act
         await _handler.HandleAsync(SingleIssuer.Tenant, request);
 
-        // Assert
         Assert.Equal(3, callOrder.Count);
         Assert.Equal("fetch", callOrder[0]);
         Assert.Equal("validate", callOrder[1]);

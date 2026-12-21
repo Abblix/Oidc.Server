@@ -16,10 +16,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests.Encryption;
 
-/// <summary>
-/// An inbound JWE that no key opens reaches the sender only as a refusal, so the server records it once, after every
-/// candidate key, without saying which key failed or why.
-/// </summary>
+// The sender sees only a refusal, so the server records an unopenable JWE once, after every candidate key.
 public class JweDecryptionLoggingTests
 {
     // Longer than the part of a value the log keeps, so the record shows it was cut.
@@ -58,11 +55,7 @@ public class JweDecryptionLoggingTests
         Assert.Equal("sender-key", entry.Value("KeyId")?.ToString());
     }
 
-    /// <summary>
-    /// The header is the sender's text: an algorithm this server does not register is not written, and a key
-    /// identifier reaches the record through <see cref="Sanitized"/>, cut short and without the line breaks that could
-    /// pose as another record.
-    /// </summary>
+    // Header values are the sender's text: a line break in one could pose as another log record.
     [Fact]
     public async Task SendersHeaderValues_ReachTheRecordOnlyInASafeForm()
     {
@@ -86,9 +79,6 @@ public class JweDecryptionLoggingTests
         Assert.True(recorded.Length < keyId.Length);
     }
 
-    /// <summary>
-    /// A token refused before any key is tried has nothing to say about keys, so it leaves no record here.
-    /// </summary>
     [Fact]
     public async Task TokenRefusedBeforeTheKeys_IsNotRecorded()
     {
@@ -118,9 +108,6 @@ public class JweDecryptionLoggingTests
         Assert.Equal(LogLevel.Warning, entry.Level);
     }
 
-    /// <summary>
-    /// A key the token names that declares another algorithm is recorded as such, not as a key missing here.
-    /// </summary>
     [Fact]
     public async Task TokenWhoseKeyDeclaresAnotherAlgorithm_IsRecordedAsSuch()
     {
@@ -138,11 +125,6 @@ public class JweDecryptionLoggingTests
         Assert.Equal(1, entry.Value("KeyCount"));
     }
 
-    /// <summary>
-    /// A key declaring no algorithm is a candidate only for an algorithm its material performs: an RSA key the token
-    /// names is not tried for an AES key wrap, and is recorded as a key for another algorithm, as discovery leaves
-    /// that algorithm out for it.
-    /// </summary>
     [Fact]
     public async Task TokenWhoseUndeclaredKeyIsOfAnotherType_IsRecordedAsAKeyForAnotherAlgorithm()
     {

@@ -19,10 +19,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.EndSession.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="ClientValidator"/> verifying client validation
-/// for end-session requests per OIDC Session Management specification.
-/// </summary>
 public class ClientValidatorTests
 {
     private readonly Mock<ILogger<ClientValidator>> _logger;
@@ -50,31 +46,19 @@ public class ClientValidatorTests
         return context;
     }
 
-    /// <summary>
-    /// Verifies successful validation when no client ID provided.
-    /// Per OIDC Session Management, client ID is optional.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithoutClientId_ShouldSucceed()
     {
-        // Arrange
         var context = CreateContext(clientId: null);
 
-        // Act
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(error);
     }
 
-    /// <summary>
-    /// Verifies successful validation with valid client ID.
-    /// Client must be found in the client info provider.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithValidClientId_ShouldSucceed()
     {
-        // Arrange
         var context = CreateContext();
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
 
@@ -82,45 +66,31 @@ public class ClientValidatorTests
             .Setup(p => p.FindClientAsync(TestTenant.Matched, TestConstants.DefaultClientId))
             .ReturnsAsync(clientInfo);
 
-        // Act
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(error);
         Assert.Same(clientInfo, context.ClientInfo);
     }
 
-    /// <summary>
-    /// Verifies error when client not found.
-    /// Per OIDC, unknown clients should be rejected.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithUnknownClient_ShouldReturnError()
     {
-        // Arrange
         var context = CreateContext("unknown_client");
 
         _clientInfoProvider
             .Setup(p => p.FindClientAsync(TestTenant.Matched, "unknown_client"))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(error);
         Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
         Assert.Contains("not authorized", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies client info is set in context when client found.
-    /// Downstream validators need access to client info.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_OnSuccess_ShouldSetClientInfoInContext()
     {
-        // Arrange
         var context = CreateContext("client_456");
         var clientInfo = new ClientInfo("client_456");
 
@@ -128,38 +98,24 @@ public class ClientValidatorTests
             .Setup(p => p.FindClientAsync(TestTenant.Matched, "client_456"))
             .ReturnsAsync(clientInfo);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Same(clientInfo, context.ClientInfo);
     }
 
-    /// <summary>
-    /// Verifies empty client ID is treated as no client ID.
-    /// Empty string should be considered as not having a value.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithEmptyClientId_ShouldSucceed()
     {
-        // Arrange
         var context = CreateContext("");
 
-        // Act
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(error);
     }
 
-    /// <summary>
-    /// Verifies client info provider is called with correct client ID.
-    /// Tests data flow from context to provider.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldCallClientInfoProviderWithClientId()
     {
-        // Arrange
         var context = CreateContext("specific_client_789");
         var clientInfo = new ClientInfo("specific_client_789");
 
@@ -167,59 +123,38 @@ public class ClientValidatorTests
             .Setup(p => p.FindClientAsync(TestTenant.Matched, "specific_client_789"))
             .ReturnsAsync(clientInfo);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         _clientInfoProvider.Verify(p => p.FindClientAsync(TestTenant.Matched, "specific_client_789"), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies client info provider is not called when no client ID.
-    /// Optimization: skip lookup when not needed.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithoutClientId_ShouldNotCallClientInfoProvider()
     {
-        // Arrange
         var context = CreateContext(clientId: null);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         _clientInfoProvider.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies client info is not set when client not found.
-    /// Context should remain unchanged on error.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WhenClientNotFound_ShouldNotSetClientInfo()
     {
-        // Arrange
         var context = CreateContext("unknown_client");
 
         _clientInfoProvider
             .Setup(p => p.FindClientAsync(TestTenant.Matched, "unknown_client"))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(context.ClientInfo);
     }
 
-    /// <summary>
-    /// Verifies case-sensitive client ID matching.
-    /// Per OAuth 2.0, client IDs are case-sensitive.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldMatchClientIdCaseSensitive()
     {
-        // Arrange
         var context = CreateContext(TestConstants.DefaultClientId);
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
 
@@ -227,10 +162,8 @@ public class ClientValidatorTests
             .Setup(p => p.FindClientAsync(TestTenant.Matched, TestConstants.DefaultClientId))
             .ReturnsAsync(clientInfo);
 
-        // Act
         var error = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(error);
         _clientInfoProvider.Verify(p => p.FindClientAsync(TestTenant.Matched, TestConstants.DefaultClientId), Times.Once);
     }

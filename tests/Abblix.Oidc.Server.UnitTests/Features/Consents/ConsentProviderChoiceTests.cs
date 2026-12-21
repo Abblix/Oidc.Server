@@ -20,11 +20,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Consents;
 
-/// <summary>
-/// The host chooses how end-user consent is obtained, and a host that chose nothing does not start: the server
-/// grants nothing it was not told to. The server is registered whole, as a host registers it, so a default provider
-/// put back anywhere in its registration fails these tests.
-/// </summary>
+// The whole server is registered, so a default provider put back anywhere in it fails these tests.
 public class ConsentProviderChoiceTests
 {
 	private const string Server = "server";
@@ -81,9 +77,6 @@ public class ConsentProviderChoiceTests
 		Assert.Contains(nameof(ConsentsServiceCollectionExtensions.AddConsentGrantedForEveryClient), failure);
 	}
 
-	/// <summary>
-	/// A container that cannot say whether a provider is registered is not refused on a question it cannot be asked.
-	/// </summary>
 	[Fact]
 	public void AContainerThatCannotAnswer_IsNotRefused()
 	{
@@ -111,10 +104,6 @@ public class ConsentProviderChoiceTests
 		Assert.IsType<NullConsentService>(provider.GetRequiredService<IUserConsentsProvider>());
 	}
 
-	/// <summary>
-	/// A host's own provider, registered with <c>Add*</c>, is found whether it is registered before or after the
-	/// server's registration, and wins over granting everything whichever of the two comes first.
-	/// </summary>
 	[Theory]
 	[InlineData(Server, HostProvider)]
 	[InlineData(HostProvider, Server)]

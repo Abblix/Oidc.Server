@@ -39,10 +39,8 @@ public class RequestObjectFetchAdapter(
         ClientInfo client,
         BackChannelAuthenticationRequest request)
     {
-        // FAPI-CIBA section 5.2.2: the server "shall require Backchannel Authentication Endpoint requests to be signed
-        // as described in [CIBA] 7.1.1". Judged on the request as received: once fetched under strict processing, the
-        // request object's parameters are bound onto a fresh model, which carries no request parameter either way.
-        // CIBA Core 1.0 section 13: invalid_request, "The request is missing a required parameter"
+        // FAPI-CIBA section 5.2.2 requires signed requests, judged as received, since strict processing drops
+        // `request`. CIBA Core 1.0 section 13: invalid_request.
         if (!request.Request.HasValue() &&
             SecurityProfileRequirements.For(tenant, client).RequireSignedBackChannelAuthenticationRequest)
         {
@@ -58,10 +56,7 @@ public class RequestObjectFetchAdapter(
             token => SignedAuthenticationRequestRules.WhyRefused(
                 token, tenant, jwtAlgorithms.BackChannelAuthenticationRequestSigningAlgValuesSupported));
 
-        // CIBA Core 1.0 section 13: the error is "A single ASCII error code from one present in the list below", which
-        // does not hold invalid_request_object, and lists invalid_request for a request that "includes an invalid
-        // parameter value ... or is otherwise malformed", which a request parameter carrying an unacceptable signed
-        // authentication request is
+        // CIBA Core 1.0 section 13 has no invalid_request_object, so an unacceptable signed request is invalid_request.
         return result.MapFailure(error => new OidcError(ErrorCodes.InvalidRequest, error.ErrorDescription));
     }
 }

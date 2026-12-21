@@ -25,10 +25,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Filters;
 
-/// <summary>
-/// Every controller of the package carries its entry requirements and the wait for the tenants still being loaded
-/// itself, so they reach this library's endpoints through its own controllers and no host's.
-/// </summary>
+// Carried by the package's own controllers, so the requirements reach no endpoint of the host's.
 public class EntryRequirementsTests
 {
     [Fact]
@@ -48,10 +45,6 @@ public class EntryRequirementsTests
         });
     }
 
-    /// <summary>
-    /// A request over plain HTTP is sent to https, as <see cref="RequireHttpsAttribute"/> sends it, unless the server
-    /// lets an http issuer through and the issuer of the request's tenant is one.
-    /// </summary>
     [Theory]
     [InlineData(true, "http://localhost", false)]
     [InlineData(false, "http://localhost", true)]
@@ -82,10 +75,7 @@ public class EntryRequirementsTests
             Assert.Null(context.Result);
     }
 
-    /// <summary>
-    /// A request reaching no tenant has no issuer to ask, so it keeps the HTTPS requirement rather than failing on the
-    /// question; the tenant requirement then refuses it.
-    /// </summary>
+    // A request reaching no tenant has no issuer to ask, so it keeps the HTTPS requirement.
     [Fact]
     public void TheHttpsRequirement_StandsForARequestReachingNoTenant()
     {
@@ -106,10 +96,6 @@ public class EntryRequirementsTests
         Assert.IsType<RedirectResult>(context.Result);
     }
 
-    /// <summary>
-    /// Under multi-tenancy the issuer is the one the request's tenant declares, so a tenant declared on http is served
-    /// over http and one declared on https is not.
-    /// </summary>
     [Theory]
     [InlineData("http://localhost/tenants/acme", false)]
     [InlineData("https://localhost/tenants/acme", true)]
@@ -136,10 +122,6 @@ public class EntryRequirementsTests
             Assert.Null(context.Result);
     }
 
-    /// <summary>
-    /// A request resolved to no tenant is answered 404 before the action runs; one resolved to a tenant is let
-    /// through.
-    /// </summary>
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -170,10 +152,6 @@ public class EntryRequirementsTests
             Assert.Null(context.Result);
     }
 
-    /// <summary>
-    /// On a server serving its one tenant without tenant resolution, the filter ahead of the HTTPS requirement waits
-    /// while the tenants are still being loaded, and afterwards the request reaches the tenant and is let through.
-    /// </summary>
     [Fact]
     public async Task TheLoadFilter_WaitsForTheTenantsStillBeingLoaded()
     {
@@ -205,9 +183,6 @@ public class EntryRequirementsTests
         Assert.Equal("acme", TenantRequirement.CurrentTenant(httpContext)?.Tenant.Id);
     }
 
-    /// <summary>
-    /// A preparation of the tenants that holds their load open until the test releases it.
-    /// </summary>
     private sealed class HeldPreparation : ITenantOpening
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

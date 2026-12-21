@@ -34,20 +34,8 @@ public static class ClientAuthenticationServiceCollectionExtensions
     /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
     public static IServiceCollection AddClientAuthentication(this IServiceCollection services)
     {
-        // Deliberate design: client authentication is a try-each composite, NOT keyed-name DI
-        // by token_endpoint_auth_method. Unlike the keyed-DI extension points in this codebase
-        // (signers by alg, RAR validators by type, crit handlers by name), the auth method is
-        // NOT a discriminator carried in the incoming token request - it is the client's
-        // registered metadata. The request only presents credentials whose FORM implies the
-        // method (Basic header, body secret, mTLS certificate, client_assertion JWT), and
-        // client_id itself is extracted method-specifically (decoded from the Base64 Basic
-        // header vs read from the body vs taken from the assertion's sub). Keying on the method
-        // would require first detecting the credential form to derive it - which is exactly what
-        // each authenticator's TryAuthenticateClientAsync already does - so keyed dispatch would
-        // be circular and strictly more complex. Each authenticator self-selects by inspecting
-        // the request for its own credential shape; the composite returns the first match, after refusing a request
-        // in which credentials are presented in more than one place (RFC 6749 section 2.3), and where one is
-        // presented asks only the authenticators reading it, so none never serves a request carrying a credential.
+        // A try-each composite, not keyed DI: the method is registration, not in the request, so each authenticator
+        // picks its own credential form. More than one credential is refused (RFC 6749 section 2.3).
         services.TryAddEnumerable([
             ServiceDescriptor.Singleton<IClientAuthenticator, NoneClientAuthenticator>(),
             ServiceDescriptor.Singleton<IClientAuthenticator, ClientSecretPostAuthenticator>(),
@@ -60,9 +48,7 @@ public static class ClientAuthenticationServiceCollectionExtensions
             ServiceDescriptor.Singleton<IClientAuthenticator, TlsMetadataClientAuthenticator>()
         ]);
 
-        // JWT assertion authenticators (client_secret_jwt / private_key_jwt) record assertion jti
-        // values in the replay cache; called defensively so deployments that never call AddDPoP
-        // or enable JWT Bearer still resolve the dependency.
+        // Assertion authenticators record jti values, so replay prevention is added even without DPoP or JWT Bearer.
         services.AddReplayPrevention();
 
         services.Compose<IClientAuthenticator, CompositeClientAuthenticator>();
@@ -84,9 +70,7 @@ public static class ClientAuthenticationServiceCollectionExtensions
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, CallerRateLimitOptionsValidator>());
 
-        // Throttling outermost, so a source that has spent its budget of failures is refused before anything below
-        // it looks at the credential - which for a signed assertion means before a signature is verified - the
-        // stage's span included.
+        // Throttling outermost, so a source over its failure budget is refused before any signature is verified.
         return services
             .AddTelemetryDecorator<IClientAuthenticator, ObservedClientAuthenticator>()
             .Decorate<IClientAuthenticator, ThrottledClientAuthenticator>();

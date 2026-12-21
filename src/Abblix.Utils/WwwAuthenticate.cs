@@ -78,40 +78,8 @@ public static class WwwAuthenticate
 
             builder.Append(first ? " " : ", ").Append(name).Append("=\"");
 
-            // RFC 9110 Section 5.6.4 gives the grammar this writes into:
-            //
-            //   qdtext      = HTAB / SP / %x21 / %x23-5B / %x5D-7E / obs-text
-            //   quoted-pair = "\" ( HTAB / SP / VCHAR / obs-text )
-            //
-            // So a character is emitted as it stands when it is qdtext, and behind a backslash when it
-            // is DQUOTE or the backslash itself - the only two the section leaves no other way to
-            // carry, which is why it permits a quoted-pair for them and asks a sender not to generate
-            // one anywhere else. HTAB is qdtext and needs neither: an earlier version of this replaced
-            // every control character and altered a legal value, with a row pinning that as correct.
-            //
-            // The obs-text test is written over UTF-16 code units while the rule is over octets
-            // (%x80-FF), and it holds under either header encoder, for different reasons. Under UTF-8
-            // every byte of a multi-byte character lands inside that range. Under Latin-1, U+0080 to
-            // U+00FF go out as themselves, which IS obs-text - measured, not assumed - and only a
-            // character above U+00FF is substituted, by a best-fit mapping that yields a letter as
-            // readily as a question mark. A surrogate pair passes the condition whole; what reaches the
-            // wire is the encoder's business rather than this method's.
-            //
-            // CR and LF cannot arrive that way under any of them - swept, no code point best-fits onto
-            // either. DQUOTE CAN: Latin-1 maps six characters (U+02BA, U+030E, the three curly quotes
-            // and U+FF02) onto 0x22, so a host that configures a lossy response-header encoder can have
-            // one of them close the quoted-string this method carefully escaped. That is not a defect
-            // here - refusing obs-text to pre-empt it would break the grammar this whole loop follows,
-            // and it is the host's encoder that manufactures the byte - but it is the reason the safety
-            // sentence stops at CR and LF. An earlier draft said "nothing can become CR, LF or DQUOTE",
-            // which was true of a surrogate half and false once promoted to everything emitted.
-            //
-            // Anything else is replaced rather than emitted, because it has no place in the grammar and
-            // CR or LF would end the header field outright. The comment here used to say such a value
-            // was "rejected upstream"; measured, it was not - this method emitted a raw CRLF, and the
-            // only thing between that and a split response was the HTTP server refusing the header,
-            // which is a fault rather than a refusal. Values reaching here are not always ours: an
-            // error description can quote what a client put in a token.
+            // RFC 9110 section 5.6.4: only DQUOTE and backslash are escaped, HTAB kept, other controls replaced, as CR/LF
+            // would split the header. A host's lossy Latin-1 encoder can still best-fit a character into a DQUOTE.
             foreach (var c in value)
             {
                 if (c is '"' or '\\')

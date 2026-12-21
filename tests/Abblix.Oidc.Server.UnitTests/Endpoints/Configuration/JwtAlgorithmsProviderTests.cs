@@ -19,12 +19,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Configuration;
 
-/// <summary>
-/// Unit tests for <see cref="JwtAlgorithmsProvider"/>. The provider proxies creator/validator
-/// algorithm sets unchanged for the existing pair (id-token / userinfo signing); the new
-/// <see cref="JwtAlgorithmsProvider.DpopSigningAlgorithmsSupported"/> property intersects the
-/// validator side with the static <see cref="DPoPAlgorithms.Allowed"/> whitelist (RFC 9449 section 5.1).
-/// </summary>
 public class JwtAlgorithmsProviderTests
 {
     private readonly Mock<IJsonWebTokenCreator> _creator = new(MockBehavior.Strict);
@@ -46,7 +40,6 @@ public class JwtAlgorithmsProviderTests
     [Fact]
     public void DpopSigningAlgorithmsSupported_ValidatorReturnsFullWhitelist_ReturnsFullWhitelist()
     {
-        // Order-independent: assert set equality.
         _validator.Setup(v => v.SigningAlgorithmsSupported).Returns(DPoPAlgorithms.Allowed);
 
         var result = CreateProvider().DpopSigningAlgorithmsSupported.ToArray();
@@ -112,13 +105,6 @@ public class JwtAlgorithmsProviderTests
         Assert.Equal(signing, result);
     }
 
-    /// <summary>
-    /// OIDC Core section 10.1: HS* signatures key on the client_secret, which this server stores only as
-    /// a hash - so HMAC algorithms must not be advertised on any client-addressed response-signing
-    /// list, even when the JWT layer has HMAC signers registered. Previously the full signer set
-    /// (HS* included) leaked into discovery, a client could register HS256 via DCR, and the first
-    /// issued id_token failed with a server error at signing-key lookup.
-    /// </summary>
     [Fact]
     public void ClientAddressedSigningLists_ExcludeHmacAlgorithms()
     {
@@ -135,10 +121,7 @@ public class JwtAlgorithmsProviderTests
         Assert.Equal(expected, provider.IntrospectionSigningAlgValuesSupported.ToArray());
     }
 
-    /// <summary>
-    /// A JWT this server sends a client is encrypted by the creator, so the lists registration and discovery judge such
-    /// a JWT by are the creator's, never the decrypting validator's (left unset here, a strict mock refusing a read).
-    /// </summary>
+    // The creator encrypts JWTs sent to a client, so registration and discovery judge them by the creator's lists.
     [Fact]
     public void ClientAddressedEncryptionLists_ForwardTheCreatorsAlgorithms()
     {
@@ -156,12 +139,8 @@ public class JwtAlgorithmsProviderTests
         Assert.Equal(contentEncryption, provider.IntrospectionEncryptionEncValuesSupported.ToArray());
     }
 
-    /// <summary>
-    /// A JWT this server encrypts to a client under a symmetric algorithm uses the key OpenID Connect Core 1.0 section
-    /// 10.2 derives from the client secret, which it defines "for the AES key wrapping or direct encryption algorithm
-    /// used" alone. A password-based algorithm has no such key, so registration refuses it for every client, and the
-    /// JWT authorization and introspection response lists leave it out; AES key wrapping and dir stay.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 10.2 derives a key from the client secret only for AES key wrapping and dir,
+    // so a password-based algorithm serves no client.
     [Fact]
     public void ClientAddressedEncryptionAlgValues_LeaveOutAlgorithmsNoClientKeyServes()
     {
@@ -183,10 +162,7 @@ public class JwtAlgorithmsProviderTests
         Assert.Equal(served, CreateProvider().IntrospectionEncryptionAlgValuesSupported.ToArray());
     }
 
-    /// <summary>
-    /// RFC 8414 section 2 / OIDC Discovery 1.0 section 3: token_endpoint_auth_signing_alg_values_supported MUST
-    /// NOT contain "none". HS* stay because client_secret_jwt keys on the client secret.
-    /// </summary>
+    // RFC 8414 section 2 and OIDC Discovery 1.0 section 3 forbid "none" here, and HS* stay for client_secret_jwt.
     [Fact]
     public void TokenEndpointAuthSigningAlgValuesSupported_ExcludesNone_KeepsHmac()
     {
@@ -200,10 +176,7 @@ public class JwtAlgorithmsProviderTests
         Assert.Contains(SigningAlgorithms.HS256, result);
     }
 
-    /// <summary>
-    /// CIBA Core section 7.1.1 requires an asymmetric signature, so
-    /// backchannel_authentication_request_signing_alg_values_supported excludes "none" and every HS*.
-    /// </summary>
+    // CIBA Core section 7.1.1 requires an asymmetric signature, so "none" and every HS* are excluded.
     [Fact]
     public void BackChannelAuthenticationRequestSigningAlgValuesSupported_ExcludesNoneAndHmac()
     {

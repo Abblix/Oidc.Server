@@ -26,10 +26,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// The keys a client_secret_jwt assertion is verified with: each derived from one of the client's secrets, read from
-/// its value or decrypted from the copy a registered client keeps, for the HS algorithms its length keys.
-/// </summary>
 public class ClientSecretJwtKeyTests
 {
     private const string ClientId = "client-a";
@@ -40,10 +36,7 @@ public class ClientSecretJwtKeyTests
 
     private static readonly byte[] Encrypted = [1, 2, 3];
 
-    /// <summary>
-    /// RFC 7518 section 3.2: "A key of the same size as the hash output (for instance, 256 bits for "HS256") or larger
-    /// MUST be used with this algorithm". A secret of 32 octets keys HS256 alone; one of 64 keys all three.
-    /// </summary>
+    // RFC 7518 section 3.2: an HMAC key is at least as long as its hash output, so 32 octets key HS256 alone
     [Theory]
     [InlineData(ShortSecret, new[] { SigningAlgorithms.HS256 })]
     [InlineData(LongSecret, new[] { SigningAlgorithms.HS256, SigningAlgorithms.HS384, SigningAlgorithms.HS512 })]
@@ -61,9 +54,6 @@ public class ClientSecretJwtKeyTests
         Assert.Equal(algorithms, derived);
     }
 
-    /// <summary>
-    /// An assertion signed with the client's secret under an algorithm its length keys authenticates the client.
-    /// </summary>
     [Theory]
     [InlineData(ShortSecret, SigningAlgorithms.HS256, true)]
     [InlineData(LongSecret, SigningAlgorithms.HS384, true)]
@@ -79,10 +69,6 @@ public class ClientSecretJwtKeyTests
         Assert.Equal(accepted, await AuthenticatesAsync(client, secret, algorithm, Mock.Of<IClientSecretEncryptor>()));
     }
 
-    /// <summary>
-    /// A client registered dynamically keeps its secret encrypted alone, and its assertion is verified with the
-    /// secret decrypted; once the tenant's key no longer opens it, the client is refused.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -101,10 +87,6 @@ public class ClientSecretJwtKeyTests
         Assert.Equal(decrypts, await AuthenticatesAsync(client, LongSecret, SigningAlgorithms.HS256, encryptor.Object));
     }
 
-    /// <summary>
-    /// Only a client_secret_jwt client has its secret decrypted: one registered for another method is verified
-    /// against the hash, so its encrypted copy keys no assertion.
-    /// </summary>
     [Fact]
     public async Task AClientOfAnotherMethodHasNoSecretDecrypted()
     {

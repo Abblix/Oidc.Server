@@ -13,15 +13,8 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Recording where a transmitter's keys are, from the document the transmitter published.
-/// </summary>
-/// <remarks>
-/// What this replaces is a receiver copying the pair out by hand, and both mistakes that copy
-/// invites end in the same place - resolution falling through to the well-known convention, which
-/// for a transmitter is very likely not its key set, so a signature stops verifying and reads as
-/// forgery rather than as wiring.
-/// </remarks>
+// A missing or mistyped entry falls back to the well-known convention, likely not the transmitter's key set,
+// so a signature stops verifying and reads as forgery rather than wiring.
 public class JwksKeyResolutionOptionsExtensionsTests
 {
     private const string Issuer = "https://transmitter.example.com";
@@ -29,7 +22,6 @@ public class JwksKeyResolutionOptionsExtensionsTests
     private static TransmitterConfiguration Document(Uri? jwksUri, string issuer = Issuer)
         => new() { Issuer = issuer, JwksUri = jwksUri };
 
-    /// <summary>The advertised address answers for the advertised issuer.</summary>
     [Fact]
     public void TheAdvertisedPair_IsWhatResolutionUses()
     {
@@ -41,15 +33,8 @@ public class JwksKeyResolutionOptionsExtensionsTests
         Assert.Equal(advertised, options.JwksUris[Issuer]);
     }
 
-    /// <summary>
-    ///     A document without "jwks_uri" is refused, and the refusal names the transmitter.
-    /// </summary>
-    /// <remarks>
-    ///     SSF 1.0 Section 7.1 leaves the field out of the REQUIRED set, so a receiver taking it on
-    ///     faith is writing null into a map of addresses. Every SET is signed, which makes such a
-    ///     transmitter unverifiable outright - so this is a wiring failure to act on, not a case to
-    ///     carry on past. The issuer is in the message because a receiver may hold several.
-    /// </remarks>
+    // SSF 1.0 Section 7.1 does not make jwks_uri REQUIRED, yet without it signed SETs cannot be verified.
+    // The message names the issuer because a receiver may hold several.
     [Fact]
     public void ADocumentWithoutAKeySet_IsRefused_AndNamesTheTransmitter()
     {
@@ -66,11 +51,6 @@ public class JwksKeyResolutionOptionsExtensionsTests
         Assert.Empty(options.JwksUris);
     }
 
-    /// <summary>Several transmitters are several calls, and none displaces another.</summary>
-    /// <remarks>
-    /// The property the whole additive shape exists for: two receivers, each learning its own
-    /// transmitter, is the ordinary case rather than an exotic one.
-    /// </remarks>
     [Fact]
     public void SeveralTransmitters_DoNotDisplaceEachOther()
     {
@@ -86,15 +66,8 @@ public class JwksKeyResolutionOptionsExtensionsTests
         Assert.Equal(theirs, options.JwksUris[other]);
     }
 
-    /// <summary>
-    ///     A trailing slash on the advertised issuer does not hide the entry from the events.
-    /// </summary>
-    /// <remarks>
-    ///     The transmitter writes its own "iss" and its own issuer identifier, and SSF 1.0 Section
-    ///     7.1 requires them identical - but a document served with the slash and tokens issued
-    ///     without it is a real shape, and a lookup that missed would not fail: it would fall
-    ///     through to the convention.
-    /// </remarks>
+    // SSF 1.0 Section 7.1 requires identical issuers, but a document may carry a slash its tokens lack; a
+    // missed lookup would silently fall back to the convention.
     [Fact]
     public void ATrailingSlashOnTheDocument_DoesNotHideTheEntry()
     {

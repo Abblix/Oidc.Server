@@ -62,11 +62,8 @@ public class PushedAuthorizationHandler(
         Model.AuthorizationRequest authorizationRequest,
         Model.ClientRequest clientRequest)
     {
-        // RFC 9126 section 2.1: "The authorization server MUST process the request as follows: 1. Authenticate the client
-        // in the same way as at the token endpoint". Done before the request object is read, so the object is held to
-        // the authenticated client's security profile before any layer of it is decrypted. Section 2.3 answers errors as
-        // RFC 6749 section 5.2 does, which names a request that "includes multiple credentials, utilizes more than one
-        // mechanism for authenticating the client" an invalid_request, decided before the authenticator
+        // RFC 9126 section 2.1: authenticate before reading the object, which is then held to the client's profile
+        // before any decryption. Two credentials are invalid_request (RFC 6749 section 5.2), decided first.
         if (clientRequest.HasMoreThanOneAuthorizationHeader)
             return new AuthorizationError(
                 authorizationRequest,
@@ -111,11 +108,8 @@ public class PushedAuthorizationHandler(
                 ErrorFactory.InvalidRequest("The pushed authorization request must be bound to the client that posted it"));
         }
 
-        // RFC 9126 section 3: "Request parameters required by a given client authentication method are included in the
-        // "application/x-www-form-urlencoded" request directly and are the only parameters other than "request" in the
-        // form body". A client whose authentication method carries no client_id in the form sends the object alone, so
-        // the client it authenticated as is the one the object is read for. A form of plain parameters has no such
-        // exemption: section 2.1 has client_id "similarly required in a pushed authorization request"
+        // RFC 9126 section 3: a method carrying no client_id in the form sends `request` alone, so the object is read
+        // for the authenticated client; plain parameters still require client_id (section 2.1).
         var fetchResult = await fetcher.FetchAsync(
             tenant,
             authorizationRequest is { Request: not null, ClientId: null }

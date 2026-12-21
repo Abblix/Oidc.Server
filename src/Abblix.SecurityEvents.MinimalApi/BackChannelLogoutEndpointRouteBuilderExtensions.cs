@@ -61,10 +61,8 @@ public static class BackChannelLogoutEndpointRouteBuilderExtensions
             { StatusCode: var statusCode } => Results.StatusCode((int)statusCode),
         };
 
-        // "The RP's response SHOULD include the Cache-Control HTTP response header field with a
-        // no-store value" (Section 2.8). Set on the refusal as well as the success: a cached 400
-        // would keep answering for a token that was only invalid the first time, which is exactly
-        // the interference the header exists to prevent.
+        // Back-Channel Logout section 2.8 asks Cache-Control: no-store; on refusals too, or a cached 400 keeps
+        // answering for a token invalid only once.
         return httpResult.WithHeaders(
             headers => headers.CacheControl = CacheControlHeaderValue.NoStoreString);
     }

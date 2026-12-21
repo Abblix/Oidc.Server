@@ -64,22 +64,12 @@ internal partial class SecurityProfileClientAuthenticator(
         if (!result.TryGetSuccess(out var clientInfo))
             return result;
 
-        // The raw value, because the question below is whether this server DEFINES it - not what
-        // it demands. What the client is held to comes from the combination further down, which
-        // takes the tenant's demands as a floor; this read must not, or an undefined value the
-        // client set would be hidden behind a defined default of the tenant.
+        // The raw value: the question is whether the server DEFINES it, and combining it with the tenant's floor would
+        // hide an undefined client value behind a defined default.
         var profile = SecurityProfileRequirements.ProfileNamedFor(tenant, clientInfo);
 
-        // Said where a client is met after proving who it is. The value cannot be interpreted, so
-        // the client is held to every control this server can demand - and without this line the
-        // operator sees only the consequence: refusals citing requirements no configuration of
-        // theirs sets. It does not refuse; whether such a client can work is answered by the
-        // requirements below, like any other.
-        //
-        // It covers the endpoints that authenticate a client and no others. The authorization
-        // endpoint reads the same stored client by id and could say the same thing, but nothing
-        // there presents a credential, so a client whose only traffic is /authorize is named
-        // nowhere today.
+        // An undefined value holds the client to every control, and this line tells the operator why. The
+        // authorization endpoint authenticates nobody and says nothing.
         if (!Enum.IsDefined(profile))
         {
             LogProfileIsNotOneThisServerDefines(clientInfo.ClientId, (int)profile);
@@ -115,9 +105,7 @@ internal partial class SecurityProfileClientAuthenticator(
         if (violations.Count == 0)
             return clientInfo;
 
-        // Two wordings rather than one with an absent value in it: the generator renders a null as
-        // "(null)", which names the shape of a field where the sentence is about a client, and a
-        // sentinel string would put prose where a consumer expects a value it can query.
+        // Two wordings, since a null renders as "(null)" and a sentinel string is no value to query.
         if (clientInfo.SecurityProfile is { } named)
             LogRegistrationCannotSatisfyProfile(
                 clientInfo.ClientId, named, tenant.DefaultSecurityProfile, violations);

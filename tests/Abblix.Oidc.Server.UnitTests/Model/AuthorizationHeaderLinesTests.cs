@@ -12,11 +12,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Model;
 
-/// <summary>
-/// The credentials a request carries are read from its Authorization field only when the field arrives on one line:
-/// the field is not a list (RFC 9110 sections 11.6.2 and 5.3), so more than one line names no credentials and is
-/// reported as such for the endpoint to refuse.
-/// </summary>
+// RFC 9110 sections 11.6.2 and 5.3: Authorization is not a list field, so more than one line names no credentials
 public class AuthorizationHeaderLinesTests
 {
     [Fact]
@@ -29,10 +25,7 @@ public class AuthorizationHeaderLinesTests
         Assert.False(request.HasMoreThanOneAuthorizationHeader);
     }
 
-    /// <summary>
-    /// What the credentials grammar rejects is narrower than it looks: a scheme is any token, so a phrase parses as
-    /// a scheme with the rest as its parameter. What fails is an empty value, or a first token that is not a token.
-    /// </summary>
+    // A scheme is any token, so a phrase parses; only an empty value or a first token that is not a token fails
     [Theory]
     [InlineData("")]
     [InlineData("   ")]

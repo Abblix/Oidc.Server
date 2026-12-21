@@ -310,7 +310,6 @@ public static class ServiceCollectionExtensions
         where TService : class
         where TSource : class
     {
-        // Find the most recent keyed registration of TSource
         var source = services.LastOrDefault(s =>
             (s.ServiceType == typeof(TSource) || s.ImplementationType == typeof(TSource)) &&
             Equals(s.ServiceKey, sourceKey))
@@ -318,7 +317,6 @@ public static class ServiceCollectionExtensions
                 $"No registration found for {typeof(TSource).Name} with key '{sourceKey}'. " +
                 $"Register it first before creating an alias.");
 
-        // Clone the descriptor with TService as the new ServiceType and serviceKey
         return source.CloneKeyed(typeof(TService), serviceKey);
     }
 
@@ -367,7 +365,6 @@ public static class ServiceCollectionExtensions
     {
         return source switch
         {
-            // Check if source is keyed
             { IsKeyedService: true, KeyedImplementationType: not null } or
             { IsKeyedService: true, KeyedImplementationFactory: not null }
                 => ServiceDescriptor.DescribeKeyed(
@@ -379,7 +376,6 @@ public static class ServiceCollectionExtensions
             { IsKeyedService: true, KeyedImplementationInstance: { } instance }
                 => ServiceDescriptor.KeyedSingleton(serviceType, serviceKey, instance),
 
-            // Handle non-keyed source
             { ImplementationType: { } type }
                 => ServiceDescriptor.DescribeKeyed(serviceType, serviceKey, type, source.Lifetime),
 
@@ -432,11 +428,8 @@ public static class ServiceCollectionExtensions
                                  descriptor.ServiceType == typeof(TInterface))
             .ToArray();
 
-        // One member is a family too. Skipping it would leave the caller believing a composite exists where
-        // none does, and everything downstream reads that state differently from the caller: the guard against
-        // a second composition has nothing to find, the cursor takes the loose path, and the lone member
-        // answers the singular resolve directly - without the routing and the closed door the composite is
-        // there to provide. An empty family is the one case with nothing to compose.
+        // A lone member is composed too: otherwise nothing guards against a second composition, and it answers
+        // the singular resolve without the composite's routing.
         if (members.Length == 0)
             return services;
 
@@ -478,9 +471,7 @@ public static class ServiceCollectionExtensions
     public static IComposition<TInterface> Decompose<TInterface>(this IServiceCollection services)
         where TInterface : class
     {
-        // A family that has not been composed is still a family: its members are the plain descriptors of the
-        // interface, and the cursor edits those. The caller wanted to change the family's members, which is the
-        // only reason to be here, and whether a composite exists yet is not its business.
+        // A family not yet composed is still a family: its members are the plain descriptors, and the cursor edits those.
         return services.OpenComposition<TInterface>(serviceKey: null)
                ?? new Composition<TInterface>(
                    services, new CompositionKey(typeof(TInterface), ServiceKey: null), looseMemberKey: null,
@@ -614,9 +605,7 @@ public static class ServiceCollectionExtensions
     private static void EnsureNotComposedKeyed(
         this IServiceCollection services, Type interfaceType, Type compositeType, object serviceKey)
     {
-        // The cursor a composition stores under the family's identity, so this asks about this family under
-        // this key and nothing else - two families of the same interface under different keys are separate
-        // compositions and neither blocks the other.
+        // Asks about this family under this key only: the same interface under another key composes separately.
         if (services.IsComposed(new CompositionKey(interfaceType, serviceKey)))
         {
             throw new InvalidOperationException(
@@ -646,9 +635,7 @@ public static class ServiceCollectionExtensions
 
         services.StoreComposition(key);
 
-        // Register the composite as a keyed service under the original key. The factory is typed by the
-        // composite (via TypedFactoryWrapper), so ResolveImplementationType identifies it and
-        // DecomposeKeyed can strip it.
+        // The factory is typed by the composite, so ResolveImplementationType identifies it and DecomposeKeyed strips it.
         services.Add(new ServiceDescriptor(
             typeof(TInterface), serviceKey,
             CreateTypedFactoryWrapper(compositeType).WrapKeyed(compositeFactory), lifetime));
@@ -674,10 +661,8 @@ public static class ServiceCollectionExtensions
 
         if (services.IsComposed(key))
         {
-            // The composite's own registration carries the family's lifetime, and it outlives everything the
-            // family does to itself: Clear removes members only, and Decorate replaces this descriptor in place
-            // keeping its lifetime. Built over the collection this was asked of, never handed out ready-made:
-            // a cursor is bound to one collection, and descriptors are values that get copied into another.
+            // The composite registration carries the family's lifetime. The cursor is built over this collection, never
+            // handed out ready-made: it is bound to one collection, and descriptors get copied into others.
             var composite = services.FirstOrDefault(
                     descriptor => descriptor.ServiceType == typeof(TInterface) &&
                                   Equals(descriptor.ServiceKey, serviceKey))
@@ -688,10 +673,8 @@ public static class ServiceCollectionExtensions
             return new Composition<TInterface>(services, key, looseMemberKey: null, composite.Lifetime);
         }
 
-        // A member carries a CompositionKey, which nothing outside this assembly can build, so members present
-        // without their cursor mean the cursor was removed from the collection. Answering with a fresh one
-        // would read the family as never composed and take the composite - a registration of the interface
-        // like any other - for a member of the family it heads.
+        // Members without their cursor mean it was removed; a fresh one would read the family as never composed
+        // and take the composite for a member of the family it heads.
         if (services.Any(descriptor => descriptor.ServiceType == typeof(TInterface) &&
                                        Equals(descriptor.ServiceKey, key)))
         {
@@ -761,11 +744,8 @@ public static class ServiceCollectionExtensions
 
         services.StoreComposition(key);
 
-        // Register the composite type itself, so a host can alias it, and the interface routing to it. That
-        // second registration is also where the family's lifetime is read back from: it outlives everything
-        // the family does to itself, since Clear removes members only and Decorate replaces it in place
-        // keeping its lifetime. The factory is typed by the composite through TypedFactoryWrapper, so
-        // ResolveImplementationType names the composite rather than the interface.
+        // The composite type is registered so a host can alias it; the interface registration also keeps the family's
+        // lifetime. The factory is typed by the composite, so ResolveImplementationType names it, not the interface.
         services.Add(ServiceDescriptor.Describe(compositeType, compositeFactory, lifetime));
         services.Add(ServiceDescriptor.Describe(
             typeof(TInterface), CreateTypedFactoryWrapper(compositeType).WrapResolve(), lifetime));
@@ -790,11 +770,8 @@ public static class ServiceCollectionExtensions
     {
         var parameterType = ResolveCompositeParameterType(compositeType, typeof(TInterface));
 
-        // The composite adopts the SHORTEST lifetime among its members, so it never outlives one of them -
-        // a composite that outlived a member would capture a shorter-lived service. Members keep their OWN
-        // lifetime: a longer-lived member (a singleton, say) is simply shared across every composite instance,
-        // which is safe (the composite is the shorter-lived one) and cheaper than promoting it. ServiceLifetime
-        // orders Singleton < Scoped < Transient by increasing ephemerality, so Max picks the shortest-lived.
+        // The composite takes the SHORTEST member lifetime so it never captures a shorter-lived one; members keep
+        // their own. ServiceLifetime orders Singleton < Scoped < Transient, so Max is the shortest-lived.
         lifetime = members.Max(descriptor => descriptor.Lifetime);
 
         foreach (var member in members)
@@ -988,7 +965,6 @@ public static class ServiceCollectionExtensions
 
         ServiceDescriptor? fallbackService = null;
 
-        // First, try to find existing keyed service
         for (var i = services.Count - 1; 0 <= i; i--)
         {
             if (services[i].ServiceType != typeof(TInterface))
@@ -1007,7 +983,6 @@ public static class ServiceCollectionExtensions
             }
         }
 
-        // Fallback: find non-keyed service and create a keyed decorated version
         if (fallbackService != null)
         {
             services.Add(fallbackService.Decorate<TInterface, TDecorator>(serviceKey, dependencies));
@@ -1081,12 +1056,10 @@ public static class ServiceCollectionExtensions
     {
         return descriptor switch
         {
-            // Non-keyed service patterns
             { ImplementationInstance: { } instance } => instance,
             { ImplementationFactory: { } factory } => factory(serviceProvider),
             { ImplementationType: { } type } => ActivatorUtilities.GetServiceOrCreateInstance(serviceProvider, type),
 
-            // Keyed service patterns
             { KeyedImplementationInstance: { } instance } => instance,
             { KeyedImplementationFactory: { } factory } => factory(serviceProvider, descriptor.ServiceKey),
             { KeyedImplementationType: { } type } => ActivatorUtilities.GetServiceOrCreateInstance(serviceProvider, type),

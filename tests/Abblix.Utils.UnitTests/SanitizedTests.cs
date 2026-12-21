@@ -9,14 +9,8 @@ namespace Abblix.Utils.UnitTests;
 
 using Xunit;
 
-/// <summary>
-/// Contains unit tests for the <see cref="Sanitized"/> struct to ensure it correctly sanitizes input strings.
-/// </summary>
 public class SanitizedTests
 {
-    /// <summary>
-    /// Tests that the original string is returned when no special characters are present.
-    /// </summary>
     [Fact]
     public void ToString_ShouldReturnOriginalString_WhenNoSpecialCharacters()
     {
@@ -25,9 +19,6 @@ public class SanitizedTests
         Assert.Equal(input, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that control characters are removed from the string.
-    /// </summary>
     [Fact]
     public void ToString_ShouldRemoveControlCharacters()
     {
@@ -37,9 +28,6 @@ public class SanitizedTests
         Assert.Equal(expected, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that newline characters are replaced with their escaped representation.
-    /// </summary>
     [Fact]
     public void ToString_ShouldReplaceNewline()
     {
@@ -49,9 +37,6 @@ public class SanitizedTests
         Assert.Equal(expected, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that carriage return characters are replaced with their escaped representation.
-    /// </summary>
     [Fact]
     public void ToString_ShouldReplaceCarriageReturn()
     {
@@ -61,9 +46,6 @@ public class SanitizedTests
         Assert.Equal(expected, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that tab characters are replaced with their escaped representation.
-    /// </summary>
     [Fact]
     public void ToString_ShouldReplaceTab()
     {
@@ -73,9 +55,6 @@ public class SanitizedTests
         Assert.Equal(expected, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that double quote characters are replaced with their escaped representation.
-    /// </summary>
     [Fact]
     public void ToString_ShouldReplaceDoubleQuote()
     {
@@ -85,9 +64,6 @@ public class SanitizedTests
         Assert.Equal(expected, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that single quote characters are replaced with their escaped representation.
-    /// </summary>
     [Fact]
     public void ToString_ShouldReplaceSingleQuote()
     {
@@ -97,9 +73,6 @@ public class SanitizedTests
         Assert.Equal(expected, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that backslash characters are replaced with their escaped representation.
-    /// </summary>
     [Fact]
     public void ToString_ShouldReplaceBackslash()
     {
@@ -109,9 +82,6 @@ public class SanitizedTests
         Assert.Equal(expected, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that comma characters are replaced with their escaped representation.
-    /// </summary>
     [Fact]
     public void ToString_ShouldReplaceComma()
     {
@@ -121,9 +91,6 @@ public class SanitizedTests
         Assert.Equal(expected, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that semicolon characters are replaced with their escaped representation.
-    /// </summary>
     [Fact]
     public void ToString_ShouldReplaceSemicolon()
     {
@@ -133,9 +100,6 @@ public class SanitizedTests
         Assert.Equal(expected, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that a null input returns null.
-    /// </summary>
     [Fact]
     public void ToString_ShouldKeepAValueOfTheMaximumLengthWhole()
     {
@@ -194,9 +158,6 @@ public class SanitizedTests
         Assert.Equal(Sanitized.NullText, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that an empty string remains unchanged.
-    /// </summary>
     [Fact]
     public void ToString_ShouldHandleEmptyString()
     {
@@ -205,9 +166,6 @@ public class SanitizedTests
         Assert.Equal(input, sanitizedValue.ToString());
     }
 
-    /// <summary>
-    /// Tests that a string with only control characters is sanitized to an empty string.
-    /// </summary>
     [Fact]
     public void ToString_ShouldHandleStringWithOnlyControlCharacters()
     {

@@ -13,12 +13,6 @@ using OpenTelemetry.Trace;
 
 namespace Abblix.DocSamples.Samples;
 
-/// <summary>
-/// The compiled copy of the sample documenting how a host receives the Shared Signals transmitter's traces and metrics.
-/// </summary>
-/// <remarks>
-/// The sample is a statement on the host's service collection, so the wrapper is a method taking it.
-/// </remarks>
 internal static class SharedSignalsTelemetrySetupSample
 {
     internal static void Configure(IServiceCollection services)

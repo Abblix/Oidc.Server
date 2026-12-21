@@ -66,10 +66,8 @@ public static class VaultTransport
         }
         catch (Exception exception) when (VaultFailure.IsTransientTransport(exception, cancellationToken))
         {
-            // A request that never reached Vault says nothing about itself, and left as the transport's own
-            // exception it arrives somewhere that cannot read it. Reported here rather than at each caller,
-            // so the custodian and the key ring get the same answer. The self-authenticated path below is
-            // deliberately not wrapped: the login loop reads these exceptions by type to decide on a retry.
+            // An unreached Vault is translated here so custodian and key ring answer alike. The self-authenticated path
+            // is deliberately unwrapped: the login loop reads these exception types to decide on a retry.
             throw new KeyCustodianUnavailableException(
                 path,
                 $"The vault at '{path}' could not be reached.",

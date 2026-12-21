@@ -28,10 +28,6 @@ using DeviceResourceValidator = Abblix.Oidc.Server.Endpoints.DeviceAuthorization
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ResourceIndicators;
 
-/// <summary>
-/// A client gets an access token only for a resource on its list, wherever the resource comes from: named, inferred
-/// from the scopes, carried over from the grant, or the tenant's default.
-/// </summary>
 public class AllowedResourcesTests
 {
     private const string ClientId = "client";
@@ -56,10 +52,6 @@ public class AllowedResourcesTests
 
     public static TheoryData<string> Endpoints => ["authorization-code", "authorization-token", "back-channel", "device"];
 
-    /// <summary>
-    /// The error the resource validator of <paramref name="endpoint"/> answers a request naming
-    /// <paramref name="resources"/> and <paramref name="scope"/> with, or null.
-    /// </summary>
     private static async Task<string?> ValidateAsync(
         string endpoint,
         TenantDefinition tenant,
@@ -93,9 +85,6 @@ public class AllowedResourcesTests
         };
     }
 
-    /// <summary>
-    /// A request naming a resource on the list is served, and one naming a resource off it is refused.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Endpoints))]
     public async Task ANamedResource_IsHeldToTheList(string endpoint)
@@ -104,9 +93,6 @@ public class AllowedResourcesTests
         Assert.Equal(ErrorCodes.InvalidTarget, await ValidateAsync(endpoint, Tenant(), [Billing]));
     }
 
-    /// <summary>
-    /// A resource inferred from the scopes is held to the list as a named one is.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Endpoints))]
     public async Task AnInferredResource_IsHeldToTheList(string endpoint)
@@ -115,10 +101,7 @@ public class AllowedResourcesTests
         Assert.Equal(ErrorCodes.InvalidTarget, await ValidateAsync(endpoint, Tenant(infer: true), null, BillingRead));
     }
 
-    /// <summary>
-    /// The tenant's default resource is refused where no later token request follows to refuse it, and left to the
-    /// token endpoint where one does.
-    /// </summary>
+    // Where a token request follows, the refusal of the default resource is left to the token endpoint
     [Theory]
     [InlineData("authorization-code", null)]
     [InlineData("authorization-token", ErrorCodes.InvalidTarget)]
@@ -127,12 +110,6 @@ public class AllowedResourcesTests
     public async Task TheDefaultResourceOffTheList_IsRefusedWhereNoTokenRequestFollows(string endpoint, string? error)
         => Assert.Equal(error, await ValidateAsync(endpoint, Tenant(defaultResource: Billing), null));
 
-    /// <summary>
-    /// At the token endpoint every resource the request names, each one inside its grant, and every resource its grant
-    /// holds is held to the list, and so is the tenant's default when the request names none, the grant holds none and
-    /// names no audience. A grant holding a resource taken off the list is refused even when the request narrows to a
-    /// listed one.
-    /// </summary>
     [Theory]
     [InlineData(new[] { "https://orders.example.com" }, new[] { "https://orders.example.com" }, null, null)]
     [InlineData(new[] { "https://billing.example.com" }, new[] { "https://billing.example.com" }, null, ErrorCodes.InvalidTarget)]
@@ -181,11 +158,7 @@ public class AllowedResourcesTests
         Assert.Equal(error, refused?.Error);
     }
 
-    /// <summary>
-    /// An audience a token request names does not spare a grant from the default resource: only a token exchange
-    /// carries the audiences it names into its grant, so a code redeemed naming one still mints a token addressed to
-    /// the tenant's default resource.
-    /// </summary>
+    // Only a token exchange carries the audiences it names into its grant
     [Fact]
     public async Task AnAudienceTheRequestNames_DoesNotSpareTheGrantFromTheDefaultResource()
     {
@@ -208,10 +181,6 @@ public class AllowedResourcesTests
         Assert.Equal(ErrorCodes.InvalidTarget, refused?.Error);
     }
 
-    /// <summary>
-    /// A grant naming an audience is addressed to it rather than to the tenant's default resource, so the default
-    /// off the list does not refuse it.
-    /// </summary>
     [Fact]
     public async Task AGrantNamingAnAudience_IsNotAddressedToTheDefaultResource()
     {
@@ -234,9 +203,6 @@ public class AllowedResourcesTests
         Assert.Null(refused);
     }
 
-    /// <summary>
-    /// A client with no list gets a token for any registered resource, as today.
-    /// </summary>
     [Fact]
     public void AClientWithNoList_MayGetATokenForAnyResource()
         => Assert.True(new ClientInfo(ClientId).MayGetTokenFor(Billing));

@@ -28,30 +28,17 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <remarks>
-/// RFC 9700 section 4.11.2: "The authorization server MUST always authenticate the user first and, with the exception
-/// of the silent authentication use case, prompt the user for credentials when needed, before redirecting the user."
-/// An erroneous request, here one naming a code challenge method the server does not support, reaches its error only
-/// once the end user has logged in, where the error is going to be redirected.
-/// </remarks>
+// RFC 9700 section 4.11.2: the server "MUST always authenticate the user first", silent authentication excepted, so an
+// erroneous request reaches its error only after the login where that error is going to be redirected.
 public partial class PromptReturnTripTests
 {
-    /// <summary>
-    /// A code challenge method the server cannot apply, refused with invalid_request (RFC 7636 section 4.4.1).
-    /// </summary>
+    // RFC 7636 section 4.4.1: a method the server cannot apply is invalid_request.
     private const string UnsupportedChallengeMethod = "S384";
 
-    /// <summary>
-    /// The ways of sending a request whose error is found at the authorization endpoint: a pushed request is refused
-    /// at the pushed authorization request endpoint already.
-    /// </summary>
+    // A pushed request is refused at the pushed authorization request endpoint already, so it is not listed.
     public static TheoryData<RequestTransport> TransportsRefusedAtTheAuthorizationEndpoint()
         => [RequestTransport.Query, RequestTransport.RequestObject];
 
-    /// <summary>
-    /// With nobody signed in, the erroneous request goes to the login page; after the end user logs in and the page
-    /// sends the request back, the same error reaches the client at its redirect URI, with its state.
-    /// </summary>
     [Theory]
     [MemberData(nameof(TransportsRefusedAtTheAuthorizationEndpoint))]
     public async Task AnError_WithNobodySignedIn_ReachesTheClientAfterTheLogin(RequestTransport transport)
@@ -72,10 +59,7 @@ public partial class PromptReturnTripTests
         Assert.Equal(State, QueryValue(location, ResponseParameters.State));
     }
 
-    /// <summary>
-    /// The error of a client whose redirect URIs are not trusted is not going to be redirected, so it owes no login: the
-    /// server answers it with status 400 at once, with nobody signed in.
-    /// </summary>
+    // An error that will not be redirected owes no login.
     [Fact]
     public async Task AnErrorOfAnUntrustedClient_WithNobodySignedIn_IsAnsweredByTheServerAtOnce()
     {
@@ -102,11 +86,7 @@ public partial class PromptReturnTripTests
         Assert.Equal(ErrorCodes.InvalidRequest, JsonNode.Parse(body)![ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A registration removed after the request found its client, while registration is open, leaves a client nobody
-    /// answers for: its error is answered by the server with status 400, with the end user signed in, rather than
-    /// redirected to the client because it is no longer found among the registrations.
-    /// </summary>
+    // A registration removed mid-request must not let the error be redirected to a client nobody answers for.
     [Fact]
     public async Task AnErrorOfAClientWhoseRegistrationIsRemoved_IsAnsweredByTheServer()
     {
@@ -141,10 +121,7 @@ public partial class PromptReturnTripTests
         Assert.Null(response.Headers.Location);
     }
 
-    /// <summary>
-    /// Removes the registration of the client a request names once the request is validated, as its registrant
-    /// deleting it (RFC 7592 section 2.3) while the request is answered does.
-    /// </summary>
+    // Stands in for the registrant deleting the client (RFC 7592 section 2.3) while the request is answered.
     private sealed class RegistrationRemovingValidator(IAuthorizationRequestValidator inner, IClientInfoManager registrations)
         : IAuthorizationRequestValidator
     {
@@ -164,9 +141,6 @@ public partial class PromptReturnTripTests
         }
     }
 
-    /// <summary>
-    /// A silent request cannot show the login page, so its error reaches the client at once, with nobody signed in.
-    /// </summary>
     [Theory]
     [MemberData(nameof(TransportsRefusedAtTheAuthorizationEndpoint))]
     public async Task ASilentRequestsError_WithNobodySignedIn_ReachesTheClientAtOnce(RequestTransport transport)
@@ -182,10 +156,6 @@ public partial class PromptReturnTripTests
         Assert.Equal(ErrorCodes.InvalidRequest, QueryValue(location, ResponseParameters.Error));
     }
 
-    /// <summary>
-    /// The server over an end user the test signs in, with the clients it
-    /// registers trusted or left to the server's own policy.
-    /// </summary>
     private (HttpClient Client, SignedInEndUser EndUser, IDisposable Host) StartErroneous(bool trustEveryClient)
     {
         var endUser = new SignedInEndUser();
@@ -203,10 +173,6 @@ public partial class PromptReturnTripTests
         return (client, endUser, host);
     }
 
-    /// <summary>
-    /// Sends a request naming <see cref="UnsupportedChallengeMethod"/> the way <paramref name="transport"/> names, and
-    /// returns the client it was sent for and where the authorization endpoint sent the browser.
-    /// </summary>
     private static async Task<(string ClientId, Uri SentTo)> SendErroneousAsync(
         HttpClient client,
         DiscoveryDocument discovery,

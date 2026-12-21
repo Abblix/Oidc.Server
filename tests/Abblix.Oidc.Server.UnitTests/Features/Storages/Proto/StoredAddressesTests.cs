@@ -21,13 +21,8 @@ using StoredDeviceRequest = Abblix.Oidc.Server.Features.DeviceAuthorization.Devi
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Storages.Proto;
 
-/// <summary>
-/// Every address a stored record keeps reads back exactly as it was written, not in a canonical form with a slash
-/// added, the host's case changed or its port dropped; it shows in a token's audience and in a form_post action
-/// after a resumed flow. The addresses are found on each record by type, so one the store keeps that is added
-/// later is held to the same rule; one the store does not keep, such as an address the server sets after reading
-/// the record, reads back empty and is not this test's subject.
-/// </summary>
+// A canonicalised address would show in a token's audience and a form_post action. Addresses are found
+// by type, so one added to a record later is held to the same rule.
 public class StoredAddressesTests
 {
     private const string Written = "https://Client.Example.com:443/a%20b";

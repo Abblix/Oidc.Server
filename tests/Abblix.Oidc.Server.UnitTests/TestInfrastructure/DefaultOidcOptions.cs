@@ -12,14 +12,8 @@ using Moq;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// The server's options at their defaults, for a test constructing a service that reads them.
-/// </summary>
 public static class DefaultOidcOptions
 {
-    /// <summary>
-    /// A monitor answering the default options.
-    /// </summary>
     public static IOptionsMonitor<OidcOptions> Monitor()
         => Mock.Of<IOptionsMonitor<OidcOptions>>(monitor => monitor.CurrentValue == new OidcOptions());
 }

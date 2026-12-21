@@ -57,7 +57,6 @@ public sealed class OneMemberConditionalAnalyzer : DiagnosticAnalyzer
         context.ReportDiagnostic(Diagnostic.Create(Rule, conditional.Syntax.GetLocation(), tested.Name));
     }
 
-    // The enum the whole condition compares with its own members, or null when the condition asks something else.
     private static ITypeSymbol? EnumTestedByMembers(IOperation condition, Compilation compilation) => OwnEnum.Unwrapped(condition) switch
     {
         IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not => EnumTestedByMembers(not.Operand, compilation),
@@ -74,7 +73,6 @@ public sealed class OneMemberConditionalAnalyzer : DiagnosticAnalyzer
         BinaryOperatorKind.GreaterThan,
         BinaryOperatorKind.GreaterThanOrEqual);
 
-    // A comparison with a member picks by it; both sides of && or || picking on one enum pick together.
     private static ITypeSymbol? BinaryType(IBinaryOperation binary, Compilation compilation)
     {
         if (binary.OperatorKind is BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.ConditionalAnd)
@@ -113,7 +111,6 @@ public sealed class OneMemberConditionalAnalyzer : DiagnosticAnalyzer
     private static ITypeSymbol? Same(ITypeSymbol? left, ITypeSymbol? right) =>
         left is not null && SymbolEqualityComparer.Default.Equals(left, right) ? left : null;
 
-    // The own enum of a constant naming one of its members; null for anything else.
     private static ITypeSymbol? MemberType(IOperation operation, Compilation compilation)
     {
         var value = OwnEnum.Unwrapped(operation);

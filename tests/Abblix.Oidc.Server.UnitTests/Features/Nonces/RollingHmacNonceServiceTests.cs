@@ -26,13 +26,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Nonces;
 
-/// <summary>
-/// Tests for <see cref="RollingHmacNonceService"/>. Cover the issue/validate
-/// round-trip, the three failure categories of <see cref="NonceValidationFailure"/>,
-/// behavior across the rotation boundary, and the multi-instance contract that
-/// instances sharing an <see cref="IDistributedCache"/> can verify each other's
-/// nonces.
-/// </summary>
 public class RollingHmacNonceServiceTests
 {
     private static readonly DateTimeOffset Anchor = new(2026, 5, 8, 12, 0, 0, TimeSpan.Zero);
@@ -127,10 +120,7 @@ public class RollingHmacNonceServiceTests
     [Fact]
     public async Task ValidateAsync_FutureNonceBeyondWindow_ReturnsOutOfWindow()
     {
-        // Simulate a misconfigured peer with a fast clock minting a nonce
-        // beyond our acceptance window. Two instances over a shared cache
-        // model the deployment: 'mintee' is at T+window+1, validator at T,
-        // so the embedded timestamp is too far ahead of validator's now.
+        // A peer with a fast clock mints past the acceptance window; the two share a cache, as pods do.
         var window = TimeSpan.FromMinutes(5);
         var sharedCache = new ServiceCollection()
             .AddDistributedMemoryCache()
@@ -169,8 +159,6 @@ public class RollingHmacNonceServiceTests
     [Fact]
     public async Task ValidateAsync_AcrossInstancesSharingCache_Succeeds()
     {
-        // Two services backed by the same IDistributedCache simulate two pods
-        // behind a load balancer: a nonce minted on pod A must validate on B.
         var sharedCache = new ServiceCollection()
             .AddDistributedMemoryCache()
             .BuildServiceProvider()
@@ -202,9 +190,7 @@ public class RollingHmacNonceServiceTests
     [Fact]
     public async Task ValidateAsync_AfterRotationButWithinWindow_Succeeds()
     {
-        // Mint at bucket N, advance into bucket N+1 (still inside the
-        // acceptance window). The cache TTL is rotation × 3 so bucket N's
-        // secret is still resolvable for verification.
+        // The cache TTL spans several rotations, so bucket N's secret still resolves in bucket N+1.
         var rotation = TimeSpan.FromMinutes(2);
         var window = TimeSpan.FromMinutes(5);
         var (svc, time, _) = BuildService(rotationInterval: rotation, acceptanceWindow: window);
@@ -217,10 +203,6 @@ public class RollingHmacNonceServiceTests
         Assert.Null(failure);
     }
 
-    /// <summary>
-    /// A storage where another instance claims the bucket's secret between this instance's miss and its own
-    /// claim: the first read finds nothing, the claim loses, and every read after it finds the winner's secret.
-    /// </summary>
     private static IEntityStorage LostRaceStorage(NonceSecret winner)
     {
         var missed = false;
@@ -247,10 +229,6 @@ public class RollingHmacNonceServiceTests
         return storage.Object;
     }
 
-    /// <summary>
-    /// The instance that loses the race to create a bucket's secret signs with the winner's, so the nonces of all
-    /// instances verify against one another; signing with its own would make every nonce it issued fail elsewhere.
-    /// </summary>
     [Fact]
     public async Task AnInstanceLosingTheRaceForTheSecret_SignsWithTheWinners()
     {
@@ -277,9 +255,7 @@ public class RollingHmacNonceServiceTests
     [Fact]
     public async Task IssueAsync_TwiceWithinSameBucket_ProducesDifferentTimestampedNonces()
     {
-        // Both nonces are valid, but the embedded timestamps differ by the
-        // 1-second resolution of GetUtcNow → ToUnixTimeSeconds. Each validates
-        // independently.
+        // The embedded timestamp has a 1-second resolution, so the clock moves a second.
         var (svc, time, _) = BuildService();
 
         var first = await svc.IssueAsync(SingleIssuer.Tenant, Ct);

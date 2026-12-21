@@ -17,11 +17,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A tenant's issuer is an https URL with no query or fragment (OpenID Connect Core 1.0 section 1.2), judged by
-/// <see cref="TenantDefinitionsCheck"/>; an http one is let through only when the deployment allows it for local
-/// development.
-/// </summary>
+// OpenID Connect Core 1.0 section 1.2: an issuer is an https URL with no query or fragment.
 public class TenantIssuerCheckTests
 {
     private static bool Refused(string issuer, bool allowHttp = false)
@@ -57,10 +53,8 @@ public class TenantIssuerCheckTests
     public void AnIssuerThatIsNoHttpsUrlWithoutQueryOrFragment_IsRefused(string issuer)
         => Assert.True(Refused(issuer));
 
-    /// <summary>
-    /// An issuer whose path holds an empty segment is refused: routing would take the path as it is, while resolving
-    /// an address against the host reads a path opening with one as naming another host (RFC 3986 section 4.2).
-    /// </summary>
+    // Resolving against the host reads a path opening with an empty segment as naming another host
+    // (RFC 3986 section 4.2), while routing takes the path as it is.
     [Theory]
     [InlineData("https://auth.example.com//t1")]
     [InlineData("https://auth.example.com/t1//eu")]
@@ -79,10 +73,6 @@ public class TenantIssuerCheckTests
     public void AllowingHttp_LetsNothingElseThrough(string issuer)
         => Assert.True(Refused(issuer, allowHttp: true));
 
-    /// <summary>
-    /// The check is part of what the server registers for its tenants, so an issuer it refuses stops the server when
-    /// its settings are read.
-    /// </summary>
     [Theory]
     [InlineData("http://localhost:5000")]
     [InlineData("https://auth.example.com//t1")]
@@ -93,10 +83,7 @@ public class TenantIssuerCheckTests
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<OidcOptions>>().Value);
     }
 
-    /// <summary>
-    /// The same tenant at an https issuer is read without a refusal, so the case above is about the scheme rather
-    /// than about a registration that refuses every tenant.
-    /// </summary>
+    // The control for TheServerRefusesTheIssuer_WhenItsSettingsAreRead.
     [Fact]
     public void TheServerReadsAnHttpsIssuer_WithoutARefusal()
     {

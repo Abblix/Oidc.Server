@@ -29,18 +29,13 @@ internal static class JwtIssuerValidator
                 : token;
         }
 
-        // Presence and validity are separate questions gated by separate flags, the same split
-        // ValidateLifetime and RequireExpirationTime already use: RequireIssuer says iss has to be there,
-        // ValidateIssuer says the one that is there must satisfy the caller's delegate. Reading either flag
-        // as "run the delegate" made the documented use of RequireIssuer on its own throw instead of
-        // validating.
+        // Presence and validity are separate flags: RequireIssuer demands iss, ValidateIssuer runs the caller's
+        // delegate, so RequireIssuer alone needs no delegate.
         if (!parameters.Options.HasFlag(ValidationOptions.ValidateIssuer))
             return token;
 
-        // The same category of mismatch as a missing key resolver, and answered the same way: the caller
-        // asked for the issuer to be checked and wired nothing to check it with, which is a misconfiguration
-        // this token cannot survive - but it is the token that fails, not the process. An
-        // InvalidOperationException here would reach the host as a 500 on a request that deserves a refusal.
+        // An issuer check with no delegate wired refuses this token rather than throwing an InvalidOperationException
+        // that would surface as a 500.
         if (parameters.ValidateIssuer is not { } validateIssuer)
         {
             return new JwtValidationError(

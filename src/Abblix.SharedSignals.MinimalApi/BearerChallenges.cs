@@ -49,9 +49,7 @@ internal static class BearerChallenges
                 BearerScheme,
                 ("realm", issuer),
                 ("error", "invalid_request"),
-                // Says the parameter NAMES NOTHING rather than that it is missing, because the empty
-                // value reaches here too and the receiver sent it - a developer told the parameter is
-                // missing goes looking for where their client drops it, and it does not drop it.
+                // "Names nothing", not "missing": an empty value lands here too, and the receiver did send it.
                 ("error_description",
                     $"The required parameter {parameterName} names nothing.")));
     }

@@ -17,14 +17,6 @@ using Abblix.Oidc.Server.Mvc;
 
 namespace Abblix.DocSamples.Samples;
 
-/// <summary>
-/// The compiled copy of the quick-start in the MVC package's README.
-/// </summary>
-/// <remarks>
-/// The imports above the ambient markers are the ones the README itself shows; the two inside them are
-/// what a project created from the web template gets without asking. The release workflow builds this
-/// block as the Program.cs of a new web project, so it is the reader's paste that is started there.
-/// </remarks>
 internal static class MvcQuickstartSample
 {
     internal static void Configure(string[] args)

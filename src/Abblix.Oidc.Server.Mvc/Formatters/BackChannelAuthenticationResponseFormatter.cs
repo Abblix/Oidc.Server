@@ -64,9 +64,8 @@ public class BackChannelAuthenticationResponseFormatter(
                         => new ObjectResult(new ErrorResponse(err, description))
                             { StatusCode = StatusCodes.Status403Forbidden },
 
-                    // CIBA Core 1.0 section 13: errors are "sent in the same format as Token Error Responses", with
-                    // invalid_client under HTTP 401 and the rest under 400. The section names 401 whether or not a Basic
-                    // challenge is owed: no other method a client authenticates by has an HTTP scheme a challenge could name
+                    // CIBA Core 1.0 section 13: invalid_client is HTTP 401 and the rest 400, even where no Basic challenge is
+                    // owed, as no other client authentication method has an HTTP scheme.
                     { Error: ErrorCodes.InvalidClient }
                         => error.Format(StatusCodes.Status401Unauthorized, tenantAccessor.CurrentTenant().IssuerAsWritten()),
 

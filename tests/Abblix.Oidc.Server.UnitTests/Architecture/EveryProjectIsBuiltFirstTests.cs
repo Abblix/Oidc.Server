@@ -17,18 +17,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Architecture;
 
-/// <summary>
-/// Every project of the solution is built before this one, so the walks over <c>BuiltAssemblies</c>
-/// read all of them from their current sources.
-/// </summary>
-/// <remarks>
-/// Continuous integration builds and runs each test project on its own, and a walk can only read what
-/// that build produced. A project this one does not reach through its references would be read from an
-/// earlier build on a developer's machine, and not at all in continuous integration.
-/// The references are the ones the build itself resolved rather than a reading of project files: the
-/// direct ones as MSBuild evaluated them for this project, conditions applied, and the ones reached
-/// through them as NuGet's restore recorded them.
-/// </remarks>
+// CI builds each test project alone, so a walk reads only the projects this one references.
+// The references are those the build resolved, conditions applied, not a reading of project files.
 public class EveryProjectIsBuiltFirstTests
 {
     [Fact]
@@ -48,9 +38,8 @@ public class EveryProjectIsBuiltFirstTests
             .Select(reference => Path.GetFullPath(Path.Combine(directory, reference)))
             .ToArray();
 
-        // The control, on the LAST reference this project file declares: an attribute written from an item
-        // group placed above the references sees none of them, and every project would then read as
-        // unreached for the wrong reason.
+        // The control, on the LAST reference this project declares: an attribute written from an item group
+        // placed above the references sees none, so every project would read as unreached.
         var last = Path.Combine(root, "src", "Abblix.Oidc.Server.SourceGenerators.Telemetry", "Abblix.Oidc.Server.SourceGenerators.Telemetry.csproj");
         Assert.True(direct.Contains(last, StringComparer.Ordinal),
             $"the references written into this assembly do not include {Path.GetRelativePath(root, last)}");
@@ -69,21 +58,13 @@ public class EveryProjectIsBuiltFirstTests
             $"in Abblix.Oidc.slnx but not reached through this project's references: {string.Join(", ", unreached)}");
     }
 
-    /// <summary>A value MSBuild wrote into this assembly while building it, relative to the project folder.</summary>
     private static string Written(string key)
         => typeof(EveryProjectIsBuiltFirstTests).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(attribute => attribute.Key == key)
             .Value!;
 
-    /// <summary>
-    /// The projects NuGet's restore resolved for this project, directly or through another one, read from
-    /// the restore file the build named rather than from where one usually is.
-    /// </summary>
-    /// <remarks>
-    /// The file records each project relative to the project it was restored for, which is where the
-    /// project file sits, not where the restore file does.
-    /// </remarks>
+    // The restore file records each project relative to the project file's folder, not its own.
     private static IEnumerable<string> RestoredReferences(string assetsFile, string projectDirectory)
     {
         using var assets = JsonDocument.Parse(File.ReadAllText(assetsFile));

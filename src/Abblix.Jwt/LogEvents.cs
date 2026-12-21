@@ -39,5 +39,6 @@ internal static class LogEvents
         private const int Base = 1100;
 
         public const int RefreshFailed = Base + 1;
+        public const int Rotated = Base + 2;
     }
 }

@@ -16,28 +16,15 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
-/// <summary>
-/// Every assembly this repository builds, taken off disk rather than from what happens to be loaded.
-/// </summary>
-/// <remarks>
-/// A test assembly other than this one is not a dependency of it, so nothing would load it and what it
-/// declares would be invisible - which reads exactly like declaring nothing. Loaded once per run, because
-/// each load hooks the resolver of the default context.
-/// </remarks>
+// Read off disk: a test assembly this one does not reference is never loaded and would read as declaring nothing
+// Loaded once per run, because each load hooks the resolver of the default context
 internal static class BuiltAssemblies
 {
     private static readonly Lazy<(IReadOnlyList<Assembly> All, IReadOnlySet<string> SourceNames)> Loaded = new(Load);
 
     public static IReadOnlyList<Assembly> All => Loaded.Value.All;
 
-    /// <summary>
-    /// The assemblies built from <c>src</c>, which are the packages a deployment runs, the tests and their hosts left
-    /// out by where they are built rather than by what they are called.
-    /// </summary>
-    /// <remarks>
-    /// Told apart by the names of the files found under <c>src</c> rather than by where each assembly was loaded
-    /// from: a package this test assembly references is loaded from beside it, before this walk runs.
-    /// </remarks>
+    // Told apart by the file names under src, not by load path: a package this assembly references is loaded beside it
     public static IEnumerable<Assembly> Library
         => Loaded.Value.All.Where(assembly => Loaded.Value.SourceNames.Contains(assembly.GetName().Name!));
 
@@ -48,11 +35,8 @@ internal static class BuiltAssemblies
         var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var neighbours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        // Only what was built the way this test was. A tree keeps the output of every framework it has
-        // ever targeted, and those older copies still hold the shapes of the day they were built - one of
-        // them carries a Result that was a reference type, and loading it fails with a type mismatch that
-        // names neither the staleness nor the folder. Taken from where this assembly is running rather
-        // than written down, so it cannot drift from what it describes.
+        // Only outputs of this run's framework: older copies hold older type shapes and fail to load with a
+        // misleading type mismatch. Taken from where this assembly runs, so it cannot drift
         var built = Path.Combine(
             Path.GetFileName(Path.GetDirectoryName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))!),
             Path.GetFileName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)));
@@ -67,9 +51,8 @@ internal static class BuiltAssemblies
 
                 var file = Path.GetFileName(path);
 
-                // Everything found is offered to the loader, not only what this repository builds: reading
-                // one assembly's members resolves the types they mention, and a package assembly that sits
-                // beside only its own consumer is otherwise missing at exactly that moment.
+                // Everything found is offered to the loader: reading a type resolves the types it mentions, and a
+                // package assembly may sit beside only its own consumer
                 neighbours.TryAdd(file, path);
 
                 if (!file.StartsWith("Abblix.", StringComparison.Ordinal))

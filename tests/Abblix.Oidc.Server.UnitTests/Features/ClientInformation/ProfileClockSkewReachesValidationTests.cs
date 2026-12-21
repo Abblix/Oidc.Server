@@ -31,18 +31,9 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientInformation;
 
-/// <summary>
-/// The profile decides a tolerance and the JWT validator applies whatever it is handed, and each of
-/// those has its own cases. Neither says the profile's answer TRAVELS from one to the other, which
-/// is the seam a construction site sits on: removing the line that carries it leaves both halves
-/// green, because a validator handed the library default refuses nothing these cases drive.
-/// </summary>
+// The profile's and the validator's own cases stay green if a site stops passing the tolerance across.
 public class ProfileClockSkewReachesValidationTests
 {
-    /// <summary>
-    /// Captures the parameters a client-assertion authenticator hands the JWT validator, which is
-    /// where the profile's answer has to appear if it reaches anything at all.
-    /// </summary>
     private static async Task<ValidationParameters> CaptureParameters(ClientSecurityProfile profile)
     {
         ValidationParameters? captured = null;
@@ -75,11 +66,6 @@ public class ProfileClockSkewReachesValidationTests
         return captured.NotNull(nameof(captured));
     }
 
-    /// <summary>
-    /// The dynamic-registration path. A software statement is a JWT from a party this server trusts
-    /// but does not run, so the profile's answer reaches it too - and, like every other site,
-    /// through a line of its own that nothing else would miss.
-    /// </summary>
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2)]
     [InlineData(ClientSecurityProfile.None)]
@@ -127,11 +113,6 @@ public class ProfileClockSkewReachesValidationTests
             captured.NotNull(nameof(captured)).ClockSkew);
     }
 
-    /// <summary>
-    /// The same for the private key JWT and request-object path, which is the one FAPI 2.0 governs
-    /// most directly. Each construction site carries the tolerance in a line of its own, so each
-    /// needs a case of its own: deleting any one of them leaves every other case green.
-    /// </summary>
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2)]
     [InlineData(ClientSecurityProfile.None)]
@@ -169,13 +150,7 @@ public class ProfileClockSkewReachesValidationTests
             captured.NotNull(nameof(captured)).ClockSkew);
     }
 
-    /// <summary>
-    /// Selecting no profile brings ITS answer, not the library's own - which is none, and would
-    /// leave a bearer assertion from an issuer whose clock this server does not run refused over a
-    /// second of drift. A profile with a tolerance of its own never reaches this validator through
-    /// client_secret_jwt: every FAPI profile admits only asymmetric signatures, which no client secret
-    /// makes, so the assertion is refused before it is validated.
-    /// </summary>
+    // The library's own tolerance is none, which would refuse a bearer assertion over a second of clock drift.
     [Fact]
     public async Task WithNoProfile_TheProfilesOwnToleranceReachesTheValidator()
     {

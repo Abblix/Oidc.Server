@@ -44,9 +44,7 @@ public class RequiredAuthContextClassRefValidator : SyncAuthorizationContextVali
         if (required.TryGetFailure(out var reason))
             return context.InvalidRequest(reason);
 
-        // An empty set means the request requires no particular level, said as the absence the filter reads.
-        // An empty array would say the same thing there, because the filter checks its length - but then the
-        // two would disagree about what an empty requirement is, and only one of them would be read.
+        // An empty requirement is normalized to null, so "no level required" reads one way everywhere.
         context.RequiredAuthContextClassRefs = required.GetSuccess() is { Length: > 0 } levels ? levels : null;
         return null;
     }

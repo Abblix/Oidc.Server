@@ -34,7 +34,6 @@ internal sealed class JweEncryption(IServiceProvider serviceProvider, LocalKeyEn
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Resolve content encryptor to get required CEK size
         var contentEncryptor = serviceProvider.GetRequiredKeyedService<IContentEncryptionAlgorithm>(contentEncryptionAlgorithm);
 
         var header = new JsonWebTokenHeader(new JsonObject())
@@ -46,17 +45,14 @@ internal sealed class JweEncryption(IServiceProvider serviceProvider, LocalKeyEn
             KeyId = encryptionKey.KeyId
         };
 
-        // Produce the CEK and wrap it in process. Key-wrapping algorithms return a random CEK; "dir" returns the
-        // shared key itself; ECDH-ES derives the CEK from the ephemeral-static agreement. Either step may add
-        // algorithm parameters to the header ('epk' for ECDH-ES, 'iv'/'tag' for AES-GCM key wrap, 'p2s'/'p2c' for
-        // PBES2).
+        // Key-wrapping algorithms return a random CEK, "dir" the shared key, ECDH-ES a derived one; either step may
+        // add header parameters.
         var (contentEncryptionKey, encryptedKey) = localKeyEncryptor.EncryptKey(
             header, encryptionKey, keyEncryptionAlgorithm, contentEncryptor.KeySizeInBytes);
 
         // Encode header AFTER key encryption (in case it was modified)
         var headerEncoded = JweCompactSerialization.EncodeHeader(header.Json);
 
-        // AAD is the encoded JWE header
         var additionalAuthenticatedData = JweCompactSerialization.AdditionalAuthenticatedData(headerEncoded);
 
         var (iv, ciphertext, authTag) = contentEncryptor.Encrypt(
@@ -64,7 +60,6 @@ internal sealed class JweEncryption(IServiceProvider serviceProvider, LocalKeyEn
             plaintext,
             additionalAuthenticatedData);
 
-        // JWE Compact Serialization: header.encryptedKey.iv.ciphertext.authTag
         return Task.FromResult(JweCompactSerialization.Encode(headerEncoded, encryptedKey, iv, ciphertext, authTag));
     }
 }

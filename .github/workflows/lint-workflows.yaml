@@ -29,14 +29,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
         timeout-minutes: 3
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: '3.15'
 
       # --only-binary :all: skips arbitrary setup-script execution at install
       # time (closes Sonar S8541). --require-hashes + pinned requirements file
@@ -53,7 +53,7 @@ jobs:
       - name: Block expressions inside executed values
         # pinned commit (internal action, no semver tag) - one copy of the check for every repository;
         # it tests itself on planted expressions before reading this one
-        uses: Abblix/.github/.github/actions/lint-workflow-expressions@9b0dd9cdb5a4a5b4c9f627c437d9f357146030a5
+        uses: Abblix/.github/.github/actions/lint-workflow-expressions@6fb82e00180ad84640c50615a6e1b1f004ef49b2
 
         timeout-minutes: 3
     timeout-minutes: 5
@@ -69,7 +69,7 @@ jobs:
       # actionlint_<version>_checksums.txt of that same release.
       ACTIONLINT_SHA256: '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8'
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 

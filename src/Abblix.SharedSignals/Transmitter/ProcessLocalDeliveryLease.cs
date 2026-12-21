@@ -48,10 +48,8 @@ public sealed class ProcessLocalDeliveryLease(TimeProvider timeProvider) : IDeli
 
             if (!_claims.TryGetValue(name, out var held))
             {
-                // Released between the two calls, so the name is free again and the add above is
-                // worth another attempt. This arm is the only one that can repeat without either
-                // taking the claim or conceding it, and it repeats only while someone else keeps
-                // releasing - which is progress, not a spin.
+                // Released between the two calls, so try again: this repeats only while others keep releasing, which is
+                // progress.
                 continue;
             }
 
@@ -60,9 +58,7 @@ public sealed class ProcessLocalDeliveryLease(TimeProvider timeProvider) : IDeli
                 return Task.FromResult<IAsyncDisposable?>(null);
             }
 
-            // The holder's time has run out. Replacing it is conditional on it still being the
-            // claim just read, so of two threads finding the same expired claim exactly one wins
-            // and the other comes round to find a live claim and concede.
+            // Expired: replaced only if still the claim just read, so exactly one of two racers wins.
             if (_claims.TryUpdate(name, mine, held))
             {
                 return Acquired();

@@ -37,10 +37,6 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A tenant removed from the store of tenants while the server runs: once it is released, the streams its
-/// receivers created and the events queued on them are deleted, and another tenant's are kept.
-/// </summary>
 public sealed partial class SharedSignalsTenantReleaseTests
 {
     private const string Host = "https://auth.example.com";
@@ -89,10 +85,7 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Single(await StreamsOfAsync(app, globex, ct));
     }
 
-    /// <summary>
-    /// The closing of a released tenant run while another tenant is served, as when a host changes the tenants from
-    /// that tenant's request, deletes the released tenant's streams all the same.
-    /// </summary>
+    // A host may change the tenants from another tenant's request, so closing must not depend on the tenant served.
     [Fact]
     public async Task AClosingRunWhileAnotherTenantIsServed_DeletesTheReleasedTenantsStreams()
     {
@@ -139,10 +132,6 @@ public sealed partial class SharedSignalsTenantReleaseTests
         },
     };
 
-    /// <summary>
-    /// The streams a released tenant declared are deleted with it, and a request still holding the tenant after its
-    /// release finds them gone rather than declaring them again.
-    /// </summary>
     [Fact]
     public async Task AReleasedTenantsDeclaredStreams_AreNotDeclaredAgainByALateRequest()
     {
@@ -182,10 +171,6 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Empty(await streams.ListAllAsync(ct));
     }
 
-    /// <summary>
-    /// A server whose tenants come from a store starts with streams declared for a tenant the store does not hold yet,
-    /// and the tenant is served them once it is added.
-    /// </summary>
     [Fact]
     public async Task StreamsDeclaredForATenantAddedLater_AreServedOnceItIsAdded()
     {
@@ -206,10 +191,6 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Equal("alerts", Assert.Single(await StreamsOfAsync(app, acme, ct)).StreamId);
     }
 
-    /// <summary>
-    /// A stream whose deletion fails stays and is logged, the released tenant's other streams are deleted, and the
-    /// tenant is logged as not closed.
-    /// </summary>
     [Fact]
     public async Task AStreamThatCannotBeDeleted_LeavesTheOthersDeleted()
     {
@@ -245,9 +226,6 @@ public sealed partial class SharedSignalsTenantReleaseTests
         Assert.Single(logs.EventIds, TenantNotClosed);
     }
 
-    /// <summary>
-    /// A closing stopped before it began deletes no stream and reports the tenant not closed.
-    /// </summary>
     [Fact]
     public async Task AClosingAlreadyStopped_DeletesNothing_AndReportsTheTenant()
     {
@@ -383,9 +361,6 @@ public sealed partial class SharedSignalsTenantReleaseTests
         SigningKeys = [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)],
     };
 
-    /// <summary>
-    /// A stream store whose first deletion fails, as one that loses its connection for a moment.
-    /// </summary>
     private sealed class FirstDeleteFails(IStreamStore inner) : IStreamStore
     {
         public int Deletions { get; private set; }
@@ -414,10 +389,6 @@ public sealed partial class SharedSignalsTenantReleaseTests
                 : inner.DeleteAsync(receiverId, streamId, cancellationToken);
     }
 
-    /// <summary>
-    /// Keeps the event id and the named values of every entry logged, so a test can tell which records were written
-    /// and what they name.
-    /// </summary>
     private sealed class RecordingLoggerProvider : ILoggerProvider
     {
         private readonly System.Collections.Concurrent.ConcurrentBag<Entry> _entries = [];

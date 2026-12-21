@@ -108,9 +108,8 @@ public partial class SoftwareStatementValidator(
         if (IsTheRegisteredStatement(context, softwareStatement))
             return null;
 
-        // RFC 7591 section 3.2.2 keeps invalid_software_statement for "The software statement presented is invalid"
-        // and unapproved_software_statement for one "not approved for use by this authorization server": a statement
-        // not sent is neither, but a metadata value the server requires and did not get, invalid_client_metadata
+        // RFC 7591 section 3.2.2: invalid_ and unapproved_software_statement concern a statement presented, so a
+        // missing required one is invalid_client_metadata.
         if (string.IsNullOrEmpty(softwareStatement))
         {
             if (softwareStatementOptions.RequireSoftwareStatement)

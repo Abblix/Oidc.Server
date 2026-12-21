@@ -15,20 +15,9 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// Response-mode downgrade backstop (RFC 9700) end-to-end. A client that opts in to the per-client
-/// <c>AllowedResponseModes</c> allow-list, pinned to form_post, exchanges the code from its backend and
-/// never needs it in the browser. A crafted authorization request that names an exposing delivery mode
-/// (query or fragment), or omits <c>response_mode</c> to inherit the query default, is rejected with
-/// <c>invalid_request</c>; form_post is accepted and the code is delivered by an auto-submitting POST.
-/// </summary>
+// RFC 9700 response mode downgrade: a client pinned to form_post must never get its code through a browser URL.
 public class ResponseModeRestrictionTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// Verifies that the pinned client is rejected when the request names query or fragment, or omits
-    /// response_mode (inheriting the query default). Each rejection is delivered on the requested or
-    /// effective channel, so the test reads the error from whichever of query/fragment carries it.
-    /// </summary>
     [Theory]
     [InlineData(ResponseModes.Query)]
     [InlineData(ResponseModes.Fragment)]
@@ -73,10 +62,6 @@ public class ResponseModeRestrictionTests(TestFactory factory) : TestBase(factor
         Assert.Null(callback[ResponseParameters.Code]);
     }
 
-    /// <summary>
-    /// Verifies that the pinned client is accepted when it requests form_post: the AS renders a 200
-    /// auto-submitting HTML form that POSTs the code to the redirect_uri, rather than an error redirect.
-    /// </summary>
     [Fact]
     public async Task PinnedClient_FormPost_IsAccepted()
     {
@@ -101,7 +86,6 @@ public class ResponseModeRestrictionTests(TestFactory factory) : TestBase(factor
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
-        // The auto-submitting form POSTs the authorization response back to the registered redirect_uri.
         Assert.Contains(TestConstants.RedirectUri, body);
         Assert.Contains(ResponseParameters.Code, body);
 

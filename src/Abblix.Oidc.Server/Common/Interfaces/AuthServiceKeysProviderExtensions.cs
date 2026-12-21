@@ -7,6 +7,8 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Jwt;
+using Abblix.Jwt.Signing;
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 
@@ -17,6 +19,29 @@ namespace Abblix.Oidc.Server.Common.Interfaces;
 /// </summary>
 public static partial class AuthServiceKeysProviderExtensions
 {
+    /// <summary>ML-DSA issuance requires a matching signing key in the issuer's key source.</summary>
+    internal static async Task<Func<string?, bool>> MlDsaIssuanceFilterAsync(
+        this IAuthServiceKeysProvider provider,
+        TenantDefinition tenant,
+        IEnumerable<string?> candidates)
+    {
+        var requested = candidates.Where(algorithm => MlDsaParameters.For(algorithm) is not null)
+            .ToHashSet(StringComparer.Ordinal);
+        if (requested.Count == 0)
+            return _ => true;
+        if (!MLDsa.IsSupported || provider.SigningKeysArePublicOnly)
+            return algorithm => !requested.Contains(algorithm);
+
+        var issued = await provider.GetSigningKeys(tenant, includePrivateKeys: true)
+            .OfType<AlgorithmKeyPair>()
+            .Where(key => key.HasPrivateKey && key.Algorithm is { } algorithm
+                && requested.Contains(algorithm) && new MlDsaSigner(algorithm).Accepts(key))
+            .Select(key => key.Algorithm)
+            .OfType<string>()
+            .ToHashSetAsync(StringComparer.Ordinal);
+        return algorithm => !requested.Contains(algorithm) || issued.Contains(algorithm!);
+    }
+
     /// <summary>
     /// Builds the public key set published at the JWKS endpoint: the signing public keys marked <c>use=sig</c>
     /// and the server's asymmetric encryption public keys marked <c>use=enc</c> so a client can encrypt a
@@ -35,10 +60,8 @@ public static partial class AuthServiceKeysProviderExtensions
         TenantDefinition tenant,
         ILogger logger)
     {
-        // Strip any private material first, then keep only keys that still have a publishable public half. A
-        // symmetric key's only material is its shared secret, so once stripped it has nothing left to publish and
-        // is dropped here: it can never reach the public JWKS, even if a provider hands it over carrying the secret.
-        // Each surviving key is then stamped with its role's use, so every published key is explicitly labeled.
+        // Private material is stripped first: a symmetric key has no public half and drops out, so a provider handing
+        // one over with its secret never publishes it.
         var signingKeys = await provider.GetSigningKeys(tenant)
             .Select(key => PublicOnly(key, logger))
             .Where(key => key.HasPublicKey)

@@ -55,8 +55,8 @@ public static class CommonServiceCollectionExtensions
         services.AddTelemetryDecorator<IEntityStorage, MeasuredEntityStorage>();
         services.TryAddSingleton<ITenantAccessor, AmbientTenantAccessor>();
 
-        // The next-poll instant of a polled request, kept apart from the request itself: a poll
-        // writing the request back to note it overwrote whatever the approval had changed.
+        // The next-poll instant of a polled request is kept apart from the request: a poll writing the request back
+        // would overwrite whatever the approval had changed.
         services.TryAddSingleton<IPollScheduleStore, PollScheduleStore>();
         // The one door to the creator for what this server issues and to the validator for what it accepts, each
         // holding the algorithms to the security profile in force, registered with what they guard
@@ -87,10 +87,8 @@ public static class CommonServiceCollectionExtensions
         services.TryAddKeyedSingleton<IBinarySerializer, JsonBinarySerializer>(nameof(JsonBinarySerializer));
         services.TryAddKeyedSingleton<IBinarySerializer, ProtobufSerializer>(nameof(ProtobufSerializer));
         services.TryAddSingleton<IBinarySerializer, CompositeBinarySerializer>();
-        // Every tenant's entities are kept in one store, each under keys its stores build from the tenant. The store
-        // is the one registered under the shared key, which a host substitutes in any order, or one the host
-        // registered for the server before this call, which the forwarding below then leaves in place. It keeps them
-        // in the host's distributed cache, or in an in-process one when the host registers none
+        // One store for all tenants, keyed by tenant. A host's own, under the shared key or registered before this
+        // call, wins; otherwise it uses the host's distributed cache, or an in-process one.
         services.AddInProcessCaches();
         services.TryAddKeyedSingleton<IEntityStorage>(
             TenantServiceKeys.Shared,

@@ -15,24 +15,18 @@ using Abblix.Oidc.Server.Features.Storages;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ReplayPrevention;
 
-/// <summary>
-/// A storage like a store every node shares, whose add-if-absent is its one atomic operation: it decides there, and
-/// every read or plain write is refused, so a replay cache that read first or wrote unconditionally fails loudly
-/// instead of passing by luck.
-/// </summary>
+// Like a shared store whose add-if-absent is its one atomic operation: reads and plain writes throw, so a replay
+// cache that read first or wrote unconditionally fails instead of passing by luck
 internal sealed class AddIfAbsentOnlyStorage : IEntityStorage
 {
     private readonly ConcurrentDictionary<string, object?> _entries = new();
     private readonly ConcurrentQueue<string> _claimed = new();
     private readonly ConcurrentQueue<StorageOptions> _lifetimes = new();
 
-    /// <summary>The key of every add-if-absent call, in the order they came.</summary>
     public IReadOnlyCollection<string> Claimed => _claimed.ToArray();
 
-    /// <summary>The expiration policy of every add-if-absent call, in the order they came.</summary>
     public IReadOnlyCollection<StorageOptions> Lifetimes => _lifetimes.ToArray();
 
-    /// <summary>The keys held now.</summary>
     public IReadOnlyCollection<string> Held => [.. _entries.Keys];
 
     public Task<bool> TrySetIfAbsentAsync<T>(

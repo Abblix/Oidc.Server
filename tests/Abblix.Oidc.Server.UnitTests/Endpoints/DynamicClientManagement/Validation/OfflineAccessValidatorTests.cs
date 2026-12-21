@@ -24,19 +24,11 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// A client registering itself asks for no offline access or for offline access with prompt=consent, and receives
-/// the latter when it does not say; waiving prompt=consent is the host's statement about a client, so a client
-/// asking for it is refused, unless it updates its registration and the host has already allowed it.
-/// </summary>
+// Waiving prompt=consent is the host's statement about a client, so a client may not ask for that itself
 public class OfflineAccessValidatorTests
 {
     private const string ClientId = "registered-client";
 
-    /// <summary>
-    /// The validator under test, judging each context as an update of a stored client holding
-    /// <paramref name="existing"/> when one is named.
-    /// </summary>
     private sealed class Subject(OfflineAccessValidator validator, OfflineAccess? existing)
     {
         public Task<OidcError?> ValidateAsync(TenantDefinition tenant, ClientRegistrationValidationContext context)
@@ -85,10 +77,8 @@ public class OfflineAccessValidatorTests
         Assert.Equal(error, result?.Error);
     }
 
-    /// <summary>
-    /// RFC 7592 section 2.2 has an update carry the metadata as the server returned it, so a client the host allowed
-    /// sends allowed back and keeps it, while a client the host did not allow cannot raise itself to it.
-    /// </summary>
+    // RFC 7592 section 2.2: an update carries the metadata as the server returned it, so a client the host allowed
+    // sends allowed back and keeps it, while another cannot raise itself to it
     [Theory]
     [InlineData(OfflineAccess.Allowed, null)]
     [InlineData(OfflineAccess.ConsentRequired, ErrorCodes.InvalidClientMetadata)]
@@ -100,10 +90,7 @@ public class OfflineAccessValidatorTests
         Assert.Equal(error, result?.Error);
     }
 
-    /// <summary>
-    /// A container activating the validator by its type, as a host registering it itself does, gives it the server's
-    /// settings, so it holds a client to the offline access those settings grant new clients.
-    /// </summary>
+    // A host may register the validator by its type, which must still give it the server's settings
     [Theory]
     [InlineData(true, null)]
     [InlineData(false, ErrorCodes.InvalidClientMetadata)]
@@ -124,9 +111,6 @@ public class OfflineAccessValidatorTests
         Assert.Equal(error, result?.Error);
     }
 
-    /// <summary>
-    /// A registration may ask for the offline access the host grants new clients or for less, never for more.
-    /// </summary>
     [Theory]
     [InlineData(OfflineAccess.Allowed, OfflineAccess.Allowed, null)]
     [InlineData(OfflineAccess.Allowed, OfflineAccess.ConsentRequired, null)]
@@ -142,9 +126,7 @@ public class OfflineAccessValidatorTests
         Assert.Equal(error, result?.Error);
     }
 
-    /// <summary>
-    /// A registration stating no offline access is registered with what the host grants, so nothing is refused.
-    /// </summary>
+    // Such a registration gets what the host grants, so there is nothing to refuse
     [Theory]
     [InlineData(OfflineAccess.Disabled)]
     [InlineData(OfflineAccess.ConsentRequired)]
@@ -162,9 +144,6 @@ public class OfflineAccessValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// An update sending back what the host gave the client keeps it after the host grants new clients less.
-    /// </summary>
     [Theory]
     [InlineData(OfflineAccess.ConsentRequired, OfflineAccess.ConsentRequired, null)]
     [InlineData(OfflineAccess.Disabled, OfflineAccess.ConsentRequired, ErrorCodes.InvalidClientMetadata)]
@@ -178,10 +157,6 @@ public class OfflineAccessValidatorTests
         Assert.Equal(error, result?.Error);
     }
 
-    /// <summary>
-    /// The parameter carries each value under its registration name, and a request that does not state it asks for
-    /// offline access with prompt=consent.
-    /// </summary>
     [Theory]
     [InlineData("disabled", OfflineAccess.Disabled)]
     [InlineData("consent_required", OfflineAccess.ConsentRequired)]
@@ -190,10 +165,7 @@ public class OfflineAccessValidatorTests
     public void OfflineAccess_IsReadByItsRegistrationName(string? name, OfflineAccess expected)
         => Assert.Equal(expected, Read(name)?.OfflineAccess);
 
-    /// <summary>
-    /// A request that does not state the parameter is told apart from one stating consent_required, so the host's
-    /// grant reaches the former only.
-    /// </summary>
+    // A silent request is told apart from one stating consent_required, so the host's grant reaches only the former
     [Theory]
     [InlineData("consent_required", OfflineAccess.ConsentRequired)]
     [InlineData(null, null)]

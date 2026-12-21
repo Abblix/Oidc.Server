@@ -23,27 +23,9 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication;
 
-/// <summary>
-/// What the container hands back for the long-polling service when long polling is switched off, which is how
-/// every host starts out.
-/// </summary>
 public class LongPollingRegistrationTests
 {
-    /// <summary>
-    /// The service resolves to a real instance whether or not the feature is switched on.
-    /// </summary>
-    /// <remarks>
-    /// The registration used to be a factory that returned null on this path, and a factory answering null
-    /// publishes a false non-null through the container. Nothing in the type system marks the contract as
-    /// nullable, so a consumer that resolves it normally receives the null it was told could not be there; an
-    /// enumeration of the contract yields a null element; and <c>GetRequiredService</c> reports the service as
-    /// unregistered while a descriptor for it plainly exists, which sends the reader looking for a missing
-    /// registration that is right in front of them. Constructing the object when it will not be used costs one
-    /// allocation at startup.
-    /// The switch is read at request time by the grant handler, so this test also pins the two facts that make
-    /// the situation reachable rather than hypothetical: the switch defaults to off, and resolution succeeds
-    /// anyway.
-    /// </remarks>
+    // A factory returning null while the feature is off would publish a false non-null through the container.
     [Fact]
     public void TheLongPollingServiceResolvesWhileTheFeatureIsOff()
     {

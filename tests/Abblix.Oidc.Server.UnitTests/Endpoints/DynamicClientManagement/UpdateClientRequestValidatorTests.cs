@@ -15,15 +15,17 @@ using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.MultiTenancy;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
+using Abblix.Oidc.Server.Features.SecureHttpFetch;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Abblix.Utils;
+using Microsoft.Extensions.Logging;
 using Abblix.Oidc.Server.Model;
 using Moq;
 using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// An update keeps the sector the pairwise subjects of the client's end users are computed under.
-/// </summary>
 public class UpdateClientRequestValidatorTests
 {
     private const string ClientId = "client";
@@ -48,10 +50,8 @@ public class UpdateClientRequestValidatorTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// RFC 7592 section 2.2: the body's client_id "MUST be the same as its currently issued client identifier". An
-    /// invalid field is answered with the RFC 7591 section 3.2.2 errors, which give a request as such no code.
-    /// </summary>
+    // RFC 7592 section 2.2: client_id "MUST be the same as its currently issued client identifier", and an
+    // invalid field is answered with the RFC 7591 section 3.2.2 errors, which give a request as such no code.
     [Theory]
     [InlineData("another-client")]
     [InlineData(null)]
@@ -67,11 +67,8 @@ public class UpdateClientRequestValidatorTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, error.Error);
     }
 
-    /// <summary>
-    /// The metadata is judged as an update of the very registration the request was authenticated against, the one
-    /// the update is built from and written over, so a change the host makes to the client meanwhile cannot have the
-    /// update judged under one security profile and stored under another.
-    /// </summary>
+    // Judged on the authenticated registration, so a host change meanwhile cannot have the update judged under one
+    // security profile and stored under another.
     [Fact]
     public async Task AnUpdate_IsJudgedOnTheRegistrationItWasAuthenticatedAgainst()
     {
@@ -85,10 +82,7 @@ public class UpdateClientRequestValidatorTests
         Assert.Same(valid.Client.ClientInfo, judged?.StoredClient);
     }
 
-    /// <summary>
-    /// The update is built from the metadata as the pipeline leaves it, the values a step completes where the client
-    /// named none included, not from the request as it arrived.
-    /// </summary>
+    // The update is built from the metadata as the pipeline leaves it, values a step completes included.
     [Fact]
     public async Task AnUpdate_CarriesTheMetadataAsThePipelineLeftIt()
     {
@@ -99,6 +93,57 @@ public class UpdateClientRequestValidatorTests
 
         Assert.True(result.TryGetSuccess(out var valid));
         Assert.Equal("completed-by-the-pipeline", valid.RegistrationRequest.ClientName);
+    }
+
+    // A client stored with a redirect URI on one host and the keys of its polling on another has its sector from the
+    // first. Its update is judged by the rules of a registration, and keeps that sector, which every identifier it
+    // issued was sealed under, through a sector document on that host.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUpdateOfAClientWithURIsOnTwoHosts_KeepsItsSectorOnlyThroughADocument(bool withDocument)
+    {
+        var document = new Uri("https://app.example.com/sector.json");
+        var redirect = new Uri("https://app.example.com/cb");
+        var keys = new Uri("https://keys.example.com/jwks");
+        var stored = new RegisteredClient(
+            new ClientInfo(ClientId) { SectorIdentifier = "app.example.com" }, "token-id");
+
+        var fetcher = new Mock<ISecureHttpFetcher>(MockBehavior.Strict);
+        fetcher
+            .Setup(f => f.FetchAsync<Uri[]>(document))
+            .ReturnsAsync((Result<Uri[], OidcError>)new[] { redirect, keys });
+        var clientValidator = new Mock<IClientRequestValidator>();
+        clientValidator
+            .Setup(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<ClientRequest>()))
+            .ReturnsAsync((TenantDefinition _, ClientRequest request) => new ValidClientRequest(request, stored));
+        var validator = new UpdateClientRequestValidator(
+            clientValidator.Object,
+            new SubjectTypeValidator(
+                Mock.Of<ILogger<SubjectTypeValidator>>(),
+                fetcher.Object,
+                new FixedSubjectTypeConverter(new SubjectTypeConverter(
+                    new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) }))));
+
+        var update = new UpdateClientRequest(
+            new ClientRequest { ClientId = ClientId },
+            new ClientRegistrationRequest
+            {
+                ClientId = ClientId,
+                SubjectType = SubjectTypes.Pairwise,
+                GrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.Ciba],
+                RedirectUris = [redirect],
+                BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll,
+                JwksUri = keys,
+                TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
+                SectorIdentifierUri = withDocument ? document : null,
+            });
+
+        var result = await validator.ValidateAsync(SingleIssuer.Tenant, update);
+
+        Assert.Equal(withDocument, result.TryGetSuccess(out _));
+        if (result.TryGetFailure(out var error))
+            Assert.Equal(ErrorCodes.InvalidClientMetadata, error.Error);
     }
 
     private static UpdateClientRequest Update()

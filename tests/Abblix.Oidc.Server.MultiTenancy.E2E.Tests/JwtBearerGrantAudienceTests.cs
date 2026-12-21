@@ -29,13 +29,8 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// RFC 10070 section 4, case A: the authorization server of a JWT bearer authorization grant "MAY be identified by
-/// either its issuer identifier or its token endpoint URL". The token endpoint URL is the one on the issuer's own
-/// scheme, host and port, never the host a request names: a tenant is found by its host alone, port and case aside,
-/// so a request carrying another port or another case of the host still reaches it, and taken from that request the
-/// URL would match an assertion minted for another service on the same host.
-/// </summary>
+// RFC 10070 section 4 case A admits the issuer or the token endpoint URL. That URL is on the issuer's authority, never
+// the request's host, or an assertion minted for another service on the same host would match.
 public sealed class JwtBearerGrantAudienceTests
 {
     private const string Host = "https://auth.example.com";
@@ -52,12 +47,7 @@ public sealed class JwtBearerGrantAudienceTests
 
     private static readonly RsaJsonWebKey AssertionKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 
-    /// <summary>
-    /// Each request reaches the tenant with a host spelled otherwise than its issuer. An assertion naming the token
-    /// endpoint as that request spells it is refused as an invalid grant, under either audience policy; the same
-    /// request with the assertion naming the token endpoint on the issuer's authority, or the issuer itself, is issued a
-    /// token, so the refusal is the audience's and not the tenant's or the endpoint's.
-    /// </summary>
+    // Control: the same request naming the issuer's token endpoint, or the issuer, is issued a token.
     [Theory]
     [InlineData(AnotherPort, true)]
     [InlineData(AnotherPort, false)]
@@ -78,11 +68,6 @@ public sealed class JwtBearerGrantAudienceTests
         Assert.Equal(HttpStatusCode.OK, theIssuer.StatusCode);
     }
 
-    /// <summary>
-    /// The application base URI the permissive policy once accepted was the tenant's issuer as the request spells it,
-    /// so it names this server only where it is the issuer: spelled with the request's other port it is refused under
-    /// either policy.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -96,11 +81,7 @@ public sealed class JwtBearerGrantAudienceTests
         Assert.Equal(ErrorCodes.InvalidGrant, await ErrorResponseReader.ErrorCodeOf(refused));
     }
 
-    /// <summary>
-    /// Discovery fetched with another port in the Host header publishes the token endpoint on the issuer's authority,
-    /// under the tenant's path, and an assertion naming the URL the document publishes is issued a token: a client
-    /// following the document and RFC 10070 section 4 case A is not refused.
-    /// </summary>
+    // A client following the discovery document and RFC 10070 section 4 case A must not be refused.
     [Fact]
     public async Task TheTokenEndpointDiscoveryPublishes_IsAcceptedWhateverHostTheDocumentWasFetchedOn()
     {
@@ -120,11 +101,7 @@ public sealed class JwtBearerGrantAudienceTests
         Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
     }
 
-    /// <summary>
-    /// A grant requested at the tenant's mutual-TLS alias, which RFC 8705 section 5 has a client doing mutual TLS use in
-    /// preference to the ordinary endpoint, may name that alias as the token endpoint URL; spelled with the port the
-    /// request names it is refused.
-    /// </summary>
+    // RFC 8705 section 5 has a mutual-TLS client use the mtls alias, so it may name that alias as the token endpoint.
     [Theory]
     [InlineData(MtlsBase + Acme + TokenPath, HttpStatusCode.OK)]
     [InlineData("https://" + MtlsHostWithAnotherPort + Acme + TokenPath, HttpStatusCode.BadRequest)]
@@ -137,10 +114,7 @@ public sealed class JwtBearerGrantAudienceTests
         Assert.Equal(expected, response.StatusCode);
     }
 
-    /// <summary>
-    /// A grant refused a scope it may not have is granted when the same assertion is presented again without it: the
-    /// scope is judged before the assertion is recorded as used, so the refusal does not spend what the retry needs.
-    /// </summary>
+    // The scope is judged before the assertion is recorded as used, so the refusal does not spend the retry.
     [Fact]
     public async Task AnAssertionRefusedAScope_IsGrantedWithoutIt()
     {
@@ -206,14 +180,9 @@ public sealed class JwtBearerGrantAudienceTests
         return app;
     }
 
-    /// <summary>
-    /// A JWT bearer grant request sent with <paramref name="requestHost"/> in its Host header, carrying an assertion of
-    /// the trusted issuer addressed to <paramref name="audience"/> alone.
-    /// </summary>
     private static async Task<HttpResponseMessage> GrantAsync(WebApplication app, string requestHost, string audience)
         => await PostGrantAsync(app, requestHost, await IssueAssertionAsync(app, audience), scope: null);
 
-    /// <summary>An assertion of the trusted issuer addressed to <paramref name="audience"/> alone.</summary>
     private static async Task<string> IssueAssertionAsync(WebApplication app, string audience)
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -234,10 +203,6 @@ public sealed class JwtBearerGrantAudienceTests
             AssertionKey);
     }
 
-    /// <summary>
-    /// A JWT bearer grant request presenting <paramref name="assertion"/>, sent with <paramref name="requestHost"/> in its
-    /// Host header and naming <paramref name="scope"/> when given.
-    /// </summary>
     private static async Task<HttpResponseMessage> PostGrantAsync(
         WebApplication app, string requestHost, string assertion, string? scope)
     {
@@ -261,10 +226,7 @@ public sealed class JwtBearerGrantAudienceTests
         return await http.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// The trusted issuers configured, with the assertion key held in memory in place of the issuer's JWKS URI: a host
-    /// answering the issuer's keys its own way.
-    /// </summary>
+    // Holds the assertion key in memory in place of the issuer's JWKS URI.
     private sealed class InlineKeyIssuerProvider(IOptionsMonitor<OidcOptions> options) : IJwtBearerIssuerProvider
     {
         public JwtBearerOptions Options => options.CurrentValue.JwtBearer;

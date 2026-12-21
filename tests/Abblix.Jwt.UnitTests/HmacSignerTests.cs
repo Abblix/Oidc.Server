@@ -11,21 +11,11 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Unit tests for <see cref="HmacSigner"/> covering the minimum-key-length contract from
-/// RFC 7518 section 3.2: HMAC keys for HS256/HS384/HS512 MUST be at least as long as the hash output
-/// (32/48/64 bytes respectively). Tests both the Sign path (which throws for short keys)
-/// and the Verify path (which returns false for short keys without performing the HMAC).
-/// </summary>
+// RFC 7518 section 3.2: an HS256/384/512 key is at least as long as the hash output, 32/48/64 bytes.
 public class HmacSignerTests
 {
     private static readonly byte[] SampleData = "the quick brown fox"u8.ToArray();
 
-    /// <summary>
-    /// Verifies that <see cref="HmacSigner.Sign"/> rejects keys shorter than the algorithm's
-    /// hash output. Per RFC 7518 section 3.2 a shorter key trivially weakens integrity below the
-    /// algorithm's nominal strength and must not be accepted.
-    /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.HS256, 31)]
     [InlineData(SigningAlgorithms.HS384, 47)]
@@ -38,10 +28,6 @@ public class HmacSignerTests
         Assert.Throws<ArgumentException>(() => signer.Sign(key, SampleData));
     }
 
-    /// <summary>
-    /// Verifies that <see cref="HmacSigner.Sign"/> succeeds with a key exactly at the
-    /// minimum length required by RFC 7518 section 3.2. Locks the boundary on the accepted side.
-    /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.HS256, 32)]
     [InlineData(SigningAlgorithms.HS384, 48)]
@@ -56,13 +42,7 @@ public class HmacSignerTests
         Assert.NotEmpty(signature);
     }
 
-    /// <summary>
-    /// Verifies that <see cref="HmacSigner.Verify"/> returns false for keys shorter than the
-    /// algorithm's hash output even when the signature was computed correctly with the same
-    /// short key. The test bypasses the signer and computes the HMAC manually, since the
-    /// post-fix signer would refuse to produce that signature in the first place. Pre-fix the
-    /// validator accepts the short-key signature; post-fix it refuses without running the HMAC.
-    /// </summary>
+    // The signature is computed by hand, since the signer refuses a short key; Verify must still reject it.
     [Theory]
     [InlineData(SigningAlgorithms.HS256, 31)]
     [InlineData(SigningAlgorithms.HS384, 47)]
@@ -77,10 +57,6 @@ public class HmacSignerTests
         Assert.False(signer.Verify(key, SampleData, legitimateSignature));
     }
 
-    /// <summary>
-    /// Round-trip sanity check: a key at the minimum required length signs and verifies cleanly.
-    /// Locks the contract that the length-floor enforcement does not over-restrict legitimate usage.
-    /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.HS256, 32)]
     [InlineData(SigningAlgorithms.HS384, 48)]

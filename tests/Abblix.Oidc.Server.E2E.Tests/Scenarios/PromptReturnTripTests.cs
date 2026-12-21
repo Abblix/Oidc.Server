@@ -28,13 +28,8 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// The way back from the login or account-creation page: the page returns the browser to the authorization
-/// endpoint with the <c>request_uri</c> it was handed, and the request still carries the client's
-/// <c>prompt=login</c> or <c>prompt=create</c>. A session opened since the server sent the end user there
-/// answers it, so the request proceeds to a code rather than to the page again - however the client sent the
-/// request: as query parameters, pushed, or inside a signed request object.
-/// </summary>
+// The login page sends the browser back with the request_uri, and a session opened since then answers
+// prompt=login or prompt=create, so the request ends in a code rather than on the page again.
 public partial class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
 {
     private const string LoginPath = "/login";
@@ -54,10 +49,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// One end user, signed in an hour ago until the test does what a host's page does: signs them in again, has them
-    /// pick their live session, or starts them with no session at all.
-    /// </summary>
     private sealed class SignedInEndUser : IAuthSessionService
     {
         public DateTimeOffset AuthenticatedAt { get; private set; } = TimeProvider.System.GetUtcNow().AddHours(-1);
@@ -83,9 +74,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
 
         public Task SignOutAsync() => Task.CompletedTask;
 
-        /// <summary>
-        /// The login page: the end user authenticates, and the host signs the session in.
-        /// </summary>
         public void SignInAgain()
         {
             HasSession = true;
@@ -93,16 +81,10 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
             SignedInAt = AuthenticatedAt;
         }
 
-        /// <summary>
-        /// The account selection page: the end user picks the session they have, and the host signs it in again
-        /// without authenticating them.
-        /// </summary>
+        // Picking a session signs it in again without authenticating: AuthenticatedAt stays.
         public void PickAgain() => SignedInAt = TimeProvider.System.GetUtcNow();
     }
 
-    /// <summary>
-    /// The consent the host keeps: everything the request asks, given at the moment the test sets.
-    /// </summary>
     private sealed class RecordedConsents : IUserConsentsProvider
     {
         public DateTimeOffset? GivenAt { get; private set; }
@@ -116,14 +98,9 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
                 GivenAt = GivenAt,
             });
 
-        /// <summary>
-        /// The consent page: the end user gives consent, and the host records the moment.
-        /// </summary>
         public void Give() => GivenAt = TimeProvider.System.GetUtcNow();
 
-        /// <summary>
-        /// The consent page: the end user refuses, and the host records an answer that grants nothing.
-        /// </summary>
+        // A host records a refusal as an answer that grants nothing.
         public void Refuse()
         {
             _refused = true;
@@ -137,10 +114,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         return (client, endUser, host);
     }
 
-    /// <summary>
-    /// The server over the test's end user and the consent it records, each replacing what the host registered, as a
-    /// host replacing its own provider does: prompt=consent keeps working over it.
-    /// </summary>
+    // Replaces the host's providers, as a host replacing its own does: prompt=consent keeps working over them.
     private (HttpClient Client, SignedInEndUser EndUser, RecordedConsents Consents, IDisposable Host) StartWithConsents()
     {
         var endUser = new SignedInEndUser();
@@ -203,17 +177,11 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         };
     }
 
-    /// <summary>
-    /// Returns from the page the end user was sent to, with the <c>request_uri</c> it was handed.
-    /// </summary>
     private static Task<Uri> ReturnFromPage(HttpClient client, DiscoveryDocument discovery, string clientId, Uri page)
         => RedirectOf(
             client,
             Authorize(discovery, clientId, QueryValue(page, AuthorizationRequest.Parameters.RequestUri)!));
 
-    /// <summary>
-    /// The <c>auth_time</c> of the ID token the code at <paramref name="location"/> is exchanged for.
-    /// </summary>
     private static async Task<long> AuthTimeOfCodeAsync(
         HttpClient client, DiscoveryDocument discovery, Uri location, string verifier)
     {
@@ -230,11 +198,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         return idToken[IanaClaimTypes.AuthTime]!.GetValue<long>();
     }
 
-    /// <summary>
-    /// The pages a combination of prompt values leads through, each answered as a host's page answers it, and the
-    /// request ending in a code. Unless told to answer at once, before each answer the end user returns once without
-    /// giving it, and is sent to the same page again rather than back to the client.
-    /// </summary>
+    // Unless told to answer at once, the end user first returns without answering and must reach the same page again.
     private static Task<Uri> WalkPagesAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -272,9 +236,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
             string.IsNullOrEmpty(QueryValue(location, ResponseParameters.Code)),
             $"the request went to {location} rather than back to the client with a code");
 
-    /// <summary>
-    /// How the client sends its authorization request.
-    /// </summary>
     public enum RequestTransport
     {
         Query,
@@ -283,9 +244,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         PushedRequestObject,
     }
 
-    /// <summary>
-    /// Each value and combination of the prompt, with the pages it leads through in the order they are shown.
-    /// </summary>
     private static readonly (string Prompt, string[] Pages)[] PromptWalks =
     [
         (Prompts.None, []),
@@ -304,11 +262,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         ($"{Prompts.Login} {Prompts.Login}", [LoginPath]),
     ];
 
-    /// <summary>
-    /// Every walk by every way of sending the request. Half of them answer each page on the end user's first visit
-    /// and half return once without answering first, alternating along both the walks and the ways of sending, so
-    /// each way meets both on every page.
-    /// </summary>
+    // Half the rows return once without answering, alternating over walks and transports so each transport meets both.
     public static TheoryData<string, string[], RequestTransport, bool> PromptWalksByTransport()
     {
         var data = new TheoryData<string, string[], RequestTransport, bool>();
@@ -324,10 +278,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
 
     public static TheoryData<RequestTransport> Transports() => [with(Enum.GetValues<RequestTransport>())];
 
-    /// <summary>
-    /// Sends the authorization request carrying <paramref name="prompt"/> the way <paramref name="transport"/> names,
-    /// and returns the client it was sent for and where the authorization endpoint sent the browser.
-    /// </summary>
     private static async Task<(string ClientId, Uri SentTo)> SendAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -370,9 +320,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         }
     }
 
-    /// <summary>
-    /// What a host's page does when the end user answers it.
-    /// </summary>
     private static Action AnswerOn(string page, SignedInEndUser endUser, RecordedConsents consents) => page switch
     {
         LoginPath or RegistrationPath => endUser.SignInAgain,
@@ -381,11 +328,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         _ => throw new ArgumentOutOfRangeException(nameof(page), page, null),
     };
 
-    /// <summary>
-    /// Each value and combination of the prompt leads through its pages in order, each answered on the first visit
-    /// or shown again to an end user returning without answering it, and ends in a code, however the client sends
-    /// the request.
-    /// </summary>
     [Theory]
     [MemberData(nameof(PromptWalksByTransport))]
     public async Task Prompt_WalksItsPagesInOrder(
@@ -409,10 +351,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
             [.. pages.Select(page => (page, AnswerOn(page, endUser, consents)))]);
     }
 
-    /// <summary>
-    /// The discovery document lists every prompt value this server implements, and each value it lists is one the
-    /// authorization endpoint takes rather than answering with a 400.
-    /// </summary>
     [Fact]
     public async Task PromptValuesSupported_ListsTheValuesTheEndpointTakes()
     {
@@ -433,10 +371,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
             await RedirectOf(client, QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, AuthorizeParameters(prompt)));
     }
 
-    /// <summary>
-    /// An end user refusing on the consent page, as a host records an answer granting nothing, is told to the client
-    /// as access_denied at its redirect URI, however the client sent the request.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Transports))]
     public async Task PromptConsent_RefusedOnThePage_ReturnsAccessDenied(RequestTransport transport)
@@ -455,10 +389,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(State, QueryValue(location, ResponseParameters.State));
     }
 
-    /// <summary>
-    /// An empty code_challenge inside a request object, from a client PKCE is optional for, is no challenge: the code
-    /// it ends in is exchanged without a code_verifier.
-    /// </summary>
+    // PKCE is optional for this client, so the empty code_challenge is no challenge.
     [Fact]
     public async Task EmptyCodeChallenge_InRequestObject_IssuesACodeExchangedWithoutAVerifier()
     {
@@ -507,10 +438,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
     }
 
-    /// <summary>
-    /// The parameter is a list whose order and repeats carry no meaning: the pages come in the server's order,
-    /// account creation before authentication before consent, however the client wrote the values.
-    /// </summary>
+    // prompt order and repeats carry no meaning: the server shows account creation, then authentication, then consent.
     [Theory]
     [InlineData($"{Prompts.Login} {Prompts.Login}", LoginPath)]
     [InlineData($"{Prompts.Login} {Prompts.Consent}", LoginPath)]
@@ -544,10 +472,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
     }
 
-    /// <summary>
-    /// None with any other value is refused (OpenID Connect Core 1.0, section 3.1.2.1), and the client is told at its
-    /// redirect URI, since the client and the redirect URI are valid.
-    /// </summary>
+    // OpenID Connect Core 1.0, section 3.1.2.1 refuses none beside another value.
     [Theory]
     [InlineData($"{Prompts.None} {Prompts.Login}")]
     [InlineData($"{Prompts.Consent} {Prompts.None}")]
@@ -565,10 +490,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(State, QueryValue(location, ResponseParameters.State));
     }
 
-    /// <summary>
-    /// A value the server does not support, the wrong case of a supported one included, is answered with 400 and
-    /// nothing goes to the redirect URI (Initiating User Registration via OpenID Connect 1.0, section 4.1).
-    /// </summary>
+    // Initiating User Registration via OpenID Connect 1.0, section 4.1: an unsupported value is a 400.
     [Theory]
     [InlineData("unknown")]
     [InlineData("Login")]
@@ -587,10 +509,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Null(response.Headers.Location);
     }
 
-    /// <summary>
-    /// A prompt value refused at the authorization endpoint is refused the same way when pushed, at the pushed
-    /// authorization endpoint, which answers the client directly (RFC 9126, section 2.3).
-    /// </summary>
+    // Pushed, the refusal comes from the pushed authorization endpoint itself (RFC 9126, section 2.3).
     [Theory]
     [InlineData($"{Prompts.None} {Prompts.Login}")]
     [InlineData($"{Prompts.Consent} {Prompts.None}")]
@@ -612,9 +531,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// Account selection then login ends in a code whose ID token carries the new authentication time.
-    /// </summary>
     [Fact]
     public async Task PromptSelectAccountLogin_IssuesAnIdTokenWithTheNewAuthenticationTime()
     {
@@ -634,10 +550,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.NotEqual(authenticatedBefore.ToUnixTimeSeconds(), authTime);
     }
 
-    /// <summary>
-    /// Picking the live session answers account selection without a new authentication, and the request proceeds
-    /// to a code rather than to the page again.
-    /// </summary>
     [Fact]
     public async Task PromptSelectAccount_PickingTheLiveSession_IssuesCode()
     {
@@ -653,10 +565,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
     }
 
-    /// <summary>
-    /// Without any session the end user is still sent to choose an account, which is where they reach one they are
-    /// not signed in to; signing in there answers the selection.
-    /// </summary>
+    // Without a session the end user still goes to account selection, where they reach one they are not signed in to.
     [Fact]
     public async Task PromptSelectAccount_WithoutASession_SendsToSelectionThenIssuesCode()
     {
@@ -673,10 +582,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
     }
 
-    /// <summary>
-    /// Consent already granted does not answer prompt=consent: the consent page is shown once, and the consent given
-    /// there does.
-    /// </summary>
+    // Consent already granted does not answer prompt=consent.
     [Fact]
     public async Task PromptConsent_GivingConsentOnThePage_IssuesCode()
     {
@@ -693,10 +599,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
     }
 
-    /// <summary>
-    /// A consent given before the consent page was shown does not answer it: coming back without giving consent there
-    /// leads to the page again.
-    /// </summary>
     [Fact]
     public async Task PromptConsent_ConsentGivenBeforeThePage_DoesNotAnswerIt()
     {
@@ -715,10 +617,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
             PathOf(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo)));
     }
 
-    /// <summary>
-    /// With no session, an end user who signs in on the account selection page has answered a login asked beside
-    /// it, and gets a code without authenticating a second time.
-    /// </summary>
     [Fact]
     public async Task PromptSelectAccountLogin_SigningInOnTheSelectionPage_AuthenticatesOnce()
     {
@@ -735,9 +633,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
     }
 
-    /// <summary>
-    /// Every page of a combination is shown once, in the server's order, and the request ends in a code.
-    /// </summary>
     [Fact]
     public async Task PromptSelectAccountLoginConsent_ShowsEachPageOnceInOrder()
     {
@@ -762,9 +657,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, consent));
     }
 
-    /// <summary>
-    /// A new account is the one the end user picked, so account creation answers account selection too.
-    /// </summary>
+    // A new account is the one the end user picked, so creation answers account selection too.
     [Fact]
     public async Task PromptCreateSelectAccount_IsAnsweredByCreation()
     {
@@ -780,10 +673,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
     }
 
-    /// <summary>
-    /// prompt=login over a live session sends the end user to log in, and the ID token carries the new authentication
-    /// time, not the session's earlier one.
-    /// </summary>
     [Fact]
     public async Task PromptLogin_IssuesAnIdTokenWithTheNewAuthenticationTime()
     {
@@ -800,10 +689,26 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
             await AuthTimeOfCodeAsync(client, discovery, code, verifier));
     }
 
-    /// <summary>
-    /// Picking the live session answers account selection without a new authentication: the ID token carries the
-    /// session's own authentication time.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 3.1.2.1: max_age=0 is equivalent to prompt=login, older than any session by the
+    // return, so the session authenticated on the page has to answer it.
+    [Fact]
+    public async Task MaxAge_ReturningAfterSignIn_IssuesAnIdTokenWithTheNewAuthenticationTime()
+    {
+        var (client, endUser, host) = Start();
+        using var _ = host;
+        var discovery = await FetchDiscoveryAsync(client);
+        var parameters = AuthorizeParameters(Prompts.Login, out var verifier);
+        parameters.Remove(AuthorizationRequest.Parameters.Prompt);
+        parameters[AuthorizationRequest.Parameters.MaxAge] = "0";
+
+        var sentTo = await RedirectOf(client, QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters));
+        var code = await WalkPagesAsync(client, discovery, sentTo, (LoginPath, endUser.SignInAgain));
+
+        Assert.Equal(
+            endUser.AuthenticatedAt.ToUnixTimeSeconds(),
+            await AuthTimeOfCodeAsync(client, discovery, code, verifier));
+    }
+
     [Fact]
     public async Task PromptSelectAccount_KeepsTheSessionsAuthenticationTime()
     {
@@ -833,10 +738,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         await WalkPagesAsync(client, discovery, sentTo, (LoginPath, endUser.SignInAgain));
     }
 
-    /// <summary>
-    /// The request_uri a request came back with from the selection page is done with once the request moved on to
-    /// the login page: presenting it again is refused rather than letting the browser come back past a later page.
-    /// </summary>
+    // Once the request moved on, the earlier request_uri must not let the browser come back past a later page.
     [Fact]
     public async Task PromptSelectAccountLogin_SelectionRequestUri_IsRefusedOnceRequestMovedOn()
     {
@@ -859,10 +761,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
     }
 
-    /// <summary>
-    /// A display value the server does not support is told to the client at its redirect URI, the delivery every
-    /// authorization error with a valid client and redirect URI gets.
-    /// </summary>
     [Fact]
     public async Task UnsupportedDisplay_IsRefusedAtTheRedirectUri()
     {
@@ -878,10 +776,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidRequest, QueryValue(location, ResponseParameters.Error));
     }
 
-    /// <summary>
-    /// A redirect URI the client never registered is not one an error may be sent to: the end user's browser gets
-    /// the error, and nothing is redirected.
-    /// </summary>
     [Fact]
     public async Task UnregisteredRedirectUri_ShowsAnErrorAndRedirectsNowhere()
     {
@@ -898,10 +792,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Null(response.Headers.Location);
     }
 
-    /// <summary>
-    /// A code challenge method the server does not support is told to the client at its redirect URI, as RFC 7636,
-    /// section 4.4.1, requires of an authorization error response.
-    /// </summary>
+    // RFC 7636, section 4.4.1 requires an authorization error response.
     [Fact]
     public async Task UnsupportedCodeChallengeMethod_IsRefusedAtTheRedirectUri()
     {
@@ -917,11 +808,8 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidRequest, QueryValue(location, ResponseParameters.Error));
     }
 
-    /// <summary>
-    /// An unsupported code challenge method is refused even beside an empty code_challenge, which a request object
-    /// carries as written, so no code is issued whose exchange the token endpoint could not verify. The client is one
-    /// PKCE is optional for, so the method is the only thing the request can be refused for.
-    /// </summary>
+    // A request object carries an empty code_challenge as written, so the method itself must be refused, or the code
+    // issued could not be verified. PKCE is optional for this client, so nothing else can refuse the request.
     [Fact]
     public async Task UnsupportedCodeChallengeMethodBesideAnEmptyChallenge_InRequestObject_IsRefusedAtTheRedirectUri()
     {
@@ -962,10 +850,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidRequest, QueryValue(location, ResponseParameters.Error));
     }
 
-    /// <summary>
-    /// The same request object pushed is refused at the pushed authorization endpoint, which answers the client
-    /// directly (RFC 9126, section 2.3), so no request_uri is issued for it.
-    /// </summary>
+    // Pushed, it is refused by the pushed authorization endpoint itself (RFC 9126, section 2.3), issuing no request_uri.
     [Fact]
     public async Task PromptNoneWithAnotherValue_InPushedRequestObject_IsRefusedWhenPushed()
     {
@@ -990,11 +875,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// The request_uri a request came back with from the login page is done with once the request moved on, here
-    /// to the login page again under a request_uri of its own: presenting the first one again is refused rather
-    /// than letting the browser come back past a later page.
-    /// </summary>
     [Fact]
     public async Task PromptLogin_RequestUriComeBackWith_IsRefusedOnceRequestMovedOn()
     {
@@ -1015,10 +895,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
     }
 
-    /// <summary>
-    /// A value the server does not support inside a request object is answered as the same value in the query is:
-    /// with 400, and nothing goes to the redirect URI.
-    /// </summary>
     [Fact]
     public async Task UnsupportedPromptValueInRequestObject_IsAnsweredWith400()
     {
@@ -1035,10 +911,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Null(response.Headers.Location);
     }
 
-    /// <summary>
-    /// A pushed request object carrying a value the server does not support is refused when it is pushed, with 400 and
-    /// invalid_request, so no request_uri is issued for it.
-    /// </summary>
     [Fact]
     public async Task UnsupportedPromptValueInPushedRequestObject_IsRefusedWhenPushed()
     {
@@ -1062,10 +934,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A trailing space inside a request object separates no value, as in the query: none alone is asked, and the end
-    /// user signed in gets a code without a page.
-    /// </summary>
+    // A trailing space separates no value, as in the query.
     [Fact]
     public async Task PromptWithTrailingSpaceInRequestObject_IsReadAsItsValueAlone()
     {
@@ -1078,10 +947,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
             client, discovery, clientId, clientSecret, requestObject, pushed: false)));
     }
 
-    /// <summary>
-    /// A pushed request carrying a signed request object is used once: after its code is issued, presenting its
-    /// <c>request_uri</c> again is refused (RFC 9126 section 7.3).
-    /// </summary>
+    // RFC 9126 section 7.3: a pushed request_uri is used once.
     [Fact]
     public async Task PushedRequestObject_AfterCodeIsIssued_IsRefused()
     {
@@ -1105,11 +971,8 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
     }
 
-    /// <summary>
-    /// A pushed request_uri stays usable while the end user is on the login page - a refresh or a second visit
-    /// presents it again - and is refused once the code the flow led to is issued, though the code was issued on a
-    /// request_uri of the login page's own (RFC 9126 section 7.3).
-    /// </summary>
+    // RFC 9126 section 7.3: the pushed request_uri stays usable on the login page and is refused once the code is
+    // issued, although that code is issued on a request_uri of the login page's own.
     [Fact]
     public async Task PushedRequest_ThroughLoginPage_IsUsableUntilCodeAndRefusedAfter()
     {
@@ -1134,10 +997,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
     }
 
-    /// <summary>
-    /// Every login-page request_uri of one pushed request is refused once a code is issued on any of them: a refresh
-    /// of the login page made a sibling, and the flow they belong to is over.
-    /// </summary>
+    // A refresh of the login page makes a sibling request_uri, which ends with the flow.
     [Fact]
     public async Task PushedRequest_SiblingPageRequestUri_AfterCodeIsIssued_IsRefused()
     {
@@ -1161,10 +1021,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
     }
 
-    /// <summary>
-    /// A pushed request_uri still serves the flow after the end user came back from the login page without signing
-    /// in, as a refresh or the back button presents it again.
-    /// </summary>
+    // A refresh or the back button presents the pushed request_uri again.
     [Fact]
     public async Task PushedRequest_AfterReturnWithoutSigningIn_IsStillUsable()
     {
@@ -1181,10 +1038,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         Assert.Equal(LoginPath, PathOf(await RedirectOf(client, pushedUri)));
     }
 
-    /// <summary>
-    /// A pushed signed request object that went through the login page to a code cannot be presented again: the
-    /// request_uri it was pushed under is carried across the merge of the object and consumed with the code.
-    /// </summary>
+    // The pushed request_uri is carried across the merge of the request object and consumed with the code.
     [Fact]
     public async Task PushedRequestObject_ThroughLoginPage_AfterCodeIsIssued_IsRefused()
     {
@@ -1260,9 +1114,6 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         return Authorize(discovery, clientId, response[PushedAuthorizationResponse.Parameters.RequestUri]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// Registers a client holding a signing key and returns an authorization request it signed.
-    /// </summary>
     private static async Task<(string ClientId, string ClientSecret, string RequestObject)> SignedRequestAsync(
         HttpClient client,
         DiscoveryDocument discovery,

@@ -31,21 +31,14 @@ using Abblix.Oidc.Server.MinimalApi;
 using Abblix.Oidc.Server.MinimalApi.E2E.TestHost.TestInfrastructure;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-// Load the embedded test license JWT before any OIDC service touches LicenseChecker.
-// The license is scoped to valid_issuers=["https://auth.example.com", "http://auth.example.com"]
-// (TestConstants.Issuer, and its http form for a test of an http issuer) with issuer_limit=2,
-// so it physically cannot be lifted into a production host -
-// LicenseChecker.CheckIssuer throws on a non-matching issuer at startup.
+// Loaded before anything reads the license. It names only the test issuers, with issuer_limit=2, so it cannot
+// be lifted into a production host: an issuer it does not name throws at startup.
 await LoadEmbeddedTestLicenseAsync();
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Opt into the endpoints that are no longer on by default (EnabledEndpoints now defaults to OidcEndpoints.Base).
-// The grant-bearing features - device authorization, CIBA and token exchange - MUST be registered
-// BEFORE AddOidcMinimalApi: their grant handlers must exist before AddOidcCore's AddAuthorizationGrants() composes the grant handlers, or a
-// handler lands beside the composite and the token endpoint resolves the wrong single IAuthorizationGrantHandler.
-// The endpoint-only opt-ins have no ordering constraint but are grouped here so the host mirrors the previous
-// every-endpoint-on server the E2E suite expects.
+// The grant-bearing features - device authorization, CIBA, token exchange - MUST be registered BEFORE
+// AddOidcServices, or their grant handlers land beside the composite and the token endpoint misresolves them.
 builder.Services.AddDeviceAuthorization();
 builder.Services.AddBackChannelAuthentication();
 builder.Services.AddTokenExchangeGrant();
@@ -58,9 +51,6 @@ builder.Services.AddDynamicClientRegistration();
 builder.Services.AddFrontChannelLogout();
 builder.Services.AddBackChannelLogout();
 
-// AddOidcMinimalApi = AddOidcCore + the Minimal API transport, the exact counterpart of the MVC
-// host's AddOidcServices (= AddOidcCore + AddOidcMvc). The options block below is identical to the
-// MVC host's: the framework-neutral core is shared and only the transport registration differs.
 builder.Services.AddOidcServices((options, services) =>
 {
     // The host serves one tenant at the issuer, built from settings a test may change for its own host.
@@ -88,9 +78,8 @@ builder.Services.AddOidcServices((options, services) =>
 builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
 {
     tenant.Issuer = TestConstants.IssuerUri;
-    // Every interaction destination, each distinct, so a test can tell which one the endpoint chose.
-    // A host that configures only LoginUri leaves the other arms of the authorization response formatter
-    // unreachable: they throw a loud "not configured" instead of redirecting, and the branch stays dark.
+    // Every interaction destination, each distinct, so a test can tell which was chosen; an unconfigured one
+    // makes the response formatter throw instead of redirecting.
     tenant.LoginUri = new Uri("/login", UriKind.Relative);
     tenant.ConsentUri = new Uri("/consent", UriKind.Relative);
     tenant.AccountSelectionUri = new Uri("/select-account", UriKind.Relative);
@@ -133,10 +122,8 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
             OfflineAccess = OfflineAccess.ConsentRequired,
         },
 
-        // RFC 6749 section 4.4 client_credentials client, used to verify that an RFC 8707 resource
-        // indicator reaches the issued access token's aud. This grant has no user-agent leg, so
-        // no redirect_uri / PKCE is configured. This is the primary form-encoded POST path the
-        // generated TokenRequest / ClientRequest BindAsync must drive correctly.
+        // The RFC 8707 resource indicator client, with no redirect URI or PKCE (RFC 6749 section 4.4). Its
+        // form POST is the path the generated TokenRequest and ClientRequest BindAsync must drive.
         new ClientInfo(TestConstants.ClientCredentialsClientId)
         {
             ClientSecrets = [secret],
@@ -201,9 +188,8 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
             AllowedGrantTypes = [GrantTypes.ClientCredentials],
         },
 
-        // Client restricted to the none response type (OAuth 2.0 Multiple Response Type Encoding
-        // Practices section 4): /authorize authorizes the request but returns no code or token, so the
-        // client carries no grant type and requires no PKCE.
+        // The none response type (OAuth 2.0 Multiple Response Type Encoding Practices section 4) returns no
+        // code or token, so this client carries no grant type and requires no PKCE.
         new ClientInfo(TestConstants.NoneResponseTypeClientId)
         {
             ClientSecrets = [secret],
@@ -213,9 +199,8 @@ builder.Services.AddOptions<TestTenantSettings>().Configure(tenant =>
             PkceRequired = false,
         },
 
-        // Client that opts in to the per-client response-mode allow-list, pinned to form_post, used to
-        // prove the response-mode downgrade backstop end to end: query/fragment (and an omitted
-        // response_mode that inherits the query default) are rejected, form_post is accepted.
+        // Opts in to the response mode allow-list, pinned to form_post, so query, fragment and an omitted
+        // response_mode are rejected.
         new ClientInfo(TestConstants.ResponseModePinnedClientId)
         {
             ClientSecrets = [secret],
@@ -287,10 +272,7 @@ builder.Services.Replace(ServiceDescriptor.Singleton<IUserClaimsProvider, Static
 
 builder.Services.AddAuthentication().AddCookie();
 
-// The MVC host received authorization services transitively through AddControllersWithViews; the Minimal
-// API host has no MVC, so it registers what the pipeline below relies on directly. CORS is no longer among
-// them: AddOidcMinimalApi registers the OidcCorsPolicy its endpoints require, matching the MVC adapter,
-// so app.UseCors() below resolves that policy without a manual AddCors here.
+// Without MVC nothing else registers authorization; AddOidcMinimalApi registers the CORS policy UseCors needs.
 builder.Services.AddAuthorization();
 
 // A cache of the host's own is optional, since the server falls back to an in-process one; this host registers one so
@@ -313,9 +295,8 @@ app.UseAuthorization();
 var routePrefix = app.Configuration[TestConstants.RoutePrefixConfigKey] ?? string.Empty;
 app.MapOidcEndpoints(routePrefix);
 
-// Test-only probe over IOidcEndpointResolver, the contract both transport adapters answer. The resolver needs
-// the ambient request to build an absolute URL, so the only way to exercise it end to end is from inside one.
-// Mapped outside MapOidcEndpoints so it carries none of the OIDC group's conventions.
+// Probes IOidcEndpointResolver, which needs an ambient request; mapped outside MapOidcEndpoints, so it
+// carries none of the OIDC group's conventions.
 app.MapGet(TestConstants.EndpointResolverProbePath + "/{endpoint}",
     (string endpoint, IOidcEndpointResolver resolver) =>
         Enum.TryParse<OidcEndpoints>(endpoint, ignoreCase: true, out var requested)
@@ -337,11 +318,8 @@ static async Task LoadEmbeddedTestLicenseAsync()
     await LicenseLoader.LoadAsync(jwt);
 }
 
-// Marker for WebApplicationFactory<Program>. Must stay public so the factory
-// can bind cross-assembly; private ctor satisfies S1118 (no instance state).
-// It also has to stay in the GLOBAL namespace, which is where the compiler puts the class it
-// generates for top-level statements: this declaration is the same partial class, and moving it
-// under a namespace of its own makes it a second, empty type the factory cannot start.
+// Public and in the global namespace, so it completes the Program class the top-level statements generate,
+// which WebApplicationFactory<Program> binds to; the private constructor satisfies S1118.
 public partial class Program
 {
     private Program() { }

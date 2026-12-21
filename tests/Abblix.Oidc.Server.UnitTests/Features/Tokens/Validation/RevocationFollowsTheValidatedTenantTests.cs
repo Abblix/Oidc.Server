@@ -22,10 +22,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Validation;
 
-/// <summary>
-/// A token of this server is validated for the tenant its caller hands over, and what is recorded about it is read
-/// at that tenant too, whichever tenant the request happens to be served at.
-/// </summary>
 public class RevocationFollowsTheValidatedTenantTests
 {
     private const string JwtId = "jti-1";
@@ -35,9 +31,6 @@ public class RevocationFollowsTheValidatedTenantTests
     private static readonly TenantDefinition Validated = SingleIssuer.Tenant;
     private static readonly TenantDefinition Other = new() { Id = "other", Issuer = new Uri("https://auth.example.com/other") };
 
-    /// <summary>
-    /// What may be recorded about a token of this server, each refusing it on its own.
-    /// </summary>
     public enum Recorded
     {
         TokenRevoked,
@@ -46,10 +39,6 @@ public class RevocationFollowsTheValidatedTenantTests
         CutOff,
     }
 
-    /// <summary>
-    /// A token recorded as refused at the tenant it is validated for is refused, also while the request is served at
-    /// another tenant, with no tenant scope entered by the validator.
-    /// </summary>
     [Theory]
     [InlineData(Recorded.TokenRevoked, true)]
     [InlineData(Recorded.TokenRevoked, false)]
@@ -67,10 +56,6 @@ public class RevocationFollowsTheValidatedTenantTests
         Assert.Equal(RefusalOf(recorded), error.Error);
     }
 
-    /// <summary>
-    /// A token recorded as refused only at the tenant the request is served at, not at the one it is validated for,
-    /// is accepted.
-    /// </summary>
     [Theory]
     [InlineData(Recorded.TokenRevoked)]
     [InlineData(Recorded.TokenUsed)]
@@ -83,9 +68,6 @@ public class RevocationFollowsTheValidatedTenantTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The refusal what is recorded makes, so a refusal for any other reason does not pass for it.
-    /// </summary>
     private static JwtError RefusalOf(Recorded recorded) => recorded switch
     {
         Recorded.TokenRevoked or Recorded.GrantRevoked or Recorded.CutOff => JwtError.TokenRevoked,

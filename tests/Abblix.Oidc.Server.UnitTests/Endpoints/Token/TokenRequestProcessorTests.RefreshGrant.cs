@@ -29,9 +29,6 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
 public partial class TokenRequestProcessorTests
 {
-    /// <summary>
-    /// The clients the rows describe, each named for what it states, so a row reads as the client it is.
-    /// </summary>
     public static TheoryData<string> Clients =>
     [
         NotStated, CodeOnly, CodeAndRefresh, CodeAndExchange,
@@ -84,15 +81,8 @@ public partial class TokenRequestProcessorTests
         }
     }
 
-    /// <summary>
-    /// A code exchange granted offline_access hands the client a refresh token exactly when the token endpoint would
-    /// take that refresh token from the client: through the refresh token grant, or through a token exchange naming
-    /// it as the subject token (RFC 8693 section 3) where the client's token types admit it. RFC 7591 section 2 has
-    /// grant_types name the grant types the client can use at the token endpoint, defaulting to authorization_code
-    /// alone, so a refresh token issued past them is one the token endpoint then refuses. The answer of the token
-    /// endpoint is read from the validator it runs and the exchange grant's own handler, so the issuance cannot drift
-    /// from either.
-    /// </summary>
+    // RFC 7591 section 2: grant_types name what the client can use at the token endpoint. A refresh token is
+    // issued only where that endpoint would take it, by refresh or by exchange (RFC 8693 section 3).
     [Theory]
     [MemberData(nameof(Clients))]
     public async Task ACodeExchange_IssuesARefreshToken_ExactlyWhenTheTokenEndpointTakesItFromTheClient(string name)
@@ -108,10 +98,7 @@ public partial class TokenRequestProcessorTests
         Assert.Equal(name is CodeAndRefresh or CodeAndExchange, refreshTokenIssued);
     }
 
-    /// <summary>
-    /// Whether the token exchange grant handler takes a refresh token as this client's subject token as far as
-    /// resolving it, which is past every check of the client the handler makes before it looks at the token.
-    /// </summary>
+    // True once the handler resolves the token, which is past every client check it makes first.
     private static async Task<bool> ExchangeTakesRefreshTokenFrom(ClientInfo clientInfo)
     {
         var resolved = false;
@@ -142,9 +129,6 @@ public partial class TokenRequestProcessorTests
         return resolved;
     }
 
-    /// <summary>
-    /// Whether the token endpoint lets this client use the grant, as the validator answers it.
-    /// </summary>
     private static async Task<bool> GrantAccepts(ClientInfo clientInfo, string grantType)
     {
         var grantHandler = new Mock<IAuthorizationGrantHandler>(MockBehavior.Strict);
@@ -173,9 +157,6 @@ public partial class TokenRequestProcessorTests
         };
     }
 
-    /// <summary>
-    /// Whether a code exchange granted offline_access hands this client a refresh token.
-    /// </summary>
     private async Task<bool> CodeExchangeIssuesRefreshToken(ClientInfo clientInfo)
     {
         var scopes = new[] { Scopes.OfflineAccess };
@@ -202,10 +183,7 @@ public partial class TokenRequestProcessorTests
         return issued.RefreshToken is not null;
     }
 
-    /// <summary>
-    /// A refresh request naming a scope without offline_access renews a token that rotates, and spends it (RFC 9700
-    /// section 4.14.2). The successor carries the presented token's scope, as RFC 6749 section 6 requires.
-    /// </summary>
+    // RFC 9700 section 4.14.2 spends a rotated token; the successor keeps its scope (RFC 6749 section 6).
     [Fact]
     public async Task ProcessAsync_RefreshNamingANarrowerScope_StillRenewsAndSpendsARotatingToken()
     {

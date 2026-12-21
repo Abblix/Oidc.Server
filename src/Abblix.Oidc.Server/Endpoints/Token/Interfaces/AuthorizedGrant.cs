@@ -50,6 +50,14 @@ public record AuthorizedGrant(AuthSession AuthSession, AuthorizationContext Cont
     public DateTimeOffset? ExpiresNoLaterThan { get; init; }
 
     /// <summary>
+    /// What this grant is redeemed with only once - the JWT Bearer assertion it is built from, the device code or the
+    /// backchannel authentication request it was read from - spent once the request is answered with tokens, or
+    /// <c>null</c> where the grant has nothing of the kind, or spends it otherwise.
+    /// </summary>
+    [NotStored("Spent by the token request reading the grant; a stored grant is read again with its own")]
+    internal ISingleUseRedemption? Redemption { get; init; }
+
+    /// <summary>
     /// When the end user authorized this grant: when the authorization code was issued, or when the device
     /// authorization was approved. <c>null</c> for a grant built elsewhere, such as one a host writes for a CIBA
     /// request, which is then taken to be authorized when its session was authenticated.

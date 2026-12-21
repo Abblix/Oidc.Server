@@ -10,9 +10,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests;
 
-/// <summary>
-/// Tests for JsonWebKey HasPublicKey and HasPrivateKey properties.
-/// </summary>
 public class JsonWebKeyOperationsTests
 {
     private const string ModulusValue = "modulus";

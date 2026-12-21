@@ -40,9 +40,8 @@ public sealed class DefaultResourceIndicatorCheck : ITenantsCheck
             yield break;
         }
 
-        // A default naming a resource this server does not know produces tokens whose audience no resource
-        // server recognizes, and the request that would have named it explicitly is refused as
-        // invalid_target - so the two paths would disagree about the same identifier.
+        // An unknown default gives tokens no resource server recognizes, while a request naming the same resource
+        // explicitly is refused as invalid_target.
         var known = tenant.Resources is { Length: > 0 } resources &&
                     Array.Exists(resources, resource => resource.Resource == defaultResource);
         if (!known)

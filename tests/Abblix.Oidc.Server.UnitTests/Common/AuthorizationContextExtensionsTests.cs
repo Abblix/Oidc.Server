@@ -48,9 +48,8 @@ public class AuthorizationContextExtensionsTests
     [Fact]
     public void Resources_RoundTrip_Through_AudienceClaim()
     {
-        // RFC 8707 resource indicators are emitted into the aud claim and reconstructed back into
-        // Resources when the token is re-read (e.g. on refresh). This pins both ApplyTo and
-        // ToAuthorizationContext, which are the two halves of the resource <-> aud mapping.
+        // RFC 8707 resource indicators go into aud and come back as Resources when the token is re-read,
+        // as on refresh.
         var resources = new[] { new Uri("https://api1.example.com/"), new Uri("https://api2.example.com/") };
         var ac = new AuthorizationContext("clientId", ["scope1"], null, resources);
 
@@ -68,12 +67,8 @@ public class AuthorizationContextExtensionsTests
     [Fact]
     public void NoResources_AudienceFallsBackToIssuer()
     {
-        // RFC 9068 section 3 wants a default resource indicator in aud, and section 4 tells a resource
-        // server to reject a token whose aud does not name it. With nothing requested and no default
-        // configured, the consumer is this server, so the issuer is the honest answer: a client id
-        // names the party that asked for the token rather than the one that reads it.
-        // Re-reading such a token yields no resources - the issuer is the absence of a request, not
-        // a resource somebody asked for.
+        // RFC 9068 section 3 wants a default resource in aud; with none configured this server is the
+        // consumer, so aud is the issuer, not the client id, and re-reading it yields no resources.
         var ac = new AuthorizationContext("clientId", ["scope1"], null);
 
         var payload = new JsonWebTokenPayload(new JsonObject()) { Issuer = Issuer };
@@ -85,10 +80,6 @@ public class AuthorizationContextExtensionsTests
         Assert.Null(ac2.Resources);
     }
 
-    /// <summary>
-    /// A requested resource still wins over the fallback, and re-reading the token brings it back as a
-    /// resource - the issuer only fills the gap where nothing was asked for.
-    /// </summary>
     [Fact]
     public void RequestedResource_SurvivesTheIssuerFallback()
     {
@@ -105,15 +96,11 @@ public class AuthorizationContextExtensionsTests
         Assert.Equal([requested], resources);
     }
 
-    // WithDefaultResource: RFC 9068 section 3 wants a default resource indicator in aud when the request
-    // names none, instead of the client identifier, which names the party that asked rather than the one
-    // meant to consume the token.
+    // RFC 9068 section 3 wants a default resource indicator in aud when the request names none, rather
+    // than the client id, which names the party that asked for the token.
 
     private static readonly Uri DefaultApi = new("https://api.example.com");
 
-    /// <summary>
-    /// A context naming no audience takes the configured default, so the token says who it is for.
-    /// </summary>
     [Fact]
     public void WithDefaultResource_NoAudienceNamed_TakesTheDefault()
     {
@@ -129,10 +116,6 @@ public class AuthorizationContextExtensionsTests
         Assert.Equal([DefaultApi.OriginalString], payload.Audiences.ToArray());
     }
 
-    /// <summary>
-    /// Supplying no default leaves the context alone, which is what every host that has not opted in gets:
-    /// the audience still falls back to the client identifier exactly as before.
-    /// </summary>
     [Fact]
     public void WithDefaultResource_NoDefaultConfigured_LeavesContextUnchanged()
     {
@@ -144,9 +127,6 @@ public class AuthorizationContextExtensionsTests
         Assert.Null(result.Resources);
     }
 
-    /// <summary>
-    /// A request that named a resource already says who the token is for, so the default does not override it.
-    /// </summary>
     [Fact]
     public void WithDefaultResource_ResourceAlreadyNamed_LeavesContextUnchanged()
     {
@@ -160,10 +140,6 @@ public class AuthorizationContextExtensionsTests
         Assert.Equal([requested], result.Resources);
     }
 
-    /// <summary>
-    /// The same holds for an audience named through RFC 8693 token exchange, which is the other way a request
-    /// states its intended consumer.
-    /// </summary>
     [Fact]
     public void WithDefaultResource_AudienceAlreadyNamed_LeavesContextUnchanged()
     {

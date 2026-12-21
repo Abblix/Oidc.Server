@@ -30,21 +30,14 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// The profile has to reach a client the configuration paths never see: one registered dynamically
-/// while no profile was in force, which lives in the store and is re-read by nobody when the
-/// deployment turns a profile on.
-/// </summary>
+// The profile has to reach a client no configuration check sees: one registered while no profile was in force,
+// which lives in a store nobody re-reads when the deployment turns a profile on
 public class SecurityProfileClientAuthenticatorTests
 {
-    /// <summary>The clients of the request, which the authenticators under test receive and pass on.</summary>
     private static readonly IClientInfoProvider Clients = new Mock<IClientInfoProvider>().Object;
 
     private const string ClientId = "stored-client";
 
-    /// <summary>
-    /// The tenant a request is served at, holding its clients to <paramref name="defaultProfile"/> by default.
-    /// </summary>
     private static TenantDefinition TenantAt(ClientSecurityProfile defaultProfile)
         => new TestIssuer { DefaultSecurityProfile = defaultProfile }.ToTenant();
 
@@ -52,15 +45,11 @@ public class SecurityProfileClientAuthenticatorTests
         CreateAuthenticator()
         => CreateAuthenticator(NullLogger<SecurityProfileClientAuthenticator>.Instance);
 
+    // PS256 service tokens are admitted by every profile, so a refusal comes from the client alone
     private static (SecurityProfileClientAuthenticator Authenticator, Mock<IClientAuthenticator> Inner)
         CreateAuthenticator(ILogger<SecurityProfileClientAuthenticator> logger)
         => CreateAuthenticator(logger, SigningAlgorithms.PS256, []);
 
-    /// <summary>
-    /// The decorator over a client the inner authenticator returns, with the deployment's service tokens signed with
-    /// <paramref name="serviceTokenAlgorithm"/> and the client publishing <paramref name="encryptionKeys"/>. Service
-    /// tokens default to PS256, which every profile admits, so a refusal elsewhere is the client's own.
-    /// </summary>
     private static (SecurityProfileClientAuthenticator Authenticator, Mock<IClientAuthenticator> Inner)
         CreateAuthenticator(
             ILogger<SecurityProfileClientAuthenticator> logger,
@@ -86,11 +75,8 @@ public class SecurityProfileClientAuthenticatorTests
         return (authenticator, inner);
     }
 
-    /// <summary>
-    /// FAPI 2.0 section 5.4.1 "when creating or processing JWTs": the access and refresh tokens a client is issued are
-    /// signed with what the deployment configures, so a client held to FAPI 2.0 at a tenant held to none does not
-    /// authenticate while they are signed RS256, before anything is spent for it.
-    /// </summary>
+    // FAPI 2.0 section 5.4.1 covers the tokens a client is issued, so under FAPI 2.0 a client at a tenant held to none
+    // does not authenticate while the deployment signs them RS256
     [Theory]
     [InlineData(SigningAlgorithms.RS256, false)]
     [InlineData(SigningAlgorithms.PS256, true)]
@@ -111,12 +97,7 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Equal(authenticated, result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.6.1: "For JWE, both clients and authorization servers shall not use the RSA1_5
-    /// algorithm". A client that registered RSA-OAEP-256 for its ID tokens and publishes only RSA1_5 encryption keys has
-    /// nothing to be encrypted to, and does not authenticate; one also publishing an RSA-OAEP-256 key does, and so does
-    /// one that registered no encryption algorithm, which is sent nothing encrypted.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6.1 forbids RSA1_5, so a client with only such keys has nothing to be encrypted to
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256, false, false)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256, true, true)]
@@ -148,11 +129,7 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Equal(authenticated, result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The value that cannot be interpreted is said out loud here, because this is the only place a
-    /// client out of a host-written store is met by name. Without it the operator sees only the
-    /// consequence - refusals citing requirements no configuration of theirs sets.
-    /// </summary>
+    // The only place a client from a host-written store is named; otherwise the operator sees only unexplained refusals
     [Fact]
     public async Task StoredClientWithAnUndefinedProfile_ShouldBeNamedInTheLog()
     {
@@ -179,12 +156,6 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Contains(ClientId, entry.Message);
     }
 
-    /// <summary>
-    /// The refusal an operator reads names BOTH sides, because the controls come from the two
-    /// together and neither alone says where the requirement came from. A client naming the empty
-    /// profile satisfies it and is refused anyway, which is the line that would otherwise send the
-    /// operator looking at the client's registration for a demand the deployment made.
-    /// </summary>
     [Fact]
     public async Task TheRefusal_NamesTheClientsChoiceAndTheDeploymentsFloor()
     {
@@ -208,11 +179,6 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Contains($"every client to {ClientSecurityProfile.Fapi2}", entry.Message);
     }
 
-    /// <summary>
-    /// And a client naming NO profile - which is most of them - still produces a sentence, rather
-    /// than one with a hole where the name would be. This is the shape the message is read on most
-    /// often, so a placeholder that renders empty for it makes the line worse than saying nothing.
-    /// </summary>
     [Fact]
     public async Task TheRefusal_ReadsAsASentenceWhenTheClientNamesNoProfile()
     {
@@ -235,10 +201,6 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Contains($"every client to {ClientSecurityProfile.Fapi2}", entry.Message);
     }
 
-    /// <summary>
-    /// The structured field carries the VALUE, not the word: a consumer filtering on the profile a
-    /// client named gets an enum it can compare, rather than a rendering of one.
-    /// </summary>
     [Fact]
     public async Task TheRefusal_CarriesTheClientsProfileAsAValue()
     {
@@ -264,12 +226,6 @@ public class SecurityProfileClientAuthenticatorTests
                 Assert.Single(entry.Fields, f => f.Key == "ClientProfile").Value));
     }
 
-    /// <summary>
-    /// And the case where the client named nothing carries no such field at all, under an event id
-    /// of its own. That id is what a consumer selects on: a filter naming an id that is PRESENT
-    /// cannot be satisfied by a field dropped somewhere in the pipeline, which is what asking for an
-    /// absent key would be.
-    /// </summary>
     [Fact]
     public async Task TheRefusal_ForAClientNamingNothing_CarriesNoProfileFieldAndItsOwnEventId()
     {
@@ -295,10 +251,6 @@ public class SecurityProfileClientAuthenticatorTests
                 Assert.Single(entry.Fields, f => f.Key == "DeploymentProfile").Value));
     }
 
-    /// <summary>
-    /// And a profile this server does define says nothing, or the line would be noise on every
-    /// request rather than a signal about one client.
-    /// </summary>
     [Fact]
     public async Task StoredClientWithADefinedProfile_ShouldNotBeNamedInTheLog()
     {
@@ -319,11 +271,7 @@ public class SecurityProfileClientAuthenticatorTests
                 .ProfileIsNotOneThisServerDefines);
     }
 
-    /// <summary>
-    /// A client allowed the token endpoint URL as its assertion's audience authenticates at a tenant naming no
-    /// profile and is refused under FAPI 2.0, whose section 5.3.2.1 accepts the issuer identifier alone, whichever
-    /// way it was stored.
-    /// </summary>
+    // FAPI 2.0 section 5.3.2.1 accepts the issuer identifier alone, however the client's exception was stored
     [Theory]
     [InlineData(ClientSecurityProfile.None, true)]
     [InlineData(ClientSecurityProfile.Fapi2, false)]
@@ -345,11 +293,6 @@ public class SecurityProfileClientAuthenticatorTests
         => inner.Setup(a => a.TryAuthenticateClientAsync(TestTenant.Matched, It.IsAny<ClientRequest>(), It.IsAny<IClientInfoProvider>()))
             .ReturnsAsync(clientInfo);
 
-    /// <summary>
-    /// The scenario the decorator exists for: the shared secret was acceptable when the client
-    /// registered, and the profile turned on afterwards. The credential verifies, and the client is
-    /// still refused, because the registration behind it cannot satisfy the profile.
-    /// </summary>
     [Theory]
     [InlineData(ClientAuthenticationMethods.ClientSecretBasic)]
     [InlineData(ClientAuthenticationMethods.ClientSecretPost)]
@@ -368,12 +311,6 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Equal(method == ClientAuthenticationMethods.None, result.GetFailure() is UnauthenticatedCallerError);
     }
 
-    /// <summary>
-    /// The decorator runs the whole checker, not the half about credentials: a registration allowing
-    /// a response type the profile forbids is refused here too, even though its credential is one the
-    /// profile admits. Without this row the response-type clauses decide no outcome in this file, and
-    /// a decorator reading only the authentication method would leave it green.
-    /// </summary>
     [Fact]
     public async Task StoredClientAllowsAForbiddenResponseType_ShouldReturnNull()
     {
@@ -381,10 +318,8 @@ public class SecurityProfileClientAuthenticatorTests
         Authenticates(inner, new ClientInfo(ClientId)
         {
             TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
-            // The code response type is allowed as well, so this trips the clause about a
-            // FORBIDDEN response type and no other: an array carrying only the hybrid pair would
-            // also trip the clause requiring the code type, and the row would stay green if the
-            // clause its name points at were deleted.
+            // The code type is allowed too, so only the forbidden-type clause refuses: a hybrid pair alone would
+            // also trip the clause requiring the code type
             AllowedResponseTypes = [[ResponseTypes.Code], [ResponseTypes.Code, ResponseTypes.IdToken]],
             // At the RS256 defaults the FAPI 2.0 signing clause would refuse the client as well, and the row would
             // stay green with the response-type clause deleted
@@ -397,12 +332,8 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// FAPI 2.0 section 5.3.2.2 binds the response type "for flows that use the authorization endpoint": a resource
-    /// server registering no response type, which only calls introspection, authenticates there under FAPI 2.0. It does
-    /// so at the RS256 defaults of the ID token and authorization response algorithms, since it is issued neither JWT;
-    /// a client of the CIBA grant, issued ID tokens at the token endpoint, does not.
-    /// </summary>
+    // FAPI 2.0 section 5.3.2.2 binds the response type only for the authorization endpoint; a client registering none
+    // is issued no ID token or authorization response, so their RS256 defaults do not count, unlike CIBA's
     [Theory]
     [InlineData(null, true)]
     [InlineData(GrantTypes.Ciba, false)]
@@ -421,11 +352,7 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Equal(authenticated, result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A store the HOST writes can hand back a profile value the enum does not define, and no
-    /// startup check can reach a host's store. Such a value resolves to the strictest bundle, so a
-    /// client that cannot satisfy it is refused here like any other - the refusal is not special.
-    /// </summary>
+    // A host-written store can hand back a value the enum does not define; it resolves to the strictest bundle
     [Fact]
     public async Task StoredClientCarriesAProfileThisServerDoesNotDefine_ShouldReturnNull()
     {
@@ -441,12 +368,6 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.False(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// And a client that DOES satisfy the strictest bundle is served, which is what keeps the
-    /// refusal in <see cref="StoredClientCarriesAProfileThisServerDoesNotDefine_ShouldReturnNull"/> from
-    /// being "an undefined profile refuses everything" - a reading under which
-    /// the value would be a denial of service rather than a constraint.
-    /// </summary>
     [Fact]
     public async Task StoredClientWithAnUndefinedProfileButCompliant_ShouldAuthenticate()
     {
@@ -467,12 +388,6 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Same(clientInfo, result.GetSuccess());
     }
 
-    /// <summary>
-    /// A registration the profile admits passes through untouched, which is what keeps the refusals in
-    /// <see cref="StoredClientCannotSatisfyProfile_ShouldReturnNull"/> and
-    /// <see cref="StoredClientAllowsAForbiddenResponseType_ShouldReturnNull"/> from being a decorator that
-    /// refuses everything.
-    /// </summary>
     [Fact]
     public async Task StoredClientSatisfiesProfile_ShouldAuthenticate()
     {
@@ -491,12 +406,7 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Same(clientInfo, result.GetSuccess());
     }
 
-    /// <summary>
-    /// FAPI 2.0 Security Profile section 5.3.2.1: authorization servers "shall reject requests using the resource owner
-    /// password credentials grant". A stored client configured for that grant, registered while no profile was in
-    /// force, does not authenticate once its tenant is held to FAPI 2.0, and so is issued no token by it; the same
-    /// client without the grant authenticates.
-    /// </summary>
+    // FAPI 2.0 section 5.3.2.1 rejects the resource owner password credentials grant
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -519,13 +429,7 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Equal(authenticated, result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// FAPI 2.0 Security Profile section 5.3.2.1 and FAPI 1.0 Part 2 section 5.2.2 have the server "only issue
-    /// sender-constrained access tokens", and the FAPI CIBA profile section 5.2.2 has it "not support CIBA push mode".
-    /// A stored CIBA client in the push mode, registered while no profile was in force, does not authenticate once its
-    /// tenant is held to a FAPI profile, or once it names one itself at a tenant held to none, so it starts no
-    /// backchannel authentication and is pushed no token; the same client in the ping mode authenticates.
-    /// </summary>
+    // The FAPI CIBA profile section 5.2.2 has the server not support the CIBA push mode
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, null, BackchannelTokenDeliveryModes.Push, false)]
     [InlineData(ClientSecurityProfile.Fapi2, null, BackchannelTokenDeliveryModes.Ping, true)]
@@ -554,10 +458,7 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Equal(authenticated, result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.2 has access tokens sender-constrained via MTLS only, so a stored client requiring
-    /// DPoP (RFC 9449 section 5.2), or one no certificate-bound token can be issued to, does not authenticate.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.2 sender-constrains access tokens by mutual TLS only, so DPoP does not serve
     [Theory]
     [InlineData(true, true, false)]
     [InlineData(false, false, false)]
@@ -582,10 +483,6 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Equal(authenticated, result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Without a profile nothing is narrowed, so a deployment that selects none keeps every client
-    /// it already had.
-    /// </summary>
     [Fact]
     public async Task NoProfile_ShouldAuthenticateWhateverTheRegistration()
     {
@@ -601,15 +498,6 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Same(clientInfo, result.GetSuccess());
     }
 
-    /// <summary>
-    /// The client's profile adds to the deployment's and never replaces it, in both directions: a
-    /// shared-secret client is refused under a Fapi2 server whether it names the empty profile or
-    /// names none at all, and equally when it names Fapi2 under a server that names nothing.
-    /// </summary>
-    /// <remarks>
-    /// The second half is what keeps this from being satisfied by a decorator reading the
-    /// deployment alone; the first is what keeps a registration from stepping out from under it.
-    /// </remarks>
     [Fact]
     public async Task TheClientProfileAddsToTheDefaultRatherThanReplacingIt()
     {
@@ -632,11 +520,6 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.False((await tightened.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), new ClientRequest(), Clients)).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// And a shared-secret client under a server naming no profile is accepted, without which the
-    /// <see cref="TheClientProfileAddsToTheDefaultRatherThanReplacingIt"/> would be satisfied by a decorator
-    /// refusing every shared-secret client.
-    /// </summary>
     [Fact]
     public async Task NoProfileEitherSide_LeavesASharedSecretClientAlone()
     {
@@ -650,10 +533,6 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.True((await unprofiled.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.None), new ClientRequest(), Clients)).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A credential that did not verify stays unverified: the decorator adds a refusal and never an
-    /// acceptance.
-    /// </summary>
     [Fact]
     public async Task InnerRefuses_ShouldReturnNull()
     {
@@ -664,23 +543,8 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.False((await authenticator.TryAuthenticateClientAsync(TenantAt(ClientSecurityProfile.Fapi2), new ClientRequest(), Clients)).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A logger that keeps what it was told, STATE included. Hand-written rather than mocked because
-    /// the type under test is internal, and a dynamic proxy cannot be built over a generic logger
-    /// closed on it.
-    /// </summary>
-    /// <remarks>
-    /// Without the state nothing here can tell an enum in a structured field from prose in it, or
-    /// either from a field that is absent - so a decision about what a field carries would rest on
-    /// reading rather than on a run.
-    ///
-    /// The cast falls back to an empty list, which is what a case asserting a field is ABSENT would
-    /// be satisfied by if the generator's state type ever stopped carrying the interface. What stops
-    /// that is the assertion beside it in
-    /// <see cref="TheRefusal_ForAClientNamingNothing_CarriesNoProfileFieldAndItsOwnEventId"/>, naming a
-    /// field that must be PRESENT on the same entry: it goes red on an empty list, so it is the control
-    /// for the absence rather than a repetition of the assertion that the field is absent.
-    /// </remarks>
+    // Hand-written: a mock proxy cannot be built over ILogger closed on the internal type under test. Its ?? [] would
+    // satisfy an absent-field assertion, so such a test also asserts a field that is present
     private sealed class CapturingLogger : ILogger<SecurityProfileClientAuthenticator>
     {
         public List<(LogLevel Level, int EventId, string Message, IReadOnlyList<KeyValuePair<string, object?>> Fields)>
@@ -703,10 +567,7 @@ public class SecurityProfileClientAuthenticatorTests
                 state as IReadOnlyList<KeyValuePair<string, object?>> ?? []));
     }
 
-    /// <summary>
-    /// A stored client at the RS256 defaults, met under a FAPI 1.0 Advanced tenant, is refused where it authenticates:
-    /// the server would sign its ID tokens with an algorithm FAPI 1.0 Part 2 section 8.6 does not name.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6 forbids RS256, so a client left at the RS256 default is refused at authentication
     [Theory]
     [InlineData(SigningAlgorithms.RS256, false)]
     [InlineData(SigningAlgorithms.PS256, true)]
@@ -727,7 +588,6 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Equal(accepted, result.TryGetSuccess(out _));
     }
 
-    /// <summary>The client registering <paramref name="algorithm"/> for the JWT <paramref name="setting"/> names.</summary>
     private static ClientInfo Registering(ClientInfo client, string setting, string algorithm) => setting switch
     {
         nameof(ClientInfo.IdentityTokenEncryptedResponseAlgorithm) => client with { IdentityTokenEncryptedResponseAlgorithm = algorithm },
@@ -737,11 +597,6 @@ public class SecurityProfileClientAuthenticatorTests
         _ => throw new ArgumentOutOfRangeException(nameof(setting), setting, null),
     };
 
-    /// <summary>
-    /// Each JWT a client registered an encryption algorithm for is judged: a client registering RSA-OAEP-256 for its ID
-    /// tokens, userinfo, introspection or authorization responses with only RSA1_5 keys does not authenticate under FAPI
-    /// 1.0 Part 2 section 8.6.1, and does once it publishes an RSA-OAEP-256 key.
-    /// </summary>
     [Theory]
     [InlineData(nameof(ClientInfo.IdentityTokenEncryptedResponseAlgorithm), false)]
     [InlineData(nameof(ClientInfo.IdentityTokenEncryptedResponseAlgorithm), true)]

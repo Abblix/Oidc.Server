@@ -36,11 +36,8 @@ public class IdTokenHintValidator(IIdTokenHintParser hintParser) : IEndSessionCo
 
         if (request.IdTokenHint.HasValue())
         {
-            // The audience is checked below rather than by the parser, which leaves it to its callers
-            // because they disagree about it. An ID token is the one type that names a client there:
-            // OpenID Connect Core 1.0 Section 2 says the aud claim "MUST contain the OAuth 2.0 client_id
-            // of the Relying Party". The client is resolved from that audience after this step, so none is passed:
-            // the hint is held to the profile of the client its audience names, which the client_id below must match
+            // Parsed with no client: aud names the client (OpenID Connect Core 1.0 section 2), resolved from it after this
+            // step and matched against client_id below, its profile applying to the hint.
             var result = await hintParser.ParseAsync(tenant, client: null, request.IdTokenHint);
             if (result.TryGetFailure(out var reason))
                 return new OidcError(ErrorCodes.InvalidRequest, reason);

@@ -41,13 +41,8 @@ public static class NumericDateExtensions
         if (node == null)
             return null;
 
-        // A JsonValue parsed from text holds a JsonElement and converts to whatever numeric type is
-        // asked for. One created in code holds the .NET primitive it was created from and answers
-        // TryGetValue only for that exact type: a payload written as an int literal is a
-        // JsonValue<int>, which says no to long. The two integral asks keep exactness for a value
-        // past what a double represents; everything else goes through serialization, which reads
-        // any numeric backing the same way rather than one primitive at a time - a list of
-        // primitives is never complete, and the one left off it is the one a consumer writes.
+        // A value built in code answers TryGetValue only for its exact .NET type (an int literal says no to long), so
+        // the integral asks keep exactness and everything else goes through serialization.
         var value = node.AsValue();
         if (value.TryGetValue<int>(out var intValue))
             return DateTimeOffset.FromUnixTimeSeconds(intValue);
@@ -55,12 +50,8 @@ public static class NumericDateExtensions
         if (value.TryGetValue<long>(out var seconds))
             return DateTimeOffset.FromUnixTimeSeconds(seconds);
 
-        // RFC 7519 section 2 defines NumericDate as seconds since the epoch "other than that
-        // non-integer values can be represented", and a JSON number written with an exponent is a
-        // legal spelling of an integral one. Both arrive here as a double; the fraction is dropped
-        // toward zero, since a token does not become valid or expire between two whole seconds. A
-        // value that is not a number at all still fails the read, which is what a caller catching
-        // it expects.
+        // RFC 7519 section 2 allows non-integer values, and an exponent is a legal spelling; the fraction is truncated
+        // toward zero, and a non-number still fails the read.
         var fractional = Math.Truncate(value.Deserialize<double>());
         if (fractional < long.MinValue || long.MaxValue < fractional)
             throw new ArgumentOutOfRangeException(name, fractional, "The value is outside the range a NumericDate can hold");

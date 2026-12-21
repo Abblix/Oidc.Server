@@ -47,6 +47,13 @@ public class RequestedExpiryValidator(IOptionsMonitor<OidcOptions> options) : IB
         {
             context.ExpiresIn = options.CurrentValue.BackChannelAuthentication.DefaultExpiry;
         }
+        else if (context.Request.RequestedExpiry.Value <= TimeSpan.Zero)
+        {
+            // CIBA Core 1.0 section 7.1: requested_expiry is a positive integer.
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                "Requested expiry must be positive");
+        }
         else if (context.Request.RequestedExpiry.Value <= options.CurrentValue.BackChannelAuthentication.MaximumExpiry)
         {
             context.ExpiresIn = context.Request.RequestedExpiry.Value;

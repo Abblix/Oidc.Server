@@ -50,29 +50,24 @@ internal static class ClientIdentifierUrl
         if (clientId.Contains('#'))
             return "it carries a fragment";
 
-        // Section 3 says only that the URL "SHOULD NOT contain a query component". Refusing one is this server's
-        // choice: section 4.5 names "input embedded in path or query components" as what must not shape a document,
-        // and a query is where a document varying per request is built from
+        // Stricter than section 3's "SHOULD NOT": a query is where documents varying per request are built from
+        // (section 4.5).
         if (clientId.Contains('?'))
             return "it carries a query";
 
         if (WhyAuthorityOrPathRefused(clientId) is { } refusal)
             return refusal;
 
-        // Section 3 has the URL carry no "single-dot or double-dot path components", and the document is fetched from
-        // the identifier itself (section 4: the client_id "MUST also match the URL that the authorization server used
-        // to fetch the document"). So a URL the request would reach in another spelling - a dot segment collapsed,
-        // %7E for ~, a default port dropped, an uppercase host - is refused rather than fetched under a name the
-        // document cannot match: section 3 leaves that normalization to the client
+        // Section 3: dot segments, and any spelling the request would normalize, are refused, as the document's
+        // client_id must match the fetched URL (section 4).
         if (!Uri.TryCreate(clientId, UriKind.Absolute, out var parsed) ||
             !string.Equals(parsed.AbsoluteUri, clientId, StringComparison.Ordinal))
         {
             return "it is not written in the form it is requested in";
         }
 
-        // Section 10.7 holds the URL to the special-purpose address registries as written, the NAT64 prefix included
-        // whatever IPv4 address it carries, loopback aside where its exception applies; a name is judged when it is
-        // resolved, by the transport's own validation
+        // Section 10.7: an IP literal is held to the special-purpose registries as written, the loopback exception
+        // aside; a name is judged when it is resolved.
         if (IPAddress.TryParse(parsed.Host, out var literal) && rule.Refuses(literal))
             return "it names a special-purpose address";
 
@@ -105,9 +100,8 @@ internal static class ClientIdentifierUrl
     /// <param name="allowedDestinations">The host's <see cref="SecureHttpFetchOptions.AllowedDestinations"/>.</param>
     public static string? WhyNotReached(Uri url, ISecureUriValidator validator, Uri[]? allowedDestinations)
     {
-        // Section 10.7: the server "MUST NOT fetch a Client ID Metadata Document URL ... that resolve[s] to special-use
-        // IP addresses". The handler judges the address the name resolves to again before the request is sent. A
-        // loopback host the scope lets this fetch reach, by the same section's exception, is judged there alone
+        // Section 10.7 forbids special-use addresses; a loopback host its exception admits is judged by the scope
+        // alone, and the handler re-checks the address on send.
         if (!SpecialPurposeFetches.PermitsLoopbackHost(url) && validator.Validate(url) is { } rejection)
             return $"the URL is not one this server may reach: {rejection}";
 

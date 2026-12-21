@@ -18,13 +18,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DependencyInjection;
 
-/// <summary>
-/// Verifies the opt-in contract of the six niche endpoints. Each is off in the default
-/// <see cref="OidcEndpoints.Base"/> set and turned on solely by its dedicated <c>AddX()</c> feature method,
-/// which re-enables the corresponding flag via a <c>PostConfigure&lt;OidcOptions&gt;</c> and registers the endpoint
-/// services. These tests lock that the flag flip happens, that it is isolated (one opt-in does not enable another),
-/// and that the endpoint handler descriptors are registered.
-/// </summary>
 public class EndpointOptInTests
 {
     private static OidcEndpoints EnabledAfter(Action<IServiceCollection> optIn)
@@ -81,8 +74,7 @@ public class EndpointOptInTests
     [Fact]
     public void Each_opt_in_enables_exactly_its_own_endpoint_on_top_of_Base()
     {
-        // The result is Base plus exactly the one opted-in flag - no other opt-in endpoint leaks on.
-        // (Device is covered separately because its options validator requires configured settings.)
+        // Device is left out: its options validator requires configured settings
         Assert.Equal(OidcEndpoints.Base | OidcEndpoints.CheckSession,
             EnabledAfter(s => s.AddCheckSession()));
         Assert.Equal(OidcEndpoints.Base | OidcEndpoints.Revocation,
@@ -122,8 +114,6 @@ public class EndpointOptInTests
     [Fact]
     public void All_opt_ins_together_enable_the_full_All_set()
     {
-        // Base plus all six opt-in endpoints reconstitutes the complete OidcEndpoints.All set - the previous
-        // every-endpoint-on default is exactly Base with every AddX() applied.
         var enabled = EnabledAfter(s =>
         {
             s.AddCheckSession();
@@ -145,12 +135,7 @@ public class EndpointOptInTests
         Assert.Equal(OidcEndpoints.All, enabled);
     }
 
-    /// <summary>
-    /// Two registration modules both opting into CIBA must fail loud at the second opt-in rather than build the
-    /// self-referential validator composite that deadlocks the first backchannel request. The second
-    /// AddBackChannelAuthentication re-composes IBackChannelAuthenticationContextValidator, which the Compose
-    /// guard now rejects. The collection is never resolved, so the latent deadlock is never reached.
-    /// </summary>
+    // A second opt-in would compose the validator into itself and deadlock the first backchannel request
     [Fact]
     public void AddBackChannelAuthentication_CalledTwice_IsRejectedInsteadOfDeadlocking()
     {

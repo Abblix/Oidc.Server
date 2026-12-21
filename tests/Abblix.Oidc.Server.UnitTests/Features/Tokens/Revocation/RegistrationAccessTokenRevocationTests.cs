@@ -17,10 +17,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Revocation;
 
-/// <summary>
-/// A registration access token is revoked by binding its registration to an identifier no token carries, and only
-/// while the registration is still bound to the token revoked.
-/// </summary>
+// Revocation rebinds the registration to an identifier no token carries.
 public class RegistrationAccessTokenRevocationTests
 {
     private const string ClientId = "client_1";

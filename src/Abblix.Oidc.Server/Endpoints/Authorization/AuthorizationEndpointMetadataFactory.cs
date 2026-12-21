@@ -27,9 +27,8 @@ public static class AuthorizationEndpointMetadataFactory
 	/// <returns>The metadata advertised at the discovery endpoint.</returns>
 	public static AuthorizationEndpointMetadata Create(IEnumerable<IAuthorizationResponseBuilder> responseBuilders)
 	{
-		// RFC 6749 section 3.1.1 declares response_type values case-sensitive; OIDC Core section 3 inherits the same rules.
-		// Ordinal comparison so a host-supplied builder declaring a non-canonical case (e.g. "Code") is treated
-		// as an unsupported response type rather than silently merged with the spec-defined "code".
+		// RFC 6749 section 3.1.1: response_type is case-sensitive, so a host builder declaring "Code" is unsupported
+		// rather than silently merged with "code".
 		var supportedResponseTypes = new HashSet<string>(StringComparer.Ordinal);
 		foreach (var builder in responseBuilders)
 			supportedResponseTypes.Add(builder.ResponseType);

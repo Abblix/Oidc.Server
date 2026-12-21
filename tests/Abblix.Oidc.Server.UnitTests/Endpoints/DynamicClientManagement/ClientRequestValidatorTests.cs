@@ -22,11 +22,6 @@ using Abblix.Oidc.Server.Features.Tokens.Revocation;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
-/// <summary>
-/// Unit tests for <see cref="ClientRequestValidator"/> - the RFC 7592 client configuration
-/// endpoint authentication gate. The endpoint authenticates with a Bearer registration access
-/// token, so every failure must speak the Bearer vocabulary of RFC 6750.
-/// </summary>
 public class ClientRequestValidatorTests
 {
     // Reuse the suite-wide client id: LicenseChecker counts distinct client ids in a static set,
@@ -71,10 +66,7 @@ public class ClientRequestValidatorTests
         _clients.Verify(c => c.TryFindRegisteredClientAsync(TestTenant.Matched, ClientId), Times.Once);
     }
 
-    /// <summary>
-    /// A token failing its own checks is refused before any registration is looked up, so the answer is the same
-    /// whatever the id names - registered, configured or unknown.
-    /// </summary>
+    // Refused before any lookup, so the answer is the same whatever the id names: registered, configured or unknown.
     [Fact]
     public async Task ValidateAsync_InvalidToken_IsRefusedBeforeAnyLookup()
     {
@@ -89,9 +81,6 @@ public class ClientRequestValidatorTests
         _clients.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// A token issued before the last rotation carries a jti the registration no longer holds.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_TokenOfAnEarlierRotation_ReturnsInvalidToken()
     {
@@ -104,11 +93,8 @@ public class ClientRequestValidatorTests
         Assert.Equal(ErrorCodes.InvalidToken, error.Error);
     }
 
-    /// <summary>
-    /// RFC 7592 section 2.3: a token for a client that does not exist is answered 401 and revoked. With nothing left
-    /// for the token to match, the revocation is done; a client the settings configure, which no registration made,
-    /// is answered alike. The error is <c>invalid_token</c> (RFC 6750, Bearer challenge).
-    /// </summary>
+    // RFC 7592 section 2.3: a token for a client that does not exist is answered 401 and revoked. A client the
+    // settings configure, which no registration made, is answered alike.
     [Fact]
     public async Task ValidateAsync_NoRegistrationUnderTheId_ReturnsInvalidToken()
     {

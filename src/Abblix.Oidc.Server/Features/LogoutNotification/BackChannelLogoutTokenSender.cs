@@ -60,12 +60,8 @@ public partial class BackChannelLogoutTokenSender(
         }
         catch (HttpRequestException ex) when (ex is { StatusCode: { } statusCode })
         {
-            // The error record must precede the rethrow: the exception is swallowed per client
-            // upstream (a logout must not fail because one client is down), so this log line is
-            // the operator's only account of which URI refused and with what status. The filter
-            // binds the status the exception carries - inside this try it always carries one,
-            // since EnsureSuccessStatusCode throws only over a received response. The URI must
-            // come from local scope: the exception does not carry one.
+            // Logged before the rethrow: it is swallowed per client upstream, so this is the operator's only record of
+            // which URI refused. The exception carries no URI, only the status.
             LogSendFailed(logoutOptions.Uri, statusCode);
             throw;
         }

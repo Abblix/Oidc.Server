@@ -24,17 +24,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DependencyInjection;
 
-/// <summary>
-/// Locks the composed shape of the <see cref="ILogoutNotifier"/> family and the channels a provider serves.
-/// Each channel is the host's own choice, made by calling
-/// <see cref="Abblix.Oidc.Server.Features.LogoutServiceCollectionExtensions.AddFrontChannelLogout"/> or
-/// <see cref="Abblix.Oidc.Server.Features.LogoutServiceCollectionExtensions.AddBackChannelLogout"/>, and both are
-/// public, so the call may arrive after
-/// <see cref="Abblix.Oidc.Server.Features.LogoutServiceCollectionExtensions.AddLogoutNotification"/> has already
-/// composed the family. The member must join it: landing beside the composite it would win the singular
-/// resolve, and then RP-initiated logout would notify one channel while the discovery document described
-/// another.
-/// </summary>
+// A channel added after AddLogoutNotification must join the composite: beside it, it would win the singular resolve
+// and logout would notify one channel while discovery describes another
 public class AddLogoutNotificationTests
 {
     [Fact]
@@ -52,7 +43,6 @@ public class AddLogoutNotificationTests
             services, descriptor => descriptor.ServiceType == typeof(ILogoutNotifier) && !descriptor.IsKeyedService);
         Assert.Equal(typeof(CompositeLogoutNotifier), plain.ResolveImplementationType());
 
-        // Both channels joined the member the composition always holds.
         Assert.Equal(
             [typeof(NoLogoutNotifier), typeof(BackChannelLogoutNotifier), typeof(FrontChannelLogoutNotifier)],
             services
@@ -80,8 +70,8 @@ public class AddLogoutNotificationTests
 
         using var scope = provider.CreateScope();
 
-        // The page builder is the dependency this row is about, and the formatter is what answers a logout
-        // request: nothing else proves a host serving no channel can build it.
+        // The formatter answering a logout request needs the page builder, so a host serving no channel
+        // has to build both.
         Assert.NotNull(scope.ServiceProvider.GetService<IFrontChannelLogoutService>());
         Assert.NotNull(scope.ServiceProvider.GetService<IEndSessionResponseFormatter<ActionResult>>());
     }
@@ -100,11 +90,6 @@ public class AddLogoutNotificationTests
             frontChannelServed: true,
             backChannelServed: false);
 
-    /// <summary>
-    /// The host chooses one channel after the whole server is already registered. The choice has to reach the
-    /// composite - the call used to be destructive, replacing it with the single notifier it registered - and
-    /// it must not carry the other channel in with it.
-    /// </summary>
     private static void AssertOnlyTheChosenChannelIsServed(
         Action<IServiceCollection> hostCall,
         bool frontChannelServed,

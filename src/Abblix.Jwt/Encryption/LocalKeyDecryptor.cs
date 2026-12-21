@@ -33,11 +33,8 @@ internal sealed class LocalKeyDecryptor(IServiceProvider serviceProvider) : ICon
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // LocalKeyDecryptor owns only keys that carry their secret half (see CanDecrypt). When no custodian is
-        // composed it is resolved as the sole decryptor, so it enforces its own ownership here too: a public-only
-        // key with no custodian is a misconfiguration, not a decryption failure, so fail loud rather than silently
-        // reject every inbound token for it. The RFC 7516 section 11.5 uniform-null stays for real decryption failures,
-        // which DecryptLocally returns.
+        // A public-only key with no custodian is a misconfiguration, not a decryption failure, so fail loud; the
+        // uniform null of RFC 7516 section 11.5 stays for real failures.
         if (!key.HasPrivateKey)
             throw new InvalidOperationException(
                 $"Decryption key (kid={key.KeyId}) has no secret material: it can only unwrap through an external " +

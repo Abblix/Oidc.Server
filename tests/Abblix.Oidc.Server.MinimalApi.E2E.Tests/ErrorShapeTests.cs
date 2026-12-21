@@ -20,11 +20,6 @@ using Abblix.Oidc.Server.E2E.Tests;
 
 namespace Abblix.Oidc.Server.MinimalApi.E2E.Tests;
 
-/// <summary>
-/// The shape of a refusal, which is the half of an endpoint a client depends on and a happy-path test never sees.
-/// A status decides whether a client retries, and the <c>WWW-Authenticate</c> scheme decides what it retries WITH,
-/// so getting either wrong sends a client round a loop it cannot win - and the server never learns of it.
-/// </summary>
 public sealed class ErrorShapeTests(TestFactory factory) : IClassFixture<TestFactory>
 {
     private HttpClient CreateClient() => factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -33,10 +28,6 @@ public sealed class ErrorShapeTests(TestFactory factory) : IClassFixture<TestFac
         BaseAddress = TestFactory.BaseAddress,
     });
 
-    /// <summary>
-    /// Registers a throwaway client and returns the address the server nominates for reading it back, together
-    /// with the token that address expects.
-    /// </summary>
     private static async Task<(Uri Address, string AccessToken)> RegisterClientAsync(
         HttpClient client, JsonObject discovery)
     {
@@ -81,10 +72,8 @@ public sealed class ErrorShapeTests(TestFactory factory) : IClassFixture<TestFac
         Assert.StartsWith(TokenTypes.Bearer, challenge, StringComparison.Ordinal);
         Assert.Contains(ErrorCodes.InvalidToken, challenge, StringComparison.Ordinal);
 
-        // No realm, unlike the challenges from CIBA, introspection, revocation and the token endpoint, which all
-        // pass the issuer: the client-management formatters call Format without one. RFC 6750 section 3 makes
-        // realm optional, so this is a difference between endpoints rather than a defect - asserted so that
-        // making them consistent is a deliberate change with a failing test, not a silent one.
+        // RFC 6750 section 3 makes realm optional; its absence here is asserted so that adding one is a
+        // deliberate change.
         Assert.DoesNotContain("realm=", challenge, StringComparison.Ordinal);
 
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
@@ -102,9 +91,8 @@ public sealed class ErrorShapeTests(TestFactory factory) : IClassFixture<TestFac
         request.Headers.Authorization = new AuthenticationHeaderValue(TokenTypes.Bearer, accessToken);
         var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
-        // The control for Reading_a_client_with_someone_elses_token_answers_401_and_a_bearer_challenge: without
-        // it, a read endpoint broken into refusing everything would satisfy the 401 assertion and read as proof
-        // that the challenge works.
+        // The control for Reading_a_client_with_someone_elses_token_answers_401_and_a_bearer_challenge: an
+        // endpoint refusing everything would pass that test too.
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.False(response.Headers.Contains(HeaderNames.WWWAuthenticate));
     }

@@ -72,11 +72,8 @@ internal sealed class KeyEnvelope(IJsonWebTokenEncryptor encryptor)
     {
         var result = await encryptor.DecryptAsync(jwe.Split('.'), keyEncryptionKeyVersions, cancellationToken);
 
-        // A decrypt failure is deliberately indistinguishable from a wrong key upstream, which is right for an
-        // inbound token and wrong here: at startup it means the key did not come up. The likeliest cause is an
-        // operator retiring the KEK version this envelope names (Vault's min_decryption_version, or disabling the
-        // version in Azure), which strands the ring while every running pod keeps working from memory. Say so,
-        // rather than starting without keys.
+        // A decrypt failure here means the key did not come up, likeliest an operator retiring the KEK version the
+        // envelope names; say so rather than start without keys.
         var plaintext = result.Match(
             bytes => bytes,
             error => throw new InvalidOperationException(

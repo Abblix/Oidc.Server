@@ -12,12 +12,6 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests.Encryption;
 
-/// <summary>
-/// Behavioural tests for the deterministic authenticated encryption used to seal a reversible, stable pseudonym.
-/// The underlying RFC 5649 key wrap is proven byte-exact by <see cref="AesKeyWrapPaddedTests"/>; here the full
-/// construction is checked for determinism, distinctness, tamper rejection, associated-data binding, and a frozen
-/// wire-format vector that guards the key derivation and wiring.
-/// </summary>
 public class DeterministicAeadEncryptorTests
 {
     private static readonly byte[] Key = Convert.FromHexString(
@@ -139,11 +133,7 @@ public class DeterministicAeadEncryptorTests
         Assert.Equal(plaintext, enc.Open(enc.Seal(plaintext, aad), aad));
     }
 
-    /// <summary>
-    /// Frozen wire-format vector. It guards the whole stack against silent drift - the HKDF context label and
-    /// output size, the associated-data-into-key binding, and the key wrap output layout - so that a sealed value
-    /// stays stable across library versions and hosts. A change to any of these breaks this test.
-    /// </summary>
+    // Frozen vector: sealed values must stay stable across library versions and hosts.
     [Fact]
     public void Seal_ProducesFrozenVector()
     {

@@ -73,17 +73,8 @@ public class AuthorizationCodeService(
 	/// <inheritdoc />
 	public async Task<Result<AuthorizedGrant, OidcError>> RemoveAuthorizationCodeAsync(TenantDefinition tenant, [Credential] string authorizationCode)
 	{
-		// removeOnRetrieval: true claims the code, and every caller that finds it gone is rejected. How
-		// far that reaches is the storage's to answer: the interface requires the removal to be
-		// indivisible with the read, and a storage keeping that promise across its own nodes settles the
-		// question for any number of instances. The one built over a distributed cache keeps it within
-		// one process only, so two instances can both be handed the grant.
-		//
-		// The reuse decorator writes the grant back at this same key, and what keeps that write out of
-		// the window is ordering rather than exclusion: it writes only after its own take has returned,
-		// so a redeemer entering afterwards reads either nothing or a grant already carrying issued
-		// tokens, and the second is the arm that revokes and rejects. That write and this read therefore
-		// have to reach the same place, which is why one component owns both.
+		// Claims the code; how far that reaches is the storage's (a distributed cache: one process). The reuse decorator
+		// writes back only after its take, so a later redeemer sees nothing or tokens to revoke.
 		var grant = await storage.GetAsync<AuthorizedGrant>(
 			keyFactory.AuthorizedGrantKey(tenant, authorizationCode), removeOnRetrieval: true);
 

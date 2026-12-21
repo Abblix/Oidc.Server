@@ -350,13 +350,8 @@ public sealed class StreamManagementService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // A Complex Subject "MUST contain at least one Simple Subject Member" (SSF 1.0 Section 3.3),
-        // and here that rule is not a formality: matching asks whether every member the stream
-        // named agrees with the event's, so a subject that named none agrees with every event.
-        // Added to a stream whose mode is None - the conservative default, chosen so that a
-        // misconfigured stream leaks nothing - one such request turns it into a subscription to
-        // everything. The shape is refused where it arrives, since nothing downstream can tell it
-        // from a deliberate partial match.
+        // SSF 1.0 section 3.3 requires a Simple Subject Member, or an empty complex subject matches every event, and
+        // one addition subscribes a None-mode stream to everything.
         if (StreamSubjectCommands.NamesNothing(request.Subject))
         {
             return ManagementResult<object>.BadRequest(
@@ -437,10 +432,8 @@ public sealed class StreamManagementService(
                 + $"'{StreamMemberNames.MinVerificationInterval}' permits (SSF 1.0 Section 8.1.4.2).");
         }
 
-        // The throttle is written BEFORE the event is minted, and the answer follows what the write
-        // reported. Dispatching first spends the irreversible half - an event queued cannot be
-        // unqueued - on a stream whose record may already be gone, and leaves the throttle unwritten
-        // for as long as the dispatch takes, which is the window two concurrent requests both pass.
+        // The throttle is written BEFORE minting: a queued event cannot be unqueued, the record may be gone, and two
+        // concurrent requests would both pass.
         var (throttled, missing) = await MutateAsync(
             receiverId,
             request.StreamId,
@@ -500,10 +493,7 @@ public sealed class StreamManagementService(
             return false;
         }
 
-        // The status is written FIRST, and nothing irreversible happens until it succeeds. The
-        // queue is dropped and the announcement minted afterwards, because neither can be undone:
-        // a concurrent delete used to leave this method reporting that nothing happened, having
-        // already destroyed the queue and enqueued an announcement onto a stream that was gone.
+        // Status first: dropping the queue and announcing cannot be undone, so they wait until the write succeeds.
         var (updated, _) = await MutateAsync(
             receiverId,
             streamId,

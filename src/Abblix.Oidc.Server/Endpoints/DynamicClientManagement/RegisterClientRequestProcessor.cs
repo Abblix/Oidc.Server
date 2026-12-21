@@ -78,9 +78,7 @@ public partial class RegisterClientRequestProcessor(
         // accepts that token for this registration alone (RFC 7592 section 5).
         var registrationAccessTokenId = tokenIdGenerator.GenerateTokenId();
 
-        // Issued before the client is stored: issuing stores nothing, though it signs the token, so a
-        // failure to issue leaves no stored client that no token could manage, and a token for a
-        // registration the store then refuses matches nothing and is never answered.
+        // Issued before storing, as issuing stores nothing: a failed issue leaves no client that no token can manage.
         var registrationAccessToken = await registrationAccessTokenService.IssueTokenAsync(
             tenant,
             credentials.ClientId,
@@ -88,11 +86,8 @@ public partial class RegisterClientRequestProcessor(
             clientInfo.ExpiresAfter,
             registrationAccessTokenId);
 
-        // The response echoes the registered metadata, so what the store now holds is the answer -
-        // RFC 7591 section 3.2.1 asks for the server-assigned defaults to be visible to the client. A
-        // registration the store did not keep - one racing another under the same id, or, in a store
-        // following reloads, one under an id the settings came to configure meanwhile - is refused as
-        // a taken id is.
+        // RFC 7591 section 3.2.1: echo what the store holds, defaults included. A registration it did not keep is
+        // refused as a taken id is.
         if (!await clientInfoManager.TryAddClientAsync(tenant, new RegisteredClient(clientInfo, registrationAccessTokenId)))
         {
             LogRegistrationNotKept(credentials.ClientId);

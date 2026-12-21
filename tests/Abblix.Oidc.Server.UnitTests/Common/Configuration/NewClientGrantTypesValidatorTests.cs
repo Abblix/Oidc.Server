@@ -22,13 +22,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// The grant types and resources the host gives new clients are lists it names, the authorization code and refresh
-/// token grants while the grant types are unset and no resource by default; a grant type list that refuses every
-/// registration, empty or holding a
-/// blank value, stops the start of a host serving dynamic client registration or client ID metadata documents, and
-/// only of such a host.
-/// </summary>
 public class NewClientGrantTypesValidatorTests
 {
     public static TheoryData<string[]?, bool> Limits => new()
@@ -52,10 +45,7 @@ public class NewClientGrantTypesValidatorTests
         Assert.Equal(starts, result.Succeeded);
     }
 
-    /// <summary>
-    /// Unset by default, so a list bound from configuration is taken as written, and unset means the grants of a
-    /// sign-in.
-    /// </summary>
+    // Unset by default, so a list bound from configuration is taken as written.
     [Fact]
     public void TheGrantTypesForNewClients_AreThoseOfASignInWhileUnset()
     {
@@ -76,10 +66,6 @@ public class NewClientGrantTypesValidatorTests
             new ClientIdMetadataDocumentOptions().GrantTypesAllowed);
     }
 
-    /// <summary>
-    /// A host serving dynamic client registration, or client ID metadata documents whose grant types are narrowed to
-    /// the list, does not start with an empty list, and the refusal names the setting.
-    /// </summary>
     [Theory]
     [InlineData(Feature.DynamicRegistration)]
     [InlineData(Feature.MetadataDocuments)]
@@ -93,9 +79,6 @@ public class NewClientGrantTypesValidatorTests
         Assert.Contains($"{nameof(OidcOptions.NewClientOptions)}.{nameof(NewClientOptions.AllowedGrantTypes)}", refusal.Message);
     }
 
-    /// <summary>
-    /// A host with neither feature builds no client by the list, so the list it leaves empty stops nothing.
-    /// </summary>
     [Fact]
     public void AnEmptyList_WithoutEitherFeature_StartsTheHost()
     {
@@ -104,9 +87,6 @@ public class NewClientGrantTypesValidatorTests
         Assert.Empty(provider.GetRequiredService<IOptions<OidcOptions>>().Value.NewClientOptions.AllowedGrantTypes!);
     }
 
-    /// <summary>
-    /// A feature that builds clients by the list, or none.
-    /// </summary>
     public enum Feature
     {
         None,

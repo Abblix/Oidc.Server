@@ -35,28 +35,45 @@ public static class TokenEndpointServiceCollectionExtensions
             .AddAuthorizationCodeGrant()
             .AddRefreshTokenGrant()
             .AddClientCredentialsGrant()
-            // TokenExchangeGrantHandler is registered in AddTokenExchangeGrant(), like
-            // BackChannelAuthenticationGrantHandler in AddBackChannelAuthentication() and
-            // DeviceCodeGrantHandler in AddDeviceAuthorization(). Token exchange is opt-in because
-            // registering it makes the OP advertise urn:ietf:params:oauth:grant-type:token-exchange
-            // in grant_types_supported, and a host that never intends to delegate authority should
-            // not publish that it does. It also brings four subject-token resolvers, one of which
-            // (RefreshTokenSubjectTokenResolver) reads the refresh-token store.
-            // AddAuthorizationGrants() is called in AddOidcCore() after all handlers are registered
+            // Token exchange is opt-in (AddTokenExchangeGrant), so discovery does not advertise delegation a host never
+            // intends. AddOidcCore calls AddAuthorizationGrants after all handlers.
             .AddTokenContextValidators();
 
          services.TryAddScoped<ITokenAuthorizationContextEvaluator, TokenAuthorizationContextEvaluator>();
 
-         services.TryAddScoped<ITokenHandler, TokenHandler>();
+         // The handler issues through the spending processor, which wraps whatever ITokenRequestProcessor is registered
+         // last, so the registration order of a host's own processor cannot drop the spending. The telemetry around it
+         // counts what the callers are finally handed, which a refused spend withholds.
+         services.TryAddKeyedScoped<ITokenRequestProcessor>(
+             RedeemingTokenRequestProcessor.ServiceKey,
+             (provider, _) => provider.CreateService<RedeemingTokenRequestProcessor>());
+         services.AddTelemetryDecorator<ITokenRequestProcessor, ObservedTokenRequestProcessor>(
+             RedeemingTokenRequestProcessor.ServiceKey);
+         services.AddTelemetryDecorator<ITokenRequestProcessor, MeasuredTokenRequestProcessor>(
+             RedeemingTokenRequestProcessor.ServiceKey);
+         services.TryAddScoped<ITokenHandler>(RedeemingTokenRequestProcessor.CreateCaller<TokenHandler>);
          services.AddTelemetryDecorator<ITokenHandler, ObservedTokenHandler>();
          services.TryAddScoped<ITokenRequestValidator, TokenRequestValidator>();
          services.AddTelemetryDecorator<ITokenRequestValidator, ObservedTokenRequestValidator>();
          services.TryAddScoped<ITokenRequestProcessor, TokenRequestProcessor>();
-         services.Decorate<ITokenRequestProcessor, AuthorizationCodeReusePreventingDecorator>();
-         services.AddTelemetryDecorator<ITokenRequestProcessor, ObservedTokenRequestProcessor>();
-         services.AddTelemetryDecorator<ITokenRequestProcessor, MeasuredTokenRequestProcessor>();
 
          return services;
+    }
+
+    /// <summary>
+    /// Registers a keyed service whose constructor is handed the processor that spends what a request redeems, with the
+    /// telemetry registered around it, in place of the <see cref="ITokenRequestProcessor"/> a host registers.
+    /// </summary>
+    internal static IServiceCollection TryAddKeyedScopedIssuingThroughRedemption<TService, TImplementation>(
+        this IServiceCollection services,
+        object key)
+        where TService : class
+        where TImplementation : class, TService
+    {
+        services.TryAddKeyedScoped<TService>(
+            key,
+            (provider, _) => RedeemingTokenRequestProcessor.CreateCaller<TImplementation>(provider));
+        return services;
     }
 
     /// <summary>
@@ -68,37 +85,20 @@ public static class TokenEndpointServiceCollectionExtensions
     /// <returns>The modified service collection with the registered token context validators.</returns>
     public static IServiceCollection AddTokenContextValidators(this IServiceCollection services)
     {
-        // Register individual validators that will participate in a composite pattern.
-        // Order is load-bearing:
-        // - ClientValidator must precede DPoPTokenEndpointValidator because the latter reads
-        //   ClientInfo.RequireDPoP to decide whether DPoP is mandatory or opportunistic.
-        // - ClientValidator must also precede ResourceValidator and the scope validators: they read the scope a request
-        //   is served with, which for a request naming none is the client's default, and they enforce
-        //   the client's registered scope set. A request failing both authentication and its resources is
-        //   therefore answered invalid_client: a client that cannot authenticate gets nothing a target could fix.
-        // - AuthorizationGrantValidator must precede RevokedSessionValidator, which reads the AuthSession
-        //   the former resolves. It also has to stay in validation rather than move into the processor:
-        //   the authorization code is spent by a decorator around the processor, so a refusal there would
-        //   burn a code the request never earned.
-        // - The device code and the backchannel authentication request are spent INSIDE
-        //   AuthorizationGrantValidator, so what can refuse without the grant runs before it:
-        //   DPoPTokenEndpointValidator, whose nonce challenge RFC 9449 section 8 answers with a retry that
-        //   must still find the grant. DPoPBindingValidator reads the grant and follows it.
-        // - ScopeValidator judges a grant the request itself authorizes before AuthorizationGrantValidator builds it,
-        //   so a refusal spends nothing its handler consumes, a JWT bearer assertion's jti included.
-        // - GrantNarrowingValidator, GrantedScopeValidator, SingleResourceValidator and AllowedResourceValidator read
-        //   the grant the token is built from, so they follow AuthorizationGrantValidator, and the authorization code
-        //   they may refuse a request for is spent only after validation. GrantedScopeValidator judges a grant
-        //   authorized earlier against the resources it holds when the request names none; a token request redeeming
-        //   a device code or a backchannel request, spent before it, names no scope it reads (TokenRequestScope).
-        //   GrantNarrowingValidator comes first, so a resource outside the grant is refused as not granted rather
-        //   than counted against the others, and before a scope only that resource declares is judged unavailable.
+        // Order is load-bearing. Nothing here spends a single-use credential: the processor decorators do, after
+        // issuing, so a refusal here leaves it for the corrected request.
         services.TryAddEnumerable([
+            // First: later validators read its client (RequireDPoP, served scope), so a failed authentication answers
+            // invalid_client before any target error.
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.ClientValidator>(),
+            // What refuses without the grant runs before it: resolving a password grant charges a sign-in, which a
+            // correctable request must not.
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.ResourceValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.ScopeValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, DPoPTokenEndpointValidator>(),
+            // The validators below read the grant it resolves.
             ServiceDescriptor.Singleton<ITokenContextValidator, AuthorizationGrantValidator>(),
+            // First of them, so a resource outside the grant is refused as not granted rather than counted or judged.
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.GrantNarrowingValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.GrantedScopeValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.SingleResourceValidator>(),
@@ -106,8 +106,6 @@ public static class TokenEndpointServiceCollectionExtensions
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.RevokedSessionValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, DPoPBindingValidator>()
         ]);
-        // Combine all registered ITokenContextValidator into a single composite validator.
-        // This composite approach allows the application to apply multiple validation checks sequentially.
         return services.Compose<ITokenContextValidator, TokenContextValidatorComposite>();
     }
 }

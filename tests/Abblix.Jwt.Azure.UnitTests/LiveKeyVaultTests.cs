@@ -14,15 +14,7 @@ using Xunit;
 
 namespace Abblix.Jwt.Azure.UnitTests;
 
-/// <summary>
-/// Drives <see cref="KeyVaultClient"/> against a REAL Key Vault, which the stub suite cannot do: a stub answers
-/// whatever the test wrote into it, so it proves the branch is wired and nothing about what Key Vault actually
-/// reports. Disabling a version is how an operator revokes a compromised key, and the whole value of the guard is
-/// that the vault's own answer reaches it.
-///
-/// Skipped unless <c>ABBLIX_LIVE_KEY_VAULT_URI</c> names a vault, so CI, which has no vault and no sign-in, runs
-/// the suite unchanged.
-/// </summary>
+// A stub answers only what the test wrote into it, so only a real vault shows what Key Vault reports.
 public sealed class LiveKeyVaultTests : IDisposable
 {
     private const string VaultUriVariable = "ABBLIX_LIVE_KEY_VAULT_URI";
@@ -31,12 +23,8 @@ public sealed class LiveKeyVaultTests : IDisposable
 
     public void Dispose() => _httpClient.Dispose();
 
-    /// <summary>
-    /// The product's chain with an interactive tail: a machine carrying a managed identity or an Azure CLI sign-in
-    /// authenticates silently, and one with neither gets a browser prompt rather than an authentication failure
-    /// nobody can act on. The prompt caches its token on disk, so signing in once covers the re-runs this check
-    /// needs - without that, every run of a test whose whole point is to be run twice opens a browser again.
-    /// </summary>
+    // An interactive tail: without a managed identity or CLI sign-in, a browser prompt instead of a failure.
+    // The token is cached on disk, so re-runs do not prompt again.
     private static TokenCredential Credential()
         => new ChainedTokenCredential(
             new AzureCliCredential(),
@@ -104,11 +92,8 @@ public sealed class LiveKeyVaultTests : IDisposable
             publishedAnything += published.Count;
         }
 
-        // Two ways this run could report a pass it has not earned, both refused here rather than above, so the
-        // comparisons still run and a real mismatch is still reported first.
-        //
-        // With every version in the vault enabled, "published exactly the enabled ones" is trivially true and no
-        // defect in the custodian could have made it false.
+        // Checked after the comparisons, so a real mismatch is reported first. With every version enabled,
+        // "published exactly the enabled ones" is trivially true.
         Assert.SkipWhen(
             disabledSeen == 0,
             $"No disabled key version in {uri}. Disable one version of any key there and re-run - with every " +

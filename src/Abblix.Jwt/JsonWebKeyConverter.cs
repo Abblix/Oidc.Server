@@ -51,7 +51,7 @@ public sealed class JsonWebKeyConverter : JsonConverter<JsonWebKey>
     /// <summary>
     /// Reads a <see cref="JsonWebKey"/> from the JSON payload, dispatching to the matching
     /// concrete subtype (<see cref="RsaJsonWebKey"/>, <see cref="EllipticCurveJsonWebKey"/>,
-    /// or <see cref="OctetJsonWebKey"/>) based on the <c>kty</c> property.
+    /// <see cref="OctetJsonWebKey"/>, or <see cref="AlgorithmKeyPair"/>) based on the <c>kty</c> property.
     /// </summary>
     public override JsonWebKey? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         => JsonWebKeyDocument.Read(ref reader, JsonWebKeySerializerOptions.Instance);
@@ -62,5 +62,5 @@ public sealed class JsonWebKeyConverter : JsonConverter<JsonWebKey>
     /// member.
     /// </summary>
     public override void Write(Utf8JsonWriter writer, JsonWebKey value, JsonSerializerOptions options)
-        => JsonWebKeySubtypes.Serialize(writer, value, JsonWebKeySerializerOptions.Instance);
+        => JsonSerializer.Serialize(writer, value, value.GetType(), JsonWebKeySerializerOptions.Instance);
 }

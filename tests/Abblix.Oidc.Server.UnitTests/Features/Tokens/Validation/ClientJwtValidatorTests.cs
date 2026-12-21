@@ -25,11 +25,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="ClientJwtValidator"/> verifying JWT validation for client-issued tokens.
-/// Tests cover client authentication JWTs and request objects per RFC 7523 (JWT Bearer Token),
-/// RFC 9101 (JWT-Secured Authorization Request), and OpenID Connect Core Section 9 (Client Authentication).
-/// </summary>
 public class ClientJwtValidatorTests
 {
     private const string ValidClientId = TestConstants.DefaultClientId;
@@ -72,16 +67,11 @@ public class ClientJwtValidatorTests
             TimeProvider.System, Mock.Of<Abblix.Oidc.Server.Features.ClientInformation.IClientSecretEncryptor>());
     }
 
-    /// <summary>
-    /// The address the token arrived at is not an audience this server identifies itself with, so RFC 7519 section
-    /// 4.1.3 has the token rejected: the server identifies itself by its issuer identifier, the value RFC 9101 section
-    /// 4 says a signed request object's aud "should be", and the address is spelled with whatever host the request
-    /// names, so it would match a token signed for another server reached by the same path.
-    /// </summary>
+    // The request address carries whatever host the request names, so it would match a token signed for
+    // another server; the issuer identifier is the audience (RFC 7519 section 4.1.3, RFC 9101 section 4).
     [Fact]
     public async Task ValidateAsync_TheRequestAddressAsAudience_IsRefused()
     {
-        // Arrange
         var token = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
 
@@ -104,20 +94,14 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.NotNull(capturedParams);
 
         Assert.False(await capturedParams.ValidateAudience!([RequestUri]));
         Assert.True(await capturedParams.ValidateAudience([Issuer]));
     }
 
-    /// <summary>
-    /// The algorithms a caller admits reach the JWT validator, which checks a token's algorithm before it resolves the
-    /// issuer's keys, where the client is looked up.
-    /// </summary>
     [Fact]
     public async Task TheAlgorithmsTheCallerAdmits_ReachTheValidator()
     {
@@ -140,10 +124,7 @@ public class ClientJwtValidatorTests
         Assert.Equal(admitted, capturedParams.AllowedSigningAlgorithms);
     }
 
-    /// <summary>
-    /// The keys read again on an unfamiliar kid (OpenID Connect Core 1.0 section 10.1.1) are the client's own, asked
-    /// for past the copy held, while the keys first returned come from the copy.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 10.1.1: an unfamiliar kid has the keys read again.
     [Fact]
     public async Task ValidateAsync_ReadsTheClientsKeysAgainOnlyForTheRefetch()
     {
@@ -169,10 +150,6 @@ public class ClientJwtValidatorTests
         _clientKeysProvider.Verify(p => p.GetSigningKeys(clientInfo, true), Times.Once);
     }
 
-    /// <summary>
-    /// The token types the caller accepts reach the JWT validator unchanged, which is what refuses a token of
-    /// another type.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_PassesTheAcceptedTokenTypes()
     {
@@ -204,16 +181,10 @@ public class ClientJwtValidatorTests
         Assert.Same(accepted, capturedParams.TokenTypes);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts JWT when audience matches the issuer identifier: for a signed request
-    /// object, RFC 9101 section 4 says "The value of "aud" should be the value of the authorization server (AS)
-    /// "issuer"" and OpenID Connect Core 1.0 section 6.1 "The aud value SHOULD be or include the OP's Issuer
-    /// Identifier URL".
-    /// </summary>
+    // RFC 9101 section 4: aud "should be" the issuer of the authorization server.
     [Fact]
     public async Task ValidateAsync_WithIssuerAsAudience_ShouldReturnSuccess()
     {
-        // Arrange
         var token = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
 
@@ -236,25 +207,17 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.NotNull(capturedParams);
 
-        // Verify audience validation callback accepts issuer identifier
         var audienceValidationResult = await capturedParams.ValidateAudience!([Issuer]);
         Assert.True(audienceValidationResult);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects JWT when audience is not the issuer.
-    /// Prevents token substitution attacks where client JWT from one server is used on another.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithNonMatchingAudience_ShouldRejectToken()
     {
-        // Arrange
         const string wrongAudience = "https://different-server.com/token";
 
         ValidationParameters? capturedParams = null;
@@ -276,22 +239,15 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(It.IsAny<ClientInfo>()))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.NotNull(capturedParams);
 
-        // Verify audience validation callback rejects wrong audience
         var audienceValidationResult = await capturedParams.ValidateAudience!([wrongAudience]);
         Assert.False(audienceValidationResult);
     }
 
-    /// <summary>
-    /// The audience is compared with the issuer identifier as written, as RFC 7519 section 4.1.3 compares
-    /// StringOrURI values, so a spelling of the same identifier in another case, with its default port or with a
-    /// trailing slash is refused.
-    /// </summary>
+    // RFC 7519 section 4.1.3 compares StringOrURI values as written.
     [Theory]
     [InlineData("https://AUTH.example.com")]
     [InlineData("HTTPS://auth.example.com")]
@@ -311,14 +267,9 @@ public class ClientJwtValidatorTests
         Assert.True(await capturedParams.ValidateAudience([Issuer]));
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts JWT when one of multiple audiences is the issuer identifier.
-    /// Per RFC 7519 Section 4.1.3, audience can be array - validation passes if any value matches.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithMultipleAudiencesOneMatching_ShouldReturnSuccess()
     {
-        // Arrange
         var audiences = new[] { "https://other.com", Issuer, "https://another.com" };
         var token = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
@@ -342,25 +293,17 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.NotNull(capturedParams);
 
-        // Verify audience validation accepts when one matches
         var audienceValidationResult = await capturedParams.ValidateAudience!(audiences);
         Assert.True(audienceValidationResult);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects JWT when empty audience collection provided.
-    /// Per RFC 7519, audience is required for client authentication tokens.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithEmptyAudience_ShouldRejectToken()
     {
-        // Arrange
         ValidationParameters? capturedParams = null;
         _tokenValidator
             .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
@@ -380,26 +323,17 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(It.IsAny<ClientInfo>()))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.NotNull(capturedParams);
 
-        // Verify audience validation rejects empty collection
         var audienceValidationResult = await capturedParams.ValidateAudience!([]);
         Assert.False(audienceValidationResult);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts JWT when issuer matches a known client ID.
-    /// Per RFC 7523 Section 3, issuer must be the client_id of the OAuth client.
-    /// Critical for client authentication - proves client identity.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithValidIssuer_ShouldReturnSuccessAndClientInfo()
     {
-        // Arrange
         var token = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
 
@@ -422,27 +356,19 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validToken));
         Assert.Same(clientInfo, validToken.Client);
         Assert.NotNull(capturedParams);
 
-        // Verify issuer validation callback
         var issuerValidationResult = await capturedParams.ValidateIssuer!(ValidClientId);
         Assert.True(issuerValidationResult);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects JWT when issuer does not match any known client.
-    /// Prevents unauthorized clients from authenticating with forged JWTs.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithUnknownIssuer_ShouldRejectToken()
     {
-        // Arrange
         const string unknownIssuer = "unknown_client";
 
         ValidationParameters? capturedParams = null;
@@ -460,28 +386,19 @@ public class ClientJwtValidatorTests
             .Setup(p => p.FindClientAsync(TestTenant.Matched, unknownIssuer))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(JwtError.InvalidToken, error.Error);
         Assert.NotNull(capturedParams);
 
-        // Verify issuer validation callback rejects unknown issuer
         var issuerValidationResult = await capturedParams.ValidateIssuer!(unknownIssuer);
         Assert.False(issuerValidationResult);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync throws InvalidOperationException when attempting to validate
-    /// different issuer after ClientInfo is already set.
-    /// Prevents validator state corruption and ensures single-client-per-instance semantics.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithDifferentIssuerAfterClientInfoSet_ShouldReturnFalse()
     {
-        // Arrange - First validation sets ClientInfo
         var token = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
 
@@ -504,7 +421,6 @@ public class ClientJwtValidatorTests
 
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Act & Assert - Second validation with different issuer should throw
         ValidationParameters? capturedParams = null;
         _tokenValidator
             .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
@@ -524,14 +440,9 @@ public class ClientJwtValidatorTests
         Assert.False(result);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts multiple validations with same issuer.
-    /// Once ClientInfo is set, subsequent validations with same issuer should succeed.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithSameIssuerMultipleTimes_ShouldReturnSuccess()
     {
-        // Arrange
         var token = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
 
@@ -552,32 +463,22 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act - Validate twice with same issuer
         var result1 = await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
         var result2 = await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.True(result1.TryGetSuccess(out var validToken1));
         Assert.True(result2.TryGetSuccess(out var validToken2));
         Assert.Same(clientInfo, validToken1.Client);
         Assert.Same(clientInfo, validToken2.Client);
 
-        // Verify client lookup happened twice (each ValidateAsync creates new ValidationContext)
-        // The flag prevents duplicate calls within a single validation, not across validations
+        // Each ValidateAsync has its own ValidationContext: duplicate lookups are stopped within one, not across.
         _clientInfoProvider.Verify(p => p.FindClientAsync(TestTenant.Matched, ValidClientId), Times.Exactly(2));
     }
 
-    /// <summary>
-    /// Verifies that when the inner JWT validation succeeds but no client can be determined - neither
-    /// from the issuer nor from a client_id claim - ValidateAsync returns a failure rather than a
-    /// ValidJsonWebToken with a null Client. Downstream callers (e.g. the request-object signing-alg
-    /// pin) rely on Client being non-null on success.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WhenClientCannotBeDetermined_ShouldReturnFailure()
     {
-        // Arrange - inner validation succeeds without resolving a client (ValidateIssuer is not
-        // invoked here), and the token carries no client_id claim.
+        // ValidateIssuer is not invoked and the token carries no client_id, so no client is resolved.
         var token = CreateValidToken();
         Assert.Null(token.Payload.ClientId);
 
@@ -585,18 +486,13 @@ public class ClientJwtValidatorTests
             .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
             .ReturnsAsync(token);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert - a failure, never a success carrying a null Client.
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(JwtError.InvalidToken, error.Error);
     }
 
-    /// <summary>
-    /// OpenID Connect Core 1.0 section 6.1 asks a request object for iss only "If signed", so an unsecured token
-    /// naming neither its issuer nor a client_id speaks for the client the request names; a signed one does not.
-    /// </summary>
+    // OpenID Connect Core 1.0 section 6.1 asks a request object for iss only "If signed".
     [Theory]
     [InlineData(SigningAlgorithms.None, true)]
     [InlineData(SigningAlgorithms.RS256, false)]
@@ -620,10 +516,6 @@ public class ClientJwtValidatorTests
             Assert.Same(namedClient, valid!.Client);
     }
 
-    /// <summary>
-    /// An unsecured token whose client_id claim names a client the server does not know names a client, just not the
-    /// one the request names, so it is not attributed to that one.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_AnUnsecuredTokenNamingAnUnknownClient_IsNotAttributedToTheNamedClient()
     {
@@ -646,14 +538,9 @@ public class ClientJwtValidatorTests
         Assert.Equal(JwtError.InvalidToken, error.Error);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync resolves signing keys from client keys provider.
-    /// Per RFC 7523, client must sign JWT with private key; server validates with public key.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldResolveSigningKeysFromClientKeysProvider()
     {
-        // Arrange
         var signingKey1 = new RsaJsonWebKey { KeyId = "client_key1", Algorithm = SigningAlgorithms.RS256 };
         var signingKey2 = new RsaJsonWebKey { KeyId = "client_key2", Algorithm = SigningAlgorithms.RS256 };
         var signingKeys = new[] { signingKey1, signingKey2 };
@@ -681,10 +568,8 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(signingKeys.ToAsyncEnumerable());
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.NotNull(capturedParams);
         var resolvedKeys = await capturedParams.ResolveIssuerSigningKeys!(ValidClientId).ToArrayAsync(TestContext.Current.CancellationToken);
         Assert.Equal(signingKeys.Length, resolvedKeys.Length);
@@ -692,14 +577,9 @@ public class ClientJwtValidatorTests
         _clientKeysProvider.Verify(p => p.GetSigningKeys(clientInfo), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync handles scenario with no signing keys available.
-    /// Tests that key resolution doesn't fail when provider returns empty collection.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithNoSigningKeys_ShouldReturnEmptyKeyCollection()
     {
-        // Arrange
         var token = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
 
@@ -722,23 +602,16 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.NotNull(capturedParams);
         var resolvedKeys = await capturedParams.ResolveIssuerSigningKeys!(ValidClientId).ToArrayAsync(TestContext.Current.CancellationToken);
         Assert.Empty(resolvedKeys);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync returns empty key collection when issuer is invalid.
-    /// Security safeguard - no keys should be provided for unknown clients.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithInvalidIssuerInKeyResolution_ShouldReturnEmptyKeyCollection()
     {
-        // Arrange
         const string unknownIssuer = "unknown_client";
 
         ValidationParameters? capturedParams = null;
@@ -756,27 +629,18 @@ public class ClientJwtValidatorTests
             .Setup(p => p.FindClientAsync(TestTenant.Matched, unknownIssuer))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.NotNull(capturedParams);
         var resolvedKeys = await capturedParams.ResolveIssuerSigningKeys!(unknownIssuer).ToArrayAsync(TestContext.Current.CancellationToken);
         Assert.Empty(resolvedKeys);
 
-        // Verify GetSigningKeys was never called for unknown client
         _clientKeysProvider.Verify(p => p.GetSigningKeys(It.IsAny<ClientInfo>()), Times.Never);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync wires the server's own private keys as the token-decryption keys,
-    /// so a request object that the client JWE-encrypted to the server can be decrypted (RFC 9101
-    /// section 6.1). The inner signed JWT is still verified with the client's key.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldResolveServerDecryptionKeys()
     {
-        // Arrange
         var token = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
 
@@ -799,10 +663,8 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert - the decryption-key resolver is configured and yields the server's private keys.
         Assert.NotNull(capturedParams);
         Assert.NotNull(capturedParams.ResolveTokenDecryptionKeys);
         var decryptionKeys = await capturedParams.ResolveTokenDecryptionKeys(string.Empty)
@@ -814,14 +676,9 @@ public class ClientJwtValidatorTests
         Assert.DoesNotContain(_serverSymmetricKey, decryptionKeys);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync uses Default validation options when not specified.
-    /// Default includes: ValidateIssuer, ValidateAudience, RequireSignedTokens, ValidateIssuerSigningKey, ValidateLifetime.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithoutOptions_ShouldUseDefaultOptions()
     {
-        // Arrange
         var token = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
 
@@ -844,22 +701,15 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.NotNull(capturedParams);
         Assert.Equal(ValidationOptions.Default, capturedParams.Options);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync applies custom validation options.
-    /// Tests that specified options are passed through to the underlying validator.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithCustomOptions_ShouldApplyOptions()
     {
-        // Arrange
         const ValidationOptions customOptions = ValidationOptions.ValidateIssuer | ValidationOptions.ValidateLifetime;
 
         var token = CreateValidToken();
@@ -884,22 +734,15 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null, customOptions);
 
-        // Assert
         Assert.NotNull(capturedParams);
         Assert.Equal(customOptions, capturedParams.Options);
     }
 
-    /// <summary>
-    /// Verifies complete validation flow for a valid client-signed JWT.
-    /// Tests that all validation steps pass for properly formed and signed client authentication token.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithValidClientJwt_ShouldReturnValidTokenAndClientInfo()
     {
-        // Arrange
         var token = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
 
@@ -920,10 +763,8 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validToken));
         Assert.Same(token, validToken.Token);
         Assert.Same(clientInfo, validToken.Client);
@@ -932,15 +773,9 @@ public class ClientJwtValidatorTests
         _clientInfoProvider.Verify(p => p.FindClientAsync(TestTenant.Matched, ValidClientId), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects JWT with invalid signature.
-    /// Per RFC 7515 Section 5.2, signature validation failure means token is not authentic.
-    /// Critical for client authentication - ensures JWT was signed by legitimate client.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithInvalidSignature_ShouldReturnError()
     {
-        // Arrange
         _tokenValidator
             .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
             .ReturnsAsync(new JwtValidationError(JwtError.InvalidToken, "Invalid signature"));
@@ -953,23 +788,15 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(It.IsAny<ClientInfo>()))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(JwtError.InvalidToken, error.Error);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync rejects expired JWT.
-    /// Per RFC 7519 Section 4.1.4, exp claim defines token expiration - expired tokens are invalid.
-    /// Prevents replay attacks with old client authentication tokens.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithExpiredToken_ShouldReturnError()
     {
-        // Arrange
         _tokenValidator
             .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
             .ReturnsAsync(new JwtValidationError(JwtError.InvalidToken, "Token expired"));
@@ -982,22 +809,15 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(It.IsAny<ClientInfo>()))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(JwtError.InvalidToken, error.Error);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync configures all validation parameters correctly.
-    /// Tests that issuer validation, audience validation, and key resolution are all configured.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldConfigureAllValidationParameters()
     {
-        // Arrange
         var token = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
 
@@ -1020,10 +840,8 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.NotNull(capturedParams);
         Assert.NotNull(capturedParams.ValidateIssuer);
         Assert.NotNull(capturedParams.ValidateAudience);
@@ -1031,14 +849,9 @@ public class ClientJwtValidatorTests
         Assert.Equal(ValidationOptions.Default, capturedParams.Options);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync returns delegated validation result from underlying validator.
-    /// Tests that the validator correctly passes through results.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldDelegateToUnderlyingValidator()
     {
-        // Arrange
         var expectedToken = CreateValidToken();
         var clientInfo = CreateClientInfo(ValidClientId);
 
@@ -1059,10 +872,8 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetSigningKeys(clientInfo))
             .Returns(AsyncEnumerable.Empty<JsonWebKey>());
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, null, _clientInfoProvider.Object, ValidJwt, TokenTypePolicy.CheckedByCaller, signingAlgorithms: null);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out _));
         _tokenValidator.Verify(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()), Times.Once);
     }
@@ -1095,11 +906,7 @@ public class ClientJwtValidatorTests
         };
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.6 has the server use "PS256 or ES256", so what a client held to FAPI 1.0 Advanced
-    /// signs for it - a request object, an authentication assertion - is refused under any other algorithm once the
-    /// client is known; PS256 and ES256 pass, and a client held to no profile keeps RS256.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.6: "PS256 or ES256".
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, SigningAlgorithms.RS256, false)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, SigningAlgorithms.PS256, true)]
@@ -1131,11 +938,6 @@ public class ClientJwtValidatorTests
         Assert.Equal(accepted, result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// What a client encrypts for the server is judged by the same clause: a request object encrypted with RSA1_5 by
-    /// a client held to FAPI 1.0 Advanced is refused once the client is known, the same object encrypted with
-    /// RSA-OAEP-256 passes, and a client held to no profile keeps RSA1_5.
-    /// </summary>
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, EncryptionAlgorithms.KeyManagement.Rsa1_5, false)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, EncryptionAlgorithms.KeyManagement.RsaOaep256, true)]
@@ -1169,10 +971,6 @@ public class ClientJwtValidatorTests
         Assert.Equal(accepted, result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// Under a tenant holding every client to FAPI 1.0 Advanced a layer encrypted with RSA1_5 is refused before it is
-    /// decrypted, the client not yet known; RSA-OAEP-256 is let through.
-    /// </summary>
     [Theory]
     [InlineData(EncryptionAlgorithms.KeyManagement.Rsa1_5, false)]
     [InlineData(EncryptionAlgorithms.KeyManagement.RsaOaep256, true)]
@@ -1194,12 +992,6 @@ public class ClientJwtValidatorTests
         Assert.Equal(admitted, parameters!.ValidateKeyManagementAlgorithm!(keyManagement));
     }
 
-    /// <summary>
-    /// Where the request names its client outside the token, as an authorization request names it in client_id, that
-    /// client's profile bounds every layer before it is decrypted: a request object encrypted with RSA1_5 by a client
-    /// held to FAPI 1.0 Advanced is refused unread at a tenant held to none (Part 2 section 8.6.1), while one with no
-    /// client named is left to the tenant's profile until the token names its client.
-    /// </summary>
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -1225,11 +1017,7 @@ public class ClientJwtValidatorTests
             parameters!.ValidateKeyManagementAlgorithm!(EncryptionAlgorithms.KeyManagement.Rsa1_5));
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.9 "requires that jwks_uri endpoints shall be served over TLS": a client held to FAPI
-    /// 1.0 Advanced whose jwks_uri is http is given no keys to verify with, so nothing it signs is accepted on any path,
-    /// whatever schemes the host lets the fetcher use; an https jwks_uri is read.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.9: "jwks_uri endpoints shall be served over TLS".
     [Theory]
     [InlineData("http://client.example.com/jwks", false)]
     [InlineData("https://client.example.com/jwks", true)]
@@ -1262,10 +1050,6 @@ public class ClientJwtValidatorTests
         Assert.Equal(read ? 1 : 0, keys.Length);
     }
 
-    /// <summary>
-    /// The client the request names outside the token is already found, so a token speaking for it by its issuer or
-    /// its client_id claim is settled on that client without asking the store again.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

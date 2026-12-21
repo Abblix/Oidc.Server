@@ -15,11 +15,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.UserInfo;
 
-/// <summary>
-/// FAPI 1.0 Part 1 section 6.2.1: the resource "shall set the response header x-fapi-interaction-id" to the client's
-/// value or a UUID, and "shall log the value of x-fapi-interaction-id in the log entry". Both halves are held here for
-/// the profile in force, the tenant's where no client is known.
-/// </summary>
+// FAPI 1.0 Part 1 section 6.2.1: the resource "shall set the response header x-fapi-interaction-id" and "shall log the
+// value of x-fapi-interaction-id in the log entry", the tenant's profile deciding where no client is known
 public class FapiInteractionIdResolverTests
 {
     private const string ClientValue = "c770aef3-6784-41f7-8e0e-ff5f97bddb3a";
@@ -28,10 +25,7 @@ public class FapiInteractionIdResolverTests
 
     private FapiInteractionIdResolver Resolver() => new(new Logger<FapiInteractionIdResolver>(_loggers));
 
-    /// <summary>
-    /// The client's value is answered and logged as sent, in either case: RFC 4122 section 3 has the hexadecimal digits
-    /// "case insensitive on input".
-    /// </summary>
+    // RFC 4122 section 3 has the hexadecimal digits "case insensitive on input"
     [Theory]
     [InlineData(ClientValue)]
     [InlineData("C770AEF3-6784-41F7-8E0E-FF5F97BDDB3A")]
@@ -45,11 +39,7 @@ public class FapiInteractionIdResolverTests
         Assert.Equal(received, record.Value("InteractionId"));
     }
 
-    /// <summary>
-    /// A value that is no UUID in the RFC 4122 string form is answered and logged as a UUID of the server's own, and
-    /// never written to the log as received: text the platform's parser tolerates, a sign, a hex prefix or padding,
-    /// is not that form either.
-    /// </summary>
+    // Text the platform's parser tolerates (a sign, a hex prefix, padding) is not the RFC 4122 string form either
     [Theory]
     [InlineData("forged\r\nline")]
     [InlineData("+770aef3-6784-41f7-8e0e-ff5f97bddb3a")]
@@ -76,9 +66,6 @@ public class FapiInteractionIdResolverTests
         Assert.Empty(_loggers.Entries);
     }
 
-    /// <summary>
-    /// A request refused before its token named a client is answered under the tenant's profile.
-    /// </summary>
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, true)]
     [InlineData(ClientSecurityProfile.Fapi2, false)]

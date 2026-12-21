@@ -10,11 +10,7 @@ using Xunit;
 
 namespace Abblix.Jwt.UnitTests.Encryption;
 
-/// <summary>
-/// The test cases of RFC 7518 Appendix B, an answer computed outside this library: the content key, the initialization
-/// vector and the associated data give exactly the ciphertext and tag listed there, and opening them gives back the
-/// plaintext.
-/// </summary>
+// RFC 7518 Appendix B test cases: answers computed outside this library.
 public class AesCbcHmacKnownAnswerTests
 {
 	private const string Plaintext =
@@ -76,10 +72,7 @@ public class AesCbcHmacKnownAnswerTests
 		Assert.Equal(Plaintext, Convert.ToHexStringLower(plaintext!));
 	}
 
-	/// <summary>
-	/// An IV of another length than one AES block, under a tag computed for it, is a token that does not open, never
-	/// an exception from the cipher.
-	/// </summary>
+	// The tag is computed over the wrong-length IV, so the case reaches the cipher and must not throw.
 	[Theory]
 	[InlineData(0)]
 	[InlineData(15)]
@@ -102,10 +95,7 @@ public class AesCbcHmacKnownAnswerTests
 		Assert.Null(plaintext);
 	}
 
-	/// <summary>
-	/// RFC 7518 section 5.2.2.2, step 3: "The value E is decrypted and the PKCS #7 padding is checked and removed."
-	/// An empty ciphertext holds no padding block, so even under a tag that verifies it does not open.
-	/// </summary>
+	// RFC 7518 section 5.2.2.2 step 3 removes PKCS #7 padding: an empty ciphertext has none to remove.
 	[Fact]
 	public void AnEmptyCiphertextUnderAValidTag_DoesNotOpen()
 	{

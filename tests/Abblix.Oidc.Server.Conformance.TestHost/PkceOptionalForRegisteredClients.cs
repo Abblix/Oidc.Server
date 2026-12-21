@@ -11,15 +11,8 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-/// <summary>
-/// Lets a dynamically registered client that says nothing about PKCE go without it.
-/// </summary>
-/// <remarks>
-/// The server requires PKCE of a client that states nothing, while the OpenID Connect Core plans send a plain
-/// authorization code request and registration metadata has no standard member to ask for PKCE. A client that
-/// states <c>pkce_required</c> keeps what it stated. A native or public client uses PKCE whatever this sets
-/// (<see cref="ClientInfo.EffectivePkceRequired"/>); the certification plans register confidential clients only.
-/// </remarks>
+// The Core plans send a plain code request, and registration metadata has no standard member to ask for PKCE,
+// so a confidential client that states nothing goes without it.
 public sealed class PkceOptionalForRegisteredClients(IClientInfoManager inner) : IClientInfoManager
 {
     public Task<bool> TryAddClientAsync(TenantDefinition tenant, RegisteredClient client)

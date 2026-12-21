@@ -27,7 +27,7 @@ namespace Abblix.Jwt.ExternalKeys;
 /// </remarks>
 /// <param name="store">The ring's partition of the store.</param>
 /// <param name="refresh">The steps of a refresh.</param>
-/// <param name="schedule">The clock and the propagation window that decide which held key produces.</param>
+/// <param name="schedule">The clock and the announcement period that decide which held key produces.</param>
 /// <param name="partition">The name of the ring's partition, which the keys a host hands over are addressed to.</param>
 /// <param name="check">Judges where the host adopted its keys before a refresh called by host code mints.</param>
 internal sealed class KeyRing(
@@ -52,10 +52,8 @@ internal sealed class KeyRing(
     /// <exception cref="InvalidOperationException">Keys are adopted where no partition takes them.</exception>
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        // The refresh host code reaches, before the start as well as after: a partition takes adopted keys only until
-        // it holds a key it minted, so a ring refreshed before the adoption is judged would mint, and a corrected
-        // adoption would never be taken. The refresh rounds run after KeyRingAdoptionCheck.StartingAsync has judged
-        // it, and an opening after KeyRingPartitionsOpening.OpenAsync has.
+        // Host code may refresh before the start. A partition takes adopted keys only until it mints one, so the
+        // adoption is judged first, or a corrected adoption would never be taken.
         check.CheckAdoption();
         await RefreshAsync(store, cancellationToken);
     }
@@ -68,4 +66,13 @@ internal sealed class KeyRing(
     /// <param name="cancellationToken">Cancels the refresh.</param>
     internal async Task RefreshAsync(IKeyRingStore source, CancellationToken cancellationToken)
         => _held.Replace(await refresh.RunAsync(source, partition, cancellationToken));
+
+    /// <summary>
+    /// Rotates the ring from <paramref name="source"/>: mints one more key for each role off the grid, holds what the
+    /// store holds then.
+    /// </summary>
+    /// <param name="source">Where the entries are read from and written to.</param>
+    /// <param name="cancellationToken">Cancels the rotation.</param>
+    internal async Task RotateAsync(IKeyRingStore source, CancellationToken cancellationToken)
+        => _held.Replace(await refresh.RotateAsync(source, partition, cancellationToken));
 }

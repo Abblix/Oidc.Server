@@ -17,12 +17,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// RFC 6750 section 3: the realm attribute indicates "the scope of protection", and each tenant is an issuer of its
-/// own, so a request lacking authentication at one tenant is told that tenant's realm, never another's. Both tenants
-/// are asked in turn on one server, so a realm kept from the first request or taken from the first tenant configured
-/// fails the second.
-/// </summary>
+// Each tenant is an issuer with its own realm (RFC 6750 section 3, "scope of protection"). Both are asked on one
+// server, so a realm kept from the first request or taken from the first tenant configured fails the second.
 public sealed class ChallengeRealmOfEachTenantTests : IAsyncLifetime
 {
     private const string Realm = "realm";
@@ -48,10 +44,6 @@ public sealed class ChallengeRealmOfEachTenantTests : IAsyncLifetime
             await _host.DisposeAsync();
     }
 
-    /// <summary>
-    /// The client configuration endpoint (RFC 7592 section 2) answers a request without a token with the bare challenge,
-    /// whose only parameter is the realm.
-    /// </summary>
     [Fact]
     public async Task The_client_configuration_endpoint_names_the_realm_of_the_tenant_asked()
     {
@@ -68,10 +60,6 @@ public sealed class ChallengeRealmOfEachTenantTests : IAsyncLifetime
         }
     }
 
-    /// <summary>
-    /// The UserInfo Endpoint answers a request without credentials with a bare challenge of each scheme it accepts,
-    /// both naming the realm.
-    /// </summary>
     [Fact]
     public async Task The_userinfo_endpoint_names_the_realm_of_the_tenant_asked()
     {

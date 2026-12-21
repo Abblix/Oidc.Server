@@ -23,10 +23,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.Mvc.UnitTests.Features.SessionManagement;
 
-/// <summary>
-/// Unit tests for <see cref="EndSessionResponseFormatterDecorator"/>, which clears the check-session cookie when a
-/// logout ends a session.
-/// </summary>
 public class EndSessionResponseFormatterDecoratorTests
 {
     private readonly Mock<IEndSessionResponseFormatter<ActionResult>> _inner = new(MockBehavior.Strict);
@@ -53,10 +49,7 @@ public class EndSessionResponseFormatterDecoratorTests
             Mock.Of<ITenantAccessor>(accessor => accessor.Current == new TenantContext { Tenant = served }));
     }
 
-    /// <summary>
-    /// A logout that ended the session clears the cookie a client's own page watches, which is how that page
-    /// learns the session is over.
-    /// </summary>
+    // A client's own page watches this cookie to learn that the session is over.
     [Fact]
     public async Task ASessionThatEnded_ClearsTheCookie()
     {
@@ -67,10 +60,7 @@ public class EndSessionResponseFormatterDecoratorTests
         Assert.IsType<ActionResultDecorator>(result);
     }
 
-    /// <summary>
-    /// An answer that merely asks the end user leaves it alone: clearing it would tell every watching client the
-    /// session is over while it is still live, and the end user may yet decline.
-    /// </summary>
+    // Clearing it on a mere question would tell every watching client that a live session is over.
     [Fact]
     public async Task AQuestionForTheEndUser_LeavesTheCookieAlone()
     {
@@ -81,9 +71,6 @@ public class EndSessionResponseFormatterDecoratorTests
         Assert.IsNotType<ActionResultDecorator>(result);
     }
 
-    /// <summary>
-    /// A refused request ended nothing either.
-    /// </summary>
     [Fact]
     public async Task ARefusal_LeavesTheCookieAlone()
     {

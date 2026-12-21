@@ -17,11 +17,6 @@ using Xunit;
 
 namespace Abblix.Jwt.Azure.UnitTests;
 
-/// <summary>
-/// Exercises the Blob wire contract of <see cref="BlobKeyRingStore"/> against a stub transport: the
-/// conditional create that decides which pod mints a period, the losing side of that race, and the empty-ring and
-/// deleted-entry cases a running deployment meets.
-/// </summary>
 public sealed class BlobKeyRingStoreTests : IDisposable
 {
     private readonly List<HttpClient> _httpClients = [];
@@ -37,9 +32,8 @@ public sealed class BlobKeyRingStoreTests : IDisposable
     [Fact]
     public async Task AStorageAccountThatCannotBeReachedIsTemporary()
     {
-        // The ring rides the same reading as the keys themselves: a connection that could not be made says
-        // nothing about the request. Left as the SDK's own exception it reaches a caller that cannot read it,
-        // and the Vault side of this ring already answers the same way.
+        // A connection that could not be made says nothing about the request, and the SDK's own exception
+        // would reach a caller that cannot read it.
         var handler = new StubHttpMessageHandler(_ => throw new HttpRequestException("no route to host"));
 
         await Assert.ThrowsAsync<KeyCustodianUnavailableException>(
@@ -50,10 +44,7 @@ public sealed class BlobKeyRingStoreTests : IDisposable
     [Fact]
     public async Task AStorageAccountThatCannotBeReachedIsTemporaryWhenMinting()
     {
-        // The mint path carries its own classification, and only its own row can say so: the read path being
-        // classified proves nothing about this one, which is what made the claim about this change too wide.
-        // The container create is allowed to succeed, so the failure happens on the upload - the call this row
-        // is named for, rather than the one the read path already covers.
+        // The container create succeeds, so the failure is raised by the upload, not by the read path.
         var handler = Blob(_ => throw new HttpRequestException("no route to host"));
 
         await Assert.ThrowsAsync<KeyCustodianUnavailableException>(
@@ -63,8 +54,6 @@ public sealed class BlobKeyRingStoreTests : IDisposable
     [Fact]
     public async Task AStorageAccountThatCannotBeReachedIsTemporaryWhenRemoving()
     {
-        // And the removal path too. Its only other row asserts that an absent entry raises nothing, so without
-        // this one the classification could be dropped there and the suite would stay green.
         var handler = new StubHttpMessageHandler(_ => throw new HttpRequestException("no route to host"));
 
         await Assert.ThrowsAsync<KeyCustodianUnavailableException>(
@@ -92,13 +81,7 @@ public sealed class BlobKeyRingStoreTests : IDisposable
             httpClient.Dispose();
     }
 
-    /// <summary>
-    /// Answers the container-create call every operation makes, then defers to the responder.
-    /// </summary>
-    /// <remarks>
-    /// Matched on the verb, not on restype=container alone: a listing carries that same parameter, so matching the
-    /// query would answer the list with an empty create response.
-    /// </remarks>
+    // Matched on the verb too: a listing also carries restype=container and would get the create response.
     private static StubHttpMessageHandler Blob(Func<HttpRequestMessage, HttpResponseMessage> responder)
         => new(request =>
             request.Method == HttpMethod.Put
@@ -121,7 +104,6 @@ public sealed class BlobKeyRingStoreTests : IDisposable
         Assert.True(won);
 
         // The header IS the coordination: nothing else stops two pods minting one period from both succeeding.
-        // Asserting it on the wire is the only proof that ETag.All means what the design assumes.
         Assert.Equal("*", Assert.Single(seen!.Headers.GetValues("If-None-Match")));
         Assert.EndsWith("/oidc-keyring/sig-RS256-20260717T000000Z", seen.RequestUri!.AbsolutePath, StringComparison.Ordinal);
     }
@@ -141,10 +123,8 @@ public sealed class BlobKeyRingStoreTests : IDisposable
     [Fact]
     public async Task TryAddAsync_Throws_WhenA409MeansSomethingElse()
     {
-        // The filter reads the error code, not the status: a 409 that is not the race must not be read as
-        // "someone won", or this pod discards a key nobody stored and the period ends up with no key at all.
-        // The code below is chosen for being neither the race nor the transient one - the ring takes no leases,
-        // so it is an illustration of a third 409 rather than one this path produces.
+        // Only the error code tells the race from another 409; read as "someone won", it would discard a key
+        // nobody stored. The ring takes no leases: this code merely stands for a third, unrelated 409.
         var handler = Blob(_ => BlobError(HttpStatusCode.Conflict, "LeaseAlreadyPresent"));
         var store = StoreOver(handler);
 
@@ -155,13 +135,8 @@ public sealed class BlobKeyRingStoreTests : IDisposable
     [Fact]
     public async Task AContainerBeingDeletedIsTemporary()
     {
-        // The one failure the status cannot place: 409 is both the mint race and a container whose delete has
-        // not finished, and only the second clears on its own. Read from the status alone it joins the refusals
-        // that never clear, and the caller is told never to come back from a condition that does end.
-        //
-        // This row answers the upload. The classification behind it is one and the same for every call, so
-        // AContainerBeingDeletedIsTemporaryWhenTheContainerIsCreated is not a second path being covered - it
-        // differs only in which SDK call raises and under which operation name the failure is reported.
+        // 409 is both the mint race and a container whose delete has not finished; only the second clears
+        // on its own, so the status alone cannot place it.
         var handler = Blob(_ => BlobError(HttpStatusCode.Conflict, "ContainerBeingDeleted"));
 
         await Assert.ThrowsAsync<KeyCustodianUnavailableException>(
@@ -171,9 +146,8 @@ public sealed class BlobKeyRingStoreTests : IDisposable
     [Fact]
     public async Task AContainerBeingDeletedIsTemporaryWhenTheContainerIsCreated()
     {
-        // The create is where a container mid-delete is actually met, and it is the call that cannot proceed
-        // until the delete finishes. Reading and minting both open with it; removal does not, so removal
-        // meets a half-deleted container only on the delete itself.
+        // Reading and minting open with the container create; removal does not, so it meets a half-deleted
+        // container only on the delete itself.
         var handler = new StubHttpMessageHandler(request => request.Method == HttpMethod.Put
             ? BlobError(HttpStatusCode.Conflict, "ContainerBeingDeleted")
             : Xml(BlobList(Entry.Id)));
@@ -185,10 +159,8 @@ public sealed class BlobKeyRingStoreTests : IDisposable
     [Fact]
     public async Task LoadAsync_Fails_WhenTheListingFindsNoContainer()
     {
-        // The load creates the container, lists it, then reads each listed entry, and the listing was the
-        // call nothing drove: LoadAsync_Fails_WhenTheContainerIsGone answers the listing successfully and 404s
-        // the read. The listing is unguarded on purpose, so a guard added there later would swallow the same
-        // loss and hand back an empty ring, which is the signal that starts a mint.
+        // The listing is unguarded on purpose: a guard there would turn a lost container into an empty ring,
+        // which is the signal that starts a mint.
         var handler = Blob(_ => BlobError(HttpStatusCode.NotFound, "ContainerNotFound"));
 
         await Assert.ThrowsAsync<KeyCustodianFailedException>(
@@ -198,9 +170,8 @@ public sealed class BlobKeyRingStoreTests : IDisposable
     [Fact]
     public async Task LoadAsync_Fails_WhenTheContainerIsGone()
     {
-        // A container removed under a running deployment answers 404 on every entry. Read by status alone
-        // each entry looks retired, the ring comes back empty, and empty is the bootstrap signal that starts
-        // minting - so a wrong read here does not fail, it silently issues a key.
+        // A container removed under a running deployment answers 404 on every entry. Read by status alone the
+        // ring comes back empty, the bootstrap signal to mint: a wrong read silently issues a key.
         var handler = Blob(request => request.RequestUri!.Query.Contains("comp=list", StringComparison.Ordinal)
             ? Xml(BlobList(Entry.Id))
             : BlobError(HttpStatusCode.NotFound, "ContainerNotFound"));
@@ -278,10 +249,7 @@ public sealed class BlobKeyRingStoreTests : IDisposable
     [Fact]
     public async Task RemoveAsync_Fails_WhenA404CarriesNoErrorCode()
     {
-        // The same stripped header as in LoadAsync_Fails_WhenA404CarriesNoErrorCode, on the path that also
-        // reads the code. Without this row the two sides drift: the removal could be widened to treat a
-        // codeless 404 as an absent entry and the suite would not notice, while the identical widening on the
-        // load path is caught.
+        // As on the load path, a 404 stripped of its error-code header must not read as an absent entry.
         var handler = Blob(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
 
         await Assert.ThrowsAsync<KeyCustodianFailedException>(
@@ -291,10 +259,8 @@ public sealed class BlobKeyRingStoreTests : IDisposable
     [Fact]
     public async Task LoadAsync_Fails_WhenA404CarriesNoErrorCode()
     {
-        // A proxy in front of the account can answer 404 without the header the code is read from. The ring
-        // then cannot tell a retired entry from a missing container, and it fails rather than reporting a
-        // shorter ring: a ring short of an entry is indistinguishable from one that has been trimmed, and
-        // the empty end of that scale starts a mint. This row exists to make that choice deliberate.
+        // A proxy can answer 404 without the error-code header, so a retired entry and a missing container look
+        // alike. Failing is deliberate: a shorter ring looks trimmed, and an empty one starts a mint.
         var handler = Blob(request => request.RequestUri!.Query.Contains("comp=list", StringComparison.Ordinal)
             ? Xml(BlobList(Entry.Id))
             : new HttpResponseMessage(HttpStatusCode.NotFound));

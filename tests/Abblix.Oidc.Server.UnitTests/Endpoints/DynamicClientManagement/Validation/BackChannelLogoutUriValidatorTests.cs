@@ -19,10 +19,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="BackChannelLogoutUriValidator"/> verifying that a client-supplied
-/// backchannel_logout_uri is validated against the active SSRF policy at registration time.
-/// </summary>
 public class BackChannelLogoutUriValidatorTests
 {
     private static BackChannelLogoutUriValidator CreateValidator(SecureHttpFetchOptions options)
@@ -58,6 +54,18 @@ public class BackChannelLogoutUriValidatorTests
     {
         var result = await CreateValidator(SecureDefaults)
             .ValidateAsync(SingleIssuer.Tenant, CreateContext(new Uri("/backchannel-logout", UriKind.Relative)));
+        Assert.NotNull(result);
+        Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
+    }
+
+    // Back-Channel Logout 1.0 section 2.2: the URI MUST NOT include a fragment.
+    [Theory]
+    [InlineData("https://client.example.com/backchannel-logout#section")]
+    [InlineData("https://client.example.com/backchannel-logout#")]
+    public async Task ValidateAsync_WithFragment_ReturnsInvalidClientMetadata(string uri)
+    {
+        var result = await CreateValidator(SecureDefaults)
+            .ValidateAsync(SingleIssuer.Tenant, CreateContext(new Uri(uri)));
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
     }

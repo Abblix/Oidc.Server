@@ -30,13 +30,10 @@ internal sealed class AesGcmKeyWrapEncryptor(string algorithm) : IKeyManagementA
 
 	private readonly int _keySize = algorithm switch
 	{
-		// A128GCMKW uses 128-bit (16-byte) AES key
 		EncryptionAlgorithms.KeyManagement.Aes128Gcmkw => 16,
 
-		// A192GCMKW uses 192-bit (24-byte) AES key
 		EncryptionAlgorithms.KeyManagement.Aes192Gcmkw => 24,
 
-		// A256GCMKW uses 256-bit (32-byte) AES key
 		EncryptionAlgorithms.KeyManagement.Aes256Gcmkw => 32,
 
 		_ => throw new ArgumentException($"Unsupported AES-GCM Key Wrap algorithm: {algorithm}", nameof(algorithm))
@@ -55,7 +52,6 @@ internal sealed class AesGcmKeyWrapEncryptor(string algorithm) : IKeyManagementA
 	/// </remarks>
 	public byte[] EncryptKey(JsonWebTokenHeader header, OctetJsonWebKey keyEncryptionKey, byte[] keyToEncrypt)
 	{
-		// Key Encryption Key (KEK) validation
 		if (keyEncryptionKey.KeyValue == null)
 			throw new InvalidOperationException("Key Encryption Key (KEK) value is null");
 

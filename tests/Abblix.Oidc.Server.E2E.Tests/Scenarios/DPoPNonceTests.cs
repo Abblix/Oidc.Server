@@ -20,13 +20,8 @@ using HttpRequestHeaders = Abblix.Oidc.Server.Common.Constants.HttpRequestHeader
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 9449 section 8 (AS) and section 9 (RS) DPoP-Nonce challenge-response tests. The default
-/// <see cref="TestFactory"/> ships with nonce enforcement OFF; these tests run against
-/// <see cref="NonceEnabledTestFactory"/> (RequireAtTokenEndpoint and
-/// RequireAtUserInfoEndpoint both = true) under a dedicated xunit collection so the
-/// singleton factory state never leaks to the rest of the DPoP suite.
-/// </summary>
+// RFC 9449 sections 8 and 9 nonce challenges, on a host requiring the nonce at the token and
+// UserInfo endpoints
 public class DPoPNonceTests(NonceEnabledTestFactory factory) : TestBase(factory)
 {
     private const string Realm = "realm";
@@ -75,14 +70,8 @@ public class DPoPNonceTests(NonceEnabledTestFactory factory) : TestBase(factory)
         Assert.False(string.IsNullOrEmpty(nonceValues.First()));
     }
 
-    /// <summary>
-    /// The nonce refusal answers a request that presented its token over DPoP, so it is the DPoP challenge that says
-    /// so, and the Bearer one beside it stays bare. RFC 9449 section 9: "The error signaling is performed as described
-    /// in Section 7.1. Resource servers use an HTTP 401 (Unauthorized) error code with an accompanying
-    /// WWW-Authenticate: DPoP value and DPoP-Nonce value to accomplish this." Section 7.2: "If the mechanism used to
-    /// attempt authentication could be established unambiguously, then the corresponding challenge SHOULD be used to
-    /// deliver error information."
-    /// </summary>
+    // RFC 9449 sections 9 and 7.2: the token was presented over DPoP, so the error goes on the DPoP
+    // challenge and the Bearer one beside it stays bare.
     [Fact]
     public async Task UserInfo_nonce_refusal_carries_its_error_on_the_dpop_challenge_and_none_on_the_bearer_one()
     {
@@ -109,14 +98,12 @@ public class DPoPNonceTests(NonceEnabledTestFactory factory) : TestBase(factory)
         var accessToken = (await ObtainDPoPBoundTokenViaNonceFlowAsync(client, discovery, proofKey))
             [TokenResponse.Parameters.AccessToken]!.GetValue<string>();
 
-        // Step 1: no nonce → challenge carries fresh nonce.
         var firstProof = proofKey.BuildProof(
             HttpMethods.Get, discovery.UserInfoEndpoint!, accessToken: accessToken);
         var challenge = await SendUserInfoAsync(client, discovery, accessToken, firstProof);
         Assert.Equal(HttpStatusCode.Unauthorized, challenge.StatusCode);
         var nonce = challenge.Headers.GetValues(HttpRequestHeaders.DPoPNonce).First();
 
-        // Step 2: retry with the supplied nonce embedded in the proof.
         var secondProof = proofKey.BuildProof(
             HttpMethods.Get, discovery.UserInfoEndpoint!, accessToken: accessToken, nonce: nonce);
         var success = await SendUserInfoAsync(client, discovery, accessToken, secondProof);
@@ -126,13 +113,7 @@ public class DPoPNonceTests(NonceEnabledTestFactory factory) : TestBase(factory)
             $"/userinfo retry failed: {(int)success.StatusCode} {raw}");
     }
 
-    /// <summary>
-    /// Bootstraps PAR + /authorize, then makes the first /token call with a proof that
-    /// carries no nonce - the AS issues a 400 + <c>use_dpop_nonce</c> + a fresh
-    /// <c>DPoP-Nonce</c> response header (RFC 9449 section 8). Returns the PKCE verifier, the
-    /// auth code (still spendable per section 8 retry semantics), the fresh nonce, the parsed
-    /// error body, and the raw response so callers can pin extra assertions.
-    /// </summary>
+    // Stops after the first token call: RFC 9449 section 8 leaves the code spendable for the retry.
     private static async Task<(string Verifier, string Code, string Nonce, JsonObject Body, HttpResponseMessage Response)>
         NavigateTokenNonceChallengeAsync(
             HttpClient client,
@@ -158,11 +139,6 @@ public class DPoPNonceTests(NonceEnabledTestFactory factory) : TestBase(factory)
         return (verifier, code, nonce, body, response);
     }
 
-    /// <summary>
-    /// Walks the full token-endpoint nonce dance - first request gets a challenge, second
-    /// embeds the issued nonce and succeeds - and returns the parsed success-body. Used
-    /// directly by the retry-success test and as bootstrap for the section 9 UserInfo nonce tests.
-    /// </summary>
     private static async Task<JsonObject> ObtainDPoPBoundTokenViaNonceFlowAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -206,10 +182,6 @@ public class DPoPNonceTests(NonceEnabledTestFactory factory) : TestBase(factory)
         return await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, form, proofJwt);
     }
 
-    /// <summary>
-    /// Obtains a DPoP-bound access token through the token endpoint's nonce flow, then presents it at /userinfo with a
-    /// proof carrying no nonce, which the resource server answers with its own nonce challenge (RFC 9449 section 9).
-    /// </summary>
     private async Task<HttpResponseMessage> SendUserInfoWithoutNonceAsync()
     {
         using var proofKey = new DPoPProofGenerator();
@@ -223,11 +195,6 @@ public class DPoPNonceTests(NonceEnabledTestFactory factory) : TestBase(factory)
         return await SendUserInfoAsync(client, discovery, accessToken, proofWithoutNonce);
     }
 
-    /// <summary>
-    /// Sends a GET to /userinfo presenting <paramref name="accessToken"/> under the DPoP
-    /// scheme together with the supplied proof. Returns the raw response so callers can
-    /// inspect status, WWW-Authenticate challenges, and DPoP-Nonce headers.
-    /// </summary>
     private static async Task<HttpResponseMessage> SendUserInfoAsync(
         HttpClient client, DiscoveryDocument discovery, string accessToken, string proofJwt)
     {

@@ -45,38 +45,33 @@ public class UserIdentityValidator(
     {
         var request = context.Request;
 
-        // Count the number of identity hints (LoginHint, LoginHintToken, IdTokenHint) provided in the request
         var userIdentityCount = new[]
             {
-                request.LoginHint,        // Regular login hint
-                request.LoginHintToken,   // JWT-based login hint token
-                request.IdTokenHint       // ID token hint provided by the client
+                request.LoginHint,
+                request.LoginHintToken,
+                request.IdTokenHint
             }
             .Count(id => id.HasValue());
 
         switch (userIdentityCount)
         {
             case 1:
-                break; // Valid scenario: exactly one hint is provided
+                break;
 
             case 0:
-                // No identity hint is present; return an error indicating the user's identity is unknown
                 return new OidcError(
                     ErrorCodes.InvalidRequest, "The user's identity is unknown.");
 
             default:
-                // Multiple identity hints provided; return an error indicating ambiguity
                 return new OidcError(
                     ErrorCodes.InvalidRequest,
                     "User identity is not determined due to conflicting hints.");
         }
 
-        // Validate the LoginHintToken if it is provided and the client is configured to parse it as a JWT
         if (request.LoginHintToken.HasValue() && context.ClientInfo.ParseLoginHintTokenAsJwt)
         {
-            // CIBA Core 1.0 Section 7.1 leaves the format of a login_hint_token to the deployment, so the type is
-            // judged below: a JWT declaring itself some other kind this server names is refused (RFC 8725 Section
-            // 3.11)
+            // CIBA Core 1.0 section 7.1 leaves the login_hint_token format to the deployment, so the type is judged below
+            // (RFC 8725 section 3.11).
             var loginHintTokenResult = await clientJwtValidator.ValidateAsync(
                 tenant,
                 context.ClientInfo,
@@ -94,7 +89,6 @@ public class UserIdentityValidator(
                         $"A token of type '{validJwt.Token.Header.Type}' cannot be used as a login_hint_token.");
                 }
 
-                // The token was issued for another client
                 if (validJwt.Client.ClientId != context.ClientInfo.ClientId)
                 {
                     return new OidcError(
@@ -102,21 +96,17 @@ public class UserIdentityValidator(
                         "LoginHintToken issued by another client.");
                 }
 
-                // If the token is valid and issued for the correct client, store it in the validation context
                 context.LoginHintToken = validJwt.Token;
             }
             else
             {
-                // The client opted into JWT parsing (ParseLoginHintTokenAsJwt), so any
-                // validation failure - including a malformed / forged token surfacing as
-                // InvalidToken - is rejected rather than silently treated as "no usable hint".
+                // The client opted into JWT parsing, so a failure is rejected rather than treated as no usable hint.
                 return new OidcError(
                     ErrorCodes.InvalidRequest,
                     "LoginHintToken validation failed.");
             }
         }
 
-        // Validate the IdTokenHint if present
         if (request.IdTokenHint.HasValue())
         {
             var idTokenResult = await ValidateIdTokenHint(tenant, context, request.IdTokenHint);
@@ -128,7 +118,7 @@ public class UserIdentityValidator(
             context.IdToken = idTokenResult.GetSuccess();
         }
 
-        return null; // Identity validation successful
+        return null;
     }
 
     /// <summary>
@@ -146,10 +136,8 @@ public class UserIdentityValidator(
         BackChannelAuthenticationValidationContext context,
         string idTokenHint)
     {
-        // What makes a hint believable is the shared parser's question, and the audience is deliberately not
-        // part of it: the three endpoints accepting the parameter disagree about who must be in it. Here it
-        // is the requesting client, because OpenID Connect Core 1.0 Section 2 says an ID token's aud "MUST
-        // contain the OAuth 2.0 client_id of the Relying Party".
+        // The endpoints accepting the hint disagree about its audience; here OpenID Connect Core 1.0 section 2 requires
+        // the requesting client.
         var result = await hintParser.ParseAsync(tenant, context.ClientInfo, idTokenHint);
         if (result.TryGetFailure(out var reason))
             return new OidcError(ErrorCodes.InvalidRequest, reason);
@@ -164,12 +152,8 @@ public class UserIdentityValidator(
                 "The id token hint contains token issued for the client other than specified");
         }
 
-        // The one untyped own-issued shape that clears everything above is a JARM response JWT, which
-        // carries exp and this client's audience and no sub - the same refusal the authorization endpoint
-        // makes. Here it matters more: the hint is this request's identity source, so a hint naming nobody
-        // would start an authentication bound to nothing, and whoever the host reached would be accepted.
-        // CIBA Core 1.0 Section 13 defines the code for exactly this: the provider "is not able to identify
-        // which end-user the Client wishes to be authenticated by means of the hint provided".
+        // A JARM response JWT passes everything above with no sub, and would start an authentication bound to nobody,
+        // accepting whoever the host reached (CIBA Core 1.0 section 13).
         if (token.Payload.Subject is not { Length: > 0 })
         {
             return new OidcError(ErrorCodes.UnknownUserId, "The id token hint names no subject");

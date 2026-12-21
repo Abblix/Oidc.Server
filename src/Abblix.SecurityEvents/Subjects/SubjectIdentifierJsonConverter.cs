@@ -79,11 +79,8 @@ public sealed class SubjectIdentifierJsonConverter : JsonConverter<SubjectIdenti
     /// that is not a concrete subclass of <see cref="SubjectIdentifier"/>.</exception>
     public SubjectIdentifierJsonConverter(IReadOnlyDictionary<string, Type>? customFormats)
     {
-        // Ordinal comparison: a format name is matched as an exact string on both kinds of key this
-        // map holds. Registered names are lowercase ASCII by the IANA registration template (RFC 9493
-        // Section 8.1.1, which binds only registrations); custom names are Collision-Resistant Names
-        // (RFC 9493 Section 3), where case may be significant, so folding could merge two distinct
-        // formats.
+        // Ordinal: IANA names are lowercase (RFC 9493 section 8.1.1), but custom Collision-Resistant Names (section 3)
+        // may differ by case alone.
         var formats = new Dictionary<string, Type>(BuiltInFormats, StringComparer.Ordinal);
 
         if (customFormats != null)
@@ -185,17 +182,11 @@ public sealed class SubjectIdentifierJsonConverter : JsonConverter<SubjectIdenti
         }
         catch (ArgumentException exception)
         {
-            // The constructors are the single enforcement site for the member rules; here their
-            // verdict is only re-labeled for the wire, where "this document is invalid" is a
-            // JsonException by the serializer's own convention.
+            // The constructors enforce the member rules; their verdict becomes the serializer's JsonException here.
             throw new JsonException(exception.Message, exception);
         }
 
-        // The document's format chose the type, but the type states its own format, and nothing
-        // above guarantees a custom registration wired them consistently. Without this check a
-        // mapping like "foo" => EmailSubject would read a "foo" document and silently write it
-        // back as "email" - the two-parties-disagree outcome the registration rules exist to
-        // prevent.
+        // A custom registration may map a format to a type stating another, which would then be written back as that.
         if (result is not null && !string.Equals(result.Format, format, StringComparison.Ordinal))
         {
             throw new JsonException(

@@ -18,10 +18,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// Verifies that <see cref="ServiceTokenEncryptionKeysCheck"/> refuses a tenant with no key to encrypt a service
-/// token the server's settings ask to encrypt, and leaves alone every tenant whose key exists or may exist.
-/// </summary>
 public class ServiceTokenEncryptionKeysCheckTests
 {
     private static List<TenantRefusal> Check(
@@ -39,11 +35,8 @@ public class ServiceTokenEncryptionKeysCheckTests
             ],
             options).ToList();
 
-    /// <summary>
-    /// A host that requires encryption while no key can serve it is refused at startup, naming the tenant, the
-    /// setting and the way out. Left to run, it would reach issuance and produce a token whose confidentiality
-    /// the configuration promises and the output does not carry.
-    /// </summary>
+    // Left to run, issuance would produce a token without the confidentiality the configuration
+    // promises.
     [Fact]
     public void Check_EncryptRequiredWithoutAnyKey_Refuses()
     {
@@ -56,9 +49,6 @@ public class ServiceTokenEncryptionKeysCheckTests
         Assert.Contains("AccessToken.Encrypt is true", refusal.Message);
     }
 
-    /// <summary>
-    /// The same requirement passes once the tenant declares a key, which is the whole condition being checked.
-    /// </summary>
     [Fact]
     public void Check_EncryptRequiredWithDeclaredKey_Passes()
     {
@@ -68,11 +58,8 @@ public class ServiceTokenEncryptionKeysCheckTests
         Assert.Empty(Check(options, encryptionKeys: [new RsaJsonWebKey { KeyId = "enc-key" }]));
     }
 
-    /// <summary>
-    /// With an external custodian registered the keys live outside the tenant's settings, so an empty
-    /// <see cref="TenantDefinition.EncryptionKeys"/> says nothing about whether a key exists. Refusing here would
-    /// reject startup for exactly the deployments that keep their keys in a Vault or Key Vault backend.
-    /// </summary>
+    // With a custodian the keys live outside the tenant's settings, so empty EncryptionKeys says
+    // nothing about whether a key exists.
     [Fact]
     public void Check_EncryptRequiredWithCustodian_Passes()
     {
@@ -82,11 +69,8 @@ public class ServiceTokenEncryptionKeysCheckTests
         Assert.Empty(Check(options, custodian: new Mock<IKeyCustodian>(MockBehavior.Strict).Object));
     }
 
-    /// <summary>
-    /// A host that never stated a decision keeps starting with no keys declared, which is what separates
-    /// "asked to encrypt" from "did not object" and why the setting is nullable. The shipped default is this
-    /// state, so refusing it would break every deployment that does not use encryption at all.
-    /// </summary>
+    // The setting is nullable so "did not object" differs from "asked to encrypt"; unstated is the
+    // default.
     [Fact]
     public void Check_EncryptUnstatedWithoutAnyKey_Passes()
     {

@@ -32,22 +32,8 @@ using Abblix.Oidc.Server.Common;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
-/// <summary>
-/// A client assertion is validated before anyone knows whose it is: the client is identified from
-/// the assertion itself, so the clock tolerance applied while validating it can only be the
-/// deployment's. A client asking to be held to a tighter profile could not be heard on this path.
-/// </summary>
-/// <remarks>
-/// The subject is <see cref="ClientSecretJwtAuthenticator"/> over a stub of <see cref="IJsonWebTokenValidator"/>
-/// that verifies no signature, so the windows alone decide. The client JWT validator it goes through also holds the
-/// client to its own profile's algorithms, and no FAPI profile admits one a client secret signs with, so the
-/// assertion of a client naming such a profile is written PS256 here. Under a tenant naming a FAPI profile the subject
-/// is <see cref="PrivateKeyJwtAuthenticator"/> with that validator a stub.
-///
-/// Every assertion here carries the identifier and the expiry the specification demands and names the
-/// issuer as its audience, so the only thing separating acceptance from refusal is which profile the
-/// client names for itself.
-/// </remarks>
+// A client naming a FAPI profile is given a PS256 assertion: no FAPI profile admits an HS algorithm, and the
+// validator is a stub verifying no signature, so the time windows alone decide
 public class ClientAssertionMayTightenItselfTests
 {
     private const string ClientId = "tightening_client";
@@ -59,21 +45,13 @@ public class ClientAssertionMayTightenItselfTests
 
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
-    /// <summary>
-    /// Beyond every profile this server carries, and inside the window a deployment holding clients
-    /// to nothing grants.
-    /// </summary>
     private static readonly TimeSpan BeyondEveryProfileButNone = TimeSpan.FromMinutes(1);
 
     private readonly Mock<IJsonWebTokenValidator> tokenValidator = new(MockBehavior.Strict);
     private readonly Mock<IClientInfoProvider> clientInfoProvider = new(MockBehavior.Strict);
     private readonly Mock<IReplayCache> replayCache = new(MockBehavior.Strict);
 
-    /// <summary>
-    /// The case this exists for: a client naming FAPI 2.0 under a deployment naming nothing is held
-    /// to the seconds section 5.3.2.1 grants, not to the minutes the deployment would. Before the
-    /// second pass this assertion authenticated the client.
-    /// </summary>
+    // FAPI 2.0 section 5.3.2.1 bounds a future iat or nbf in seconds, where the deployment would grant minutes
     [Fact]
     public async Task AClientNamingFapi2_IsHeldToItsOwnForwardWindow()
     {
@@ -84,19 +62,13 @@ public class ClientAssertionMayTightenItselfTests
 
         Assert.False((result).TryGetSuccess(out _));
 
-        // The refusal lands before the identifier is reserved: this path never gives a reservation
-        // back, so burning it on an assertion this pass rejects would refuse the client's next
-        // attempt with the same identifier for the wrong reason.
+        // Refused before the jti is reserved: this path never gives a reservation back, so a rejected assertion
+        // would burn it and refuse the client's next attempt with it for the wrong reason
         replayCache.Verify(
             r => r.TryReserveAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>()),
             Times.Never);
     }
 
-    /// <summary>
-    /// And the same assertion from a client naming nothing authenticates, without which
-    /// <see cref="AClientNamingFapi2_IsHeldToItsOwnForwardWindow"/> would be satisfied by a pass refusing every
-    /// assertion dated ahead at all.
-    /// </summary>
     [Fact]
     public async Task AClientNamingNothing_KeepsTheDeploymentsForwardWindow()
     {
@@ -107,11 +79,6 @@ public class ClientAssertionMayTightenItselfTests
         Assert.True((result).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The floor is the tenant's own: under a tenant naming FAPI 2.0 a client naming nothing is held to the seconds
-    /// the profile grants, though the validator here is a stub that applies no window at all. Driven through
-    /// private_key_jwt, since the profile admits no algorithm a client secret signs with.
-    /// </summary>
     [Fact]
     public async Task UnderATenantNamingFapi2_AClientNamingNothingIsHeldToIt()
     {
@@ -122,11 +89,6 @@ public class ClientAssertionMayTightenItselfTests
         Assert.False((result).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// And an assertion inside that window authenticates under the same tenant, without which
-    /// <see cref="UnderATenantNamingFapi2_AClientNamingNothingIsHeldToIt"/> would be satisfied by a tenant refusing
-    /// the assertion for another reason.
-    /// </summary>
     [Fact]
     public async Task UnderATenantNamingFapi2_AClientNamingNothingKeepsItsWindow()
     {
@@ -137,10 +99,6 @@ public class ClientAssertionMayTightenItselfTests
         Assert.True((result).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The backward half, which is the larger of the two shifts: FAPI 2.0 grants a token no life at
-    /// all past the expiry its issuer chose, where a deployment naming nothing grants minutes.
-    /// </summary>
     [Fact]
     public async Task AClientNamingFapi2_IsHeldToItsOwnExpiry()
     {
@@ -152,11 +110,6 @@ public class ClientAssertionMayTightenItselfTests
         Assert.False((result).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// And the same expired assertion from a client naming nothing authenticates, which is what
-    /// makes <see cref="AClientNamingFapi2_IsHeldToItsOwnExpiry"/> a statement about the profile rather than
-    /// about expiry.
-    /// </summary>
     [Fact]
     public async Task AClientNamingNothing_KeepsTheDeploymentsExpiryTolerance()
     {
@@ -167,10 +120,6 @@ public class ClientAssertionMayTightenItselfTests
         Assert.True((result).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The forward direction reaches <c>nbf</c> as well as <c>iat</c>: FAPI 2.0 section 5.3.2.1
-    /// names both, and this is the clause that answers for the first of them.
-    /// </summary>
     [Fact]
     public async Task AClientNamingFapi2_IsHeldToItsOwnWindowOnNotBefore()
     {
@@ -182,9 +131,6 @@ public class ClientAssertionMayTightenItselfTests
         Assert.False((result).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// And the same post-dated assertion from a client naming nothing authenticates.
-    /// </summary>
     [Fact]
     public async Task AClientNamingNothing_KeepsTheDeploymentsWindowOnNotBefore()
     {
@@ -195,10 +141,6 @@ public class ClientAssertionMayTightenItselfTests
         Assert.True((result).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// A client naming the empty profile is not heard either way: it cannot loosen what the
-    /// deployment demands, and it demands nothing of its own.
-    /// </summary>
     [Fact]
     public async Task AClientNamingTheEmptyProfile_IsTreatedAsNamingNothing()
     {
@@ -209,13 +151,6 @@ public class ClientAssertionMayTightenItselfTests
         Assert.True((result).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// And an assertion inside the tighter window authenticates the FAPI client too, or
-    /// <see cref="AClientNamingFapi2_IsHeldToItsOwnForwardWindow"/>,
-    /// <see cref="AClientNamingFapi2_IsHeldToItsOwnExpiry"/> and
-    /// <see cref="AClientNamingFapi2_IsHeldToItsOwnWindowOnNotBefore"/> would be satisfied by a pass refusing every
-    /// assertion from a client naming a profile.
-    /// </summary>
     [Fact]
     public async Task AClientNamingFapi2_KeepsAnAssertionInsideItsOwnWindow()
     {
@@ -227,11 +162,6 @@ public class ClientAssertionMayTightenItselfTests
         Assert.True((result).TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// The forward direction accepts an <c>nbf</c> inside the tighter window, without which the
-    /// refusal in <see cref="AClientNamingFapi2_IsHeldToItsOwnWindowOnNotBefore"/> would be satisfied by a clause
-    /// refusing on the mere presence of the claim.
-    /// </summary>
     [Fact]
     public async Task AClientNamingFapi2_KeepsANotBeforeInsideItsOwnWindow()
     {
@@ -266,9 +196,8 @@ public class ClientAssertionMayTightenItselfTests
             notBefore,
             algorithm);
 
-        // The real validator drives these callbacks, signing keys first and the issuer after, and the
-        // assertion path depends on what they leave behind: resolving the keys is what finds the client
-        // and records it in the validation context.
+        // Mimics the real validator, which resolves the signing keys before it checks the issuer: resolving the
+        // keys is what finds the client and records it in the validation context
         tokenValidator
             .Setup(v => v.ValidateAsync(JwtAssertion, It.IsAny<ValidationParameters>()))
             .Returns(new Func<string, ValidationParameters, Task<Result<JsonWebToken, JwtValidationError>>>(
@@ -302,11 +231,7 @@ public class ClientAssertionMayTightenItselfTests
         }, clientInfoProvider.Object);
     }
 
-    /// <summary>
-    /// A private_key_jwt assertion of a client naming no profile, under a tenant naming
-    /// <paramref name="tenantProfile"/>, with the client JWT validator a stub applying no window, so only the base
-    /// class's pass judges the window.
-    /// </summary>
+    // The client JWT validator is a stub applying no window, so only the authenticator's own pass judges it
     private async Task<Result<ClientInfo, OidcError>> AuthenticateWithPrivateKey(
         DateTimeOffset issuedAt,
         ClientSecurityProfile tenantProfile)

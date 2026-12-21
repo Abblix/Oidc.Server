@@ -12,10 +12,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// The assertion audiences the host grants new clients start the host only when the server can apply them: the
-/// issuer identifier, alone or widened, a zero read as the issuer alone.
-/// </summary>
 public class NewClientAssertionAudiencesValidatorTests
 {
     [Theory]

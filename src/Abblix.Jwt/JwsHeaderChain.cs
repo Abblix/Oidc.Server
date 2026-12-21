@@ -26,7 +26,11 @@ namespace Abblix.Jwt;
 /// <c>GetKeyedService&lt;ICriticalHeaderHandler&gt;(name)</c> at validation time. With no
 /// handler registered (the default) the library understands no crit extensions and rejects
 /// every well-formed 'crit' header.</param>
-internal sealed class JwsHeaderChain(IJsonWebTokenSigner signer, IServiceProvider serviceProvider)
+/// <param name="algorithmValidator">Checks the algorithm before the host is asked for keys.</param>
+internal sealed class JwsHeaderChain(
+    IJsonWebTokenSigner signer,
+    IServiceProvider serviceProvider,
+    JwsAlgorithmValidator algorithmValidator)
 {
 	private readonly JwsSignatureValidator _signatureValidator = new(signer);
 	private readonly JwsCriticalHeaderValidator _criticalHeaderValidator = new(serviceProvider);
@@ -39,7 +43,7 @@ internal sealed class JwsHeaderChain(IJsonWebTokenSigner signer, IServiceProvide
 		string[] jwtParts,
 		ValidationParameters parameters)
 		=> JwsCompactParser.Parse(jwtParts)
-			.Bind(token => JwsAlgorithmValidator.Validate(token, parameters))
+			.Bind(token => algorithmValidator.Validate(token, parameters))
 			.BindAsync(token => _signatureValidator.ValidateSignatureAsync(token, jwtParts, parameters))
 			.BindAsync(token => _criticalHeaderValidator.ValidateAsync(token, parameters));
 }

@@ -123,9 +123,7 @@ public sealed class JwksIssuerKeyResolver(
         var keySet = await client.GetFromJsonAsync<JsonWebKeySet>(jwksUri, cancellationToken)
             ?? throw new InvalidOperationException($"The JWK Set document at '{jwksUri}' deserialized to null.");
 
-        // A JWKS may carry encryption keys beside verification ones; only keys usable for
-        // signature verification answer this resolver's question. A key declaring no usage is
-        // kept - RFC 7517 Section 4.2 makes "use" OPTIONAL, so absence is not "not for signing".
+        // A key with no "use" is kept, as RFC 7517 section 4.2 makes it OPTIONAL.
         return keySet.Keys
             .Where(key => key.Usage is null or PublicKeyUsages.Signature)
             .ToArray();
@@ -145,9 +143,7 @@ public sealed class JwksIssuerKeyResolver(
         if (!options.Value.UseDiscoveryDocument)
             return null;
 
-        // Composed through the same normalisation as the map comparer and the well-known
-        // convention. A second spelling here would let the three disagree about one issuer, and
-        // the disagreement fetches a different document rather than failing.
+        // The same normalisation as the map comparer and well-known convention, or one issuer would fetch two documents.
         var normalised = JwksKeyResolutionOptions.NormaliseIssuer(issuer);
         var origin = new Uri(normalised);
 
@@ -174,10 +170,8 @@ public sealed class JwksIssuerKeyResolver(
                 + $"{nameof(JwksKeyResolutionOptions.UseDiscoveryDocument)} off.");
         }
 
-        // This address came out of a document rather than from this host, so the loopback
-        // exemption applies only when the issuer being trusted is itself loopback. Without that
-        // condition a remote issuer aims the receiver at its own loopback, over cleartext, on
-        // every cache miss.
+        // This address came from a document, so loopback is allowed only for a loopback issuer, or a remote one would
+        // aim the receiver at its own loopback over cleartext.
         RequireSecureTransport(resolved, "signature verification keys", allowLoopback: origin.IsLoopback);
 
         return resolved;

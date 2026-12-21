@@ -16,11 +16,6 @@ using Xunit;
 
 namespace Abblix.SharedSignals.UnitTests;
 
-/// <summary>
-/// Pins the in-memory stream store's contract: creation refuses a duplicate, reads are scoped
-/// by receiver, an update replaces only what exists, and a delete answers whether anything was
-/// there.
-/// </summary>
 public class TransmitterStoreTests
 {
     private static StreamState CreateStream(string receiverId, string streamId) => new()
@@ -80,10 +75,8 @@ public class TransmitterStoreTests
         var afterwards = await store.FindAsync("receiver-a", "s-1", TestContext.Current.CancellationToken);
         Assert.Equal(StreamStatuses.Paused, afterwards!.Status);
 
-        // The write that made the change is now stale, and a second one built from it is refused
-        // rather than silently overwriting what landed in between. This is the whole point: two
-        // callers reading the same stream and both writing used to end with one change lost, both
-        // answered success.
+        // The first write is now stale, so a second one built from it is refused rather than silently
+        // overwriting what landed in between.
         Assert.False(await store.UpdateAsync(
             read with { Status = StreamStatuses.Disabled }, TestContext.Current.CancellationToken));
         Assert.Equal(
@@ -113,9 +106,8 @@ public class TransmitterStoreTests
         await outbox.EnqueueAsync("receiver-a", "s-1", new OutboxItem("jti-2", "b.b.b"), TestContext.Current.CancellationToken);
         await outbox.EnqueueAsync("receiver-a", "s-1", new OutboxItem("jti-3", "c.c.c"), TestContext.Current.CancellationToken);
 
-        // Enqueue order is what keeps same-principal events in generation order across a pause
-        // (SSF 1.0 Section 8.1.2.1); reading does not remove - redelivery is the protocols' own
-        // semantics.
+        // Enqueue order keeps same-principal events in generation order across a pause (SSF 1.0 Section
+        // 8.1.2.1); reading does not remove, as redelivery is the protocols' own.
         var head = await outbox.PendingAsync("receiver-a", "s-1", 2, TestContext.Current.CancellationToken);
         Assert.Equal(["jti-1", "jti-2"], head.Select(item => item.JwtId));
         Assert.Equal(3, (await outbox.PendingAsync("receiver-a", "s-1", null, TestContext.Current.CancellationToken)).Count);
@@ -128,22 +120,8 @@ public class TransmitterStoreTests
         Assert.Empty(await outbox.PendingAsync("receiver-a", "s-1", null, TestContext.Current.CancellationToken));
         Assert.Empty(await outbox.PendingAsync("receiver-a", "never-seen", null, TestContext.Current.CancellationToken));
     }
-    /// <summary>
-    /// Two receivers naming their streams alike get two queues, not one.
-    /// </summary>
-    /// <remarks>
-    /// A stream is identified by the pair, which is what <see cref="IStreamStore"/> keys on, so a
-    /// declared stream set may legitimately hold <c>receiver-a/alerts</c> and <c>receiver-b/alerts</c>.
-    /// While the outbox keyed on the identifier alone, both addressed one queue: B was handed a SET
-    /// audienced to A, and B's acknowledgement removed it before A ever polled. Neither side was told
-    /// anything - A simply never received an event that had been dispatched to it.
-    /// <para>
-    /// Both implementations are driven, because the defect was in the KEY and each composes its own:
-    /// the in-memory one from a tuple, the cache-backed one from a string. A test of only the first
-    /// would leave the string composition unmeasured, and that is where a plain concatenation makes
-    /// "a:b"/"c" and "a"/"b:c" the same queue.
-    /// </para>
-    /// </remarks>
+    // A stream is identified by the (receiver, stream) pair, so two receivers may both name one "alerts".
+    // Both outboxes are driven, as each composes its own key.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -157,7 +135,6 @@ public class TransmitterStoreTests
         await outbox.EnqueueAsync("receiver-a", "alerts", new OutboxItem("for-a", "a.a.a"), cancellationToken);
         await outbox.EnqueueAsync("receiver-b", "alerts", new OutboxItem("for-b", "b.b.b"), cancellationToken);
 
-        // Each receiver is handed its own event and only its own.
         Assert.Equal(
             "for-a",
             Assert.Single(await outbox.PendingAsync("receiver-a", "alerts", null, cancellationToken)).JwtId);
@@ -165,26 +142,16 @@ public class TransmitterStoreTests
             "for-b",
             Assert.Single(await outbox.PendingAsync("receiver-b", "alerts", null, cancellationToken)).JwtId);
 
-        // And B's acknowledgement does not reach into A's queue - the half that lost events.
         await outbox.AcknowledgeAsync("receiver-b", "alerts", ["for-b"], cancellationToken);
         Assert.Empty(await outbox.PendingAsync("receiver-b", "alerts", null, cancellationToken));
         Assert.Single(await outbox.PendingAsync("receiver-a", "alerts", null, cancellationToken));
 
-        // Nor does clearing one stream, which is what deleting or disabling a stream does.
+        // Deleting or disabling a stream clears it, which must not reach the other receiver's queue.
         await outbox.ClearAsync("receiver-b", "alerts", cancellationToken);
         Assert.Single(await outbox.PendingAsync("receiver-a", "alerts", null, cancellationToken));
     }
 
-    /// <summary>
-    /// A separator inside either half of the identity does not make two different streams one.
-    /// </summary>
-    /// <remarks>
-    /// The cache-backed outbox composes its entry key from the two halves, and both are strings an
-    /// operator chooses. Joined plainly, receiver "a:b" with stream "c" and receiver "a" with stream
-    /// "b:c" address the same entry - the very defect this key was introduced to close, arriving a
-    /// second time through the key itself. Escaping each half before the join is what makes the
-    /// composition one-to-one, and this row is what says so.
-    /// </remarks>
+    // Joined plainly, receiver "a:b" with stream "c" and receiver "a" with stream "b:c" would share a key.
     [Fact]
     public async Task DistributedOutbox_SeparatorInsideAnIdentity_StillAddressesTwoQueues()
     {

@@ -13,11 +13,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Model;
 
-/// <summary>
-/// Wire-shape regressions for the DCR / RFC 7592 client-management response DTOs:
-/// #28 client_secret_expires_at must serialize as a Unix-seconds number (RFC 7591 section 3.2.1), and
-/// #31 unregistered metadata must be omitted rather than emitted as explicit null (RFC 7591/7592).
-/// </summary>
 public class ClientManagementResponseSerializationTests
 {
     private static JsonSerializerOptions BuildOptions() => new();
@@ -45,9 +40,8 @@ public class ClientManagementResponseSerializationTests
     [Fact]
     public void RegistrationResponse_NullableFieldsOmittedWhenNull()
     {
-        // Minimal public-client registration: no secret, no optional metadata. RFC 7591 section 3.2.1 models
-        // unregistered metadata as absent members, not explicit nulls. System.Text.Json compact form
-        // writes ":null" without spaces.
+        // RFC 7591 section 3.2.1 models unregistered metadata as absent members, not explicit nulls
+        // System.Text.Json writes its compact ":null" without spaces
         var response = new ClientRegistrationResponse
         {
             ClientId = "client-1",

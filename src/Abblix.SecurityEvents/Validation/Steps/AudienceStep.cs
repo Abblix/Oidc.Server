@@ -23,9 +23,7 @@ public sealed class AudienceStep : ISecurityEventTokenValidator
     {
         context.Require(SecurityEventTokenValidationStates.SignatureVerified);
 
-        // A missing expectation is a configuration bug, not a token defect: reporting it as a
-        // token error would let a receiver run for months rejecting everything - or, with the
-        // check inverted, accepting everything - while the logs blame the tokens.
+        // A missing expectation is a configuration bug: as a token error it would blame every token.
         var expected = context.Options.ExpectedAudience;
         if (string.IsNullOrEmpty(expected))
         {

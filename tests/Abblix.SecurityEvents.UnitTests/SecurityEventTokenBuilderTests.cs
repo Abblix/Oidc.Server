@@ -15,11 +15,6 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Pins the builder's contract: what RFC 8417 Section 2.2 requires cannot be omitted, what the
-/// profile forbids cannot be written, and what the builder promises about its own mechanics -
-/// reusability, the fixed "typ", the clock default - actually holds.
-/// </summary>
 public class SecurityEventTokenBuilderTests
 {
     private static SecurityEventTokenBuilder MinimalValidBuilder() => new SecurityEventTokenBuilder()
@@ -27,15 +22,8 @@ public class SecurityEventTokenBuilderTests
         .WithJwtId("id-1")
         .WithEvent("https://example.com/events/test");
 
-    /// <summary>
-    /// A token declared to carry one event statement refuses the second, at the call that adds it.
-    /// </summary>
-    /// <remarks>
-    /// The CAEP Interoperability Profile 1.0 says "The 'events' claim of the SET MUST contain only one
-    /// event", which is tighter than RFC 8417 Section 2 - and a host minting SETs outside the SSF
-    /// dispatch path had nothing to hold it to. The message names the statement already there, because
-    /// "you already have one" without saying which is the least useful thing a builder can answer.
-    /// </remarks>
+    // CAEP Interoperability Profile 1.0: "The 'events' claim of the SET MUST contain only one event", which is
+    // tighter than RFC 8417 Section 2.
     [Fact]
     public void ASecondStatementOnASingleEventToken_IsRefusedWhereItIsAdded()
     {
@@ -51,14 +39,8 @@ public class SecurityEventTokenBuilderTests
         Assert.Contains("https://example.com/events/second", refusal.Message);
     }
 
-    /// <summary>
-    /// The typed overload is the same door, so it is refused the same way.
-    /// </summary>
-    /// <remarks>
-    /// Its own row because the two overloads reach the collection independently: the typed one serializes
-    /// first and then adds, so a guard placed on the untyped one alone would leave the door a host using
-    /// the profile's own payload types walks through.
-    /// </remarks>
+    // The typed overload serializes first and then adds on its own path, so a guard on the untyped one alone would
+    // not cover it.
     [Fact]
     public void ASecondStatementThroughTheTypedOverload_IsRefusedToo()
     {
@@ -71,16 +53,8 @@ public class SecurityEventTokenBuilderTests
             () => builder.WithEvent("https://example.com/events/second", new StubPayload()));
     }
 
-    /// <summary>
-    /// An identifier that is not one is judged as an argument, not as a second statement.
-    /// </summary>
-    /// <remarks>
-    /// Both guards would fire on this call and the wrong one used to answer: a caller whose event-type
-    /// variable came back null was told the token already holds another event, and sent to construct the
-    /// builder without the declaration - which swaps the message and does not fix the call. The collection
-    /// refuses the same input on its own terms whenever the declaration is unset, so the two paths
-    /// disagreed about what the fault was.
-    /// </remarks>
+    // Both guards would fire here: blaming a second statement for a null or empty identifier would not help the
+    // caller fix the call.
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -98,15 +72,8 @@ public class SecurityEventTokenBuilderTests
         Assert.Equal("eventType", refusal.ParamName);
     }
 
-    /// <summary>
-    /// The same identifier twice is still RFC 8417 Section 2.2's rule, not the profile's, even on a token
-    /// carrying one statement.
-    /// </summary>
-    /// <remarks>
-    /// Two guards stand over one call and both would fire, so which answers decides what an operator is
-    /// told. Saying "this token carries one event" about a caller repeating one identifier points at a
-    /// profile that has nothing to say about saying the same thing twice, and hides the rule that does.
-    /// </remarks>
+    // Both guards would fire here, and answering "this token carries one event" would hide the RFC 8417
+    // Section 2.2 rule the caller actually breaks.
     [Fact]
     public void TheSameIdentifierTwiceOnASingleEventToken_IsTheDuplicateRule()
     {
@@ -122,16 +89,7 @@ public class SecurityEventTokenBuilderTests
         Assert.Contains("2.2", refusal.Message);
     }
 
-    /// <summary>
-    /// Left unset, several statements are built, because that is what RFC 8417 Section 2 allows and this
-    /// package speaks whatever profile the deployment does.
-    /// </summary>
-    /// <remarks>
-    /// The explicit boundary of the change rather than the barrier: refusing the second statement outright
-    /// turns several other rows red too, including the fixture that rebuilds RFC 8417's own two-statement
-    /// figure. What this row adds is a place a reader can find the permission stated, rather than having
-    /// to infer it from a fixture about something else.
-    /// </remarks>
+    // RFC 8417 Section 2 allows several statements, and this package speaks whatever profile the deployment does.
     [Fact]
     public void WithoutTheDeclaration_SeveralStatementsAreBuilt()
     {
@@ -181,9 +139,8 @@ public class SecurityEventTokenBuilderTests
     [Fact]
     public void Build_SetsTheSecurityEventTokenType_AndThereIsNoWayToChangeIt()
     {
-        // RFC 8417 Section 2.3: explicit typing MUST be included where a SET could be confused
-        // with another kind of JWT. The builder has no method touching the header at all, so the
-        // guarantee is structural; this test keeps it from silently gaining one.
+        // RFC 8417 Section 2.3 requires explicit typing where a SET could be confused with another kind of JWT. The
+        // builder has no method touching the header, and this test keeps it from silently gaining one.
         var token = MinimalValidBuilder().Build();
 
         Assert.Equal(SecurityEventToken.TokenType, token.Token.Header.Type);
@@ -407,10 +364,8 @@ public class SecurityEventTokenBuilderTests
         Assert.Equal(SecurityEventToken.TokenType, signer.Signed.Token.Header.Type);
     }
 
-    /// <summary>
-    /// A signer that records what it was asked to sign: the test is about the handoff, and real
-    /// cryptography would only obscure whose behavior failed.
-    /// </summary>
+    // Records instead of signing: the test is about the handoff, and real cryptography would only obscure whose
+    // behavior failed.
     private sealed class CapturingSigner : ISecurityEventTokenSigner
     {
         public const string Result = "header.payload.signature";
@@ -424,6 +379,5 @@ public class SecurityEventTokenBuilderTests
         }
     }
 
-    /// <summary>A payload of no particular vocabulary, for exercising the typed overload.</summary>
     private sealed record StubPayload : IEventPayload;
 }

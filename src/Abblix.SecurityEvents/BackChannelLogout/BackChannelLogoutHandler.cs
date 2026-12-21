@@ -80,9 +80,7 @@ public sealed partial class BackChannelLogoutHandler(
         }
         catch (LogoutTokenValidationException exception)
         {
-            // "If any of the validation steps fails, reject the Logout Token and return an HTTP
-            // 400 Bad Request error" (Section 2.6). The reason travels in the description, which
-            // Section 2.8 exists to help debug deployments with.
+            // Section 2.6: a failed validation answers 400; the reason goes in the description, to help debug (2.8).
             return Refuse(exception.Message);
         }
 
@@ -149,9 +147,7 @@ public sealed partial class BackChannelLogoutHandler(
     /// <param name="description">What was wrong, in the words that go back to the provider.</param>
     private BackChannelLogoutResult Refuse(string description)
     {
-        // The code is the constant every refusal carries, taken from the constant rather than read
-        // back off the result: the result's error is nullable, and dereferencing it here would
-        // assert a fact the compiler cannot check in order to learn something already known.
+        // From the constant every refusal carries, as the result's error is nullable.
         LogRefused(BackChannelLogoutError.InvalidRequest, description);
 
         return BackChannelLogoutResult.BadRequest(description);

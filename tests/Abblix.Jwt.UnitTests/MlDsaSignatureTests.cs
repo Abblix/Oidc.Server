@@ -1,0 +1,207 @@
+// Abblix OIDC Server Library
+// SPDX-FileCopyrightText: Copyright (c) Abblix LLP
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0. You may obtain a copy at
+// http://www.apache.org/licenses/LICENSE-2.0
+
+using System.Buffers.Text;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Abblix.Jwt.UnitTests;
+
+// RFC 9964 Appendix A.1, Figures 3 through 5, with the line wrapping removed.
+public class MlDsaSignatureTests
+{
+    private static (AlgorithmKeyPair Key, string[] Jws) ReadVector(string algorithm)
+    {
+        using var stream = typeof(MlDsaSignatureTests).Assembly.GetManifestResourceStream(
+            "Abblix.Jwt.UnitTests.Rfc9964Vectors.json")!;
+        using var document = JsonDocument.Parse(stream);
+        var vector = document.RootElement.EnumerateArray().Single(
+            entry => entry.GetProperty("jwk").GetProperty("alg").GetString() == algorithm);
+        var key = Assert.IsType<AlgorithmKeyPair>(vector.GetProperty("jwk").Deserialize<JsonWebKey>());
+        return (key, vector.GetProperty("jws").GetString()!.Split('.'));
+    }
+
+    [Theory]
+    [InlineData(SigningAlgorithms.MLDsa44)]
+    [InlineData(SigningAlgorithms.MLDsa65)]
+    [InlineData(SigningAlgorithms.MLDsa87)]
+    public void PublicKeySet_RoundTripsWithPublishedThumbprint(string algorithm)
+    {
+        var (key, _) = ReadVector(algorithm);
+        Assert.True(key.HasPrivateKey);
+        Assert.Equal(key.KeyId, key.ComputeJwkThumbprintBase64Url());
+        var json = JsonSerializer.Serialize(new JsonWebKeySet([key.Sanitize(false)]));
+        using var document = JsonDocument.Parse(json);
+        Assert.False(document.RootElement.GetProperty("keys")[0].TryGetProperty("priv", out _));
+        var read = Assert.IsType<AlgorithmKeyPair>(Assert.Single(JsonSerializer.Deserialize<JsonWebKeySet>(json)!.Keys));
+        Assert.False(read.HasPrivateKey);
+        Assert.Equal(key.PublicKey, read.PublicKey);
+        Assert.Equal(key.KeyId, read.ComputeJwkThumbprintBase64Url());
+    }
+
+    [Fact]
+    public void Read_RejectsWrongPublicKeyOrSeedSize()
+    {
+        var (key, _) = ReadVector(SigningAlgorithms.MLDsa44);
+        foreach (var malformed in new[] { key with { PublicKey = [1] }, key with { PrivateSeed = [2] },
+                     key with { Algorithm = null } })
+        {
+            var json = JsonSerializer.Serialize<JsonWebKey>(malformed);
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<JsonWebKey>(json));
+        }
+    }
+
+    [Theory]
+    [InlineData(SigningAlgorithms.MLDsa44)]
+    [InlineData(SigningAlgorithms.MLDsa65)]
+    [InlineData(SigningAlgorithms.MLDsa87)]
+    public async Task DefaultRegistration_FollowsPlatformSupport(string algorithm)
+    {
+        using var provider = DefaultProvider();
+        var validator = provider.GetRequiredService<IJsonWebTokenValidator>();
+        Assert.Contains(SigningAlgorithms.RS256, validator.SigningAlgorithmsSupported);
+        Assert.Equal(MLDsa.IsSupported, validator.SigningAlgorithmsSupported.Contains(algorithm));
+        if (MLDsa.IsSupported)
+            return;
+
+        var (key, jws) = ReadVector(algorithm);
+        jws[1] = Base64Url.EncodeToString("""{"iss":"https://issuer.example"}"""u8);
+        var lookups = 0;
+        var result = await validator.ValidateAsync(string.Join('.', jws), new ValidationParameters
+        {
+            TokenTypes = TokenTypePolicy.CheckedByCaller,
+            Options = ValidationOptions.RequireValidSignedTokens,
+            ResolveIssuerSigningKeys = _ => { ++lookups; return key.ToAsync<JsonWebKey>(); },
+        });
+        Assert.Equal(0, lookups);
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(JwtError.InvalidAlgorithm, error.Error);
+        Assert.Throws<PlatformNotSupportedException>(() => JsonWebKeyFactory.CreateMlDsa(algorithm));
+    }
+
+    [Fact]
+    public void KeyFactory_RequiresAnMlDsaParameterSet()
+        => Assert.Throws<ArgumentException>(() => JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.ES256));
+
+    [Theory]
+    [InlineData(SigningAlgorithms.MLDsa44)]
+    [InlineData(SigningAlgorithms.MLDsa65)]
+    [InlineData(SigningAlgorithms.MLDsa87)]
+    public async Task PlatformKey_VerifiesByDefaultAndHonorsExplicitPolicy(string algorithm)
+    {
+        Assert.SkipUnless(MLDsa.IsSupported, "The operating system does not provide ML-DSA.");
+        using var provider = DefaultProvider();
+        var creator = provider.GetRequiredService<IJsonWebTokenCreator>();
+        var validator = provider.GetRequiredService<IJsonWebTokenValidator>();
+        var key = JsonWebKeyFactory.CreateMlDsa(algorithm);
+        var publicKey = key.Sanitize(false);
+        Assert.Equal(PublicKeyUsages.Signature, key.Usage);
+        Assert.Equal(key.ComputeJwkThumbprintBase64Url(), key.KeyId);
+        Assert.True(key.HasPrivateKey);
+        Assert.False(publicKey.HasPrivateKey);
+        Assert.Contains(algorithm, creator.SignedResponseAlgorithmsSupported);
+        Assert.Contains(algorithm, validator.SigningAlgorithmsSupported);
+        var token = new JsonWebToken { Payload = { Issuer = "https://issuer.example" } };
+        var jwt = await creator.IssueAsync(token, key);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => creator.IssueAsync(token, publicKey));
+        var selector = provider.GetRequiredService<SigningAlgorithmsProvider>();
+        Assert.True(selector.CanSign(key, algorithm));
+        var otherKey = JsonWebKeyFactory.CreateMlDsa(algorithm);
+        Assert.False(selector.CanSign(key with { PrivateSeed = otherKey.PrivateSeed }, algorithm));
+        Assert.False(selector.CanSign(publicKey, algorithm));
+        Assert.False(selector.CanSign(key, SigningAlgorithms.RS256));
+        var lookups = 0;
+        var parameters = new ValidationParameters
+        {
+            TokenTypes = TokenTypePolicy.CheckedByCaller,
+            Options = ValidationOptions.RequireValidSignedTokens,
+            AllowedSigningAlgorithms = new HashSet<string> { SigningAlgorithms.RS256 },
+            ResolveIssuerSigningKeys = _ => { ++lookups; return publicKey.ToAsync(); },
+        };
+        var refused = await validator.ValidateAsync(jwt, parameters);
+        Assert.True(refused.TryGetFailure(out var error));
+        Assert.Equal(JwtError.InvalidAlgorithm, error.Error);
+        Assert.Equal(0, lookups);
+        var caseVariant = parameters with
+        {
+            AllowedSigningAlgorithms = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { algorithm.ToLowerInvariant() },
+        };
+        Assert.True((await validator.ValidateAsync(jwt, caseVariant)).TryGetFailure(out var wrongCase));
+        Assert.Equal(JwtError.InvalidAlgorithm, wrongCase.Error);
+        Assert.Equal(0, lookups);
+        var allowed = parameters with { AllowedSigningAlgorithms = new HashSet<string> { algorithm } };
+        Assert.True((await validator.ValidateAsync(jwt, allowed)).TryGetSuccess(out _));
+        Assert.Equal(1, lookups);
+        Assert.True((await validator.ValidateAsync(jwt, parameters with { AllowedSigningAlgorithms = null })).TryGetSuccess(out _));
+        Assert.Equal(2, lookups);
+        var parts = jwt.Split('.');
+        var signature = Base64Url.DecodeFromChars(parts[2]);
+        signature[0] ^= 1;
+        parts[2] = Base64Url.EncodeToString(signature);
+        Assert.True((await validator.ValidateAsync(string.Join('.', parts), allowed)).TryGetFailure(out var altered));
+        Assert.Equal(JwtError.InvalidSignature, altered.Error);
+    }
+
+    private static ServiceProvider DefaultProvider()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddJsonWebTokens();
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public async Task RegisteredSigner_SelectsPrivateKeyAfterPublicVerificationKey()
+    {
+        Assert.SkipUnless(MLDsa.IsSupported, "The operating system does not provide ML-DSA.");
+        var services = new ServiceCollection();
+        services.AddJsonWebTokens();
+        using var provider = services.BuildServiceProvider();
+        var key = JsonWebKeyFactory.CreateMlDsa(SigningAlgorithms.MLDsa44);
+        var candidates = new[] { key.Sanitize(false), key }.ToAsyncEnumerable();
+        var signing = provider.GetRequiredService<SigningAlgorithmsProvider>();
+        Assert.Same(key, await candidates.FirstByAlgorithmAsync(key.Algorithm, null, signing.CanSign));
+    }
+
+    [Theory]
+    [InlineData(SigningAlgorithms.MLDsa44)]
+    [InlineData(SigningAlgorithms.MLDsa65)]
+    [InlineData(SigningAlgorithms.MLDsa87)]
+    public async Task VerifiesRfcJws_AndRejectsChangedSignatureAndAlgorithm(string algorithm)
+    {
+        Assert.SkipUnless(MLDsa.IsSupported, "The operating system does not provide ML-DSA.");
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddJsonWebTokens();
+        using var provider = services.BuildServiceProvider();
+        var signer = provider.GetRequiredService<IJsonWebTokenSigner>();
+        var (key, jws) = ReadVector(algorithm);
+        var header = new JsonWebTokenHeader(JsonNode.Parse(Base64Url.DecodeFromChars(jws[0]))!.AsObject());
+        var publicKey = key.Sanitize(false);
+        var cancellation = TestContext.Current.CancellationToken;
+        var issued = await signer.SignAsync(new JsonWebToken(), key, cancellation);
+        Assert.Null(await signer.ValidateAsync(issued.Split('.'), header, publicKey.ToAsync(), cancellation));
+        var otherSeed = (byte[])key.PrivateSeed!.Clone();
+        otherSeed[0] ^= 1;
+        await Assert.ThrowsAsync<CryptographicException>(() =>
+            signer.SignAsync(new JsonWebToken(), key with { PrivateSeed = otherSeed }, cancellation));
+        Assert.Null(await signer.ValidateAsync(jws, header, publicKey.ToAsync(), cancellation));
+        var mismatched = publicKey with { Algorithm = algorithm == SigningAlgorithms.MLDsa44
+            ? SigningAlgorithms.MLDsa65 : SigningAlgorithms.MLDsa44 };
+        Assert.NotNull(await signer.ValidateAsync(jws, header, mismatched.ToAsync(), cancellation));
+        var signature = Base64Url.DecodeFromChars(jws[2]);
+        signature[0] ^= 1;
+        jws[2] = Base64Url.EncodeToString(signature);
+        Assert.NotNull(await signer.ValidateAsync(jws, header, publicKey.ToAsync(), cancellation));
+    }
+}

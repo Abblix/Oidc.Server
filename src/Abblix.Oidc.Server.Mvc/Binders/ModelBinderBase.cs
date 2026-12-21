@@ -38,9 +38,8 @@ public abstract class ModelBinderBase : IModelBinder
 			return Task.CompletedTask;
 		}
 
-		// RFC 6749 section 3.1: "Parameters sent without a value MUST be treated as if they were omitted from the
-		// request." A value of whitespace alone is still a value, which the implementation refuses if it cannot
-		// read it
+		// RFC 6749 section 3.1: parameters sent without a value are treated as omitted. Whitespace alone is still a
+		// value, refused if unreadable.
 		if (string.IsNullOrEmpty(modelValue.FirstValue))
 		{
 			return Task.CompletedTask;

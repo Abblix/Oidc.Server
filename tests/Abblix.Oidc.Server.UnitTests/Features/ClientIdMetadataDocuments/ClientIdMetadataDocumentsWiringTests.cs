@@ -22,10 +22,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// What a host's registrations must hold for clients to be resolved from their documents, each refused at startup by
-/// its own rule.
-/// </summary>
 public class ClientIdMetadataDocumentsWiringTests
 {
     private static ServiceCollection Hosting()
@@ -38,10 +34,7 @@ public class ClientIdMetadataDocumentsWiringTests
         return services;
     }
 
-    /// <summary>
-    /// What the host's startup refuses, read as the host starts rather than from the options, so a check that is not
-    /// run at startup is not counted.
-    /// </summary>
+    // Read as the host starts, so a check that does not run at startup is not counted
     private static async Task<string[]> Refusals(IServiceCollection services)
     {
         await using var provider = services.BuildServiceProvider();
@@ -65,10 +58,6 @@ public class ClientIdMetadataDocumentsWiringTests
         Assert.Empty(await Refusals(services));
     }
 
-    /// <summary>
-    /// The settings a document client takes have one place, <see cref="OidcOptions.NewClientOptions"/>: the feature
-    /// registers no service of their own a host could set without effect.
-    /// </summary>
     [Fact]
     public void TheSettingsForNewClients_AreNoServiceOfTheirOwn()
     {
@@ -79,10 +68,6 @@ public class ClientIdMetadataDocumentsWiringTests
         Assert.Null(provider.GetService<NewClientOptions>());
     }
 
-    /// <summary>
-    /// A client store registered after the feature replaces the one resolving documents, while discovery would still
-    /// advertise them.
-    /// </summary>
     [Fact]
     public async Task AClientStoreRegisteredAfterTheFeature_IsRefused()
     {
@@ -93,9 +78,7 @@ public class ClientIdMetadataDocumentsWiringTests
         Assert.Equal([ClientIdMetadataDocumentsWiring.StoreReplacedMessage], await Refusals(services));
     }
 
-    /// <summary>
-    /// Draft section 7: "The authorization response MUST include the iss parameter, as defined in [RFC9207]".
-    /// </summary>
+    // CIMD draft section 7: the authorization response MUST include iss (RFC 9207)
     [Fact]
     public async Task AuthorizationResponsesWithoutTheIssuer_AreRefused()
     {
@@ -107,11 +90,6 @@ public class ClientIdMetadataDocumentsWiringTests
         Assert.Equal([ClientIdMetadataDocumentsWiring.IssuerNotSentMessage], await Refusals(services));
     }
 
-    /// <summary>
-    /// Draft section 10.7: the server "MUST NOT fetch a Client ID Metadata Document URL or any URLs contained within a
-    /// Client ID Metadata Document that resolve to special-use IP addresses", so a host that stands that protection
-    /// down does not start with documents on.
-    /// </summary>
     [Fact]
     public async Task AHostReachingPrivateNetworks_IsRefused()
     {
@@ -122,11 +100,7 @@ public class ClientIdMetadataDocumentsWiringTests
         Assert.Equal([ClientIdMetadataDocumentsWiring.PrivateNetworksReachedMessage], await Refusals(services));
     }
 
-    /// <summary>
-    /// Draft section 10.7: servers "MUST NOT apply this exception in production deployments", so a host in the
-    /// Production environment does not start with loopback documents on; any other environment, and a host that
-    /// registers none, starts.
-    /// </summary>
+    // CIMD draft section 10.7: servers "MUST NOT apply this exception in production deployments"
     [Theory]
     [InlineData("Production", ClientIdMetadataDocumentAddresses.AllowLoopback, false)]
     [InlineData("Development", ClientIdMetadataDocumentAddresses.AllowLoopback, true)]
@@ -149,10 +123,7 @@ public class ClientIdMetadataDocumentsWiringTests
             await Refusals(services));
     }
 
-    /// <summary>
-    /// A proxy resolves the name on its own machine, so a loopback document would come from the proxy's loopback
-    /// interface, not the one section 10.7 allows.
-    /// </summary>
+    // A proxy resolves names on its own machine, so a loopback document would come from the proxy's loopback
     [Theory]
     [InlineData(ClientIdMetadataDocumentAddresses.AllowLoopback, true, false)]
     [InlineData(ClientIdMetadataDocumentAddresses.AllowLoopback, false, true)]

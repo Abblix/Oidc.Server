@@ -66,9 +66,8 @@ public class RefreshTokenService(
 			return true;
 		}
 
-		// Spending marks the token Used ("superseded"), not Revoked ("killed"). A later presentation of a
-		// superseded token is the replay signal that the token status check turns into a whole-family
-		// revocation (RFC 9700 section 4.14.2); a presentation losing the race to spend it is the same signal.
+		// Marked Used, not Revoked: presenting it again, or losing the race to spend it, revokes the whole family (RFC
+		// 9700 section 4.14.2).
 		if (await tokenRegistry.TrySetStatusAsync(tenant, jwtId, JsonWebTokenStatus.Used, expiresAt))
 			return true;
 
@@ -109,22 +108,8 @@ public class RefreshTokenService(
 
 		var expiresAt = CalculateExpiresAt(issuedAt, now, clientInfo.RefreshToken);
 
-		// The same four claims as on an access token, answering the same four questions:
-		//
-		//   iss       - who issued it        (RFC 7519 Section 4.1.1)
-		//   aud       - who reads it         (RFC 7519 Section 4.1.3): this server, the only party a refresh token
-		//                                     is ever presented to. The resources of the grant it continues are kept
-		//                                     in a claim of the server's own (RefreshTokenResources) rather than
-		//                                     here, so a resource server checking the audience of a token presented
-		//                                     to it refuses this one without having to check its type.
-		//   client_id - who asked for it     (RFC 8693 Section 4.3) - set with the grant's context below.
-		//   sub       - who it is about      (RFC 9068 Section 2.2), sealed per sector for a pairwise client
-		//                                     further down.
-		//
-		// The type below is the second protection, the mutually exclusive validation rules RFC 8725 Section 3.12 asks
-		// for: a resource server that does check it refuses a refresh token whatever its audience. Encryption does not
-		// stand in for either: it applies only where the host configured a server encryption key, and without one every
-		// service token ships as a readable JWS.
+		// aud is this server, the only party a refresh token is presented to; its own type is a second guard (RFC 8725
+		// section 3.12), as encryption is optional.
 		var signing = options.Value.ServiceTokens.RefreshToken.Signing;
 
 		var newToken = new JsonWebToken
@@ -153,9 +138,7 @@ public class RefreshTokenService(
 
 		RefreshTokenResources.ApplyTo(authContext, newToken.Payload);
 
-		// For a pairwise client, replace the real subject in 'sub' and every actor in 'act' with the client's
-		// reversible per-sector pseudonyms; a public client is untouched. A pseudonym carries the real identifier that
-		// AuthorizeByRefreshTokenAsync opens back to reconstruct the grant.
+		// Pairwise subject and actors are sealed per sector, and opened again to reconstruct the grant.
 		subjectTypeConverter.SealSubjects(tenant, newToken.Payload, clientInfo);
 
 		var encoded = await jwtFormatter.FormatAsync(
@@ -189,10 +172,7 @@ public class RefreshTokenService(
 
 		if (options.SlidingExpiresIn is { } slidingExpiresIn)
 		{
-			// The sliding window is anchored to NOW (the moment of this refresh), so each use
-			// extends the lifetime - that is what makes it "sliding". Anchoring it to issuedAt (as
-			// before) produced a fixed value that never moved, making the window a hard limit. The
-			// extended expiry is still capped by the absolute ceiling.
+			// Anchored to NOW, so each use extends the window; the absolute ceiling still caps it.
 			var slidingExpiresAt = now + slidingExpiresIn;
 			if (slidingExpiresAt < absoluteExpiresAt)
 				return slidingExpiresAt;
@@ -228,9 +208,8 @@ public class RefreshTokenService(
 		var authSession = refreshToken.Payload.ToAuthSession();
 		var authContext = RefreshTokenResources.ToAuthorizationContext(refreshToken.Payload);
 
-		// Open the real parties from the per-sector pseudonyms (their sector comes from clientInfo) before building
-		// the grant, so the grant carries the real subject and actors the server refreshes and exchanges against - the
-		// refresh-token token-exchange resolver reads them from here. A public client's are already real.
+		// Opened from the pairwise pseudonyms, so the grant carries the real subject and actors that refresh and token
+		// exchange work against.
 		var real = subjectTypeConverter.Open(tenant, TokenSubjects.Of(refreshToken.Payload), clientInfo);
 		if (real is null)
 		{
@@ -240,9 +219,8 @@ public class RefreshTokenService(
 				new OidcError(ErrorCodes.InvalidGrant, "The refresh token subject could not be resolved"));
 		}
 
-		// The family is not restated here: the grant carries the token, and the token states which family it
-		// belongs to. Copying the value onto the grant would let the two disagree, and would put the answer in a
-		// place a host building this grant itself can leave empty.
+		// The family is not copied onto the grant: the token states it, and a copy could disagree or be left empty by a
+		// host building the grant.
 		return Task.FromResult<Result<AuthorizedGrant, OidcError>>(
 			new RefreshTokenAuthorizedGrant(
 				authSession with { Subject = real.Subject },

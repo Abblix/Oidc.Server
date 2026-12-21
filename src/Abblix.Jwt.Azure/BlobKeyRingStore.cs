@@ -79,12 +79,8 @@ internal sealed partial class BlobKeyRingStore(ILogger<BlobKeyRingStore> logger,
             when (failure.Status == (int)HttpStatusCode.Conflict
                   && failure.ErrorCode == BlobErrorCode.BlobAlreadyExists)
         {
-            // Another pod minted this period first. Its key is as good as ours, so the caller drops what it
-            // generated rather than publishing a second key for the period.
-            //
-            // The error code, not the status alone: 409 also carries ContainerBeingDeleted, LeaseAlreadyPresent
-            // and others. Reading those as "someone won" would make this pod discard a key nobody stored, and the
-            // period would then have no key at all.
+            // Another pod minted this period first. Matched by error code, as 409 also means ContainerBeingDeleted and
+            // others, where dropping the key would leave the period with none.
             LogMintRaceLost(key.Id);
             return false;
         }
@@ -104,12 +100,8 @@ internal sealed partial class BlobKeyRingStore(ILogger<BlobKeyRingStore> logger,
                     when (failure.Status == (int)HttpStatusCode.NotFound
                           && failure.ErrorCode == BlobErrorCode.BlobNotFound)
                 {
-                    // Two pods may retire the same expired key: removing what is already gone is the outcome
-                    // both wanted.
-                    //
-                    // Written out rather than left to the SDK's delete-if-exists, which answers a container
-                    // that is gone the same way - and that would report a retirement against a container
-                    // where nothing was retired.
+                    // Removing an already-gone key is fine, but the SDK's delete-if-exists would also swallow a missing
+                    // container and report a retirement where nothing was retired.
                 }
 
                 return true;
@@ -131,12 +123,8 @@ internal sealed partial class BlobKeyRingStore(ILogger<BlobKeyRingStore> logger,
             when (failure.Status == (int)HttpStatusCode.NotFound
                   && failure.ErrorCode == BlobErrorCode.BlobNotFound)
         {
-            // Retired between the listing and this read, which is a race the caller does not care about: the key
-            // is gone either way.
-            //
-            // The error code, not the status alone: a container removed under a running deployment answers 404
-            // ContainerNotFound on every entry, and reading those as absent would hand the caller an empty ring
-            // - which is the bootstrap signal that starts minting a fresh period over a ring nobody read.
+            // Retired between listing and read. Matched by error code: a removed container also answers 404, and reading
+            // it as absent would hand back an empty ring, which starts minting a fresh period over an unread one.
             return null;
         }
     }

@@ -17,12 +17,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A token request naming a scope only a resource declares is narrowed by it as by any other scope: the token carries
-/// what the request names within its grant (RFC 6749 section 6). A grant authorized earlier speaks for the resources it
-/// holds when the request names none (RFC 8707 section 2.2); a grant the request itself authorizes speaks for the
-/// ones it names.
-/// </summary>
+// RFC 6749 section 6 and RFC 8707 section 2.2: a grant authorized earlier speaks for its resources when a request names
+// none, while a grant the request itself authorizes speaks for the ones it names.
 public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory)
 {
     public const string Code = "code";
@@ -30,13 +26,10 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
     public const string Exchange = "exchange";
     public const string ClientCredentials = "client_credentials";
 
-    /// <summary>The request names the scope only the resource declares.</summary>
     public const string ResourceScope = "resource";
 
-    /// <summary>The request names a scope the tenant declares.</summary>
     public const string TenantScope = "tenant";
 
-    /// <summary>The request names both.</summary>
     public const string BothScopes = "both";
 
     private const string GrantedScope = $"{Scopes.OpenId} {Scopes.OfflineAccess} {TestConstants.ApiScope}";
@@ -51,23 +44,14 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         return new TheoryData<string, string, bool>(rows);
     }
 
-    /// <summary>The request names a scope nobody declares.</summary>
     public const string UnknownScope = "unknown";
 
-    /// <summary>
-    /// Every kind of scope named, one nobody declares included, with the resource named or not, for a grant whose
-    /// token request defines no scope and so is issued its grant whatever it names.
-    /// </summary>
+    // These grants define no scope in their token request, so they are issued their grant whatever it names.
     public static TheoryData<string, bool> IgnoredRows() => new(
         from named in new[] { ResourceScope, TenantScope, BothScopes, UnknownScope }
         from namesResource in new[] { true, false }
         select (named, namesResource));
 
-    /// <summary>
-    /// Each grant type served here, asked for the resource's scope, a tenant scope or both, with the resource named
-    /// or not: the token carries what was named, or, where no resource the request speaks for declares the scope,
-    /// the request is refused as asking for a scope that is not available.
-    /// </summary>
     [Theory]
     [MemberData(nameof(Matrix))]
     public async Task A_token_request_is_issued_the_scope_it_names(string grant, string named, bool namesResource)
@@ -91,10 +75,7 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         AssertIssuedScope(requested, body);
     }
 
-    /// <summary>
-    /// A refresh naming only a resource's scope its grant does not hold is refused as not granted, as a tenant scope
-    /// outside the grant is, whether the request names the resource or not.
-    /// </summary>
+    // Refused as not granted, as a tenant scope outside the grant is, whether the request names the resource or not.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -112,10 +93,7 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         await AssertInvalidScopeAsync(response);
     }
 
-    /// <summary>
-    /// A refresh naming no resource is refused a scope only a resource its grant does not hold declares, rather than
-    /// having it judged against every resource the tenant knows.
-    /// </summary>
+    // Only the grant's resources judge the scope, not every resource the tenant knows.
     [Fact]
     public async Task A_refresh_naming_the_scope_of_a_resource_outside_its_grant_is_refused()
     {
@@ -131,10 +109,6 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         await AssertInvalidScopeAsync(response);
     }
 
-    /// <summary>
-    /// A refresh naming a resource its grant does not hold, with the scope only that resource declares, is refused for
-    /// the resource, as one naming the resource alone is, rather than for a scope no resource it speaks for declares.
-    /// </summary>
     [Fact]
     public async Task A_refresh_naming_a_resource_outside_its_grant_with_its_scope_is_refused_for_the_resource()
     {
@@ -159,10 +133,7 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         Assert.Equal(ErrorCodes.InvalidTarget, body[ErrorResponse.Parameters.Error]?.GetValue<string>());
     }
 
-    /// <summary>
-    /// A code or a refresh token refused a scope no resource of its grant declares, when the request names no resource,
-    /// is redeemed by the corrected request: the refusal spends neither.
-    /// </summary>
+    // The refusal must spend neither the code nor the refresh token.
     [Theory]
     [InlineData(Code)]
     [InlineData(Refresh)]
@@ -203,10 +174,7 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         AssertIssuedScope([Scopes.OpenId, Scopes.OfflineAccess, TestConstants.ApiScope], tokens);
     }
 
-    /// <summary>
-    /// A code refused for naming, beside the resource it was granted for, only that resource's scope its grant does not
-    /// hold is redeemed by the corrected request: the refusal comes before the code is spent.
-    /// </summary>
+    // The refusal has to come before the code is spent.
     [Fact]
     public async Task A_code_refused_a_resource_scope_outside_its_grant_stays_redeemable()
     {
@@ -228,7 +196,6 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         AssertIssuedScope([Scopes.OpenId, Scopes.OfflineAccess], tokens);
     }
 
-    /// <summary>The scope a request of <see cref="Matrix"/> or <see cref="IgnoredRows"/> names.</summary>
     internal static string[] Requested(string named, string tenantScope) => named switch
     {
         ResourceScope => [TestConstants.ApiScope],
@@ -238,10 +205,7 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         _ => throw new ArgumentOutOfRangeException(nameof(named), named, null),
     };
 
-    /// <summary>
-    /// A grant the request itself authorizes speaks for no resource when the request names none, so the resource's
-    /// scope is not available to it.
-    /// </summary>
+    // A grant the request itself authorizes speaks for no resource when none is named, so the resource scope is refused.
     private static bool IsRefused(string grant, string named, bool namesResource) => grant switch
     {
         Code or Refresh => false,

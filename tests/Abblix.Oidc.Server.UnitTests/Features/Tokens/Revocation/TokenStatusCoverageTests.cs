@@ -28,33 +28,10 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Tokens.Revocation;
 
-/// <summary>
-/// Every <see cref="JsonWebTokenStatus"/> is decided deliberately by the check rather than by falling off
-/// the end of its switch.
-/// </summary>
-/// <remarks>
-/// The switch there has no <c>default</c> arm on purpose: acceptance is the right answer for a token nothing
-/// is recorded about, so a loud default would throw on every ordinary request. That leaves the usual trap -
-/// a status added later inherits acceptance in silence, and a silently accepted revoked token is the failure
-/// this whole component exists to prevent.
-/// <para>
-/// One table answers both questions below, which is the point. An earlier version kept the coverage list and
-/// the drive-through cases separately, so a status added to the list and forgotten in the switch passed both
-/// - the list agreed with itself and nothing drove the check. Here the theory enumerates the enum and
-/// looks each member up in the same table the coverage test checks, so a new status fails until somebody
-/// states its outcome, and stating it wrongly fails too.
-/// </para>
-/// <para>
-/// What this still cannot catch: a status entered in the table as accepted, whose case nobody added. That is
-/// a decision rather than an oversight - somebody had to write down that such a token is let through - and no
-/// test can tell a wrong decision from a right one.
-/// </para>
-/// </remarks>
+// The check's switch has no default arm, since acceptance is right for an unrecorded token, so a
+// status added later would be accepted in silence.
 public class TokenStatusCoverageTests
 {
-    /// <summary>
-    /// What the check answers for each status: an error, or <c>null</c> for a token it lets through.
-    /// </summary>
     private static readonly Dictionary<JsonWebTokenStatus, JwtError?> Outcomes = new()
     {
         [JsonWebTokenStatus.Unknown] = null,
@@ -84,10 +61,6 @@ public class TokenStatusCoverageTests
             + $"switch and the outcome to {nameof(Outcomes)}, saying whether such a token is accepted or refused.");
     }
 
-    /// <summary>
-    /// And the outcome is what the table claims, driven through the check rather than asserted about it:
-    /// a table agreeing with itself would pass over a switch that had stopped refusing anything.
-    /// </summary>
     [Theory]
     [MemberData(nameof(AllStatuses))]
     public async Task AStatus_ProducesTheOutcomeItIsListedWith(JsonWebTokenStatus status)

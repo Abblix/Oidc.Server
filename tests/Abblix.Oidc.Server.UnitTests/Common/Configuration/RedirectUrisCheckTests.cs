@@ -28,10 +28,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// A tenant declaring a client that redirects to a scheme the user agent runs as script, or to a URI that is not
-/// absolute, does not start, whichever kind of client it is, and the refusal names the client.
-/// </summary>
 public class RedirectUrisCheckTests
 {
     private const string ClientId = "script-redirect";
@@ -54,11 +50,8 @@ public class RedirectUrisCheckTests
         Assert.Contains($"'{ClientId}'", Assert.Single(Check(client)));
     }
 
-    /// <summary>
-    /// A web client redirects only to https: RFC 9700 section 2.6 has the server "MUST NOT allow redirection URIs that
-    /// use the http scheme except for native clients that use loopback interface redirection", and a private-use scheme
-    /// is a native app's (RFC 8252 section 7.1). The refusal is this check's alone, among every check of the settings.
-    /// </summary>
+    // RFC 9700 section 2.6 bans http redirects "except for native clients that use loopback interface
+    // redirection"; a private-use scheme is a native app's (RFC 8252 section 7.1).
     [Theory]
     [InlineData("http://app.example.com/cb")]
     [InlineData("http://127.0.0.1/cb")]
@@ -73,12 +66,8 @@ public class RedirectUrisCheckTests
         Assert.Equal(refusal, Assert.Single(AllChecks(client)).Message);
     }
 
-    /// <summary>
-    /// OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 2.3: "The query string component MUST NOT include any parameters
-    /// defined for use in the authorization response". A tenant declaring a client whose redirect URI does so does not
-    /// start, and the refusal names the client and the parameter; a post-logout redirect URI carries no authorization
-    /// response and starts.
-    /// </summary>
+    // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 2.3 bans authorization response parameters in a
+    // redirect URI's query; a post-logout redirect URI carries no such response.
     [Theory]
     [InlineData("https://app.example.com/cb?code=1", ApplicationTypes.Web, "code")]
     [InlineData("https://app.example.com/cb?tenant=a&iss=x", ApplicationTypes.Web, "iss")]
@@ -96,10 +85,6 @@ public class RedirectUrisCheckTests
     public void AClient_SignedOutToAUriNamingAResponseParameter_Starts()
         => Assert.Empty(AllChecks(Bound("https://app.example.com/signed-out?state=1", ApplicationTypes.Web, postLogout: true)));
 
-    /// <summary>
-    /// Dynamic registration refuses the same redirect URI, so a client the host declares and one that registers are
-    /// held to one rule.
-    /// </summary>
     [Theory]
     [InlineData("https://app.example.com/cb?code=1", ApplicationTypes.Web)]
     [InlineData("com.example.app:/cb?error=x", ApplicationTypes.Native)]
@@ -111,10 +96,8 @@ public class RedirectUrisCheckTests
         Assert.Equal(ErrorCodes.InvalidRedirectUri, Assert.IsType<OidcError>(error).Error);
     }
 
-    /// <summary>
-    /// The same URIs serve a native app, and a web client may still redirect to https on a loopback host while it is
-    /// developed: dynamic registration refuses that one, the settings do not.
-    /// </summary>
+    // A web client may redirect to https on a loopback host while developed: registration refuses
+    // that, the settings do not.
     [Theory]
     [InlineData("http://127.0.0.1/cb", ApplicationTypes.Native)]
     [InlineData("http://[::1]:8080/cb", ApplicationTypes.Native)]
@@ -124,10 +107,8 @@ public class RedirectUrisCheckTests
     public void AClient_RedirectingWhereItsTypeMay_Starts(string uri, string applicationType)
         => Assert.Empty(AllChecks(Bound(uri, applicationType, postLogout: false)));
 
-    /// <summary>
-    /// The settings values a URL parser of a browser turns into a javascript URI, by removing a tab or a newline
-    /// anywhere and a control character in front, beside a plain relative path.
-    /// </summary>
+    // A browser's URL parser drops tabs and newlines anywhere and a leading control character, which
+    // turns such values into javascript URIs.
     public static TheoryData<string, string, bool> NotAbsoluteUris()
     {
         var data = new TheoryData<string, string, bool>();
@@ -143,11 +124,8 @@ public class RedirectUrisCheckTests
         return data;
     }
 
-    /// <summary>
-    /// RFC 6749 section 3.1.2: "The redirection endpoint URI MUST be an absolute URI". The post-logout redirect URIs
-    /// are held to it as well, since the user agent is sent to them the same way. The values arrive through the
-    /// configuration binder, the way a host's settings reach a client, which reads each of them as a relative URI.
-    /// </summary>
+    // RFC 6749 section 3.1.2 requires an absolute URI; post-logout ones are held to it, as the user
+    // agent is sent to them too. The binder reads each of these values as a relative URI.
     [Theory]
     [MemberData(nameof(NotAbsoluteUris))]
     public void AClient_RedirectingToAUriThatIsNotAbsolute_IsRefusedOnceByThisCheck(
@@ -163,9 +141,6 @@ public class RedirectUrisCheckTests
         Assert.Empty(NativeCheck(client));
     }
 
-    /// <summary>
-    /// A redirection endpoint URI written with a fragment, for each kind of client and in both lists.
-    /// </summary>
     public static TheoryData<string, string, bool> UrisWithAFragment()
     {
         var data = new TheoryData<string, string, bool>();
@@ -183,10 +158,7 @@ public class RedirectUrisCheckTests
         return data;
     }
 
-    /// <summary>
-    /// RFC 6749 section 3.1.2: "The endpoint URI MUST NOT include a fragment component". The post-logout redirect URIs
-    /// are held to it as well, as dynamic registration holds them.
-    /// </summary>
+    // RFC 6749 section 3.1.2 forbids a fragment; post-logout redirect URIs are held to it too.
     [Theory]
     [MemberData(nameof(UrisWithAFragment))]
     public void AClient_RedirectingToAUriWithAFragment_IsRefusedOnceByThisCheck(
@@ -200,11 +172,8 @@ public class RedirectUrisCheckTests
         Assert.Empty(NativeCheck(client));
     }
 
-    /// <summary>
-    /// Among every check the server runs on a tenant's settings, a client otherwise accepted is refused exactly once
-    /// for a URI that is not absolute or includes a fragment, and no check fails on it, so a tenant read from a store
-    /// is dropped with the refusal logged rather than failing the read.
-    /// </summary>
+    // A tenant read from a store with such a URI is dropped with the refusal logged, so no check may
+    // throw on it.
     [Theory]
     [MemberData(nameof(NotAbsoluteUris))]
     [MemberData(nameof(UrisWithAFragment))]
@@ -219,10 +188,6 @@ public class RedirectUrisCheckTests
         Assert.Equal(Assert.Single(Check(client)), Assert.Single(AllChecks(client)).Message);
     }
 
-    /// <summary>
-    /// Dynamic registration refuses each of the same values, read from a registration body, so a client the host
-    /// declares and one that registers are held to one rule.
-    /// </summary>
     [Theory]
     [MemberData(nameof(NotAbsoluteUris))]
     [MemberData(nameof(UrisWithAFragment))]
@@ -241,9 +206,6 @@ public class RedirectUrisCheckTests
         Assert.Equal(expected, Assert.IsType<OidcError>(error).Error);
     }
 
-    /// <summary>
-    /// The registration check of every URI member refuses a value that is not absolute as well.
-    /// </summary>
     [Theory]
     [MemberData(nameof(NotAbsoluteUris))]
     public async Task Registration_OfAUriThatIsNotAbsolute_IsRefusedAsAStoredUri(
@@ -257,11 +219,8 @@ public class RedirectUrisCheckTests
             Assert.IsType<OidcError>(await new StoredUriValidator().ValidateAsync(SingleIssuer.Tenant, context)).Error);
     }
 
-    /// <summary>
-    /// A refusal shows the value with every control, format and whitespace character but a space percent-encoded, so
-    /// a value carrying one cannot break or hide inside the logged line, whichever check refuses it and whether the
-    /// value parses as absolute or not.
-    /// </summary>
+    // Control, format and whitespace characters but a space are percent-encoded, so a value cannot
+    // break or hide inside the logged line.
     [Theory]
     [InlineData("java\tscript:alert(1)", ApplicationTypes.Web)]
     [InlineData("java\nscript:alert(1)", ApplicationTypes.Web)]
@@ -283,10 +242,6 @@ public class RedirectUrisCheckTests
         Assert.DoesNotContain(refusal, IsInvisible);
     }
 
-    /// <summary>
-    /// A value carrying nothing to encode is shown as the settings spell it, an absolute one too, not in the canonical
-    /// form the parsed URI would print.
-    /// </summary>
     [Theory]
     [InlineData("/callback")]
     [InlineData("HTTPS://App.Example.com/cb#section")]
@@ -294,10 +249,7 @@ public class RedirectUrisCheckTests
     public void ARefusal_ShowsAPlainValueAsWritten(string uri)
         => Assert.Contains($"'{uri}'", Assert.Single(Check(Bound(uri, ApplicationTypes.Web, postLogout: false))));
 
-    /// <summary>
-    /// A percent sign the value carries is encoded as well, so an encoded newline the settings spell out is not shown
-    /// the way an encoded raw newline is.
-    /// </summary>
+    // A percent sign is encoded too, so a spelled-out %0A is not shown like an encoded raw newline.
     [Fact]
     public void ARefusal_TellsAnEncodedNewlineFromARawOne()
     {
@@ -331,10 +283,8 @@ public class RedirectUrisCheckTests
         return new ClientRegistrationValidationContext(request);
     }
 
-    /// <summary>
-    /// A web client's post-logout redirect carries no authorization response, so any other scheme starts there, a
-    /// private-use one and http included, beside an https redirect URI.
-    /// </summary>
+    // A web client's post-logout redirect carries no authorization response, so any scheme that runs
+    // no script starts there.
     [Theory]
     [InlineData("https://app.example.com/cb")]
     [InlineData("myapp:/cb")]
@@ -347,10 +297,7 @@ public class RedirectUrisCheckTests
             PostLogoutRedirectUris = [new Uri(uri)],
         }));
 
-    /// <summary>
-    /// A native app redirecting to a script scheme is refused once, by this check: the native redirect rule leaves
-    /// script schemes to it.
-    /// </summary>
+    // The native redirect rule leaves script schemes to this check, so they are refused once.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -370,10 +317,6 @@ public class RedirectUrisCheckTests
         Assert.Empty(NativeCheck(client));
     }
 
-    /// <summary>
-    /// A client bound from settings naming <paramref name="uri"/> as its only redirect or post-logout redirect URI,
-    /// and otherwise passing every check: a public client whose other member names an https URI.
-    /// </summary>
     private static ClientInfo Bound(string uri, string applicationType, bool postLogout)
     {
         var member = postLogout ? nameof(ClientInfo.PostLogoutRedirectUris) : nameof(ClientInfo.RedirectUris);

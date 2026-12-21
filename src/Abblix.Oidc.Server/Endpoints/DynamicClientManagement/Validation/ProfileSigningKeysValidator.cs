@@ -38,7 +38,7 @@ public class ProfileSigningKeysValidator(
     {
         var requirements = context.SecurityProfileRequirementsAt(tenant);
         if (!requirements.RequireFapiSigningAlgorithms)
-            return null;
+            return await ValidateMlDsaAsync(tenant, context.Request);
 
         var signingKeys = await keys.GetSigningKeys(tenant).ToArrayAsync();
         bool Produces(string algorithm) => Array.Exists(signingKeys, key => signingAlgorithms.CanSign(key, algorithm));
@@ -72,6 +72,18 @@ public class ProfileSigningKeysValidator(
 
         context.Request = request;
         return null;
+    }
+
+    private async Task<OidcError?> ValidateMlDsaAsync(TenantDefinition tenant, ClientRegistrationRequest request)
+    {
+        string?[] requested = [
+            request.IdTokenSignedResponseAlg, request.UserInfoSignedResponseAlg,
+            request.AuthorizationSignedResponseAlg, request.IntrospectionSignedResponseAlg,
+        ];
+        var canIssue = await keys.MlDsaIssuanceFilterAsync(tenant, requested);
+        var unavailable = Array.Find(requested, algorithm => !canIssue(algorithm));
+        return unavailable is null ? null : ErrorFactory.InvalidClientMetadata(
+            $"No signing key of this server produces {unavailable}.");
     }
 
     /// <summary>

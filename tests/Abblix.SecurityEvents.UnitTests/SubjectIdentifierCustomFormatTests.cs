@@ -12,25 +12,13 @@ using Xunit;
 
 namespace Abblix.SecurityEvents.UnitTests;
 
-/// <summary>
-/// Covers the extension door RFC 9493 leaves open: a format outside the IANA registry is a
-/// subclass plus one converter registration, and the registration cannot rebind a name the
-/// specification already defines.
-/// </summary>
 public class SubjectIdentifierCustomFormatTests
 {
-    /// <summary>
-    /// The custom format name used across these tests. A Collision-Resistant Name, as RFC 9493
-    /// Section 3 requires of formats outside the IANA registry.
-    /// </summary>
+    // A Collision-Resistant Name, which RFC 9493 Section 3 requires of formats outside the IANA registry.
     private const string TestFormat = "urn:example:test_format";
 
-    /// <summary>
-    /// A minimal custom Identifier Format: one required member, enforced through the same
-    /// <see cref="SubjectIdentifier.RequirePresent"/> the registered formats use - this subclass
-    /// lives in another assembly, so compiling at all proves the extension door reaches the
-    /// shared guard.
-    /// </summary>
+    // In another assembly than SubjectIdentifier: compiling at all proves a custom format can call the same
+    // RequirePresent guard the registered formats use.
     private sealed class TestSubject : SubjectIdentifier
     {
         [JsonConstructor]
@@ -89,9 +77,8 @@ public class SubjectIdentifierCustomFormatTests
     [Fact]
     public void RedefiningAStandardFormat_IsRejected()
     {
-        // The specification's formats are the shared vocabulary between transmitters and
-        // receivers; a converter that quietly rebinds "email" would make two parties disagree
-        // about a document both consider valid.
+        // A converter that quietly rebinds "email" would make two parties disagree about a document both consider
+        // valid.
         Assert.Throws<ArgumentException>(
             () => new SubjectIdentifierJsonConverter(
                 new Dictionary<string, Type> { [SubjectFormats.Email] = typeof(TestSubject) }));
@@ -130,10 +117,8 @@ public class SubjectIdentifierCustomFormatTests
     [Fact]
     public void MappingWhoseTypeDeclaresADifferentFormat_IsRejectedOnRead()
     {
-        // The registration map chose the type, but the type states its own format. Left unchecked,
-        // a mapping like this would read a "urn:example:test_format" document and silently write
-        // it back as "email" - two parties would then disagree about a document both consider
-        // valid, which is what the redefinition guard exists to prevent.
+        // The map chooses the type, but the type states its own format: unchecked, a "urn:example:test_format"
+        // document would be read and silently written back as "email".
         var options = new JsonSerializerOptions
         {
             Converters =

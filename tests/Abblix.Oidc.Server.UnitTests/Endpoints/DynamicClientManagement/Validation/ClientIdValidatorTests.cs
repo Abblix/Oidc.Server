@@ -19,10 +19,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="ClientIdValidator"/> verifying client ID validation
-/// per OpenID Connect Dynamic Client Registration 1.0 specification.
-/// </summary>
 public class ClientIdValidatorTests
 {
     private readonly Mock<IClientInfoProvider> _clientInfoProvider;
@@ -47,94 +43,61 @@ public class ClientIdValidatorTests
         return new ClientRegistrationValidationContext(request);
     }
 
-    /// <summary>
-    /// Verifies validation succeeds when no client_id is specified.
-    /// Per OIDC DCR spec, client_id is optional in registration request.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithNoClientId_ShouldReturnNull()
     {
-        // Arrange
         var context = CreateContext(clientId: null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         _clientInfoProvider.Verify(p => p.FindClientAsync(It.IsAny<TenantDefinition>(), It.IsAny<string>()), Times.Never);
     }
 
-    /// <summary>
-    /// Verifies validation succeeds when client_id is empty string.
-    /// Empty string is treated as no client_id provided.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithEmptyClientId_ShouldReturnNull()
     {
-        // Arrange
         var context = CreateContext(clientId: string.Empty);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         _clientInfoProvider.Verify(p => p.FindClientAsync(It.IsAny<TenantDefinition>(), It.IsAny<string>()), Times.Never);
     }
 
-    /// <summary>
-    /// Verifies validation succeeds when client_id is whitespace.
-    /// Whitespace client ID is validated like any other string.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithWhitespaceClientId_ShouldCheckIfRegistered()
     {
-        // Arrange
         var context = CreateContext(clientId: "   ");
 
         _clientInfoProvider
             .Setup(p => p.FindClientAsync(TestTenant.Matched, "   "))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         _clientInfoProvider.Verify(p => p.FindClientAsync(TestTenant.Matched, "   "), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies validation succeeds when client_id is not yet registered.
-    /// Per OIDC DCR spec, clients can request specific client_id if available.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithUnregisteredClientId_ShouldReturnNull()
     {
-        // Arrange
         var context = CreateContext(clientId: "new-client");
 
         _clientInfoProvider
             .Setup(p => p.FindClientAsync(TestTenant.Matched, "new-client"))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         _clientInfoProvider.Verify(p => p.FindClientAsync(TestTenant.Matched, "new-client"), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies error when client_id is already registered.
-    /// Per OIDC DCR spec, duplicate client_id must be rejected.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithAlreadyRegisteredClientId_ShouldReturnInvalidClientMetadata()
     {
-        // Arrange
         var context = CreateContext(clientId: "existing-client");
 
         var existingClient = new ClientInfo("existing-client");
@@ -143,88 +106,60 @@ public class ClientIdValidatorTests
             .Setup(p => p.FindClientAsync(TestTenant.Matched, "existing-client"))
             .ReturnsAsync(existingClient);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
         Assert.Contains("already registered", result.ErrorDescription);
         Assert.Contains("existing-client", result.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies validator checks client provider for existence.
-    /// Ensures proper delegation to client info provider.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldCallClientInfoProvider()
     {
-        // Arrange
         var context = CreateContext(clientId: "test-client");
 
         _clientInfoProvider
             .Setup(p => p.FindClientAsync(TestTenant.Matched, "test-client"))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         _clientInfoProvider.Verify(p => p.FindClientAsync(TestTenant.Matched, "test-client"), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies case-sensitive client_id matching.
-    /// Client IDs are case-sensitive per OAuth 2.0 specification.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithDifferentCaseClientId_ShouldCheckExactCase()
     {
-        // Arrange
         var context = CreateContext(clientId: "TestClient");
 
         _clientInfoProvider
             .Setup(p => p.FindClientAsync(TestTenant.Matched, "TestClient"))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
         _clientInfoProvider.Verify(p => p.FindClientAsync(TestTenant.Matched, "TestClient"), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies special characters in client_id are handled.
-    /// Client IDs may contain various characters per OAuth 2.0.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithSpecialCharactersInClientId_ShouldValidate()
     {
-        // Arrange
         var context = CreateContext(clientId: "client-123_456.test");
 
         _clientInfoProvider
             .Setup(p => p.FindClientAsync(TestTenant.Matched, "client-123_456.test"))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies UUID format client_id is supported.
-    /// UUIDs are common format for client identifiers.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithUuidClientId_ShouldValidate()
     {
-        // Arrange
         var uuid = "550e8400-e29b-41d4-a716-446655440000";
         var context = CreateContext(clientId: uuid);
 
@@ -232,21 +167,14 @@ public class ClientIdValidatorTests
             .Setup(p => p.FindClientAsync(TestTenant.Matched, uuid))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies long client_id is handled.
-    /// Tests boundary conditions for client ID length.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithLongClientId_ShouldValidate()
     {
-        // Arrange
         var longClientId = new string('a', 256);
         var context = CreateContext(clientId: longClientId);
 
@@ -254,31 +182,22 @@ public class ClientIdValidatorTests
             .Setup(p => p.FindClientAsync(TestTenant.Matched, longClientId))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies single character client_id is valid.
-    /// Tests minimum length edge case.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithSingleCharacterClientId_ShouldValidate()
     {
-        // Arrange
         var context = CreateContext(clientId: "a");
 
         _clientInfoProvider
             .Setup(p => p.FindClientAsync(TestTenant.Matched, "a"))
             .ReturnsAsync(ClientAbsence.Unknown);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 }

@@ -13,12 +13,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common;
 
-/// <summary>
-/// Pins the single resource-normalization contract of <see cref="AuthorizationContext"/>: every
-/// construction path funnels the RFC 8707 resource set through the primitive constructor, which
-/// canonicalizes an empty set to <c>null</c> (an empty resource set means "no audience
-/// restriction", same as a missing one).
-/// </summary>
+// An empty resource set means no audience restriction, same as a missing one, so it becomes null.
 public class AuthorizationContextTests
 {
     [Fact]

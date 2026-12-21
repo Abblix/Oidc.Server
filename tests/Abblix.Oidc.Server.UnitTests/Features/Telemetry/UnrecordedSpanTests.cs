@@ -19,13 +19,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Telemetry;
 
-/// <summary>
-/// A span nobody records costs the host's enrichers nothing.
-/// </summary>
-/// <remarks>
-/// Whether a span is recorded is decided by every listener of the server's source in the process together, so the
-/// class runs alone: another test's listener recording everything would record this span too.
-/// </remarks>
+// Every listener of the source in the process decides together whether a span is recorded, so the class runs alone
 [Collection(nameof(UnrecordedSpanTests))]
 [CollectionDefinition(nameof(UnrecordedSpanTests), DisableParallelization = true)]
 public sealed class UnrecordedSpanTests

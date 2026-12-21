@@ -18,10 +18,6 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="SignedResponseAlgorithmsValidator"/> verifying
-/// signed response algorithm validation per OpenID Connect specifications.
-/// </summary>
 public class SignedResponseAlgorithmsValidatorTests
 {
     private readonly Mock<IJwtAlgorithmsProvider> _jwtAlgorithms;
@@ -51,11 +47,8 @@ public class SignedResponseAlgorithmsValidatorTests
         return new ClientRegistrationValidationContext(request);
     }
 
-    /// <summary>
-    /// OIDC Registration 1.0 section 2: id_token_signed_response_alg=none is allowed only for response
-    /// types that return no ID Token from the authorization endpoint - an unsigned ID Token
-    /// delivered through the browser would be modifiable in transit.
-    /// </summary>
+    // OpenID Connect Dynamic Client Registration 1.0 section 2 allows id_token_signed_response_alg=none only where no
+    // ID Token comes from the authorization endpoint, as an unsigned one could be altered in the browser
     [Fact]
     public async Task ValidateAsync_NoneIdTokenAlg_WithIdTokenResponseType_ShouldReturnError()
     {
@@ -76,10 +69,7 @@ public class SignedResponseAlgorithmsValidatorTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
     }
 
-    /// <summary>
-    /// The same none algorithm stays acceptable for the pure Authorization Code Flow, where the
-    /// ID Token is delivered from the token endpoint over TLS instead of through the browser.
-    /// </summary>
+    // In the pure code flow the ID Token comes from the token endpoint over TLS, so none is acceptable
     [Fact]
     public async Task ValidateAsync_NoneIdTokenAlg_WithCodeOnlyResponseType_ShouldReturnNull()
     {
@@ -99,9 +89,7 @@ public class SignedResponseAlgorithmsValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies validation succeeds with a supported introspection_signed_response_alg (RFC 9701).
-    /// </summary>
+    // RFC 9701 defines introspection_signed_response_alg
     [Fact]
     public async Task ValidateAsync_WithSupportedIntrospectionAlg_ShouldReturnNull()
     {
@@ -116,9 +104,6 @@ public class SignedResponseAlgorithmsValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies error when introspection_signed_response_alg is not supported (RFC 9701).
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithUnsupportedIntrospectionAlg_ShouldReturnError()
     {
@@ -135,9 +120,6 @@ public class SignedResponseAlgorithmsValidatorTests
         Assert.Contains(ClientRegistrationRequest.Parameters.IntrospectionSignedResponseAlg, result.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies validation succeeds with a supported JARM authorization_signed_response_alg (JARM section 3).
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithSupportedAuthorizationAlg_ShouldReturnNull()
     {
@@ -152,9 +134,6 @@ public class SignedResponseAlgorithmsValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies error when the JARM authorization_signed_response_alg is not supported.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithUnsupportedAuthorizationAlg_ShouldReturnError()
     {
@@ -171,10 +150,7 @@ public class SignedResponseAlgorithmsValidatorTests
         Assert.Contains(ClientRegistrationRequest.Parameters.AuthorizationSignedResponseAlg, result.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies the JARM authorization response cannot be signed with <c>none</c> (JARM section 3 forbids it),
-    /// even when the server otherwise advertises <c>none</c> (e.g. for unsigned UserInfo).
-    /// </summary>
+    // JARM section 3 forbids none for the authorization response, even when the server advertises it for UserInfo
     [Fact]
     public async Task ValidateAsync_WithNoneForAuthorizationAlg_ShouldReturnError()
     {
@@ -191,120 +167,80 @@ public class SignedResponseAlgorithmsValidatorTests
         Assert.Contains(ClientRegistrationRequest.Parameters.AuthorizationSignedResponseAlg, result.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies validation succeeds when no signed response algorithms specified.
-    /// Per OIDC DCR, response signing algorithm parameters are optional.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithNoAlgorithms_ShouldReturnNull()
     {
-        // Arrange
         var context = CreateContext();
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies validation succeeds with supported ID token signed response algorithm.
-    /// Per OIDC Core, id_token_signed_response_alg must be from supported algorithms.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithSupportedIdTokenAlg_ShouldReturnNull()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([SigningAlgorithms.RS256, SigningAlgorithms.ES256]);
 
         var context = CreateContext(idTokenSignedResponseAlg: SigningAlgorithms.RS256);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies error when ID token signed response algorithm not supported.
-    /// Per OIDC Core, only advertised algorithms are allowed.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithUnsupportedIdTokenAlg_ShouldReturnError()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([SigningAlgorithms.RS256]);
 
         var context = CreateContext(idTokenSignedResponseAlg: SigningAlgorithms.ES512);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
         Assert.Contains(ClientRegistrationRequest.Parameters.IdTokenSignedResponseAlg, result.ErrorDescription);
         Assert.Contains("not supported", result.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies validation succeeds with supported UserInfo signed response algorithm.
-    /// Per OIDC Core, userinfo_signed_response_alg must be from supported algorithms.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithSupportedUserInfoAlg_ShouldReturnNull()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([SigningAlgorithms.RS256, SigningAlgorithms.ES256]);
 
         var context = CreateContext(userInfoSignedResponseAlg: SigningAlgorithms.ES256);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies error when UserInfo signed response algorithm not supported.
-    /// Per OIDC Core, only provider-supported algorithms allowed.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithUnsupportedUserInfoAlg_ShouldReturnError()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([SigningAlgorithms.RS256]);
 
         var context = CreateContext(userInfoSignedResponseAlg: SigningAlgorithms.PS384);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
         Assert.Contains(ClientRegistrationRequest.Parameters.UserInfoSignedResponseAlg, result.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies validation succeeds with both supported algorithms.
-    /// Multiple response signing algorithms can be specified simultaneously.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithBothSupportedAlgorithms_ShouldReturnNull()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([SigningAlgorithms.RS256, SigningAlgorithms.ES256]);
@@ -313,67 +249,47 @@ public class SignedResponseAlgorithmsValidatorTests
             idTokenSignedResponseAlg: SigningAlgorithms.RS256,
             userInfoSignedResponseAlg: SigningAlgorithms.ES256);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies error stops at first unsupported algorithm.
-    /// Validation should fail fast on first error (ID token checked first).
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithIdTokenAlgUnsupported_ShouldReturnErrorForIdToken()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([SigningAlgorithms.ES256]);
 
         var context = CreateContext(
-            idTokenSignedResponseAlg: SigningAlgorithms.RS256, // Unsupported - should fail here
+            idTokenSignedResponseAlg: SigningAlgorithms.RS256,
             userInfoSignedResponseAlg: SigningAlgorithms.ES256);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Contains(ClientRegistrationRequest.Parameters.IdTokenSignedResponseAlg, result.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies algorithm comparison is case-sensitive.
-    /// Per OAuth 2.0 and JOSE, algorithm names are case-sensitive.
-    /// </summary>
+    // JOSE algorithm names are case-sensitive
     [Fact]
     public async Task ValidateAsync_WithDifferentCase_ShouldReturnError()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns(["RS256"]);
 
-        var context = CreateContext(idTokenSignedResponseAlg: "rs256"); // Different case
+        var context = CreateContext(idTokenSignedResponseAlg: "rs256");
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
     }
 
-    /// <summary>
-    /// Verifies validation with multiple supported algorithms.
-    /// Provider may support multiple signing algorithms for responses.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithMultipleSupportedAlgs_ShouldValidateCorrectly()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([
@@ -392,107 +308,72 @@ public class SignedResponseAlgorithmsValidatorTests
             idTokenSignedResponseAlg: SigningAlgorithms.PS512,
             userInfoSignedResponseAlg: SigningAlgorithms.ES384);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies validation with custom/unknown algorithm.
-    /// Only JOSE standard or provider-specific advertised algorithms allowed.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithCustomAlgorithm_ShouldReturnError()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([SigningAlgorithms.RS256]);
 
         var context = CreateContext(idTokenSignedResponseAlg: "custom-signing-alg");
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
     }
 
-    /// <summary>
-    /// Verifies validator checks provider's supported response algorithms.
-    /// Ensures proper delegation to JWT creator.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldCheckJwtCreatorAlgorithms()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([SigningAlgorithms.RS256]);
 
         var context = CreateContext(idTokenSignedResponseAlg: SigningAlgorithms.RS256);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         _jwtAlgorithms.Verify(c => c.SignedResponseAlgorithmsSupported, Times.Once);
     }
 
-    /// <summary>
-    /// Verifies validation succeeds with none algorithm for UserInfo.
-    /// Per OIDC Core, unsigned UserInfo responses may be supported.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithNoneAlgorithmForUserInfo_ShouldValidate()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([SigningAlgorithms.None, SigningAlgorithms.RS256]);
 
         var context = CreateContext(userInfoSignedResponseAlg: SigningAlgorithms.None);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Verifies error when none algorithm not explicitly supported.
-    /// Provider must explicitly advertise \"none\" if accepting unsigned responses.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithNoneAlgNotSupported_ShouldReturnError()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([SigningAlgorithms.RS256]);
 
         var context = CreateContext(idTokenSignedResponseAlg: SigningAlgorithms.None);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
     }
 
-    /// <summary>
-    /// Verifies validation with same algorithm for both parameters.
-    /// Client may use same algorithm for ID token and UserInfo responses.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithSameAlgForBoth_ShouldReturnNull()
     {
-        // Arrange
         _jwtAlgorithms
             .Setup(c => c.SignedResponseAlgorithmsSupported)
             .Returns([SigningAlgorithms.RS256]);
@@ -501,10 +382,8 @@ public class SignedResponseAlgorithmsValidatorTests
             idTokenSignedResponseAlg: SigningAlgorithms.RS256,
             userInfoSignedResponseAlg: SigningAlgorithms.RS256);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        // Assert
         Assert.Null(result);
     }
 }

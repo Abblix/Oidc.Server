@@ -14,15 +14,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Xunit;
 
-/// <summary>
-/// Unit tests for the ArrayConverter&lt;TElement, TConverter&gt; class.
-/// These tests cover the serialization and deserialization of arrays using a custom JSON converter for individual elements.
-/// </summary>
 public class ArrayConverterTests
 {
-    /// <summary>
-    /// A custom JSON converter for string elements used for testing the ArrayConverter.
-    /// </summary>
     private sealed class CustomElementConverter : JsonConverter<string>
     {
         public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -32,10 +25,6 @@ public class ArrayConverterTests
             => writer.WriteStringValue(value);
     }
 
-    /// <summary>
-    /// Tests the deserialization of a null JSON token.
-    /// Ensures that the converter returns null when the JSON token is null.
-    /// </summary>
     [Fact]
     public void Read_NullToken_ReturnsNull()
     {
@@ -49,10 +38,6 @@ public class ArrayConverterTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// Tests the deserialization of an empty JSON array.
-    /// Ensures that the converter returns an empty array when the JSON array is empty.
-    /// </summary>
     [Fact]
     public void Read_EmptyArray_ReturnsEmptyArray()
     {
@@ -66,10 +51,6 @@ public class ArrayConverterTests
         Assert.Empty(result);
     }
 
-    /// <summary>
-    /// Tests the deserialization of a JSON array with string elements.
-    /// Ensures that the converter returns an array with the correct elements.
-    /// </summary>
     [Fact]
     public void Read_ArrayWithElements_ReturnsArray()
     {
@@ -83,10 +64,6 @@ public class ArrayConverterTests
         Assert.Equal(new[] { "one", "two", "three" }, result);
     }
 
-    /// <summary>
-    /// Tests the serialization of a null array.
-    /// Ensures that the converter writes null to the JSON output when the array is null.
-    /// </summary>
     [Fact]
     public void Write_NullValue_WritesNull()
     {
@@ -102,10 +79,6 @@ public class ArrayConverterTests
         Assert.Equal("null", json);
     }
 
-    /// <summary>
-    /// Tests the serialization of an empty array.
-    /// Ensures that the converter writes an empty JSON array when the array is empty.
-    /// </summary>
     [Fact]
     public void Write_EmptyArray_WritesEmptyArray()
     {
@@ -121,10 +94,6 @@ public class ArrayConverterTests
         Assert.Equal("[]", json);
     }
 
-    /// <summary>
-    /// Tests the serialization of an array with string elements.
-    /// Ensures that the converter writes the correct JSON array when the array contains elements.
-    /// </summary>
     [Fact]
     public void Write_ArrayWithElements_WritesArray()
     {
@@ -209,10 +178,6 @@ public class ArrayConverterTests
         }
     }
 
-    /// <summary>
-    /// Verifies that Read accepts JSON Number tokens by delegating to the inner converter.
-    /// Regression coverage for the previous string-only invariant.
-    /// </summary>
     [Fact]
     public void Read_ArrayOfNumbers_ReturnsIntArray()
     {
@@ -226,9 +191,6 @@ public class ArrayConverterTests
         Assert.Equal(new[] { 1, 2, 3 }, result);
     }
 
-    /// <summary>
-    /// Verifies that Read accepts JSON True / False tokens by delegating to the inner converter.
-    /// </summary>
     [Fact]
     public void Read_ArrayOfBooleans_ReturnsBoolArray()
     {
@@ -242,9 +204,6 @@ public class ArrayConverterTests
         Assert.Equal(new[] { true, false, true }, result);
     }
 
-    /// <summary>
-    /// Verifies that Read accepts JSON object tokens, advancing the reader past the matching EndObject.
-    /// </summary>
     [Fact]
     public void Read_ArrayOfObjects_ReturnsObjectArray()
     {
@@ -258,9 +217,6 @@ public class ArrayConverterTests
         Assert.Equal(new[] { new Point(1, 2), new Point(3, 4) }, result);
     }
 
-    /// <summary>
-    /// Verifies that Read accepts JSON array tokens (nested arrays), advancing the reader past the matching EndArray.
-    /// </summary>
     [Fact]
     public void Read_ArrayOfArrays_ReturnsNestedArrays()
     {
@@ -277,11 +233,8 @@ public class ArrayConverterTests
         Assert.Equal(new[] { 3, 4, 5 }, result[1]);
     }
 
-    /// <summary>
-    /// JSON null inside the array yields default(TElement) for an unconstrained value-type element,
-    /// without invoking the inner converter. For int that is 0, since C# does not lift unconstrained
-    /// generic T to Nullable T even with a T? annotation.
-    /// </summary>
+    // For int a null element reads as 0: C# does not lift an unconstrained generic T to Nullable even with a T?
+    // annotation.
     [Fact]
     public void Read_ArrayWithNullElement_ReturnsDefaultForValueType()
     {
@@ -296,9 +249,6 @@ public class ArrayConverterTests
         Assert.Equal(new[] { 1, 0, 2 }, result);
     }
 
-    /// <summary>
-    /// JSON null inside the array yields null for a reference-type element, without invoking the inner converter.
-    /// </summary>
     [Fact]
     public void Read_ArrayWithNullElement_ReturnsNullForReferenceType()
     {
@@ -316,10 +266,6 @@ public class ArrayConverterTests
         Assert.Equal("b", result[2]);
     }
 
-    /// <summary>
-    /// Verifies Write/Read round-trip for an int array using the IntElementConverter.
-    /// Locks in the symmetry contract so a future regression on either side fails the test.
-    /// </summary>
     [Fact]
     public void RoundTrip_IntArray_ProducesEqualArray()
     {
@@ -341,9 +287,6 @@ public class ArrayConverterTests
         Assert.Equal(original, roundTripped);
     }
 
-    /// <summary>
-    /// Verifies Write/Read round-trip for an array of complex objects.
-    /// </summary>
     [Fact]
     public void RoundTrip_ObjectArray_ProducesEqualArray()
     {

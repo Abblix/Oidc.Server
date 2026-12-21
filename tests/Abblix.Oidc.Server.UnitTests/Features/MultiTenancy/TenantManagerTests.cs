@@ -27,17 +27,11 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.MultiTenancy;
 
-/// <remarks>
-/// The manager refuses a tenant beyond the license's issuer limit, and several tests here hold up to three tenants, so
-/// they run under a license for three issuers, in the collection that owns the checker's process-wide state.
-/// </remarks>
+// The license caps issuers and tests here hold up to three tenants, so the class runs under a license for three,
+// in the collection that owns the license checker's process-wide state
 [Collection(nameof(LicenseEnforcementTests))]
 public sealed class TenantManagerTests : IDisposable
 {
-    /// <summary>
-    /// A store of tenants in memory that writes only while the version a change names is the one it holds, and can
-    /// be told to lose the race to another instance once.
-    /// </summary>
     private sealed class MemoryStore : ITenantStore, ITenantStoreWriter
     {
         private readonly Dictionary<string, StoredTenant> _tenants = new(StringComparer.Ordinal);
@@ -46,19 +40,14 @@ public sealed class TenantManagerTests : IDisposable
         private int _listings;
         private TaskCompletionSource? _holdNext;
 
-        /// <summary>Whether the next write finds the store changed by another instance since it was read.</summary>
         public bool ChangedMeanwhile { get; set; }
 
-        /// <summary>Held back until released, every listing waits on it while it is set.</summary>
         public TaskCompletionSource? Hold { get; set; }
 
-        /// <summary>How many of the next listings fail, as a store that does not answer.</summary>
         public int FailingListings { get; set; }
 
-        /// <summary>Has the next listing alone wait for <paramref name="hold"/>.</summary>
         public void HoldNextListing(TaskCompletionSource hold) => Volatile.Write(ref _holdNext, hold);
 
-        /// <summary>Run once a write has landed, as what happens to the caller meanwhile.</summary>
         public Action? AfterWrite { get; set; }
 
         public int Listings => Volatile.Read(ref _listings);
@@ -160,10 +149,6 @@ public sealed class TenantManagerTests : IDisposable
             ? refusal.Reason
             : throw new Xunit.Sdk.XunitException(result.ToString());
 
-    /// <summary>
-    /// A tenant whose issuer would hold another tenant's path under its own is refused when created after it, as the
-    /// inner tenant is when created after the outer one.
-    /// </summary>
     [Fact]
     public async Task ATenantAboveAnExistingOnesPath_IsRefused()
     {
@@ -174,10 +159,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Equal(TenantChangeRefusalReason.Invalid, Refused(outer));
     }
 
-    /// <summary>
-    /// A tenant created through the manager is stored under a generation of its own and served at once, without
-    /// waiting for the next reading of the store.
-    /// </summary>
     [Fact]
     public async Task ACreatedTenant_IsStoredUnderAGenerationOfItsOwn_AndServedAtOnce()
     {
@@ -190,9 +171,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Equal(created.Tenant.Generation, (await _catalog.FindByIdAsync("acme", Ct))?.Generation);
     }
 
-    /// <summary>
-    /// A tenant created again under the id of one removed is a new creation, under a generation of its own.
-    /// </summary>
     [Fact]
     public async Task ATenantCreatedAgain_HasANewGeneration()
     {
@@ -204,9 +182,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.NotEqual(first.Tenant.Generation, second.Tenant.Generation);
     }
 
-    /// <summary>
-    /// A tenant the startup checks would refuse is refused and not stored.
-    /// </summary>
     [Fact]
     public async Task ATenantTheChecksRefuse_IsNotStored()
     {
@@ -218,10 +193,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Single(_store.Tenants);
     }
 
-    /// <summary>
-    /// A change refused for a conflict with another tenant tells the caller what the check says to one party, which
-    /// names neither tenant, and the host's log names both.
-    /// </summary>
     [Theory]
     [InlineData("https://auth.example.com/tenants/x", "https://auth.example.com/tenants/x")]
     [InlineData("https://auth.example.com/tenants/x", "https://auth.example.com/tenants/x/eu")]
@@ -246,10 +217,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Contains("globex", logged.Text, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A conflict a host's own check finds, which says nothing for one party alone, is told to the caller without the
-    /// other tenant either.
-    /// </summary>
     [Fact]
     public async Task AConflictAHostsCheckFinds_IsRefusedWithoutNamingTheOtherTenant()
     {
@@ -271,9 +238,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Single(logger.Entries, entry => entry.EventId == ConflictToldWithoutTheOthers);
     }
 
-    /// <summary>
-    /// A refusal of the changed tenant alone is told to the caller as the check gave it, and logs no conflict.
-    /// </summary>
     [Fact]
     public async Task ARefusalOfTheChangedTenantAlone_IsToldAsTheCheckGaveIt()
     {
@@ -293,7 +257,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.DoesNotContain(logger.Entries, entry => entry.EventId == ConflictToldWithoutTheOthers);
     }
 
-    // The event a refusal told without the other tenants of a conflict is logged under
     private const int ConflictToldWithoutTheOthers = 10721;
 
     private TenantManager ManagerLoggingTo(RecordingLogger logger, params ITenantsCheck[] hostsChecks)
@@ -305,9 +268,6 @@ public sealed class TenantManagerTests : IDisposable
             Options.Create(new OidcOptions()),
             _store);
 
-    /// <summary>
-    /// Keeps the event id and the text of every entry logged.
-    /// </summary>
     private sealed class RecordingLogger : ILogger<TenantManager>
     {
         public System.Collections.Concurrent.ConcurrentQueue<(int EventId, string Text)> Entries { get; } = new();
@@ -322,10 +282,6 @@ public sealed class TenantManagerTests : IDisposable
             => Entries.Enqueue((eventId.Id, formatter(state, exception)));
     }
 
-    /// <summary>
-    /// A tenant whose issuer the checks refuse on its own, as one whose path holds an empty segment, is refused and
-    /// not stored, and the same tenant at an issuer without one is stored.
-    /// </summary>
     [Fact]
     public async Task ATenantAtAnIssuerTheChecksRefuse_IsNotStored()
     {
@@ -337,10 +293,6 @@ public sealed class TenantManagerTests : IDisposable
         Stored(await _manager.CreateAsync(Tenant("acme", "https://auth.example.com/t1"), Ct));
     }
 
-    /// <summary>
-    /// A tenant under an id the store holds already is refused as such, whatever else is wrong with it, whether the
-    /// manager finds it or the store does.
-    /// </summary>
     [Fact]
     public async Task ATenantUnderAnIdHeldAlready_IsRefused()
     {
@@ -356,10 +308,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Equal(TenantChangeRefusalReason.AlreadyExists, Refused(lost));
     }
 
-    /// <summary>
-    /// A changed tenant keeps its generation and is served changed at once; a change naming a version the store no
-    /// longer holds is refused as a conflict, and one of a tenant the store does not hold as not found.
-    /// </summary>
     [Fact]
     public async Task AChange_KeepsTheGeneration_AndNamesTheVersionItWasReadAt()
     {
@@ -376,9 +324,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Equal(TenantChangeRefusalReason.NotFound, Refused(missing));
     }
 
-    /// <summary>
-    /// A change another instance overtakes between the read and the write is refused as a conflict.
-    /// </summary>
     [Fact]
     public async Task AChangeOvertakenByAnotherInstance_IsAConflict()
     {
@@ -394,9 +339,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Equal(TenantChangeRefusalReason.Conflict, Refused(removalOvertaken));
     }
 
-    /// <summary>
-    /// A removed tenant is no longer served at once.
-    /// </summary>
     [Fact]
     public async Task ARemovedTenant_IsNoLongerServed()
     {
@@ -408,9 +350,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Empty(_store.Tenants);
     }
 
-    /// <summary>
-    /// A refusal the checks hold against another tenant the store holds already does not stop an unrelated change.
-    /// </summary>
     [Fact]
     public async Task ARefusalOfAnotherTenant_DoesNotStopAChange()
     {
@@ -422,10 +361,7 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Equal("initech", created.Tenant.Id);
     }
 
-    /// <summary>
-    /// A change is in the store once written, so a caller giving up afterwards is told it was made rather than led
-    /// to retry it, and this instance serves it all the same.
-    /// </summary>
+    // A written change is in the store, so reporting anything else would lead the caller to retry it
     [Fact]
     public async Task ACallerGivingUpAfterTheWrite_IsToldTheChangeWasMade()
     {
@@ -437,10 +373,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Equal(created.Tenant.Generation, (await _catalog.FindByIdAsync("acme", Ct))?.Generation);
     }
 
-    /// <summary>
-    /// A reading that fails after the change was written does not undo the change, so the caller is told it was
-    /// made, and the catalog's next reading serves it.
-    /// </summary>
     [Fact]
     public async Task AReadingThatFailsAfterTheWrite_IsToldTheChangeWasMade()
     {
@@ -467,10 +399,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.NotNull(await _catalog.FindByIdAsync("acme", Ct));
     }
 
-    /// <summary>
-    /// A reading after the write that does not end holds neither the caller, who is told the change was made once
-    /// it stops waiting, nor the next change of the instance, which lists the store for itself.
-    /// </summary>
     [Fact]
     public async Task AReadingThatDoesNotEnd_HoldsNeitherTheCallerNorTheNextChange()
     {
@@ -490,11 +418,7 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Equal(2, _store.Tenants.Count);
     }
 
-    /// <summary>
-    /// Two changes made on one instance at once are made one after the other, so the second is judged against what
-    /// the first left: a tenant moved to an address and another created there at the same moment do not both land
-    /// and leave the address to neither.
-    /// </summary>
+    // Run side by side, a move to an address and a creation there would both land and leave the address to neither
     [Fact]
     public async Task TwoChangesAtOnce_AreMadeOneAfterTheOther()
     {
@@ -518,9 +442,6 @@ public sealed class TenantManagerTests : IDisposable
                                          && refusal.Reason == TenantChangeRefusalReason.Invalid);
     }
 
-    /// <summary>
-    /// The checks a host adds are asked of each change, as the catalog asks them of each reading.
-    /// </summary>
     [Fact]
     public async Task AHostsOwnCheck_IsAskedOfAChange()
     {
@@ -544,9 +465,6 @@ public sealed class TenantManagerTests : IDisposable
         Assert.Empty(_store.Tenants);
     }
 
-    /// <summary>
-    /// A store without a writer cannot be changed through the manager, and says why.
-    /// </summary>
     [Fact]
     public async Task AStoreWithoutAWriter_IsRefused()
     {
@@ -561,10 +479,6 @@ public sealed class TenantManagerTests : IDisposable
             () => manager.CreateAsync(Tenant("acme", "https://acme.example.com"), Ct));
     }
 
-    /// <summary>
-    /// A tenant whose id could spell another tenant's data is refused and not stored, even when the host has
-    /// replaced every check of the tenant list.
-    /// </summary>
     [Theory]
     [InlineData("acme:eu")]
     [InlineData("acme~eu")]

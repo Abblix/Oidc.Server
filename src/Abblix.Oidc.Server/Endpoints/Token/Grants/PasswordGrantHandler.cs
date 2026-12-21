@@ -55,8 +55,7 @@ public class PasswordGrantHandler(
     /// <param name="cancellationToken">Abandons the operation when the caller stops waiting.</param>
     public Task<Result<AuthorizedGrant, OidcError>> AuthorizeAsync(TenantDefinition tenant, TokenRequest request, ClientInfo clientInfo, IClientInfoProvider clients, CancellationToken cancellationToken)
     {
-        // RFC 6749 section 5.2: a missing required parameter is the caller's protocol error (invalid_request),
-        // not a server fault - the previous throw-on-access surfaced it as HTTP 500.
+        // RFC 6749 section 5.2: a missing required parameter is invalid_request, not a server fault.
         if (!request.UserName.HasValue())
         {
             return Task.FromResult<Result<AuthorizedGrant, OidcError>>(
@@ -69,18 +68,14 @@ public class PasswordGrantHandler(
                 ErrorFactory.MissingParameter(TokenRequest.Parameters.Password));
         }
 
-        // Extract relevant details from the request and prepare the authorization context.
         var userName = request.UserName;
         var password = request.Password;
         var scope = request.Scope;
 
-        // password is a direct grant: the token request itself IS the authorization, so the
-        // RFC 8707 resource indicators are the authorized audience and are passed to the context
-        // so they reach the issued token's aud claim. The resource validator has already rejected
-        // any unregistered target with invalid_target before this handler runs.
+        // A direct grant: the token request is the authorization, so its RFC 8707 resources, already validated, are
+        // the audience.
         var context = new AuthorizationContext(clientInfo.ClientId, scope, null, request.Resources);
 
-        // Delegate the actual user credential validation and authentication to the custom authenticator.
         return userCredentialsAuthenticator.ValidateAsync(tenant, userName, password, context);
     }
 }

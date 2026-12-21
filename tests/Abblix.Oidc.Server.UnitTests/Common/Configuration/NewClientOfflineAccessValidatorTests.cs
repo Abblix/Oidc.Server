@@ -12,9 +12,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// The offline access the host grants new clients starts the host only when the enumeration defines it.
-/// </summary>
 public class NewClientOfflineAccessValidatorTests
 {
     [Theory]

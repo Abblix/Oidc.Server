@@ -24,6 +24,7 @@ internal static class ValidationServiceCollectionExtensions
         services.TryAddSingleton<IJsonWebTokenValidator, JsonWebTokenValidator>();
         services.TryAddSingleton<JwsValidation>();
         services.TryAddSingleton<JwsHeaderChain>();
+        services.TryAddSingleton<JwsAlgorithmValidator>();
         services.TryAddSingleton<JwtClaimsChain>();
         services.TryAddSingleton<JwePlaintextValidation>();
         services.TryAddSingleton<JweValidation>();

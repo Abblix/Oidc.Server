@@ -46,15 +46,11 @@ internal sealed class Pbes2KeyEncryptor(string algorithm) : IKeyManagementAlgori
 	// RFC 7518 section 4.8.1.2: "A minimum iteration count of 1000 is RECOMMENDED" - enforced on inbound tokens.
 	private const int MinIterationCount = 1000;
 
-	// Hard upper bound on the inbound iteration count: 'p2c' is attacker-controlled, and without a cap a
-	// single crafted token demands an arbitrary amount of PBKDF2 work before any authentication of the
-	// token (the CVE-2022-36083 class of denial of service). 10,000 is the remediation consensus across
-	// JOSE implementations; a legitimate producer has no reason to exceed it, because for PBES2 in JOSE
-	// the primary security control is the entropy of the password, not the iteration count.
+	// 'p2c' is attacker-controlled: uncapped, one token demands arbitrary PBKDF2 work (CVE-2022-36083). JOSE libraries
+	// settled on 10,000; PBES2's security rests on the password's entropy, so no producer needs more.
 	private const int MaxIterationCount = 10_000;
 
-	// The outbound iteration count: the largest common power of two under the post-advisory inbound caps
-	// of the JOSE ecosystem (10,000 here and elsewhere), so tokens this library produces decrypt anywhere.
+	// The largest common power of two under JOSE inbound caps, so tokens this library produces decrypt anywhere.
 	private const int DefaultIterationCount = 8192;
 
 	/// <inheritdoc />

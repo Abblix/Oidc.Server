@@ -17,10 +17,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.Validation;
 
-/// <summary>
-/// Pins the display values OpenID Connect Core 1.0, section 3.1.2.1, defines as accepted, and any other refused as an
-/// invalid request.
-/// </summary>
+// OpenID Connect Core 1.0 section 3.1.2.1 defines the accepted display values.
 public class DisplayValidatorTests
 {
     private static AuthorizationValidationContext ContextWith(string? display) => new(new AuthorizationRequest

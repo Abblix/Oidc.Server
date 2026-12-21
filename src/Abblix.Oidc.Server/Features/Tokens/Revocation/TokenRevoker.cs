@@ -61,12 +61,8 @@ public partial class TokenRevoker(
         var now = clock.GetUtcNow();
         var cutoff = before ?? now;
 
-        // The record must outlive every token the cutoff refuses, and the two ends of that are different
-        // questions. A cutoff in the past still has to cover the tokens alive today, so retention is
-        // measured from now rather than from it. A cutoff in the future is not covered by now at all - it
-        // refuses tokens the retention window would already have dropped the record for - so the later of
-        // the two anchors it. Without that, a cutoff further ahead than the retention window is a revocation
-        // that quietly stops applying before it starts.
+        // Retention counts from the later of now and the cutoff: a past cutoff covers live tokens, and a future one
+        // would otherwise lose its record before it applies.
         var expiresAt = (cutoff > now ? cutoff : now) + options.Value.RevocationCutoffRetention;
 
         LogCutoffRecorded(scope, cutoff, expiresAt);

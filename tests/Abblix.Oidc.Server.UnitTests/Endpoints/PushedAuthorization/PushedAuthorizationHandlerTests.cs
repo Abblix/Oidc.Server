@@ -29,11 +29,8 @@ using Abblix.Oidc.Server.Common;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.PushedAuthorization;
 
-/// <summary>
-/// RFC 9126 section 2.1: request_uri "MUST NOT be provided" in a pushed request. Strict request object processing
-/// (RFC 9101 section 6.3, which FAPI 2.0 mandates) rebuilds the request from the request object alone, so the
-/// request_uri a client sent beside it must still reach the validator that refuses it.
-/// </summary>
+// RFC 9126 section 2.1: request_uri "MUST NOT be provided" in a pushed request. Strict request object
+// processing (RFC 9101 section 6.3) drops it on rebuild, yet it must still reach the validator refusing it.
 public class PushedAuthorizationHandlerTests
 {
     private static readonly Uri SentRequestUri = new("https://client.example.com/request.jwt");
@@ -51,12 +48,8 @@ public class PushedAuthorizationHandlerTests
         return authenticator.Object;
     }
 
-    /// <summary>
-    /// RFC 9126 section 2.1: "The authorization server MUST process the request as follows: 1. Authenticate the client
-    /// in the same way as at the token endpoint". The client is authenticated before the request object is read, so
-    /// one that does not authenticate is refused with invalid_client and its object is never read, nor is one sent by
-    /// another client than the one the request names.
-    /// </summary>
+    // RFC 9126 section 2.1: the client is authenticated "in the same way as at the token endpoint", here before
+    // the request object is read.
     [Theory]
     [InlineData(false, TestConstants.DefaultClientId, ErrorCodes.InvalidClient)]
     [InlineData(true, "another-client", ErrorCodes.InvalidRequest)]

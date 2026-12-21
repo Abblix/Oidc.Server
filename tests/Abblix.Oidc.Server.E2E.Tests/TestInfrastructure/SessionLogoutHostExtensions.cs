@@ -14,20 +14,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 
-/// <summary>
-/// Starts a host whose confidential client registered a back-channel logout URI, so the ID tokens it receives name
-/// their session: a revocation of that session reaches them, an exchange accepts them, and a logout they hint at
-/// needs no confirmation.
-/// </summary>
+// A registered back-channel logout URI makes the client's ID tokens carry sid, so a session revocation reaches them
+// and a logout hinting at one needs no confirmation.
 public static class SessionLogoutHostExtensions
 {
     private static readonly Uri BackChannelLogoutUri = new("https://client.example.com/back-channel-logout");
 
-    /// <summary>
-    /// A host of its own whose confidential client uses the session at logout.
-    /// </summary>
-    /// <param name="factory">The shared host the variant is built from.</param>
-    /// <param name="configure">Options the test turns on beside it, if any.</param>
     public static WebApplicationFactory<Program> WithSessionLogout(
         this WebApplicationFactory<Program> factory,
         Action<OidcOptions>? configure = null)

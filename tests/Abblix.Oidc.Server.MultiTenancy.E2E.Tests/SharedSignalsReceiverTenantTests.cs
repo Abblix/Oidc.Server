@@ -34,11 +34,7 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A Shared Signals receiver on a running multi-tenant server: a token pushed to one tenant's receiver is recorded
-/// in that tenant's replay records and not in another's, and recorded rather than refused when it comes again, as
-/// RFC 8935 has a receiver treat a repeated delivery.
-/// </summary>
+// RFC 8935 has a receiver acknowledge a repeated delivery of a token rather than refuse it.
 public sealed class SharedSignalsReceiverTenantTests
 {
     private const string Host = "https://auth.example.com";
@@ -151,9 +147,6 @@ public sealed class SharedSignalsReceiverTenantTests
         SigningKeys = [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)],
     };
 
-    /// <summary>
-    /// The host's consumer of the events its receiver accepts, accepting every one.
-    /// </summary>
     private sealed class AcceptingSink : ISecurityEventSink
     {
         public Task<DeliveryError?> ConsumeAsync(
@@ -162,9 +155,6 @@ public sealed class SharedSignalsReceiverTenantTests
             => Task.FromResult<DeliveryError?>(null);
     }
 
-    /// <summary>
-    /// The transmitter's published keys, as the receiver would resolve them.
-    /// </summary>
     private sealed class FixedKeyResolver(JsonWebKey key) : IIssuerKeyResolver
     {
         public async IAsyncEnumerable<JsonWebKey> ResolveSigningKeysAsync(

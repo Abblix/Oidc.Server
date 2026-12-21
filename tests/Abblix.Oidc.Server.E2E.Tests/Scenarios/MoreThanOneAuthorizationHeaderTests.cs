@@ -28,15 +28,8 @@ using ResponseMembers = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Para
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// A request carrying the Authorization header field more than once. RFC 9110 section 11.6.2 defines the field as
-/// <c>Authorization = credentials</c>, not a list, so section 5.3 forbids a sender to generate it twice and a
-/// recipient cannot recombine the lines into one value. RFC 6750 section 3.1 names a protected-resource request that
-/// "uses more than one method for including an access token" an invalid_request answered with 400 (RFC 9449 Figure
-/// 19 shows the Bearer and DPoP pair), and RFC 6749 section 5.2 names a request to the authorization server that
-/// "includes multiple credentials, utilizes more than one mechanism for authenticating the client" the same.
-/// Each request sends the field as separate lines, never as one joined value.
-/// </summary>
+// Authorization is not a list (RFC 9110 sections 11.6.2 and 5.3): sent twice it is invalid_request (RFC 6750
+// section 3.1, RFC 6749 section 5.2). Each request here sends separate lines, never one joined value.
 public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase(factory)
 {
     private static readonly string BasicCredentials = Convert.ToBase64String(
@@ -56,10 +49,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         Assert.Equal(ErrorCodes.InvalidRequest, JsonNode.Parse(raw)![ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// RFC 6750 section 3: a protected resource refusing a request that "does not contain an access token that enables
-    /// access" MUST include WWW-Authenticate, and the Bearer challenge carries the section 3.1 error code.
-    /// </summary>
+    // RFC 6750 section 3 requires WWW-Authenticate on the refusal, carrying the section 3.1 error code.
     private static void AssertBearerChallengeCarriesInvalidRequest(HttpResponseMessage response)
     {
         ChallengeAssert.Carries(
@@ -77,9 +67,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         return (client, discovery.UserInfoEndpoint!, tokens[TokenResponse.Parameters.AccessToken]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// RFC 9449 Figure 19: the same token under the Bearer and the DPoP scheme, and a token repeated under one scheme.
-    /// </summary>
+    // RFC 9449 Figure 19 shows the Bearer and DPoP pair.
     [Theory]
     [InlineData(TokenTypes.Bearer, TokenTypes.DPoP)]
     [InlineData(TokenTypes.Bearer, TokenTypes.Bearer)]
@@ -95,9 +83,6 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         await AssertInvalidRequestAsync(response);
     }
 
-    /// <summary>
-    /// Two lines beside a token in the body are still more than one method, and the body token is not read instead.
-    /// </summary>
     [Fact]
     public async Task UserInfo_with_two_authorization_lines_and_a_body_token_is_an_invalid_request()
     {
@@ -115,10 +100,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         await AssertInvalidRequestAsync(response);
     }
 
-    /// <summary>
-    /// An empty line is a line too: the field arrives twice whatever the first one holds, so a credential behind it is
-    /// not read as the only one, nor is a token in the body beside them.
-    /// </summary>
+    // An empty line is a line too, so a credential behind it is not read as the only one.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -153,11 +135,8 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// The two credentials joined into one line, as RFC 9110 section 5.3 lets an intermediary combine field lines, are
-    /// one value that is not credentials at all, so the request is answered 401 as carrying none. This is the
-    /// control that tells the two-line rows above apart from a host that joined the lines before the library saw them.
-    /// </summary>
+    // Control for the two-line rows: joined into one line (RFC 9110 section 5.3) the pair is no credentials, so 401,
+    // which tells them apart from a host that joined the lines before the library saw them.
     [Fact]
     public async Task UserInfo_with_two_credentials_joined_into_one_line_is_read_as_no_credentials()
     {
@@ -197,9 +176,6 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         await AssertInvalidRequestAsync(response);
     }
 
-    /// <summary>
-    /// An empty line before the Basic credentials still makes two lines, with or without the secret in the body too.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -233,10 +209,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// RFC 6749 section 3.1: an unrecognized parameter "MUST be ignored", so a form field that happens to share a name
-    /// with the host's model leaves the Authorization header where it is.
-    /// </summary>
+    // RFC 6749 section 3.1: an unrecognized parameter "MUST be ignored", even one sharing a name with the host's model.
     [Fact]
     public async Task Token_endpoint_with_one_basic_line_and_an_unrecognized_field_is_answered()
     {
@@ -258,10 +231,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// One Authorization line beside the same credentials in the body is one line, and still two methods: RFC 6749
-    /// section 2.3 says "The client MUST NOT use more than one authentication method in each request".
-    /// </summary>
+    // One line beside the same credentials in the body is still two methods (RFC 6749 section 2.3).
     [Fact]
     public async Task Token_endpoint_with_one_basic_line_and_a_body_secret_is_an_invalid_request()
     {
@@ -279,11 +249,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         await AssertInvalidRequestAsync(response);
     }
 
-    /// <summary>
-    /// Every other endpoint authenticating the client as the token endpoint does (RFC 7662 section 2.1, RFC 7009
-    /// section 2.1, RFC 9126 section 2.1, RFC 8628 section 3.2, OpenID CIBA Core section 7.1) answers the field sent
-    /// twice the same way.
-    /// </summary>
+    // These authenticate the client as the token endpoint does (RFC 7662, 7009, 9126 and 8628, OpenID CIBA Core).
     [Theory]
     [InlineData(nameof(DiscoveryDocument.IntrospectionEndpoint))]
     [InlineData(nameof(DiscoveryDocument.RevocationEndpoint))]
@@ -331,11 +297,8 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
             registered[ResponseMembers.ClientId]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// RFC 7592 section 2.1 (and 2.2, 2.3 for the update and the removal): a registration access token "not valid" is
-    /// answered "as described in the OAuth Bearer Token Usage specification", whose section 3.1 makes more than one
-    /// method an invalid_request, carried on the Bearer challenge section 3 requires.
-    /// </summary>
+    // RFC 7592 section 2.1 answers an invalid registration access token as RFC 6750 does, where section 3.1
+    // makes more than one method an invalid_request on the Bearer challenge.
     [Theory]
     [InlineData("GET")]
     [InlineData("PUT")]
@@ -405,11 +368,7 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         return response;
     }
 
-    /// <summary>
-    /// RFC 7591 section 3.2.2 answers an initial access token error "appropriate to the OAuth 2.0 token type", and
-    /// RFC 6750 section 3.1 makes more than one method an invalid_request. The lines are refused before either token
-    /// is read, so neither has to be valid.
-    /// </summary>
+    // The lines are refused before either token is read, so neither has to be valid (RFC 6750 section 3.1).
     [Fact]
     public async Task Registration_with_two_bearer_lines_is_an_invalid_request()
     {
@@ -420,9 +379,6 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         AssertBearerChallengeCarriesInvalidRequest(response);
     }
 
-    /// <summary>
-    /// One line carrying a token that is not valid is judged as the token it carries.
-    /// </summary>
     [Fact]
     public async Task Registration_with_one_bearer_line_is_judged_by_its_token()
     {

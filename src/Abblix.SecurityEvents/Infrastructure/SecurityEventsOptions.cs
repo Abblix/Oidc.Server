@@ -5,6 +5,7 @@
 // Licensed under the Apache License, Version 2.0. You may obtain a copy at
 // http://www.apache.org/licenses/LICENSE-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using Abblix.Jwt;
 using Abblix.SecurityEvents.Events;
 
@@ -83,6 +84,7 @@ public sealed class SecurityEventsOptions
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentException">The set is empty, or contains <c>none</c>.</exception>
+    [SuppressMessage("Major Code Smell", "S2365", Justification = "Configuration binding requires a property. Its getter must copy the array to protect the validated policy.")]
     public string[]? AllowedSigningAlgorithms
     {
         get => _allowedSigningAlgorithms is { } algorithms ? [.. algorithms] : null;
@@ -125,7 +127,7 @@ public sealed class SecurityEventsOptions
     /// <summary>
     /// The algorithms in force: what the host set, or the default when it set nothing.
     /// </summary>
-    internal string[] EffectiveSigningAlgorithms => _allowedSigningAlgorithms ?? [.. DefaultSigningAlgorithms];
+    internal string[] GetEffectiveSigningAlgorithms() => _allowedSigningAlgorithms ?? [.. DefaultSigningAlgorithms];
 
 
 }

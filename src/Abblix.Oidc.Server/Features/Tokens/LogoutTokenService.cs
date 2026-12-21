@@ -57,7 +57,11 @@ public partial class LogoutTokenService(
             throw new InvalidOperationException($"The client {clientInfo.ClientId} requires session id");
         }
 
-        var subjectId = subjectTypeConverter.Convert(tenant, logoutContext.SubjectId, clientInfo);
+        // Back-Channel Logout 1.0 section 2.4 asks for sub or sid, and sid alone names the session to end. A logout
+        // URI outside the sector of a pairwise client is no place for the identifier sealed under that sector.
+        var subjectId = PairwiseSectors.AdmitsLogoutSubject(clientInfo)
+            ? subjectTypeConverter.Convert(tenant, logoutContext.SubjectId, clientInfo)
+            : null;
         if (string.IsNullOrEmpty(subjectId) && string.IsNullOrEmpty(logoutContext.SessionId))
         {
             throw new InvalidOperationException(
@@ -66,13 +70,8 @@ public partial class LogoutTokenService(
 
         var issuedAt = clock.GetUtcNow();
 
-        // The logout token is a Security Event Token, so the SET envelope comes from the shared
-        // builder and its rules hold by construction: the required claims cannot be omitted and
-        // the logout order is one event statement carrying the empty object. The 'nonce' claim,
-        // which Back-Channel Logout PROHIBITS
-        // (https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken), stays out
-        // because nothing here writes it - the builder itself refuses only 'exp' and the claims
-        // its own methods manage, so the prohibition is this method's to keep, not the builder's.
+        // The SET builder enforces the required claims. Back-Channel Logout prohibits 'nonce', which the builder does
+        // not refuse, so this method must not write it.
         var builder = new SecurityEventTokenBuilder()
             .WithIssuer(logoutContext.Issuer)
             .WithAudience(clientInfo.ClientId)
@@ -94,19 +93,14 @@ public partial class LogoutTokenService(
 
         var logoutToken = builder.Build().Token;
 
-        // Where Back-Channel Logout deliberately departs from the SET default profile, each
-        // departure is one visible line on the open token model, which the builder refuses to
-        // write by design: section 2.4 registers the token's own type, and REQUIRES an expiration -
-        // for a logout order, expiry is what bounds how long a lost token still logs somebody
-        // out - where a generic SET must carry none.
+        // Back-Channel Logout 1.0 section 2.4 departs from the SET profile: its own token type and a REQUIRED exp,
+        // which bounds how long a lost token still logs somebody out.
         logoutToken.Header.Type = JsonWebTokenTypes.LogoutToken;
         logoutToken.Payload.NotBefore = issuedAt;
         logoutToken.Payload.ExpiresAt = issuedAt + logoutOptions.LogoutTokenExpiresIn;
 
-        // Back-Channel Logout 1.0 Section 2.4 signs the logout token with the same keys as the
-        // ID Token, so the algorithm follows the client's ID Token registration unless the host
-        // set the explicit per-client override; ResolveSigningAlgorithm owns the one value that
-        // cannot be inherited.
+        // Section 2.4 signs with the ID Token's keys, so the algorithm follows that registration unless overridden per
+        // client.
         logoutToken.Header.Algorithm = ResolveSigningAlgorithm(clientInfo);
 
         LogTokenPrepared(logoutToken.Payload.JwtId, clientInfo.ClientId);

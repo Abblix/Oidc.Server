@@ -28,11 +28,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DPoP;
 
-/// <summary>
-/// Tests for <see cref="ProofValidator"/> covering RFC 9449 section 4.2 / section 4.3 structural,
-/// algorithmic and claim-binding validation. Replay-cache and DPoP-Nonce checks are out
-/// of scope here and land in the next slice.
-/// </summary>
 public class ProofValidatorTests
 {
     private const string DefaultHttpMethod = "POST";
@@ -101,8 +96,6 @@ public class ProofValidatorTests
     [Fact]
     public async Task ValidateAsync_HtuWithDefaultPortInRequest_PassesAfterCanonicalisation()
     {
-        // Proof carries htu without port; request URI includes the default :443.
-        // Both must canonicalize to the same form.
         _requestInfo.SetupGet(p => p.RequestUri).Returns(new Uri("https://auth.example.com:443/token"));
         var builder = new DPoPProofBuilder(_time.GetUtcNow());
         var proof = builder.Build();
@@ -112,18 +105,8 @@ public class ProofValidatorTests
         Assert.True(result.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// RFC 9449 section 7.1: a request must carry at most one DPoP header. ASP.NET Core's string
-    /// FromHeader binder joins repeated header values with a comma - the proof string
-    /// arrives at the validator looking like "&lt;jwt1&gt;,&lt;jwt2&gt;". Because JWS
-    /// compact serialization (RFC 7515 section 3.1) uses only base64url + '.', a comma is
-    /// unambiguous evidence of HTTP-level concatenation. The validator must reject before
-    /// the downstream JsonWebTokenValidator sees a string with 5 dot-separated parts,
-    /// which would route to the JWE branch and crash with "ResolveTokenDecryptionKeys is
-    /// expected to be not null". Caught 2026-05-14 against OIDF FAPI 2.0 DPoP-negative
-    /// "AddMultipleDpopHeaderForResourceEndpointRequest" sub-test (the multi-DPoP-header
-    /// scenario produced exactly this 500-instead-of-401 outcome at /connect/userinfo).
-    /// </summary>
+    // RFC 9449 section 4.3 allows one DPoP header. ASP.NET Core joins repeats with a comma, never part of a compact
+    // JWS, and the joined string would otherwise be parsed as a JWE
     [Fact]
     public async Task ValidateAsync_MultipleDpopHeaderValues_ReturnsMalformed()
     {
@@ -167,11 +150,7 @@ public class ProofValidatorTests
         Assert.Equal(ProofErrorReasons.InvalidAlgorithm, error.Reason);
     }
 
-    /// <summary>
-    /// FAPI 2.0 section 5.4.1, "when creating or processing JWTs", and FAPI 1.0 Part 2 section 8.6: a proof is held to
-    /// the algorithms of the profile it is judged under as well as to DPoP's own list. ES384 is on DPoP's list and on
-    /// neither profile's, so it is refused under both and only reaches the signature check under no profile.
-    /// </summary>
+    // FAPI 2.0 section 5.4.1 and FAPI 1.0 Part 2 section 8.6 bound proofs too; ES384 is DPoP's but neither profile's
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, SigningAlgorithms.ES384, false)]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, SigningAlgorithms.ES384, false)]
@@ -189,21 +168,8 @@ public class ProofValidatorTests
         Assert.Equal(!admitted, refusedForTheAlgorithm);
     }
 
-    /// <summary>
-    /// A header refusal that came from the JWT CORE is reported as a header problem, not as a key one.
-    /// </summary>
-    /// <remarks>
-    /// The core reports an unusable <c>jwk</c>, a malformed <c>crit</c> and a missing required header
-    /// under one category and cannot say which a consumer met, so a mapping to <c>invalid_jwk</c> was a
-    /// claim this seam is not entitled to make: measured, a proof whose <c>jwk</c> was perfectly good
-    /// and whose <c>crit</c> named an unhandled extension was answered "invalid_jwk" with a description
-    /// about <c>crit</c> beside it, in one line. The description still names the actual cause, because
-    /// the core writes it where the branch is known.
-    /// <para>
-    /// Private key material in the <c>jwk</c> is refused by the core as well, so it arrives under the same
-    /// category: <see cref="ValidateAsync_JwkContainsPrivateKeyMaterial_ReturnsInvalidHeader"/>.
-    /// </para>
-    /// </remarks>
+    // The JWT core reports an unusable jwk, a malformed crit and a missing header under one category, so it is
+    // a header error: invalid_jwk would claim more than is known
     [Fact]
     public async Task ValidateAsync_HeaderMissingJwk_ReturnsInvalidHeader()
     {
@@ -214,9 +180,8 @@ public class ProofValidatorTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ProofErrorReasons.InvalidHeader, error.Reason);
 
-        // The specific cause is on Detail, and this is the only reader of it - the library puts it in no
-        // response and no log, because the core writes that sentence by quoting the token. A host gets
-        // it the same way this row does, off the ProofError its own call returned.
+        // The cause is only on Detail, never in a response or a log, because the core writes it by quoting the
+        // token. A host reads it off the ProofError its own call returned.
         Assert.Contains("jwk", error.Detail ?? string.Empty, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -278,11 +243,7 @@ public class ProofValidatorTests
         Assert.Equal(ProofErrorReasons.IssuedAtOutOfWindow, error.Reason);
     }
 
-    /// <summary>
-    /// A proof is validated without lifetime handling, so its issued-at is read here first - and the
-    /// proof is signed with the key in its own header, so the value is whatever the sender wrote. One
-    /// outside the range a date can hold was an unhandled exception; it is a refusal.
-    /// </summary>
+    // The proof is signed with the key in its own header, so iat is whatever the sender wrote
     [Theory]
     [InlineData(99999999999999L)]
     [InlineData(-99999999999999L)]

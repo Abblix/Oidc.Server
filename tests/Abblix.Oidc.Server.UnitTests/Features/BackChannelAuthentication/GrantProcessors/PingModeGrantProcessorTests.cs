@@ -22,13 +22,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication.GrantProcessors;
 
-/// <summary>
-/// Verifies that CIBA ping mode consumes the <c>auth_req_id</c> on token retrieval. CIBA Core 1.0
-/// Section 10.1.1 says "Once redeemed for a successful token response, the auth_req_id value that
-/// was used is no longer valid", and defines the token response identically for poll and ping. Ping therefore must remove the grant from storage
-/// on first successful retrieval, exactly like poll, so a notified client cannot replay the same
-/// <c>auth_req_id</c> to mint fresh tokens until expiry.
-/// </summary>
+// CIBA Core 1.0 section 10.1.1: a redeemed auth_req_id is no longer valid, so ping consumes it as poll does.
 public class PingModeGrantProcessorTests
 {
     private const string AuthRequestId = "auth-req-id-123";

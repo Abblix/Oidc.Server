@@ -21,14 +21,8 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 
 public partial class JwtBearerGrantHandlerTests
 {
-	/// <summary>
-	/// RFC 10070 section 4, case A: for the authorization grant "an authorization server MAY be identified by either
-	/// its issuer identifier or its token endpoint URL", so an assertion naming either one is addressed here in both
-	/// policies, beside any other audience it names. The token endpoint URL is the one on the issuer's authority: the
-	/// URL the request reached and the application URI on the request's host name whatever host the caller sent, and
-	/// are refused in both. Asked of the audience check the handler hands the JWT validator, since a validator double
-	/// never runs it.
-	/// </summary>
+	// RFC 10070 section 4, case A: "an authorization server MAY be identified by either its issuer identifier
+	// or its token endpoint URL". The URL as the request reached it carries the caller's host, so it is refused.
 	[Theory]
 	[InlineData(true, nameof(TokenEndpointUri), true)]
 	[InlineData(true, nameof(TenantIssuer), true)]
@@ -55,11 +49,8 @@ public partial class JwtBearerGrantHandlerTests
 		Assert.Equal(accepted, await validateAudience(["https://another-server.example.com", audience]));
 	}
 
-	/// <summary>
-	/// RFC 10070 section 4: "applications MUST compare the audience values using the Simple String Comparison method
-	/// defined in Section 6.2.1 of [RFC3986]", so the server's own addresses spelled otherwise, in another case, with
-	/// a trailing slash or a default port, are not this server.
-	/// </summary>
+	// RFC 10070 section 4: "applications MUST compare the audience values using the Simple String Comparison
+	// method defined in Section 6.2.1 of [RFC3986]"
 	[Theory]
 	[MemberData(nameof(ThisServerSpelledOtherwise))]
 	public async Task AnAudienceSpellingThisServerOtherwise_IsRefused(string audience)
@@ -79,12 +70,8 @@ public partial class JwtBearerGrantHandlerTests
 		TenantIssuer + "/",
 	];
 
-	/// <summary>
-	/// For an issuer written with its default port and an upper-case host, the token endpoint is accepted on the
-	/// issuer's authority both normalized, as discovery publishes it, and as the issuer writes it, beside the issuer as
-	/// written; each is compared as written, so a third spelling of the same host, and the issuer normalized, are
-	/// refused.
-	/// </summary>
+	// The token endpoint is accepted on the issuer's authority as written and as discovery publishes it,
+	// normalized; the issuer itself only as written.
 	[Theory]
 	[InlineData("https://issuer.example.com/token", true)]
 	[InlineData("https://ISSUER.example.com:443/token", true)]
@@ -101,10 +88,7 @@ public partial class JwtBearerGrantHandlerTests
 
 	private const string IssuerWithItsDefaultPort = "https://ISSUER.example.com:443";
 
-	/// <summary>
-	/// A policy built without a service provider cannot resolve the token endpoint, so the issuer identifier alone
-	/// names this server.
-	/// </summary>
+	// Without a service provider the token endpoint cannot be resolved, so only the issuer names this server.
 	[Fact]
 	public async Task WithoutAServiceProvider_OnlyTheIssuerNamesThisServer()
 	{
@@ -120,11 +104,6 @@ public partial class JwtBearerGrantHandlerTests
 	private const string ApplicationUri = "https://authorization-server.example.com:8443";
 	private static string TenantIssuer => SingleIssuer.Tenant.Issuer.OriginalString;
 
-	/// <summary>
-	/// The audience check the handler hands the JWT validator for an assertion presented at
-	/// <see cref="SingleIssuer.Tenant"/>, under the strict or the permissive policy, over a transport resolving the
-	/// token endpoint on the request's host, or over a policy built without a way to resolve it.
-	/// </summary>
 	private static async Task<ValidationParameters.ValidateAudienceDelegate> AudienceCheckAsync(
 		bool strict, bool resolveEndpoints = true, TenantDefinition? tenant = null)
 	{

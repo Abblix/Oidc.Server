@@ -18,12 +18,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// Verifies that <see cref="ClientJwksConfigurationExtensions"/> populates
-/// <c>ClientInfo.Jwks</c> from configuration sections the standard binder leaves
-/// unbound, dispatches the correct concrete <c>JsonWebKey</c> subtype by <c>kty</c>,
-/// and stays a no-op when the host has already supplied <c>Jwks</c>.
-/// </summary>
 public class ClientJwksConfigurationExtensionsTests
 {
     [Fact]
@@ -262,12 +256,7 @@ public class ClientJwksConfigurationExtensionsTests
         }
     }
 
-    /// <summary>
-    /// Compile-time guard: a host that wraps <see cref="ClientInfo"/> in its own derived
-    /// record (with extra metadata like logos, external provider mappings, ...) must be able
-    /// to assign the extension's return value back to its strongly-typed <c>Clients</c>
-    /// array without a cast. Regression for the type-preserving generic signature.
-    /// </summary>
+    // A host's derived record must get the result back into its typed Clients array without a cast.
     public sealed record DerivedClientInfo(string ClientId) : ClientInfo(ClientId)
     {
         public string? Label { get; init; }
@@ -294,7 +283,6 @@ public class ClientJwksConfigurationExtensionsTests
 
         DerivedClientInfo[] source = [new DerivedClientInfo("derived-client") { Label = "preserved" }];
 
-        // Critical: return type must be DerivedClientInfo[], not ClientInfo[]
         DerivedClientInfo[] result = source.WithJwksFromConfiguration(config.GetSection("Clients"));
 
         var derived = Assert.Single(result);
@@ -303,17 +291,8 @@ public class ClientJwksConfigurationExtensionsTests
         Assert.Equal("dk", derived.Jwks.Keys.Single().KeyId);
     }
 
-    /// <summary>
-    /// Regression coverage for the .NET 10 binder edge case. On .NET 10 the standard
-    /// configuration binder pre-creates a non-null <see cref="JsonWebKeySet"/> for the
-    /// <c>Jwks</c> property with an empty <c>Keys</c> array (it constructs the wrapper but
-    /// cannot construct the polymorphic <see cref="JsonWebKey"/> entries). The previous
-    /// <c>Jwks is not null</c> guard then skipped the bind-from-config work and clients
-    /// ended up with zero signing keys at runtime, producing
-    /// <c>"no signing keys configured for issuer"</c> for every <c>private_key_jwt</c>
-    /// client_assertion. Caught by a downstream consumer running the OpenID Foundation's
-    /// FAPI 2.0 conformance suite, on a settings shape its own configuration uses.
-    /// </summary>
+    // On .NET 10 the binder pre-creates a non-null JsonWebKeySet with empty Keys, as it cannot build
+    // the polymorphic keys; such a set still needs binding.
     public sealed class SettingsLike
     {
         public ClientInfo[] Clients { get; set; } = [];
@@ -350,25 +329,17 @@ public class ClientJwksConfigurationExtensionsTests
             .AddJsonStream(new MemoryStream(Encoding.UTF8.GetBytes(json)))
             .Build();
 
-        // Step 1, as a host's startup does it: bind the whole settings object in one call.
         var settings = config.Get<SettingsLike>();
         Assert.NotNull(settings);
         Assert.Single(settings.Clients);
         Assert.Equal("oidf-fapi2-test", settings.Clients[0].ClientId);
 
-        // CRITICAL - on .NET 10, the binder DOES populate Jwks natively, BUT with what?
-        // Inspect raw state.
-        // After Get<T>(), the .NET 10 binder pre-creates a non-null JsonWebKeySet with
-        // an empty Keys array because it cannot construct the polymorphic JsonWebKey
-        // entries. WithJwksFromConfiguration must treat this as "needs binding".
         Assert.NotNull(settings.Clients[0].Jwks);
         Assert.Empty(settings.Clients[0].Jwks!.Keys);
 
-        // Step 2, the line a host must add: the binder cannot fill the polymorphic key entries,
-        // so the collection is re-bound from the same section.
+        // The line a host must add: the binder cannot fill the polymorphic key entries.
         settings.Clients = settings.Clients.WithJwksFromConfiguration(config.GetSection("Clients"));
 
-        // After WithJwksFromConfiguration, Keys must be populated from the JSON.
         var jwksAfter = settings.Clients[0].Jwks;
         Assert.NotNull(jwksAfter);
         var key = Assert.IsType<RsaJsonWebKey>(jwksAfter.Keys.Single());
@@ -379,11 +350,6 @@ public class ClientJwksConfigurationExtensionsTests
         Assert.NotEmpty(key.Modulus);
     }
 
-    /// <summary>
-    /// Reproduces a downstream consumer's configuration shape: top-level "Clients" array, lowercase
-    /// "keys" inside "Jwks", actual base64url RSA modulus from oidf-fapi2-test. Sanity-check that
-    /// the binding produces a non-empty Jwks for this exact layout before chasing config issues elsewhere.
-    /// </summary>
     [Fact]
     public void ConsumerSettingsShape_BindsLowercaseKeysWithRealRsaModulus()
     {

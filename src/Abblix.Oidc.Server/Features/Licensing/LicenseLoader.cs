@@ -65,11 +65,8 @@ public static class LicenseLoader
             licenseJwt.Trim(),
             new ValidationParameters
             {
-                // RequireValidIssuer, not RequireIssuer: the delegate below is what decides whether this
-                // license was issued by us, and only ValidateIssuer runs it. The flag used to be RequireIssuer
-                // alone and the delegate ran regardless, because the validator treated either flag as an
-                // instruction to check. Once presence and validity became separate questions, this had to say
-                // which one it meant.
+                // RequireValidIssuer, not RequireIssuer: only issuer validation runs the delegate deciding whether we issued
+                // this license.
                 Options = ValidationOptions.RequireValidIssuer |
                           ValidationOptions.RequireSignedTokens |
                           ValidationOptions.ValidateIssuerSigningKey,

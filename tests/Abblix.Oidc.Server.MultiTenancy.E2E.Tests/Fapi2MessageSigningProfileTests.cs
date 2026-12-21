@@ -36,15 +36,7 @@ using RegistrationParameters = Abblix.Oidc.Server.Model.ClientRegistrationReques
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A tenant holding its clients to FAPI 2.0 Message Signing refuses at the pushed authorization request endpoint
-/// what sections 5.3.1 and 5.4.1 of that profile do not admit, lets through the same push with the one thing it
-/// lacked put back, and answers at the authorization endpoint in a signed JWT.
-/// </summary>
-/// <remarks>
-/// Nobody is signed in, so an accepted request is sent on to the login page, and one asking for no interaction is
-/// answered with an error the response mode carries.
-/// </remarks>
+// Nobody is signed in: an accepted request goes to the login page, and one with prompt=none is answered with an error.
 public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
 {
     private const string Host = "https://auth.example.com";
@@ -55,9 +47,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Justification = "Canonical test redirect_uri the client registers; not a deployment URL.")]
     private const string RedirectUri = "https://client.example.com/callback";
 
-    /// <summary>
-    /// The PKCE challenge of RFC 7636 appendix B.
-    /// </summary>
+    // The PKCE challenge of RFC 7636 appendix B
     private const string CodeChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
     private static readonly RsaJsonWebKey ClientKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
@@ -129,10 +119,6 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         AuthorizationSignedResponseAlgorithm = SigningAlgorithms.PS256,
     };
 
-    /// <summary>
-    /// The request a conformant client pushes: code with the jwt response mode, a PKCE S256 challenge, the openid
-    /// scope and a nonce.
-    /// </summary>
     private static JsonObject ConformantRequest() => new()
     {
         [AuthorizationRequest.Parameters.ClientId] = ClientId,
@@ -146,10 +132,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
     };
 
-    /// <summary>
-    /// <paramref name="parameters"/> signed PS256 into a request object with the client's key: by default addressed
-    /// to the issuer, valid from now for five minutes and typed as section 5.3.1 has the server accept.
-    /// </summary>
+    // Typed as FAPI 2.0 Message Signing section 5.3.1 has the server accept
     private async Task<string> RequestObjectAsync(
         JsonObject parameters,
         bool addressedToTheIssuer = true,
@@ -182,9 +165,6 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         return await _app!.Services.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(token, ClientKey);
     }
 
-    /// <summary>
-    /// A private_key_jwt client authentication assertion (OpenID Connect Core section 9) addressed to the issuer.
-    /// </summary>
     private async Task<string> ClientAssertionAsync()
     {
         var now = TimeProvider.System.GetUtcNow();
@@ -205,10 +185,6 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
             ClientKey);
     }
 
-    /// <summary>
-    /// Pushes the authorization request to the PAR endpoint, the client authenticating with a PS256 assertion:
-    /// as the signed request object <paramref name="requestObject"/>, or as plain parameters where it is null.
-    /// </summary>
     private async Task<HttpResponseMessage> PushAsync(string? requestObject, JsonObject? plainParameters = null)
     {
         var form = new Dictionary<string, string>
@@ -228,10 +204,6 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
             Acme + "/connect/par", new FormUrlEncodedContent(form), TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// Pushes <paramref name="parameters"/> in a conformant request object, requires the push to be accepted and
-    /// follows the request_uri it was given to the authorization endpoint.
-    /// </summary>
     private async Task<HttpResponseMessage> PushAndAuthorizeAsync(JsonObject parameters)
     {
         var pushed = await PushAsync(await RequestObjectAsync(parameters));
@@ -246,9 +218,6 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         return await _http!.GetAsync(Acme + "/connect/authorize?" + query, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>
-    /// The error in the JSON body of a refused push, or null when it carries none.
-    /// </summary>
     private static async Task<string?> ErrorOf(HttpResponseMessage response)
     {
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
@@ -257,10 +226,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
             : null;
     }
 
-    /// <summary>
-    /// The conformant push is accepted and its request_uri sent on to the login page, which is what makes every
-    /// refusal below the refusal of the one thing changed in it.
-    /// </summary>
+    // The control: this push is accepted, so a refusal of a variant of it is the refusal of what was changed.
     [Fact]
     public async Task TheConformantPush_IsAccepted()
     {
@@ -271,10 +237,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Assert.EndsWith(LoginPath, path, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Section 5.3.1: the server "shall support, require use of, and verify signed request objects according to JAR
-    /// [RFC9101] at the PAR endpoint [RFC9126]", so the same parameters pushed in the clear are refused.
-    /// </summary>
+    // FAPI 2.0 Message Signing section 5.3.1 requires signed request objects at PAR, so plain parameters are refused.
     [Fact]
     public async Task APushInPlainParameters_IsRefused()
     {
@@ -284,10 +247,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidRequest, await ErrorOf(response));
     }
 
-    /// <summary>
-    /// Section 5.3.1: the server "shall require the aud claim in the request object to be, or to be an array
-    /// containing, the authorization server's issuer identifier URL".
-    /// </summary>
+    // FAPI 2.0 Message Signing section 5.3.1 requires aud to be or contain the authorization server's issuer.
     [Fact]
     public async Task ARequestObjectWithoutAudience_IsRefused()
     {
@@ -296,11 +256,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.InvalidRequestObject, await ErrorOf(response));
     }
 
-    /// <summary>
-    /// Section 5.3.1: the server "shall require the request object to contain an nbf claim that is no longer than 60
-    /// minutes in the past". An object valid for five minutes from an nbf 61 minutes ago is refused; one from an nbf
-    /// 59 minutes ago, still valid, is accepted.
-    /// </summary>
+    // FAPI 2.0 Message Signing section 5.3.1 admits an nbf no more than 60 minutes in the past.
     [Theory]
     [InlineData(61, HttpStatusCode.BadRequest)]
     [InlineData(59, HttpStatusCode.Created)]
@@ -316,10 +272,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Assert.Equal(expected, response.StatusCode);
     }
 
-    /// <summary>
-    /// Section 5.3.1: the server "shall require the request object to contain an exp claim that has a lifetime of no
-    /// longer than 60 minutes after the nbf claim".
-    /// </summary>
+    // FAPI 2.0 Message Signing section 5.3.1 limits exp to 60 minutes after nbf.
     [Theory]
     [InlineData(61, HttpStatusCode.BadRequest)]
     [InlineData(60, HttpStatusCode.Created)]
@@ -331,11 +284,7 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Assert.Equal(expected, response.StatusCode);
     }
 
-    /// <summary>
-    /// Section 5.4.1: the server "shall support, require use of, and issue signed authorization responses via JWT
-    /// Secured Authorization Response Mode for OAuth 2.0 [JARM]". A plain response mode, or none, is refused at the
-    /// push; every JARM mode is accepted.
-    /// </summary>
+    // FAPI 2.0 Message Signing section 5.4.1 requires JARM responses, so a plain response mode, or none, is refused.
     [Theory]
     [InlineData(ResponseModes.Query, ErrorCodes.InvalidRequest)]
     [InlineData(null, ErrorCodes.InvalidRequest)]
@@ -354,11 +303,8 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
         Assert.Equal(expectedError, await ErrorOf(response));
     }
 
-    /// <summary>
-    /// Section 5.3.3 introduces the response_modes client metadata, "the list of response modes that the client may
-    /// use". A registration listing only a plain mode could send no request section 5.4.1 admits and is refused; one
-    /// listing a JARM mode is registered and the list is returned as sent.
-    /// </summary>
+    // FAPI 2.0 Message Signing section 5.3.3: a client registering only plain response_modes could send no request
+    // that section 5.4.1 admits.
     [Theory]
     [InlineData(ResponseModes.Query, HttpStatusCode.BadRequest)]
     [InlineData(ResponseModes.QueryJwt, HttpStatusCode.Created)]
@@ -394,12 +340,8 @@ public sealed class Fapi2MessageSigningProfileTests : IAsyncLifetime
             body[RegistrationParameters.ResponseModes]!.AsArray().Select(mode => mode!.GetValue<string>()));
     }
 
-    /// <summary>
-    /// The response itself is a JWT signed PS256 (FAPI 2.0 Security Profile section 5.4.1) in the one response
-    /// parameter JARM section 2.3.1 names, with the issuer inside it and not beside it: the note under section 5.4.1
-    /// has the server "only include the iss authorization response parameter defined by [RFC9207] inside the JWT".
-    /// An error is answered the same way, as JARM section 2.4 has it.
-    /// </summary>
+    // JARM section 2.3.1 puts everything in one signed response parameter, errors included (section 2.4), and FAPI 2.0
+    // carries iss (RFC 9207) only inside that JWT.
     [Fact]
     public async Task TheResponse_IsASignedJwtCarryingTheIssuer()
     {

@@ -20,20 +20,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ReplayPrevention;
 
-/// <summary>
-/// Registering replay prevention more than once leaves one decorator, not one per call.
-/// </summary>
-/// <remarks>
-/// Three unrelated feature registrations call <c>AddReplayPrevention</c>, so it has to survive being
-/// called repeatedly. A second decorator is not a duplicate that cancels out: each layer widens the
-/// retention window by the configured skew, so two layers retain for twice the skew and every
-/// reservation is reported twice. Neither shows up as a failure anywhere - the cache still works, it
-/// just remembers longer than the deployment asked.
-/// <para>
-/// Counted through the log rather than by looking at the object graph, because the log entry is what
-/// the doubling actually produces: one layer reports a reservation once.
-/// </para>
-/// </remarks>
+// A second decorator fails silently: each layer adds the clock skew to retention and logs the reservation again,
+// so the count is read from the log
 public class ReplayPreventionRegistrationTests
 {
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);

@@ -31,9 +31,7 @@ public class UserCodeNormalizer(IOptions<OidcOptions> options) : IUserCodeNormal
             .NotNull(nameof(OidcOptions.DeviceAuthorization))
             .UserCodeAlphabet;
 
-        // Case-fold only when the alphabet is unambiguously single-case: folding a mixed-case
-        // alphabet would collapse distinct code points, and folding a caseless (e.g. numeric)
-        // alphabet is a no-op anyway.
+        // Case-folded only for a single-case alphabet: folding a mixed-case one would merge distinct code points.
         var hasUpper = alphabet.Any(char.IsUpper);
         var hasLower = alphabet.Any(char.IsLower);
         var fold = (hasUpper, hasLower) switch

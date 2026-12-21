@@ -28,24 +28,14 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Introspection;
 
-/// <summary>
-/// Unit tests for <see cref="IntrospectionRequestValidator"/> verifying token introspection
-/// validation per RFC 7662 specification.
-/// </summary>
 public class IntrospectionRequestValidatorTests
 {
-    /// <summary>The client store the class under test is given; the authenticator it calls is a double.</summary>
     private static readonly IClientInfoProvider Clients = new Mock<IClientInfoProvider>().Object;
 
-    /// <summary>
-    /// A window long enough that nothing in a test run replenishes a budget mid-test: what is being checked is
-    /// the refusal, not the clock.
-    /// </summary>
+    // Long enough that no budget replenishes mid-test: the refusal is under test, not the clock.
     private static readonly TimeSpan OneMinute = TimeSpan.FromMinutes(1);
 
-    /// <summary>
-    /// More calls than the default budget permits, so a run that reaches the end proves no budget applied.
-    /// </summary>
+    // More calls than the default budget permits, so a run that reaches the end proves no budget applied.
     private const int RequestsBeyondAnyDefaultBudget = 1001;
 
     private const string OtherClientId = "another_client";
@@ -102,14 +92,9 @@ public class IntrospectionRequestValidatorTests
         return token;
     }
 
-    /// <summary>
-    /// Verifies successful validation with valid client and token.
-    /// Per RFC 7662, client must be authenticated and token must be valid.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithValidClientAndToken_ShouldReturnValidRequest()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
@@ -123,10 +108,8 @@ public class IntrospectionRequestValidatorTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(token);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Equal(introspectionRequest, validRequest.Model);
         Assert.Equal(token, validRequest.Token);
@@ -134,14 +117,9 @@ public class IntrospectionRequestValidatorTests
         _jwtValidator.Verify(v => v.ReadAuthenticAsync(TestTenant.Matched, clientInfo, It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies client authentication failure handling.
-    /// Per RFC 7662, unauthenticated clients should receive invalid_client error.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithInvalidClient_ShouldReturnInvalidClientError()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
 
@@ -149,10 +127,8 @@ public class IntrospectionRequestValidatorTests
             .Setup(a => a.TryAuthenticateClientAsync(TestTenant.Matched, It.IsAny<ClientRequest>(), It.IsAny<IClientInfoProvider>()))
             .Returns(Task.FromResult<Result<ClientInfo, OidcError>>(ClientAuthenticationFailures.InvalidCredential));
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidClient, error.Error);
         Assert.Equal("The client is not authorized", error.ErrorDescription);
@@ -160,15 +136,11 @@ public class IntrospectionRequestValidatorTests
         _jwtValidator.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies that a public client (token_endpoint_auth_method = none) is rejected. RFC 7662 section 2.1
-    /// requires the introspection endpoint to require some form of authorization to prevent token
-    /// scanning; a client_id alone is not a credential, so the token is never even validated.
-    /// </summary>
+    // RFC 7662 section 2.1 requires some form of authorization to prevent token scanning: a client_id alone
+    // is not a credential.
     [Fact]
     public async Task ValidateAsync_WithPublicClient_ShouldReturnInvalidClientError()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var publicClient = new ClientInfo(TestConstants.DefaultClientId)
@@ -180,21 +152,16 @@ public class IntrospectionRequestValidatorTests
             .Setup(a => a.TryAuthenticateClientAsync(TestTenant.Matched, It.IsAny<ClientRequest>(), It.IsAny<IClientInfoProvider>()))
             .Returns(Task.FromResult<Result<ClientInfo, OidcError>>(publicClient));
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.IsType<UnauthenticatedCallerError>(error);
         Assert.Equal(ErrorCodes.InvalidClient, error.Error);
         _jwtValidator.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// RFC 9701 section 5: the server "MUST refuse to serve introspection requests that don't authenticate the caller
-    /// and return an HTTP status code 400". Where the authenticators find no credential in the request, it is refused
-    /// as such before the token is read.
-    /// </summary>
+    // RFC 9701 section 5: the server "MUST refuse to serve introspection requests that don't authenticate the
+    // caller and return an HTTP status code 400"
     [Fact]
     public async Task ValidateAsync_WithNoCredential_IsAnUnauthenticatedCaller()
     {
@@ -213,10 +180,7 @@ public class IntrospectionRequestValidatorTests
         _jwtValidator.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// The Authorization header on two lines is the request RFC 6749 section 5.2 names invalid_request, decided before
-    /// the absence of a credential is: two lines are not read as none.
-    /// </summary>
+    // RFC 6749 section 5.2 names two Authorization header lines invalid_request, so they are not read as none.
     [Fact]
     public async Task ValidateAsync_WithTwoAuthorizationHeaders_IsInvalidRequestNotAnUnauthenticatedCaller()
     {
@@ -233,10 +197,7 @@ public class IntrospectionRequestValidatorTests
         Assert.Same(ErrorFactory.MoreThanOneAuthorizationHeader, error);
     }
 
-    /// <summary>
-    /// An Authorization header that does not parse is still an attempt to authenticate through it, which RFC 6749
-    /// section 5.2 answers 401: it goes to the authenticators and is not the caller that presented nothing.
-    /// </summary>
+    // RFC 6749 section 5.2 answers 401 to any attempt through the Authorization header, an unparsable one included.
     [Fact]
     public async Task ValidateAsync_WithAnUnparsableAuthorizationHeader_IsNotAnUnauthenticatedCaller()
     {
@@ -254,10 +215,8 @@ public class IntrospectionRequestValidatorTests
         Assert.Equal(ErrorCodes.InvalidClient, error.Error);
     }
 
-    /// <summary>
-    /// RFC 7662 section 2.3: a caller whose credential "is invalid" is answered 401, as RFC 6749 section 5.2 has it, so
-    /// a failed credential is a plain invalid_client and not the unauthenticated caller of RFC 9701.
-    /// </summary>
+    // RFC 7662 section 2.3 answers an invalid credential 401 as RFC 6749 section 5.2 does: a plain
+    // invalid_client, not the unauthenticated caller of RFC 9701.
     [Fact]
     public async Task ValidateAsync_WithAFailedCredential_IsAPlainInvalidClient()
     {
@@ -272,14 +231,9 @@ public class IntrospectionRequestValidatorTests
         Assert.Equal(ErrorCodes.InvalidClient, error.Error);
     }
 
-    /// <summary>
-    /// Verifies JWT validation error handling.
-    /// Per RFC 7662, invalid tokens should return inactive token response.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithInvalidJwt_ShouldReturnInvalidToken()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
@@ -295,10 +249,8 @@ public class IntrospectionRequestValidatorTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(validationError);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Equal(introspectionRequest, validRequest.Model);
         Assert.Null(validRequest.Token);
@@ -306,10 +258,7 @@ public class IntrospectionRequestValidatorTests
         _jwtValidator.Verify(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()), Times.Once);
     }
 
-    /// <summary>
-    /// The refusal of a token quotes what its sender wrote, a key identifier among it, so the record of an invalid
-    /// token writes that refusal through <see cref="Sanitized"/>, on one line.
-    /// </summary>
+    // The refusal quotes what the sender wrote, a key identifier included, so the record sanitizes it.
     [Fact]
     public async Task ValidateAsync_WithInvalidJwt_RecordsTheRefusalOnOneLine()
     {
@@ -336,11 +285,7 @@ public class IntrospectionRequestValidatorTests
         Assert.DoesNotContain('\r', record.Message);
     }
 
-    /// <summary>
-    /// Only the typed tokens this server issues are read here: the validator is asked for exactly those, and a
-    /// token it refuses for its type, such as an ID token, is treated like any other invalid token, as
-    /// RFC 7662 Section 2.2 describes.
-    /// </summary>
+    // RFC 7662 section 2.2: a token of another type, such as an ID token, is inactive like any invalid one.
     [Fact]
     public async Task ValidateAsync_WithATokenOfAnotherType_ShouldReturnInvalidToken()
     {
@@ -363,14 +308,9 @@ public class IntrospectionRequestValidatorTests
         Assert.Null(validRequest.Token);
     }
 
-    /// <summary>
-    /// Verifies client ID mismatch handling.
-    /// Per RFC 7662, token issued to different client should return inactive.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithClientIdMismatch_ShouldReturnInvalidToken()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
@@ -384,10 +324,8 @@ public class IntrospectionRequestValidatorTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(token);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Equal(introspectionRequest, validRequest.Model);
         Assert.Null(validRequest.Token);
@@ -395,12 +333,8 @@ public class IntrospectionRequestValidatorTests
         _jwtValidator.Verify(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()), Times.Once);
     }
 
-    /// <summary>
-    /// A client not authorized to introspect the tokens of others learns only about its own - an access or refresh
-    /// token's client_id, a registration access token's subject, and no client for an initial access token - and that
-    /// is decided before anything recorded about the token is read, since reading the records of a superseded refresh
-    /// token revokes its grant.
-    /// </summary>
+    // Ownership is decided before the records are read: reading those of a superseded refresh token revokes
+    // its grant.
     [Theory]
     [InlineData(JsonWebTokenTypes.AccessToken, TestConstants.DefaultClientId, null, true)]
     [InlineData(JwtTypes.RefreshToken, TestConstants.DefaultClientId, null, true)]
@@ -437,10 +371,7 @@ public class IntrospectionRequestValidatorTests
             owned ? Times.Once() : Times.Never());
     }
 
-    /// <summary>
-    /// A client authorized to introspect the tokens of others - a protected resource, RFC 7662 section 4 - is told
-    /// about a token that is not its own, read with its records as any other.
-    /// </summary>
+    // RFC 7662 section 4: a protected resource may be told about a token that is not its own.
     [Fact]
     public async Task ValidateAsync_ReportsAnotherClientsToken_ToAClientAuthorizedToIntrospectIt()
     {
@@ -460,14 +391,9 @@ public class IntrospectionRequestValidatorTests
         _jwtValidator.Verify(v => v.ReadRecordsAsync(TestTenant.Matched, It.IsAny<IClientInfoProvider>(), token, It.IsAny<ValidationOptions>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that client authentication is performed before token validation.
-    /// Tests execution order.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldAuthenticateClientBeforeValidatingToken()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
@@ -485,23 +411,16 @@ public class IntrospectionRequestValidatorTests
             .Callback(new Action<TenantDefinition, ClientInfo?, IClientInfoProvider, string, TokenTypePolicy, ValidationOptions>((_, _, _, _, _, __) => callOrder.Add("validate")))
             .ReturnsAsync(token);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.Equal(2, callOrder.Count);
         Assert.Equal("authenticate", callOrder[0]);
         Assert.Equal("validate", callOrder[1]);
     }
 
-    /// <summary>
-    /// Verifies that token validation is not called when client authentication fails.
-    /// Per design: only authenticated clients can introspect tokens.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WhenClientAuthFails_ShouldNotValidateToken()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
 
@@ -509,22 +428,15 @@ public class IntrospectionRequestValidatorTests
             .Setup(a => a.TryAuthenticateClientAsync(TestTenant.Matched, It.IsAny<ClientRequest>(), It.IsAny<IClientInfoProvider>()))
             .Returns(Task.FromResult<Result<ClientInfo, OidcError>>(ClientAuthenticationFailures.InvalidCredential));
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         _clientAuthenticator.Verify(a => a.TryAuthenticateClientAsync(TestTenant.Matched, It.IsAny<ClientRequest>(), It.IsAny<IClientInfoProvider>()), Times.Once);
         _jwtValidator.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Verifies that token is passed to JWT validator.
-    /// Tests data flow from request to validator.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldPassTokenToJwtValidator()
     {
-        // Arrange
         var token = "specific_token_value_123";
         var introspectionRequest = CreateIntrospectionRequest(token);
         var clientRequest = CreateClientRequest();
@@ -539,21 +451,14 @@ public class IntrospectionRequestValidatorTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(jwt);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         _jwtValidator.Verify(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that ValidIntrospectionRequest contains original request model.
-    /// Tests preservation of request data.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_OnSuccess_ShouldPreserveRequestModel()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
@@ -567,22 +472,15 @@ public class IntrospectionRequestValidatorTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(token);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Same(introspectionRequest, validRequest.Model);
     }
 
-    /// <summary>
-    /// Verifies that ValidIntrospectionRequest contains validated JWT token.
-    /// Tests token preservation in valid requests.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_OnSuccess_ShouldIncludeValidatedToken()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
@@ -596,23 +494,16 @@ public class IntrospectionRequestValidatorTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(token);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Same(token, validRequest.Token);
     }
 
-    /// <summary>
-    /// A client that has spent its budget of requests is refused before the token is read, and told how long the
-    /// refusal lasts. Reading the token is what costs this server a signature verification per call, so a caller
-    /// over its budget must not reach it.
-    /// </summary>
+    // Reading the token costs a signature verification per call, so a caller over its budget must not reach it.
     [Fact]
     public async Task ValidateAsync_WhenTheClientIsOverItsBudget_ShouldRefuseBeforeReadingTheToken()
     {
-        // Arrange
         var validator = CreateValidator(new CallerRateLimitOptions { PermitLimit = 1, Window = OneMinute });
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
 
@@ -624,11 +515,9 @@ public class IntrospectionRequestValidatorTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(CreateValidJsonWebToken());
 
-        // Act
         var first = await validator.ValidateAsync(SingleIssuer.Tenant, CreateIntrospectionRequest(), CreateClientRequest());
         var second = await validator.ValidateAsync(SingleIssuer.Tenant, CreateIntrospectionRequest(), CreateClientRequest());
 
-        // Assert
         Assert.True(first.TryGetSuccess(out _));
         Assert.True(second.TryGetFailure(out var error));
         var refusal = Assert.IsType<TooManyRequestsError>(error);
@@ -638,15 +527,10 @@ public class IntrospectionRequestValidatorTests
         _jwtValidator.Verify(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()), Times.Once);
     }
 
-    /// <summary>
-    /// The budget belongs to a client, not to the endpoint: one client spending its own leaves every other
-    /// client answered. Without this, a single looping resource server would take introspection down for all of
-    /// them.
-    /// </summary>
+    // The budget is per client: without that, one looping resource server takes introspection down for all.
     [Fact]
     public async Task ValidateAsync_WhenOneClientIsOverItsBudget_ShouldStillAnswerAnother()
     {
-        // Arrange
         var validator = CreateValidator(new CallerRateLimitOptions { PermitLimit = 1, Window = OneMinute });
 
         _clientAuthenticator
@@ -657,7 +541,6 @@ public class IntrospectionRequestValidatorTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(CreateValidJsonWebToken(OtherClientId));
 
-        // Act
         await validator.ValidateAsync(SingleIssuer.Tenant, CreateIntrospectionRequest(), CreateClientRequest());
         var spent = await validator.ValidateAsync(SingleIssuer.Tenant, CreateIntrospectionRequest(), CreateClientRequest());
         var other = await validator.ValidateAsync(
@@ -665,20 +548,15 @@ public class IntrospectionRequestValidatorTests
             CreateIntrospectionRequest(),
             CreateClientRequest(OtherClientId));
 
-        // Assert
         Assert.True(spent.TryGetFailure(out var error));
         Assert.IsType<TooManyRequestsError>(error);
         Assert.True(other.TryGetSuccess(out _));
     }
 
-    /// <summary>
-    /// With no limit configured the endpoint answers every request the caller can send, which is what hosts
-    /// running versions before this setting rely on.
-    /// </summary>
+    // Hosts that configure no limit rely on every request being answered.
     [Fact]
     public async Task ValidateAsync_WithNoLimitConfigured_ShouldAnswerEveryRequest()
     {
-        // Arrange
         var validator = CreateValidator(new CallerRateLimitOptions { PermitLimit = null });
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
 
@@ -690,7 +568,6 @@ public class IntrospectionRequestValidatorTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(CreateValidJsonWebToken());
 
-        // Act, Assert
         for (var attempt = 0; attempt < RequestsBeyondAnyDefaultBudget; attempt++)
         {
             var result = await validator.ValidateAsync(SingleIssuer.Tenant, CreateIntrospectionRequest(), CreateClientRequest());
@@ -698,14 +575,9 @@ public class IntrospectionRequestValidatorTests
         }
     }
 
-    /// <summary>
-    /// Verifies that client ID is checked against token's client ID.
-    /// Per RFC 7662, token ownership must be verified.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldCheckTokenClientIdMatchesAuthenticatedClient()
     {
-        // Arrange
         var introspectionRequest = CreateIntrospectionRequest();
         var clientRequest = CreateClientRequest();
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId);
@@ -719,10 +591,8 @@ public class IntrospectionRequestValidatorTests
             .Setup(v => v.ReadAuthenticAsync(TestTenant.Matched, It.IsAny<ClientInfo?>(), It.IsAny<IClientInfoProvider>(), It.IsAny<string>(), It.IsAny<TokenTypePolicy>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(token);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, introspectionRequest, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.NotNull(validRequest.Token);
         Assert.Equal(clientInfo.ClientId, validRequest.Token.Payload.ClientId);

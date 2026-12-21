@@ -119,9 +119,8 @@ public static class ExternalKeysServiceCollectionExtensions
     {
         var services = builder.ChooseKeyPlacement(KeyPlacement.Custodian, nameof(UseKeysInCustodian));
 
-        // Replace, for the reason the sibling overload gives: this argument IS the host's key selection. Note the
-        // registered service type is CustodianHeldKeys, not the delegate - overload resolution prefers the factory
-        // overload here, so both overloads leave the collection in the same shape.
+        // Replace, since this argument IS the host's key selection. Overload resolution picks the factory overload
+        // here, so the registered service type is CustodianHeldKeys, not the delegate.
         services.Replace(ServiceDescriptor.Singleton(keys));
         return services;
     }

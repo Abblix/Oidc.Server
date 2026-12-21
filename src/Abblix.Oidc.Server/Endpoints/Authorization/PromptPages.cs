@@ -10,8 +10,9 @@
 namespace Abblix.Oidc.Server.Endpoints.Authorization;
 
 /// <summary>
-/// The pages a request's <c>prompt</c> sends the end user to, each answered once: the server stamps the request when
-/// it sends the end user to a page, and a page is answered by what the host wrote since that stamp.
+/// The pages the server sends the end user to for a request, named by their <c>prompt</c> value, each answered once:
+/// the server stamps the request when it sends the end user to a page, and a page is answered by what the host wrote
+/// since that stamp.
 /// </summary>
 internal static class PromptPages
 {

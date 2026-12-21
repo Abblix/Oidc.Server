@@ -7,10 +7,6 @@
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// The string helpers with call sites outside their own file: the two predicates the library guards optional
-/// parameters with, the suffix trim, and the assertion that turns an absent value into a named failure.
-/// </summary>
 public class StringExtensionsTests
 {
     [Theory]
@@ -29,12 +25,8 @@ public class StringExtensionsTests
     public void NotNullOrWhiteSpace_TreatsBlankAsAbsent(string? value, bool expected)
         => Assert.Equal(expected, value.NotNullOrWhiteSpace());
 
-    /// <summary>
-    /// The two predicates exist side by side and differ on exactly one input, so the choice between them at a
-    /// call site is a decision rather than a coin toss: a blank string is a value to <c>HasValue</c> and an
-    /// absence to <c>NotNullOrWhiteSpace</c>. Pinning the disagreement is what stops one being "simplified"
-    /// into the other, which would silently accept a whitespace-only parameter at five call sites.
-    /// </summary>
+    // A blank string is a value to HasValue and an absence to NotNullOrWhiteSpace: merging one into the other would
+    // silently accept a whitespace-only parameter.
     [Fact]
     public void ThePredicates_DisagreeOnlyOnABlankString()
     {
@@ -52,19 +44,14 @@ public class StringExtensionsTests
         string source, string suffix, string expected)
         => Assert.Equal(expected, source.TrimSuffixIfExists(suffix));
 
-    /// <summary>
-    /// An empty suffix would otherwise match the end of every string and, with the slice this method takes,
-    /// return the source unchanged only by accident. The guard makes that explicit rather than incidental.
-    /// </summary>
+    // An empty suffix matches the end of every string, so without a guard the source survives only by how it is
+    // sliced.
     [Fact]
     public void TrimSuffixIfExists_WithAnEmptySuffix_ReturnsTheSourceUnchanged()
         => Assert.Equal("https://auth.example.com", "https://auth.example.com".TrimSuffixIfExists(string.Empty));
 
-    /// <summary>
-    /// Retained public API with no call site in this library. Inserting after a fragment is only meaningful
-    /// when the fragment is there, and the refusal names what it could not find rather than returning the
-    /// source unchanged, which would hide the mistake in whatever consumed the result.
-    /// </summary>
+    // A missing fragment is refused by name: returning the source unchanged would hide the mistake in whatever
+    // consumed the result.
     [Theory]
     [InlineData("https://auth.example.com/token", "/token", "?x=1", "https://auth.example.com/token?x=1")]
     [InlineData("abc", "a", "X", "aXbc")]
@@ -85,10 +72,7 @@ public class StringExtensionsTests
     public void NotNullOrEmpty_APresentValue_IsReturnedAsIs()
         => Assert.Equal("openid", "openid".NotNullOrEmpty("scope"));
 
-    /// <summary>
-    /// The refusal names the value, which is the whole reason this exists instead of a bare null-forgiving
-    /// operator: a null traveling on fails somewhere else, and the message there names nothing.
-    /// </summary>
+    // Naming the value is what this gives over a null-forgiving operator, where the null fails somewhere else.
     [Theory]
     [InlineData(null)]
     [InlineData("")]

@@ -591,7 +591,7 @@ internal static class LogEvents
 
         /// <summary>
         /// <c>Features/BackChannelAuthentication/AuthenticationNotifiers/PushModeCompletionHandler.cs</c> -
-        /// CIBA push mode token delivery (sub-range 7050-7059).
+        /// CIBA push mode token delivery (sub-ranges 7050-7059 and 7120-7129, the second because the first is full).
         /// </summary>
         public static class PushModeCompletionHandler
         {
@@ -607,6 +607,10 @@ internal static class LogEvents
             public const int TokenIssuanceFaulted = Base + 7;
             public const int GrantRevoked = Base + 8;
             public const int RevocationCheckFaulted = Base + 9;
+
+            private const int Continued = 7120;
+
+            public const int EndpointNotTheOneRequested = Continued;
         }
 
         /// <summary>
@@ -989,9 +993,8 @@ internal static class LogEvents
         }
     }
 
-    // Range 10500-10599 is taken by Abblix.Oidc.Server.AspNetCore's own LogEvents (multi-tenancy), and 10800-10899
-    // by Abblix.Oidc.Server.SharedSignals' (the transmitter per tenant): the assemblies log into one process, so an
-    // id here must not repeat one there.
+    // 10500-10599 and 10800-10899 belong to the AspNetCore and SharedSignals LogEvents: the assemblies log into
+    // one process, so an id must not repeat.
 
     /// <summary>
     /// Range 10600-10699: <c>Features/ClientInformation</c> - what the client stores do on their own, and the clients

@@ -62,12 +62,8 @@ public static class ServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
 
-        // The registry has exactly one door: SecurityEventsOptions.Events. A second registry
-        // instance in the container would win the singular resolve and silently orphan every
-        // registration made through the options - configuration that reads as applied and is
-        // not. There is no legitimate second implementation to defer to (registrations are the
-        // only thing a host customizes, and the options door carries them), so a pre-registration
-        // is a wiring mistake to name, not a choice to honor.
+        // The registry's one door is SecurityEventsOptions.Events: a second instance would win the resolve and orphan
+        // every registration made through the options.
         if (services.Any(descriptor => descriptor.ServiceType == typeof(EventTypeRegistry)))
         {
             throw new InvalidOperationException(
@@ -83,7 +79,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ISecurityEventTokenVerifier>(provider => new DefaultSecurityEventTokenVerifier(
             provider.GetRequiredService<IJsonWebTokenValidator>(),
             provider.GetRequiredService<IIssuerKeyResolver>(),
-            provider.GetRequiredService<IOptions<SecurityEventsOptions>>().Value.EffectiveSigningAlgorithms));
+            provider.GetRequiredService<IOptions<SecurityEventsOptions>>().Value.GetEffectiveSigningAlgorithms()));
 
         services.TryAddSingleton<ISecurityEventTokenSigner>(provider =>
         {
@@ -93,7 +89,7 @@ public static class ServiceCollectionExtensions
                 ? new DefaultSecurityEventTokenSigner(
                     provider.GetRequiredService<IJsonWebTokenCreator>(),
                     signingKeySource,
-                    options.EffectiveSigningAlgorithms)
+                    options.GetEffectiveSigningAlgorithms())
                 : throw new InvalidOperationException(
                     $"Signing needs a key: set {nameof(SecurityEventsOptions)}."
                     + $"{nameof(SecurityEventsOptions.SigningKeySource)} in {nameof(AddSecurityEvents)}, or "

@@ -21,17 +21,12 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.SecureHttpFetch;
 
-/// <summary>
-/// Regression guard: every HTTP client this library uses to POST to a client-supplied URL
-/// (the CIBA ping/push notification endpoint and the back-channel logout URI) must route through
-/// <see cref="SsrfValidatingHttpMessageHandler"/>. Without it, a client could register an internal
-/// URL (e.g. a cloud metadata service) and turn a server-initiated callback into an SSRF vector.
-/// </summary>
 public class OutboundHttpClientSsrfWiringTests
 {
+    // These clients POST to client-registered URLs; unguarded, a client could point one at an internal address.
     [Theory]
     [InlineData(BackChannelNotificationTransport.HttpClientName)]
-    [InlineData(BackChannelLogoutTransport.HttpClientName)] // default logical name of the typed BackChannelLogoutTokenSender client
+    [InlineData(BackChannelLogoutTransport.HttpClientName)]
     public void ClientCallbackHttpClients_RouteThroughSsrfValidatingHandler(string clientName)
     {
         using var serviceProvider = BuildHost().BuildServiceProvider();
@@ -44,16 +39,6 @@ public class OutboundHttpClientSsrfWiringTests
             $"HTTP client '{clientName}' must include {nameof(SsrfValidatingHttpMessageHandler)} in its handler chain.");
     }
 
-    /// <summary>
-    /// The published client name is what a host configures resilience through, so it must reach the very client the
-    /// library resolves - and the SSRF validation must survive whatever the host chains onto it.
-    /// </summary>
-    /// <remarks>
-    /// Both halves are asserted on one chain because they are one guarantee. The host's handler being present proves
-    /// the name is the right one - a wrong name would configure a client nobody uses and read as success - and the
-    /// validation sitting DEEPER proves every attempt of a retry pipeline is validated afresh, which is what a
-    /// client-supplied address needs when it can start resolving to an internal one between attempts.
-    /// </remarks>
     [Fact]
     public void HostConfiguration_ByPublishedName_ReachesTheClient_AndStaysOutsideSsrfValidation()
     {
@@ -92,9 +77,6 @@ public class OutboundHttpClientSsrfWiringTests
     private static bool ChainContainsSsrfHandler(HttpMessageHandler handler)
         => Chain(handler).Any(link => link is SsrfValidatingHttpMessageHandler);
 
-    /// <summary>
-    /// Walks the handler chain from the outermost handler inwards, ending with the primary one.
-    /// </summary>
     private static IEnumerable<HttpMessageHandler> Chain(HttpMessageHandler handler)
     {
         for (var current = handler; current is not null;)
@@ -104,14 +86,7 @@ public class OutboundHttpClientSsrfWiringTests
         }
     }
 
-    /// <summary>
-    /// A deployed client reaches a transport that follows no redirect, on the far side of the guard.
-    /// </summary>
-    /// <remarks>
-    /// A followed 3xx re-sends the request to an address nothing vetted, which is the one bypass the guard cannot
-    /// see. Driven through the assembled client to an origin the host named, which answers a redirect: the 3xx comes
-    /// back as the response, and nothing else is asked for.
-    /// </remarks>
+    // A followed 3xx re-sends the request past the guard, to an address nothing vetted.
     [Theory]
     [InlineData(BackChannelNotificationTransport.HttpClientName)]
     [InlineData(BackChannelLogoutTransport.HttpClientName)]
@@ -135,19 +110,8 @@ public class OutboundHttpClientSsrfWiringTests
         Assert.Equal(1, origin.Requests);
     }
 
-    /// <summary>
-    /// The library builds the SSRF handler itself rather than letting the container choose its constructor
-    /// arguments.
-    /// </summary>
-    /// <remarks>
-    /// The handler takes an optional name resolution so a test can say what a name stands for. Registered by type,
-    /// the container would fill that parameter from any registration of that delegate - and a host has every
-    /// reason to register one for something else, at which point it silently decides what every outbound address
-    /// of this server resolves to, while the guard is still present and still primary, so the watch over these
-    /// clients sees nothing. What this row holds is that the registration carries a factory, and not what the
-    /// factory hands in. A host that registers this handler itself is a different matter: it is saying it builds
-    /// the handler, and gets what it asked for.
-    /// </remarks>
+    // Registered by type, the container would fill the optional resolver from any host registration of that
+    // delegate, which would then silently decide what every outbound address resolves to.
     [Fact]
     public void TheSsrfHandler_IsBuiltByTheLibrary_NotByTheContainersChoiceOfConstructor()
     {
@@ -158,6 +122,5 @@ public class OutboundHttpClientSsrfWiringTests
         Assert.NotNull(registration.ImplementationFactory);
     }
 
-    /// <summary>Stands in for whatever a host chains onto the client - a resilience pipeline, a proxy.</summary>
     private sealed class HostHandler : DelegatingHandler;
 }

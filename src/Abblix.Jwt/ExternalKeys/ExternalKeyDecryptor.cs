@@ -32,9 +32,8 @@ internal sealed class ExternalKeyDecryptor(IKeyCustodian custodian, IServiceProv
         byte[] encryptedKey,
         CancellationToken cancellationToken)
     {
-        // 'algorithm' and 'kid' come from the attacker-supplied JWE header, so anything this cannot handle
-        // returns null and the caller substitutes a random CEK for a uniform failure (RFC 7516 section 11.5). The kid
-        // published in the token IS the custodian's handle, so an external key must carry one.
+        // 'algorithm' and 'kid' are attacker-supplied, so anything unhandled returns null for a uniform failure
+        // (RFC 7516 section 11.5). The published kid is the custodian's handle.
         if (key.KeyId is not { } keyId)
             return null;
 

@@ -15,13 +15,6 @@ using RequestParameters = Abblix.Oidc.Server.Model.AuthorizationRequest.Paramete
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Implementation;
 
-/// <summary>
-/// JAR (RFC 9101) merges a signed-JWT payload into the live AuthorizationRequest
-/// via <see cref="JsonSerializationBinder"/>. These tests lock the contract that
-/// the RFC 9396 <c>authorization_details</c> claim survives that merge - both as
-/// a fresh value carried only in the JWT, and as an overwrite of a base-request
-/// value.
-/// </summary>
 public class JsonSerializationBinderRarTests
 {
     private const string WireJson =

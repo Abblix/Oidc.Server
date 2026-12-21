@@ -13,11 +13,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// The grant types of new clients and of document clients bound from configuration are taken as written: the binder
-/// adds to a list already there, so both are unset until a host names them, and a host may name fewer than the grants
-/// of a sign-in. Both are records of init members, which the binder fills as it fills settable ones.
-/// </summary>
+// The binder adds to a list already there, so these lists stay unset until a host names them.
 public class GrantTypeListsBindingTests
 {
     [Fact]

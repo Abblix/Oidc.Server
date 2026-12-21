@@ -18,32 +18,16 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests;
 
-/// <summary>
-/// Boots the Minimal API TestHost OIDC provider in-memory. The host wires the framework-neutral
-/// core through <c>AddOidcMinimalApi</c> + <c>MapOidcEndpoints</c>, so these tests exercise the
-/// generated request models' <c>BindAsync</c> and the <c>IResult</c> formatters over a real ASP.NET
-/// Core request pipeline - the same way a consumer of the Abblix.Oidc.Server.MinimalApi package would.
-/// </summary>
 public class TestFactory : SharedHostFactory<Program>, IAsyncLifetime
 {
-    /// <summary>
-    /// The in-memory TestServer base address. It is HTTPS on purpose: MapOidcEndpoints enforces TLS on the OIDC
-    /// endpoints (mirroring the MVC controllers' [RequireHttps]), so every test client must present Request.IsHttps,
-    /// otherwise the group's HTTPS filter would redirect/refuse it, and on the tenant's host, since a request reaches a
-    /// tenant by the host its issuer names. Every client-options object in the suite sets its
-    /// BaseAddress from here, because WebApplicationFactory overrides ConfigureClient's base with options.BaseAddress
-    /// (whose framework default is http://localhost).
-    /// </summary>
+    // HTTPS as the endpoints enforce TLS, on the tenant's host. Client options must take BaseAddress from
+    // here: WebApplicationFactory overrides ConfigureClient's base with theirs, http://localhost by default.
     [SuppressMessage("Minor Code Smell", "S1075",
         Justification = "In-memory TestServer base address; not a deployment URL.")]
     public static readonly Uri BaseAddress = new("https://auth.example.com");
 
-    /// <summary>
-    /// Eagerly builds the single shared host once, single-threaded, before parallel test methods
-    /// touch it: WebApplicationFactory builds lazily and its EnsureServer step is not thread-safe,
-    /// and each build mints a fresh signing key, so a token issued through one build would fail
-    /// validation against another. Forcing the build here removes that race.
-    /// </summary>
+    // Built here before parallel tests: EnsureServer is not thread-safe, and each build mints a fresh signing
+    // key, so a token from one build fails validation against another.
     public ValueTask InitializeAsync()
     {
         _ = Server;
@@ -54,8 +38,6 @@ public class TestFactory : SharedHostFactory<Program>, IAsyncLifetime
     {
         builder.UseEnvironment("Test");
 
-        // Open dynamic client registration (no initial access token) is the only test-mode tweak a real
-        // consumer would not ship; everything else is the stock Abblix.Oidc.Server.MinimalApi behavior.
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IPostConfigureOptions<OidcOptions>>(_ =>

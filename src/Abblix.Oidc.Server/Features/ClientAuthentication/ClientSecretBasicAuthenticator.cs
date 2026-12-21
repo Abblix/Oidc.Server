@@ -81,9 +81,8 @@ public class ClientSecretBasicAuthenticator(
 		if (colonIndex < 0)
 			return ClientAuthenticationFailures.InvalidCredential;
 
-		// RFC 6749 section 2.3.1: the client identifier and the password are each form-urlencoded (Appendix B) before
-		// they are written into the user-pass string, so each is decoded after the split, which an encoded colon in the
-		// client identifier cannot move
+		// RFC 6749 section 2.3.1: id and secret are each form-urlencoded, so they are decoded after the split, which
+		// an encoded colon in the client identifier cannot move.
 		if (!FormUrlEncoding.TryDecode(value[..colonIndex], out var clientId) ||
 		    !FormUrlEncoding.TryDecode(value[(colonIndex + 1)..], out var secret))
 		{

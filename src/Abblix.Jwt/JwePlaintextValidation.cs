@@ -15,7 +15,8 @@ namespace Abblix.Jwt;
 /// the JWE").
 /// </summary>
 /// <param name="claimsChain">Validates a claims set as the claims of a JWS are.</param>
-internal sealed class JwePlaintextValidation(JwtClaimsChain claimsChain)
+/// <param name="algorithmValidator">Applies the host's policy for unsigned claims sets.</param>
+internal sealed class JwePlaintextValidation(JwtClaimsChain claimsChain, JwsAlgorithmValidator algorithmValidator)
 {
     /// <summary>
     /// Validates <paramref name="plaintext"/>, decrypted from the JWE <paramref name="jwtParts"/>. A claims set carries
@@ -35,7 +36,7 @@ internal sealed class JwePlaintextValidation(JwtClaimsChain claimsChain)
         if (!JwePlaintext.TryReadClaimsSet(jwtParts, plaintext, out var claimsSet, out var nestedJwt))
             return validator.ValidateAsync(nestedJwt, parameters);
 
-        return JwsAlgorithmValidator.Validate(claimsSet, parameters)
+        return algorithmValidator.Validate(claimsSet, parameters)
             .BindAsync(token => claimsChain.ValidateAsync(token, parameters));
     }
 }

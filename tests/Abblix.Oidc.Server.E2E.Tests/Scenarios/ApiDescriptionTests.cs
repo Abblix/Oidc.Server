@@ -36,10 +36,6 @@ using Abblix.Oidc.Server.Features.Consents;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// The host's API description lists the endpoints the library mapped, with their parameters and where each comes
-/// from, as it lists an action of the host's own.
-/// </summary>
 public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
 {
     private static IReadOnlyList<ApiDescription> Descriptions(IServiceProvider services)
@@ -65,10 +61,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
             parameter.Name == HeaderNames.Authorization && parameter.Source == BindingSource.Header);
     }
 
-    /// <summary>
-    /// The Authorization header is one field holding one set of credentials (RFC 9110 section 11.6.2), so it is
-    /// described as a string wherever the library reads it, never as a list a generated client would join with commas.
-    /// </summary>
+    // RFC 9110 section 11.6.2: Authorization holds one set of credentials, so a string, never a list.
     [Theory]
     [InlineData("POST", "connect/token")]
     [InlineData("POST", "connect/register")]
@@ -87,10 +80,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
         Assert.False(parameter.IsRequired);
     }
 
-    /// <summary>
-    /// The client metadata is read as JSON alone, which the description says, although a body of another media type is
-    /// taken in too, so it is refused only once its token passes.
-    /// </summary>
+    // JSON alone is described, though another media type is taken in and refused once the token passes.
     private const string TextJson = "text/json";
 
     [Theory]
@@ -135,10 +125,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
             description.RelativePath == "connect/introspect");
     }
 
-    /// <summary>
-    /// The OpenAPI generator most hosts run builds the whole document with the library's endpoints in it. A
-    /// generator keys the fields of a form by name, so a field described twice stops it building anything.
-    /// </summary>
+    // A generator keys form fields by name, so a field described twice stops it building anything.
     [Theory]
     [MemberData(nameof(SpecVersions))]
     public async Task SwashbuckleBuildsTheDocumentWithTheLibrarysEndpoints(OpenApiSpecVersion version)
@@ -153,10 +140,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
             await document.SerializeAsJsonAsync(version, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A JWK Set is described with the member name its converter reads, whatever naming policy the host keeps, so a
-    /// client generated from the document registers keys the server finds.
-    /// </summary>
+    // Under another member name a generated client registers keys the server does not find.
     [Fact]
     public async Task SwashbuckleDescribesAKeySetWithItsKeysMember_WhateverTheHostsNamingPolicy()
     {
@@ -175,7 +159,6 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(["keys"], properties.Select(property => property.Key));
     }
 
-    /// <summary>The OpenAPI generator ASP.NET Core ships builds the document with the library's endpoints in it.</summary>
     [Theory]
     [MemberData(nameof(SpecVersions))]
     public async Task TheAspNetCoreGeneratorBuildsTheDocumentWithTheLibrarysEndpoints(OpenApiSpecVersion version)
@@ -191,7 +174,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
             await document.SerializeAsJsonAsync(version, TestContext.Current.CancellationToken));
     }
 
-    /// <summary>Every 3.x form of the document, since a host serves whichever its generator defaults to.</summary>
+    // Every 3.x form, since a host serves whichever its generator defaults to
     public static TheoryData<OpenApiSpecVersion> SpecVersions =>
     [
         OpenApiSpecVersion.OpenApi3_0,
@@ -199,11 +182,6 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
         OpenApiSpecVersion.OpenApi3_2,
     ];
 
-    /// <summary>
-    /// A field the library reads through a binder of its own is described as the value the request carries: the
-    /// claims request as one JSON string, the maximum authentication age as a number of seconds, the scope as one
-    /// space-separated string.
-    /// </summary>
     [Theory]
     [InlineData(AuthorizationRequest.Parameters.Claims, typeof(string))]
     [InlineData(AuthorizationRequest.Parameters.MaxAge, typeof(int))]
@@ -218,7 +196,6 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
         Assert.DoesNotContain(par.ParameterDescriptions, parameter => parameter.Name.StartsWith(field + ".", StringComparison.Ordinal));
     }
 
-    /// <summary>A field a client may send several times is described as a list, so a client can send each value.</summary>
     [Theory]
     [InlineData(TokenRequest.Parameters.Resource)]
     [InlineData(TokenRequest.Parameters.Audience)]
@@ -239,7 +216,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
             parameter.Name == TokenRequest.Parameters.GrantType).IsRequired);
     }
 
-    /// <summary>The client's certificate comes from the connection, so no description asks the request for it.</summary>
+    // The certificate comes from the connection, so no description asks the request for it.
     [Fact]
     public void TheClientCertificateIsNoParameter()
         => Assert.All(Descriptions(Factory.Services).Where(IsLibrarys), description =>
@@ -270,11 +247,6 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
         Assert.All(library, description => Assert.Equal(Group, description.GroupName));
     }
 
-    /// <summary>
-    /// The forms in a built document carry each field as the request does: the claims request and the scope as
-    /// strings, the maximum authentication age as a whole number, a resource indicator as a list, nothing named after a
-    /// member of the types they are read into, and no client certificate.
-    /// </summary>
     private static void AssertTheFormsAreDescribedAsSent(string json)
     {
         var document = JsonNode.Parse(json)!;
@@ -291,7 +263,6 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
         Assert.DoesNotContain(nameof(X509Certificate2), json);
     }
 
-    /// <summary>The fields of the form an endpoint is posted.</summary>
     private static Dictionary<string, JsonNode?> FormFields(JsonNode document, string path)
     {
         var content = document["paths"]![path]!["post"]!["requestBody"]!["content"]!.AsObject();
@@ -315,7 +286,7 @@ public class ApiDescriptionTests(TestFactory factory) : TestBase(factory)
         => description.ActionDescriptor is ControllerActionDescriptor action &&
            action.ControllerTypeInfo.Assembly == typeof(Abblix.Oidc.Server.Mvc.Controllers.TokenController).Assembly;
 
-    /// <summary>A host of its own, so a convention can be applied to what the mapping call returns.</summary>
+    // A host of its own, so a convention can be applied to what the mapping call returns.
     private static async Task<WebApplication> StartAsync(Action<IEndpointConventionBuilder> convention)
     {
         var builder = WebApplication.CreateBuilder();

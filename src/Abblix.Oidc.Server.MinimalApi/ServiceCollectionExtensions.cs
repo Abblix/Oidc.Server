@@ -85,10 +85,8 @@ public static class ServiceCollectionExtensions
     /// </remarks>
     public static IServiceCollection AddOidcMinimalApi(this IServiceCollection services)
     {
-        // Both adapters registered means both will serve the OIDC endpoints, and the host finds out only when
-        // a request arrives and routing reports an ambiguity that names neither package. Caught here it names
-        // the call to remove. The counterpart check in MapOidcEndpoints looks for the MVC assembly instead, which
-        // also catches the MVC endpoints mapped without the MVC registration.
+        // Both adapters registered serve the same endpoints and fail only on the first request, with an ambiguity
+        // naming neither package; caught here it names the call to remove.
         TransportAdapterConflict.ThrowIfRegistered(
             services,
             TransportAdapterConflict.MvcAdapterAssemblyName,
@@ -107,8 +105,6 @@ public static class ServiceCollectionExtensions
         services.AddTenantResolution();
         services.AddOptions<OidcRouteOptions>();
 
-        // The core resolves request details (base URL, scheme, client IP) through this contract; the adapter
-        // supplies the ASP.NET Core HttpContext-backed implementation.
         services.TryAddSingleton<IRequestInfoProvider, HttpRequestInfoProvider>();
 
         // Absolute URLs for the OIDC endpoints, under the contract the MVC adapter answers too, so host code
@@ -119,7 +115,6 @@ public static class ServiceCollectionExtensions
         // mirroring the MVC transport. TryAdd lets a host supply its own session service instead.
         services.TryAddScoped<IAuthSessionService, AuthenticationSchemeAdapter>();
 
-        // Flattens a response DTO into name/value pairs for query/fragment/form_post delivery.
         services.TryAddSingleton<IParametersProvider, Abblix.Oidc.Server.Common.ParametersProvider>();
 
         // Response formatters turn a core result into an IResult. TryAdd lets a host swap any of them.
@@ -127,10 +122,8 @@ public static class ServiceCollectionExtensions
             .AddOidcProtocolFormatters()
             .AddOidcInteractionFormatters();
 
-        // Every OIDC endpoint is tagged with RequireCors(OidcConstants.CorsPolicyName). The MVC host inherited
-        // CORS services from AddControllersWithViews; AddOidcCors gives the Minimal API host the same reach and
-        // the shared, host-overridable default policy the endpoints require, so app.UseCors() no longer throws
-        // for missing services. See AddOidcCors for the supplement/override contract.
+        // The endpoints require the CORS policy by name, and unlike AddControllersWithViews a Minimal API host has no
+        // CORS services, so app.UseCors() would throw without this.
         services.AddOidcCors();
 
         return services;

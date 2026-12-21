@@ -12,9 +12,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.MultiTenancy.E2E.Tests;
 
-/// <summary>
-/// A store of tenants held in memory that the server both reads and writes, as a host's database would be.
-/// </summary>
 internal sealed class MemoryTenantStore : ITenantStore, ITenantStoreWriter
 {
     private readonly ConcurrentDictionary<string, StoredTenant> _tenants = new(StringComparer.Ordinal);

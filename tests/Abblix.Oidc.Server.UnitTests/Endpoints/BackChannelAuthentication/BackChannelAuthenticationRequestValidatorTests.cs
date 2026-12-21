@@ -21,15 +21,8 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication;
 
-/// <summary>
-/// Unit tests for <see cref="BackChannelAuthenticationRequestValidator"/> verifying
-/// main validation workflow per OpenID Connect CIBA specification.
-/// </summary>
 public class BackChannelAuthenticationRequestValidatorTests
 {
-    /// <summary>
-    /// The client the handler authenticated before the request reached the validator.
-    /// </summary>
     private static readonly ClientInfo AuthenticatedClient = new("test-client");
 
     private readonly Mock<IBackChannelAuthenticationContextValidator> _contextValidator;
@@ -41,14 +34,9 @@ public class BackChannelAuthenticationRequestValidatorTests
         _validator = new BackChannelAuthenticationRequestValidator(_contextValidator.Object);
     }
 
-    /// <summary>
-    /// Verifies successful validation returns ValidBackChannelAuthenticationRequest.
-    /// Per CIBA specification, valid requests must proceed to processing.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithValidRequest_ShouldReturnValidRequest()
     {
-        // Arrange
         var request = new BackChannelAuthenticationRequest
         {
             Scope = [TestConstants.DefaultScope],
@@ -67,10 +55,8 @@ public class BackChannelAuthenticationRequestValidatorTests
             }))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, AuthenticatedClient, request, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.NotNull(validRequest);
         Assert.Same(request, validRequest.Model);
@@ -80,14 +66,9 @@ public class BackChannelAuthenticationRequestValidatorTests
         Assert.Empty(validRequest.Resources);
     }
 
-    /// <summary>
-    /// Verifies validation error is returned when context validator fails.
-    /// Per CIBA specification, validation errors must prevent request processing.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithContextValidatorError_ShouldReturnError()
     {
-        // Arrange
         var request = new BackChannelAuthenticationRequest
         {
             Scope = [TestConstants.DefaultScope]
@@ -101,22 +82,15 @@ public class BackChannelAuthenticationRequestValidatorTests
             .Setup(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<BackChannelAuthenticationValidationContext>()))
             .ReturnsAsync(error);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, AuthenticatedClient, request, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetFailure(out var actualError));
         Assert.Same(error, actualError);
     }
 
-    /// <summary>
-    /// Verifies context validator is called with correct context.
-    /// Context must contain original request and client request.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldCallContextValidatorWithCorrectContext()
     {
-        // Arrange
         var request = new BackChannelAuthenticationRequest
         {
             Scope = [TestConstants.DefaultScope, Scopes.Profile],
@@ -143,10 +117,8 @@ public class BackChannelAuthenticationRequestValidatorTests
             }))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, AuthenticatedClient, request, clientRequest);
 
-        // Assert
         Assert.NotNull(capturedContext);
         Assert.Same(request, capturedContext.Request);
         Assert.Same(clientRequest, capturedContext.ClientRequest);
@@ -155,14 +127,9 @@ public class BackChannelAuthenticationRequestValidatorTests
         Assert.Equal("secret", capturedContext.ClientRequest.ClientSecret);
     }
 
-    /// <summary>
-    /// Verifies ValidBackChannelAuthenticationRequest includes LoginHintToken when provided.
-    /// Per CIBA specification, login_hint_token must be preserved for processing.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithLoginHintToken_ShouldIncludeInValidRequest()
     {
-        // Arrange
         var request = new BackChannelAuthenticationRequest
         {
             Scope = [TestConstants.DefaultScope],
@@ -184,23 +151,16 @@ public class BackChannelAuthenticationRequestValidatorTests
             }))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, AuthenticatedClient, request, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.NotNull(validRequest.LoginHintToken);
         Assert.Same(loginHintToken, validRequest.LoginHintToken);
     }
 
-    /// <summary>
-    /// Verifies ValidBackChannelAuthenticationRequest includes IdToken when provided.
-    /// Per CIBA specification, id_token_hint must be preserved for user identification.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithIdTokenHint_ShouldIncludeInValidRequest()
     {
-        // Arrange
         var request = new BackChannelAuthenticationRequest
         {
             Scope = [TestConstants.DefaultScope],
@@ -222,23 +182,16 @@ public class BackChannelAuthenticationRequestValidatorTests
             }))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, AuthenticatedClient, request, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.NotNull(validRequest.IdToken);
         Assert.Same(idToken, validRequest.IdToken);
     }
 
-    /// <summary>
-    /// Verifies ValidBackChannelAuthenticationRequest includes multiple scopes.
-    /// Per OIDC Core, clients may request multiple scopes.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithMultipleScopes_ShouldIncludeAllInValidRequest()
     {
-        // Arrange
         var request = new BackChannelAuthenticationRequest
         {
             Scope = [TestConstants.DefaultScope, Scopes.Profile, Scopes.Email],
@@ -264,10 +217,8 @@ public class BackChannelAuthenticationRequestValidatorTests
             }))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, AuthenticatedClient, request, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Equal(3, validRequest.Scope.Length);
         Assert.Equal(TestConstants.DefaultScope, validRequest.Scope[0].Scope);
@@ -275,14 +226,9 @@ public class BackChannelAuthenticationRequestValidatorTests
         Assert.Equal(Scopes.Email, validRequest.Scope[2].Scope);
     }
 
-    /// <summary>
-    /// Verifies ValidBackChannelAuthenticationRequest includes multiple resources.
-    /// Per RFC 8707, multiple resource indicators may be specified.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithMultipleResources_ShouldIncludeAllInValidRequest()
     {
-        // Arrange
         var request = new BackChannelAuthenticationRequest
         {
             Scope = [TestConstants.DefaultScope],
@@ -308,29 +254,22 @@ public class BackChannelAuthenticationRequestValidatorTests
             }))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, AuthenticatedClient, request, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Equal(2, validRequest.Resources.Length);
         Assert.Equal(new Uri("https://api1.example.com"), validRequest.Resources[0].Resource);
         Assert.Equal(new Uri("https://api2.example.com"), validRequest.Resources[1].Resource);
     }
 
-    /// <summary>
-    /// Verifies ValidBackChannelAuthenticationRequest includes custom expiry.
-    /// Per CIBA specification, requested_expiry should be respected if valid.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithCustomExpiry_ShouldIncludeInValidRequest()
     {
-        // Arrange
         var request = new BackChannelAuthenticationRequest
         {
             Scope = [TestConstants.DefaultScope],
             LoginHint = "user@example.com",
-            RequestedExpiry = TimeSpan.FromSeconds(300) // 5 minutes
+            RequestedExpiry = TimeSpan.FromSeconds(300)
         };
 
         var clientRequest = new ClientRequest { ClientId = "test-client" };
@@ -345,22 +284,15 @@ public class BackChannelAuthenticationRequestValidatorTests
             }))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, AuthenticatedClient, request, clientRequest);
 
-        // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Equal(TimeSpan.FromSeconds(300), validRequest.ExpiresIn);
     }
 
-    /// <summary>
-    /// Verifies context validator is called only once per validation.
-    /// Multiple calls to context validator would indicate logic error.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldCallContextValidatorOnce()
     {
-        // Arrange
         var request = new BackChannelAuthenticationRequest
         {
             Scope = [TestConstants.DefaultScope],
@@ -379,21 +311,14 @@ public class BackChannelAuthenticationRequestValidatorTests
             }))
             .ReturnsAsync((OidcError?)null);
 
-        // Act
         await _validator.ValidateAsync(SingleIssuer.Tenant, AuthenticatedClient, request, clientRequest);
 
-        // Assert
         _contextValidator.Verify(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<BackChannelAuthenticationValidationContext>()), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies different error codes are properly propagated.
-    /// All CIBA-specific error codes must be returned correctly.
-    /// </summary>
     [Fact]
     public async Task ValidateAsync_WithDifferentErrorCodes_ShouldPropagateCorrectly()
     {
-        // Arrange
         var request = new BackChannelAuthenticationRequest
         {
             Scope = [TestConstants.DefaultScope]
@@ -418,10 +343,8 @@ public class BackChannelAuthenticationRequestValidatorTests
                 .Setup(v => v.ValidateAsync(TestTenant.Matched, It.IsAny<BackChannelAuthenticationValidationContext>()))
                 .ReturnsAsync(error);
 
-            // Act
             var result = await _validator.ValidateAsync(SingleIssuer.Tenant, AuthenticatedClient, request, clientRequest);
 
-            // Assert
             Assert.True(result.TryGetFailure(out var actualError));
             Assert.Equal(errorCode, actualError.Error);
             Assert.Equal($"Error: {errorCode}", actualError.ErrorDescription);

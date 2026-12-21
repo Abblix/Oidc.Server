@@ -29,10 +29,7 @@ namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
 public partial class MultiTenancyRegistrationTests
 {
-    /// <summary>
-    /// A tenant's pairwise key that cannot seal is refused at startup, naming the tenant, rather than by a 500 the
-    /// first time one of its clients is given a pairwise identifier.
-    /// </summary>
+    // Caught at startup rather than as a 500 when a client is first given a pairwise identifier.
     [Fact]
     public void ATenantsUnusablePairwiseKey_IsRefusedAtStartup()
     {
@@ -51,12 +48,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains("Tenant 'acme': The pairwise salt must decode to at least", refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A tenant naming a pairwise hash the seal cannot use is refused at startup, naming the tenant and the setting,
-    /// rather than by a 500 the first time one of its clients is given a pairwise identifier. A setting carrying no
-    /// name is refused too, rather than read as the default.
-    /// </summary>
-    /// <param name="hashAlgorithm">The name the tenant's settings give.</param>
+    // A blank hash name is refused too, rather than read as the default.
     [Theory]
     [InlineData(nameof(HashAlgorithmName.MD5))]
     [InlineData("")]
@@ -83,10 +75,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(nameof(PairwiseSubjectSettings.HashAlgorithm), refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A tenant whose pairwise salt and hash are both unusable is told of both at once, so the host does not learn of
-    /// the hash only after fixing the salt and starting again.
-    /// </summary>
+    // Both refusals at once, so the host does not find the hash only after fixing the salt.
     [Fact]
     public void ATenantsUnusablePairwiseSaltAndHash_AreBothRefusedAtStartup()
     {
@@ -117,9 +106,6 @@ public partial class MultiTenancyRegistrationTests
         }
     }
 
-    /// <summary>
-    /// A container serving keys from each tenant's settings, as a host that keeps its keys in configuration has.
-    /// </summary>
     private static ServiceProvider KeysFromSettings(TenantDefinition tenant, Action<OidcOptions>? configure = null)
     {
         var services = new ServiceCollection();
@@ -129,10 +115,7 @@ public partial class MultiTenancyRegistrationTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// A tenant whose keys come from its settings and that declares none to sign with is refused at startup, naming
-    /// the tenant, rather than issuing no token and publishing an empty JWKS.
-    /// </summary>
+    // Otherwise it would issue no token and publish an empty JWKS.
     [Fact]
     public void ATenantWithoutASigningKey_IsRefusedAtStartup()
     {
@@ -145,10 +128,6 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A tenant with no key to encrypt a service token the server's settings ask to encrypt is refused at startup,
-    /// naming the tenant and the token.
-    /// </summary>
     [Fact]
     public void ATenantWithoutAnEncryptionKey_IsRefused_WhenAServiceTokenIsEncrypted()
     {
@@ -173,10 +152,7 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A tenant declaring its keys starts, and the server's own settings, which under multi-tenancy carry none, are
-    /// not refused for it by any of the server's checks.
-    /// </summary>
+    // Under multi-tenancy the server's own settings carry no keys, and no check refuses that.
     [Fact]
     public void ATenantWithItsKeys_Starts()
     {
@@ -199,7 +175,6 @@ public partial class MultiTenancyRegistrationTests
 
     private const string HostRule = "The host signs with one key at a time.";
 
-    /// <summary>A rule of the host's own over each tenant's settings.</summary>
     private sealed class OneSigningKeyAtATime : ITenantsCheck
     {
         public IEnumerable<TenantRefusal> Check(IReadOnlyCollection<TenantDefinition> tenants, OidcOptions options)
@@ -209,10 +184,6 @@ public partial class MultiTenancyRegistrationTests
                 select TenantRefusal.Of(tenant, $"Tenant '{tenant.Id}': {HostRule}");
     }
 
-    /// <summary>
-    /// A rule the host registers as a check of the tenant list judges each tenant's settings at startup, beside the
-    /// server's own checks.
-    /// </summary>
     [Fact]
     public void AHostsOwnRule_JudgesEachTenantsSettings()
     {
@@ -247,10 +218,6 @@ public partial class MultiTenancyRegistrationTests
         }
     }
 
-    /// <summary>
-    /// Each tenant decrypts with its own encryption keys only, so a token encrypted to one tenant is read there and
-    /// by no other.
-    /// </summary>
     [Fact]
     public async Task ATokenEncryptedToOneTenant_IsReadThere_AndByNoOther()
     {
@@ -319,10 +286,6 @@ public partial class MultiTenancyRegistrationTests
         }
     }
 
-    /// <summary>
-    /// Each tenant decrypts with its own encryption keys only, so what a client encrypted to one tenant no other can
-    /// read, and signs with its own signing keys.
-    /// </summary>
     [Fact]
     public async Task EachTenant_DecryptsAndSignsWithItsOwnKeysOnly()
     {
@@ -359,9 +322,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal("globex-enc", Assert.Single(globexDecrypts).KeyId);
     }
 
-    /// <summary>
-    /// Keys held by a custodian do not come from a tenant's settings, so none are demanded of them.
-    /// </summary>
     [Fact]
     public void KeysHeldByACustodian_AreNotDemandedOfATenantsSettings()
     {
@@ -382,10 +342,8 @@ public partial class MultiTenancyRegistrationTests
         CustodianKeys = new CustodianHeldKeys { SigningKeyName = signingKeyName },
     };
 
-    /// <summary>
-    /// A container keeping its keys in a custodian that publishes, under each key name, a key whose id is the name,
-    /// and serves one key management algorithm, as Vault Transit does.
-    /// </summary>
+    // The custodian publishes under each key name a key whose id is that name, and serves one key management
+    // algorithm, as Vault Transit does.
     private static ServiceProvider KeysInACustodian(
         IEnumerable<TenantDefinition> tenants,
         CustodianHeldKeys? serverWideKeys = null,
@@ -424,9 +382,6 @@ public partial class MultiTenancyRegistrationTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>
-    /// With the keys held by a custodian, each tenant produces with the keys it names there.
-    /// </summary>
     [Fact]
     public async Task EachTenant_PublishesTheCustodianKeysItNames()
     {
@@ -445,9 +400,6 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal("globex-sign", Assert.Single(atGlobex).KeyId);
     }
 
-    /// <summary>
-    /// A tenant naming no key in the custodian has nothing to produce with, and is refused at startup, named.
-    /// </summary>
     [Fact]
     public void ATenantNamingNoCustodianKey_IsRefusedAtStartup()
     {
@@ -459,10 +411,7 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Two tenants naming one custodian key would share it, so a party trusting one's keys verifies the other's
-    /// tokens; startup refuses them, naming the key and both tenants.
-    /// </summary>
+    // Shared, one tenant's trusted keys would verify the other's tokens.
     [Fact]
     public void TwoTenantsNamingOneCustodianKey_AreRefusedAtStartup()
     {
@@ -483,10 +432,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.All(conflict.TenantIds, id => Assert.DoesNotContain(id, partyMessage, StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// A tenant may name one custodian key for both roles, as a server without tenants may: it shares the key with
-    /// no other tenant.
-    /// </summary>
+    // One key in both roles is shared with no other tenant.
     [Fact]
     public void ATenantNamingOneCustodianKeyForBothRoles_Starts()
     {
@@ -503,10 +449,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.NotEmpty(provider.GetRequiredService<IOptions<OidcOptions>>().Value.Tenants);
     }
 
-    /// <summary>
-    /// A tenant whose encryption key the custodian holds, published under an algorithm the custodian does not serve,
-    /// would have every token sent to it fail to open, so startup refuses it, naming the algorithm.
-    /// </summary>
+    // Under an algorithm the custodian does not serve, every token sent to the tenant would fail to open.
     [Fact]
     public void ATenantEncryptingUnderAnAlgorithmTheCustodianDoesNotServe_IsRefusedAtStartup()
     {
@@ -530,11 +473,8 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(EncryptionAlgorithms.KeyManagement.RsaOaep + "'", refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A key is tried on an inbound JWE only under an algorithm the host registers for it, so a custodian key published
-    /// under one the custodian serves but the host never registered, RSA1_5 without its opt-in, would open nothing:
-    /// startup refuses it, naming the algorithm, and passes it once the host opts in.
-    /// </summary>
+    // A key is tried on a JWE only under an algorithm the host registered, so one the custodian serves but the
+    // host did not, RSA1_5 without its opt-in, would open nothing.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -572,10 +512,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Contains(EncryptionAlgorithms.KeyManagement.Rsa1_5 + "'", refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Keys a tenant declares for a placement its server does not use are never read, so startup refuses them,
-    /// naming the tenant and the setting, rather than let them read as the keys the tenant produces with.
-    /// </summary>
+    // Keys of a placement the server does not use are never read, yet look like the keys the tenant signs with.
     [Fact]
     public void CustodianKeysOfATenant_WhoseKeysComeFromItsSettings_AreRefusedAtStartup()
     {
@@ -596,9 +533,6 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Signing keys a tenant declares while its keys are held by a custodian are never read, so startup refuses them.
-    /// </summary>
     [Fact]
     public void SigningKeysOfATenant_WhoseKeysAreHeldByACustodian_AreRefusedAtStartup()
     {
@@ -622,10 +556,7 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Custodian keys named for the whole server would be ignored, each tenant naming its own, so startup refuses
-    /// them.
-    /// </summary>
+    // Each tenant names its own custodian keys, so keys named for the whole server would be ignored.
     [Fact]
     public void CustodianKeysNamedForTheWholeServer_AreRefusedAtStartup()
     {
@@ -639,9 +570,7 @@ public partial class MultiTenancyRegistrationTests
             refusal.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A container minting its keys, with rings that hold, for each partition, a key whose id is the partition.
-    /// </summary>
+    // Each ring holds a key whose id is its partition.
     private static ServiceProvider MintingKeys(params TenantDefinition[] tenants) => MintingKeys(_ => { }, tenants);
 
     private static ServiceProvider MintingKeys(Action<IServiceCollection> host, params TenantDefinition[] tenants)
@@ -675,10 +604,6 @@ public partial class MultiTenancyRegistrationTests
         });
         return services.BuildServiceProvider();
     }
-
-    /// <summary>
-    /// Each tenant publishes and signs with the keys of its own ring.
-    /// </summary>
     [Fact]
     public async Task EachTenant_PublishesTheKeysOfItsOwnRing()
     {
@@ -700,10 +625,7 @@ public partial class MultiTenancyRegistrationTests
         Assert.Equal("globex~2", Assert.Single(atGlobex).KeyId);
     }
 
-    /// <summary>
-    /// A tenant's ring is closed once when the tenant is released, however often the tenant was opened before, so
-    /// opening it again does not pile up what is to be done at its release.
-    /// </summary>
+    // Opening a tenant again must not pile up what is to be done at its release.
     [Fact]
     public async Task ATenantOpenedAgainAndAgain_HasItsRingClosedOnce_WhenReleased()
     {
@@ -729,9 +651,6 @@ public partial class MultiTenancyRegistrationTests
         Moq.Mock.Get(provider.GetRequiredService<IKeyRings>()).Verify(rings => rings.Close("acme"), Moq.Times.Once);
     }
 
-    /// <summary>
-    /// Encryption keys a tenant declares while the server mints its keys are never read, so startup refuses them.
-    /// </summary>
     [Fact]
     public void EncryptionKeysOfATenant_WhenTheServerMintsTheKeys_AreRefusedAtStartup()
     {
@@ -751,10 +670,7 @@ public partial class MultiTenancyRegistrationTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A store of the host's own beside tenants the settings declare starts, as long as each tenant's keys come
-    /// from its settings: whether that store serves them too is the host's composition.
-    /// </summary>
+    // Whether the host's store also serves the settings' tenants is the host's composition.
     [Fact]
     public void AStoreOfTheHostsOwn_BesideTenantsInTheSettings_Starts()
     {

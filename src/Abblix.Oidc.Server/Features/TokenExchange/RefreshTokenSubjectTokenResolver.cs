@@ -82,9 +82,8 @@ public sealed class RefreshTokenSubjectTokenResolver(
                 "The token does not refer to a known grant.");
         }
 
-        // The question the refresh grant asks of the same refresh token, so a token that grant refuses is not
-        // exchanged instead: the validation above judges the token by its issue time, while a revocation dated after
-        // the sign-in but before the family began refuses the session only by its authentication time.
+        // The refresh grant's own question: the validation judged only the issue time, while a revocation between
+        // sign-in and family start refuses the session by authentication time.
         if (await cutoffChecker.IsGrantRefusedAsync(tenant, grant, GrantTypes.RefreshToken))
         {
             return new OidcError(
@@ -133,9 +132,8 @@ public sealed class RefreshTokenSubjectTokenResolver(
                 "The token's client is not allowed offline access.");
         }
 
-        // RFC 9700 section 2.2.2: a public client's refresh token is sender-constrained or rotated, and an exchange
-        // rotates nothing, since it issues no refresh token, so a token that must rotate is not taken as a subject.
-        // RFC 8693 section 2.2.2 answers a subject token "unacceptable based on policy" with invalid_request
+        // RFC 9700 section 2.2.2: a token that must rotate cannot be exchanged, as no refresh token is issued; RFC
+        // 8693 section 2.2.2 answers a token unacceptable by policy with invalid_request.
         if (RefreshTokenRotationPolicy.MustRotate(originalClient, refreshToken.Payload))
         {
             return new OidcError(
@@ -166,11 +164,8 @@ public sealed class RefreshTokenSubjectTokenResolver(
         if (!authentic.TryGetSuccess(out var token))
             return InvalidToken;
 
-        // The handler's cross-client guard, decided here before the token's records are read, because reading them
-        // revokes the grant of a superseded refresh token, which a client holding another client's token would
-        // otherwise do to it from here
-        // A refresh token is addressed to this server alone, so it names no location of the presenting client,
-        // whatever one issued by 3.0 holds in its audience
+        // The cross-client guard runs before the records are read, or reading would let another client revoke the grant
+        // of a superseded token. A refresh token addresses only this server.
         if (TokenOrigin.CheckSubject(tenant, token.OwnerOf(), null, client) is { } refusal)
             return refusal;
 

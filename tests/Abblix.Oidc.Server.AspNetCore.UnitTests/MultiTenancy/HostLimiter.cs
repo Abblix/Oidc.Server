@@ -12,10 +12,6 @@ using System.Threading.Tasks;
 
 namespace Abblix.Oidc.Server.AspNetCore.UnitTests.MultiTenancy;
 
-/// <summary>
-/// A host's own limiter of failed authentications, registered by its type, which grants every permit and writes
-/// down what it was asked for.
-/// </summary>
 public sealed class HostLimiter : PartitionedRateLimiter<string>
 {
     private readonly PartitionedRateLimiter<string> _inner =

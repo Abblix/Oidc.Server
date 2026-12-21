@@ -19,13 +19,9 @@ using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests;
 
-/// <summary>
-/// The settings of the one tenant a test's services are built for, written as an object initializer and changed
-/// afterwards as a reload would change them, which the immutable tenant definition does not allow.
-/// </summary>
+// Mutable, so a test can change a setting as a reload would, which the immutable tenant definition does not allow
 internal sealed class TestIssuer
 {
-    /// <summary>The id the tenant is registered under.</summary>
     public const string TenantId = "main";
 
     public Uri Issuer { get; set; } = TestConstants.DefaultIssuer;
@@ -48,9 +44,6 @@ internal sealed class TestIssuer
     public Uri? MtlsBaseUri { get; set; }
     public IReadOnlyCollection<string> TlsClientAuthCertificateAuthorities { get; set; } = [];
 
-    /// <summary>
-    /// The tenant these settings describe.
-    /// </summary>
     public TenantDefinition ToTenant() => new()
     {
         Id = TenantId,

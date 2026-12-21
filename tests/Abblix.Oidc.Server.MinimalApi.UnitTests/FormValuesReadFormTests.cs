@@ -13,12 +13,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.MinimalApi.UnitTests;
 
-/// <summary>
-/// A form the host cannot read comes back as no form, for the model to record and the filter to refuse, for the same
-/// two failures the MVC host refuses: one past the form limits, and one whose body fails to arrive. The second is
-/// driven here rather than end to end, because the in-memory server hands a failing request body back to the client
-/// that sent it instead of to the endpoint.
-/// </summary>
+// A body failing to arrive is driven here rather than end to end: the in-memory server hands the failure back
+// to the client that sent it instead of to the endpoint.
 public class FormValuesReadFormTests
 {
     private const string FormContentType = "application/x-www-form-urlencoded";
@@ -61,9 +57,7 @@ public class FormValuesReadFormTests
         return request;
     }
 
-    /// <summary>
-    /// A request body that fails while it is read, as a connection dropped mid-body does.
-    /// </summary>
+    // Fails while it is read, as a connection dropped mid-body does.
     private sealed class BreakingStream : MemoryStream
     {
         public override int Read(byte[] buffer, int offset, int count)

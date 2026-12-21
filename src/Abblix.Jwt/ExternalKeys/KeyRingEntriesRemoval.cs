@@ -14,30 +14,19 @@ namespace Abblix.Jwt.ExternalKeys;
 internal sealed class KeyRingEntriesRemoval(KeyRingSetup setup)
 {
     /// <inheritdoc cref="IKeyRings.DeleteAsync"/>
-    public async Task<IReadOnlyDictionary<string, Exception>> DeleteAsync(
+    public Task<IReadOnlyDictionary<string, Exception>> DeleteAsync(
         IReadOnlyCollection<string> partitions,
         CancellationToken cancellationToken)
     {
         var round = new KeyRingStoreRound(setup.Store);
-        var failures = new Dictionary<string, Exception>(StringComparer.Ordinal);
-        foreach (var partition in partitions)
-        {
-            try
+        return PartitionFailures.CollectAsync(
+            partitions,
+            async partition =>
             {
-                // Stopped, the partitions not reached yet keep their entries, and asking the store for them would
-                // not end sooner
-                cancellationToken.ThrowIfCancellationRequested();
-
                 var entries = new PartitionedKeyRingStore(round, partition);
                 foreach (var entry in await entries.LoadAsync(cancellationToken))
                     await entries.RemoveAsync(entry.Id, cancellationToken);
-            }
-            catch (Exception exception)
-            {
-                failures[partition] = exception;
-            }
-        }
-
-        return failures;
+            },
+            cancellationToken);
     }
 }

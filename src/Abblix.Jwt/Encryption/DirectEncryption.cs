@@ -77,7 +77,6 @@ internal sealed class DirectEncryption : IKeyManagementAlgorithm<OctetJsonWebKey
 	/// </remarks>
 	public byte[] EncryptKey(JsonWebTokenHeader header, OctetJsonWebKey sharedKey, byte[] keyToEncrypt)
 	{
-		// Validate that the provided CEK matches the shared symmetric key
 		if (sharedKey.KeyValue == null)
 			throw new InvalidOperationException("Shared symmetric key value is null");
 
@@ -111,14 +110,12 @@ internal sealed class DirectEncryption : IKeyManagementAlgorithm<OctetJsonWebKey
 			return false;
 		}
 
-		// Validate shared key exists
 		if (sharedKey.KeyValue == null)
 		{
 			decryptedKey = null;
 			return false;
 		}
 
-		// The shared symmetric key IS the CEK
 		decryptedKey = sharedKey.KeyValue;
 		return true;
 	}

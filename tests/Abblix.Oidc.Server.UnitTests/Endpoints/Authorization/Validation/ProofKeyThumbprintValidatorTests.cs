@@ -18,11 +18,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization.Validation;
 
-/// <summary>
-/// Unit tests for <see cref="ProofKeyThumbprintValidator"/>: the syntactic check on the
-/// RFC 9449 section 10 <c>dpop_jkt</c> authorization-request parameter (exactly 43 base64url
-/// characters, no padding - the encoded length of an RFC 7638 SHA-256 JWK thumbprint).
-/// </summary>
+// RFC 9449 section 10 dpop_jkt is an RFC 7638 SHA-256 JWK thumbprint: 43 base64url characters, no padding.
 public class ProofKeyThumbprintValidatorTests
 {
     private const string ValidThumbprint = "Wv1eDD8H4U6oOyVD0Y8GbqYAh8mXJTfjOcfZ4nVbA9Y";
@@ -55,11 +51,8 @@ public class ProofKeyThumbprintValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// FAPI 1.0 Part 2 section 8.2: access tokens are sender-constrained via MTLS only, so a client held to FAPI 1.0
-    /// Advanced committing to a DPoP key with dpop_jkt is refused here with invalid_request rather than at the token
-    /// endpoint; a client held to no profile keeps the commitment.
-    /// </summary>
+    // FAPI 1.0 Part 2 section 8.2 sender-constrains through MTLS only, so a dpop_jkt commitment is refused here
+    // rather than at the token endpoint.
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi1Advanced, false)]
     [InlineData(null, true)]
@@ -83,11 +76,11 @@ public class ProofKeyThumbprintValidatorTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("Wv1eDD8H4U6oOyVD0Y8GbqYAh8mXJTfjOcfZ4nVbA9")]      // 42 chars (one short)
-    [InlineData("Wv1eDD8H4U6oOyVD0Y8GbqYAh8mXJTfjOcfZ4nVbA9YX")]    // 44 chars (one long)
-    [InlineData("Wv1eDD8H4U6oOyVD0Y8GbqYAh8mXJTfjOcfZ4nVbA9Y=")]    // base64 padding
-    [InlineData("Wv1eDD8H4U6oOyVD0Y8GbqYAh8mXJTfjOcfZ4nV/A9Y")]    // standard-base64 '/' (not base64url)
-    [InlineData("Wv1eDD8H4U6oOyVD0Y8GbqYAh8mXJTfjOcfZ4nV+A9Y")]    // standard-base64 '+' (not base64url)
+    [InlineData("Wv1eDD8H4U6oOyVD0Y8GbqYAh8mXJTfjOcfZ4nVbA9")]
+    [InlineData("Wv1eDD8H4U6oOyVD0Y8GbqYAh8mXJTfjOcfZ4nVbA9YX")]
+    [InlineData("Wv1eDD8H4U6oOyVD0Y8GbqYAh8mXJTfjOcfZ4nVbA9Y=")]
+    [InlineData("Wv1eDD8H4U6oOyVD0Y8GbqYAh8mXJTfjOcfZ4nV/A9Y")]
+    [InlineData("Wv1eDD8H4U6oOyVD0Y8GbqYAh8mXJTfjOcfZ4nV+A9Y")]
     public async Task ValidateAsync_MalformedThumbprint_ReturnsInvalidRequest(string thumbprint)
     {
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, CreateContext(thumbprint));

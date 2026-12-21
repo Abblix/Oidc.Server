@@ -51,6 +51,7 @@ internal sealed partial class KeyedSignatureCheck(ILogger<KeyedSignatureCheck> l
                     => Unimportable($"the curve {ecKey.Curve} is not supported"),
                 EllipticCurveJsonWebKey ecKey => ValidateBy(ecKey),
                 OctetJsonWebKey octetKey => ValidateBy(octetKey),
+                AlgorithmKeyPair akp => ValidateBy(akp),
                 _ => false,
             };
         }
@@ -68,9 +69,6 @@ internal sealed partial class KeyedSignatureCheck(ILogger<KeyedSignatureCheck> l
         }
 
         bool ValidateBy<TJsonWebKey>(TJsonWebKey jwk) where TJsonWebKey : JsonWebKey
-        {
-            var algorithmSigner = serviceProvider.GetKeyedService<ISignatureAlgorithm<TJsonWebKey>>(algorithm);
-            return algorithmSigner != null && algorithmSigner.Verify(jwk, data, signature);
-        }
+            => serviceProvider.VerifyRegistered(jwk, algorithm, data, signature);
     }
 }

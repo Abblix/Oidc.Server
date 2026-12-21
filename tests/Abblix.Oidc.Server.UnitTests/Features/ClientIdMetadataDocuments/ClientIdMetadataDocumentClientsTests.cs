@@ -23,10 +23,6 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// Which client identifiers the store's decorator resolves from a document, and which it leaves to the store or
-/// refuses before any fetch.
-/// </summary>
 public sealed class ClientIdMetadataDocumentClientsTests : IDisposable
 {
     private const string ClientId = "https://client.example.com/metadata.json";
@@ -61,10 +57,7 @@ public sealed class ClientIdMetadataDocumentClientsTests : IDisposable
         _services.Get<IOptionsMonitor<OidcOptions>>(),
         new ProductionEnvironment(_services.Provider));
 
-    /// <summary>
-    /// Section 9.2: a server "MAY pre-register Client Identifier URLs", and a client so configured is served as
-    /// configured, without a fetch.
-    /// </summary>
+    // CIMD draft section 9.2: a server "MAY pre-register Client Identifier URLs"
     [Fact]
     public async Task AClientTheStoreKnows_IsServedFromTheStore_WithoutAFetch()
     {
@@ -76,10 +69,7 @@ public sealed class ClientIdMetadataDocumentClientsTests : IDisposable
         Assert.Empty(_services.Origin.Requests);
     }
 
-    /// <summary>
-    /// Section 3 compares Client Identifier URLs "using simple string comparison", so a client a store holds under
-    /// another spelling of the URL is not the one the URL names, and the document is fetched.
-    /// </summary>
+    // CIMD draft section 3 compares Client Identifier URLs "using simple string comparison"
     [Fact]
     public async Task AClientTheStoreHoldsUnderAnotherSpelling_IsNotServed_AndTheDocumentIsFetched()
     {
@@ -93,10 +83,6 @@ public sealed class ClientIdMetadataDocumentClientsTests : IDisposable
         Assert.Equal(1, _services.Origin.RequestsTo(ClientId));
     }
 
-    /// <summary>
-    /// An identifier not written as an https URL names no document, so its client is unknown like any other; one that
-    /// is so written but is no client identifier URL (section 3) is a document the server refuses to fetch.
-    /// </summary>
     [Theory]
     [InlineData("client-1", ClientAbsenceReason.Unknown)]
     [InlineData("http://client.example.com/metadata.json", ClientAbsenceReason.Unknown)]
@@ -121,10 +107,7 @@ public sealed class ClientIdMetadataDocumentClientsTests : IDisposable
         Assert.Empty(_services.Origin.Requests);
     }
 
-    /// <summary>
-    /// Section 10.1: the server "SHOULD reject a Client Identifier URL that is equal ... to its own issuer identifier,
-    /// or to the identifier of any authorization server or resource server it has a trust relationship with".
-    /// </summary>
+    // CIMD draft section 10.1: SHOULD reject a Client Identifier URL equal to this issuer or to a server it trusts
     [Theory]
     [InlineData("https://issuer.example.com/tenants/acme")]
     [InlineData("https://api.example.com/orders")]
@@ -145,11 +128,7 @@ public sealed class ClientIdMetadataDocumentClientsTests : IDisposable
         Assert.Empty(_services.Origin.Requests);
     }
 
-    /// <summary>
-    /// Section 6.1: a document that "could not be retrieved or was invalid" ends the lookup, and a failure is transient
-    /// when it is "comparable in spirit to the temporarily_unavailable condition", as a server error or an unreachable
-    /// host is; any other answer of the client's server refuses the document.
-    /// </summary>
+    // CIMD draft section 6.1: transient means "comparable in spirit to the temporarily_unavailable condition"
     [Theory]
     [InlineData(HttpStatusCode.NotFound, ClientAbsenceReason.Refused)]
     [InlineData(HttpStatusCode.ServiceUnavailable, ClientAbsenceReason.TemporarilyUnavailable)]
@@ -171,9 +150,6 @@ public sealed class ClientIdMetadataDocumentClientsTests : IDisposable
         Assert.Equal(ClientAbsenceReason.TemporarilyUnavailable, await AbsenceOf(ClientId));
     }
 
-    /// <summary>
-    /// A document read but refused by the tenant judging it is refused, as an invalid one is.
-    /// </summary>
     [Fact]
     public async Task ADocumentTheTenantRefuses_IsRefused()
     {

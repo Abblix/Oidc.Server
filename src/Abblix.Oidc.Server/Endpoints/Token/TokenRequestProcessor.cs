@@ -100,9 +100,8 @@ public class TokenRequestProcessor(
 			return UnusableResource(refused);
 		}
 
-		// A token exchanged at the very end of its subject token's life is minted already expired, because the
-		// subject token was valid when it was checked and its expiry caps the new token. Such a token is refused
-		// rather than handed over, since every resource server would refuse it and the client could not tell why.
+		// A token capped by an already expired subject token is refused: every resource server would reject it, and the
+		// client could not tell why.
 		var lifetime = LifetimeOf(accessToken.Token);
 		if (lifetime <= TimeSpan.Zero)
 		{
@@ -111,9 +110,8 @@ public class TokenRequestProcessor(
 				"The grant expired before a token could be issued under it.");
 		}
 
-		// Scopes were asked for and every one was dropped on the way, by the offline access policy or by narrowing to
-		// the token's resources. RFC 6749 section 5.1 lets an absent scope mean "as requested" and section 3.3 allows
-		// no empty value, so no answer carrying a token can say so; section 5.2 refuses it as invalid_scope
+		// RFC 6749 sections 3.3, 5.1 and 5.2: a response cannot state an empty scope, so dropping every requested one
+		// is invalid_scope.
 		if (ClientNamedScope(request, requestedContext) && !accessToken.Token.Payload.Scope.Any())
 		{
 			return new OidcError(
@@ -263,21 +261,8 @@ public class TokenRequestProcessor(
 			lifetime,
 			new Uri(TokenExchangeTokenTypes.AccessToken))
 		{
-			// RFC 9396 section 7: the AS MUST return the authorization_details "as granted by the resource owner
-			// and assigned to the respective access token", and the same section lets the server OMIT
-			// values while never letting it name more than the token holds.
-			//
-			// Read out of the token that was just minted rather than out of the context it was minted
-			// from. The two diverge whenever FilterAuthorizationDetailsByLocation is on: the token carries
-			// the entries this audience may read, so a response built from the context would advertise the
-			// ones that were dropped. A client told that would send the token to a location its own claim
-			// does not name, and the refusal would come back from the resource server looking like a bad
-			// token.
-			//
-			// Copied rather than handed over, because the array is parented inside the token's payload:
-			// a host attaching the response's array to its own object would parent the same node twice
-			// and the second serialise would throw, and anything editing it would be editing the claim
-			// inside the issued token.
+			// RFC 9396 section 7: read from the minted token, which location filtering may narrow below the context; cloned,
+			// as the array belongs to that token's payload.
 			AuthorizationDetails =
 				accessToken.Token.Payload.Json[IanaClaimTypes.AuthorizationDetails] is JsonArray issued
 					? (JsonArray)issued.DeepClone()
@@ -338,20 +323,12 @@ public class TokenRequestProcessor(
 			// RFC 9449 section 5 confidential-vs-public split:
 			ProofKeyThumbprint = clientInfo.ClientType switch
 			{
-				//   * Confidential clients: refresh tokens are not separately DPoP-bound,
-				//     client authentication already sender-constrains them. Stripping the
-				//     committed jkt from the persisted refresh-token context lets a follow-up
-				//     refresh call skip the committed-vs-presented compare in
-				//     DPoPBindingValidator, allowing key rotation per section 5's carve-out.
+				// Confidential clients are already sender-constrained by authentication, so no jkt is persisted and a refresh
+				// may rotate keys (RFC 9449 section 5).
 				ClientType.Confidential => null,
 
-				//   * Public clients: DPoP is the SOLE sender-constraint, so section 5 mandates
-				//     same-key MUST on every refresh. Source the binding from authContext
-				//     (the evaluator stamps the live proof's thumbprint) rather than from
-				//     the original grant context, otherwise a non-PAR initial flow loses
-				//     the binding and the next refresh would accept any key - a section 5 violation.
-				//     authContext.ProofKeyThumbprint is null when the request carried no proof,
-				//     which keeps Bearer-only public flows unchanged.
+				// Public clients have only DPoP, so the live proof's key binds (RFC 9449 section 5), or a non-PAR flow would
+				// accept any key on refresh. Null without a proof.
 				ClientType.Public => authContext.ProofKeyThumbprint,
 
 				_ => throw new ArgumentOutOfRangeException(
@@ -392,9 +369,10 @@ public class TokenRequestProcessor(
 	}
 
 	/// <summary>
-	/// RFC 8707 section 2: the resource the request named is unusable, since none of the keys it publishes is one a
-	/// token can be encrypted to, under this server's algorithms and the profile in force. The request named the
-	/// resource, so it is answered rather than failed.
+	/// RFC 8707 section 2: a resource the token is for is unusable, since the token cannot be encrypted to it - none of
+	/// the keys it publishes is one a token can be encrypted to under this server's algorithms and the profile in force,
+	/// or it is one of several resources each publishing a key (section 3). The request named the resources, so it is
+	/// answered rather than failed.
 	/// </summary>
 	private static OidcError UnusableResource(AudienceKeyRefusedException refused)
 		=> new(ErrorCodes.InvalidTarget, refused.Message);

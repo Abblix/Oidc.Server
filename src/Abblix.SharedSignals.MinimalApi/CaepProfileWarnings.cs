@@ -47,9 +47,7 @@ internal static partial class CaepProfileWarnings
         if (options.JwksUri is null)
             LogNoJwksUriAdvertised(logger);
 
-        // Only a host-supplied list can be short: the default IS the required entry. Asked positively -
-        // does some scheme name OAuth 2.0 - so a list can carry anything else it likes without the check
-        // needing to know what.
+        // Only a host-supplied list can lack it; asked positively, so any other scheme may be listed too.
         if (options.AuthorizationSchemes is { Count: > 0 } schemes && !schemes.Any(IsOAuth))
             LogOAuthSchemeNotAdvertised(logger, schemes.Count);
     }

@@ -25,17 +25,10 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientIdMetadataDocuments;
 
-/// <summary>
-/// What a client's metadata document is read into, and what it is refused for, by the rules
-/// draft-ietf-oauth-client-id-metadata-document adds to RFC 7591 (sections 4, 4.1, 5 and 6).
-/// </summary>
 public class ClientIdMetadataDocumentReaderTests
 {
     private const string ClientId = "https://client.example.com/metadata.json";
 
-    /// <summary>
-    /// A reader together with the client authentication methods it is handed as supported.
-    /// </summary>
     private sealed record ReaderOver(ClientIdMetadataDocumentReader Reader, string[] Supported)
     {
         public Abblix.Utils.Result<ClientRegistrationRequest, MetadataDocumentFailure> ReadDocument(string clientId, JsonObject document)
@@ -115,10 +108,7 @@ public class ClientIdMetadataDocumentReaderTests
         Assert.False(failure.MayPass);
     }
 
-    /// <summary>
-    /// The example document of the MCP authorization specification (revision 2026-07-28, "Example Metadata Document"):
-    /// loopback redirect URIs and no application type.
-    /// </summary>
+    // The "Example Metadata Document" of the MCP authorization specification, revision 2026-07-28
     [Fact]
     public void TheMcpExampleDocument_IsReadAsANativePublicClient()
     {
@@ -168,10 +158,7 @@ public class ClientIdMetadataDocumentReaderTests
         AssertRefused(document);
     }
 
-    /// <summary>
-    /// Section 4.1: "the client_secret and client_secret_expires_at properties MUST NOT be used", "private key material
-    /// MUST NOT be included", and "jwks_uri" and "jwks" "MUST NOT both be present".
-    /// </summary>
+    // CIMD draft section 4.1 bans client_secret and private key material, and jwks_uri together with jwks
     [Theory]
     [InlineData("""{"client_secret":"s3cret"}""")]
     [InlineData("""{"client_secret_expires_at":0}""")]
@@ -182,18 +169,28 @@ public class ClientIdMetadataDocumentReaderTests
     [InlineData("""{"jwks":{"keys":[{"kty":"oct","k":"c2VjcmV0"}]}}""")]
     public void ADocumentCarryingASecret_IsRefused(string json) => AssertRefused(Document(json));
 
-    /// <summary>
-    /// Section 5: with neither member the server "MUST assume the token endpoint authentication method of none", and it
-    /// "MUST NOT apply the default value of token_endpoint_auth_method defined in Section 2 of [RFC7591]".
-    /// </summary>
+    [Fact]
+    public void AnAkpInClientMetadata_MustContainOnlyPublicMaterial()
+    {
+        var key = new JsonObject
+        {
+            ["kty"] = "AKP",
+            ["alg"] = "ML-DSA-44",
+            ["pub"] = System.Buffers.Text.Base64Url.EncodeToString(new byte[1312]),
+        };
+        var document = Document();
+        document["jwks"] = new JsonObject { ["keys"] = new JsonArray(key) };
+        Read(document);
+        key["priv"] = System.Buffers.Text.Base64Url.EncodeToString(new byte[32]);
+        AssertRefused(document);
+    }
+
+    // CIMD draft section 5: "MUST assume ... none", not the RFC 7591 section 2 default
     [Fact]
     public void ADocumentNamingNoMethod_IsAPublicClient()
         => Assert.Equal(ClientAuthenticationMethods.None, Read(Document()).TokenEndpointAuthMethod);
 
-    /// <summary>
-    /// Section 5.1: a client offering ["none", "private_key_jwt"] at a server supporting private_key_jwt "should use the
-    /// private_key_jwt token endpoint authentication method".
-    /// </summary>
+    // CIMD draft section 5.1: a client offering none and private_key_jwt should be taken as private_key_jwt
     [Fact]
     public void AMethodProvingTheClient_IsChosenOverNone()
         => Assert.Equal(
@@ -223,26 +220,19 @@ public class ClientIdMetadataDocumentReaderTests
     [InlineData("""{"token_endpoint_auth_methods_supported":["private_key_jwt","client_secret_basic"]}""")]
     [InlineData("""{"token_endpoint_auth_method":"client_secret_post"}""")]
     [InlineData("""{"token_endpoint_auth_method":"client_secret_jwt"}""")]
-    // Not what the members are
     [InlineData("""{"token_endpoint_auth_methods_supported":"none"}""")]
     [InlineData("""{"token_endpoint_auth_methods_supported":[1]}""")]
     [InlineData("""{"token_endpoint_auth_method":["none"]}""")]
     public void AMethodDeclarationBreakingARule_IsRefused(string json) => AssertRefused(Document(json));
 
-    /// <summary>
-    /// Section 5: when the server "does not support any of the token endpoint authentication methods declared", it
-    /// "MUST abort the authorization request and token requests with invalid_client".
-    /// </summary>
+    // CIMD draft section 5: no supported method among those declared means invalid_client
     [Fact]
     public void ADocumentOfferingOnlyUnsupportedMethods_IsRefused()
         => AssertRefused(
             Document("""{"token_endpoint_auth_methods_supported":["private_key_jwt"]}"""),
             CreateReader(authenticationMethods: [ClientAuthenticationMethods.None]));
 
-    /// <summary>
-    /// Section 6: the server "MUST filter the grant_types and response_types array-valued fields and find the
-    /// intersection", and rejects the client when either is empty.
-    /// </summary>
+    // CIMD draft section 6: filter grant_types and response_types to the intersection, rejecting an empty one
     [Fact]
     public void GrantAndResponseTypes_AreFilteredToWhatTheServerSupports()
     {
@@ -253,10 +243,6 @@ public class ClientIdMetadataDocumentReaderTests
         Assert.Equal([[ResponseTypes.Code]], metadata.ResponseTypes);
     }
 
-    /// <summary>
-    /// A grant type the host does not allow a new client is filtered out of a document as an unsupported one is,
-    /// where a registration asking for it is refused.
-    /// </summary>
     [Fact]
     public void AGrantTypeTheHostDoesNotAllow_IsFilteredOut()
         => Assert.Equal(
@@ -265,9 +251,7 @@ public class ClientIdMetadataDocumentReaderTests
                 Document("""{"grant_types":["authorization_code","refresh_token"]}"""),
                 CreateReader(allowedGrantTypes: [GrantTypes.AuthorizationCode])).GrantTypes);
 
-    /// <summary>
-    /// A document is anybody's, so unless the host names others it gets only the grants an end user takes part in.
-    /// </summary>
+    // A document is anybody's
     [Fact]
     public void ByDefault_ADocumentKeepsOnlyTheGrantsAnEndUserTakesPartIn()
         => Assert.Equal(
@@ -282,10 +266,7 @@ public class ClientIdMetadataDocumentReaderTests
                 Document("""{"grant_types":["authorization_code","client_credentials"],"token_endpoint_auth_method":"private_key_jwt","jwks_uri":"https://client.example.com/jwks"}"""),
                 CreateReader(documentGrantTypes: [GrantTypes.AuthorizationCode, GrantTypes.ClientCredentials])).GrantTypes);
 
-    /// <summary>
-    /// RFC 6749 section 4.4: "The client credentials grant type MUST only be used by confidential clients", so a client
-    /// authenticating with none loses it, and the password and JWT bearer grants, whatever the host opens.
-    /// </summary>
+    // RFC 6749 section 4.4: client credentials "MUST only be used by confidential clients"
     [Theory]
     [InlineData(GrantTypes.ClientCredentials)]
     [InlineData(GrantTypes.Password)]
@@ -297,10 +278,6 @@ public class ClientIdMetadataDocumentReaderTests
                 Document($$"""{"grant_types":["authorization_code","{{grantType}}"]}"""),
                 CreateReader(documentGrantTypes: [GrantTypes.AuthorizationCode, grantType])).GrantTypes);
 
-    /// <summary>
-    /// Section 6 keeps "the intersection" of grant and response types: a response type whose grant does not survive the
-    /// narrowing goes with it, as code id_token does with implicit, rather than the whole document being refused.
-    /// </summary>
     [Fact]
     public void AResponseTypeWhoseGrantIsDropped_IsDroppedWithIt()
     {
@@ -324,9 +301,6 @@ public class ClientIdMetadataDocumentReaderTests
             Document("""{"grant_types":["refresh_token"],"response_types":[]}"""),
             CreateReader(allowedGrantTypes: [GrantTypes.AuthorizationCode]));
 
-    /// <summary>
-    /// A null where a type belongs names none, so it is dropped as an unsupported one is rather than failing the request.
-    /// </summary>
     [Fact]
     public void ANullGrantOrResponseType_IsDropped()
     {
@@ -360,11 +334,6 @@ public class ClientIdMetadataDocumentReaderTests
         Assert.Equal(expected, Read(document).ApplicationType);
     }
 
-    /// <summary>
-    /// Section 10.7: the server "SHOULD ensure they only fetch or parse URLs with known and supported URI schemes",
-    /// naming "a URI scheme such as javascript:". A document is anybody's, and a response posted to a javascript
-    /// redirect URI would run its author's script in this server's origin.
-    /// </summary>
     [Theory]
     [InlineData("redirect_uris", """["javascript:alert(document.domain)//x"]""")]
     [InlineData("redirect_uris", """["data:text/html,x"]""")]
@@ -397,10 +366,6 @@ public class ClientIdMetadataDocumentReaderTests
         AssertRefused(document);
     }
 
-    /// <summary>
-    /// Section 10.7 asks the same of "any URLs contained within a Client ID Metadata Document" as of its own URL, so a
-    /// URI the server fetches or posts to is refused when it is a destination the host opened for its own services.
-    /// </summary>
     [Theory]
     [InlineData("jwks_uri", "\"https://internal.example.com/jwks\"")]
     [InlineData("sector_identifier_uri", "\"https://internal.example.com/sector\"")]
@@ -442,10 +407,7 @@ public class ClientIdMetadataDocumentReaderTests
     public void ADocumentTurningPkceOff_StillRequiresIt(string json)
         => Assert.True(Read(Document(json)).PkceRequired);
 
-    /// <summary>
-    /// A ping or push notification could not be held to the rule section 10.7 sets, so the backchannel grant goes with
-    /// the mode and the rest of the document is kept.
-    /// </summary>
+    // A ping or push notification endpoint could not be held to the rule of CIMD draft section 10.7
     [Theory]
     [InlineData("ping")]
     [InlineData("push")]
@@ -463,9 +425,6 @@ public class ClientIdMetadataDocumentReaderTests
         Assert.Null(metadata.BackChannelClientNotificationEndpoint);
     }
 
-    /// <summary>
-    /// A document asking for notifications and for nothing but the backchannel grant has nothing left once that goes.
-    /// </summary>
     [Theory]
     [InlineData("ping")]
     [InlineData("push")]
@@ -477,13 +436,8 @@ public class ClientIdMetadataDocumentReaderTests
                 """),
             CreateReader(grantTypes: [GrantTypes.AuthorizationCode, GrantTypes.Ciba], documentGrantTypes: [GrantTypes.AuthorizationCode, GrantTypes.Ciba]));
 
-    /// <summary>
-    /// CIBA Core 1.0 sections 7.1 and 10.1 have the client authenticate at the endpoints of the flow, so a client
-    /// authenticating with none loses the backchannel grant in poll mode as well, and the mode with it, whether it
-    /// declares the grant or not, so the registration checks the document is judged by serve it without the flow
-    /// rather than refuse it. A client proving itself keeps the mode as written, also when the host does not serve it
-    /// the grant or it declares none: the mode may be what its pairwise sector is taken from.
-    /// </summary>
+    // CIBA Core 1.0 sections 7.1 and 10.1 require client authentication, so a public client loses grant and mode.
+    // An authenticating client keeps the mode even without the grant: its pairwise sector may be taken from it
     [Theory]
     [InlineData(null, true, true, false, false)]
     [InlineData(null, false, true, false, false)]
@@ -521,10 +475,6 @@ public class ClientIdMetadataDocumentReaderTests
             SingleIssuer.Tenant, new ClientRegistrationValidationContext(metadata)));
     }
 
-    /// <summary>
-    /// A client authenticating with none loses the notification endpoint along with the poll mode, so a document
-    /// naming both is served without either rather than refused for an endpoint poll mode does not take.
-    /// </summary>
     [Fact]
     public async Task APublicDocumentPollingWithANotificationEndpoint_LosesBoth()
     {

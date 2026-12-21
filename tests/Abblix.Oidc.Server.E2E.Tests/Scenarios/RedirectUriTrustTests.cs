@@ -24,18 +24,9 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-/// <summary>
-/// RFC 9700 section 4.11.2 end to end: anybody may register a client while registration needs no initial access token,
-/// so under the server's own policy an erroneous request of such a client is answered by the server,
-/// with status 400 and the error in the body, rather than at the redirect URI its registrant chose. A client the host
-/// trusts is redirected to as before.
-/// </summary>
+// RFC 9700 section 4.11.2: with registration open, an error of a client the host does not trust is not redirected.
 public class RedirectUriTrustTests(TestFactory factory) : TestBase(factory)
 {
-    /// <summary>
-    /// Two erroneous requests of a client registered openly: a response type it may not use, and a code challenge
-    /// method the server does not support.
-    /// </summary>
     [Theory]
     [InlineData(ResponseTypes.Token, CodeChallengeMethods.S256)]
     [InlineData(ResponseTypes.Code, "S384")]
@@ -57,9 +48,6 @@ public class RedirectUriTrustTests(TestFactory factory) : TestBase(factory)
         Assert.NotNull(JsonNode.Parse(body)![ErrorResponse.Parameters.Error]);
     }
 
-    /// <summary>
-    /// The same requests of a client the host trusts reach the client's redirect URI, the error in its parameters.
-    /// </summary>
     [Theory]
     [InlineData(ResponseTypes.Token, CodeChallengeMethods.S256)]
     [InlineData(ResponseTypes.Code, "S384")]

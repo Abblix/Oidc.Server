@@ -32,19 +32,13 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// A registration presenting a software statement from an issuer the server trusts is registered with the metadata the
-// statement carries, over what the request body names (RFC 7591 sections 2 and 3.1.1), keeps it through an RFC 7592
-// update, and is answered with the statement's values and the statement unmodified (RFC 7591 section 3.2.1)
+// RFC 7591 sections 2, 3.1.1 and 3.2.1: a trusted statement's metadata wins over the body, is kept
+// through an RFC 7592 update, and the statement is returned unmodified.
 public partial class ClientManagementTests
 {
     private const string LegitRedirectUri = "https://legit.example.com/cb";
     private const string AttackerRedirectUri = "https://attacker.example.net/cb";
 
-    /// <summary>
-    /// The statement names one redirect URI and the body another: the stored client has the statement's alone, the
-    /// response names it and returns the statement as presented, and an authorization request to the body's address
-    /// is refused while one to the statement's is answered there.
-    /// </summary>
     [Fact]
     public async Task A_trusted_statements_redirect_uri_is_the_one_registered()
     {
@@ -86,11 +80,6 @@ public partial class ClientManagementTests
         Assert.Equal(LegitRedirectUri, answered.Headers.Location!.GetLeftPart(UriPartial.Path));
     }
 
-    /// <summary>
-    /// An RFC 7592 update naming another redirect URI leaves the one the registration's statement fixed: the update
-    /// answers with it, and a read after it finds it alone, while a member the statement does not carry takes the
-    /// update's value.
-    /// </summary>
     [Fact]
     public async Task An_update_keeps_the_redirect_uri_the_statement_fixed()
     {
@@ -132,11 +121,8 @@ public partial class ClientManagementTests
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
     }
 
-    /// <summary>
-    /// RFC 7592 section 2.2 has an update carry back every field the read returned, the statement among them, so the
-    /// statement the client registered with, sent back as it was returned, is the stored one rather than a new one to
-    /// judge: the update is served once the statement's own validity has ended.
-    /// </summary>
+    // RFC 7592 section 2.2 has an update carry back what was read, so a statement sent back is the
+    // stored one, not a new one to judge, even after it expires.
     [Fact]
     public async Task An_update_sending_back_the_registered_statement_is_served_after_it_expires()
     {
@@ -167,10 +153,6 @@ public partial class ClientManagementTests
         Assert.Equal(statement, (await ReadJsonAsync(updateResponse))[RequestMembers.SoftwareStatement]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// An empty <c>software_statement</c> presents no statement, so the client is registered without one: its read
-    /// returns none and its update is served as any client's.
-    /// </summary>
     [Fact]
     public async Task An_empty_statement_registers_a_client_without_one()
     {
@@ -197,10 +179,6 @@ public partial class ClientManagementTests
         Assert.Null(updated[RequestMembers.SoftwareStatement]);
     }
 
-    /// <summary>
-    /// The statement's values are judged as any registration's are: a statement naming a redirect URI a web client
-    /// may not use is refused for it, though the body names one it may.
-    /// </summary>
     [Fact]
     public async Task A_statements_redirect_uri_is_judged_as_the_registrations()
     {
@@ -220,12 +198,8 @@ public partial class ClientManagementTests
         Assert.Equal(ErrorCodes.InvalidRedirectUri, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A server open to registration without an initial access token that requires a statement from a trusted issuer
-    /// admits only what such an issuer vouches for: the stored client has the statement's redirect URI alone and is
-    /// trusted, so the server's own trust policy sends its authorization error to that address, while one naming the
-    /// body's address is not redirected.
-    /// </summary>
+    // Open registration requiring a statement admits only what a trusted issuer vouches for, and trusts
+    // the stored client, so its authorization error reaches the statement's address.
     [Fact]
     public async Task A_registration_requiring_a_trusted_statement_stores_a_trusted_client_with_its_values()
     {
@@ -255,10 +229,7 @@ public partial class ClientManagementTests
         Assert.StartsWith(LegitRedirectUri, toLegit.Headers.Location?.OriginalString);
     }
 
-    /// <summary>
-    /// The host's grant types hold a client on the values it is registered with, a trusted statement's included: under
-    /// the default list a statement adding the client credentials grant is refused as the body would be.
-    /// </summary>
+    // The host's grant types bind a statement's values as they bind the body's.
     [Fact]
     public async Task Under_open_registration_a_statement_adding_client_credentials_is_refused()
     {
@@ -278,10 +249,7 @@ public partial class ClientManagementTests
         Assert.Equal(ErrorCodes.InvalidClientMetadata, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
     }
 
-    /// <summary>
-    /// A statement stating no resources leaves a client under the default empty list with none, though it sets the
-    /// member: the stored client has the sign-in grant it registered with and may get an access token for no resource.
-    /// </summary>
+    // The statement sets the member to null, and the default empty list still leaves the client no resource.
     [Fact]
     public async Task Under_open_registration_a_statement_naming_no_resource_leaves_the_client_with_none()
     {
@@ -302,10 +270,7 @@ public partial class ClientManagementTests
         Assert.Equal(ClientTrust.Untrusted, stored.Trust);
     }
 
-    /// <summary>
-    /// The server's defaults for new clients in place of the grant types and resources this suite's host names for
-    /// them.
-    /// </summary>
+    // The server's default grant types and resources for new clients, not the sets this host names
     private static void WithoutHostSets(IServiceCollection services)
         => services.PostConfigure<OidcOptions>(options =>
         {
@@ -317,10 +282,7 @@ public partial class ClientManagementTests
             };
         });
 
-    /// <summary>
-    /// A client authenticating with a secret, which may hold the client credentials grant, using the authorization
-    /// code grant.
-    /// </summary>
+    // Authenticating with a secret lets the client hold the client credentials grant.
     private static JsonObject ConfidentialStatementClientMetadata()
     {
         var metadata = StatementClientMetadata(LegitRedirectUri);
@@ -328,10 +290,8 @@ public partial class ClientManagementTests
         return metadata;
     }
 
-    /// <summary>
-    /// A code challenge method this server does not support, which RFC 7636 section 4.4.1 has answered with an
-    /// authorization error at the client's redirect URI where the server may send it there.
-    /// </summary>
+    // RFC 7636 section 4.4.1 answers an unsupported code_challenge_method with an authorization error
+    // at the client's redirect URI, where the server may send it there.
     private const string UnsupportedChallengeMethod = "S384";
 
     private static async Task<ClientInfo> FindStoredClientAsync(WebApplicationFactory<Program> host, string clientId)
@@ -360,9 +320,6 @@ public partial class ClientManagementTests
             BaseAddress = TestServerAddress.BaseAddress,
         });
 
-    /// <summary>
-    /// A public client using the authorization code grant, registered at <paramref name="redirectUri"/>.
-    /// </summary>
     private static JsonObject StatementClientMetadata(string redirectUri) => new()
     {
         [RequestMembers.ClientName] = "statement-client",

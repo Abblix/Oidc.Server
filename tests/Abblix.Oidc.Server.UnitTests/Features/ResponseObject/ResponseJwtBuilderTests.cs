@@ -28,12 +28,6 @@ using Abblix.Oidc.Server.Features.MultiTenancy;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ResponseObject;
 
-/// <summary>
-/// Unit tests for <see cref="ResponseJwtBuilder"/> verifying JARM (JWT Secured Authorization Response
-/// Mode) JWT construction: the mandated <c>iss</c>/<c>aud</c>/<c>exp</c> claims (JARM section 2.1), signing with the
-/// client's registered algorithm (default RS256, JARM section 3), optional signed-then-encrypted output, and the
-/// resolution of the JARM response mode to its plaintext delivery counterpart (JARM section 2.3).
-/// </summary>
 public class ResponseJwtBuilderTests
 {
     private const string ClientId = TestConstants.DefaultClientId;
@@ -60,8 +54,7 @@ public class ResponseJwtBuilderTests
             .Setup(c => c.EncryptedResponseAlgorithmsSupported)
             .Returns([EncryptionAlgorithms.KeyManagement.RsaOaep, EncryptionAlgorithms.KeyManagement.RsaOaep256]);
 
-        // The builder now delegates signing/encryption to a real ClientJwtFormatter built over the same mocks,
-        // so the assertions on IJsonWebTokenCreator.IssueAsync continue to exercise the end-to-end JARM behavior.
+        // A real ClientJwtFormatter over the same mocks, so the IssueAsync assertions cover JARM end to end
         var clientJwtFormatter = new ClientJwtFormatter(
             NullLogger<ClientJwtFormatter>.Instance,
             new ProfiledJwtIssuer(_jwtCreator.Object, TestEncryptionAlgorithms.Every),
@@ -75,10 +68,7 @@ public class ResponseJwtBuilderTests
             Options.Create(new OidcOptions()));
     }
 
-    /// <summary>
-    /// Mutable holder for the arguments the encoder passes to <see cref="IJsonWebTokenCreator.IssueAsync"/>.
-    /// The callback writes into it during the call, so the test reads it <em>after</em> awaiting BuildAsync.
-    /// </summary>
+    // The callback writes into it during the call, so it is read after awaiting BuildAsync
     private sealed class IssuedToken
     {
         public JsonWebToken Token { get; set; } = null!;
@@ -123,7 +113,6 @@ public class ResponseJwtBuilderTests
         Assert.Equal([ClientId], capture.Token.Payload.Audiences);
         Assert.Equal(_now + TimeSpan.FromMinutes(10), capture.Token.Payload.ExpiresAt);
 
-        // Response parameters carried as claims.
         Assert.Equal("auth-code", capture.Token.Payload[ResponseParameters.Code]!.GetValue<string>());
         Assert.Equal("client-state", capture.Token.Payload[ResponseParameters.State]!.GetValue<string>());
 
@@ -138,7 +127,6 @@ public class ResponseJwtBuilderTests
 
         await _builder.BuildAsync(SingleIssuer.Tenant, _client, [(ResponseParameters.Code, "auth-code")]);
 
-        // Signed-only: no encryption key is resolved or passed.
         Assert.Null(capture.EncryptionKey);
         _clientKeys.Verify(p => p.GetEncryptionKeys(It.IsAny<ClientInfo>()), Times.Never);
     }
@@ -170,18 +158,13 @@ public class ResponseJwtBuilderTests
             .Returns(new[] { _clientEncryptionKey }.ToAsyncEnumerable());
 
         _client.AuthorizationEncryptedResponseAlgorithm = EncryptionAlgorithms.KeyManagement.RsaOaep256;
-        // AuthorizationEncryptedResponseEncryption omitted → JARM section 3 default
+        // AuthorizationEncryptedResponseEncryption is omitted, so the JARM section 3 default applies
 
         await _builder.BuildAsync(SingleIssuer.Tenant, _client, [(ResponseParameters.Code, "auth-code")]);
 
         Assert.Equal(EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256, capture.ContentAlgorithm);
     }
 
-    /// <summary>
-    /// A client that asked for its responses encrypted and publishes no key one can be encrypted to (here an EC key
-    /// declaring no algorithm, which the RSA-OAEP-256 it registered does not fit) gets the formatter's refusal back
-    /// rather than an exception, for the caller to answer.
-    /// </summary>
     [Fact]
     public async Task BuildAsync_ForAClientWhoseKeysNothingCanBeEncryptedTo_ReturnsTheRefusal()
     {
@@ -199,11 +182,6 @@ public class ResponseJwtBuilderTests
         Assert.Equal(ErrorCodes.UnauthorizedClient, refusal.Error);
     }
 
-    /// <summary>
-    /// JARM section 3 names the fallback, so the content encryption algorithm a host sets for the server's own tokens
-    /// does not reach an authorization response: a client registering only
-    /// <c>authorization_encrypted_response_alg</c> is sent A128CBC-HS256 whatever the host configured.
-    /// </summary>
     [Fact]
     public async Task BuildAsync_WithEncryptionAlgorithmButNoEnc_IgnoresTheServerTokensContentEncryption()
     {
@@ -234,11 +212,7 @@ public class ResponseJwtBuilderTests
         Assert.Equal(EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256, capture.ContentAlgorithm);
     }
 
-    /// <summary>
-    /// JARM section 3: authorization_encrypted_response_alg is "The JWE [RFC7516] alg algorithm REQUIRED for
-    /// encrypting authorization responses". The response is encrypted under the registered algorithm only: a key
-    /// declaring another one is passed over for one declaring it or none, and a set holding no such key refuses.
-    /// </summary>
+    // JARM section 3: authorization_encrypted_response_alg is the JWE algorithm REQUIRED for authorization responses
     [Fact]
     public async Task BuildAsync_EncryptsUnderTheRegisteredAlgorithm_PassingOverAKeyDeclaringAnother()
     {
@@ -257,10 +231,6 @@ public class ResponseJwtBuilderTests
         Assert.Same(plain, capture.EncryptionKey);
     }
 
-    /// <summary>
-    /// A registered algorithm no published key can be used with - a key declaring another one, or no key at all, as
-    /// when the jwks_uri could not be read - is the refusal, never a response sent signed only.
-    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -282,10 +252,7 @@ public class ResponseJwtBuilderTests
         Assert.Equal(ErrorCodes.UnauthorizedClient, refusal.Error);
     }
 
-    /// <summary>
-    /// JARM section 3: "The default, if omitted, is that no encryption is performed." A client that registered no
-    /// algorithm gets its response signed only, whatever keys it publishes.
-    /// </summary>
+    // JARM section 3: "The default, if omitted, is that no encryption is performed."
     [Fact]
     public async Task BuildAsync_NoRegisteredAlgorithm_SignsOnlyWhateverTheKeys()
     {
@@ -317,11 +284,7 @@ public class ResponseJwtBuilderTests
         Assert.Equal(SigningAlgorithms.RS384, capture.Token.Header.Algorithm);
     }
 
-    /// <summary>
-    /// The JARM response mode is mapped to its plaintext delivery mode by
-    /// <see cref="ResponseModeExtensions.ToDeliveryMode"/>: the fixed variants map to their base mode, and the
-    /// <c>jwt</c> shortcut resolves to fragment for token-bearing flows and query otherwise (JARM section 2.3.4).
-    /// </summary>
+    // JARM section 2.3.4: the jwt shortcut means fragment for flows returning tokens and query otherwise
     [Theory]
     [InlineData(ResponseModes.QueryJwt, false, ResponseModes.Query)]
     [InlineData(ResponseModes.FragmentJwt, false, ResponseModes.Fragment)]
@@ -333,11 +296,6 @@ public class ResponseJwtBuilderTests
         Assert.Equal(expectedDeliveryMode, responseMode.ToDeliveryMode(carriesTokens));
     }
 
-    /// <summary>
-    /// An authorization response the server cannot sign for the client - its algorithm produced by no key of the tenant,
-    /// or not admitted by its security profile - is the builder's failure, which the encoder answers with
-    /// unauthorized_client in the plain mode the JWT mode delivers through, rather than with a server error.
-    /// </summary>
     [Theory]
     [InlineData(SigningAlgorithms.ES256, null)]
     [InlineData(SigningAlgorithms.RS256, ClientSecurityProfile.Fapi2)]

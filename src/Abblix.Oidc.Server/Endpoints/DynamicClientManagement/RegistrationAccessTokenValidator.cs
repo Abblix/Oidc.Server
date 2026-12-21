@@ -35,10 +35,8 @@ public class RegistrationAccessTokenValidator(IAuthServiceJwtValidator jwtValida
     /// <inheritdoc />
     public async Task<Result<string, OidcError>> ValidateAsync(TenantDefinition tenant, AuthenticationHeaderValue? header, string clientId)
     {
-        // RFC 6750 section 3.1: a request that "lacks any authentication information (e.g., the client was unaware that
-        // authentication is necessary or attempted using an unsupported authentication method)" gets no error code, so
-        // the typed marker has the challenge builder leave the error attributes out. A token in the query is not read
-        // here at all, so the request carrying one lacks it alike
+        // RFC 6750 section 3.1: a request with no authentication information gets no error code; a token in the query
+        // is not read here, so it counts as none.
         if (header == null)
             return new MissingAuthenticationError(
                 $"The access token must be specified via '{HttpRequestHeaders.Authorization}' header");
@@ -67,10 +65,8 @@ public class RegistrationAccessTokenValidator(IAuthServiceJwtValidator jwtValida
 
         var subject = token.Payload.Subject;
 
-        // RFC 7592 Section 1.2: the token "is associated with a particular registered client". The subject
-        // carries that association, so a token cannot manage a registration other than the one it names.
-        // RFC 7592 section 5: the jti binds the token to one registration, so a rotated token
-        // invalidates its predecessors; a token without one binds to nothing.
+        // RFC 7592: the subject ties the token to one client, the jti to one registration (sections 1.2 and 5), so a
+        // rotated token dies.
         if (subject != clientId || token.Payload.JwtId is not { } tokenId)
             return Refused("The access token unauthorized");
 

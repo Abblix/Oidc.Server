@@ -17,12 +17,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 
-/// <summary>
-/// Pins that <see cref="InMemoryLongPollingService"/> releases its internal waiter state when a
-/// long-poll times out. Without cleanup the singleton's waiter map grows without bound for every
-/// CIBA request that expires without a notification (CWE-401), which an attacker can drive
-/// deliberately. The internal map is inspected by reflection because it has no public surface.
-/// </summary>
+// Waiters left after a timeout grow a singleton map without bound, which an attacker can drive (CWE-401).
+// The map has no public surface, so it is read by reflection.
 public class InMemoryLongPollingServiceTests
 {
     private static InMemoryLongPollingService CreateService()
@@ -43,11 +39,6 @@ public class InMemoryLongPollingServiceTests
         return ((System.Collections.ICollection)outer[authReqId]!).Count;
     }
 
-    /// <summary>
-    /// A long-poll that times out without a notification must leave no residual entry in the
-    /// waiter map. Before the fix the auth_req_id key and its dead TaskCompletionSource live
-    /// forever, so the map count stays at 1.
-    /// </summary>
     [Fact]
     public async Task WaitForStatusChange_Timeout_RemovesWaiterAndDropsEmptyKey()
     {
@@ -62,12 +53,6 @@ public class InMemoryLongPollingServiceTests
         Assert.Empty(Waiters(service));
     }
 
-    /// <summary>
-    /// A timed-out waiter must remove only its own registration, leaving other live waiters on the
-    /// same auth_req_id intact. Before the fix the ConcurrentBag cannot remove a single item, so
-    /// the inner collection keeps both entries (count 2) and, after the live waiter ends, the key
-    /// still lingers.
-    /// </summary>
     [Fact]
     public async Task WaitForStatusChange_Timeout_RemovesOnlyOwnWaiter()
     {

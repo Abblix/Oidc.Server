@@ -9,10 +9,6 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace Abblix.Utils.UnitTests;
 
-/// <summary>
-/// Pins what the dictionary promises: an entry is seen until its lifetime ends and never after, an expired entry
-/// gives way to a new one, a renewal restarts only the value it names, and expired entries do not pile up.
-/// </summary>
 public class ExpiringDictionaryTests
 {
     private const string Key = "https://issuer.example.com/jwks";
@@ -34,9 +30,6 @@ public class ExpiringDictionaryTests
         Assert.False(dictionary.TryGetValue(Key, out _));
     }
 
-    /// <summary>
-    /// A live entry keeps its key, and an expired one gives it up to the next addition.
-    /// </summary>
     [Fact]
     public void Adding_IsRefusedOverALiveEntry_AndReplacesAnExpiredOne()
     {
@@ -52,10 +45,6 @@ public class ExpiringDictionaryTests
         Assert.Equal("third", value);
     }
 
-    /// <summary>
-    /// A renewal starts the lifetime again from now, and only for the value the caller holds: a key that has moved on
-    /// to another value is left alone.
-    /// </summary>
     [Fact]
     public void Renewing_RestartsTheLifetime_OnlyOfTheValueNamed()
     {
@@ -71,10 +60,7 @@ public class ExpiringDictionaryTests
         Assert.True(dictionary.TryGetValue(Key, out _));
     }
 
-    /// <summary>
-    /// An entry that has expired stays expired: renewing it fails and it is still not found, whether or not a sweep
-    /// has removed it yet, so a sliding expiry never brings back what has already lapsed.
-    /// </summary>
+    // A sliding expiry must never bring back what has lapsed, whether or not a sweep has removed it yet.
     [Fact]
     public void Renewing_AnExpiredEntry_DoesNotBringItBack()
     {
@@ -88,10 +74,6 @@ public class ExpiringDictionaryTests
         Assert.False(dictionary.TryGetValue(Key, out _));
     }
 
-    /// <summary>
-    /// A renewal compares the value it names with the one held by the comparer the dictionary was given, and by the
-    /// default equality when it was given none.
-    /// </summary>
     [Fact]
     public void Renewing_ComparesValuesByTheComparerGiven()
     {
@@ -117,9 +99,6 @@ public class ExpiringDictionaryTests
         Assert.True(dictionary.TryGetValue(Key, out _));
     }
 
-    /// <summary>
-    /// A lifetime longer than any timer allows is counted rather than refused.
-    /// </summary>
     [Fact]
     public void TheLongestLifetime_IsCounted()
     {
@@ -141,10 +120,6 @@ public class ExpiringDictionaryTests
         Assert.True(dictionary.TryAdd(Key, "next", Lifetime));
     }
 
-    /// <summary>
-    /// A stream of keys nobody uses twice does not pile up: once their lifetime has passed, the entries are swept as
-    /// later keys arrive, so the dictionary holds about the keys still alive rather than every key ever seen.
-    /// </summary>
     [Fact]
     public void ExpiredEntries_AreSweptAsNewKeysArrive()
     {

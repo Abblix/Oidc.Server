@@ -18,12 +18,8 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Common.Configuration;
 
-/// <summary>
-/// Where a profile names a bound the validator holds it whatever a caller asks for, so this guard is
-/// not what makes the requirement true. It is what keeps a deployment from reading a setting back and
-/// believing a number the validator will not honor - and it says nothing at all to a tenant held
-/// to no bounding profile, which RFC 7523 Section 3 leaves free to choose.
-/// </summary>
+// Where a profile names a bound the validator holds it anyway; this guard keeps a deployment from
+// reading back a number that is not honored. RFC 7523 Section 3 leaves an unprofiled tenant free.
 public class ClockSkewCeilingCheckTests
 {
     private static List<TenantRefusal> Check(
@@ -40,11 +36,7 @@ public class ClockSkewCeilingCheckTests
             ],
             new OidcOptions { JwtBearer = new JwtBearerOptions { ClockSkew = skew } }).ToList();
 
-    /// <summary>
-    /// Both ends of the permitted range and the default pass, so the refusals in
-    /// <see cref="AboveTheCeiling_Refuses"/> and <see cref="TheLibraryDefault_SetExplicitly_Refuses"/>
-    /// cannot be satisfied by a guard that refuses everything.
-    /// </summary>
+    // The control for AboveTheCeiling_Refuses and TheLibraryDefault_SetExplicitly_Refuses.
     [Theory]
     [InlineData(0)]
     [InlineData(10)]
@@ -55,10 +47,6 @@ public class ClockSkewCeilingCheckTests
         Assert.Empty(Check(TimeSpan.FromSeconds(seconds)));
     }
 
-    /// <summary>
-    /// A second past the bound is refused, naming the tenant whose profile sets it, and the message names the
-    /// setting so the operator edits a number rather than reads the validator.
-    /// </summary>
     [Theory]
     [InlineData(61)]
     [InlineData(300)]
@@ -72,23 +60,15 @@ public class ClockSkewCeilingCheckTests
             refusal.Message);
     }
 
-    /// <summary>
-    /// The value a deployment gets by saying nothing is still refused when it is SAID under a
-    /// bounding profile. The two are not the same act: nothing set asks the profile to decide and
-    /// gets what the profile allows, while the same number typed into the configuration is a
-    /// deployment asking for a window this profile does not permit.
-    /// </summary>
+    // Nothing set asks the profile to decide; the same number written in configuration asks for a
+    // window the profile does not permit.
     [Fact]
     public void TheLibraryDefault_SetExplicitly_Refuses()
     {
         Assert.NotEmpty(Check(TimeSpan.FromMinutes(5)));
     }
 
-    /// <summary>
-    /// And outside a profile that bounds this, the same values pass. RFC 7523 Section 3 allows for
-    /// clock skew and names no bound, so a tenant held to no profile is entitled to them -
-    /// without this case the guard would be refusing on its own authority rather than the profile's.
-    /// </summary>
+    // RFC 7523 Section 3 allows for clock skew and names no bound, so no profile means any value.
     [Theory]
     [InlineData(300)]
     [InlineData(3600)]
@@ -97,33 +77,20 @@ public class ClockSkewCeilingCheckTests
         Assert.Empty(Check(TimeSpan.FromSeconds(seconds), ClientSecurityProfile.None));
     }
 
-    /// <summary>
-    /// A profile the enumeration does not define is the business of the check of the profiles, which names it;
-    /// this check has no ceiling to read from it, so it stays silent rather than refusing the same tenant twice
-    /// or failing to resolve the value.
-    /// </summary>
+    // An undefined profile is the profiles check's to name; refusing here too reports one tenant twice.
     [Fact]
     public void AnUndefinedProfile_IsLeftToTheCheckOfTheProfiles()
     {
         Assert.Empty(Check(TimeSpan.FromMinutes(5), (ClientSecurityProfile)7));
     }
 
-    /// <summary>
-    /// A negative value is the business of <see cref="ClockSkewValidator"/>, which refuses it once for the whole
-    /// server; refusing it here too would repeat that refusal for every tenant.
-    /// </summary>
+    // A negative value is ClockSkewValidator's to refuse, once for the server rather than per tenant.
     [Fact]
     public void Negative_IsLeftToTheValidator()
     {
         Assert.Empty(Check(TimeSpan.FromSeconds(-1)));
     }
 
-    /// <summary>
-    /// Nothing set is not a value to refuse: it asks the profile to decide, and what the profile
-    /// decides is by construction what the profile allows. Refusing it would fail every tenant
-    /// held to a bounding profile over a number nobody chose - which is what a default written into
-    /// the options object would have been.
-    /// </summary>
     [Theory]
     [InlineData(ClientSecurityProfile.None)]
     [InlineData(ClientSecurityProfile.Fapi2)]
@@ -132,12 +99,7 @@ public class ClockSkewCeilingCheckTests
         Assert.Empty(Check(null, profile));
     }
 
-    /// <summary>
-    /// And what nothing-set resolves to: the library's own default in both directions where no
-    /// profile prescribes a tolerance, and the pair the profile names where one does. Both halves
-    /// are asserted, because FAPI 2.0 section 5.3.2.1 makes them different numbers, and a case
-    /// reading one half passes on a symmetric answer.
-    /// </summary>
+    // FAPI 2.0 section 5.3.2.1 makes the two directions different numbers, so both are asserted.
     [Theory]
     [InlineData(ClientSecurityProfile.None, 300, 300)]
     [InlineData(ClientSecurityProfile.Fapi2, 0, 10)]
@@ -152,17 +114,8 @@ public class ClockSkewCeilingCheckTests
         Assert.Equal(TimeSpan.FromSeconds(futureSeconds), skew.Future);
     }
 
-    /// <summary>
-    /// What each profile carries, as a table, because the two numbers come from one sentence and are
-    /// easy to collapse into each other: FAPI 2.0 section 5.3.2.1 names one tolerance a server shall
-    /// accept and, separately, the furthest anything may be dated. Resolving to the ceiling would be
-    /// the most permissive value allowed rather than the value named, and would still pass every
-    /// other case here.
-    ///
-    /// Selecting no profile is a posture too, not the absence of one: the library default and no
-    /// ceiling, which is what an assertion from an issuer whose clock this server does not run is
-    /// entitled to under RFC 7523 Section 3.
-    /// </summary>
+    // FAPI 2.0 section 5.3.2.1 names the tolerance a server shall accept apart from the furthest date
+    // allowed. No profile means the library default and no ceiling (RFC 7523 Section 3).
     [Theory]
     [InlineData(ClientSecurityProfile.None, 300, 300, null)]
     [InlineData(ClientSecurityProfile.Fapi2, 0, 10, 60)]
@@ -184,14 +137,8 @@ public class ClockSkewCeilingCheckTests
             requirements.MaxClockSkew);
     }
 
-    /// <summary>
-    /// The ceiling is applied where the tolerance is resolved, so a value above it comes back cut
-    /// down rather than traveling onward beside a bound somebody must remember to pass. This is the
-    /// case that would go on passing if the bound were dropped from the resolution: the startup
-    /// guard <see cref="ClockSkewCeilingCheck"/> refuses such a value only for each TENANT's own
-    /// profile, while a client carrying a profile of its own reaches this path with a value nothing
-    /// refused.
-    /// </summary>
+    // The startup guard judges only each tenant's own profile, so a client with a profile of its own
+    // reaches resolution with a value nothing refused.
     [Fact]
     public void AValueAboveTheCeiling_ComesBackBounded()
     {
@@ -203,10 +150,7 @@ public class ClockSkewCeilingCheckTests
         Assert.Equal(requirements.MaxClockSkew, resolved.Future);
     }
 
-    /// <summary>
-    /// And where the profile names no ceiling the same value comes back untouched, without which
-    /// <see cref="AValueAboveTheCeiling_ComesBackBounded"/> would be satisfied by a bound applied to everything.
-    /// </summary>
+    // The control for AValueAboveTheCeiling_ComesBackBounded.
     [Fact]
     public void WithNoCeiling_TheValueIsUntouched()
     {
@@ -220,11 +164,7 @@ public class ClockSkewCeilingCheckTests
         Assert.Equal(asked, resolved.Future);
     }
 
-    /// <summary>
-    /// A value under the ceiling is not cut down to it, which is what keeps
-    /// <see cref="AValueAboveTheCeiling_ComesBackBounded"/> from being satisfied by a resolution that
-    /// answers the ceiling whatever it is asked.
-    /// </summary>
+    // The control for AValueAboveTheCeiling_ComesBackBounded.
     [Fact]
     public void AValueUnderTheCeiling_IsKept()
     {
@@ -238,10 +178,6 @@ public class ClockSkewCeilingCheckTests
         Assert.Equal(asked, resolved.Future);
     }
 
-    /// <summary>
-    /// And the prescribed value is strictly inside the ceiling wherever both are named, which is
-    /// what makes them two facts rather than one written twice.
-    /// </summary>
     [Fact]
     public void TheProfilePrescribesLessThanItPermits()
     {
@@ -251,13 +187,8 @@ public class ClockSkewCeilingCheckTests
         Assert.True(requirements.DefaultClockSkew.Future < requirements.MaxClockSkew);
     }
 
-    /// <summary>
-    /// A replay reservation has to outlive the window in which the thing it names could still be
-    /// accepted, and the widest such window belongs to a client held to NO bounding profile - which
-    /// a tenant under a bounding one still may have. Resolving the retention from the
-    /// tenant's own profile would leave exactly that client replayable in the gap between the
-    /// two, which is a hole rather than a tidy cache.
-    /// </summary>
+    // A replay reservation must outlive the loosest client's window: a client held to no profile may
+    // sit under a bounding tenant, and the tenant's own profile would leave it replayable in the gap.
     [Theory]
     [InlineData(ClientSecurityProfile.None)]
     [InlineData(ClientSecurityProfile.Fapi2)]
@@ -280,9 +211,6 @@ public class ClockSkewCeilingCheckTests
             + $"for {accepted}");
     }
 
-    /// <summary>
-    /// A value this deployment set wins over both, which is the point of being able to set one.
-    /// </summary>
     [Fact]
     public void AValueSet_WinsOverTheProfile()
     {
@@ -300,11 +228,7 @@ public class ClockSkewCeilingCheckTests
             [new TenantDefinition { Id = "acme", Issuer = new Uri("https://auth.example.com"), DefaultSecurityProfile = profile }],
             new OidcOptions { ReplicaClockSkew = drift }).ToList();
 
-    /// <summary>
-    /// The drift between this server's own instances lets a token it issued be dated that far ahead, which FAPI 2.0
-    /// bounds as it bounds any iat or nbf, so a value past the ceiling is refused for a tenant held to it, naming this
-    /// setting rather than the one for assertions.
-    /// </summary>
+    // FAPI 2.0 bounds how far ahead the drift between instances may date a token, as any iat or nbf.
     [Fact]
     public void TheInstanceDriftAboveTheCeiling_Refuses_NamingIt()
     {
@@ -315,10 +239,7 @@ public class ClockSkewCeilingCheckTests
         Assert.DoesNotContain(nameof(OidcOptions.JwtBearer), refusal.Message);
     }
 
-    /// <summary>
-    /// At the ceiling, and under no bounding profile at any value, the drift passes, so the refusal above cannot be
-    /// satisfied by a guard that refuses everything.
-    /// </summary>
+    // The control for TheInstanceDriftAboveTheCeiling_Refuses_NamingIt.
     [Fact]
     public void TheInstanceDriftAtTheCeilingOrWithNoProfile_Passes()
     {
