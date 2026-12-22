@@ -19,16 +19,19 @@ namespace Abblix.AuthZen.UnitTests;
 public sealed class AuthZenRedirectTests
 {
     private const string Elsewhere = "/elsewhere";
+    private const string Named = "documents";
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     // The host's own setting goes through UseSocketsHttpHandler, the way the documentation sets a proxy or a certificate.
     [Theory]
-    [InlineData(StatusCodes.Status302Found, false)]
-    [InlineData(StatusCodes.Status307TemporaryRedirect, false)]
-    [InlineData(StatusCodes.Status302Found, true)]
-    [InlineData(StatusCodes.Status307TemporaryRedirect, true)]
-    public async Task RedirectedDecisionRequest_IsRefused_AndNotFollowed(int status, bool hostSetsHandler)
+    [InlineData(StatusCodes.Status302Found, false, null)]
+    [InlineData(StatusCodes.Status307TemporaryRedirect, false, null)]
+    [InlineData(StatusCodes.Status302Found, true, null)]
+    [InlineData(StatusCodes.Status307TemporaryRedirect, true, null)]
+    [InlineData(StatusCodes.Status302Found, false, Named)]
+    [InlineData(StatusCodes.Status307TemporaryRedirect, true, Named)]
+    public async Task RedirectedDecisionRequest_IsRefused_AndNotFollowed(int status, bool hostSetsHandler, string? name)
     {
         var followed = 0;
         var connected = 0;
@@ -49,11 +52,14 @@ public sealed class AuthZenRedirectTests
         await app.StartAsync(Cancellation);
 
         var services = new ServiceCollection();
-        var client = services.AddAuthZenClient(options =>
+        Action<AuthZenClientOptions> configure = options =>
         {
             options.Endpoints = AuthZenEndpoints.AtDefaultPaths(new Uri(app.Urls.First()));
             options.AllowHttp = true;
-        });
+        };
+        var client = name is null
+            ? services.AddAuthZenClient(configure)
+            : services.AddAuthZenClient(name, configure);
         if (hostSetsHandler)
         {
             client.UseSocketsHttpHandler((handler, _) => handler.ConnectCallback = async (connection, cancellationToken) =>
@@ -66,7 +72,7 @@ public sealed class AuthZenRedirectTests
         }
         await using var provider = services.BuildServiceProvider();
 
-        var outcome = await provider.GetRequiredService<IAuthZenClient>().EvaluateAsync(
+        var outcome = await provider.GetRequiredKeyedService<IAuthZenClient>(name).EvaluateAsync(
             new AccessEvaluationRequest(), cancellationToken: Cancellation);
 
         Assert.Equal((HttpStatusCode)status, Assert.IsType<AuthZenRefused>(outcome.Value).StatusCode);

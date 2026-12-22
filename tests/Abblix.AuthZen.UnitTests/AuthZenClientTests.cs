@@ -26,6 +26,8 @@ public sealed class AuthZenClientTests
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
+    private static AuthZenCallOptions Call => new() { RequestId = RequestId };
+
     [Fact]
     public async Task Evaluation_SendsEverythingGiven()
     {
@@ -39,7 +41,7 @@ public sealed class AuthZenClientTests
                 Action = new AuthZenAction { Name = "can_read", Properties = Parse("""{"method": "GET"}""") },
                 Context = Parse("""{"time": "1985-10-26T01:22-07:00"}"""),
             },
-            RequestId,
+            Call,
             Cancellation);
 
         var (address, contentType, requestId, body) = Assert.Single(server.Received);
@@ -89,7 +91,7 @@ public sealed class AuthZenClientTests
     {
         var server = new ScriptedDecisionPoint().Answers("not yours", HttpStatusCode.Forbidden, mediaType: "text/plain");
 
-        var outcome = await server.Client().EvaluateAsync(Evaluation("123"), RequestId, Cancellation);
+        var outcome = await server.Client().EvaluateAsync(Evaluation("123"), Call, Cancellation);
 
         Assert.Equal(new AuthZenRefused(HttpStatusCode.Forbidden, "not yours", RequestId), outcome.Value);
     }
@@ -106,7 +108,7 @@ public sealed class AuthZenClientTests
         });
 
         var outcome = await server.Client(time, options => options.Timeout = TimeSpan.FromSeconds(3))
-            .EvaluateAsync(Evaluation("123"), RequestId, Cancellation);
+            .EvaluateAsync(Evaluation("123"), Call, Cancellation);
 
         Assert.Equal(new AuthZenTimedOut(RequestId), outcome.Value);
     }
@@ -123,7 +125,7 @@ public sealed class AuthZenClientTests
         });
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => server.Client().EvaluateAsync(Evaluation("123"), RequestId, caller.Token));
+            () => server.Client().EvaluateAsync(Evaluation("123"), Call, caller.Token));
     }
 
     [Fact]
@@ -132,7 +134,7 @@ public sealed class AuthZenClientTests
         var failure = new HttpRequestException("connection refused");
         var server = new ScriptedDecisionPoint().Does(_ => Task.FromException<HttpResponseMessage>(failure));
 
-        var outcome = await server.Client().EvaluateAsync(Evaluation("123"), RequestId, Cancellation);
+        var outcome = await server.Client().EvaluateAsync(Evaluation("123"), Call, Cancellation);
 
         Assert.Equal(new AuthZenUnreachable(failure, RequestId), outcome.Value);
     }
@@ -151,7 +153,7 @@ public sealed class AuthZenClientTests
     {
         var server = new ScriptedDecisionPoint().Answers(body);
 
-        var outcome = await server.Client().EvaluateAsync(Evaluation("123"), RequestId, Cancellation);
+        var outcome = await server.Client().EvaluateAsync(Evaluation("123"), Call, Cancellation);
 
         Assert.IsType<AuthZenMalformed>(outcome.Value);
     }
@@ -163,7 +165,7 @@ public sealed class AuthZenClientTests
     {
         var server = new ScriptedDecisionPoint().Answers($$"""{"decision": true, "context": {{context}}}""");
 
-        var decision = Answer(await server.Client().EvaluateAsync(Evaluation("123"), RequestId, Cancellation));
+        var decision = Answer(await server.Client().EvaluateAsync(Evaluation("123"), Call, Cancellation));
 
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(context), decision.Context));
     }
@@ -174,7 +176,7 @@ public sealed class AuthZenClientTests
     {
         var server = new ScriptedDecisionPoint().Answers(Permitted, requestId: "gateway");
 
-        var outcome = await server.Client().EvaluateAsync(Evaluation("123"), RequestId, Cancellation);
+        var outcome = await server.Client().EvaluateAsync(Evaluation("123"), Call, Cancellation);
 
         Assert.True(Answer(outcome).Decision);
         Assert.Equal(RequestId, Assert.IsType<AuthZenOutcome<AuthZenDecision>.Answered>(outcome.Value).RequestId);
@@ -190,7 +192,7 @@ public sealed class AuthZenClientTests
             return Task.FromResult(response);
         });
 
-        var outcome = await server.Client().EvaluateAsync(Evaluation("123"), RequestId, Cancellation);
+        var outcome = await server.Client().EvaluateAsync(Evaluation("123"), Call, Cancellation);
 
         Assert.Equal(new AuthZenRefused(HttpStatusCode.BadGateway, null, RequestId), outcome.Value);
     }
@@ -203,7 +205,7 @@ public sealed class AuthZenClientTests
         var server = new ScriptedDecisionPoint();
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => server.Client().EvaluateAsync(Evaluation("123"), requestId, Cancellation));
+            () => server.Client().EvaluateAsync(Evaluation("123"), new() { RequestId = requestId }, Cancellation));
         Assert.Empty(server.Received);
     }
 
@@ -213,7 +215,7 @@ public sealed class AuthZenClientTests
         var server = new ScriptedDecisionPoint().Answers($$"""{"evaluations": [{{Permitted}}, {{Denied}}, {{Permitted}}]}""");
 
         var answer = Answer(await server.Client().EvaluateManyAsync(
-            Batch(AuthZenSemantics.ExecuteAll) with { Context = Parse("""{"time": "now"}""") }, RequestId, Cancellation));
+            Batch(AuthZenSemantics.ExecuteAll) with { Context = Parse("""{"time": "now"}""") }, Call, Cancellation));
 
         Assert.Equal([true, false, true], answer.Evaluations.Select(one => one.Decision));
         var received = Assert.Single(server.Received);
@@ -274,7 +276,7 @@ public sealed class AuthZenClientTests
     {
         var server = new ScriptedDecisionPoint().Answers(body);
 
-        var outcome = await server.Client().EvaluateManyAsync(Batch(null), RequestId, Cancellation);
+        var outcome = await server.Client().EvaluateManyAsync(Batch(null), Call, Cancellation);
 
         Assert.IsType<AuthZenMalformed>(outcome.Value);
     }
@@ -285,7 +287,7 @@ public sealed class AuthZenClientTests
         var server = new ScriptedDecisionPoint();
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => server.Client().EvaluateManyAsync(Batch(null) with { Evaluations = [] }, RequestId, Cancellation));
+            () => server.Client().EvaluateManyAsync(Batch(null) with { Evaluations = [] }, Call, Cancellation));
         Assert.Empty(server.Received);
     }
 
@@ -298,10 +300,10 @@ public sealed class AuthZenClientTests
             Evaluation = new Uri("https://pdp.example.com/check"),
         });
 
-        Assert.IsType<AuthZenUnsupported>((await client.EvaluateManyAsync(Batch(null), RequestId, Cancellation)).Value);
-        Assert.IsType<AuthZenUnsupported>((await client.SearchSubjectsAsync(new(), RequestId, Cancellation)).Value);
-        Assert.IsType<AuthZenUnsupported>((await client.SearchResourcesAsync(new(), RequestId, Cancellation)).Value);
-        Assert.IsType<AuthZenUnsupported>((await client.SearchActionsAsync(new(), RequestId, Cancellation)).Value);
+        Assert.IsType<AuthZenUnsupported>((await client.EvaluateManyAsync(Batch(null), Call, Cancellation)).Value);
+        Assert.IsType<AuthZenUnsupported>((await client.SearchSubjectsAsync(new(), Call, Cancellation)).Value);
+        Assert.IsType<AuthZenUnsupported>((await client.SearchResourcesAsync(new(), Call, Cancellation)).Value);
+        Assert.IsType<AuthZenUnsupported>((await client.SearchActionsAsync(new(), Call, Cancellation)).Value);
         Assert.Empty(server.Received);
     }
 
@@ -369,7 +371,7 @@ public sealed class AuthZenClientTests
         var server = new ScriptedDecisionPoint().Answers(
             $$"""{"evaluations": [{{string.Join(", ", decisions.Select(one => one ? Permitted : Denied))}}]}""");
 
-        return await server.Client().EvaluateManyAsync(Batch(semantic), RequestId, Cancellation);
+        return await server.Client().EvaluateManyAsync(Batch(semantic), Call, Cancellation);
     }
 
     private static AccessEvaluationsRequest Batch(string? semantic) => new()

@@ -59,6 +59,8 @@ public static class Enrolment
         new("src/Abblix.AuthZen.Server/README.md", 0, "AuthZenServerWiring.cs"),
         new("src/Abblix.AuthZen.Server/README.md", 1, "AuthZenPolicy.cs"),
         new("src/Abblix.AuthZen.Client/README.md", 0, "AuthZenClientCall.cs"),
+        new("src/Abblix.AuthZen.Client/README.md", 1, "AuthZenCallCredential.cs"),
+        new("src/Abblix.AuthZen.Client/README.md", 2, "AuthZenSeveralDecisionPoints.cs"),
     ];
 
     // Most of these are fragments, which need a wrapper supplying their ambient names to compile.

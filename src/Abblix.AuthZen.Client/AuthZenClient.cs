@@ -10,12 +10,12 @@ namespace Abblix.AuthZen.Client;
 internal sealed class AuthZenClient(AuthZenExchange exchange) : IAuthZenClient
 {
     public Task<AuthZenOutcome<AuthZenDecision>> EvaluateAsync(
-        AccessEvaluationRequest request, string? requestId = null, CancellationToken cancellationToken = default)
+        AccessEvaluationRequest request, AuthZenCallOptions? options = null, CancellationToken cancellationToken = default)
         => exchange.SendAsync<AccessEvaluationRequest, AuthZenDecision>(
-            endpoints => endpoints.Evaluation, request, requestId, _ => null, cancellationToken);
+            endpoints => endpoints.Evaluation, request, options, _ => null, cancellationToken);
 
     public Task<AuthZenOutcome<AccessEvaluationsResponse>> EvaluateManyAsync(
-        AccessEvaluationsRequest request, string? requestId = null, CancellationToken cancellationToken = default)
+        AccessEvaluationsRequest request, AuthZenCallOptions? options = null, CancellationToken cancellationToken = default)
     {
         if (request.Evaluations is not { Count: > 0 } asked)
             throw new ArgumentException($"The batch is empty: ask it through {nameof(EvaluateAsync)}.", nameof(request));
@@ -23,35 +23,35 @@ internal sealed class AuthZenClient(AuthZenExchange exchange) : IAuthZenClient
         return exchange.SendAsync<AccessEvaluationsRequest, AccessEvaluationsResponse>(
             endpoints => endpoints.Evaluations,
             request,
-            requestId,
+            options,
             answer => AnswerDefect.Of(answer.Evaluations, asked.Count, request.Options?.EvaluationsSemantic),
             cancellationToken);
     }
 
     public Task<AuthZenOutcome<SubjectSearchResponse>> SearchSubjectsAsync(
-        SubjectSearchRequest request, string? requestId = null, CancellationToken cancellationToken = default)
+        SubjectSearchRequest request, AuthZenCallOptions? options = null, CancellationToken cancellationToken = default)
         => exchange.SendAsync<SubjectSearchRequest, SubjectSearchResponse>(
             endpoints => endpoints.SearchSubject,
             request,
-            requestId,
+            options,
             answer => AnswerDefect.Of(answer.Results, request.Subject?.Type) ?? AnswerDefect.Of(answer.Page),
             cancellationToken);
 
     public Task<AuthZenOutcome<ResourceSearchResponse>> SearchResourcesAsync(
-        ResourceSearchRequest request, string? requestId = null, CancellationToken cancellationToken = default)
+        ResourceSearchRequest request, AuthZenCallOptions? options = null, CancellationToken cancellationToken = default)
         => exchange.SendAsync<ResourceSearchRequest, ResourceSearchResponse>(
             endpoints => endpoints.SearchResource,
             request,
-            requestId,
+            options,
             answer => AnswerDefect.Of(answer.Results, request.Resource?.Type) ?? AnswerDefect.Of(answer.Page),
             cancellationToken);
 
     public Task<AuthZenOutcome<ActionSearchResponse>> SearchActionsAsync(
-        ActionSearchRequest request, string? requestId = null, CancellationToken cancellationToken = default)
+        ActionSearchRequest request, AuthZenCallOptions? options = null, CancellationToken cancellationToken = default)
         => exchange.SendAsync<ActionSearchRequest, ActionSearchResponse>(
             endpoints => endpoints.SearchAction,
             request,
-            requestId,
+            options,
             answer => AnswerDefect.Of(answer.Results) ?? AnswerDefect.Of(answer.Page),
             cancellationToken);
 }
