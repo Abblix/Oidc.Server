@@ -98,7 +98,7 @@ public sealed class AuthZenTransportGuardTests
 
             return Task.CompletedTask;
         });
-        var proxy = new ProxyForEveryAddress(new Uri(app.Urls.First()));
+        var proxy = new WebProxy(app.Urls.First());
         void UseProxy(IHttpClientBuilder clients) => clients.UseSocketsHttpHandler((handler, _) => handler.Proxy = proxy);
 
         var services = new ServiceCollection();
@@ -172,16 +172,6 @@ public sealed class AuthZenTransportGuardTests
         {
             await Assert.ThrowsAsync<OptionsValidationException>(() => validator.ValidateAsync(Cancellation));
         }
-    }
-
-    // WebProxy never takes a loopback address, so the decision point's would go past it.
-    private sealed class ProxyForEveryAddress(Uri proxy) : IWebProxy
-    {
-        public ICredentials? Credentials { get; set; }
-
-        public Uri GetProxy(Uri destination) => proxy;
-
-        public bool IsBypassed(Uri host) => false;
     }
 
     private static ServiceCollection Discovering(string identifier, Action<AuthZenClientOptions>? configure = null)
