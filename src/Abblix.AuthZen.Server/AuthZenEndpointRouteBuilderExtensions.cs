@@ -84,7 +84,8 @@ public static class AuthZenEndpointRouteBuilderExtensions
     }
 
     /// <summary>
-    /// Echoes the caller's request identifier onto every response of the API surface.
+    /// Echoes the caller's request identifier onto every response of the API surface, and refuses with a 400 an
+    /// identifier that is not printable ASCII, before anything else is asked.
     /// </summary>
     /// <remarks>
     /// Middleware rather than an endpoint filter, because the specification asks for the echo on EVERY
@@ -102,6 +103,14 @@ public static class AuthZenEndpointRouteBuilderExtensions
             {
                 if (context.Request.Headers.TryGetValue(AuthZenHeaders.RequestId, out var requestId))
                 {
+                    // A response header cannot carry it, and the failure would come after the decision was drawn.
+                    if (!requestId.All(AuthZenHeaders.IsRequestId))
+                    {
+                        return AuthZenBinding
+                            .BadRequest($"'{AuthZenHeaders.RequestId}' must be printable ASCII.")
+                            .ExecuteAsync(context);
+                    }
+
                     context.Response.OnStarting(() =>
                     {
                         context.Response.Headers[AuthZenHeaders.RequestId] = requestId;

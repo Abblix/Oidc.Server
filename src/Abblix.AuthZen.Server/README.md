@@ -33,7 +33,7 @@ app.Run();
 
 `PolicyDecisionPoint` is the identifier of your decision point: an https URL without query, fragment or trailing slash. The metadata names the endpoints under it, so it has to be an address the application answers at. It is checked when the host starts. For an identifier with a path, such as `https://pdp.example.com/realm1`, map the operations under that path with `app.MapGroup("/realm1").MapAuthZenEndpoints()`; the metadata document is then served at `/.well-known/authzen-configuration/realm1`.
 
-`UseAuthZenRequestId` copies the `X-Request-ID` of a request onto its response. Register it above the middleware that can answer before the endpoints do, such as authentication and rate limiting.
+`UseAuthZenRequestId` copies the `X-Request-ID` of a request onto its response, and refuses one that is not printable ASCII with `400`. Register it above the middleware that can answer before the endpoints do, such as authentication and rate limiting.
 
 ## Write the policy
 

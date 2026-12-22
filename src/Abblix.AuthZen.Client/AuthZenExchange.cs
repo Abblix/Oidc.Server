@@ -27,7 +27,7 @@ internal sealed class AuthZenExchange(
         where TAnswer : class
     {
         var id = requestId ?? Activity.Current?.Id ?? Guid.NewGuid().ToString();
-        if (id.Any(letter => letter is < ' ' or > '~'))
+        if (!AuthZenHeaders.IsRequestId(id))
             throw new ArgumentException("The request identifier must be printable ASCII.", nameof(requestId));
 
         return await source.FindAsync(cancellationToken) switch
