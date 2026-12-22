@@ -13,7 +13,8 @@ namespace Abblix.AuthZen;
 /// <remarks>
 /// The context is an open object by the specification's own words - "the actual semantics and format
 /// of the context object are an implementation concern" (section 5.5.2) - so it is a
-/// <see cref="JsonObject"/> the decision point fills and the batch may add a key to.
+/// <see cref="JsonObject"/> the decision point fills. A batch that stops early answers with a copy that names its
+/// semantic under <c>reason</c>, where the decision point gave no reason of its own.
 /// </remarks>
 public sealed record AuthZenDecision
 {

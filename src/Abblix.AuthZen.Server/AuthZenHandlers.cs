@@ -14,7 +14,7 @@ namespace Abblix.AuthZen.Server;
 /// <summary>The route handlers of the HTTPS binding (section 10.1), over whatever decision point is registered.</summary>
 internal static class AuthZenHandlers
 {
-    /// <summary>The key a batch writes on the decision it stopped at (section 7.1.2.1).</summary>
+    /// <summary>The key the example of section 7.1.2.1 names the end of a batch under; no section requires it.</summary>
     private const string ReasonKey = "reason";
 
     /// <summary>Section 6: one decision.</summary>
@@ -154,9 +154,12 @@ internal static class AuthZenHandlers
                 continue;
             }
 
-            // AuthZEN 7.1.2.1 requires identifying the decision that ended the batch.
-            var stopping = decision.Context ?? [];
-            stopping[ReasonKey] = semantic;
+            // The policy may hand out one decision to many callers, so the note goes on a copy, and a reason of the
+            // policy's own stays.
+            var stopping = decision.Context?.DeepClone().AsObject() ?? [];
+            if (!stopping.ContainsKey(ReasonKey))
+                stopping[ReasonKey] = semantic;
+
             answered.Add(decision with { Context = stopping });
             break;
         }
