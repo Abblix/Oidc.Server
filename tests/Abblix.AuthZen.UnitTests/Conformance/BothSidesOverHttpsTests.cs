@@ -115,7 +115,7 @@ public sealed class BothSidesOverHttpsTests
                 };
             })
             .ConfigurePrimaryHttpMessageHandler(() => Trusting(certificate));
-        services.AddHttpClient(AuthZenClientServiceCollectionExtensions.MetadataHttpClientName)
+        services.AddHttpClient(AuthZenMetadataTransport.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(() => Trusting(certificate));
 
         return services.BuildServiceProvider();

@@ -60,7 +60,7 @@ internal sealed class ScriptedDecisionPoint : HttpMessageHandler
             services.AddSingleton(time);
 
         services.AddAuthZenClient(configure).ConfigurePrimaryHttpMessageHandler(() => this);
-        services.AddHttpClient(AuthZenClientServiceCollectionExtensions.MetadataHttpClientName)
+        services.AddHttpClient(AuthZenMetadataTransport.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(() => this);
 
         return services.BuildServiceProvider();

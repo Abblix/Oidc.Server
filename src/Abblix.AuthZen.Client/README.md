@@ -69,7 +69,11 @@ A search returns one page. While `NextToken` of the page is not empty, send the 
 | `Timeout` | ten seconds | The deadline of one call; reading the metadata has as long again |
 | `AllowHttp` | `false` | Admits addresses without TLS, for a network that secures them by other means |
 
-The metadata is read with a separate HTTP client, named by `AuthZenClientServiceCollectionExtensions.MetadataHttpClientName`, so the credentials you add to the decision client do not go to the metadata address.
+The client that asks for decisions is named `AuthZenDecisionTransport.HttpClientName`, and the metadata is read with a separate one, `AuthZenMetadataTransport.HttpClientName`, so the credentials you add to the decision client do not go to the metadata address.
+
+The decision client follows no redirect: an answer with a `3xx` status is `AuthZenRefused`. If you replace its primary handler, to set a proxy or a client certificate, turn redirects off on yours and give its connections a pooled lifetime, so that DNS changes are followed.
+
+What your own message handlers throw reaches the caller, except an `HttpRequestException` or a cancellation the caller did not ask for, which become outcomes.
 
 ## Choices to know about
 

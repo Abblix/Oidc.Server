@@ -15,15 +15,13 @@ namespace Abblix.AuthZen.Client;
 public static class AuthZenClientServiceCollectionExtensions
 {
     /// <summary>
-    /// The name of the HTTP client that reads the metadata. It is apart from the one that asks for decisions, so
-    /// the credentials added there never go to the metadata address.
-    /// </summary>
-    public const string MetadataHttpClientName = "Abblix.AuthZen.Metadata";
-
-    /// <summary>
     /// Registers <see cref="IAuthZenClient"/> and returns its HTTP client for the host to add what the decision
     /// point authenticates it by: the specification leaves that to the deployment (section 11.2).
     /// </summary>
+    /// <remarks>
+    /// The clients are registered under <see cref="AuthZenDecisionTransport.HttpClientName"/> and
+    /// <see cref="AuthZenMetadataTransport.HttpClientName"/>.
+    /// </remarks>
     public static IHttpClientBuilder AddAuthZenClient(
         this IServiceCollection services, Action<AuthZenClientOptions> configure)
     {
@@ -69,10 +67,23 @@ public static class AuthZenClientServiceCollectionExtensions
         services.TryAddSingleton<IAuthZenDiscovery, AuthZenDiscovery>();
         services.TryAddSingleton<EndpointSource>();
         // AuthZenClientOptions.Timeout is the only deadline.
-        services.AddHttpClient(MetadataHttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddHttpClient(AuthZenMetadataTransport.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan);
 
-        return services.AddHttpClient<AuthZenExchange>(http => http.Timeout = Timeout.InfiniteTimeSpan);
+        // A followed redirect turns a 302 answer to the POST into a GET whose answer reads as the decision, and carries a
+        // credential header of the host's to the new address. Handler rotation is off, and the connection lifetime
+        // keeps DNS changes followed.
+        return services
+            .AddHttpClient<AuthZenExchange>(
+                AuthZenDecisionTransport.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                PooledConnectionLifetime = PooledConnectionLifetime,
+            })
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
     }
+
+    private static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(2);
 
     private static bool IsIdentifier(string identifier, bool allowHttp)
         => AuthZenEndpoints.IsReachable(identifier, allowHttp)

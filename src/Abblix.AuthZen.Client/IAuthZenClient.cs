@@ -18,6 +18,10 @@ namespace Abblix.AuthZen.Client;
 /// for by the same request with that token in <see cref="AuthZenPage.Token"/> and nothing else changed (section 8.2).
 /// </para>
 /// </remarks>
+/// <exception cref="Exception">
+/// What the host's own HTTP message handlers throw passes through, except an <see cref="HttpRequestException"/> or
+/// a cancellation the caller did not ask for, which become outcomes.
+/// </exception>
 public interface IAuthZenClient
 {
     /// <summary>Access Evaluation (section 6): may the subject perform the action on the resource.</summary>

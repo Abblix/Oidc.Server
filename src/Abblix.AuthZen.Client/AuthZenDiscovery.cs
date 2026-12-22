@@ -48,7 +48,7 @@ internal sealed class AuthZenDiscovery(
     private async Task<AuthZenDiscoveryOutcome> FetchAsync(string identifier)
     {
         using var deadline = new CancellationTokenSource(options.Value.Timeout, time);
-        using var client = clients.CreateClient(AuthZenClientServiceCollectionExtensions.MetadataHttpClientName);
+        using var client = clients.CreateClient(AuthZenMetadataTransport.HttpClientName);
 
         try
         {
