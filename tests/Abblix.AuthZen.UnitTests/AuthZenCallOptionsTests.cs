@@ -37,10 +37,47 @@ public sealed class AuthZenCallOptionsTests
 
         Assert.Equal(
             [(Metadata, null, null)],
-            server.Received.Where(one => one.Path == Metadata));
+            server.Received.Where(one => one.Path == Metadata).Select(one => (one.Path, one.Subject, one.Authorization)));
         Assert.Equal(
             [("/access/v1/evaluation", "alice", "Bearer alice-token"), ("/access/v1/evaluation", "bob", "Bearer bob-token")],
-            server.Received.Where(one => one.Path != Metadata).OrderBy(one => one.Subject));
+            server.Received.Where(one => one.Path != Metadata)
+                .OrderBy(one => one.Subject)
+                .Select(one => (one.Path, one.Subject, one.Authorization)));
+    }
+
+    [Theory]
+    [InlineData(nameof(IAuthZenClient.EvaluateAsync))]
+    [InlineData(nameof(IAuthZenClient.EvaluateManyAsync))]
+    [InlineData(nameof(IAuthZenClient.SearchSubjectsAsync))]
+    [InlineData(nameof(IAuthZenClient.SearchResourcesAsync))]
+    [InlineData(nameof(IAuthZenClient.SearchActionsAsync))]
+    public async Task EveryOperation_SendsWhatTheCallCarries(string operation)
+    {
+        var server = new Recording();
+        var services = new ServiceCollection();
+        services.AddAuthZenClient(
+                options => options.Endpoints = AuthZenEndpoints.AtDefaultPaths(new Uri(Identifier)))
+            .ConfigurePrimaryHttpMessageHandler(() => server);
+        await using var provider = services.BuildServiceProvider();
+        var client = provider.GetRequiredService<IAuthZenClient>();
+        var options = Bearer("per-call") with { RequestId = "of-this-call" };
+
+        // What the server answers does not matter: the request is what is judged.
+        Task call = operation switch
+        {
+            nameof(IAuthZenClient.EvaluateAsync) => client.EvaluateAsync(new(), options, Cancellation),
+            nameof(IAuthZenClient.EvaluateManyAsync) => client.EvaluateManyAsync(
+                new() { Evaluations = [new()] }, options, Cancellation),
+            nameof(IAuthZenClient.SearchSubjectsAsync) => client.SearchSubjectsAsync(new(), options, Cancellation),
+            nameof(IAuthZenClient.SearchResourcesAsync) => client.SearchResourcesAsync(new(), options, Cancellation),
+            nameof(IAuthZenClient.SearchActionsAsync) => client.SearchActionsAsync(new(), options, Cancellation),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
+        };
+        await call;
+
+        var received = Assert.Single(server.Received);
+        Assert.Equal("Bearer per-call", received.Authorization);
+        Assert.Equal("of-this-call", received.RequestId);
     }
 
     [Fact]
@@ -136,7 +173,7 @@ public sealed class AuthZenCallOptionsTests
         private readonly TaskCompletionSource _arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _calls;
 
-        public ConcurrentQueue<(string Path, string? Subject, string? Authorization)> Received { get; } = [];
+        public ConcurrentQueue<(string Path, string? Subject, string? Authorization, string? RequestId)> Received { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
@@ -145,7 +182,11 @@ public sealed class AuthZenCallOptionsTests
                 ? null
                 : JsonNode.Parse(await request.Content.ReadAsStringAsync(cancellationToken))?["subject"]?["id"]
                     ?.GetValue<string>();
-            Received.Enqueue((request.RequestUri!.AbsolutePath, subject, request.Headers.Authorization?.ToString()));
+            Received.Enqueue((
+                request.RequestUri!.AbsolutePath,
+                subject,
+                request.Headers.Authorization?.ToString(),
+                request.Headers.TryGetValues(AuthZenHeaders.RequestId, out var ids) ? string.Join(',', ids) : null));
 
             var body = $$"""
                 {"policy_decision_point": "{{Identifier}}", "access_evaluation_endpoint": "{{Identifier}}/access/v1/evaluation"}

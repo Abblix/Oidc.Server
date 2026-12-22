@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Abblix.Utils;
 
 namespace Abblix.AuthZen.Client;
 
@@ -41,7 +42,7 @@ internal sealed class AuthZenExchange(
         Uri address,
         TRequest request,
         string id,
-        AuthenticationHeaderValue? authorization,
+        [Credential] AuthenticationHeaderValue? authorization,
         Func<TAnswer, string?> defectOf,
         CancellationToken cancellationToken)
         where TAnswer : class

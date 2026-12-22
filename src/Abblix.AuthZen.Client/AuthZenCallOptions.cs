@@ -6,6 +6,7 @@
 // http://www.apache.org/licenses/LICENSE-2.0
 
 using System.Net.Http.Headers;
+using Abblix.Utils;
 
 namespace Abblix.AuthZen.Client;
 
@@ -27,6 +28,7 @@ public sealed record AuthZenCallOptions
     /// <see cref="HttpClient"/>. Without it, the request goes out with whatever a handler or
     /// <see cref="HttpClient.DefaultRequestHeaders"/> sets, and a forgotten credential is not detected.
     /// </remarks>
+    [Credential]
     public AuthenticationHeaderValue? Authorization { get; init; }
 
     /// <summary>The name of the type alone, so that printing the options cannot print the credential.</summary>
