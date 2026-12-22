@@ -33,7 +33,7 @@ internal sealed class MetadataDocument(
     /// <remarks>
     /// The identifier is published VERBATIM: section 9.2.3 has the caller compare it with the value it
     /// inserted the well-known path into and discard the document on any difference, so a value
-    /// normalised here - a trailing slash trimmed, say - would be a document nobody may use, refused
+    /// normalized here - a trailing slash trimmed, say - would be a document nobody may use, refused
     /// at the caller where nobody here sees it. The start-up validation is what keeps the value one
     /// that can be appended to. The endpoints are the identifier with the default PATHS appended, the
     /// same paths a caller forms on its own when it skips this document (section 10.1) - on its own

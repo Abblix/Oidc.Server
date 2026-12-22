@@ -33,6 +33,6 @@ public static class AuthZenPaths
     /// <summary>Inserted between the host and the path of the decision point identifier (section 9.2).</summary>
     public const string Metadata = "/.well-known/authzen-configuration";
 
-    /// <summary>Where every API route of the binding lives, for a middleware that has to recognise the surface.</summary>
+    /// <summary>Where every API route of the binding lives, for a middleware that has to recognize the surface.</summary>
     public const string ApiPrefix = "/access/v1";
 }
