@@ -23,6 +23,9 @@ public sealed class AuthZenTransportGuardTests
     private const string Elsewhere = "/elsewhere";
     private const string Permitted = """{"decision": true}""";
 
+    // An address nothing listens at.
+    private const string Unanswered = "http://127.0.0.1:1";
+
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -91,11 +94,11 @@ public sealed class AuthZenTransportGuardTests
             if (context.Request.Path == Elsewhere)
                 followed++;
             else
-                context.Response.Redirect("http://pdp.invalid" + Elsewhere);
+                context.Response.Redirect(Unanswered + Elsewhere);
 
             return Task.CompletedTask;
         });
-        var proxy = new WebProxy(app.Urls.First());
+        var proxy = new ProxyForEveryAddress(new Uri(app.Urls.First()));
         void UseProxy(IHttpClientBuilder clients) => clients.UseSocketsHttpHandler((handler, _) => handler.Proxy = proxy);
 
         var services = new ServiceCollection();
@@ -103,7 +106,7 @@ public sealed class AuthZenTransportGuardTests
             UseProxy(services.AddHttpClient(AuthZenDecisionTransport.HttpClientName));
         var client = services.AddAuthZenClient(options =>
         {
-            options.Endpoints = AuthZenEndpoints.AtDefaultPaths(new Uri("http://pdp.invalid"));
+            options.Endpoints = AuthZenEndpoints.AtDefaultPaths(new Uri(Unanswered));
             options.AllowHttp = true;
         });
         if (setting == ProxySetting.AfterTheRegistration)
@@ -169,6 +172,16 @@ public sealed class AuthZenTransportGuardTests
         {
             await Assert.ThrowsAsync<OptionsValidationException>(() => validator.ValidateAsync(Cancellation));
         }
+    }
+
+    // WebProxy never takes a loopback address, so the decision point's would go past it.
+    private sealed class ProxyForEveryAddress(Uri proxy) : IWebProxy
+    {
+        public ICredentials? Credentials { get; set; }
+
+        public Uri GetProxy(Uri destination) => proxy;
+
+        public bool IsBypassed(Uri host) => false;
     }
 
     private static ServiceCollection Discovering(string identifier, Action<AuthZenClientOptions>? configure = null)
