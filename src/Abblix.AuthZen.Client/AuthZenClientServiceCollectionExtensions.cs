@@ -70,8 +70,7 @@ public static class AuthZenClientServiceCollectionExtensions
         services.AddHttpClient(AuthZenMetadataTransport.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan);
 
         // A followed redirect turns a 302 answer to the POST into a GET whose answer reads as the decision, and carries a
-        // credential header of the host's to the new address. Handler rotation is off, and the connection lifetime
-        // keeps DNS changes followed.
+        // credential header of the host's to the new address. The connection lifetime keeps DNS changes followed.
         return services
             .AddHttpClient<AuthZenExchange>(
                 AuthZenDecisionTransport.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
@@ -79,8 +78,7 @@ public static class AuthZenClientServiceCollectionExtensions
             {
                 AllowAutoRedirect = false,
                 PooledConnectionLifetime = PooledConnectionLifetime,
-            })
-            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            });
     }
 
     private static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(2);

@@ -7,6 +7,8 @@
 
 using Abblix.AuthZen.Client;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Abblix.AuthZen.UnitTests;
@@ -45,6 +47,21 @@ public sealed class AuthZenTransportTests
                 (AuthZenDecisionTransport.HttpClientName, "/access/v1/evaluation"),
             ],
             seen);
+    }
+
+    // The client is transient, so rotation is what picks up a renewed certificate or credential handler of the host's.
+    [Fact]
+    public async Task DecisionClientHandlers_AreBuiltAgain()
+    {
+        var services = new ServiceCollection();
+        services.AddAuthZenClient(options => options.PolicyDecisionPoint = Identifier);
+        await using var provider = services.BuildServiceProvider();
+
+        var lifetime = provider.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>()
+            .Get(AuthZenDecisionTransport.HttpClientName)
+            .HandlerLifetime;
+
+        Assert.NotEqual(Timeout.InfiniteTimeSpan, lifetime);
     }
 
     private sealed class Seen(string transport, List<(string Transport, string Path)> seen) : DelegatingHandler

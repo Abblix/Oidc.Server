@@ -71,7 +71,7 @@ A search returns one page. While `NextToken` of the page is not empty, send the 
 
 The client that asks for decisions is named `AuthZenDecisionTransport.HttpClientName`, and the metadata is read with a separate one, `AuthZenMetadataTransport.HttpClientName`, so the credentials you add to the decision client do not go to the metadata address.
 
-The decision client follows no redirect: an answer with a `3xx` status is `AuthZenRefused`. If you replace its primary handler, to set a proxy or a client certificate, turn redirects off on yours and give its connections a pooled lifetime, so that DNS changes are followed.
+The decision client follows no redirect: an answer with a `3xx` status is `AuthZenRefused`. Set a proxy or a client certificate with `UseSocketsHttpHandler` on the builder `AddAuthZenClient` returns, which changes this handler and leaves redirects off. A primary handler set through `ConfigureHttpClientDefaults` does not reach this client. If you put your own primary handler in its place, turn redirects off on it and give its connections a pooled lifetime, so that DNS changes are followed.
 
 What your own message handlers throw reaches the caller, except an `HttpRequestException` or a cancellation the caller did not ask for, which become outcomes.
 

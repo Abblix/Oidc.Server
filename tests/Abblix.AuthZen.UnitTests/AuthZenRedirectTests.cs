@@ -6,6 +6,7 @@
 // http://www.apache.org/licenses/LICENSE-2.0
 
 using System.Net;
+using System.Net.Sockets;
 using Abblix.AuthZen.Client;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -21,12 +22,16 @@ public sealed class AuthZenRedirectTests
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
+    // The host's own setting goes through UseSocketsHttpHandler, the way the documentation sets a proxy or a certificate.
     [Theory]
-    [InlineData(StatusCodes.Status302Found)]
-    [InlineData(StatusCodes.Status307TemporaryRedirect)]
-    public async Task RedirectedDecisionRequest_IsRefused_AndNotFollowed(int status)
+    [InlineData(StatusCodes.Status302Found, false)]
+    [InlineData(StatusCodes.Status307TemporaryRedirect, false)]
+    [InlineData(StatusCodes.Status302Found, true)]
+    [InlineData(StatusCodes.Status307TemporaryRedirect, true)]
+    public async Task RedirectedDecisionRequest_IsRefused_AndNotFollowed(int status, bool hostSetsHandler)
     {
         var followed = 0;
+        var connected = 0;
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         await using var app = builder.Build();
@@ -44,11 +49,21 @@ public sealed class AuthZenRedirectTests
         await app.StartAsync(Cancellation);
 
         var services = new ServiceCollection();
-        services.AddAuthZenClient(options =>
+        var client = services.AddAuthZenClient(options =>
         {
             options.Endpoints = AuthZenEndpoints.AtDefaultPaths(new Uri(app.Urls.First()));
             options.AllowHttp = true;
         });
+        if (hostSetsHandler)
+        {
+            client.UseSocketsHttpHandler((handler, _) => handler.ConnectCallback = async (connection, cancellationToken) =>
+            {
+                connected++;
+                var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+                await socket.ConnectAsync(connection.DnsEndPoint, cancellationToken);
+                return new NetworkStream(socket, ownsSocket: true);
+            });
+        }
         await using var provider = services.BuildServiceProvider();
 
         var outcome = await provider.GetRequiredService<IAuthZenClient>().EvaluateAsync(
@@ -56,5 +71,6 @@ public sealed class AuthZenRedirectTests
 
         Assert.Equal((HttpStatusCode)status, Assert.IsType<AuthZenRefused>(outcome.Value).StatusCode);
         Assert.Equal(0, followed);
+        Assert.Equal(hostSetsHandler ? 1 : 0, connected);
     }
 }
