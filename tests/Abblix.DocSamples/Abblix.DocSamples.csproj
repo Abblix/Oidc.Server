@@ -37,6 +37,9 @@
         false positive, and the only one that runs before anybody chooses to execute a test.
     -->
     <ItemGroup>
+        <ProjectReference Include="..\..\src\Abblix.AuthZen\Abblix.AuthZen.csproj" />
+        <ProjectReference Include="..\..\src\Abblix.AuthZen.Client\Abblix.AuthZen.Client.csproj" />
+        <ProjectReference Include="..\..\src\Abblix.AuthZen.Server\Abblix.AuthZen.Server.csproj" />
         <ProjectReference Include="..\..\src\Abblix.DependencyInjection\Abblix.DependencyInjection.csproj" />
         <ProjectReference Include="..\..\src\Abblix.Jwt\Abblix.Jwt.csproj" />
         <ProjectReference Include="..\..\src\Abblix.Jwt.Azure\Abblix.Jwt.Azure.csproj" />

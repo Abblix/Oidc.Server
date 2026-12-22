@@ -28,6 +28,7 @@ public class PackageIdTests
         ["Jwt"] = "JWT",
         ["Mvc"] = "MVC",
         ["MinimalApi"] = "MinimalAPI",
+        ["AuthZen"] = "AuthZEN",
     };
 
     private static string ExpectedPackageId(string projectName)

@@ -35,6 +35,9 @@ public class LicenseHeaderTests
     {
         "Abblix.Analyzers",
         "Abblix.Utils",
+        "Abblix.AuthZen",
+        "Abblix.AuthZen.Server",
+        "Abblix.AuthZen.Client",
         "Abblix.DependencyInjection",
         "Abblix.Jwt",
         "Abblix.Oidc",

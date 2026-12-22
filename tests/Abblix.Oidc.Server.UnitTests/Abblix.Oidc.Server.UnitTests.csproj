@@ -63,6 +63,9 @@
        reach would be read from an earlier build, or in continuous integration not at all.
        EveryProjectIsBuiltFirstTests fails while a project of Abblix.Oidc.slnx is missing here. -->
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Abblix.AuthZen\Abblix.AuthZen.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\src\Abblix.AuthZen.Server\Abblix.AuthZen.Server.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\..\src\Abblix.AuthZen.Client\Abblix.AuthZen.Client.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\..\src\Abblix.Jwt.Azure\Abblix.Jwt.Azure.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\..\src\Abblix.Jwt.Vault\Abblix.Jwt.Vault.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\..\src\Abblix.SecurityEvents.CAEP\Abblix.SecurityEvents.CAEP.csproj" ReferenceOutputAssembly="false" Private="false" />
