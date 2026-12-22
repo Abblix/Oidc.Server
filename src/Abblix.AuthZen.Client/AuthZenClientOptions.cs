@@ -33,7 +33,9 @@ public sealed class AuthZenClientOptions
 
     /// <summary>How long one call may take; reading the metadata has as long again.</summary>
     /// <remarks>
-    /// What the message handlers do for a call, such as obtaining a token, counts towards it. It must be positive and at most what a timer can wait, a little under fifty days: there is no way to turn it off, since the one
+    /// What the message handlers do for a call, such as obtaining a token, counts towards it. A credential passed in
+    /// <see cref="AuthZenCallOptions.Authorization"/> is obtained before the call, so outside it. It must be positive
+    /// and at most what a timer can wait, a little under fifty days: there is no way to turn it off, since the one
     /// reading of the metadata that several calls wait for has no other deadline.
     /// </remarks>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
