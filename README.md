@@ -49,6 +49,7 @@ Abblix OIDC Server turns your ASP.NET Core application into an OpenID Connect pr
 - Current with the modern security stack: DPoP, PAR, JARM, RAR, CIBA, device authorization, token exchange, certificate-bound tokens and JWT introspection responses, alongside the OAuth 2.0 and OpenID Connect core.
 - Security profiles the server enforces per client or per tenant, not certified: FAPI 2.0, FAPI 2.0 Message Signing and FAPI 1.0 Advanced, which also holds CIBA clients to FAPI-CIBA. Every 3.x release runs their OpenID Foundation conformance plans.
 - Many issuers in one deployment: each tenant has its own clients, keys and security profile, declared at startup or added while the server runs. The free tier allows one production issuer, see [License](#-license).
+- Authorization as well as sign-in: the AuthZEN packages let an ASP.NET Core application answer access questions over the OpenID AuthZEN Authorization API 1.0, or send them to a service that does. You can use them without the OpenID Connect server.
 - Engineering you can audit: a large automated test suite, top SonarCloud security, reliability, and maintainability ratings, and a CodeQL scan of every push to the development branch.
 - Modern .NET, minimal friction: requires .NET 11 and the .NET 11 SDK, with drop-in adapters for both MVC and Minimal API. A host on .NET 8, 9 or 10 uses 2.x, which still receives security fixes (see the [Security Policy](SECURITY.md)).
 - Observable through OpenTelemetry: each endpoint request gets its own span and metrics, the span names the client it served, and the structured logs carry the trace of the request they belong to and record each token issued and each client registered, changed or removed.
@@ -149,6 +150,9 @@ The [Getting Started Guide](https://www.abblix.com/en/docs/getting-started-guide
 ### Shared Signals
 [A working Shared Signals transmitter and receiver for ASP.NET Core](https://www.abblix.com/en/docs/shared-signals-guide) shows two hosts exchanging a signed Security Event Token over HTTPS, each verifying the other.
 
+### AuthZEN
+An application that decides who may do what installs [Abblix.AuthZEN.Server](src/Abblix.AuthZen.Server/README.md). You write the policy, and the library does the protocol. An application that asks for decisions installs [Abblix.AuthZEN.Client](src/Abblix.AuthZen.Client/README.md). The packages are new in 3.3 and appear on nuget.org with that release.
+
 ### Client ID Metadata Documents
 A client can use the HTTPS URL of its metadata document as its `client_id` instead of registering first. To accept such clients, call `AddClientIdMetadataDocuments()` on the result of `AddOidcServices`; the server metadata then advertises `client_id_metadata_document_supported`. The feature is based on [draft-ietf-oauth-client-id-metadata-document-03](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03) and is experimental, so using it in code raises the `ABX9001` diagnostic until you suppress it. See the [code sample and options](src/Abblix.Oidc.Server/README.md#client-id-metadata-documents) for setup; [Securing an MCP Server](https://www.abblix.com/en/docs/securing-an-mcp-server#admit-mcp-clients-with-cimd) shows how to admit MCP clients this way. [OAuth for coding agents on your MCP server](https://www.abblix.com/en/docs/mcp-oauth-codex-claude-code) compares it with dynamic client registration and connects two agents.
 
@@ -164,9 +168,10 @@ Report what you run into, with the flow and the client you used, in [issues](htt
 
 ## 📃 License
 
-This product is distributed under a source-available proprietary license.
+Abblix OIDC Server is distributed under a source-available proprietary license. Some of its
+packages are [open source](#open-source-packages).
 
-It is free of charge for companies under $1M in annual revenue and under $1M raised in outside funding, for
+The server is free of charge for companies under $1M in annual revenue and under $1M raised in outside funding, for
 non-profits, educational institutions, personal projects and non-commercial open source. Free use allows one
 production issuer, with every protocol included and no limit on client applications or users. It comes "as is",
 with no guaranteed response time and no commitment to updates or maintenance.
@@ -175,6 +180,11 @@ See 📋[License Agreement](LICENSE.md) for details.
 
 Redistributing the library to third parties inside a product you sell or deploy at customer sites needs a separate
 redistribution license. License types and prices are on the [pricing page](https://www.abblix.com/en/oidc-server/pricing).
+
+### Open-source packages
+
+`Abblix.OIDC`, `Abblix.JWT`, `Abblix.DependencyInjection`, `Abblix.Utils` and all `Abblix.AuthZEN` and `Abblix.SecurityEvents`
+packages are open source under the [Apache License 2.0](LICENSES/Apache-2.0.txt). The limits above do not apply to them.
 
 ## 🗨️ Contacts
 
