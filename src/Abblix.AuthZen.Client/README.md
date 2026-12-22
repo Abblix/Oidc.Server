@@ -64,7 +64,7 @@ A search returns one page. While `NextToken` of the page is not empty, send the 
 |---|---|---|
 | `PolicyDecisionPoint` | none | The identifier whose metadata names the endpoints; set this or `Endpoints` |
 | `Endpoints` | none | Fixed addresses, for a client that reads no metadata; `AuthZenEndpoints.AtDefaultPaths` gives the default paths |
-| `SignedMetadata` | none | The issuer and keys you trust for signed metadata; with `Required`, unsigned metadata is refused |
+| `SignedMetadata` | none | The issuer and keys you trust for signed metadata; unsigned metadata is then refused unless you set `Required` to `false` |
 | `MetadataLifetime` | one hour | How long metadata is reused when its `Cache-Control` says nothing |
 | `Timeout` | ten seconds | The deadline of one call; reading the metadata has as long again |
 | `AllowHttp` | `false` | Admits addresses without TLS, for a network that secures them by other means |
@@ -78,7 +78,7 @@ What your own message handlers throw reaches the caller, except an `HttpRequestE
 ## Choices to know about
 
 - When the metadata names no address for an operation, the client answers `AuthZenUnsupported` rather than guessing the default path: section 9.1.1 makes the absence the signal that the operation is missing, while section 10.1 suggests the default path. Set `Endpoints` if you need the defaults.
-- Without `SignedMetadata`, a signature on the metadata is not read. With it and without `Required`, metadata that carries no signature is used as it is, and a signature that does not verify is refused.
+- Without `SignedMetadata`, a signature on the metadata is not read. With it, a signature that does not verify is refused, and so is metadata that carries none, unless `Required` is `false`.
 
 ## License
 

@@ -19,8 +19,8 @@ public sealed class SignedMetadataTrust
     public required IReadOnlyCollection<JsonWebKey> Keys { get; init; }
 
     /// <summary>
-    /// Refuses a document without signed metadata, and uses only the values the signature covers. Off, a document
-    /// without signed metadata is used as it is, and signed values take precedence over the plain ones.
+    /// On, the default: refuses a document without signed metadata, and uses only the values the signature covers.
+    /// Off, a document without signed metadata is used as it is, and signed values take precedence over the plain ones.
     /// </summary>
-    public bool Required { get; init; }
+    public bool Required { get; init; } = true;
 }

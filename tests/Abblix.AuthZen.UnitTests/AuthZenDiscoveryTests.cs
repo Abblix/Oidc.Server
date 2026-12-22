@@ -179,11 +179,11 @@ public sealed class AuthZenDiscoveryTests
         var discovery = services.GetRequiredService<IAuthZenDiscovery>();
         using var impatient = new CancellationTokenSource();
 
-        var cancelled = discovery.DiscoverAsync(impatient.Token);
+        var canceled = discovery.DiscoverAsync(impatient.Token);
         var first = discovery.DiscoverAsync(Cancellation);
         var second = discovery.DiscoverAsync(Cancellation);
         await impatient.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceled);
         answer.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
 
         Assert.IsType<AuthZenUndiscovered>((await first).Value);
@@ -281,6 +281,21 @@ public sealed class AuthZenDiscoveryTests
             new ScriptedDecisionPoint().Answers(Document().ToJsonString()), Trusting(required));
 
         Assert.Equal(required ? typeof(AuthZenUndiscovered) : typeof(AuthZenMetadata), outcome.Value?.GetType());
+    }
+
+    // Trust configured with nothing more said: stripping the signature must not get a document through.
+    [Fact]
+    public async Task UnsignedDocument_IsRefused_WhereTrustSaysNothingAboutIt()
+    {
+        var outcome = await DiscoverAsync(
+            new ScriptedDecisionPoint().Answers(Document().ToJsonString()),
+            options => options.SignedMetadata = new SignedMetadataTrust
+            {
+                Issuer = Identifier,
+                Keys = [Trusted.Sanitize(includePrivateKeys: false)],
+            });
+
+        Assert.IsType<AuthZenUndiscovered>(outcome.Value);
     }
 
     [Fact]
