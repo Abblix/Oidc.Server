@@ -66,12 +66,12 @@ A search returns one page. While `NextToken` of the page is not empty, send the 
 | `Endpoints` | none | Fixed addresses, for a client that reads no metadata; `AuthZenEndpoints.AtDefaultPaths` gives the default paths |
 | `SignedMetadata` | none | The issuer and keys you trust for signed metadata; unsigned metadata is then refused unless you set `Required` to `false` |
 | `MetadataLifetime` | one hour | How long metadata is reused when its `Cache-Control` says nothing |
-| `Timeout` | ten seconds | The deadline of one call; reading the metadata has as long again |
+| `Timeout` | ten seconds | The deadline of one call; reading the metadata has as long again. It cannot be turned off, and stops a little under fifty days |
 | `AllowHttp` | `false` | Admits addresses without TLS, for a network that secures them by other means |
 
-The client that asks for decisions is named `AuthZenDecisionTransport.HttpClientName`, and the metadata is read with a separate one, `AuthZenMetadataTransport.HttpClientName`, so the credentials you add to the decision client do not go to the metadata address.
+The client that asks for decisions is named `AuthZenDecisionTransport.HttpClientName`, and the metadata is read with a separate one, `AuthZenMetadataTransport.HttpClientName`, so the handlers you add to the decision client do not run for the metadata address.
 
-The decision client follows no redirect: an answer with a `3xx` status is `AuthZenRefused`. Set a proxy or a client certificate with `UseSocketsHttpHandler` on the builder `AddAuthZenClient` returns, which changes this handler and leaves redirects off. A primary handler set through `ConfigureHttpClientDefaults` does not reach this client. If you put your own primary handler in its place, turn redirects off on it and give its connections a pooled lifetime, so that DNS changes are followed.
+Both follow no redirect and keep no cookie: a redirected decision request is `AuthZenRefused`, and redirected metadata is `AuthZenUndiscovered`. Set a proxy or a client certificate with `UseSocketsHttpHandler`, on the builder `AddAuthZenClient` returns or in `ConfigureHttpClientDefaults`, and redirects and cookies stay off. A `SocketsHttpHandler` put in before the registration or through the defaults is kept, with redirects and cookies off and connections pooled for two minutes, and a primary handler of another type is replaced. If you put your own primary handler in place after the registration, turn redirects and cookies off on it and give its connections a pooled lifetime, so that DNS changes are followed.
 
 What your own message handlers throw reaches the caller, except an `HttpRequestException` or a cancellation the caller did not ask for, which become outcomes.
 

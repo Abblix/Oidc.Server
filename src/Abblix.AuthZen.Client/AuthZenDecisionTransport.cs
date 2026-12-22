@@ -15,11 +15,12 @@ public static class AuthZenDecisionTransport
     /// <c>services.AddHttpClient(AuthZenDecisionTransport.HttpClientName)</c> reaches the same client.
     /// </summary>
     /// <remarks>
-    /// Its primary handler follows no redirect. A host sets a proxy or a client certificate with
-    /// <c>UseSocketsHttpHandler</c> on the builder <c>AddAuthZenClient</c> returns, which changes this handler and leaves
-    /// redirects off. A primary handler set through <c>ConfigureHttpClientDefaults</c> does not reach this client. One
-    /// put in its place has to turn redirects off itself: a followed redirect can turn the request into another one and
-    /// read the answer to that as the decision.
+    /// Its primary handler is a <see cref="SocketsHttpHandler"/> that follows no redirect and keeps no cookie. A host
+    /// sets a proxy or a client certificate with <c>UseSocketsHttpHandler</c>, on the builder <c>AddAuthZenClient</c>
+    /// returns or in <c>ConfigureHttpClientDefaults</c>, and those stay off. A <see cref="SocketsHttpHandler"/> the host
+    /// puts in before the registration or through the defaults is kept, with redirects and cookies off and connections
+    /// pooled for two minutes; a primary handler of another type is replaced. One put in its place after the registration has to turn redirects and cookies off
+    /// itself: a followed redirect can turn the request into another one and read the answer to that as the decision.
     /// </remarks>
     public const string HttpClientName = "Abblix.AuthZen.Decision";
 }

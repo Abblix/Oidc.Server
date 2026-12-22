@@ -55,8 +55,9 @@ public static class AuthZenClientServiceCollectionExtensions
                 $"{nameof(AuthZenClientOptions)}.{nameof(AuthZenClientOptions.Endpoints)} must be absolute https "
                 + $"addresses, or http ones with {nameof(AuthZenClientOptions.AllowHttp)}.")
             .Validate(
-                options => options.Timeout > TimeSpan.Zero,
-                $"{nameof(AuthZenClientOptions)}.{nameof(AuthZenClientOptions.Timeout)} must be positive.")
+                options => options.Timeout > TimeSpan.Zero && options.Timeout <= AuthZenClientOptions.LongestTimeout,
+                $"{nameof(AuthZenClientOptions)}.{nameof(AuthZenClientOptions.Timeout)} must be positive and at most "
+                + $"{AuthZenClientOptions.LongestTimeout}.")
             .ValidateOnStart();
 
         services.TryAddTransient<IAuthZenClient, AuthZenClient>();
@@ -66,20 +67,26 @@ public static class AuthZenClientServiceCollectionExtensions
         services.TryAddSingleton<MetadataReader>();
         services.TryAddSingleton<IAuthZenDiscovery, AuthZenDiscovery>();
         services.TryAddSingleton<EndpointSource>();
-        // AuthZenClientOptions.Timeout is the only deadline.
-        services.AddHttpClient(AuthZenMetadataTransport.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan);
-
-        // A followed redirect turns a 302 answer to the POST into a GET whose answer reads as the decision, and carries a
-        // credential header of the host's to the new address. The connection lifetime keeps DNS changes followed.
+        services.AddHttpClient(AuthZenMetadataTransport.HttpClientName).Guarded();
         return services
-            .AddHttpClient<AuthZenExchange>(
-                AuthZenDecisionTransport.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false,
-                PooledConnectionLifetime = PooledConnectionLifetime,
-            });
+            .AddHttpClient<AuthZenExchange>(AuthZenDecisionTransport.HttpClientName)
+            .Guarded();
     }
+
+    // A followed redirect turns a 302 answer to the POST into a GET whose answer reads as the decision, and carries a
+    // credential header of the host's to the new address. A kept cookie of one caller's answer goes out with the next
+    // caller's question. The connection lifetime keeps DNS changes followed. The handler is configured and not
+    // replaced, so a proxy or a certificate the host set on it stays.
+    private static IHttpClientBuilder Guarded(this IHttpClientBuilder clients)
+        => clients
+            // AuthZenClientOptions.Timeout is the only deadline.
+            .ConfigureHttpClient(http => http.Timeout = Timeout.InfiniteTimeSpan)
+            .UseSocketsHttpHandler((handler, _) =>
+            {
+                handler.AllowAutoRedirect = false;
+                handler.UseCookies = false;
+                handler.PooledConnectionLifetime = PooledConnectionLifetime;
+            });
 
     private static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(2);
 

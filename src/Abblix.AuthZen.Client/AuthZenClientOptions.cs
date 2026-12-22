@@ -31,8 +31,14 @@ public sealed class AuthZenClientOptions
 
     internal static readonly TimeSpan LongestMetadataLifetime = TimeSpan.FromDays(365);
 
-    /// <summary>How long one call may take, its credentials included; reading the metadata has as long again.</summary>
+    /// <summary>How long one call may take; reading the metadata has as long again.</summary>
+    /// <remarks>
+    /// What the message handlers do for a call, such as obtaining a token, counts towards it. It must be positive and at most what a timer can wait, a little under fifty days: there is no way to turn it off, since the one
+    /// reading of the metadata that several calls wait for has no other deadline.
+    /// </remarks>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    internal static readonly TimeSpan LongestTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
     /// <summary>
     /// Admits addresses without TLS. Section 11.1 requires the connection to be secured, so this is for a
