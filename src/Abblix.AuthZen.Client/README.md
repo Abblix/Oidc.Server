@@ -58,6 +58,89 @@ Permit only on `Answered` with `Decision` set to `true`. Nothing else permits:
 
 A search returns one page. While `NextToken` of the page is not empty, send the same request again with that token in `page.token`.
 
+The client keeps nothing of a call, so one instance serves all of them and can be held for as long as the application runs.
+
+## Credentials of one call
+
+The specification leaves authentication of the caller to the deployment. A message handler, as above, suits a credential of the application's own. When the credential differs from call to call, such as the token of the user being served, pass it with the call:
+
+```csharp
+using System.Net.Http.Headers;
+using Abblix.AuthZen;
+using Abblix.AuthZen.Client;
+
+public sealed class DocumentAccess(IAuthZenClient client)
+{
+    public async Task<bool> CanReadAsync(string userToken, string documentId, CancellationToken cancellationToken)
+    {
+        var outcome = await client.EvaluateAsync(
+            new AccessEvaluationRequest
+            {
+                Subject = new AuthZenEntity { Type = "user", Id = "alice@example.com" },
+                Action = new AuthZenAction { Name = "can_read" },
+                Resource = new AuthZenEntity { Type = "document", Id = documentId },
+            },
+            new AuthZenCallOptions { Authorization = new AuthenticationHeaderValue("Bearer", userToken) },
+            cancellationToken);
+
+        return outcome is AuthZenOutcome<AuthZenDecision>.Answered { Answer.Decision: true };
+    }
+}
+```
+
+`AuthZenCallOptions` also carries the `RequestId` of the call. An API key in a header of its own is a message handler's job.
+
+Give one client one source of credentials, either a handler or the value of each call:
+
+- The call's `Authorization` is set before the message handlers run, so a handler may replace it, as with any `HttpClient`.
+- A handler shared by several clients, such as one added through `ConfigureHttpClientDefaults`, has to set the header only when the request has none.
+- A call without `Authorization` goes out with whatever a handler or `DefaultRequestHeaders` sets, and the client does not detect a forgotten one.
+
+The credential goes on the request for the decision or the search, never on the one for the metadata. The `HttpClientFactory` log hides header values by default; if you call `RedactLoggedHeaders` with a list of your own, include `Authorization` in it. The metadata may name an address on another host, and the credential goes there: set `Endpoints`, or `SignedMetadata` with `Required` left on, to fix who receives it.
+
+## Several decision points
+
+Register each one under a name. It has its own options, metadata cache and HTTP clients, and the registration without a name stays as it was:
+
+```csharp
+using Abblix.AuthZen;
+using Abblix.AuthZen.Client;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddAuthZenClient("documents", options => options.PolicyDecisionPoint = "https://documents.example.com");
+
+// The name is also the name of the options, so they can be filled from the container
+builder.Services.AddAuthZenClient("billing", _ => { });
+builder.Services.AddOptions<AuthZenClientOptions>("billing")
+    .Configure<IConfiguration>((options, settings) => options.PolicyDecisionPoint = settings["Billing:DecisionPoint"]);
+
+var app = builder.Build();
+
+app.MapGet("/invoices/{id}", async (
+    string id,
+    [FromKeyedServices("billing")] IAuthZenClient client,
+    CancellationToken cancellationToken) =>
+{
+    var outcome = await client.EvaluateAsync(
+        new AccessEvaluationRequest
+        {
+            Subject = new AuthZenEntity { Type = "user", Id = "alice@example.com" },
+            Action = new AuthZenAction { Name = "can_read" },
+            Resource = new AuthZenEntity { Type = "invoice", Id = id },
+        },
+        cancellationToken: cancellationToken);
+
+    return outcome is AuthZenOutcome<AuthZenDecision>.Answered { Answer.Decision: true }
+        ? Results.Ok()
+        : Results.StatusCode(StatusCodes.Status403Forbidden);
+});
+
+app.Run();
+```
+
+A named client is resolved by its name only; `AddAuthZenClient` with a name adds no plain `IAuthZenClient`. Registering one name twice, or the client without a name twice, throws.
+
 ## Options
 
 | Option | Default | Meaning |
@@ -66,12 +149,12 @@ A search returns one page. While `NextToken` of the page is not empty, send the 
 | `Endpoints` | none | Fixed addresses, for a client that reads no metadata; `AuthZenEndpoints.AtDefaultPaths` gives the default paths |
 | `SignedMetadata` | none | The issuer and keys you trust for signed metadata; unsigned metadata is then refused unless you set `Required` to `false` |
 | `MetadataLifetime` | one hour | How long metadata is reused when its `Cache-Control` says nothing |
-| `Timeout` | ten seconds | The deadline of one call; reading the metadata has as long again |
+| `Timeout` | ten seconds | The deadline of one call; reading the metadata has as long again. A credential passed with the call is obtained outside it. It cannot be turned off, and stops a little under fifty days |
 | `AllowHttp` | `false` | Admits addresses without TLS, for a network that secures them by other means |
 
-The client that asks for decisions is named `AuthZenDecisionTransport.HttpClientName`, and the metadata is read with a separate one, `AuthZenMetadataTransport.HttpClientName`, so the credentials you add to the decision client do not go to the metadata address.
+The client that asks for decisions is named `AuthZenDecisionTransport.HttpClientName`, and the metadata is read with a separate one, `AuthZenMetadataTransport.HttpClientName`, so the handlers you add to the decision client do not run for the metadata address. For a named registration, `HttpClientNameFor(name)` of the same two classes gives the names.
 
-The decision client follows no redirect: an answer with a `3xx` status is `AuthZenRefused`. Set a proxy or a client certificate with `UseSocketsHttpHandler` on the builder `AddAuthZenClient` returns, which changes this handler and leaves redirects off. A primary handler set through `ConfigureHttpClientDefaults` does not reach this client. If you put your own primary handler in its place, turn redirects off on it and give its connections a pooled lifetime, so that DNS changes are followed.
+Both follow no redirect and keep no cookie: a redirected decision request is `AuthZenRefused`, and redirected metadata is `AuthZenUndiscovered`. Set a proxy or a client certificate with `UseSocketsHttpHandler`, and redirects and cookies stay off. The builder `AddAuthZenClient` returns reaches the decision client only: set the metadata client through `services.AddHttpClient(AuthZenMetadataTransport.HttpClientName)`, or set both through `ConfigureHttpClientDefaults`. A `SocketsHttpHandler` put in before the registration or through the defaults is kept, with redirects and cookies off and connections pooled for two minutes, and a primary handler of another type is replaced. If you put your own primary handler in place after the registration, turn redirects and cookies off on it and give its connections a pooled lifetime, so that DNS changes are followed.
 
 What your own message handlers throw reaches the caller, except an `HttpRequestException` or a cancellation the caller did not ask for, which become outcomes.
 

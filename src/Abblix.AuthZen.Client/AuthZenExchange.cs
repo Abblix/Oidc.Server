@@ -7,48 +7,56 @@
 
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.Extensions.Options;
+using Abblix.Utils;
 
 namespace Abblix.AuthZen.Client;
 
 /// <summary>One request and its answer over the HTTPS JSON binding (section 10.1).</summary>
 internal sealed class AuthZenExchange(
-    HttpClient http, EndpointSource source, IOptions<AuthZenClientOptions> options, TimeProvider time)
+    IHttpClientFactory clients, AuthZenClientSettings settings, EndpointSource source, TimeProvider time)
 {
-    private readonly TimeSpan _timeout = options.Value.Timeout;
-
     public async Task<AuthZenOutcome<TAnswer>> SendAsync<TRequest, TAnswer>(
         Func<AuthZenEndpoints, Uri?> addressOf,
         TRequest request,
-        string? requestId,
+        AuthZenCallOptions? options,
         Func<TAnswer, string?> defectOf,
         CancellationToken cancellationToken)
         where TAnswer : class
     {
-        var id = requestId ?? Activity.Current?.Id ?? Guid.NewGuid().ToString();
+        var id = options?.RequestId ?? Activity.Current?.Id ?? Guid.NewGuid().ToString();
         if (!AuthZenHeaders.IsRequestId(id))
-            throw new ArgumentException("The request identifier must be printable ASCII.", nameof(requestId));
+            throw new ArgumentException("The request identifier must be printable ASCII.", nameof(options));
 
         return await source.FindAsync(cancellationToken) switch
         {
             AuthZenUndiscovered undiscovered => undiscovered,
             AuthZenEndpoints endpoints when addressOf(endpoints) is { } address
-                => await PostAsync(address, request, id, defectOf, cancellationToken),
+                => await PostAsync(address, request, id, options?.Authorization, defectOf, cancellationToken),
             AuthZenEndpoints => new AuthZenUnsupported(),
         };
     }
 
     private async Task<AuthZenOutcome<TAnswer>> PostAsync<TRequest, TAnswer>(
-        Uri address, TRequest request, string id, Func<TAnswer, string?> defectOf, CancellationToken cancellationToken)
+        Uri address,
+        TRequest request,
+        string id,
+        [Credential] AuthenticationHeaderValue? authorization,
+        Func<TAnswer, string?> defectOf,
+        CancellationToken cancellationToken)
         where TAnswer : class
     {
         using var message = new HttpRequestMessage(HttpMethod.Post, address);
         message.Content = JsonContent.Create(request, options: AuthZenJson.Options);
         message.Headers.TryAddWithoutValidation(AuthZenHeaders.RequestId, id);
+        message.Headers.Authorization = authorization;
 
-        using var expiry = new CancellationTokenSource(_timeout, time);
+        using var expiry = new CancellationTokenSource(settings.Options.Timeout, time);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
+
+        // Asked for on every call, so the factory's rotation of handlers reaches a client that is held.
+        using var http = clients.CreateClient(settings.DecisionClientName);
 
         try
         {

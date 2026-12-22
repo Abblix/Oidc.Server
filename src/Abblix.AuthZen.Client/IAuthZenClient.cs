@@ -10,8 +10,8 @@ namespace Abblix.AuthZen.Client;
 /// <summary>The enforcement point's side of the AuthZEN Authorization API 1.0.</summary>
 /// <remarks>
 /// <para>
-/// Every method takes the request identifier to send (section 10.1.3), in printable ASCII; without one, the current activity's
-/// identifier is sent, or a new one.
+/// Every method takes what this call alone carries: the request identifier and the credential. The client holds no state
+/// of a call, so one instance serves them all.
 /// </para>
 /// <para>
 /// A search returns one page. While <see cref="AuthZenPageResult.NextToken"/> is not empty, the next page is asked
@@ -26,7 +26,7 @@ public interface IAuthZenClient
 {
     /// <summary>Access Evaluation (section 6): may the subject perform the action on the resource.</summary>
     Task<AuthZenOutcome<AuthZenDecision>> EvaluateAsync(
-        AccessEvaluationRequest request, string? requestId = null, CancellationToken cancellationToken = default);
+        AccessEvaluationRequest request, AuthZenCallOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Access Evaluations (section 7): the decisions in the order of the request. A semantic that stops early may
@@ -34,17 +34,17 @@ public interface IAuthZenClient
     /// </summary>
     /// <exception cref="ArgumentException">The batch is empty: section 7.1 has it answered as a single evaluation.</exception>
     Task<AuthZenOutcome<AccessEvaluationsResponse>> EvaluateManyAsync(
-        AccessEvaluationsRequest request, string? requestId = null, CancellationToken cancellationToken = default);
+        AccessEvaluationsRequest request, AuthZenCallOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Subject Search (section 8.4): who may perform the action on the resource.</summary>
     Task<AuthZenOutcome<SubjectSearchResponse>> SearchSubjectsAsync(
-        SubjectSearchRequest request, string? requestId = null, CancellationToken cancellationToken = default);
+        SubjectSearchRequest request, AuthZenCallOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Resource Search (section 8.5): on which resources the subject may perform the action.</summary>
     Task<AuthZenOutcome<ResourceSearchResponse>> SearchResourcesAsync(
-        ResourceSearchRequest request, string? requestId = null, CancellationToken cancellationToken = default);
+        ResourceSearchRequest request, AuthZenCallOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Action Search (section 8.6): which actions the subject may perform on the resource.</summary>
     Task<AuthZenOutcome<ActionSearchResponse>> SearchActionsAsync(
-        ActionSearchRequest request, string? requestId = null, CancellationToken cancellationToken = default);
+        ActionSearchRequest request, AuthZenCallOptions? options = null, CancellationToken cancellationToken = default);
 }

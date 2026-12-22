@@ -6,14 +6,13 @@
 // http://www.apache.org/licenses/LICENSE-2.0
 
 using System.Net;
-using Microsoft.Extensions.Options;
 
 namespace Abblix.AuthZen.Client;
 
 internal sealed class AuthZenDiscovery(
     IHttpClientFactory clients,
     MetadataReader reader,
-    IOptions<AuthZenClientOptions> options,
+    AuthZenClientSettings settings,
     TimeProvider time) : IAuthZenDiscovery
 {
     private readonly Lock _gate = new();
@@ -23,7 +22,7 @@ internal sealed class AuthZenDiscovery(
 
     public async Task<AuthZenDiscoveryOutcome> DiscoverAsync(CancellationToken cancellationToken = default)
     {
-        var identifier = options.Value.PolicyDecisionPoint
+        var identifier = settings.Options.PolicyDecisionPoint
             ?? throw new InvalidOperationException(
                 $"{nameof(AuthZenClientOptions)}.{nameof(AuthZenClientOptions.PolicyDecisionPoint)} is not configured.");
 
@@ -47,8 +46,8 @@ internal sealed class AuthZenDiscovery(
 
     private async Task<AuthZenDiscoveryOutcome> FetchAsync(string identifier)
     {
-        using var deadline = new CancellationTokenSource(options.Value.Timeout, time);
-        using var client = clients.CreateClient(AuthZenMetadataTransport.HttpClientName);
+        using var deadline = new CancellationTokenSource(settings.Options.Timeout, time);
+        using var client = clients.CreateClient(settings.MetadataClientName);
 
         try
         {
@@ -89,7 +88,7 @@ internal sealed class AuthZenDiscovery(
     {
         { NoStore: true } or { NoCache: true } => TimeSpan.Zero,
         { MaxAge: { } age } => age,
-        _ => options.Value.MetadataLifetime,
+        _ => settings.Options.MetadataLifetime,
     };
 
     private sealed record Held(AuthZenMetadata Metadata, DateTimeOffset Until);
