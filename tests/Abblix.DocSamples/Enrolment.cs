@@ -38,10 +38,10 @@ public static class Enrolment
 
     // Asserted by equality, so a documentation file that stops reaching the output fails. The two source
     // generators are not referenced: their assemblies cannot load here, so their samples are not checked.
-    public const int Libraries = 18;
+    public const int Libraries = 21;
 
     // Asserted because the MSBuild-written list can arrive empty without anything else failing.
-    public const int References = 18;
+    public const int References = 21;
 
     // Meant to fall: enrolling a sample takes one off, and a new library sample adds one.
     public const int Unenrolled = 9;
@@ -56,6 +56,9 @@ public static class Enrolment
         new("src/Abblix.Oidc.Server.MinimalApi/README.md", 0, "ReadmeQuickstart.cs"),
         new("src/Abblix.Oidc.Server.Mvc/README.md", 1, "MvcRoutes.cs"),
         new("src/Abblix.Oidc.Server/README.md", 0, "ClientIdMetadataDocuments.cs"),
+        new("src/Abblix.AuthZen.Server/README.md", 0, "AuthZenServerWiring.cs"),
+        new("src/Abblix.AuthZen.Server/README.md", 1, "AuthZenPolicy.cs"),
+        new("src/Abblix.AuthZen.Client/README.md", 0, "AuthZenClientCall.cs"),
     ];
 
     // Most of these are fragments, which need a wrapper supplying their ambient names to compile.

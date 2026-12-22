@@ -118,6 +118,7 @@ The first four packages below come with the server. The rest are optional: add e
 |[Abblix.JWT](src/Abblix.Jwt/README.md)|JWT signing, encryption and validation on the platform's own cryptography|
 |[Abblix.SecurityEvents](src/Abblix.SecurityEvents/README.md)|Security Event Tokens|
 |[Abblix.DependencyInjection](src/Abblix.DependencyInjection/README.md)|The registration patterns the server is built on|
+|[Abblix.AuthZEN.Server](src/Abblix.AuthZen.Server/README.md), [.Client](src/Abblix.AuthZen.Client/README.md), [Abblix.AuthZEN](src/Abblix.AuthZen/README.md)|OpenID AuthZEN Authorization API 1.0: a policy decision point for ASP.NET Core, a client that asks one, and the messages they share|
 |[Abblix.JWT.Vault](src/Abblix.Jwt.Vault/README.md), [Abblix.JWT.Azure](src/Abblix.Jwt.Azure/README.md)|Signing and decryption keys held in, or sealed by, HashiCorp Vault or OpenBao Transit, or Azure Key Vault (see [External key custodians](EXTERNAL_KEYS.md))|
 |[Abblix.OIDC.Server.SharedSignals](src/Abblix.Oidc.Server.SharedSignals/README.md)|A Shared Signals transmitter for each tenant of the server|
 |[Abblix.SharedSignals](src/Abblix.SharedSignals/README.md), [.MinimalAPI](src/Abblix.SharedSignals.MinimalApi/README.md), [.Redis](src/Abblix.SharedSignals.Redis/README.md)|OpenID Shared Signals Framework 1.0 transmitter and receiver, its endpoints, and a Redis event outbox for several replicas|

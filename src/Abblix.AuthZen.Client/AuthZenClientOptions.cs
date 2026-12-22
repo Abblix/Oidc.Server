@@ -1,0 +1,42 @@
+// Abblix OIDC Server Library
+// SPDX-FileCopyrightText: Copyright (c) Abblix LLP
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0. You may obtain a copy at
+// http://www.apache.org/licenses/LICENSE-2.0
+
+namespace Abblix.AuthZen.Client;
+
+/// <summary>How the client reaches the decision point.</summary>
+public sealed class AuthZenClientOptions
+{
+    /// <summary>
+    /// The identifier of the decision point, whose metadata names the addresses. Either this or
+    /// <see cref="Endpoints"/> is set.
+    /// </summary>
+    /// <remarks>Kept as text: section 9.2.3 compares it with the document exactly.</remarks>
+    public string? PolicyDecisionPoint { get; set; }
+
+    /// <summary>The addresses of the decision point's APIs, for a client that reads no metadata.</summary>
+    public AuthZenEndpoints? Endpoints { get; set; }
+
+    /// <summary>Whose signed metadata is trusted; without it, signed metadata is ignored (section 9.1.3).</summary>
+    public SignedMetadataTrust? SignedMetadata { get; set; }
+
+    /// <summary>
+    /// How long fetched metadata is used, unless its Cache-Control says otherwise; signed metadata never outlives its
+    /// own expiry.
+    /// </summary>
+    public TimeSpan MetadataLifetime { get; set; } = TimeSpan.FromHours(1);
+
+    internal static readonly TimeSpan LongestMetadataLifetime = TimeSpan.FromDays(365);
+
+    /// <summary>How long one call may take, its credentials included; reading the metadata has as long again.</summary>
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Admits addresses without TLS. Section 11.1 requires the connection to be secured, so this is for a
+    /// network that secures it by other means.
+    /// </summary>
+    public bool AllowHttp { get; set; }
+}

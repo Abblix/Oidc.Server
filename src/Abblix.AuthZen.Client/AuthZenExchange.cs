@@ -1,0 +1,71 @@
+// Abblix OIDC Server Library
+// SPDX-FileCopyrightText: Copyright (c) Abblix LLP
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0. You may obtain a copy at
+// http://www.apache.org/licenses/LICENSE-2.0
+
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.Extensions.Options;
+
+namespace Abblix.AuthZen.Client;
+
+/// <summary>One request and its answer over the HTTPS JSON binding (section 10.1).</summary>
+internal sealed class AuthZenExchange(
+    HttpClient http, EndpointSource source, IOptions<AuthZenClientOptions> options, TimeProvider time)
+{
+    private readonly TimeSpan _timeout = options.Value.Timeout;
+
+    public async Task<AuthZenOutcome<TAnswer>> SendAsync<TRequest, TAnswer>(
+        Func<AuthZenEndpoints, Uri?> addressOf,
+        TRequest request,
+        string? requestId,
+        Func<TAnswer, string?> defectOf,
+        CancellationToken cancellationToken)
+        where TAnswer : class
+    {
+        var id = requestId ?? Activity.Current?.Id ?? Guid.NewGuid().ToString();
+        if (!AuthZenHeaders.IsRequestId(id))
+            throw new ArgumentException("The request identifier must be printable ASCII.", nameof(requestId));
+
+        return await source.FindAsync(cancellationToken) switch
+        {
+            AuthZenUndiscovered undiscovered => undiscovered,
+            AuthZenEndpoints endpoints when addressOf(endpoints) is { } address
+                => await PostAsync(address, request, id, defectOf, cancellationToken),
+            AuthZenEndpoints => new AuthZenUnsupported(),
+        };
+    }
+
+    private async Task<AuthZenOutcome<TAnswer>> PostAsync<TRequest, TAnswer>(
+        Uri address, TRequest request, string id, Func<TAnswer, string?> defectOf, CancellationToken cancellationToken)
+        where TAnswer : class
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, address);
+        message.Content = JsonContent.Create(request, options: AuthZenJson.Options);
+        message.Headers.TryAddWithoutValidation(AuthZenHeaders.RequestId, id);
+
+        using var expiry = new CancellationTokenSource(_timeout, time);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
+
+        try
+        {
+            // The body is buffered before this returns, so the reads below never wait on the network.
+            using var response = await http.SendAsync(message, deadline.Token);
+
+            return response.StatusCode == HttpStatusCode.OK
+                ? await AuthZenResponse.ReadAsync(response, id, defectOf)
+                : new AuthZenRefused(response.StatusCode, await AuthZenResponse.ReadMessageAsync(response), id);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new AuthZenTimedOut(id);
+        }
+        catch (HttpRequestException exception)
+        {
+            return new AuthZenUnreachable(exception, id);
+        }
+    }
+}
