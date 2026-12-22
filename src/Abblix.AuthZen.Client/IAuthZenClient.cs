@@ -10,7 +10,8 @@ namespace Abblix.AuthZen.Client;
 /// <summary>The enforcement point's side of the AuthZEN Authorization API 1.0.</summary>
 /// <remarks>
 /// <para>
-/// Every method takes what this call alone carries: the request identifier and the credential.
+/// Every method takes what this call alone carries: the request identifier and the credential. The client holds no state
+/// of a call, so one instance serves them all.
 /// </para>
 /// <para>
 /// A search returns one page. While <see cref="AuthZenPageResult.NextToken"/> is not empty, the next page is asked

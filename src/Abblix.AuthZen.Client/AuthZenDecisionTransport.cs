@@ -23,4 +23,12 @@ public static class AuthZenDecisionTransport
     /// itself: a followed redirect can turn the request into another one and read the answer to that as the decision.
     /// </remarks>
     public const string HttpClientName = "Abblix.AuthZen.Decision";
+
+    /// <summary>The name the client of the registration of that name is registered under.</summary>
+    /// <exception cref="ArgumentException">The name is null or empty.</exception>
+    public static string HttpClientNameFor(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        return $"{HttpClientName}:{name}";
+    }
 }

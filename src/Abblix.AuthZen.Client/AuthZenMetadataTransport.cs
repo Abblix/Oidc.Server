@@ -19,4 +19,12 @@ public static class AuthZenMetadataTransport
     /// The name the client is registered under, published so a host can configure it without copying the string.
     /// </summary>
     public const string HttpClientName = "Abblix.AuthZen.Metadata";
+
+    /// <summary>The name the client of the registration of that name is registered under.</summary>
+    /// <exception cref="ArgumentException">The name is null or empty.</exception>
+    public static string HttpClientNameFor(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        return $"{HttpClientName}:{name}";
+    }
 }

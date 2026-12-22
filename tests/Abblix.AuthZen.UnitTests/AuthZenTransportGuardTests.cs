@@ -119,6 +119,32 @@ public sealed class AuthZenTransportGuardTests
         Assert.Equal(0, followed);
     }
 
+    [Fact]
+    public async Task SecondUnnamedRegistration_IsRefused()
+    {
+        var services = new ServiceCollection();
+        services.AddAuthZenClient(options => options.PolicyDecisionPoint = "https://first.example.com");
+
+        var refusal = Assert.Throws<InvalidOperationException>(
+            () => services.AddAuthZenClient(options => options.PolicyDecisionPoint = "https://second.example.com"));
+
+        Assert.Contains("unnamed", refusal.Message);
+    }
+
+    // Neither a client of the host's own nor settings of the HTTP clients made before are a registration.
+    [Fact]
+    public void WhatTheHostRegisteredBefore_IsNoSecondRegistration()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IAuthZenClient>(_ => null!);
+        services.AddHttpClient(AuthZenDecisionTransport.HttpClientName);
+        services.AddHttpClient(AuthZenMetadataTransport.HttpClientName);
+
+        services.AddAuthZenClient(options => options.PolicyDecisionPoint = "https://pdp.example.com");
+
+        Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IAuthZenClient));
+    }
+
     [Theory]
     [InlineData(uint.MaxValue - 1d, true)]
     [InlineData(uint.MaxValue, false)]

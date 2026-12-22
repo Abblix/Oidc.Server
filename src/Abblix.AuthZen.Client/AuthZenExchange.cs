@@ -9,16 +9,13 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.Extensions.Options;
 
 namespace Abblix.AuthZen.Client;
 
 /// <summary>One request and its answer over the HTTPS JSON binding (section 10.1).</summary>
 internal sealed class AuthZenExchange(
-    HttpClient http, EndpointSource source, IOptions<AuthZenClientOptions> settings, TimeProvider time)
+    IHttpClientFactory clients, AuthZenClientSettings settings, EndpointSource source, TimeProvider time)
 {
-    private readonly TimeSpan _timeout = settings.Value.Timeout;
-
     public async Task<AuthZenOutcome<TAnswer>> SendAsync<TRequest, TAnswer>(
         Func<AuthZenEndpoints, Uri?> addressOf,
         TRequest request,
@@ -54,8 +51,11 @@ internal sealed class AuthZenExchange(
         message.Headers.TryAddWithoutValidation(AuthZenHeaders.RequestId, id);
         message.Headers.Authorization = authorization;
 
-        using var expiry = new CancellationTokenSource(_timeout, time);
+        using var expiry = new CancellationTokenSource(settings.Options.Timeout, time);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
+
+        // Asked for on every call, so the factory's rotation of handlers reaches a client that is held.
+        using var http = clients.CreateClient(settings.DecisionClientName);
 
         try
         {

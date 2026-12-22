@@ -8,7 +8,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Abblix.Jwt;
-using Microsoft.Extensions.Options;
 
 namespace Abblix.AuthZen.Client;
 
@@ -20,7 +19,7 @@ internal sealed record UsableMetadata(AuthZenMetadata Metadata, DateTimeOffset? 
 internal union MetadataReading(UsableMetadata, AuthZenUndiscovered);
 
 /// <summary>Turns a metadata document into metadata that may be used, or says why it may not.</summary>
-internal sealed class MetadataReader(SignedMetadataVerifier verifier, IOptions<AuthZenClientOptions> options)
+internal sealed class MetadataReader(SignedMetadataVerifier verifier, AuthZenClientOptions options)
 {
     private const string IdentifierKey = "policy_decision_point";
 
@@ -46,7 +45,7 @@ internal sealed class MetadataReader(SignedMetadataVerifier verifier, IOptions<A
         if (!NamesThisDecisionPoint(document))
             return new AuthZenUndiscovered("The metadata names another decision point.");
 
-        if (options.Value.SignedMetadata is { } trust)
+        if (options.SignedMetadata is { } trust)
         {
             return await verifier.VerifyAsync(document, trust) switch
             {
@@ -71,7 +70,7 @@ internal sealed class MetadataReader(SignedMetadataVerifier verifier, IOptions<A
         {
             { AccessEvaluationEndpoint: null } or null => new AuthZenUndiscovered(
                 "The metadata lacks access_evaluation_endpoint."),
-            _ when !AuthZenEndpoints.TryRead(metadata, options.Value.AllowHttp, out _) => new AuthZenUndiscovered(
+            _ when !AuthZenEndpoints.TryRead(metadata, options.AllowHttp, out _) => new AuthZenUndiscovered(
                 "The metadata names an address that is not an absolute https URL."),
             _ => new UsableMetadata(metadata, expiresAt),
         };
@@ -80,7 +79,7 @@ internal sealed class MetadataReader(SignedMetadataVerifier verifier, IOptions<A
     private bool NamesThisDecisionPoint(JsonObject document)
         => document[IdentifierKey] is JsonValue value
             && value.TryGetValue(out string? identifier)
-            && string.Equals(identifier, options.Value.PolicyDecisionPoint, StringComparison.Ordinal);
+            && string.Equals(identifier, options.PolicyDecisionPoint, StringComparison.Ordinal);
 
     // Section 9.1.3: the signed values take precedence over the plain ones.
     private static JsonObject Overlaid(JsonObject document, JsonObject claims)
