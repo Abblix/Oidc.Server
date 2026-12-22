@@ -96,7 +96,7 @@ Give one client one source of credentials, either a handler or the value of each
 - A handler shared by several clients, such as one added through `ConfigureHttpClientDefaults`, has to set the header only when the request has none.
 - A call without `Authorization` goes out with whatever a handler or `DefaultRequestHeaders` sets, and the client does not detect a forgotten one.
 
-The credential goes on the request for the decision or the search, never on the one for the metadata. The `HttpClientFactory` log hides header values by default; if you call `RedactLoggedHeaders` with a list of your own, include `Authorization` in it. The metadata may name an address on another host, and the credential goes there: set `Endpoints` or `SignedMetadata` to fix who receives it.
+The credential goes on the request for the decision or the search, never on the one for the metadata. The `HttpClientFactory` log hides header values by default; if you call `RedactLoggedHeaders` with a list of your own, include `Authorization` in it. The metadata may name an address on another host, and the credential goes there: set `Endpoints`, or `SignedMetadata` with `Required` left on, to fix who receives it.
 
 ## Several decision points
 
@@ -154,7 +154,7 @@ A named client is resolved by its name only; `AddAuthZenClient` with a name adds
 
 The client that asks for decisions is named `AuthZenDecisionTransport.HttpClientName`, and the metadata is read with a separate one, `AuthZenMetadataTransport.HttpClientName`, so the handlers you add to the decision client do not run for the metadata address. For a named registration, `HttpClientNameFor(name)` of the same two classes gives the names.
 
-Both follow no redirect and keep no cookie: a redirected decision request is `AuthZenRefused`, and redirected metadata is `AuthZenUndiscovered`. Set a proxy or a client certificate with `UseSocketsHttpHandler`, on the builder `AddAuthZenClient` returns or in `ConfigureHttpClientDefaults`, and redirects and cookies stay off. A `SocketsHttpHandler` put in before the registration or through the defaults is kept, with redirects and cookies off and connections pooled for two minutes, and a primary handler of another type is replaced. If you put your own primary handler in place after the registration, turn redirects and cookies off on it and give its connections a pooled lifetime, so that DNS changes are followed.
+Both follow no redirect and keep no cookie: a redirected decision request is `AuthZenRefused`, and redirected metadata is `AuthZenUndiscovered`. Set a proxy or a client certificate with `UseSocketsHttpHandler`, and redirects and cookies stay off. The builder `AddAuthZenClient` returns reaches the decision client only: set the metadata client through `services.AddHttpClient(AuthZenMetadataTransport.HttpClientName)`, or set both through `ConfigureHttpClientDefaults`. A `SocketsHttpHandler` put in before the registration or through the defaults is kept, with redirects and cookies off and connections pooled for two minutes, and a primary handler of another type is replaced. If you put your own primary handler in place after the registration, turn redirects and cookies off on it and give its connections a pooled lifetime, so that DNS changes are followed.
 
 What your own message handlers throw reaches the caller, except an `HttpRequestException` or a cancellation the caller did not ask for, which become outcomes.
 
