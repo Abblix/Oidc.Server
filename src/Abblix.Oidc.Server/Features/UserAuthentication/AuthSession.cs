@@ -102,6 +102,10 @@ public record AuthSession(string Subject, string SessionId, DateTimeOffset Authe
     /// These claims will be serialized to the authentication cookie and can be included in tokens.
     /// Supports any JSON value: strings, numbers, booleans, arrays, objects.
     /// </summary>
+    /// <remarks>
+    /// A token keeps the claims the server decides, such as its lifetime, issuer and authority, whatever an entry of the
+    /// same name says.
+    /// </remarks>
     /// <example>
     /// <code>
     /// AdditionalClaims = new JsonObject

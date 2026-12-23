@@ -20,9 +20,14 @@ namespace Abblix.Oidc.Server.Features.UserAuthentication;
 public static class AuthSessionExtensions
 {
     /// <summary>
-    /// Standard JWT and OIDC claims that are handled as dedicated properties on <see cref="AuthSession"/>.
-    /// These claims are excluded when extracting additional claims from JWT payloads to prevent duplication.
+    /// Claims the server decides: the dedicated properties of <see cref="AuthSession"/>, the claims the token services
+    /// write, and the authorization's own (its key binding, authorization details, actor, nonce and requested claims).
+    /// They are excluded when reading a token back into a session and never written from additional claims.
     /// </summary>
+    /// <remarks>
+    /// The grant identifier of a refresh token is deliberately absent: read back with the session, it reaches the access
+    /// token issued at the refresh, which is refused once its grant is revoked.
+    /// </remarks>
     private static readonly HashSet<string> StandardClaims = new(StringComparer.Ordinal)
     {
         JwtClaimTypes.Subject,
@@ -41,6 +46,12 @@ public static class AuthSessionExtensions
         JwtClaimTypes.JwtId,
         JwtClaimTypes.Scope,
         JwtClaimTypes.ClientId,
+        JwtClaimTypes.Nonce,
+        JwtClaimTypes.RequestedClaims,
+        IanaClaimTypes.Cnf,
+        IanaClaimTypes.AuthorizationDetails,
+        IanaClaimTypes.Act,
+        IanaClaimTypes.MayAct,
     };
 
     /// <summary>
@@ -53,7 +64,8 @@ public static class AuthSessionExtensions
     /// This method transfers authentication session details into the JWT payload, including:
     /// - Subject, SessionId, AuthenticationTime, IdentityProvider, AuthContextClassRef, AuthenticationMethodReferences
     /// - Email and EmailVerified (when specified in the session)
-    /// - Any additional custom claims from AdditionalClaims
+    /// - Any additional custom claims from AdditionalClaims, except one named like a claim the server decides or like
+    ///   a claim the payload already carries
     /// </remarks>
     public static void ApplyTo(this AuthSession authSession, JsonWebTokenPayload payload)
     {
@@ -70,15 +82,15 @@ public static class AuthSessionExtensions
         if (authSession.EmailVerified.HasValue)
             payload.EmailVerified = authSession.EmailVerified.Value;
 
-        // Apply additional claims to payload
+        // Additional claims are the host's own, so a name the server or the token already uses is left as it stands
         if (authSession.AdditionalClaims != null)
         {
             foreach (var (claimType, jsonValue) in authSession.AdditionalClaims)
             {
-                if (jsonValue != null)
-                {
-                    payload[claimType] = Clone(jsonValue);
-                }
+                if (jsonValue == null || StandardClaims.Contains(claimType) || payload.Json.ContainsKey(claimType))
+                    continue;
+
+                payload[claimType] = Clone(jsonValue);
             }
         }
     }

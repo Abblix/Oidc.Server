@@ -50,10 +50,40 @@ public class SessionClaimsInTokensTests(TestFactory factory) : TestBase(factory)
     }
 
     /// <summary>
+    /// A host's additional claims reach the token under their own names, and leave its lifetime and the authority the
+    /// grant gave as the server decided them.
+    /// </summary>
+    [Fact]
+    public async Task Additional_session_claims_leave_the_tokens_own_claims_alone()
+    {
+        var (first, refreshed) = await IssueAccessTokensAsync(
+            EndUser with
+            {
+                AdditionalClaims = new JsonObject
+                {
+                    ["tenant"] = "acme",
+                    [JwtClaimTypes.ExpiresAt] = 4_102_444_800,
+                    [IanaClaimTypes.AuthorizationDetails] = new JsonArray(new JsonObject { ["type"] = "payment" }),
+                    [IanaClaimTypes.Act] = new JsonObject { [JwtClaimTypes.Subject] = "another" },
+                },
+            });
+
+        Assert.All([first, refreshed], token =>
+        {
+            Assert.Equal("acme", token["tenant"]?.GetValue<string>());
+            Assert.True(token[JwtClaimTypes.ExpiresAt]!.GetValue<long>()
+                        <= token[JwtClaimTypes.IssuedAt]!.GetValue<long>() + TimeSpan.FromDays(1).TotalSeconds);
+            Assert.False(token.ContainsKey(IanaClaimTypes.AuthorizationDetails));
+            Assert.False(token.ContainsKey(IanaClaimTypes.Act));
+        });
+    }
+
+    /// <summary>
     /// Signs <paramref name="session"/> in on a host of its own and returns the payloads of the access token issued
     /// for the code and of the one issued at the first refresh.
     /// </summary>
-    private async Task<(JsonObject First, JsonObject Refreshed)> IssueAccessTokensAsync(AuthSession session, string scope)
+    private async Task<(JsonObject First, JsonObject Refreshed)> IssueAccessTokensAsync(
+        AuthSession session, string scope = $"{Scopes.OpenId} {Scopes.OfflineAccess}")
     {
         await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(new SignedInUser(session)))));
