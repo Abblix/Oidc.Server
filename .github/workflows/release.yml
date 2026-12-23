@@ -1,10 +1,10 @@
-name: Enhanced Release Automation
+name: Release
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release (e.g., 2.4 or 2.4.0-beta3)'
+        description: 'Version to release (e.g., 2.5 or 2.5.0-beta1)'
         required: true
         type: string
       pre_release:
@@ -17,7 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release
+  # The 2.x line's own group: a run of it waiting for approval must not hold up a 3.x release.
+  group: release-2.x
   # Release/publish workflow: never cancel an in-flight run. A second dispatch
   # must not kill a publish mid-flight (half-pushed packages, a dangling tag).
   # This deliberately overrides the org-wide "cancel-in-progress: true" default,
@@ -52,8 +53,8 @@ jobs:
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          if [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(-[A-Za-z0-9.-]+)?$ ]]; then
-            echo "Error: invalid version format: $INPUT_VERSION"
+          if [[ ! "$INPUT_VERSION" =~ ^2\.[0-9]+(\.[0-9]+)?(-[A-Za-z0-9.-]+)?$ ]]; then
+            echo "::error title=Version input::$INPUT_VERSION is not a 2.x version, and this branch releases the 2.x line only. Skipped step: dispatch again with the version the tag names without its v, such as 2.5; a 3.x release is dispatched from its own branch, release/3.<minor>"
             exit 1
           fi
           VERSION="$INPUT_VERSION"
@@ -153,12 +154,8 @@ jobs:
         # what killed a release build that needed most of it.
         timeout-minutes: 10
       - name: Pack
-        # Not `--no-build`: on the multi-targeted family projects the outer no-build does not reach
-        # the inner per-framework pack, which then invokes Build and fails with NETSDK1085 ("NoBuild
-        # set but Build target invoked"). The Build step above left everything up to date, so the
-        # build pack performs is an incremental no-op under the same version override, and
-        # GeneratePackageOnBuild=false keeps that build from packing a second time. The dev-build
-        # workflow packs the same way for the same reason.
+        # The Build step above left everything up to date, so the build pack performs is an
+        # incremental no-op, and GeneratePackageOnBuild=false keeps it from packing a second time.
         run: dotnet pack --no-restore -c Release -o nupkg -p:MinVerVersionOverride="$VERSION_FULL" -p:GeneratePackageOnBuild=false
         # Above the step baseline: pack re-enters the build of every packable project first.
         timeout-minutes: 10
@@ -176,7 +173,8 @@ jobs:
             nupkg/*.snupkg
 
         timeout-minutes: 3
-    timeout-minutes: 5
+    # Above the job baseline: Build and Pack are allowed 10 minutes each.
+    timeout-minutes: 15
   test-getting-started:
     needs: [versioning, build-and-pack]
     runs-on: ubuntu-latest
@@ -200,6 +198,9 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           repository: Abblix/Oidc.Server.GettingStarted
+          # Pinned: the last commit whose samples use the 2.x packages. The default branch has
+          # moved to 3.x, which this line's packages cannot build.
+          ref: 6ac4e206b6ca20c5048d79ddd963584f9ba759be
           path: getting-started
           persist-credentials: false
         timeout-minutes: 3
@@ -260,8 +261,6 @@ jobs:
     env:
       VERSION: ${{ needs.versioning.outputs.version }}
       PREVIOUS_VERSION: ${{ needs.versioning.outputs.previous_version }}
-    outputs:
-      is_prerelease: ${{ steps.validate_inputs.outputs.is_prerelease }}
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
@@ -295,10 +294,16 @@ jobs:
       - name: Create or verify tag
         env:
           INPUT_PRE_RELEASE: ${{ github.event.inputs.pre_release }}
+          RELEASE_COMMIT: ${{ github.sha }}
         run: |
           if git rev-parse "v$VERSION" >/dev/null 2>&1; then
             if [ "$(git cat-file -t "v$VERSION")" = "tag" ]; then
-              echo "Tag v$VERSION exists and is annotated - using it"
+              TAGGED=$(git rev-parse "v$VERSION^{commit}")
+              if [ "$TAGGED" != "$RELEASE_COMMIT" ]; then
+                echo "::error title=Release tag::Tag v$VERSION is on $TAGGED, while this run builds $RELEASE_COMMIT. Skipped step: put the tag on the head of the release branch, push it, then dispatch the release again from that branch"
+                exit 1
+              fi
+              echo "Tag v$VERSION exists, is annotated and is on the commit being built - using it"
             else
               echo "Error: tag v$VERSION is lightweight (not annotated/signed)."
               echo "Stable releases require an annotated, GPG-signed tag carrying the release notes."
@@ -369,7 +374,8 @@ jobs:
             nupkg/*.nupkg
             nupkg/*.snupkg
           prerelease: ${{ steps.validate_inputs.outputs.is_prerelease == 'true' }}
-          make_latest: ${{ steps.validate_inputs.outputs.is_prerelease != 'true' }}
+          # A maintenance line never takes GitHub's "Latest" from the current major version.
+          make_latest: 'false'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -429,12 +435,17 @@ jobs:
           sha256sum nupkg/*.nupkg
         timeout-minutes: 3
     timeout-minutes: 5
+  # NuGet.org trusted publishing: the job proves its identity with GitHub's OIDC token and receives a
+  # one-hour, single-use API key for this push, so no long-lived key is stored. The nuget.org policy
+  # names this repository, this workflow file and the publish-packages environment, so another
+  # workflow or a run without the approval cannot obtain a key.
   publish-nuget-org:
     needs: [versioning, build-and-pack, test-getting-started, create-release]
     runs-on: ubuntu-latest
     environment: publish-packages
     permissions:
       contents: read
+      id-token: write
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
@@ -461,9 +472,32 @@ jobs:
           echo "Publishing destination: https://api.nuget.org/v3/index.json"
           echo "This step requires manual approval in GitHub Actions."
         timeout-minutes: 3
-      - name: Publish to NuGet.org
+      - name: NuGet.org user for trusted publishing
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+        run: |
+          if [ -z "$NUGET_USER" ]; then
+            echo "::error title=NuGet.org trusted publishing::The publish-packages environment has no NUGET_USER secret. Skipped step: create the trusted publishing policy at https://www.nuget.org/account/trustedpublishing (owner: the account that owns the Abblix packages; repository owner Abblix, repository Oidc.Server, workflow file release.yml, environment publish-packages, scope allowing new packages and new versions for the glob Abblix.*) and set the publish-packages environment secret NUGET_USER to the nuget.org profile name of the policy creator, then re-run the failed jobs"
+            exit 1
+          fi
+        timeout-minutes: 3
+      # The key is requested just before the push: it is valid for one hour.
+      - name: Get a short-lived NuGet.org key
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ secrets.NUGET_USER }}
+        timeout-minutes: 3
+      - name: Name the skipped step when no key was issued
+        if: ${{ failure() && steps.login.outcome == 'failure' }}
+        run: |
+          echo "::error title=NuGet.org trusted publishing::NuGet.org issued no key for this run. Skipped step: create the trusted publishing policy at https://www.nuget.org/account/trustedpublishing (owner: the account that owns the Abblix packages; repository owner Abblix, repository Oidc.Server, workflow file release.yml, environment publish-packages, scope allowing new packages and new versions for the glob Abblix.*) and set the publish-packages environment secret NUGET_USER to the nuget.org profile name of the policy creator; if the policy shows as inactive because its 7-day window passed without a publish, restart the window there. Then re-run the failed jobs"
+          exit 1
+        timeout-minutes: 3
+      - name: Publish to NuGet.org
+        id: push
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
           for pkg in nupkg/*.nupkg; do
             echo "Publishing $(basename "$pkg") to NuGet.org..."
@@ -474,81 +508,17 @@ jobs:
           done
           echo "NuGet.org publishing completed"
         timeout-minutes: 3
+      - name: Name the skipped step when NuGet.org refused a package
+        if: ${{ failure() && steps.push.outcome == 'failure' }}
+        run: |
+          echo "::error title=NuGet.org trusted publishing::NuGet.org refused a package; the push log above names it. Skipped step: for a package new on nuget.org, let the trusted publishing policy's scope allow new packages for the glob Abblix.*; for an existing one, make the policy's owner one of its owners. Then re-run the failed jobs; packages already pushed are skipped as duplicates"
+          exit 1
+        timeout-minutes: 3
       - name: Verify publication
         run: |
           echo "Verification: https://www.nuget.org/packages?q=Abblix"
           echo "Wait 5-15 minutes for package indexing to complete"
           echo "Published packages (sha256):"
           sha256sum nupkg/*.nupkg
-        timeout-minutes: 3
-    timeout-minutes: 5
-  update-getting-started:
-    needs: [versioning, create-release, publish-nuget-org]
-    runs-on: ubuntu-latest
-    environment: update-sample
-    permissions:
-      contents: read
-    if: ${{ needs.create-release.outputs.is_prerelease == 'false' }}
-    env:
-      VERSION: ${{ needs.versioning.outputs.version }}
-    steps:
-      - name: Harden runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
-        with:
-          egress-policy: audit
-        timeout-minutes: 3
-      # Read-only checkout to edit the csproj locally; the signed commit is made
-      # through the Contents API (next step), so nothing is git-pushed here and
-      # the token must not be persisted as a git credential.
-      - name: Checkout GettingStarted repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          repository: Abblix/Oidc.Server.GettingStarted
-          token: ${{ secrets.GETTING_STARTED_REPO_TOKEN }}
-          persist-credentials: false
-        timeout-minutes: 3
-      - name: Update package references to released version
-        run: |
-          sed -i "s|<PackageReference Include=\"Abblix.Oidc.Server.Mvc\" Version=\"[^\"]*\"|<PackageReference Include=\"Abblix.Oidc.Server.Mvc\" Version=\"$VERSION\"|g" OpenIDProviderApp/OpenIDProviderApp.csproj
-        timeout-minutes: 3
-      - name: Open a pull request with a signed commit
-        env:
-          GH_TOKEN: ${{ secrets.GETTING_STARTED_REPO_TOKEN }}
-        run: |
-          REPO="Abblix/Oidc.Server.GettingStarted"
-          FILE="OpenIDProviderApp/OpenIDProviderApp.csproj"
-          BRANCH="chore/bump-abblix-v$VERSION"
-          # Nothing to do if the version already matches.
-          if git diff --quiet -- "$FILE"; then
-            echo "No version change needed; skipping PR."
-            exit 0
-          fi
-          # The master branch ruleset requires signed commits AND a pull request,
-          # so a plain git push is rejected (GH013). Commit the bumped file
-          # through the Contents API instead: GitHub signs API commits (satisfies
-          # required_signatures) and the PR satisfies the pull_request rule. A
-          # code owner still reviews and merges (1 approval required).
-          # Existence is checked explicitly so real errors fail the job loudly
-          # instead of being masked by "|| echo".
-          if gh api "repos/$REPO/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
-            echo "Branch $BRANCH already exists; reusing it."
-          else
-            BASE_SHA=$(gh api "repos/$REPO/git/ref/heads/master" --jq '.object.sha')
-            gh api -X POST "repos/$REPO/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$BASE_SHA"
-          fi
-          FILE_SHA=$(gh api "repos/$REPO/contents/$FILE?ref=$BRANCH" --jq '.sha')
-          CONTENT=$(base64 -w0 "$FILE")
-          gh api -X PUT "repos/$REPO/contents/$FILE" \
-            -f "message=Update Abblix packages to v$VERSION" \
-            -f "content=$CONTENT" \
-            -f "sha=$FILE_SHA" \
-            -f "branch=$BRANCH"
-          if [ "$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq 'length')" != "0" ]; then
-            echo "A pull request for $BRANCH is already open."
-          else
-            gh pr create --repo "$REPO" --base master --head "$BRANCH" \
-              --title "Update Abblix packages to v$VERSION" \
-              --body "Automated bump of Abblix.Oidc.Server.Mvc to v$VERSION after the release. Requires code-owner review per branch protection."
-          fi
         timeout-minutes: 3
     timeout-minutes: 5

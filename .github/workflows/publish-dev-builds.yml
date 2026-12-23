@@ -11,9 +11,9 @@ name: Publish dev build to GitHub Packages
 # version actually built, so these examples can mislead a READER of this file - which is why they are
 # kept current - but they are no longer what reaches a consumer.
 #
-# Example version (with MinVerMinimumMajorMinor=2.4 and DefaultPreReleaseIdentifiers=dev.0):
-#   any branch here                     ->  2.4.0-dev.0.<first-parent distance from the root>
-#   a release, version supplied by hand ->  2.4.0   (enhanced-release.yml, MinVerVersionOverride)
+# Example version (with MinVerMinimumMajorMinor=2.5 and DefaultPreReleaseIdentifiers=dev.0):
+#   any branch here                     ->  2.5.0-dev.0.<first-parent distance from the root>
+#   a release, version supplied by hand ->  2.5.0   (release.yml, MinVerVersionOverride)
 #
 # MinVer reads NO tag in this repository, on any branch - the release tags are two-part (v2.3),
 # which is not SemVer, and MinVerTagPrefix is unset besides. So the whole version comes from
@@ -21,12 +21,11 @@ name: Publish dev build to GitHub Packages
 # the FIRST-PARENT distance back to the root, not a count of everything reachable. Checkable at
 # any commit - height + 1 == git rev-list --count --first-parent HEAD.
 #
-# Note: develop and release/* publish into the same 2.4.0-dev.* pre-release line, so a
-# consumer floating 2.4.0-dev.* resolves the highest commit height across both branches.
-# To gate deterministically against a specific branch build, pin the exact version.
+# Note: a consumer floating 2.5.0-dev.* resolves the highest commit height published on that line.
+# To gate deterministically against a specific build, pin the exact version.
 #
-# Releases (canonical 2.4.0, 2.4.0-beta1, etc.) flow through the manual
-# enhanced-release.yml - this workflow does not produce them.
+# Releases (canonical 2.5.0, 2.5.0-beta1, etc.) flow through the manual
+# release.yml - this workflow does not produce them.
 
 on:
   push:
@@ -116,10 +115,8 @@ jobs:
 
         timeout-minutes: 5
       - name: Pack
-        # `pack --no-build` on the multi-targeted family csprojs trips NETSDK1085 on the .NET 10.0.301 SDK
-        # ("NoBuild set but Build target invoked") - the outer no-build does not propagate to the inner
-        # per-TFM pack. Drop --no-build; the earlier Build step left everything up to date, so pack's build
-        # is an incremental no-op. GeneratePackageOnBuild=false stops the on-build pack double-running.
+        # The earlier Build step left everything up to date, so pack's build is an incremental no-op.
+        # GeneratePackageOnBuild=false stops the on-build pack double-running.
         run: dotnet pack --no-restore -c Release -o nupkg -p:GeneratePackageOnBuild=false
 
         timeout-minutes: 3
@@ -127,7 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           # This workflow publishes DEV builds. A version carrying no dev identifier means a release
-          # tag sits on the commit, and those belong to enhanced-release.yml, behind its approval
+          # tag sits on the commit, and those belong to release.yml, behind its approval
           # gate. Without this step such a package would reach the feed past that gate, and the
           # approved publish afterwards uses --skip-duplicate and would no-op over it.
           if [ ! -f Directory.Build.props ]; then
@@ -188,7 +185,7 @@ jobs:
             "$EXPECTED".*-dev.*) echo "Dev build $VERSION - publishing." ;;
             "$EXPECTED".*)
               echo "Refusing to publish $VERSION: it carries no dev identifier, so a release tag is on this commit." >&2
-              echo "Releases and pre-releases are published by enhanced-release.yml, behind its approval gate." >&2
+              echo "Releases and pre-releases are published by release.yml, behind its approval gate." >&2
               exit 1
               ;;
             *)
