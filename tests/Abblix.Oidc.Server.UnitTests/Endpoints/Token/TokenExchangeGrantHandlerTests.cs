@@ -405,13 +405,15 @@ public class TokenExchangeGrantHandlerTests
     /// <summary>
     /// 2a: when the subject_token carries a scope, an explicitly requested scope is bound to it, so an
     /// exchange cannot amplify authority beyond the presented token (least-privilege). Here the client
-    /// asks for "read admin" against a subject token that only holds "read"; "admin" is dropped.
+    /// asks for "read admin" against a subject token that only holds "read", or no scope at all.
     /// </summary>
-    [Fact]
-    public async Task RequestScope_IntersectedWithSubjectScope_WhenSubjectCarriesScope()
+    [Theory]
+    [InlineData("read")]
+    [InlineData]
+    public async Task RequestScope_IntersectedWithSubjectScope_WhenSubjectCarriesScope(params string[] subjectScope)
     {
         var ctx = new SubjectTokenContext(
-            Subject: TestSubject, Issuer: null, Scope: ["read"], AuthorizationDetails: null)
+            Subject: TestSubject, Issuer: null, Scope: subjectScope, AuthorizationDetails: null)
             { OriginalClientId = ClientId };
         var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, ctx);
         var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken);
@@ -420,8 +422,7 @@ public class TokenExchangeGrantHandlerTests
         var result = await handler.AuthorizeAsync(request, clientInfo, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetSuccess(out var grant));
-        Assert.DoesNotContain("admin", grant.Context.Scope);
-        Assert.Equal(["read"], grant.Context.Scope);
+        Assert.Equal(subjectScope, grant.Context.Scope);
     }
 
     /// <summary>
