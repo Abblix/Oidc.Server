@@ -20,9 +20,9 @@ public static class AuthZenEndpointRouteBuilderExtensions
     private const string RefusalMediaType = "text/plain";
 
     /// <summary>
-    /// Maps the Access Evaluation, Access Evaluations, Resource Search and Action Search APIs at their default paths
-    /// (section 10.1, table 1), and Subject Search when the host registered <see cref="ISubjectSearch"/>, as one group
-    /// for the host to put its policies on.
+    /// Maps the Access Evaluation and Access Evaluations APIs at their default paths (section 10.1, table 1), and each
+    /// search the host registered (<see cref="ISubjectSearch"/>, <see cref="IResourceSearch"/>,
+    /// <see cref="IActionSearch"/>), as one group for the host to put its policies on.
     /// </summary>
     /// <remarks>
     /// Every answer of the group carries the caller's <c>X-Request-ID</c>, and a failure of the decision point is a 500
@@ -31,48 +31,47 @@ public static class AuthZenEndpointRouteBuilderExtensions
     /// Nothing about who may call is decided here - the specification leaves authentication to the
     /// deployment (section 2) - so the group is returned for the host to require whatever it requires,
     /// and to declare the refusals its requirements produce. What IS declared per route is the shape
-    /// the standard fixes for it: the answer, and the 400 of section 10.1.2.
+    /// the standard fixes for it: the answer, and the 400 and 500 of section 10.1.2.
     /// </remarks>
     public static RouteGroupBuilder MapAuthZenEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup(string.Empty);
         ((IEndpointConventionBuilder)group).Finally(ApiAnswer.Wrap);
 
-        group.MapPost(AuthZenPaths.Evaluation, AuthZenHandlers.EvaluateAsync)
-            .WithName("AuthZenAccessEvaluation")
-            .Produces<AuthZenDecision>()
-            .Produces(StatusCodes.Status400BadRequest, typeof(string), RefusalMediaType)
-            .Produces(StatusCodes.Status500InternalServerError, typeof(string), RefusalMediaType);
+        MapApi<AuthZenDecision>(
+            group, AuthZenPaths.Evaluation, AuthZenHandlers.EvaluateAsync, "AuthZenAccessEvaluation");
+        MapApi<AccessEvaluationsResponse>(
+            group, AuthZenPaths.Evaluations, AuthZenHandlers.EvaluateManyAsync, "AuthZenAccessEvaluations");
 
-        group.MapPost(AuthZenPaths.Evaluations, AuthZenHandlers.EvaluateManyAsync)
-            .WithName("AuthZenAccessEvaluations")
-            .Produces<AccessEvaluationsResponse>()
-            .Produces(StatusCodes.Status400BadRequest, typeof(string), RefusalMediaType)
-            .Produces(StatusCodes.Status500InternalServerError, typeof(string), RefusalMediaType);
-
-        if (routes.ServiceProvider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(ISubjectSearch)))
+        var searches = routes.ServiceProvider.GetRequiredService<ServedSearches>();
+        if (searches.Subjects)
         {
-            group.MapPost(AuthZenPaths.SearchSubject, AuthZenSearchHandlers.SearchSubjectsAsync)
-                .WithName("AuthZenSubjectSearch")
-                .Produces<SubjectSearchResponse>()
-                .Produces(StatusCodes.Status400BadRequest, typeof(string), RefusalMediaType)
-            .Produces(StatusCodes.Status500InternalServerError, typeof(string), RefusalMediaType);
+            MapApi<SubjectSearchResponse>(
+                group, AuthZenPaths.SearchSubject, AuthZenSearchHandlers.SearchSubjectsAsync, "AuthZenSubjectSearch");
         }
 
-        group.MapPost(AuthZenPaths.SearchResource, AuthZenSearchHandlers.SearchResourcesAsync)
-            .WithName("AuthZenResourceSearch")
-            .Produces<ResourceSearchResponse>()
-            .Produces(StatusCodes.Status400BadRequest, typeof(string), RefusalMediaType)
-            .Produces(StatusCodes.Status500InternalServerError, typeof(string), RefusalMediaType);
+        if (searches.Resources)
+        {
+            MapApi<ResourceSearchResponse>(
+                group, AuthZenPaths.SearchResource, AuthZenSearchHandlers.SearchResourcesAsync, "AuthZenResourceSearch");
+        }
 
-        group.MapPost(AuthZenPaths.SearchAction, AuthZenSearchHandlers.SearchActionsAsync)
-            .WithName("AuthZenActionSearch")
-            .Produces<ActionSearchResponse>()
-            .Produces(StatusCodes.Status400BadRequest, typeof(string), RefusalMediaType)
-            .Produces(StatusCodes.Status500InternalServerError, typeof(string), RefusalMediaType);
+        if (searches.Actions)
+        {
+            MapApi<ActionSearchResponse>(
+                group, AuthZenPaths.SearchAction, AuthZenSearchHandlers.SearchActionsAsync, "AuthZenActionSearch");
+        }
 
         return group;
     }
+
+    // What the standard fixes for every API: the answer, the 400 and the 500 of section 10.1.2.
+    private static void MapApi<TAnswer>(RouteGroupBuilder group, string path, Delegate handler, string name)
+        => group.MapPost(path, handler)
+            .WithName(name)
+            .Produces<TAnswer>()
+            .Produces(StatusCodes.Status400BadRequest, typeof(string), RefusalMediaType)
+            .Produces(StatusCodes.Status500InternalServerError, typeof(string), RefusalMediaType);
 
     /// <summary>Maps the metadata document (section 9.2) at its well-known path.</summary>
     /// <remarks>

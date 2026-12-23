@@ -108,6 +108,7 @@ public sealed class AuthZenPageCeilingTests
                         options.PolicyDecisionPoint = "https://pdp.example.com";
                         options.MaxPageSize = ceiling;
                     });
+                    services.AddAuthZenResourceSearch<ReferencePolicy>();
                 })
                 .Configure(app =>
                 {

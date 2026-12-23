@@ -18,8 +18,9 @@ namespace Abblix.AuthZen.Server;
 /// question of a request BEFORE any decision is drawn, so that a request this decision point will not
 /// consider at all - a subject other than the caller, a resource type it does not know - is refused
 /// whole, as a transport error, with nothing decided and nothing recorded for the questions before it.
-/// Only a question that passed screening reaches <see cref="EvaluateAsync"/> or
-/// <see cref="SearchActionsAsync"/>.
+/// Only a question that passed screening reaches <see cref="EvaluateAsync"/>. The searches are interfaces of their own
+/// (<see cref="ISubjectSearch"/>, <see cref="IResourceSearch"/>, <see cref="IActionSearch"/>), each registered when the
+/// host serves it; one class may implement several.
 /// </para>
 /// <para>
 /// Resolved from the request's service scope, so an implementation may keep per-request state - a
@@ -41,15 +42,4 @@ public interface IPolicyDecisionPoint
     /// <summary>One decision (section 6): may the subject perform the action on the resource.</summary>
     Task<AuthZenDecision> EvaluateAsync(
         AuthZenQuestion question, ActionName action, CancellationToken cancellationToken);
-
-    /// <summary>Every action the subject may perform on the resource (section 8.6), unpaged.</summary>
-    /// <remarks>Pagination is the library's: it slices what this returns, so the answer is the whole set.</remarks>
-    Task<ActionSearchAnswer> SearchActionsAsync(AuthZenQuestion question, CancellationToken cancellationToken);
-
-    /// <summary>Refuses a resource search this decision point will not consider, or admits it with <see langword="null"/>.</summary>
-    ValueTask<PdpRefusal?> ScreenResourceSearchAsync(ResourceSearchQuestion question, CancellationToken cancellationToken);
-
-    /// <summary>Every resource of the type on which the subject may perform the action (section 8.5); the library pages it.</summary>
-    Task<ResourceSearchAnswer> SearchResourcesAsync(
-        ResourceSearchQuestion question, CancellationToken cancellationToken);
 }

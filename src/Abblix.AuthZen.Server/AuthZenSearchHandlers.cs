@@ -10,14 +10,14 @@ using Microsoft.Extensions.Options;
 
 namespace Abblix.AuthZen.Server;
 
-/// <summary>The route handlers of the searches (section 8), over whatever decision point is registered.</summary>
+/// <summary>The route handlers of the searches (section 8), over the searches the host registered.</summary>
 internal static class AuthZenSearchHandlers
 {
     /// <summary>Section 8.6: the actions the subject may perform on the resource, paged if asked.</summary>
     internal static async Task<IResult> SearchActionsAsync(
         RequestBody<ActionSearchRequest> body,
         HttpContext context,
-        IPolicyDecisionPoint decisionPoint,
+        IActionSearch search,
         IOptions<AuthZenServerOptions> options,
         CancellationToken cancellationToken)
     {
@@ -33,10 +33,11 @@ internal static class AuthZenSearchHandlers
             return refusal;
         }
 
-        if (await decisionPoint.ScreenAsync(question, cancellationToken) is { } refused)
+        var searched = new ActionSearchQuestion(question.Caller, question.Subject, question.Resource, question.Context);
+        if (await search.ScreenAsync(searched, cancellationToken) is { } refused)
             return AuthZenBinding.Refuse(refused);
 
-        var answer = await decisionPoint.SearchActionsAsync(question, cancellationToken);
+        var answer = await search.SearchAsync(searched, cancellationToken);
 
         var (window, carried) = PageRequest.Cut(answer.Actions, page);
         return AuthZenBinding.Answer(new ActionSearchResponse { Page = carried, Context = answer.Context, Results = window });
@@ -79,7 +80,7 @@ internal static class AuthZenSearchHandlers
     internal static async Task<IResult> SearchResourcesAsync(
         RequestBody<ResourceSearchRequest> body,
         HttpContext context,
-        IPolicyDecisionPoint decisionPoint,
+        IResourceSearch search,
         IOptions<AuthZenServerOptions> options,
         CancellationToken cancellationToken)
     {
@@ -99,10 +100,10 @@ internal static class AuthZenSearchHandlers
             return refusal;
         }
 
-        if (await decisionPoint.ScreenResourceSearchAsync(question, cancellationToken) is { } refused)
+        if (await search.ScreenAsync(question, cancellationToken) is { } refused)
             return AuthZenBinding.Refuse(refused);
 
-        var answer = await decisionPoint.SearchResourcesAsync(question, cancellationToken);
+        var answer = await search.SearchAsync(question, cancellationToken);
 
         var (window, carried) = PageRequest.Cut(answer.Resources, page);
         return AuthZenBinding.Answer(new ResourceSearchResponse { Page = carried, Context = answer.Context, Results = window });

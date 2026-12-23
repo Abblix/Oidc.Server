@@ -220,6 +220,8 @@ public sealed class AuthZenServerFailureTests
                     collection.AddLogging(logging => logging.AddProvider(_log));
                     collection.AddAuthZen<Failing>().Configure(options => options.PolicyDecisionPoint = Identifier);
                     collection.AddAuthZenSubjectSearch<Failing>();
+                    collection.AddAuthZenResourceSearch<Failing>();
+                    collection.AddAuthZenActionSearch<Failing>();
                     services?.Invoke(collection);
                 })
                 .Configure(app =>
@@ -255,7 +257,8 @@ public sealed class AuthZenServerFailureTests
     }
 
     // What the policy does is named by the id of the resource.
-    private sealed class Failing(IHttpContextAccessor? http = null) : IPolicyDecisionPoint, ISubjectSearch
+    private sealed class Failing(IHttpContextAccessor? http = null)
+        : IPolicyDecisionPoint, ISubjectSearch, IResourceSearch, IActionSearch
     {
         public ValueTask<PdpRefusal?> ScreenAsync(AuthZenQuestion question, CancellationToken cancellationToken)
             => ValueTask.FromResult(
@@ -290,14 +293,18 @@ public sealed class AuthZenServerFailureTests
             throw new OperationCanceledException(context.RequestAborted);
         }
 
-        public Task<ActionSearchAnswer> SearchActionsAsync(AuthZenQuestion question, CancellationToken cancellationToken)
+        ValueTask<PdpRefusal?> IActionSearch.ScreenAsync(
+            ActionSearchQuestion question, CancellationToken cancellationToken)
+            => default;
+
+        public Task<ActionSearchAnswer> SearchAsync(ActionSearchQuestion question, CancellationToken cancellationToken)
             => throw new InvalidOperationException(Secret);
 
-        public ValueTask<PdpRefusal?> ScreenResourceSearchAsync(
+        ValueTask<PdpRefusal?> IResourceSearch.ScreenAsync(
             ResourceSearchQuestion question, CancellationToken cancellationToken)
             => default;
 
-        public Task<ResourceSearchAnswer> SearchResourcesAsync(
+        public Task<ResourceSearchAnswer> SearchAsync(
             ResourceSearchQuestion question, CancellationToken cancellationToken)
             => throw new InvalidOperationException(Secret);
 

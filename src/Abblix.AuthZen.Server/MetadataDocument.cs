@@ -7,7 +7,6 @@
 
 using System.Text.Json;
 using Abblix.Jwt;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Abblix.AuthZen.Server;
@@ -15,7 +14,7 @@ namespace Abblix.AuthZen.Server;
 /// <summary>The metadata this decision point publishes (section 9.1), signed where the host gave a key.</summary>
 internal sealed class MetadataDocument(
     IOptions<AuthZenServerOptions> options,
-    IServiceProviderIsService registered,
+    ServedSearches searches,
     IJsonWebTokenCreator tokens)
 {
     private AuthZenMetadata? _signed;
@@ -47,9 +46,9 @@ internal sealed class MetadataDocument(
             identifier,
             identifier + AuthZenPaths.Evaluation,
             identifier + AuthZenPaths.Evaluations,
-            registered.IsService(typeof(ISubjectSearch)) ? identifier + AuthZenPaths.SearchSubject : null,
-            identifier + AuthZenPaths.SearchResource,
-            identifier + AuthZenPaths.SearchAction,
+            searches.Subjects ? identifier + AuthZenPaths.SearchSubject : null,
+            searches.Resources ? identifier + AuthZenPaths.SearchResource : null,
+            searches.Actions ? identifier + AuthZenPaths.SearchAction : null,
             options.Value.Capabilities is { Count: > 0 } capabilities ? [.. capabilities] : null);
     }
 

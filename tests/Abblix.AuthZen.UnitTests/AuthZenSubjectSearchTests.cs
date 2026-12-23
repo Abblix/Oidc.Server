@@ -303,16 +303,5 @@ public sealed class AuthZenSubjectSearchTests
         public Task<AuthZenDecision> EvaluateAsync(
             AuthZenQuestion question, ActionName action, CancellationToken cancellationToken)
             => Task.FromResult(new AuthZenDecision { Decision = Grants.Contains((question.Subject.Id, action.Name)) });
-
-        public Task<ActionSearchAnswer> SearchActionsAsync(AuthZenQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(Directory)} is not asked for actions.");
-
-        public ValueTask<PdpRefusal?> ScreenResourceSearchAsync(
-            ResourceSearchQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(Directory)} is not asked for resources.");
-
-        public Task<ResourceSearchAnswer> SearchResourcesAsync(
-            ResourceSearchQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(Directory)} is not asked for resources.");
     }
 }

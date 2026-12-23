@@ -170,15 +170,5 @@ public sealed class AuthZenServerOptionsTests
 
         public Task<AuthZenDecision> EvaluateAsync(AuthZenQuestion question, ActionName action, CancellationToken cancellationToken)
             => throw new InvalidOperationException($"{nameof(NobodyDecides)} is not asked.");
-
-        public Task<ActionSearchAnswer> SearchActionsAsync(AuthZenQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(NobodyDecides)} is not asked.");
-
-        public ValueTask<PdpRefusal?> ScreenResourceSearchAsync(ResourceSearchQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(NobodyDecides)} is not asked.");
-
-        public Task<ResourceSearchAnswer> SearchResourcesAsync(
-            ResourceSearchQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(NobodyDecides)} is not asked.");
     }
 }

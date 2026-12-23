@@ -32,6 +32,7 @@ public static class AuthZenServiceCollectionExtensions
     {
         services.AddScoped<IPolicyDecisionPoint, TDecisionPoint>();
         services.AddJsonWebTokens();
+        services.TryAddSingleton<ServedSearches>();
         services.TryAddSingleton<MetadataDocument>();
 
         // The identifier is published verbatim. Appending the default paths to a trailing slash would double it.
@@ -67,6 +68,22 @@ public static class AuthZenServiceCollectionExtensions
     public static IServiceCollection AddAuthZenSubjectSearch<TSubjectSearch>(this IServiceCollection services)
         where TSubjectSearch : class, ISubjectSearch
         => services.AddScoped<ISubjectSearch, TSubjectSearch>();
+
+    /// <summary>
+    /// Turns the Resource Search API on: the route is mapped and the metadata names it. Registered before the endpoints
+    /// are mapped, scoped to the request like the decision point.
+    /// </summary>
+    public static IServiceCollection AddAuthZenResourceSearch<TResourceSearch>(this IServiceCollection services)
+        where TResourceSearch : class, IResourceSearch
+        => services.AddScoped<IResourceSearch, TResourceSearch>();
+
+    /// <summary>
+    /// Turns the Action Search API on: the route is mapped and the metadata names it. Registered before the endpoints are
+    /// mapped, scoped to the request like the decision point.
+    /// </summary>
+    public static IServiceCollection AddAuthZenActionSearch<TActionSearch>(this IServiceCollection services)
+        where TActionSearch : class, IActionSearch
+        => services.AddScoped<IActionSearch, TActionSearch>();
 
     // Asked of the parts that sign, so that a key accepted here does not fail on the first metadata request.
     private static bool CanSign(AuthZenServerOptions options, SigningAlgorithmsProvider algorithms, IDataSigner signer)
