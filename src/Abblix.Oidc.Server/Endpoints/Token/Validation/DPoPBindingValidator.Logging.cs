@@ -21,6 +21,6 @@ partial class DPoPBindingValidator
     [LoggerMessage(
         EventId = LogEvents.DPoP.DPoPTokenEndpointValidator.ProofKeyMismatch,
         Level = LogLevel.Information,
-        Message = "DPoP proof key thumbprint {ActualThumbprint} does not match committed dpop_jkt {CommittedThumbprint} (RFC 9449 section 10).")]
+        Message = "DPoP proof key thumbprint {ActualThumbprint} does not match {CommittedThumbprint}, the key the grant is bound to.")]
     private partial void LogProofKeyMismatch(string committedThumbprint, string actualThumbprint);
 }
