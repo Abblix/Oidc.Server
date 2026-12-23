@@ -11,15 +11,8 @@ namespace Abblix.Jwt.Encryption;
 
 /// <summary>
 /// AES Key Wrap with Padding (RFC 5649 / NIST SP 800-38F KWP): deterministic authenticated encryption of an
-/// arbitrary-length octet string. Routes to the platform on .NET 10, which ships the standard natively, and to the
-/// <see cref="Rfc5649KeyWrap"/> transcription on earlier target frameworks whose base class library does not.
+/// arbitrary-length octet string, over the platform's implementation of the standard.
 /// </summary>
-/// <remarks>
-/// The two paths implement the same standard, so they wrap and unwrap byte-for-byte identically; a value produced
-/// on one target framework opens on another. That equivalence is proven, not assumed: on .NET 10 the tests run the
-/// native and the transcribed implementations against the same RFC 5649 vectors and cross-check their outputs
-/// directly.
-/// </remarks>
 internal static class AesKeyWrapPadded
 {
     private const int SemiblockSize = 8;
@@ -30,13 +23,9 @@ internal static class AesKeyWrapPadded
     /// </summary>
     public static byte[] Wrap(byte[] keyEncryptionKey, ReadOnlySpan<byte> plaintext)
     {
-#if NET10_0_OR_GREATER
         using var aes = Aes.Create();
         aes.Key = keyEncryptionKey;
         return aes.EncryptKeyWrapPadded(plaintext);
-#else
-        return Rfc5649KeyWrap.Wrap(keyEncryptionKey, plaintext);
-#endif
     }
 
     /// <summary>
@@ -50,11 +39,10 @@ internal static class AesKeyWrapPadded
         plaintext = null;
 
         // A padded wrap is always a whole number of semiblocks and at least two of them; reject malformed lengths
-        // uniformly so the native path only ever raises its integrity exception, never a length argument error.
+        // uniformly so the platform only ever raises its integrity exception, never a length argument error.
         if (wrapped.Length < 2 * SemiblockSize || wrapped.Length % SemiblockSize != 0)
             return false;
 
-#if NET10_0_OR_GREATER
         using var aes = Aes.Create();
         aes.Key = keyEncryptionKey;
         try
@@ -68,8 +56,5 @@ internal static class AesKeyWrapPadded
             plaintext = null;
             return false;
         }
-#else
-        return Rfc5649KeyWrap.TryUnwrap(keyEncryptionKey, wrapped, out plaintext);
-#endif
     }
 }

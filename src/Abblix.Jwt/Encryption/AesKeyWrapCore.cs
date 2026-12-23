@@ -10,12 +10,8 @@ using System.Security.Cryptography;
 namespace Abblix.Jwt.Encryption;
 
 /// <summary>
-/// The RFC 3394 §2.2 wrapping rounds, shared by plain AES Key Wrap (<see cref="AesKeyWrap"/>, initial register the
-/// fixed A6A6... value) and AES Key Wrap with Padding (<see cref="Rfc5649KeyWrap"/>, initial register the RFC 5649
-/// Alternative Initial Value). Both wrap constructions differ only in that initial register and the check applied to
-/// it after unwrapping; the six-round transformation over the register and the data semiblocks is identical, so it
-/// lives here once. Correctness of the shared rounds is pinned twice over - by the RFC 3394 §4 vectors through
-/// <c>AesKeyWrapTests</c> and by the RFC 5649 §4 vectors through <c>AesKeyWrapPaddedTests</c>.
+/// The RFC 3394 section 2.2 wrapping rounds of AES Key Wrap (<see cref="AesKeyWrap"/>): the six-round transformation over
+/// the integrity register and the data semiblocks. The RFC 3394 section 4 vectors in <c>AesKeyWrapTests</c> pin it.
 /// </summary>
 internal static class AesKeyWrapCore
 {

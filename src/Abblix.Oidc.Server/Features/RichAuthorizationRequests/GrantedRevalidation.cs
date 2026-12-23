@@ -101,11 +101,6 @@ internal static class GrantedRevalidation
         // natural way to write a validator in C#, and the interface invites it, so a validator that changed
         // nothing but the order its members came out in would be accused of changing the grant - refused,
         // and told so in a log naming a change that does not exist.
-        //
-        // One residual, accepted knowingly: DeepEquals compares a JSON number by its text on .NET 8 and by
-        // its value from .NET 10, so a validator that reads a member as a double and writes it back turns
-        // 1.0 into 1 and is refused on the older runtime alone. Fail-closed, and the same deployment on two
-        // runtimes will disagree about the same validator, which is worth knowing when one does.
         var revalidated = result.GetSuccess();
         var changed = !JsonNode.DeepEquals(probe, asStored) ||
                       (revalidated is not null && !JsonNode.DeepEquals(revalidated, asStored));

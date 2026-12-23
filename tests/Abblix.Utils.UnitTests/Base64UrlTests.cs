@@ -12,9 +12,7 @@ using System.Text;
 namespace Abblix.Utils.UnitTests;
 
 /// <summary>
-/// Contract tests for <see cref="Base64Url"/>. On net9.0+ exercises the BCL implementation;
-/// on net8.0 exercises the in-tree polyfill in <c>Abblix.Utils/Polyfills/Base64Url.cs</c>.
-/// The two sides MUST behave identically - these tests are the parity contract.
+/// Contract tests for the behavior this library relies on in the platform's <see cref="Base64Url"/>.
 /// </summary>
 /// <remarks>
 /// BCL's <see cref="Base64Url.DecodeFromChars(System.ReadOnlySpan{char})"/> is strict on the alphabet (rejects standard-base64
