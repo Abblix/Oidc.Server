@@ -866,4 +866,32 @@ public class TokenExchangeGrantHandlerTests
         SubjectToken = SubjectTokenWire,
         SubjectTokenType = subjectTokenType,
     };
+
+    /// <summary>
+    /// A type a host's own resolver reports: under the ID token URI it names no other kind of token, under the generic
+    /// JWT URI the resolver decides, and a token that is not a JWT reports none.
+    /// </summary>
+    [Theory]
+    [InlineData(TokenExchangeTokenTypes.IdToken, null, true)]
+    [InlineData(TokenExchangeTokenTypes.IdToken, JsonWebTokenTypes.Jwt, true)]
+    [InlineData(TokenExchangeTokenTypes.IdToken, "custom+jwt", true)]
+    [InlineData(TokenExchangeTokenTypes.IdToken, JsonWebTokenTypes.AccessToken, false)]
+    [InlineData(TokenExchangeTokenTypes.AccessToken, null, true)]
+    [InlineData(TokenExchangeTokenTypes.AccessToken, JsonWebTokenTypes.Jwt, false)]
+    [InlineData(TokenExchangeTokenTypes.Jwt, JsonWebTokenTypes.VerifiableCredential, true)]
+    public async Task ReportedTokenType_IsMatchedAgainstTheTypeUri(string tokenTypeUri, string? tokenType, bool exchanged)
+    {
+        var subject = new SubjectTokenContext("alice", null, ["openid"], null)
+        {
+            OriginalClientId = ClientId,
+            JwtTokenType = tokenType,
+        };
+        var (handler, _) = CreateHandlerWith(tokenTypeUri, subject);
+
+        var result = await handler.AuthorizeAsync(
+            ExchangeRequest(tokenTypeUri), ClientWithAllowlist(tokenTypeUri), TestContext.Current.CancellationToken);
+
+        Assert.Equal(!exchanged, result.TryGetFailure(out var error));
+        Assert.Equal(exchanged ? null : ErrorCodes.InvalidRequest, error?.Error);
+    }
 }

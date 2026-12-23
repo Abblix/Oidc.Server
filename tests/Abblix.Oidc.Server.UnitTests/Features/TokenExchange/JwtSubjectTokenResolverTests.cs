@@ -30,10 +30,10 @@ public class JwtSubjectTokenResolverTests
     private const string TokenWire = "header.payload.signature";
 
     // RFC 8693 subject tokens are not minted for this AS, so the resolver must validate them with
-    // the audience constraint dropped (signature + issuer + lifetime only). Strict mocks assert
+    // the audience constraint dropped and the expiry required. Strict mocks assert
     // this exact option set -- a regression that re-enables audience validation fails to match.
     private const ValidationOptions SubjectTokenValidation =
-        ValidationOptions.Default & ~ValidationOptions.RequireValidAudience;
+        (ValidationOptions.Default & ~ValidationOptions.RequireValidAudience) | ValidationOptions.RequireExpirationTime;
 
     private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = new(MockBehavior.Strict);
     private readonly Mock<IClientInfoProvider> _clientInfoProvider = new(MockBehavior.Strict);
@@ -201,5 +201,36 @@ public class JwtSubjectTokenResolverTests
         if (subject is not null) jwt.Payload.Subject = subject;
         if (audiences is not null) jwt.Payload.Audiences = audiences;
         return jwt;
+    }
+
+    /// <summary>
+    /// The resolver reads access tokens, ID tokens and other JWTs, and reports an untyped one as the generic JWT.
+    /// </summary>
+    [Theory]
+    [InlineData(null, JsonWebTokenTypes.Jwt)]
+    [InlineData(JsonWebTokenTypes.Jwt, JsonWebTokenTypes.Jwt)]
+    [InlineData(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.AccessToken)]
+    [InlineData("custom+jwt", "custom+jwt")]
+    [InlineData(JwtTypes.RefreshToken, null)]
+    [InlineData(JwtTypes.RegistrationAccessToken, null)]
+    [InlineData(JwtTypes.InitialAccessToken, null)]
+    [InlineData("id_token+jwt", "id_token+jwt")]
+    [InlineData("refresh+jwt", null)]
+    [InlineData("registration+jwt", null)]
+    [InlineData("initial_access+jwt", null)]
+    [InlineData(JsonWebTokenTypes.LogoutToken, null)]
+    [InlineData(JsonWebTokenTypes.TokenIntrospection, null)]
+    public async Task TokenType_IsReported_OrRefusedAsAnotherKind(string? tokenType, string? reported)
+    {
+        var jwt = NewJwt(subject: "user-1", issuer: null);
+        jwt.Header.Type = tokenType;
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation))
+            .ReturnsAsync(jwt);
+
+        var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.Equal(reported is not null, result.TryGetSuccess(out var context));
+        Assert.Equal(reported, context?.JwtTokenType);
     }
 }

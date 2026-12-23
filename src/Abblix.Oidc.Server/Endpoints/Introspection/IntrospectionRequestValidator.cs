@@ -84,6 +84,12 @@ public partial class IntrospectionRequestValidator(
 		return result.Match(
 			token =>
 			{
+				if (JwtTypes.RefuseIntrospectionOf(token) is { } refusal)
+				{
+					LogInvalidJwt(refusal);
+					return ValidIntrospectionRequest.InvalidToken(introspectionRequest, clientInfo);
+				}
+
 				if (token is { Payload.ClientId: {} clientId } &&
 				    clientId != clientInfo.ClientId &&
 				    !clientInfo.AllowCrossClientIntrospection)

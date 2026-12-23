@@ -135,6 +135,12 @@ public static class JwtTypes
 		RefreshToken,
 		RegistrationAccessToken,
 		InitialAccessToken,
+
+		// The names versions before 2.4 wrote for the same three kinds. Their "id_token+jwt" stays out, since an
+		// ID token of theirs is still accepted as an id_token_hint.
+		"refresh+jwt",
+		"registration+jwt",
+		"initial_access+jwt",
 	];
 
 	/// <summary>
@@ -155,4 +161,25 @@ public static class JwtTypes
 	/// </returns>
 	public static bool IsPermitted(string? tokenType, params string[] permittedTypes)
 		=> JsonWebTokenTypes.IsPermitted(tokenType, Known, permittedTypes);
+
+	/// <summary>
+	/// The typed tokens the introspection and revocation endpoints take: access and refresh tokens, which RFC 7662 and
+	/// RFC 7009 cover, and the registration and initial access tokens.
+	/// </summary>
+	private static readonly string[] Introspectable =
+	[
+		JsonWebTokenTypes.AccessToken,
+		RefreshToken,
+		RegistrationAccessToken,
+		InitialAccessToken,
+	];
+
+	/// <summary>
+	/// The reason a validated token is not one the introspection and revocation endpoints take, or null when it is.
+	/// </summary>
+	/// <param name="token">The token that passed validation.</param>
+	internal static JwtValidationError? RefuseIntrospectionOf(JsonWebToken token)
+		=> token.Header.Type is { } type && Array.Exists(Introspectable, known => JwtTypeName.Matches(type, known))
+			? null
+			: new JwtValidationError(JwtError.InvalidToken, "The token is of a kind this endpoint does not take");
 }

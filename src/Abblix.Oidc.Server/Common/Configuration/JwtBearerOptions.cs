@@ -134,12 +134,13 @@ public record JwtBearerOptions
 	/// Allowed values for the 'typ' (type) header in JWT assertions.
 	/// When not empty, JWTs must have a typ header matching one of these values.
 	/// Common values include "JWT" and "at+jwt".
-	/// Default is empty (typ header validation disabled).
+	/// Default is empty: a JWT typed as another kind of token, such as an access token, is refused, and an absent,
+	/// generic or unfamiliar type is accepted. A deployment whose trusted issuers send access tokens as assertions
+	/// lists every type they send, "at+jwt" among them.
 	/// </summary>
 	/// <remarks>
 	/// While RFC 7523 does not mandate typ header validation, validating it prevents token confusion attacks
 	/// in multi-token environments where different token types (access tokens, ID tokens, assertions) may coexist.
-	/// Set to ["JWT"] or ["at+jwt"] based on your token ecosystem requirements.
 	/// </remarks>
 	public string[] AllowedTokenTypes { get; set; } = [];
 }
