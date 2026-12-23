@@ -8,7 +8,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Json;
-using System.Text.Unicode;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -56,11 +55,8 @@ internal sealed class RequestBody<TRequest> : IBindableFromHttpContext<RequestBo
             if (body.Span.StartsWith("\uFEFF"u8))
                 body = body[3..];
 
-            if (!Utf8.IsValid(body.Span))
-                return new(StatusCodes.Status400BadRequest, "The request body is not valid UTF-8.");
-
             if (!IsValidText(body))
-                return new(StatusCodes.Status400BadRequest, "The request body carries an unpaired surrogate.");
+                return new(StatusCodes.Status400BadRequest, "The request body carries text that is not valid Unicode.");
 
             var request = JsonSerializer.Deserialize<TRequest>(body.Span, AuthZenJson.Options);
 
@@ -80,8 +76,8 @@ internal sealed class RequestBody<TRequest> : IBindableFromHttpContext<RequestBo
         }
     }
 
-    // A string escaped as half of a surrogate pair is JSON by grammar and no Unicode text, which decoding it tells: the
-    // parser decodes member names to find repeats, and the walk decodes the rest.
+    // Bytes that are not UTF-8, and half of a surrogate pair escaped, are JSON by grammar and no Unicode text, which
+    // decoding tells: the parser decodes member names to find repeats, and the walk decodes the rest.
     private static bool IsValidText(ReadOnlyMemory<byte> body)
     {
         try
