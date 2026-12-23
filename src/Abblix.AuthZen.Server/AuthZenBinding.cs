@@ -109,13 +109,7 @@ internal static class AuthZenBinding
         bound = null;
 
         // Recording a denial for a blank name would turn a typo into an access decision.
-        refusal = action switch
-        {
-            null => BadRequest("'action' is required."),
-            { Name: var name } when string.IsNullOrWhiteSpace(name) => BadRequest("'action.name' is required."),
-            _ => null,
-        };
-
+        refusal = Lacking(RequiredMembers.Named(action, "action"));
         if (refusal is not null)
             return false;
 
@@ -232,6 +226,8 @@ internal static class AuthZenBinding
     internal static IResult Refuse(PdpRefusal refusal)
         => Results.Text(refusal.Message, statusCode: refusal.StatusCode);
 
+    private static IResult? Lacking(string? missing) => missing is null ? null : BadRequest($"'{missing}' is required.");
+
     private static bool TryBindSearched(
         AuthZenEntity? entity,
         string key,
@@ -240,13 +236,7 @@ internal static class AuthZenBinding
     {
         bound = default;
 
-        refusal = entity switch
-        {
-            null => BadRequest($"'{key}' is required."),
-            { Type: var type } when string.IsNullOrWhiteSpace(type) => BadRequest($"'{key}.type' is required."),
-            _ => null,
-        };
-
+        refusal = Lacking(RequiredMembers.Typed(entity, key));
         if (refusal is not null)
             return false;
 
@@ -262,14 +252,7 @@ internal static class AuthZenBinding
     {
         bound = default;
 
-        refusal = entity switch
-        {
-            null => BadRequest($"'{key}' is required."),
-            { Type: var type } when string.IsNullOrWhiteSpace(type) => BadRequest($"'{key}.type' is required."),
-            { Id: var id } when string.IsNullOrWhiteSpace(id) => BadRequest($"'{key}.id' is required."),
-            _ => null,
-        };
-
+        refusal = Lacking(RequiredMembers.Identified(entity, key));
         if (refusal is not null)
             return false;
 
