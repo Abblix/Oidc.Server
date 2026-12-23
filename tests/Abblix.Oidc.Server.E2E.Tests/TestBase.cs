@@ -150,7 +150,9 @@ public abstract class TestBase(TestFactory factory)
     /// family. Shared by the refresh-token rotation and tampering scenarios so the flow lives in one place.
     /// </summary>
     protected static async Task<JsonObject> ObtainConfidentialOfflineTokensAsync(
-        HttpClient client, DiscoveryDocument discovery)
+        HttpClient client,
+        DiscoveryDocument discovery,
+        string scope = $"{Scopes.OpenId} {Scopes.OfflineAccess}")
     {
         var (verifier, challenge) = GeneratePkcePair();
 
@@ -159,7 +161,7 @@ public abstract class TestBase(TestFactory factory)
             [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
             [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
             [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = $"{Scopes.OpenId} {Scopes.OfflineAccess}",
+            [AuthorizationRequest.Parameters.Scope] = scope,
             [AuthorizationRequest.Parameters.State] = Guid.NewGuid().ToString("N"),
             [AuthorizationRequest.Parameters.Nonce] = Guid.NewGuid().ToString("N"),
             [AuthorizationRequest.Parameters.CodeChallenge] = challenge,

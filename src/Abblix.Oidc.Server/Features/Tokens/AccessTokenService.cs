@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
@@ -20,7 +21,9 @@ using Abblix.Oidc.Server.Features.RandomGenerators;
 using Abblix.Oidc.Server.Features.ResourceIndicators;
 using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.UserAuthentication;
+using Abblix.Oidc.Server.Features.UserInfo;
 using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Features.Tokens;
@@ -44,6 +47,11 @@ namespace Abblix.Oidc.Server.Features.Tokens;
 /// </param>
 /// <param name="audienceKeys">Answers which encryption key, if any, the token's audience published, so the
 /// token can be encrypted to the resource it is minted for.</param>
+/// <param name="scopes">Opens a scope for the <see cref="IScopeClaimsProvider"/> that decides whether the session's
+/// email address travels in the token, since a host may register its own with a lifetime shorter than this service's.
+/// </param>
+[SuppressMessage("SonarQube", "S107:Methods should not have too many parameters",
+	Justification = "Every dependency is used: the token's issuer, clock, identifier, format and subject each come from their own service, the server's options carry the service-token policy, the audience keys the encryption target, and the scopes the provider that decides on the session's email address.")]
 internal class AccessTokenService(
 	IIssuerProvider issuerProvider,
 	TimeProvider clock,
@@ -51,7 +59,8 @@ internal class AccessTokenService(
 	IAuthServiceJwtFormatter serviceJwtFormatter,
 	ISubjectTypeConverter subjectTypeConverter,
 	IOptions<OidcOptions> options,
-	IAudienceKeyResolver audienceKeys) : IAccessTokenService
+	IAudienceKeyResolver audienceKeys,
+	IServiceScopeFactory scopes) : IAccessTokenService
 {
 	/// <summary>
 	/// Asynchronously generates a new access token incorporating the authentication session and authorization context
@@ -117,6 +126,15 @@ internal class AccessTokenService(
 		};
 
 		authSession.ApplyTo(accessToken.Payload);
+
+		// Every resource server the token reaches reads its claims, so the address travels in it only when UserInfo
+		// would ask the host's provider for it
+		if ((authSession.Email is not null || authSession.EmailVerified is not null) &&
+		    !await ReleasesEmailAsync(authContext))
+		{
+			accessToken.Payload.Email = null;
+			accessToken.Payload.EmailVerified = null;
+		}
 
 		// The audience is settled once, before anything reads it, so the payload below and the encryption
 		// policy further down agree on who this token is for instead of each deriving its own answer.
@@ -193,6 +211,18 @@ internal class AccessTokenService(
 		payload.Json.SetProperty(
 			IanaClaimTypes.AuthorizationDetails,
 			kept is { Count: > 0 } ? kept : null);
+	}
+
+	/// <summary>
+	/// Whether the user-information endpoint would ask the host's provider for the email address under
+	/// <paramref name="authContext"/>, decided by the same scopes and requested claims as there.
+	/// </summary>
+	private async Task<bool> ReleasesEmailAsync(AuthorizationContext authContext)
+	{
+		await using var scope = scopes.CreateAsyncScope();
+		return scope.ServiceProvider.GetRequiredService<IScopeClaimsProvider>()
+			.GetRequestedClaims(authContext.Scope, authContext.RequestedClaims?.UserInfo?.Select(claim => claim.Key))
+			.Contains(JwtClaimTypes.Email, StringComparer.Ordinal);
 	}
 
 	/// <summary>

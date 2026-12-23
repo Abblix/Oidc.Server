@@ -23,6 +23,7 @@ using System.Collections.Generic;
 using Abblix.Oidc.Server.Features.ResourceIndicators;
 using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.UserAuthentication;
+using Abblix.Oidc.Server.Model;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -70,7 +71,8 @@ public class AccessTokenServiceTests
             _jwtFormatter.Object,
             new SubjectTypeConverter(),
             Options.Create(new OidcOptions()),
-            new AudienceKeyResolver(NoResources, NoResourceKeys));
+            new AudienceKeyResolver(NoResources, NoResourceKeys),
+            ScopeClaims.Of(new ScopeDefinition(HostScope, IanaClaimTypes.Email)));
     }
 
     /// <summary>
@@ -80,6 +82,64 @@ public class AccessTokenServiceTests
     private static IResourceManager NoResources => Mock.Of<IResourceManager>();
 
     private static IResourceKeysProvider NoResourceKeys => Mock.Of<IResourceKeysProvider>();
+
+    /// <summary>
+    /// The address the user signed in with travels in the access token of a client granted the email claim for the
+    /// user-information endpoint: by the email scope, by a scope the host declares with the claim, or by naming the
+    /// claim for that endpoint.
+    /// </summary>
+    [Theory]
+    [InlineData(Scopes.Email, null, null, true)]
+    [InlineData(HostScope, null, null, true)]
+    [InlineData(null, IanaClaimTypes.Email, null, true)]
+    [InlineData(Scopes.Profile, null, null, false)]
+    [InlineData(null, IanaClaimTypes.EmailVerified, null, false)]
+    [InlineData(null, null, IanaClaimTypes.Email, false)]
+    public async Task CreateAccessToken_CarriesTheSessionEmailUnderTheEmailGrant(
+        string? scope, string? userInfoClaim, string? idTokenClaim, bool carried)
+    {
+        var authSession = CreateAuthSession() with { Email = "user@example.com", EmailVerified = true };
+        var authContext = new AuthorizationContext(
+            ClientId,
+            scope is null ? [Scopes.OpenId] : [Scopes.OpenId, scope],
+            new RequestedClaims { UserInfo = Requested(userInfoClaim), IdToken = Requested(idTokenClaim) });
+
+        JsonWebToken? capturedToken = null;
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .Callback<JsonWebToken, ServiceJwtEncryption>((jwt, _) => capturedToken = jwt)
+            .ReturnsAsync(EncodedToken);
+
+        await _service.CreateAccessTokenAsync(authSession, authContext, CreateClientInfo());
+
+        Assert.NotNull(capturedToken);
+        Assert.Equal(carried ? "user@example.com" : null, capturedToken!.Payload.Email);
+        Assert.Equal(carried ? true : null, capturedToken.Payload.EmailVerified);
+    }
+
+    /// <summary>
+    /// A session that says only whether its address is verified is held to the same grant.
+    /// </summary>
+    [Fact]
+    public async Task CreateAccessToken_LeavesOutTheVerificationWithoutTheEmailGrant()
+    {
+        JsonWebToken? capturedToken = null;
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .Callback<JsonWebToken, ServiceJwtEncryption>((jwt, _) => capturedToken = jwt)
+            .ReturnsAsync(EncodedToken);
+
+        await _service.CreateAccessTokenAsync(
+            CreateAuthSession() with { EmailVerified = true }, CreateAuthorizationContext(), CreateClientInfo());
+
+        Assert.NotNull(capturedToken);
+        Assert.Null(capturedToken!.Payload.EmailVerified);
+    }
+
+    private const string HostScope = "contact";
+
+    private static Dictionary<string, RequestedClaimDetails>? Requested(string? claimName)
+        => claimName is null ? null : new() { [claimName] = new RequestedClaimDetails() };
 
     /// <summary>
     /// Verifies that CreateAccessTokenAsync generates a JWT with correct header fields:
@@ -490,7 +550,8 @@ public class AccessTokenServiceTests
             Mock.Of<IAuthServiceJwtFormatter>(),
             converter,
             Options.Create(new OidcOptions()),
-            new AudienceKeyResolver(NoResources, NoResourceKeys));
+            new AudienceKeyResolver(NoResources, NoResourceKeys),
+            ScopeClaims.Of(new ScopeDefinition(HostScope, IanaClaimTypes.Email)));
 
         var presentingClient = new ClientInfo(ClientId)
         {
@@ -603,7 +664,8 @@ public class AccessTokenServiceTests
             _jwtFormatter.Object,
             new SubjectTypeConverter(),
             Options.Create(new OidcOptions { FilterAuthorizationDetailsByLocation = filterByLocation }),
-            new AudienceKeyResolver(manager.Object, keys.Object));
+            new AudienceKeyResolver(manager.Object, keys.Object),
+            ScopeClaims.Of());
     }
 
     private static AuthorizationContext ContextFor(params Uri[] resources) =>
