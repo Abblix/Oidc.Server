@@ -301,9 +301,9 @@ public sealed class AuthZenClientTests
         });
 
         Assert.IsType<AuthZenUnsupported>((await client.EvaluateManyAsync(Batch(null), Call, Cancellation)).Value);
-        Assert.IsType<AuthZenUnsupported>((await client.SearchSubjectsAsync(new(), Call, Cancellation)).Value);
-        Assert.IsType<AuthZenUnsupported>((await client.SearchResourcesAsync(new(), Call, Cancellation)).Value);
-        Assert.IsType<AuthZenUnsupported>((await client.SearchActionsAsync(new(), Call, Cancellation)).Value);
+        Assert.IsType<AuthZenUnsupported>((await client.SearchSubjectsAsync(SampleRequests.Subjects, Call, Cancellation)).Value);
+        Assert.IsType<AuthZenUnsupported>((await client.SearchResourcesAsync(SampleRequests.Resources, Call, Cancellation)).Value);
+        Assert.IsType<AuthZenUnsupported>((await client.SearchActionsAsync(SampleRequests.Actions, Call, Cancellation)).Value);
         Assert.Empty(server.Received);
     }
 

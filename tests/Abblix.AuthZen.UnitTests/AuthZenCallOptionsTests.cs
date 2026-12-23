@@ -65,12 +65,12 @@ public sealed class AuthZenCallOptionsTests
         // What the server answers does not matter: the request is what is judged.
         Task call = operation switch
         {
-            nameof(IAuthZenClient.EvaluateAsync) => client.EvaluateAsync(new(), options, Cancellation),
+            nameof(IAuthZenClient.EvaluateAsync) => client.EvaluateAsync(SampleRequests.Evaluation, options, Cancellation),
             nameof(IAuthZenClient.EvaluateManyAsync) => client.EvaluateManyAsync(
-                new() { Evaluations = [new()] }, options, Cancellation),
-            nameof(IAuthZenClient.SearchSubjectsAsync) => client.SearchSubjectsAsync(new(), options, Cancellation),
-            nameof(IAuthZenClient.SearchResourcesAsync) => client.SearchResourcesAsync(new(), options, Cancellation),
-            nameof(IAuthZenClient.SearchActionsAsync) => client.SearchActionsAsync(new(), options, Cancellation),
+                SampleRequests.Batch, options, Cancellation),
+            nameof(IAuthZenClient.SearchSubjectsAsync) => client.SearchSubjectsAsync(SampleRequests.Subjects, options, Cancellation),
+            nameof(IAuthZenClient.SearchResourcesAsync) => client.SearchResourcesAsync(SampleRequests.Resources, options, Cancellation),
+            nameof(IAuthZenClient.SearchActionsAsync) => client.SearchActionsAsync(SampleRequests.Actions, options, Cancellation),
             _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
         };
         await call;
@@ -156,7 +156,7 @@ public sealed class AuthZenCallOptionsTests
         => new() { Authorization = new AuthenticationHeaderValue("Bearer", token) };
 
     private static AccessEvaluationRequest Evaluation(string subject)
-        => new() { Subject = new AuthZenEntity { Type = "user", Id = subject } };
+        => SampleRequests.Evaluation with { Subject = new AuthZenEntity { Type = "user", Id = subject } };
 
     private static ServiceCollection Services(Recording server)
     {

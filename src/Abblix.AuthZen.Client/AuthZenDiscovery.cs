@@ -55,7 +55,8 @@ internal sealed class AuthZenDiscovery(
             if (response.StatusCode != HttpStatusCode.OK)
                 return new AuthZenUndiscovered($"The metadata was answered with status {(int)response.StatusCode}.");
 
-            return await reader.ReadAsync(await response.Content.ReadAsByteArrayAsync(deadline.Token)) switch
+            await using var body = await response.Content.ReadAsStreamAsync(deadline.Token);
+            return await reader.ReadAsync(body) switch
             {
                 AuthZenUndiscovered refused => refused,
                 UsableMetadata usable => Hold(usable, LifetimeOf(response)),
@@ -83,13 +84,27 @@ internal sealed class AuthZenDiscovery(
         return usable.Metadata;
     }
 
-    // Section 11.9: normal HTTP caching applies.
-    private TimeSpan LifetimeOf(HttpResponseMessage response) => response.Headers.CacheControl switch
+    // Section 11.9: normal HTTP caching applies (RFC 9111 section 4.2).
+    private TimeSpan LifetimeOf(HttpResponseMessage response)
     {
-        { NoStore: true } or { NoCache: true } => TimeSpan.Zero,
-        { MaxAge: { } age } => age,
-        _ => settings.Options.MetadataLifetime,
-    };
+        var cacheControl = response.Headers.CacheControl;
+        if (cacheControl is { NoStore: true } or { NoCache: true })
+            return TimeSpan.Zero;
+
+        if (cacheControl?.MaxAge is { } maxAge)
+            return Remaining(maxAge);
+
+        // The property reads a date that cannot be parsed, such as 0, as long past, which is what section 5.3 asks.
+        return response.Content.Headers.Expires is { } expires
+            ? Remaining(expires - (response.Headers.Date ?? time.GetUtcNow()))
+            : settings.Options.MetadataLifetime;
+
+        TimeSpan Remaining(TimeSpan freshness)
+        {
+            var left = freshness - (response.Headers.Age ?? TimeSpan.Zero);
+            return TimeSpan.FromTicks(Math.Clamp(left.Ticks, 0, AuthZenClientOptions.LongestMetadataLifetime.Ticks));
+        }
+    }
 
     private sealed record Held(AuthZenMetadata Metadata, DateTimeOffset Until);
 }

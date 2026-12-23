@@ -42,9 +42,9 @@ public sealed class AuthZenNamedClientTests
         for (var call = 0; call < 2; call++)
         {
             Assert.IsType<AuthZenOutcome<AuthZenDecision>.Answered>(
-                (await first.EvaluateAsync(new(), cancellationToken: Cancellation)).Value);
+                (await first.EvaluateAsync(SampleRequests.Evaluation, cancellationToken: Cancellation)).Value);
             // Unsigned metadata, which only this name refuses.
-            Assert.IsType<AuthZenUndiscovered>((await second.EvaluateAsync(new(), cancellationToken: Cancellation)).Value);
+            Assert.IsType<AuthZenUndiscovered>((await second.EvaluateAsync(SampleRequests.Evaluation, cancellationToken: Cancellation)).Value);
         }
 
         Assert.Equal(
@@ -91,9 +91,9 @@ public sealed class AuthZenNamedClientTests
             AddUnnamed();
         await using var provider = services.BuildServiceProvider();
 
-        await provider.GetRequiredService<IAuthZenClient>().EvaluateAsync(new(), Bearer("unnamed"), Cancellation);
+        await provider.GetRequiredService<IAuthZenClient>().EvaluateAsync(SampleRequests.Evaluation, Bearer("unnamed"), Cancellation);
         await provider.GetRequiredKeyedService<IAuthZenClient>(Documents)
-            .EvaluateAsync(new(), Bearer("named"), Cancellation);
+            .EvaluateAsync(SampleRequests.Evaluation, Bearer("named"), Cancellation);
 
         Assert.Equal(unnamed.Identifier, provider.GetRequiredService<IOptions<AuthZenClientOptions>>()
             .Value.PolicyDecisionPoint);
@@ -150,8 +150,8 @@ public sealed class AuthZenNamedClientTests
         await using var provider = services.BuildServiceProvider();
 
         var client = provider.GetRequiredKeyedService<IAuthZenClient>(name);
-        await client.EvaluateAsync(new(), cancellationToken: Cancellation);
-        await client.EvaluateAsync(new(), cancellationToken: Cancellation);
+        await client.EvaluateAsync(SampleRequests.Evaluation, cancellationToken: Cancellation);
+        await client.EvaluateAsync(SampleRequests.Evaluation, cancellationToken: Cancellation);
 
         await using var scope = provider.CreateAsyncScope();
         Assert.Same(client, scope.ServiceProvider.GetRequiredKeyedService<IAuthZenClient>(name));
@@ -205,7 +205,7 @@ public sealed class AuthZenNamedClientTests
 
         await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(Cancellation);
         var outcome = await provider.GetRequiredKeyedService<IAuthZenClient>(Documents)
-            .EvaluateAsync(new(), cancellationToken: Cancellation);
+            .EvaluateAsync(SampleRequests.Evaluation, cancellationToken: Cancellation);
 
         Assert.IsType<AuthZenOutcome<AuthZenDecision>.Answered>(outcome.Value);
     }
