@@ -35,6 +35,9 @@ public partial class UserCodeVerificationService(
     IRequestInfoProvider requestInfoProvider,
     TimeProvider timeProvider) : IUserCodeVerificationService
 {
+    // The budget every request without an address shares
+    private const string UnknownSource = "unknown";
+
     /// <inheritdoc />
     public async Task<UserCodeVerificationResult> VerifyAsync(string userCode)
     {
@@ -43,7 +46,7 @@ public partial class UserCodeVerificationService(
         // dash variations cannot be used to multiply the per-code brute-force budget.
         userCode = normalizer.Normalize(userCode);
 
-        var clientIp = requestInfoProvider.RemoteIpAddress?.ToString() ?? "unknown";
+        var clientIp = requestInfoProvider.SourceName() ?? UnknownSource;
 
         // Check rate limiting before attempting verification
         var rateLimitCheck = await rateLimiter.CheckAsync(userCode, clientIp);
@@ -90,19 +93,7 @@ public partial class UserCodeVerificationService(
     /// <inheritdoc />
     public async Task<bool> ApproveAsync(string userCode, AuthorizedGrant authorizedGrant)
     {
-        userCode = normalizer.Normalize(userCode);
-        var result = await storage.TryGetByUserCodeAsync(userCode);
-        if (result == null)
-            return false;
-
-        var (deviceCode, request) = result.Value;
-
-        if (request.Status != DeviceAuthorizationStatus.Pending)
-            return false;
-
-        // An approval landing after the code's fixed lifetime (RFC 8628 section 3.2) cannot be redeemed, so treat
-        // it as a no-op rather than reviving an expired code; this also keeps the refreshed cache TTL positive.
-        if (!request.HasLifetimeLeft(timeProvider.GetUtcNow(), out var remaining))
+        if (await FindDecidableAsync(userCode) is not var (deviceCode, request, remaining))
             return false;
 
         // Narrowing is the host's to decide; widening is not. A grant carrying a type the device
@@ -148,23 +139,39 @@ public partial class UserCodeVerificationService(
     /// <inheritdoc />
     public async Task<bool> DenyAsync(string userCode)
     {
-        userCode = normalizer.Normalize(userCode);
-        var result = await storage.TryGetByUserCodeAsync(userCode);
-        if (result == null)
-            return false;
-
-        var (deviceCode, request) = result.Value;
-
-        if (request.Status != DeviceAuthorizationStatus.Pending)
-            return false;
-
-        // A denial after the code's fixed lifetime (RFC 8628 section 3.2) is moot - the code is already unusable, so
-        // treat it as a no-op rather than writing a record with a non-positive cache TTL.
-        if (!request.HasLifetimeLeft(timeProvider.GetUtcNow(), out var remaining))
+        if (await FindDecidableAsync(userCode) is not var (deviceCode, _, remaining))
             return false;
 
         return await TryDecideAsync(
             deviceCode, remaining, current => current.Status = DeviceAuthorizationStatus.Denied);
+    }
+
+    /// <summary>
+    /// Finds the pending authorization a user code names, for a decision on it, or null when there is nothing to
+    /// decide: the attempt is refused by the rate limiter, no authorization carries the code, it is no longer
+    /// pending, or its lifetime has run out. Each of the last three counts as a failed attempt.
+    /// </summary>
+    private async Task<(string DeviceCode, DeviceAuthorizationRequest Request, TimeSpan Remaining)?>
+        FindDecidableAsync(string userCode)
+    {
+        userCode = normalizer.Normalize(userCode);
+
+        var clientIp = requestInfoProvider.SourceName() ?? UnknownSource;
+        var rateLimitCheck = await rateLimiter.CheckAsync(userCode, clientIp);
+        if (rateLimitCheck.TryGetFailure(out _))
+            return null;
+
+        // After the fixed lifetime (RFC 8628 section 3.2) nothing is decided: writing the record would revive an
+        // expired code or carry a non-positive cache TTL.
+        if (await storage.TryGetByUserCodeAsync(userCode) is not var (deviceCode, request)
+            || request.Status != DeviceAuthorizationStatus.Pending
+            || !request.HasLifetimeLeft(timeProvider.GetUtcNow(), out var remaining))
+        {
+            await rateLimiter.RecordFailureAsync(userCode, clientIp);
+            return null;
+        }
+
+        return (deviceCode, request, remaining);
     }
 
     /// <summary>
