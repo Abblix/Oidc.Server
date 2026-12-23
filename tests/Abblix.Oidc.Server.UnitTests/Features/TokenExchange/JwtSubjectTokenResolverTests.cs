@@ -252,4 +252,22 @@ public class JwtSubjectTokenResolverTests
         Assert.Equal(carriesTheClaim, context.Scope is not null);
         Assert.Empty(context.Scope ?? []);
     }
+
+    [Theory]
+    [InlineData("the-key")]
+    [InlineData(null)]
+    public async Task TheKeyTheTokenIsBoundTo_IsReported(string? thumbprint)
+    {
+        var jwt = NewJwt(subject: "user-1", issuer: null);
+        if (thumbprint is not null)
+            jwt.Payload.Confirmation = new JsonWebTokenConfirmation { JwkThumbprint = thumbprint };
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation))
+            .ReturnsAsync(jwt);
+
+        var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.True(result.TryGetSuccess(out var context));
+        Assert.Equal(thumbprint, context.ProofKeyThumbprint);
+    }
 }

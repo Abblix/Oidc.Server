@@ -895,4 +895,27 @@ public class TokenExchangeGrantHandlerTests
         Assert.Equal(!exchanged, result.TryGetFailure(out var error));
         Assert.Equal(exchanged ? null : ErrorCodes.InvalidRequest, error?.Error);
     }
+
+    [Theory]
+    [InlineData(ClientId, "the-key")]
+    [InlineData("another-client", null)]
+    public async Task ADPoPBoundSubjectToken_CommitsItsOwnClientToTheKey(string issuedTo, string? committed)
+    {
+        var subject = new SubjectTokenContext(TestSubject, Issuer: null, Scope: null, AuthorizationDetails: null)
+        {
+            OriginalClientId = issuedTo,
+            ProofKeyThumbprint = "the-key",
+        };
+        var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
+        var requester = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken) with
+        {
+            AllowCrossClientSubjectTokenExchange = true,
+        };
+
+        var result = await handler.AuthorizeAsync(
+            ExchangeRequest(TokenExchangeTokenTypes.AccessToken), requester, TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.Equal(committed, grant.Context.ProofKeyThumbprint);
+    }
 }

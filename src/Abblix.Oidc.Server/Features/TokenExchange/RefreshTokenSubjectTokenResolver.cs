@@ -116,7 +116,8 @@ public sealed class RefreshTokenSubjectTokenResolver(
             // names the client it was issued to. Mismatch with the requesting client triggers
             // the handler's cross-client guard.
             OriginalClientId = grant.Context.ClientId,
-            
+            ProofKeyThumbprint = grant.Context.ProofKeyThumbprint,
+
             // Refresh tokens always have typ=rt+jwt (enforced above). Recording it here makes
             // the typ-confusion check at the handler uniform across resolvers.
             JwtTokenType = jwt.Header.Type,

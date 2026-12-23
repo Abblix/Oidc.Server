@@ -504,6 +504,12 @@ public class TokenExchangeGrantHandler(
             AuthorizationDetails = subject.AuthorizationDetails,
             Actor = actorClaim,
             Audiences = request.Audiences is { Length: > 0 } ? request.Audiences : null,
+
+            // The client a DPoP-bound token was issued to holds its key, so the token endpoint requires the proof of it.
+            // A broker exchanging another client's token never had that key.
+            ProofKeyThumbprint = string.Equals(subject.OriginalClientId, clientInfo.ClientId, StringComparison.Ordinal)
+                ? subject.ProofKeyThumbprint
+                : null,
         };
 
         var authSession = new AuthSession(

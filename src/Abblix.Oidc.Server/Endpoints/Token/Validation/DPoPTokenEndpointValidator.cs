@@ -81,8 +81,8 @@ public partial class DPoPTokenEndpointValidator(
 
     /// <summary>
     /// Decides whether a request that carried no DPoP proof is acceptable: rejected when the client
-    /// mandates DPoP (RFC 9449 §5.2), when a sender-constraining security profile is unmet, or when the
-    /// authorization request committed a dpop_jkt (RFC 9449 §10); otherwise a Bearer token is allowed.
+    /// mandates DPoP (RFC 9449 section 5.2), when a sender-constraining security profile is unmet, or when
+    /// the grant is bound to a key; otherwise a Bearer token is allowed.
     /// </summary>
     private OidcError? ValidateMissingProof(TokenValidationContext context, string? committed)
     {
@@ -115,12 +115,12 @@ public partial class DPoPTokenEndpointValidator(
 
         if (committed is not null)
         {
-            // RFC 9449 §10: the authorization request committed to a proof-of-possession key via the dpop_jkt
-            // parameter, so presenting the auth code without the proof is the very attack the carry-over closes.
-            LogProofRequiredButMissing("§10 dpop_jkt carry-over");
+            // The key comes from dpop_jkt at the authorization request (RFC 9449 section 10), from a refresh token
+            // or from the token being exchanged.
+            LogProofRequiredButMissing("the grant is bound to a key");
             return new OidcError(
                 ErrorCodes.InvalidDPoPProof,
-                "Authorization request committed to a DPoP key but no proof was presented.");
+                "The grant is bound to a DPoP key, and no proof of that key was presented.");
         }
 
         return null;
@@ -128,7 +128,7 @@ public partial class DPoPTokenEndpointValidator(
 
     /// <summary>
     /// Validates a presented DPoP proof (RFC 9449): signature/binding via <see cref="IProofValidator"/>,
-    /// the committed dpop_jkt match, and the nonce policy, then stashes the proof-key thumbprint so the
+    /// the match with the key the grant is bound to, and the nonce policy, then stashes the proof-key thumbprint so the
     /// processor can bind cnf.jkt onto the issued token.
     /// </summary>
     private async Task<OidcError?> ValidatePresentedProofAsync(
@@ -151,7 +151,7 @@ public partial class DPoPTokenEndpointValidator(
             LogProofKeyMismatch(committed, proof.ProofKeyThumbprint);
             return new OidcError(
                 ErrorCodes.InvalidDPoPProof,
-                "DPoP proof key does not match the dpop_jkt committed at the authorization request.");
+                "The key of the DPoP proof is not the one the grant is bound to.");
         }
 
         if (options.CurrentValue.DPoP.Nonce.RequireAtTokenEndpoint)

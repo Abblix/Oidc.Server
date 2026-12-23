@@ -131,6 +131,7 @@ public sealed class JwtSubjectTokenResolver(
             // shape encodes its client; a token with several audiences and neither client_id nor azp
             // stays null, i.e. its origin is genuinely undeterminable.
             OriginalClientId = originalClientId,
+            ProofKeyThumbprint = jwt.Payload.Confirmation?.JwkThumbprint,
 
             // An ID token carries no typ, and the grant handler reads null as a token that is not a JWT
             JwtTokenType = jwt.Header.Type ?? JsonWebTokenTypes.Jwt,

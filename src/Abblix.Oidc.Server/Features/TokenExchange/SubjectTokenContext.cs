@@ -71,4 +71,10 @@ public sealed record SubjectTokenContext(
     /// type is checked.
     /// </summary>
     public string? JwtTokenType { get; init; }
+
+    /// <summary>
+    /// The thumbprint of the DPoP key the subject_token is bound to (its <c>cnf.jkt</c>), which the client the token
+    /// was issued to proves to exchange it. <c>null</c> when the subject_token is bound to no DPoP key.
+    /// </summary>
+    public string? ProofKeyThumbprint { get; init; }
 }
