@@ -82,6 +82,31 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Equal("the-certificate", ctx.CertificateSha256Thumbprint);
     }
 
+    [Theory]
+    [InlineData(OriginalClientId, false, true)]
+    [InlineData("client-2", false, false)]
+    [InlineData("client-2", true, true)]
+    public async Task RefreshToken_IsResolvedForItsClientOrOnePermittedToExchangeIt(
+        string presenter, bool crossClient, bool resolved)
+    {
+        var jwt = NewRefreshJwt();
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, ValidationOptions.Default))
+            .ReturnsAsync(jwt);
+        _refreshTokenService
+            .Setup(s => s.AuthorizeByRefreshTokenAsync(jwt, It.IsAny<ClientInfo>()))
+            .ReturnsAsync(new AuthorizedGrant(
+                new AuthSession("user-9", "session-1", _timeProvider.GetUtcNow(), "self"),
+                new AuthorizationContext(OriginalClientId, ["openid"], null)));
+
+        var result = await _resolver.ResolveAsync(
+            TokenWire,
+            new ClientInfo(presenter) { AllowCrossClientSubjectTokenExchange = crossClient },
+            CancellationToken.None);
+
+        Assert.Equal(resolved, result.TryGetSuccess(out _));
+    }
+
     [Fact]
     public async Task GrantWithAuthorizationDetails_DeepClonedIntoContext()
     {

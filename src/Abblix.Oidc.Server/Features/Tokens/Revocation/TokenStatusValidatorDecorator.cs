@@ -9,6 +9,7 @@
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Storages;
+using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -87,6 +88,9 @@ public class TokenStatusValidatorDecorator(
 
 		if (!result.TryGetSuccess(out var token))
 			return result;
+
+		if (parameters is ReaderValidationParameters { Refuse: { } refuse } && refuse(token) is { } refusal)
+			return refusal;
 
 		// Checked before the per-token arms below, and outside them: a cutoff is a fact about the principal
 		// rather than about one token, so it must also refuse a token that carries no identifier of its

@@ -78,36 +78,37 @@ public partial class RevocationRequestValidator(
 				"The client is not authorized");
 		}
 
+		string? anotherClient = null;
+
 		// The audience is deliberately not required to name this server. RFC 7009 Section 2.1 has the client
 		// revoke a token it holds, and what settles the request is whether the token belongs to that client -
 		// the check below. A token minted for a resource indicator names that resource in its audience, and
 		// demanding otherwise would leave the client unable to revoke exactly the tokens most worth revoking.
 		var result = await jwtValidator.ValidateAsync(
 			revocationRequest.Token,
-			ValidationOptions.Default & ~ValidationOptions.RequireValidAudience);
-
-		return result.Match(
+			ValidationOptions.Default & ~ValidationOptions.RequireValidAudience,
 			token =>
 			{
 				if (JwtTypes.RefuseIntrospectionOf(token) is { } refusal)
-				{
-					LogTokenValidationFailed(refusal);
-					return ValidRevocationRequest.InvalidToken(revocationRequest);
-				}
+					return refusal;
 
-				// If the token was issued to a different client, log a warning and return an invalid token result.
-				if (token is { Payload.ClientId: {} clientId } && clientId != clientInfo.ClientId)
-				{
-					LogTokenIssuedToAnotherClient(clientId);
-					return ValidRevocationRequest.InvalidToken(revocationRequest);
-				}
+				if (!token.NamesAnotherClient(clientInfo))
+					return null;
 
-				// If the token is valid and belongs to the authenticated client, return a valid revocation request.
-				return new ValidRevocationRequest(revocationRequest, token) { ClientInfo = clientInfo };
-			},
+				anotherClient = token.Payload.ClientId;
+				return new JwtValidationError(JwtError.InvalidToken, "The token was issued to another client");
+			});
+
+		return result.Match(
+			// If the token is valid and belongs to the authenticated client, return a valid revocation request.
+			token => new ValidRevocationRequest(revocationRequest, token) { ClientInfo = clientInfo },
 			error =>
 			{
-				LogTokenValidationFailed(error);
+				if (anotherClient is not null)
+					LogTokenIssuedToAnotherClient(anotherClient);
+				else
+					LogTokenValidationFailed(error);
+
 				return ValidRevocationRequest.InvalidToken(revocationRequest);
 			});
 	}

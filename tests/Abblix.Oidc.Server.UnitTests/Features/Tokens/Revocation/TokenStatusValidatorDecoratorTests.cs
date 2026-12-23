@@ -17,6 +17,7 @@ using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
+using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -102,6 +103,23 @@ public class TokenStatusValidatorDecoratorTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(JwtError.TokenAlreadyUsed, error.Error);
         _registry.Verify(r => r.SetStatusAsync(GrantId, JsonWebTokenStatus.Revoked, Expiry), Times.Once);
+    }
+
+    /// <summary>
+    /// A token its reader does not take is refused with nothing recorded about it read or written: the strict
+    /// registry has no setup.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_TokenItsReaderRefuses_LeavesTheRecordsAlone()
+    {
+        SetupInnerReturns(RefreshToken(GrantId));
+        var refusal = new JwtValidationError(JwtError.InvalidToken, "not taken here");
+
+        var result = await _decorator.ValidateAsync(
+            "opaque.rt.jwt", new ReaderValidationParameters { Refuse = _ => refusal });
+
+        Assert.Same(refusal, result.GetFailure());
+        _cutoffs.VerifyNoOtherCalls();
     }
 
     /// <summary>

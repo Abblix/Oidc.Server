@@ -12,6 +12,7 @@ using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Introspection.Interfaces;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Model;
 using Microsoft.Extensions.Logging;
@@ -79,36 +80,33 @@ public partial class IntrospectionRequestValidator(
 		// the authorization server to determine which of these checks (and any other checks) apply".
 		var result = await jwtValidator.ValidateAsync(
 			introspectionRequest.Token,
-			ValidationOptions.Default & ~ValidationOptions.RequireValidAudience);
+			ValidationOptions.Default & ~ValidationOptions.RequireValidAudience,
+			token => RefusalOf(token, clientInfo));
 
 		return result.Match(
-			token =>
-			{
-				if (JwtTypes.RefuseIntrospectionOf(token) is { } refusal)
-				{
-					LogInvalidJwt(refusal);
-					return ValidIntrospectionRequest.InvalidToken(introspectionRequest, clientInfo);
-				}
-
-				if (token is { Payload.ClientId: {} clientId } &&
-				    clientId != clientInfo.ClientId &&
-				    !clientInfo.AllowCrossClientIntrospection)
-				{
-					// The token was issued to another client and this caller is not authorized to act as a
-					// protected resource. RFC 7662 Section 4 asks for exactly that authorization - "SHOULD
-					// require protected resources to be specifically authorized to call the introspection
-					// endpoint" - and says nothing about who the token belongs to, so ownership is what stands
-					// in for the permission on a client that was never granted it.
-					return ValidIntrospectionRequest.InvalidToken(introspectionRequest, clientInfo);
-				}
-
-				return new ValidIntrospectionRequest(introspectionRequest, clientInfo, token);
-
-			},
+			token => new ValidIntrospectionRequest(introspectionRequest, clientInfo, token),
 			error =>
 			{
 				LogInvalidJwt(error);
 				return ValidIntrospectionRequest.InvalidToken(introspectionRequest, clientInfo);
 			});
+	}
+
+	/// <summary>
+	/// The reason <paramref name="clientInfo"/> is told nothing about <paramref name="token"/>, if any.
+	/// </summary>
+	private static JwtValidationError? RefusalOf(JsonWebToken token, ClientInfo clientInfo)
+	{
+		if (JwtTypes.RefuseIntrospectionOf(token) is { } refusal)
+			return refusal;
+
+		// The token was issued to another client and this caller is not authorized to act as a
+		// protected resource. RFC 7662 Section 4 asks for exactly that authorization - "SHOULD
+		// require protected resources to be specifically authorized to call the introspection
+		// endpoint" - and says nothing about who the token belongs to, so ownership is what stands
+		// in for the permission on a client that was never granted it.
+		return !clientInfo.AllowCrossClientIntrospection && token.NamesAnotherClient(clientInfo)
+			? new JwtValidationError(JwtError.InvalidToken, "The token was issued to another client")
+			: null;
 	}
 }

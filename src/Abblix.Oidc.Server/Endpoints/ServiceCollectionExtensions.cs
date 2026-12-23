@@ -240,8 +240,7 @@ public static class ServiceCollectionExtensions
             // DeviceCodeGrantHandler in AddDeviceAuthorization(). Token exchange is opt-in because
             // registering it makes the OP advertise urn:ietf:params:oauth:grant-type:token-exchange
             // in grant_types_supported, and a host that never intends to delegate authority should
-            // not publish that it does. It also brings four subject-token resolvers, one of which
-            // (RefreshTokenSubjectTokenResolver) reads the refresh-token store.
+            // not publish that it does. It also brings the subject-token resolvers.
             // AddAuthorizationGrants() is called in AddOidcCore() after all handlers are registered
             .AddTokenContextValidators();
 

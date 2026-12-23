@@ -38,12 +38,25 @@ public class AuthServiceJwtValidator(
 	/// A task representing the asynchronous validation operation, which yields a Result containing either a validated JsonWebToken or a JwtValidationError.
 	/// </returns>
 	public Task<Result<JsonWebToken, JwtValidationError>> ValidateAsync(string jwt, ValidationOptions options = ValidationOptions.Default)
+		=> ReadAsync(jwt, options, refuse: null);
+
+	/// <summary>
+	/// Validates a JWT for a reader that takes only some of the tokens this server issued.
+	/// </summary>
+	/// <param name="jwt">The JWT string to validate.</param>
+	/// <param name="options">Validation options to apply.</param>
+	/// <param name="refuse">The reason the reader does not take a token, or null when it does.</param>
+	internal Task<Result<JsonWebToken, JwtValidationError>> ReadAsync(
+		string jwt,
+		ValidationOptions options,
+		Func<JsonWebToken, JwtValidationError?>? refuse)
 	{
 		return validator.ValidateAsync(
 			jwt,
-			new ValidationParameters
+			new ReaderValidationParameters
 			{
 				Options = options,
+				Refuse = refuse,
 				ValidateIssuer = ValidateIssuerAsync,
 				ValidateAudience = ValidateAudienceAsync,
 				ResolveIssuerSigningKeys = _ => serviceKeysProvider.GetSigningKeys(),
