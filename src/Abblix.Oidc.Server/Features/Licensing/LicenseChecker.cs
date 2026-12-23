@@ -40,6 +40,9 @@ public static partial class LicenseChecker
     private static ConcurrentDictionary<string, object>? _knownClientIds;
     private static ConcurrentDictionary<string, object>? _knownIssuers;
 
+    /// <summary>Makes the check whether an issuer still fits and its counting one step.</summary>
+    private static readonly Lock IssuerAdmission = new();
+
     /// <summary>
     /// Registers a new license with the license management system, allowing for real-time updates
     /// to the application's licensing constraints.
@@ -78,35 +81,62 @@ public static partial class LicenseChecker
             var currentLicense = LicenseManager.TryGetCurrentLicenseLimit(utcNow) ?? FreeLicense;
             if (currentLicense.ClientLimit.HasValue)
             {
-                _knownClientIds ??= new ConcurrentDictionary<string, object>(StringComparer.Ordinal);
-                if (currentLicense.ClientLimit.Value * ClientLimitOverExceedingFactor < _knownClientIds.Count &&
-                    !_knownClientIds.ContainsKey(clientInfo.ClientId))
+                // One count for every caller: clients arriving together must not each land in a count of their own
+                var knownClientIds = LazyInitializer.EnsureInitialized(
+                    ref _knownClientIds,
+                    () => new ConcurrentDictionary<string, object>(StringComparer.Ordinal));
+                if (currentLicense.ClientLimit.Value * ClientLimitOverExceedingFactor < knownClientIds.Count &&
+                    !knownClientIds.ContainsKey(clientInfo.ClientId))
                 {
                     if (LicenseLogger.Instance.IsAllowed(new { clientInfo.ClientId }, utcNow, TimeSpan.FromMinutes(1)))
                     {
                         LogClientLimitExceededByMargin(
                             LicenseLogger.Instance,
                             currentLicense.ClientLimit,
-                            _knownClientIds.Keys,
+                            knownClientIds.Keys,
                             clientInfo.ClientId);
                     }
 
                     return null; // Prevents processing of clients exceeding the limit by more than 30%
                 }
 
-                _knownClientIds.TryAdd(clientInfo.ClientId, null!);
-                if (currentLicense.ClientLimit.Value < _knownClientIds.Count &&
+                knownClientIds.TryAdd(clientInfo.ClientId, null!);
+                if (currentLicense.ClientLimit.Value < knownClientIds.Count &&
                     LicenseLogger.Instance.IsAllowed(new { clientInfo.ClientId }, utcNow, TimeSpan.FromMinutes(15)))
                 {
                     LogClientLimitExceeded(
                         LicenseLogger.Instance,
                         currentLicense.ClientLimit.Value,
-                        _knownClientIds.Keys);
+                        knownClientIds.Keys);
                 }
             }
         }
 
         return clientInfo;
+    }
+
+    /// <summary>
+    /// Counts <paramref name="issuer"/> when it is counted already or still fits under <paramref name="issuerLimit"/>,
+    /// and answers whether it did.
+    /// </summary>
+    /// <remarks>
+    /// The issuer beyond the count is refused and left uncounted, so the issuers served within the limit go on being
+    /// served. A license narrowing beneath the issuers already counted refuses them all.
+    /// </remarks>
+    private static bool TryAdmitIssuer(
+        ConcurrentDictionary<string, object> knownIssuers,
+        string issuer,
+        int issuerLimit)
+    {
+        lock (IssuerAdmission)
+        {
+            if (issuerLimit < knownIssuers.Count ||
+                !knownIssuers.ContainsKey(issuer) && issuerLimit <= knownIssuers.Count)
+                return false;
+
+            knownIssuers.TryAdd(issuer, null!);
+            return true;
+        }
     }
 
     /// <summary>
@@ -133,11 +163,12 @@ public static partial class LicenseChecker
             throw new InvalidOperationException("The license terms violation detected");
         }
 
-        if (currentLicense.IssuerLimit.HasValue)
+        if (currentLicense.IssuerLimit is { } issuerLimit)
         {
-            _knownIssuers ??= new ConcurrentDictionary<string, object>(StringComparer.Ordinal);
-            _knownIssuers.TryAdd(issuer, null!);
-            if (currentLicense.IssuerLimit.Value < _knownIssuers.Count)
+            var knownIssuers = LazyInitializer.EnsureInitialized(
+                ref _knownIssuers,
+                () => new ConcurrentDictionary<string, object>(StringComparer.Ordinal));
+            if (!TryAdmitIssuer(knownIssuers, issuer, issuerLimit))
             {
                 // The decision is taken first and stands on its own; only the record of it is throttled. This
                 // mirrors the client-limit block above, where the refusal sits outside the logging guard and
@@ -148,8 +179,9 @@ public static partial class LicenseChecker
                     // Log error: Exceeded the licensed limit of issuers.
                     LogIssuerLimitExceeded(
                         LicenseLogger.Instance,
-                        currentLicense.IssuerLimit.Value,
-                        _knownIssuers.Keys);
+                        issuerLimit,
+                        knownIssuers.Keys,
+                        issuer);
                 }
 
                 throw new InvalidOperationException("The license terms violation detected");
