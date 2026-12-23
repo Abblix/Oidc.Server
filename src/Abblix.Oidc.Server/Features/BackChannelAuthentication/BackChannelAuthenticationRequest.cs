@@ -27,6 +27,12 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication;
 public record BackChannelAuthenticationRequest(AuthorizedGrant AuthorizedGrant, DateTimeOffset ExpiresAt)
 {
     /// <summary>
+    /// The absolute time this request expires. Settable, so completing the request keeps the expiry the client was
+    /// told on whatever copy the host answers with.
+    /// </summary>
+    public DateTimeOffset ExpiresAt { get; set; } = ExpiresAt;
+
+    /// <summary>
     /// Specifies the next time the client should poll for updates regarding the authentication request.
     /// This helps manage the timing of polling requests efficiently.
     /// </summary>

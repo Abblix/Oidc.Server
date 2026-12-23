@@ -183,7 +183,8 @@ public partial class BackChannelAuthenticationGrantHandler(
     /// <remarks>
     /// <para><strong>Behavior by Authentication Status:</strong></para>
     /// <list type="bullet">
-    ///   <item><term>Authenticated:</term> Returns authorized grant and removes from storage (poll mode only)</item>
+    ///   <item><term>Authenticated:</term> Returns authorized grant and removes from storage (poll mode only);
+    ///   once the request's expiry has come, returns expired_token and removes it instead</item>
     ///   <item><term>Pending (short-polling):</term> Immediately returns authorization_pending error</item>
     ///   <item><term>Pending (long-polling):</term> Waits for status change notification up to configured timeout,
     ///   then re-checks storage to return grant or appropriate error</item>
@@ -239,7 +240,7 @@ public partial class BackChannelAuthenticationGrantHandler(
 
             // If the user has been authenticated, process mode-specific token retrieval
             { Status: BackChannelAuthenticationStatus.Authenticated } authenticated
-                => await RedeemAsync(
+                => await RedeemUnlessExpiredAsync(
                     request.AuthenticationRequestId, authenticated, clientInfo, processor, cancellationToken),
 
             // If the request is still pending and not yet time to poll again
@@ -377,7 +378,7 @@ public partial class BackChannelAuthenticationGrantHandler(
         switch (updatedRequest)
         {
             case { Status: BackChannelAuthenticationStatus.Authenticated } authenticated:
-                return await RedeemAsync(
+                return await RedeemUnlessExpiredAsync(
                     authenticationRequestId, authenticated, clientInfo, grantProcessor, cancellationToken);
 
             case { Status: BackChannelAuthenticationStatus.Denied }:
@@ -396,6 +397,30 @@ public partial class BackChannelAuthenticationGrantHandler(
                     "The authorization request is still pending. " +
                     "The polling interval must be increased by at least 5 seconds for all subsequent requests.");
         }
+    }
+
+    /// <summary>
+    /// Redeems an approved request, unless its expiry has come.
+    /// </summary>
+    /// <remarks>
+    /// CIBA Core 1.0 section 7.3, on expires_in: "A Client calling the token endpoint with an expired auth_req_id
+    /// will receive an error". The record of an approval stays in the store for as long as the host completing it
+    /// asked, which can be longer, so the expiry the record carries decides rather than its presence.
+    /// </remarks>
+    private async Task<Result<AuthorizedGrant, OidcError>> RedeemUnlessExpiredAsync(
+        string authenticationRequestId,
+        StoredRequest authenticated,
+        ClientInfo clientInfo,
+        IBackChannelGrantProcessor processor,
+        CancellationToken cancellationToken)
+    {
+        if (authenticated.ExpiresAt <= timeProvider.GetUtcNow())
+        {
+            await storage.TryRemoveAsync(authenticationRequestId);
+            return new OidcError(ErrorCodes.ExpiredToken, "The authentication request has expired");
+        }
+
+        return await RedeemAsync(authenticationRequestId, authenticated, clientInfo, processor, cancellationToken);
     }
 
     /// <summary>
