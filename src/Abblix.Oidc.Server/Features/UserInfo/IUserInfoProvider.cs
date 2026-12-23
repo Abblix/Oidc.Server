@@ -47,8 +47,9 @@ public interface IUserInfoProvider
     /// <remarks>
     /// Implementers should ensure that the disclosure of user information complies with applicable privacy laws and
     /// the principles of data minimization. Sensitive or personal information must only be shared with explicit user
-    /// consent and in a secure manner. In cases where the requested user or claims are not found, returning null or an
-    /// empty <see cref="JsonObject" /> helps maintain privacy and security.
+    /// consent and in a secure manner. A claim this provider does not hold is left out of the object it returns, and
+    /// null is only for an unknown user: the user-information endpoint then reports the caller's token invalid, and a
+    /// token response goes out without an ID token.
     /// Implementations should prioritize authentication session claims (such as authSession.Email) over database values
     /// to preserve the exact authentication context, especially for external provider authentications.
     /// </remarks>
