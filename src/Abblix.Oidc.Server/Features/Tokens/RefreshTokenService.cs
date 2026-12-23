@@ -50,6 +50,17 @@ public class RefreshTokenService(
 	ISubjectTypeConverter subjectTypeConverter,
 	IOptions<OidcOptions> options) : IRefreshTokenService
 {
+	/// <inheritdoc />
+	public bool Rotates(JsonWebToken refreshToken, ClientInfo clientInfo)
+		// FAPI 2.0 section 5.3.2.1 forbids rotation for a client held to it, because a confidential
+		// client with a sender-constrained token gains nothing from rotating while losing its session
+		// whenever it fails to store the token it was handed. The profile decides over the client's own
+		// setting here, which is the one place a profile removes a control rather than adding one; the
+		// two controls that make the removal sound are required by the same profile.
+		=> (!clientInfo.RefreshToken.AllowReuse &&
+		    !SecurityProfileRequirements.For(clientInfo, options.Value.DefaultSecurityProfile).ForbidRefreshTokenRotation) ||
+		   RefreshTokenRotationPolicy.MustRotate(clientInfo, refreshToken.Payload);
+
 	/// <summary>
 	/// Generates a new refresh token based on the user's current authentication session and authorization context,
 	/// optionally renewing an existing refresh token. This facilitates prolonged access without re-authentication,
@@ -64,7 +75,8 @@ public class RefreshTokenService(
 	/// <param name="refreshToken">An existing refresh token to be renewed, if applicable. A new token is created
 	/// if this is null or expired.</param>
 	/// <returns>A task that results in a new or renewed <see cref="EncodedJsonWebToken"/> representing
-	/// the refresh token, or null if the existing token cannot be renewed due to policy constraints or expiration.
+	/// the refresh token, or null if the existing token cannot be renewed due to policy constraints or expiration, or
+	/// because another request has already spent it.
 	/// </returns>
 	public async Task<EncodedJsonWebToken?> CreateRefreshTokenAsync(
 		AuthSession authSession,
@@ -74,28 +86,10 @@ public class RefreshTokenService(
 	{
 		var now = clock.GetUtcNow();
 		var issuedAt = refreshToken?.Payload.IssuedAt ?? now;
-		var expiresAt = CalculateExpiresAt(issuedAt, now, clientInfo.RefreshToken);
-		if (expiresAt < now)
+		if (Outlived(issuedAt, now, clientInfo.RefreshToken))
 			return null;
 
-		// FAPI 2.0 section 5.3.2.1 forbids rotation for a client held to it, because a confidential
-		// client with a sender-constrained token gains nothing from rotating while losing its session
-		// whenever it fails to store the token it was handed. The profile decides over the client's own
-		// setting here, which is the one place a profile removes a control rather than adding one; the
-		// two controls that make the removal sound are required by the same profile.
-		var rotates =
-            !clientInfo.RefreshToken.AllowReuse &&
-            !SecurityProfileRequirements.For(clientInfo, options.Value.DefaultSecurityProfile).ForbidRefreshTokenRotation;
-
-		if (rotates &&
-		    refreshToken is { Payload: { JwtId: { } previousJwtId, ExpiresAt: { } previousExpiresAt } })
-		{
-			// Rotation marks the previous token Used ("superseded"), not Revoked ("killed"). A later
-			// presentation of a superseded token is the replay signal that TokenStatusValidatorDecorator
-			// turns into a whole-family revocation (RFC 9700 section 4.14.2). Running this only after the expiry
-			// check means a refused renewal never consumes the presented token.
-			await tokenRegistry.SetStatusAsync(previousJwtId, JsonWebTokenStatus.Used, previousExpiresAt);
-		}
+		var expiresAt = CalculateExpiresAt(issuedAt, now, clientInfo.RefreshToken);
 
 		// A first-issued token starts a new grant lineage; a rotation carries the existing grant id forward. The
 		// grant id ties every refresh token of one authorization grant into a family a detected replay revokes whole.
@@ -155,8 +149,29 @@ public class RefreshTokenService(
 
 		var encoded = await jwtFormatter.FormatAsync(
 			newToken, ServiceJwtEncryption.ForRefreshToken(options.Value));
+
+		// Rotation marks the previous token Used ("superseded"), not Revoked ("killed"). A later
+		// presentation of a superseded token is the replay signal that TokenStatusValidatorDecorator
+		// turns into a whole-family revocation (RFC 9700 section 4.14.2). Running this last means a renewal
+		// refused, or failing to sign the new token, never consumes the presented one.
+		if (refreshToken is { Payload: { JwtId: { } previousJwtId, ExpiresAt: { } previousExpiresAt } previous } &&
+		    Rotates(refreshToken, clientInfo) &&
+		    !await tokenRegistry.TrySetStatusAsync(previousJwtId, JsonWebTokenStatus.Used, previousExpiresAt))
+		{
+			// Two requests presenting one token together cannot be told from a replay of it
+			await tokenRegistry.RevokeGrantAsync(previous, clientInfo);
+			return null;
+		}
+
 		return new EncodedJsonWebToken(newToken, encoded);
 	}
+
+	/// <summary>
+	/// Whether a refresh token whose grant was first issued at <paramref name="issuedAt"/> is past the lifetime
+	/// <paramref name="options"/> give it now. The token's own expiry follows the options it was issued under.
+	/// </summary>
+	private static bool Outlived(DateTimeOffset issuedAt, DateTimeOffset now, RefreshTokenOptions options)
+		=> CalculateExpiresAt(issuedAt, now, options) < now;
 
 	private static DateTimeOffset CalculateExpiresAt(
 		DateTimeOffset issuedAt,
@@ -194,6 +209,15 @@ public class RefreshTokenService(
 	public Task<Result<AuthorizedGrant, OidcError>> AuthorizeByRefreshTokenAsync(
 		JsonWebToken refreshToken, ClientInfo clientInfo)
 	{
+		// RFC 6749 section 5.2: invalid_grant for a refresh token that is "expired", here by the client's current
+		// lifetime, before any token is issued from it
+		if (refreshToken.Payload.IssuedAt is { } issuedAt &&
+		    Outlived(issuedAt, clock.GetUtcNow(), clientInfo.RefreshToken))
+		{
+			return Task.FromResult<Result<AuthorizedGrant, OidcError>>(
+				new OidcError(ErrorCodes.InvalidGrant, "The refresh token is past its client's refresh token lifetime"));
+		}
+
 		var authSession = refreshToken.Payload.ToAuthSession();
 		var authContext = refreshToken.Payload.ToAuthorizationContext();
 

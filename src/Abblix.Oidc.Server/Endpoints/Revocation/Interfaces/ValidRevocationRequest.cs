@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Model;
 
 
@@ -53,4 +54,10 @@ public record ValidRevocationRequest
 	/// The associated token, if available.
 	/// </summary>
 	public JsonWebToken? Token { get; }
+
+	/// <summary>
+	/// The client the token was issued to, whose lifetimes say how long its grant stays revoked, or null where the
+	/// validator does not name it.
+	/// </summary>
+	public ClientInfo? ClientInfo { get; init; }
 }

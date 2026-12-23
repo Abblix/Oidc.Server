@@ -21,6 +21,8 @@ namespace Abblix.Oidc.Server.Features.Storages;
 /// </remarks>
 public interface IEntityStorage
 {
+    private static readonly StripedGate Gate = new();
+
     /// <summary>
     /// Stores an entity under <paramref name="key"/>, replacing any existing value, with the
     /// expiration behavior described by <paramref name="options"/>.
@@ -44,6 +46,39 @@ public interface IEntityStorage
     /// <param name="token">An optional cancellation token.</param>
     /// <returns>The stored entity, or <c>null</c> when no entry is present or it has expired.</returns>
     Task<T?> GetAsync<T>(string key, bool removeOnRetrieval, CancellationToken? token = null);
+
+    /// <summary>
+    /// Writes an entity only when <paramref name="key"/> carries none, and reports whether this caller
+    /// is the one that wrote it.
+    /// </summary>
+    /// <remarks>
+    /// Implementations must decide this between concurrent callers: of several racing for one key, at
+    /// most one may be told it wrote. The default decides it between the callers of one process only; a storage
+    /// serving several nodes overrides it with one command of its store, such as <c>SET key value NX</c> in Redis,
+    /// and one wrapping another passes the call on. The default holds a gate while it calls
+    /// <see cref="GetAsync{T}"/> and <see cref="SetAsync{T}"/>, so neither may call this member.
+    /// </remarks>
+    /// <typeparam name="T">The type of the entity to store.</typeparam>
+    /// <param name="key">The key to claim.</param>
+    /// <param name="value">The entity to store when the key is free.</param>
+    /// <param name="options">Expiration policy for the entry, when one is written.</param>
+    /// <param name="token">An optional cancellation token.</param>
+    /// <returns>
+    /// True when the key held nothing and this caller wrote the value; false when a value was already
+    /// there.
+    /// </returns>
+    Task<bool> TrySetIfAbsentAsync<T>(string key, T value, StorageOptions options, CancellationToken? token = null)
+        => Gate.HoldAsync(
+            key,
+            async () =>
+            {
+                if (!EqualityComparer<T?>.Default.Equals(await GetAsync<T>(key, false, token), default))
+                    return false;
+
+                await SetAsync(key, value, options, token);
+                return true;
+            },
+            token ?? CancellationToken.None);
 
     /// <summary>
     /// Removes the entity stored under <paramref name="key"/>; succeeds silently when no entry

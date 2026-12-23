@@ -316,8 +316,8 @@ public class RefreshTokenServiceTests
         };
 
         _tokenRegistry
-            .Setup(r => r.SetStatusAsync(OldTokenId, JsonWebTokenStatus.Used, oldTokenExpiry))
-            .Returns(Task.CompletedTask);
+            .Setup(r => r.TrySetStatusAsync(OldTokenId, JsonWebTokenStatus.Used, oldTokenExpiry))
+            .ReturnsAsync(true);
 
         _jwtFormatter
             .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
@@ -328,8 +328,69 @@ public class RefreshTokenServiceTests
 
         // Assert
         _tokenRegistry.Verify(
-            r => r.SetStatusAsync(OldTokenId, JsonWebTokenStatus.Used, oldTokenExpiry),
+            r => r.TrySetStatusAsync(OldTokenId, JsonWebTokenStatus.Used, oldTokenExpiry),
             Times.Once);
+    }
+
+    /// <summary>
+    /// RFC 9700 section 2.2.2: a public client's refresh token rotates unless a DPoP key binds it, and the reuse
+    /// setting decides for every other token.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.None, null, true, true)]
+    [InlineData(ClientAuthenticationMethods.None, "jkt", true, false)]
+    [InlineData(ClientAuthenticationMethods.None, "jkt", false, true)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, null, true, false)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, null, false, true)]
+    public void Rotates_FollowsTheReuseSettingExceptForAPublicClientsUnboundToken(
+        string authMethod, string? thumbprint, bool allowReuse, bool rotates)
+    {
+        var clientInfo = CreateClientInfo(refreshTokenOptions: new RefreshTokenOptions { AllowReuse = allowReuse });
+        clientInfo.TokenEndpointAuthMethod = authMethod;
+        var refreshToken = new JsonWebToken();
+        if (thumbprint is not null)
+            refreshToken.Payload.Confirmation = new JsonWebTokenConfirmation { JwkThumbprint = thumbprint };
+
+        Assert.Equal(rotates, _service.Rotates(refreshToken, clientInfo));
+    }
+
+    /// <summary>
+    /// A refresh token another request has already spent is not renewed, and its grant ends as on a replay.
+    /// </summary>
+    [Fact]
+    public async Task CreateRefreshToken_ForATokenAlreadySpent_EndsTheGrantAndIssuesNothing()
+    {
+        var clientInfo = CreateClientInfo(refreshTokenOptions: new RefreshTokenOptions
+        {
+            AbsoluteExpiresIn = TimeSpan.FromHours(8),
+        });
+        var issuedAt = _currentTime.AddHours(-4);
+        var oldToken = new JsonWebToken
+        {
+            Payload =
+            {
+                JwtId = OldTokenId,
+                GrantId = "grant",
+                IssuedAt = issuedAt,
+                ExpiresAt = _currentTime.AddHours(1),
+            }
+        };
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+        _tokenRegistry
+            .Setup(r => r.TrySetStatusAsync(OldTokenId, JsonWebTokenStatus.Used, _currentTime.AddHours(1)))
+            .ReturnsAsync(false);
+        _tokenRegistry
+            .Setup(r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, issuedAt.AddHours(8)))
+            .Returns(Task.CompletedTask);
+
+        var renewed = await _service.CreateRefreshTokenAsync(
+            CreateAuthSession(), CreateAuthorizationContext(), clientInfo, oldToken);
+
+        Assert.Null(renewed);
+        _tokenRegistry.Verify(
+            r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, issuedAt.AddHours(8)), Times.Once);
     }
 
     /// <summary>

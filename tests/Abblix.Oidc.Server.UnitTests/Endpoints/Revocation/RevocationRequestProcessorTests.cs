@@ -9,6 +9,7 @@
 using System;
 using System.Threading.Tasks;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Revocation;
 using Abblix.Oidc.Server.Endpoints.Revocation.Interfaces;
 using Abblix.Oidc.Server.Features.Storages;
@@ -112,6 +113,30 @@ public class RevocationRequestProcessorTests
         Assert.Equal(request.TokenTypeHint, revoked.TokenTypeHint);
         Assert.Equal(now, revoked.RevokedAt);
         _tokenRegistry.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// The grant of a refresh token is ended before the token itself, so a request repeated after a failure between
+    /// the two, which finds the token revoked, leaves no grant behind.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_ForARefreshToken_EndsItsGrantFirst()
+    {
+        var token = CreateValidToken();
+        token.Header.Type = JwtTypes.RefreshToken;
+        token.Payload.GrantId = "grant";
+        _tokenRegistry
+            .Setup(r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, token.Payload.ExpiresAt!.Value))
+            .Returns(Task.CompletedTask);
+        _tokenRegistry
+            .Setup(r => r.SetStatusAsync(token.Payload.JwtId!, It.IsAny<JsonWebTokenStatus>(), It.IsAny<DateTimeOffset>()))
+            .ThrowsAsync(new TimeoutException());
+
+        await Assert.ThrowsAsync<TimeoutException>(
+            () => _processor.ProcessAsync(CreateValidRevocationRequest(CreateRevocationRequest(), token)));
+
+        _tokenRegistry.Verify(
+            r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, token.Payload.ExpiresAt!.Value), Times.Once);
     }
 
     /// <summary>

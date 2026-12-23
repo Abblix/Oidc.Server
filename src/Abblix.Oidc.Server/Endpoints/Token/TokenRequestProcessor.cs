@@ -12,6 +12,7 @@ using Abblix.Utils;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens;
 
@@ -20,7 +21,8 @@ namespace Abblix.Oidc.Server.Endpoints.Token;
 
 /// <summary>
 /// Default <see cref="ITokenRequestProcessor"/>: always issues an access token (RFC 6749 §5.1),
-/// adds a refresh token when <c>offline_access</c> is in the granted scope (OIDC Core 1.0 §11),
+/// adds a refresh token when <c>offline_access</c> is in the granted scope (OIDC Core 1.0 section 11) and the client is
+/// allowed offline access, or for a presented refresh token that rotates,
 /// and adds an ID token when <c>openid</c> is in scope (OIDC Core 1.0 §3.1.3.3, with <c>at_hash</c>
 /// computed from the issued access token).
 /// </summary>
@@ -54,7 +56,9 @@ public class TokenRequestProcessor(
 		var clientInfo = request.ClientInfo;
 		clientInfo.CheckClientLicense();
 
-		var authContext = tokenContextEvaluator.EvaluateAuthorizationContext(request);
+		var authContext = OfflineAccessIgnoredUnlessAllowed(
+			clientInfo,
+			tokenContextEvaluator.EvaluateAuthorizationContext(request));
 
 		// RFC 6749 §5.2/§6 and RFC 8707 §2.2: a token request may only narrow what the grant carries,
 		// never reach for scopes or resources it never held. The evaluator intersects requested with
@@ -65,7 +69,7 @@ public class TokenRequestProcessor(
 		{
 			return new OidcError(
 				ErrorCodes.InvalidScope,
-				"The requested scope exceeds the scope granted by the resource owner.");
+				"None of the requested scopes is both covered by the grant and allowed to this client.");
 		}
 
 		if (request.Resources is { Length: > 0 }
@@ -126,7 +130,24 @@ public class TokenRequestProcessor(
 			grantType != GrantTypes.ClientCredentials &&
 			grantType != GrantTypes.TokenExchange;
 
-		if (mayIssueDerivedTokens && authContext.Scope.HasFlag(Scopes.OfflineAccess))
+		var presentedRefreshToken =
+			request.AuthorizedGrant is RefreshTokenAuthorizedGrant { RefreshToken: var refreshToken }
+				? refreshToken
+				: null;
+
+		// A token that rotates (RFC 9700 sections 2.2.2 and 4.14.2) is renewed, and so spent, for any scope the request
+		// names. The successor keeps the scope of the presented token (RFC 6749 section 6).
+		var issuesRefreshToken =
+			mayIssueDerivedTokens &&
+			(authContext.Scope.HasFlag(Scopes.OfflineAccess) ||
+			 (presentedRefreshToken is not null && refreshTokenService.Rotates(presentedRefreshToken, clientInfo)));
+
+		// Renewing spends the presented token, so that comes once every other token of the response is issued, and a
+		// request that failed to issue one is served when repeated
+		if (presentedRefreshToken is not null)
+			await AddIdentityTokenAsync();
+
+		if (issuesRefreshToken)
 		{
 			var refreshContext = request.AuthorizedGrant.Context with
 			{
@@ -155,13 +176,27 @@ public class TokenRequestProcessor(
 				request.AuthorizedGrant.AuthSession,
 				refreshContext,
 				clientInfo,
-				request.AuthorizedGrant is RefreshTokenAuthorizedGrant { RefreshToken: var refreshToken }
-					? refreshToken
-					: null);
+				presentedRefreshToken);
+
+			// A token that rotates is served once: a request that did not renew it hands over nothing it issued
+			if (response.RefreshToken is null &&
+			    presentedRefreshToken is not null &&
+			    refreshTokenService.Rotates(presentedRefreshToken, clientInfo))
+			{
+				return new OidcError(ErrorCodes.InvalidGrant, "The refresh token can no longer be renewed");
+			}
 		}
 
-		if (mayIssueDerivedTokens && authContext.Scope.HasFlag(Scopes.OpenId))
+		if (presentedRefreshToken is null)
+			await AddIdentityTokenAsync();
+
+		return response;
+
+		async Task AddIdentityTokenAsync()
 		{
+			if (!mayIssueDerivedTokens || !authContext.Scope.HasFlag(Scopes.OpenId))
+				return;
+
 			// The bindings exist only when the caller says it IS the push path. The mode could be read
 			// off clientInfo instead, and is not, so that this method does not have to know CIBA's
 			// delivery rules to serve every other grant type - see PushDeliveryBindings.
@@ -182,7 +217,19 @@ public class TokenRequestProcessor(
 				accessToken.EncodedJwt,
 				pushBindings);
 		}
+	}
 
-		return response;
+	/// <summary>
+	/// The context without <c>offline_access</c> for a client not allowed offline access, whichever grant brought it:
+	/// a grant taking its scope from the token request has no authorization request in front of it to refuse the scope.
+	/// </summary>
+	private static AuthorizationContext OfflineAccessIgnoredUnlessAllowed(
+		ClientInfo clientInfo,
+		AuthorizationContext authContext)
+	{
+		if (clientInfo.OfflineAccessAllowed == true || !authContext.Scope.HasFlag(Scopes.OfflineAccess))
+			return authContext;
+
+		return authContext with { Scope = [.. authContext.Scope.Where(scope => scope != Scopes.OfflineAccess)] };
 	}
 }

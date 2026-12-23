@@ -7,8 +7,10 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 
@@ -25,11 +27,29 @@ namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 /// <param name="tokenRegistry">The token registry used to check token status.</param>
 /// <param name="cutoffChecker">Decides whether a revocation cutoff reaches this token.</param>
 /// <param name="innerValidator">The inner validator for initial token validation.</param>
+/// <param name="clientInfoProvider">Finds the client of a replayed refresh token, whose lifetimes say how long its
+/// grant stays revoked; without it the grant is revoked until the replayed token expires.</param>
+[method: ActivatorUtilitiesConstructor]
 public class TokenStatusValidatorDecorator(
 	ITokenRegistry tokenRegistry,
 	IRevocationCutoffChecker cutoffChecker,
-	IJsonWebTokenValidator innerValidator) : IJsonWebTokenValidator
+	IJsonWebTokenValidator innerValidator,
+	IClientInfoProvider? clientInfoProvider) : IJsonWebTokenValidator
 {
+	/// <summary>
+	/// Creates a validator that revokes the grant of a replayed refresh token until that token expires.
+	/// </summary>
+	/// <param name="tokenRegistry">The token registry used to check token status.</param>
+	/// <param name="cutoffChecker">Decides whether a revocation cutoff reaches this token.</param>
+	/// <param name="innerValidator">The inner validator for initial token validation.</param>
+	public TokenStatusValidatorDecorator(
+		ITokenRegistry tokenRegistry,
+		IRevocationCutoffChecker cutoffChecker,
+		IJsonWebTokenValidator innerValidator)
+		: this(tokenRegistry, cutoffChecker, innerValidator, clientInfoProvider: null)
+	{
+	}
+
 	/// <summary>
 	/// Forwards the set of JWS signing algorithms accepted by the inner validator (RFC 7518 §3.1
 	/// names such as <c>RS256</c>, <c>PS256</c>, <c>ES256</c>); revocation checking does not
@@ -99,8 +119,7 @@ public class TokenStatusValidatorDecorator(
 				case JsonWebTokenStatus.Used:
 					// Replay of a superseded (rotated) token. We cannot tell an attacker from a lagging client,
 					// so revoke the whole grant family; the active token dies with it on its next use.
-					if (grantId is not null && token.Payload.ExpiresAt is { } grantExpiresAt)
-						await tokenRegistry.SetStatusAsync(grantId, JsonWebTokenStatus.Revoked, grantExpiresAt);
+					await tokenRegistry.RevokeGrantAsync(token.Payload, await TokenClientAsync(token.Payload));
 
 					return new JwtValidationError(JwtError.TokenAlreadyUsed, "Token was already used");
 
@@ -119,4 +138,12 @@ public class TokenStatusValidatorDecorator(
 
 		return result;
 	}
+
+	/// <summary>
+	/// The client the token was issued to, or null where it names none or none is found.
+	/// </summary>
+	private async Task<ClientInfo?> TokenClientAsync(JsonWebTokenPayload payload)
+		=> clientInfoProvider is not null && payload is { GrantId: not null, ClientId: { } clientId }
+			? await clientInfoProvider.TryFindClientAsync(clientId)
+			: null;
 }

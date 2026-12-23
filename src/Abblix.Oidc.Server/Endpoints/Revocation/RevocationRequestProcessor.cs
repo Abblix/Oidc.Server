@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Revocation.Interfaces;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
@@ -37,6 +38,12 @@ public class RevocationRequestProcessor(
 	public async Task<Result<TokenRevoked, OidcError>> ProcessAsync(ValidRevocationRequest request)
 	{
 		var payload = request.Token?.Payload;
+
+		// RFC 7009 section 2.1 lets revoking a refresh token revoke its grant. The grant goes first: a request repeated
+		// after a failure between the two finds the token revoked and would leave the grant
+		if (request.Token is { Header.Type: JwtTypes.RefreshToken } refreshToken)
+			await tokenRegistry.RevokeGrantAsync(refreshToken.Payload, request.ClientInfo);
+
 		if (payload is { JwtId: {} jwtId, ExpiresAt: {} expiresAt })
 			await tokenRegistry.SetStatusAsync(jwtId, JsonWebTokenStatus.Revoked, expiresAt);
 

@@ -59,6 +59,15 @@ public class AuthorizationCodeReusePreventingDecorator(
             return await processor.ProcessAsync(request);
         }
 
+        // A code a redemption already issued tokens for is reused. They are revoked while the code still names them, so
+        // a request repeated after a failure to record it finds them again
+        if (request.AuthorizedGrant.IssuedTokens is { Length: > 0 } redeemedTokens)
+        {
+            await RevokeAsync(redeemedTokens);
+            await authorizationCodeService.RemoveAuthorizationCodeAsync(code);
+            return AlreadyUsed();
+        }
+
         // Claim the code by removing it. Not atomically, whatever the store's method names suggest: the
         // extension assembles the protocol from separate Get, Set and Remove calls, and says so. This
         // happens AFTER the grant
@@ -77,24 +86,14 @@ public class AuthorizationCodeReusePreventingDecorator(
         // The refusal below is the right answer for whatever arrived, and a diagnosis for none of it.
         // Whichever of them it was, this redemption loses - reject without issuing a second set.
         if (!claim.TryGetSuccess(out var claimedGrant))
-        {
-            return new OidcError(
-                ErrorCodes.InvalidGrant,
-                "The authorization code was already used");
-        }
+            return AlreadyUsed();
 
-        // The claimed grant carries tokens from a prior successful redemption - a sequential reuse.
+        // The claimed grant carries tokens from a redemption that ended after this request read the code.
         // Revoke those tokens (OAuth 2.0 Security BCP section 4.13) and reject.
         if (claimedGrant.IssuedTokens is { Length: > 0 } issuedTokens)
         {
-            foreach (var (jwtId, expiresAt) in issuedTokens)
-            {
-                await tokenRegistry.SetStatusAsync(jwtId, JsonWebTokenStatus.Revoked, expiresAt);
-            }
-
-            return new OidcError(
-                ErrorCodes.InvalidGrant,
-                "The authorization code was already used");
+            await RevokeAsync(issuedTokens);
+            return AlreadyUsed();
         }
 
         // We won the claim - proceed with processing the request using the decorated processor.
@@ -113,6 +112,14 @@ public class AuthorizationCodeReusePreventingDecorator(
                 }
             }
 
+            // RFC 6749 section 4.1.2: through the grant, a reuse also revokes the refresh tokens renewed since. It goes
+            // first: a store refusing to record an access token expired since must not keep the grant alive
+            if (tokenResponse.RefreshToken is { Token.Payload: var refreshToken } &&
+                GrantRevocation.GrantOf(refreshToken, request.ClientInfo) is { } grant)
+            {
+                issuedTokensList.Add(grant);
+            }
+
             TryRegisterToken(tokenResponse.AccessToken.Token);
             TryRegisterToken(tokenResponse.RefreshToken?.Token);
 
@@ -127,4 +134,15 @@ public class AuthorizationCodeReusePreventingDecorator(
 
         return result;
     }
+
+    private async Task RevokeAsync(TokenInfo[] issuedTokens)
+    {
+        foreach (var (jwtId, expiresAt) in issuedTokens)
+        {
+            await tokenRegistry.SetStatusAsync(jwtId, JsonWebTokenStatus.Revoked, expiresAt);
+        }
+    }
+
+    private static OidcError AlreadyUsed()
+        => new(ErrorCodes.InvalidGrant, "The authorization code was already used");
 }
