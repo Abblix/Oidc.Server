@@ -15,10 +15,11 @@ namespace Abblix.AuthZen.Client;
 /// </para>
 /// <para>
 /// A request is checked before anything is sent, and the <see cref="ArgumentException"/> names the member. It is
-/// refused when it lacks a subject, resource or action, or their type, identifier or name; a searched entity needs
-/// only its type (sections 8.4.1 and 8.5.1). It is refused too when properties or a context are not a JSON object,
-/// or when it carries an unpaired surrogate or a repeated member name (section 11.5). In a batch each item is judged
-/// with the defaults applied (section 7.1.1).
+/// refused when it lacks a subject, resource or action, or their type, identifier or name, a blank one being
+/// missing; a searched entity needs only its type (sections 8.4.1 and 8.5.1). It is refused too when properties or a
+/// context are not a JSON object, when it names an evaluations semantic other than those of section 7.1.2.1 or a
+/// negative page limit (section 8.2.1), or when it carries an unpaired surrogate or a repeated member name (section
+/// 11.5). In a batch each item is judged with the defaults applied (section 7.1.1).
 /// </para>
 /// <para>
 /// A search returns one page. While <see cref="AuthZenPageResult.NextToken"/> is not empty, the next page is asked

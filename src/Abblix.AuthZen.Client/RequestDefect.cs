@@ -17,7 +17,9 @@ namespace Abblix.AuthZen.Client;
 /// </summary>
 internal static class RequestDefect
 {
-    public static string? Of(AccessEvaluationRequest request) => Evaluation(request, string.Empty);
+    public static string? Of(AccessEvaluationRequest request)
+        => Carried(request, string.Empty)
+            ?? Required(request.Subject, request.Resource, request.Action, string.Empty);
 
     /// <summary>Each item is judged as it will be evaluated, with the defaults applied (section 7.1.1).</summary>
     public static string? Of(AccessEvaluationsRequest request, IReadOnlyList<AccessEvaluationRequest> items)
@@ -26,7 +28,7 @@ internal static class RequestDefect
             ?? Sent(request.Resource, "resource")
             ?? Sent(request.Action, "action")
             ?? Object(request.Context, "context")
-            ?? Text(request.Options?.EvaluationsSemantic, "options.evaluations_semantic");
+            ?? Semantic(request.Options?.EvaluationsSemantic);
 
         return defaults ?? items.Select((item, index) => OfItem(request, item, $"evaluations[{index}]"))
             .FirstOrDefault(defect => defect is not null);
@@ -60,30 +62,31 @@ internal static class RequestDefect
             ?? Identified(request.Subject, "subject")
             ?? Identified(request.Resource, "resource");
 
+    // The item's own members are what it adds to the request, so only they are inspected; what it lacks is judged
+    // on the members it is evaluated with.
     private static string? OfItem(AccessEvaluationsRequest request, AccessEvaluationRequest? item, string at)
     {
         if (item is null)
             return Defect(at, "is null");
 
-        return Evaluation(
-            new AccessEvaluationRequest
-            {
-                Subject = item.Subject ?? request.Subject,
-                Resource = item.Resource ?? request.Resource,
-                Action = item.Action ?? request.Action,
-                Context = item.Context ?? request.Context,
-            },
-            $"{at}.");
+        return Carried(item, $"{at}.")
+            ?? Required(
+                item.Subject ?? request.Subject,
+                item.Resource ?? request.Resource,
+                item.Action ?? request.Action,
+                $"{at}.");
     }
 
-    private static string? Evaluation(AccessEvaluationRequest request, string at)
+    private static string? Carried(AccessEvaluationRequest request, string at)
         => Sent(request.Subject, $"{at}subject")
             ?? Sent(request.Resource, $"{at}resource")
             ?? Sent(request.Action, $"{at}action")
-            ?? Object(request.Context, $"{at}context")
-            ?? Identified(request.Subject, $"{at}subject")
-            ?? Identified(request.Resource, $"{at}resource")
-            ?? Named(request.Action, $"{at}action");
+            ?? Object(request.Context, $"{at}context");
+
+    private static string? Required(AuthZenEntity? subject, AuthZenEntity? resource, AuthZenAction? action, string at)
+        => Identified(subject, $"{at}subject")
+            ?? Identified(resource, $"{at}resource")
+            ?? Named(action, $"{at}action");
 
     // The searched entity: its type alone is required, and an identifier is ignored (sections 8.4.1 and 8.5.1).
     private static string? Typed(AuthZenEntity? entity, string member)
@@ -91,11 +94,11 @@ internal static class RequestDefect
         if (entity is null)
             return Defect(member, "is required");
 
-        return string.IsNullOrEmpty(entity.Type) ? Defect($"{member}.type", "is required") : null;
+        return string.IsNullOrWhiteSpace(entity.Type) ? Defect($"{member}.type", "is required") : null;
     }
 
     private static string? Identified(AuthZenEntity? entity, string member)
-        => Typed(entity, member) ?? (string.IsNullOrEmpty(entity!.Id) ? Defect($"{member}.id", "is required") : null);
+        => Typed(entity, member) ?? (string.IsNullOrWhiteSpace(entity!.Id) ? Defect($"{member}.id", "is required") : null);
 
     private static string? Named(AuthZenAction? action, string member)
     {
@@ -114,7 +117,22 @@ internal static class RequestDefect
         => Text(action?.Name, $"{member}.name") ?? Object(action?.Properties, $"{member}.properties");
 
     private static string? Sent(AuthZenPage? page)
-        => Text(page?.Token, "page.token") ?? Object(page?.Properties, "page.properties");
+    {
+        if (page?.Limit < 0)
+            return Defect("page.limit", "must not be negative");
+
+        return Text(page?.Token, "page.token") ?? Object(page?.Properties, "page.properties");
+    }
+
+    // Section 7.1.2.1 names exactly these: a decision point ignoring another one would answer every item.
+    private static string? Semantic(string? semantic)
+        => semantic is null or AuthZenSemantics.ExecuteAll or AuthZenSemantics.DenyOnFirstDeny
+            or AuthZenSemantics.PermitOnFirstPermit
+            ? null
+            : Defect(
+                "options.evaluations_semantic",
+                $"must be one of {AuthZenSemantics.ExecuteAll}, {AuthZenSemantics.DenyOnFirstDeny} or "
+                + AuthZenSemantics.PermitOnFirstPermit);
 
     // The serializer replaces an unpaired surrogate with U+FFFD, so another value would be asked about.
     private static string? Text(string? value, string member)

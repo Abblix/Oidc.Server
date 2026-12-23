@@ -68,6 +68,33 @@ public sealed class AuthZenClientRequestCheckTests
         ["action search: no subject"] = ("subject", Actions(new() { Resource = Document })),
         ["action search: no resource id"] = ("resource.id", Actions(new() { Subject = User, Resource = new() { Type = "document" } })),
 
+        ["evaluation: blank subject type"] = ("subject.type", Evaluate(Complete with { Subject = User with { Type = " " } })),
+        ["evaluation: blank resource id"] = ("resource.id", Evaluate(Complete with { Resource = Document with { Id = "\t" } })),
+        ["resource search: blank searched type"] = ("resource.type", Resources(new()
+        {
+            Subject = User, Action = Read, Resource = new() { Type = "  " },
+        })),
+        ["batch semantic misspelt"] = ("options.evaluations_semantic", Batch(new()
+        {
+            Evaluations = [Complete], Options = new() { EvaluationsSemantic = "deny_on_first_denial" },
+        })),
+        ["batch semantic empty"] = ("options.evaluations_semantic", Batch(new()
+        {
+            Evaluations = [Complete], Options = new() { EvaluationsSemantic = "" },
+        })),
+        ["subject search: negative limit"] = ("page.limit", Subjects(new()
+        {
+            Subject = new() { Type = "user" }, Action = Read, Resource = Document, Page = new() { Limit = -1 },
+        })),
+        ["resource search: negative limit"] = ("page.limit", Resources(new()
+        {
+            Subject = User, Action = Read, Resource = new() { Type = "document" }, Page = new() { Limit = -1 },
+        })),
+        ["action search: negative limit"] = ("page.limit", Actions(new()
+        {
+            Subject = User, Resource = Document, Page = new() { Limit = int.MinValue },
+        })),
+
         ["context is a number"] = ("context", Evaluate(Complete with { Context = Parse("5") })),
         ["context is null"] = ("context", Evaluate(Complete with { Context = Parse("null") })),
         ["context is undefined"] = ("context", Evaluate(Complete with { Context = default(JsonElement) })),
@@ -177,6 +204,18 @@ public sealed class AuthZenClientRequestCheckTests
         var body = Assert.Single(server.Received).Body;
         Assert.Contains("1e400", body, StringComparison.Ordinal);
         Assert.Contains("\"nothing\":null", body, StringComparison.Ordinal);
+    }
+
+    // A limit of zero asks for none (section 8.2.1), which a decision point can answer.
+    [Fact]
+    public async Task ZeroLimit_IsSent()
+    {
+        var server = new ScriptedDecisionPoint().Answers("""{"results": []}""");
+
+        await server.Client().SearchActionsAsync(
+            new() { Subject = User, Resource = Document, Page = new() { Limit = 0 } }, cancellationToken: Cancellation);
+
+        Assert.Contains("\"limit\":0", Assert.Single(server.Received).Body, StringComparison.Ordinal);
     }
 
     private static Func<IAuthZenClient, Task> Evaluate(AccessEvaluationRequest request)
