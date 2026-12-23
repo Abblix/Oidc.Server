@@ -151,6 +151,7 @@ public class AuthorizationCodeReusePreventingDecoratorTests
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         _tokenRegistry.Verify(r => r.SetStatusAsync(TestTenant.Matched, "access-jti", JsonWebTokenStatus.Revoked, expiresAt), Times.Once);
         _tokenRegistry.Verify(r => r.SetStatusAsync(TestTenant.Matched, "refresh-jti", JsonWebTokenStatus.Revoked, expiresAt), Times.Once);
+        _codeService.Verify(s => s.RemoveAuthorizationCodeAsync(TestTenant.Matched, Code), Times.Once);
         _inner.Verify(p => p.ProcessAsync(TestTenant.Matched, It.IsAny<ValidTokenRequest>()), Times.Never);
     }
 

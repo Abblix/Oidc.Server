@@ -80,9 +80,12 @@ public class AuthorizationCodeReusePreventingDecorator(
 
         // A code a redemption already issued tokens for is reused, whatever else the request would be answered with,
         // so it is refused and what was issued is revoked before anything else is decided
-        if (request.AuthorizedGrant.IssuedTokens is { Length: > 0 })
+        if (request.AuthorizedGrant is { IssuedTokens: { Length: > 0 } issuedTokens, GrantId: var grantId })
         {
-            return await ClaimAsync(tenant, code, request.ClientInfo) ?? AlreadyUsed();
+            // Revoked while the code still names it, so the next reuse completes a revocation the store failed
+            await RevokeAsync(tenant, issuedTokens, grantId, request.ClientInfo);
+            await authorizationCodeService.RemoveAuthorizationCodeAsync(tenant, code);
+            return AlreadyUsed();
         }
 
         // The code is claimed only once tokens are issued, so a refusal leaves it for a corrected request; issuing
@@ -145,7 +148,7 @@ public class AuthorizationCodeReusePreventingDecorator(
             return AlreadyUsed();
         }
 
-        // The claimed grant carries tokens from a prior successful redemption - a sequential reuse
+        // The claimed grant carries tokens a redemption recorded after this request read the code
         if (claimedGrant.IssuedTokens is { Length: > 0 } issuedTokens)
         {
             await RevokeAsync(tenant, issuedTokens, claimedGrant.GrantId, client);
