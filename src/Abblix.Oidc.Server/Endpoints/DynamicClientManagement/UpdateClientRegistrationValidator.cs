@@ -10,7 +10,6 @@ using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 
@@ -40,7 +39,7 @@ public class UpdateClientRegistrationValidator(
 
 		// Found here rather than by a step, since a host may run steps of its own in place of the built-in ones
 		if (clientInfoProvider != null && request.ClientId.HasValue())
-			context.StoredClient = await clientInfoProvider.TryFindClientAsync(request.ClientId).WithLicenseCheck();
+			context.StoredClient = await clientInfoProvider.TryFindClientAsync(request.ClientId);
 
 		var error = await validator.ValidateAsync(context);
 		if (error != null)
