@@ -14,6 +14,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
+using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Features.TokenExchange;
@@ -109,6 +110,9 @@ public sealed class JwtSubjectTokenResolver(
             AuthorizationDetails: authorizationDetails)
         {
             Act = act,
+            IdentityProvider = ClientCredentialsSession.IsClientItself(jwt.Payload.IdentityProvider, subject, jwt.Payload)
+                ? ClientCredentialsSession.IdentityProvider
+                : jwt.Payload.IdentityProvider,
 
             // Origin tracking for the confused-deputy guard. Access and refresh tokens name their
             // client in the client_id claim, but an id_token carries no such claim -- it identifies

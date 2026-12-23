@@ -89,6 +89,30 @@ public class TokenExchangeGrantHandlerTests
         Assert.Equal(ClientId, grant.Context.ClientId);
     }
 
+    /// <summary>
+    /// The exchanged token names the sign-in the subject_token came from, and its issuer where it states none.
+    /// </summary>
+    [Theory]
+    [InlineData("local", "https://issuer", "local")]
+    [InlineData(null, "https://issuer", "https://issuer")]
+    [InlineData(null, null, "self")]
+    public async Task SubjectTokenIdentityProvider_CarriedIntoTheSession(
+        string? identityProvider, string? issuer, string expected)
+    {
+        var ctx = new SubjectTokenContext(
+            Subject: TestSubject, Issuer: issuer, Scope: null, AuthorizationDetails: null)
+            { OriginalClientId = ClientId, IdentityProvider = identityProvider };
+        var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, ctx);
+
+        var result = await handler.AuthorizeAsync(
+            ExchangeRequest(TokenExchangeTokenTypes.AccessToken),
+            ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.Equal(expected, grant.AuthSession.IdentityProvider);
+    }
+
     [Fact]
     public async Task SubjectTokenAuthorizationDetails_ForwardedToContext_ByteExact()
     {

@@ -9,11 +9,13 @@
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Endpoints.UserInfo.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
+using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using static Abblix.Oidc.Server.Model.UserInfoRequest;
@@ -126,7 +128,29 @@ public class UserInfoRequestValidator(
 		// A pairwise subject that does not open for this client (a foreign-sector or pre-change token) comes back as
 		// an error rather than faulting, so it surfaces as a normal invalid_token rejection.
 		return (await accessTokenService.AuthenticateByAccessTokenAsync(token, clientInfo))
-			.MapSuccess(grant => new ValidUserInfoRequest(userInfoRequest, grant.AuthSession, grant.Context, clientInfo));
+			.Bind(grant => Authorize(userInfoRequest, token, grant, clientInfo));
+	}
+
+	/// <summary>
+	/// Admits the grant the token opened to the UserInfo endpoint, which "returns Claims about the authenticated
+	/// End-User" (OpenID Connect Core 1.0 section 5.3), so a token issued to the client itself is refused.
+	/// </summary>
+	private static Result<ValidUserInfoRequest, OidcError> Authorize(
+		UserInfoRequest userInfoRequest,
+		JsonWebToken token,
+		AuthorizedGrant grant,
+		ClientInfo clientInfo)
+	{
+		var session = grant.AuthSession;
+
+		if (ClientCredentialsSession.IsClientItself(session.IdentityProvider, session.Subject, token.Payload))
+		{
+			return new OidcError(
+				ErrorCodes.InvalidToken,
+				"The access token was issued to the client itself and names no end user");
+		}
+
+		return new ValidUserInfoRequest(userInfoRequest, session, grant.Context, clientInfo);
 	}
 
 	/// <summary>

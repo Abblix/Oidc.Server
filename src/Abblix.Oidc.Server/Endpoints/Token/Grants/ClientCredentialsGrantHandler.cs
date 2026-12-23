@@ -75,7 +75,7 @@ public class ClientCredentialsGrantHandler(
 			Subject: clientInfo.ClientId,
 			SessionId: sessionIdGenerator.GenerateSessionId(),
 			AuthenticationTime: timeProvider.GetUtcNow(),
-			IdentityProvider: GrantTypes.ClientCredentials)
+			IdentityProvider: ClientCredentialsSession.IdentityProvider)
 		{
 			AffectedClientIds = { clientInfo.ClientId }
 		};
