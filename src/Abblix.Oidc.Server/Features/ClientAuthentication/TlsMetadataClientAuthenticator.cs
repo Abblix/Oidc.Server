@@ -11,22 +11,32 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Features.ClientAuthentication;
 
 /// <summary>
-/// RFC 8705 tls_client_auth authenticator. Matches presented client certificate against
-/// client metadata: subject DN and/or Subject Alternative Name entries.
+/// RFC 8705 tls_client_auth authenticator. Validates the presented client certificate's chain against the certificate
+/// authorities the host lists, then matches it against client metadata: subject DN and/or Subject Alternative Name
+/// entries.
 /// </summary>
+/// <param name="logger">Records why a certificate authenticates no client.</param>
+/// <param name="clientInfoProvider">Looks up the client the request names.</param>
+/// <param name="options">Lists the certificate authorities trusted for this method; without them no client is
+/// authenticated.</param>
+/// <param name="clock">The time the certificate chain's validity periods are judged at.</param>
 public partial class TlsMetadataClientAuthenticator(
     ILogger<TlsMetadataClientAuthenticator> logger,
-    IClientInfoProvider clientInfoProvider) : IClientAuthenticator
+    IClientInfoProvider clientInfoProvider,
+    IOptions<OidcOptions>? options = null,
+    TimeProvider? clock = null) : IClientAuthenticator
 {
     /// <summary>
     /// OID for Subject Alternative Name extension (RFC 5280 section 4.2.1.6).
@@ -37,12 +47,13 @@ public partial class TlsMetadataClientAuthenticator(
     /// Gets the collection of client authentication methods supported by this authenticator.
     /// </summary>
     /// <value>
-    /// A collection containing <see cref="ClientAuthenticationMethods.TlsClientAuth"/>.
+    /// A collection containing <see cref="ClientAuthenticationMethods.TlsClientAuth"/>, or an empty one while the host
+    /// lists no certificate authority to validate a client certificate against.
     /// </value>
     public IEnumerable<string> ClientAuthenticationMethodsSupported
-    {
-        get { yield return ClientAuthenticationMethods.TlsClientAuth; }
-    }
+        => Authorities.Count > 0 ? [ClientAuthenticationMethods.TlsClientAuth] : [];
+
+    private IReadOnlyCollection<string> Authorities => options?.Value.TlsClientAuthCertificateAuthorities ?? [];
 
     /// <summary>
     /// Attempts to authenticate a client using mutual TLS with metadata-based certificate validation.
@@ -59,8 +70,9 @@ public partial class TlsMetadataClientAuthenticator(
     /// 1. Verifying a client certificate is present
     /// 2. Looking up client configuration by client_id
     /// 3. Checking the client uses tls_client_auth method
-    /// 4. Validating certificate Subject DN (if configured)
-    /// 5. Validating certificate SAN entries (if configured)
+    /// 4. Validating the certificate chain against the listed certificate authorities
+    /// 5. Validating certificate Subject DN (if configured)
+    /// 6. Validating certificate SAN entries (if configured)
     /// </remarks>
     public async Task<ClientInfo?> TryAuthenticateClientAsync(ClientRequest request)
     {
@@ -79,17 +91,25 @@ public partial class TlsMetadataClientAuthenticator(
         if (client.TokenEndpointAuthMethod != ClientAuthenticationMethods.TlsClientAuth)
             return null;
 
-        var options = client.TlsClientAuth;
-        if (options == null)
+        var metadata = client.TlsClientAuth;
+        if (metadata == null)
         {
             LogNoTlsMetadataConfigured(clientId);
             return null;
         }
 
-        if (!MatchSubjectDn(options.SubjectDn, certificate))
+        // With no authority listed no chain has an anchor to end at, so every certificate is refused here
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
+        if (TlsClientAuthCertificateAuthorities.WhyNotChained(Authorities, certificate, now) is { } whyNot)
+        {
+            LogChainNotValidated(clientId, whyNot);
+            return null;
+        }
+
+        if (!MatchSubjectDn(metadata.SubjectDn, certificate))
             return null;
 
-        if (!MatchSans(options, certificate))
+        if (!MatchSans(metadata, certificate))
             return null;
 
         LogAuthenticated(clientId);

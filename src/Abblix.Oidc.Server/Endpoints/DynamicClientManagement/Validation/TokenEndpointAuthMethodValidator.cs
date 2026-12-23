@@ -7,9 +7,11 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
 using Abblix.Utils;
+using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 
@@ -18,7 +20,11 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 /// server announces in <c>token_endpoint_auth_methods_supported</c> on its discovery document.
 /// </summary>
 /// <param name="clientAuthenticator">Source of supported client authentication methods.</param>
-public class TokenEndpointAuthMethodValidator(IClientAuthenticator clientAuthenticator) : SyncClientRegistrationContextValidator
+/// <param name="options">Tells a refused <c>tls_client_auth</c> from a method the server does not know, by the
+/// certificate authorities it lists.</param>
+public class TokenEndpointAuthMethodValidator(
+    IClientAuthenticator clientAuthenticator,
+    IOptions<OidcOptions>? options = null) : SyncClientRegistrationContextValidator
 {
     /// <summary>
     /// Validates the token endpoint authentication method specified in the client registration request.
@@ -37,9 +43,16 @@ public class TokenEndpointAuthMethodValidator(IClientAuthenticator clientAuthent
             !clientAuthenticator.ClientAuthenticationMethodsSupported.Contains(
                 request.TokenEndpointAuthMethod, StringComparer.Ordinal))
         {
+            var reason = request.TokenEndpointAuthMethod == ClientAuthenticationMethods.TlsClientAuth &&
+                         options?.Value.TlsClientAuthCertificateAuthorities.Count == 0
+                ? $": the server lists no certificate authority in {nameof(OidcOptions)}." +
+                  $"{nameof(OidcOptions.TlsClientAuthCertificateAuthorities)}, as base64-encoded DER certificates, " +
+                  "to validate a client certificate against"
+                : null;
+
             return new OidcError(
                 ErrorCodes.InvalidRequest,
-                $"The specified token endpoint authentication method '{request.TokenEndpointAuthMethod}' is not supported");
+                $"The specified token endpoint authentication method '{request.TokenEndpointAuthMethod}' is not supported{reason}");
         }
 
         return null;

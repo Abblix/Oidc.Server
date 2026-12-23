@@ -7,10 +7,12 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Threading.Tasks;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
 using Abblix.Oidc.Server.Model;
+using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
@@ -319,5 +321,36 @@ public class TokenEndpointAuthMethodValidatorTests
         // Assert
         Assert.NotNull(result);
         Assert.Contains("unsupported_method", result.ErrorDescription);
+    }
+
+    /// <summary>
+    /// Verifies the refusal names the certificate authorities setting only where filling it would serve the method.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.TlsClientAuth, false, true)]
+    [InlineData(ClientAuthenticationMethods.TlsClientAuth, true, false)]
+    [InlineData("unsupported_method", false, false)]
+    public async Task ValidateAsync_WithUnsupportedMethod_ShouldNameTheSettingThatServesIt(
+        string method, bool listsAuthority, bool namesSetting)
+    {
+        // Arrange
+        _clientAuthenticator
+            .Setup(a => a.ClientAuthenticationMethodsSupported)
+            .Returns([ClientAuthenticationMethods.None]);
+
+        var options = Options.Create(new OidcOptions
+        {
+            TlsClientAuthCertificateAuthorities = listsAuthority ? ["authority"] : [],
+        });
+
+        // Act
+        var result = await new TokenEndpointAuthMethodValidator(_clientAuthenticator.Object, options)
+            .ValidateAsync(CreateContext(method));
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
+        Assert.Equal(
+            namesSetting, result.ErrorDescription.Contains(nameof(OidcOptions.TlsClientAuthCertificateAuthorities)));
     }
 }

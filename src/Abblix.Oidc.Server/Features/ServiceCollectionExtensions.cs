@@ -96,6 +96,11 @@ public static class ServiceCollectionExtensions
             ServiceDescriptor.Singleton<IClientAuthenticator, TlsMetadataClientAuthenticator>()
         ]);
 
+        // Refuse a list of tls_client_auth certificate authorities that no client certificate could chain to,
+        // instead of failing on the first certificate a client presents.
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, TlsClientAuthCertificateAuthoritiesValidator>());
+
         // JWT assertion authenticators (client_secret_jwt / private_key_jwt) record assertion jti
         // values in the replay cache; called defensively so deployments that never call AddDPoP
         // or enable JWT Bearer still resolve the dependency.

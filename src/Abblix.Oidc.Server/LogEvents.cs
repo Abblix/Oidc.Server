@@ -275,6 +275,7 @@ internal static class LogEvents
 
             public const int NoTlsMetadataConfigured = Base + 1;
             public const int Authenticated = Base + 2;
+            public const int ChainNotValidated = Base + 3;
         }
 
         /// <summary>

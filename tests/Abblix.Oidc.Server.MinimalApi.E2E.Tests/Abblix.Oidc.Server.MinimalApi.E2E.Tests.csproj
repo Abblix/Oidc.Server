@@ -34,6 +34,7 @@
     <Compile Include="..\Abblix.Oidc.Server.E2E.Tests\**\*.cs"
              Exclude="..\Abblix.Oidc.Server.E2E.Tests\TestFactory.cs;..\Abblix.Oidc.Server.E2E.Tests\bin\**;..\Abblix.Oidc.Server.E2E.Tests\obj\**"
              Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../Shared/TestCertificateAuthority.cs" Link="Shared/TestCertificateAuthority.cs" />
   </ItemGroup>
 
   <ItemGroup>
