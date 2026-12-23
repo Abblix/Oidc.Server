@@ -2,9 +2,10 @@ name: OIDF conformance
 
 # Runs the OpenID Foundation conformance plans the library is certified against, and the FAPI 2.0, FAPI 1.0 Advanced
 # and FAPI-CIBA plans, on the suite's newest numbered release, against the conformance test host on each transport
-# adapter, Minimal API and MVC; all four runs gate a release alike: the release workflow (release.yml) calls
-# it as its conformance job, which its release-tag job and both publishes need, so before the tag is checked, and for a
-# pre-release created, before any package is published and before the GitHub release. The four run at once, each on a runner of its own.
+# adapter, Minimal API and MVC, and the AuthZEN 1.0 plans for a policy decision point against the AuthZEN host; all
+# these runs gate a release alike: the release workflow (release.yml) calls it as its conformance job, which its
+# release-tag job and both publishes need, so before the tag is checked, and for a pre-release created, before any
+# package is published and before the GitHub release. They run at once, each on a runner of its own.
 # A stable release's signed tag is pushed by hand before the workflow starts, so a failed run leaves that
 # tag in place. A pull request touching the run itself runs it too, and it can be started by hand.
 on:
@@ -15,6 +16,8 @@ on:
       - 'tests/Abblix.Oidc.Server.Conformance.TestHost/**'
       - 'tests/Abblix.Oidc.Server.MinimalApi.Conformance.TestHost/**'
       - 'tests/Abblix.Oidc.Server.Mvc.Conformance.TestHost/**'
+      - 'tests/Abblix.AuthZen.Conformance.TestHost/**'
+      - 'tests/Shared/SelfSignedServerCertificate.cs'
       - '.github/workflows/conformance.yml'
   workflow_dispatch:
   workflow_call:
@@ -185,3 +188,84 @@ jobs:
           retention-days: 1
           if-no-files-found: warn
         timeout-minutes: 3
+
+  authzen:
+    name: OIDF AuthZEN plans
+    # GitHub-hosted for the reason the certified plans' job gives
+    runs-on: ubuntu-latest
+    # A developer machine with the images already pulled took 3m28s for the whole run; a hosted runner pulls them first.
+    # Both ceilings leave room for that and are to be set from the first hosted runs
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        id: harden
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+        timeout-minutes: 3
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        with:
+          # MinVer reads the latest tag and the commit height, so the host's build needs the full history
+          fetch-depth: 0
+          persist-credentials: false
+        timeout-minutes: 3
+
+      - name: Setup .NET
+        id: dotnet
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+        timeout-minutes: 3
+
+      # Writes the verdict of every plan, and every module that did not pass, to the run summary
+      - name: Run the AuthZEN plans
+        id: plans
+        shell: pwsh
+        env:
+          RESULTS: ${{ runner.temp }}/conformance-authzen-results
+        run: ./conformance/run.ps1 -Target AuthZen -ResultsPath $env:RESULTS
+        timeout-minutes: 10
+
+      # A step stopped at its ceiling may not finish its finally block, so the host's container may still be there
+      # holding its log; what the script already saved is kept
+      - name: Collect what a stopped run left
+        if: failure()
+        shell: pwsh
+        env:
+          RESULTS: ${{ runner.temp }}/conformance-authzen-results
+        run: |
+          New-Item -ItemType Directory -Force $env:RESULTS | Out-Null
+          $log = Join-Path $env:RESULTS 'host.log'
+          if ((docker ps -aq --filter 'name=^oidc-host$') -and -not (Test-Path -LiteralPath $log)) {
+            docker logs oidc-host *> $log
+          }
+        timeout-minutes: 3
+
+      - name: Upload the evidence of the run
+        id: upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance-authzen-results
+          path: ${{ runner.temp }}/conformance-authzen-results
+          retention-days: 1
+          if-no-files-found: warn
+        timeout-minutes: 3
+
+      # A step skipped by its condition counts as success, so a skip of any step that has to run fails the job
+      - name: Require every step to have run
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          OUTCOMES: >-
+            ${{ steps.harden.conclusion }} ${{ steps.checkout.conclusion }} ${{ steps.dotnet.conclusion }}
+            ${{ steps.plans.conclusion }} ${{ steps.upload.conclusion }}
+        run: |
+          case " $OUTCOMES " in
+            *" skipped "*) echo "::error::A step of the AuthZEN run was skipped, so the run proves nothing: $OUTCOMES. Read the first failed step above and re-run the job."; exit 1 ;;
+          esac
+        timeout-minutes: 1

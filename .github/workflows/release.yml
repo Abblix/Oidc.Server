@@ -139,9 +139,9 @@ jobs:
         timeout-minutes: 3
     timeout-minutes: 5
 
-  # The OpenID Foundation conformance plans, the certified OpenID Connect ones and the FAPI and FAPI-CIBA ones, run
-  # against the release commit's own conformance host on each transport adapter, four jobs at once. release-tag
-  # needs this job, which succeeds only when all four do, before it checks the tag, and for a pre-release creates
+  # The OpenID Foundation conformance plans, the certified OpenID Connect ones and the FAPI and FAPI-CIBA ones on each
+  # transport adapter, and the AuthZEN ones, run against the release commit's own conformance hosts, a job each, at
+  # once. release-tag needs this job, which succeeds only when they all do, before it checks the tag, and for a pre-release creates
   # it, and so before any package is published or the GitHub release created; a stable release's tag is pushed
   # by hand before this workflow starts, so a failed run leaves that tag in place. The called workflow is this commit's
   # copy, so it needs no pin, and it is passed no secret: it holds none and reads the repository only, which the
