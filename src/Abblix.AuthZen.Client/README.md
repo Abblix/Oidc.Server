@@ -64,8 +64,9 @@ The client keeps nothing of a call, so one instance serves all of them and can b
 
 A request is checked before anything leaves the application, and an `ArgumentException` names the member:
 
-- a subject, resource or action that is missing, or lacks its `type`, `id` or `name`; a searched entity needs only its `type` (sections 8.4.1 and 8.5.1), and in a batch each item is judged with the defaults applied (section 7.1.1);
+- a subject, resource or action that is missing, or lacks its `type`, `id` or `name`, a blank one being missing; a searched entity needs only its `type` (sections 8.4.1 and 8.5.1), and in a batch each item is judged with the defaults applied (section 7.1.1);
 - `context`, `properties` or `page.properties` that are not a JSON object (sections 5 and 8.2.1);
+- an `evaluations_semantic` other than the three of section 7.1.2.1, or a negative `page.limit` (section 8.2.1);
 - a string with an unpaired surrogate, or a `context` or `properties` with a member name repeated, which would not arrive as written (section 11.5).
 
 `context` and `properties` are otherwise sent as given, `null` values included (section 5.1.1 allows them). The client does not look at numbers, so put a large or exact one, such as a 64-bit identifier or a money amount, in a string (section 11.5).
@@ -158,7 +159,7 @@ A named client is resolved by its name only; `AddAuthZenClient` with a name adds
 | `PolicyDecisionPoint` | none | The identifier whose metadata names the endpoints; set this or `Endpoints` |
 | `Endpoints` | none | Fixed addresses, for a client that reads no metadata; `AuthZenEndpoints.AtDefaultPaths` gives the default paths |
 | `SignedMetadata` | none | The issuer and keys you trust for signed metadata; unsigned metadata is then refused unless you set `Required` to `false` |
-| `MetadataLifetime` | one hour | How long metadata is reused when the response says nothing about its freshness; `Cache-Control`, `Age`, and `Expires` without `max-age`, decide otherwise, up to a year |
+| `MetadataLifetime` | one hour | How long metadata is reused when the response says nothing about its freshness; `max-age`, or without it `Expires`, each less `Age`, decides otherwise, up to a year, and `no-store` and `no-cache` forbid reuse |
 | `Timeout` | ten seconds | The deadline of one call; reading the metadata has as long again. A credential passed with the call is obtained outside it. It cannot be turned off, and stops a little under fifty days |
 | `AllowHttp` | `false` | Admits addresses without TLS, for a network that secures them by other means |
 
@@ -176,7 +177,8 @@ What your own message handlers throw reaches the caller, except an `HttpRequestE
 - Metadata that does not exist, or cannot be read, gives `AuthZenUndiscovered`; the default paths are not tried in its place. Set `Endpoints` for a decision point that publishes none.
 - A page object without `next_token` is `AuthZenMalformed`, because section 8.2.2 requires it, although figure 19 of section 8.2.3, which is not normative, shows one. Read as the last page, it would pass off a part of the results as all of them.
 - A batch answer that goes on past the item where the asked semantic stops is `AuthZenMalformed`, so a decision point that evaluates everything and ignores `deny_on_first_deny` or `permit_on_first_permit` is refused rather than trusted.
-- With `SignedMetadata` and `Required` left on, only the values the signature covers are used, and they must name this decision point in `policy_decision_point`, which section 9.1.3 does not ask of the signed metadata.
+- With `SignedMetadata` and `Required` left on, only the values the signature covers are used.
+- Whenever `SignedMetadata` is set, signed metadata must name this decision point in `policy_decision_point`, which section 9.1.3 does not ask of it.
 - Without `SignedMetadata`, a signature on the metadata is not read. With it, a signature that does not verify is refused, and so is metadata that carries none, unless `Required` is `false`.
 
 ## License
