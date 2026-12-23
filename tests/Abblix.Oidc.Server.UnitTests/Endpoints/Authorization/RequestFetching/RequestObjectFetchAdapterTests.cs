@@ -98,6 +98,21 @@ public class RequestObjectFetchAdapterTests
     }
 
     /// <summary>
+    /// A stored request had its object applied when it arrived, so the object is not read again.
+    /// </summary>
+    [Fact]
+    public async Task FetchAsync_StoredRequest_IsReturnedAsStored()
+    {
+        var stored = CreateRequest() with { PushedRequestUri = new Uri(RequestUrn.Prefix + "stored") };
+
+        var result = await _adapter.FetchAsync(stored);
+
+        Assert.True(result.TryGetSuccess(out var request));
+        Assert.Same(stored, request);
+        _requestObjectFetcher.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
     /// A prompt inside the object is held to the values the query is held to; an empty one asks for nothing.
     /// </summary>
     [Theory]

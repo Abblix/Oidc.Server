@@ -29,6 +29,9 @@ public abstract class RequestObjectTestBase(TestFactory factory) : TestBase(fact
         .AddJsonWebTokens()
         .BuildServiceProvider();
 
+    /// <summary>How long a signed request object is valid.</summary>
+    protected static readonly TimeSpan RequestObjectLifetime = TimeSpan.FromMinutes(1);
+
     /// <summary>A client registered with the key its request object is signed with.</summary>
     protected sealed record SignedRequest(string ClientId, string ClientSecret, string RequestObject);
 
@@ -89,7 +92,7 @@ public abstract class RequestObjectTestBase(TestFactory factory) : TestBase(fact
                 Issuer = clientId,
                 Audiences = [discovery.Issuer.OriginalString],
                 IssuedAt = now,
-                ExpiresAt = now.AddMinutes(5),
+                ExpiresAt = now + RequestObjectLifetime,
             },
         };
         token.Payload.Json[AuthorizationRequest.Parameters.ClientId] = clientId;

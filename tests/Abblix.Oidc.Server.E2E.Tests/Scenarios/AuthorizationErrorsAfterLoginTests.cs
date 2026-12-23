@@ -56,16 +56,47 @@ public class AuthorizationErrorsAfterLoginTests(TestFactory factory) : RequestOb
         var login = await RedirectOfAsync(
             server.Client, discovery, await SendAsync(server, discovery, transport, parameters));
 
-        Assert.True(login.AbsolutePath == LoginPath, $"sent to {login}");
+        AssertErrorAtTheClient(await LogInAndReturnAsync(server, discovery, login), parameters);
+    }
 
-        server.EndUser.SignedInAs("alice");
-        var stored = System.Web.HttpUtility.ParseQueryString(login.Query)[AuthorizationRequest.Parameters.RequestUri]!;
-        var answer = await RedirectOfAsync(server.Client, discovery, new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.RequestUri] = stored,
-        });
+    /// <summary>
+    /// A request object is judged when the request arrives, not again when the login page sends the request back.
+    /// </summary>
+    [Fact]
+    public async Task An_error_reaches_the_client_after_a_login_outlasting_the_request_object()
+    {
+        await using var server = new Server(Factory);
+        var discovery = await FetchDiscoveryAsync(server.Client);
+        var parameters = ErroneousParameters();
 
-        AssertErrorAtTheClient(answer, parameters);
+        var login = await RedirectOfAsync(
+            server.Client, discovery, await SendAsync(server, discovery, Transport.RequestObject, parameters));
+        server.Clock.Advance(RequestObjectLifetime + TimeSpan.FromMinutes(6));
+
+        AssertErrorAtTheClient(await LogInAndReturnAsync(server, discovery, login), parameters);
+    }
+
+    /// <summary>
+    /// The value a check refuses comes back from storage as it was sent, so the same check refuses it again.
+    /// </summary>
+    [Theory]
+    [InlineData(AuthorizationRequest.Parameters.Resource, "orders-api", ErrorCodes.InvalidTarget)]
+    [InlineData(
+        AuthorizationRequest.Parameters.Claims, """{"id_token":{"sub":{"values":["alice",null]}}}""",
+        ErrorCodes.InvalidRequest)]
+    public async Task A_refused_value_is_refused_the_same_way_once_the_end_user_has_logged_in(
+        string name, string value, string error)
+    {
+        await using var server = new Server(Factory);
+        var discovery = await FetchDiscoveryAsync(server.Client);
+        var parameters = CodeRequestParameters();
+        parameters[name] = value;
+
+        var login = await RedirectOfAsync(
+            server.Client, discovery, await SendAsync(server, discovery, Transport.Query, parameters));
+
+        AssertErrorAtTheClient(
+            await LogInAndReturnAsync(server, discovery, login), parameters, error);
     }
 
     [Theory]
@@ -101,11 +132,25 @@ public class AuthorizationErrorsAfterLoginTests(TestFactory factory) : RequestOb
     private static Dictionary<string, string> ErroneousParameters()
         => new(CodeRequestParameters()) { [AuthorizationRequest.Parameters.Scope] = $"{Scopes.OpenId} {UnknownScope}" };
 
-    private static void AssertErrorAtTheClient(Uri answer, Dictionary<string, string> parameters)
+    /// <summary>Signs the end user in at the login page, which sends the stored request back.</summary>
+    private static Task<Uri> LogInAndReturnAsync(Server server, DiscoveryDocument discovery, Uri login)
+    {
+        Assert.True(login.AbsolutePath == LoginPath, $"sent to {login}");
+
+        server.EndUser.SignedInAs("alice");
+        var stored = System.Web.HttpUtility.ParseQueryString(login.Query)[AuthorizationRequest.Parameters.RequestUri]!;
+        return RedirectOfAsync(server.Client, discovery, new Dictionary<string, string>
+        {
+            [AuthorizationRequest.Parameters.RequestUri] = stored,
+        });
+    }
+
+    private static void AssertErrorAtTheClient(
+        Uri answer, Dictionary<string, string> parameters, string error = ErrorCodes.InvalidScope)
     {
         Assert.StartsWith(TestConstants.RedirectUri, answer.OriginalString);
         var query = System.Web.HttpUtility.ParseQueryString(answer.Query);
-        Assert.Equal(ErrorCodes.InvalidScope, query[ResponseParameters.Error]);
+        Assert.Equal(error, query[ResponseParameters.Error]);
         Assert.Equal(parameters[AuthorizationRequest.Parameters.State], query[ResponseParameters.State]);
     }
 
@@ -162,6 +207,7 @@ public class AuthorizationErrorsAfterLoginTests(TestFactory factory) : RequestOb
             {
                 services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(EndUser));
                 services.Replace(ServiceDescriptor.Singleton<ISecureHttpFetcher>(HostedRequests));
+                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
             }));
             Client = _host.CreateClient(new WebApplicationFactoryClientOptions
             {
@@ -171,10 +217,21 @@ public class AuthorizationErrorsAfterLoginTests(TestFactory factory) : RequestOb
         }
 
         public HttpClient Client { get; }
+        public ShiftedClock Clock { get; } = new();
         public MutableAuthSessionService EndUser { get; } = new(TimeProvider.System);
         public HostedContent HostedRequests { get; } = new();
 
         public ValueTask DisposeAsync() => _host.DisposeAsync();
+    }
+
+    /// <summary>The system clock, moved forward by the test.</summary>
+    private sealed class ShiftedClock : TimeProvider
+    {
+        private TimeSpan _shift;
+
+        public void Advance(TimeSpan by) => _shift += by;
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + _shift;
     }
 
     /// <summary>Stands for the relying party's site that hosts the request object.</summary>

@@ -41,6 +41,10 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
     public async Task<Result<AuthorizationRequest, AuthorizationRequestValidationError>> FetchAsync(
         AuthorizationRequest request)
     {
+        // A stored request already had its object applied; reading it again would refuse an object expired meanwhile.
+        if (request.PushedRequestUri is not null)
+            return request;
+
         var fetchResult = await requestObjectFetcher.FetchAsync(
             request, request.Request, client => client.RequestObjectSigningAlgorithm);
 
