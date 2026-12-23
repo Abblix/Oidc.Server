@@ -47,10 +47,11 @@ public sealed class JwtSubjectTokenResolver(
     /// rule would wrongly reject a resource-scoped access token presented for exchange. The token's
     /// binding to the requesting client is enforced separately by the confused-deputy guard in
     /// <see cref="Endpoints.Token.Grants.TokenExchangeGrantHandler"/>, so here we validate signature,
-    /// issuer and lifetime but deliberately drop the audience constraint.
+    /// issuer and lifetime but deliberately drop the audience constraint. RFC 9068 section 2.2 and OpenID Connect
+    /// Core section 2 require <c>exp</c> of an access token and an ID token.
     /// </summary>
     private const ValidationOptions SubjectTokenValidation =
-        ValidationOptions.Default & ~ValidationOptions.RequireValidAudience;
+        (ValidationOptions.Default & ~ValidationOptions.RequireValidAudience) | ValidationOptions.RequireExpirationTime;
 
     /// <inheritdoc/>
     public async Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
@@ -61,6 +62,13 @@ public sealed class JwtSubjectTokenResolver(
         if (!validation.TryGetSuccess(out var jwt))
         {
             return new OidcError(ErrorCodes.InvalidRequest, "The subject_token is invalid or has expired.");
+        }
+
+        if (!JwtTypes.IsPermitted(jwt.Header.Type, JsonWebTokenTypes.AccessToken))
+        {
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                $"subject_token has typ '{jwt.Header.Type}', which is not a kind of token this type exchanges.");
         }
 
         var subject = jwt.Payload.Subject;
@@ -123,8 +131,8 @@ public sealed class JwtSubjectTokenResolver(
             // stays null, i.e. its origin is genuinely undeterminable.
             OriginalClientId = originalClientId,
 
-            // typ header for cross-type confusion check (e.g. id+jwt presented as access_token).
-            JwtTokenType = jwt.Header.Type,
+            // An ID token carries no typ, and the grant handler reads null as a token that is not a JWT
+            JwtTokenType = jwt.Header.Type ?? JsonWebTokenTypes.Jwt,
         };
     }
 

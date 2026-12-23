@@ -406,8 +406,8 @@ public class TokenExchangeGrantHandler(
         // typ header expected per URI (JWT-based subject types only):
         //   access_token  -> at+jwt
         //   refresh_token -> the refresh class this server issues
-        //   id_token      -> nothing to expect: an ID token carries no type of its own
-        //   jwt           -> any typ acceptable (generic JWT URI)
+        //   id_token      -> none, or one naming no other kind of token
+        //   jwt           -> what its resolver accepts (generic JWT URI)
         // Resolvers for non-JWT formats leave JwtTokenType null; this check is a no-op for them.
         var expectedTyp = requestedTypeUri switch
         {
@@ -422,6 +422,13 @@ public class TokenExchangeGrantHandler(
             return new OidcError(
                 ErrorCodes.InvalidRequest,
                 $"subject_token has typ '{actualTyp}' but was presented under '{requestedTypeUri}' (expected typ '{expectedTyp}').");
+        }
+
+        if (requestedTypeUri == TokenExchangeTokenTypes.IdToken && !JwtTypes.IsPermitted(token.JwtTokenType))
+        {
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                $"subject_token has typ '{token.JwtTokenType}' but was presented under '{requestedTypeUri}'.");
         }
 
         return null;

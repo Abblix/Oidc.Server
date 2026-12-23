@@ -1123,13 +1123,17 @@ public class JwtBearerGrantHandlerTests
 	}
 
 	/// <summary>
-	/// Verifies that when AllowedTokenTypes is empty, no type restriction is enforced.
+	/// With no types listed, an absent, generic or unfamiliar type is accepted, and one naming another kind of token
+	/// is not.
 	/// </summary>
 	[Theory]
-	[InlineData("JWT")]
-	[InlineData("at+jwt")]
-	[InlineData(null)]
-	public async Task TokenTypeValidation_WhenNotConfigured_ShouldAcceptAny(string? tokenType)
+	[InlineData("JWT", true)]
+	[InlineData("custom+jwt", true)]
+	[InlineData(null, true)]
+	[InlineData(JsonWebTokenTypes.AccessToken, false)]
+	[InlineData(JsonWebTokenTypes.LogoutToken, false)]
+	[InlineData(JwtTypes.RefreshToken, false)]
+	public async Task TokenTypeValidation_WhenNotConfigured_RefusesOtherKindsOfToken(string? tokenType, bool accepted)
 	{
 		// Arrange
 		var (handler, mocks) = CreateHandler(allowedTokenTypes: []);
@@ -1148,8 +1152,10 @@ public class JwtBearerGrantHandlerTests
 		var result = await handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
 
 		// Assert
-		Assert.True(result.TryGetSuccess(out var grant));
-		Assert.Equal(Subject, grant.AuthSession.Subject);
+		Assert.Equal(accepted, result.TryGetSuccess(out var grant));
+		Assert.Equal(accepted ? Subject : null, grant?.AuthSession.Subject);
+		if (result.TryGetFailure(out var error))
+			Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
 	}
 
 	#endregion

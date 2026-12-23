@@ -263,15 +263,22 @@ public partial class JwtBearerGrantHandler(
 	}
 
 	/// <summary>
-	/// Validates the JWT token type header against allowed types if configured.
+	/// Validates the JWT token type header against the allowed types, or, where none are configured, against the
+	/// other kinds of token this server names.
 	/// </summary>
 	private Result<ValidationContext, OidcError> ValidateTokenType(ValidationContext ctx, ClientInfo clientInfo)
 	{
 		var options = issuerProvider.Options;
-		if (options.AllowedTokenTypes is not { Length: > 0 } allowedTypes)
-			return ctx;
-
 		var tokenType = ctx.Jwt.Header.Type;
+		if (options.AllowedTokenTypes is not { Length: > 0 } allowedTypes)
+		{
+			if (JwtTypes.IsPermitted(tokenType))
+				return ctx;
+
+			LogTokenOfAnotherKind(tokenType, clientInfo.ClientId, ctx.Issuer);
+			return new OidcError(ErrorCodes.InvalidGrant, "The JWT assertion has an unsupported token type");
+		}
+
 		if (allowedTypes.Contains(tokenType, StringComparer.OrdinalIgnoreCase))
 			return ctx;
 

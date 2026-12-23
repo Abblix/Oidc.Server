@@ -89,6 +89,12 @@ public partial class RevocationRequestValidator(
 		return result.Match(
 			token =>
 			{
+				if (JwtTypes.RefuseIntrospectionOf(token) is { } refusal)
+				{
+					LogTokenValidationFailed(refusal);
+					return ValidRevocationRequest.InvalidToken(revocationRequest);
+				}
+
 				// If the token was issued to a different client, log a warning and return an invalid token result.
 				if (token is { Payload.ClientId: {} clientId } && clientId != clientInfo.ClientId)
 				{

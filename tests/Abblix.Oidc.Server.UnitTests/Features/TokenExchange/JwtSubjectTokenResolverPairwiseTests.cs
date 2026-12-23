@@ -36,7 +36,7 @@ public class JwtSubjectTokenResolverPairwiseTests
 
     // RFC 8693 subject tokens are validated with the audience constraint dropped (signature, issuer, lifetime only).
     private const ValidationOptions SubjectTokenValidation =
-        ValidationOptions.Default & ~ValidationOptions.RequireValidAudience;
+        (ValidationOptions.Default & ~ValidationOptions.RequireValidAudience) | ValidationOptions.RequireExpirationTime;
 
     private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = new(MockBehavior.Strict);
     private readonly Mock<IClientInfoProvider> _clientInfoProvider = new(MockBehavior.Strict);

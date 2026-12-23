@@ -65,8 +65,9 @@ public sealed record SubjectTokenContext(
     /// For JWT-formatted subject_tokens, the value of the JWS <c>typ</c> header (e.g. <c>at+jwt</c>,
     /// <c>id+jwt</c>, <c>rt+jwt</c>). The grant handler uses this to detect cross-type confusion --
     /// a JWT minted as an id_token presented under <c>subject_token_type=access_token</c> is
-    /// rejected even though both pass signature validation. <c>null</c> when the subject_token is
-    /// not a JWT or the typ header was absent.
+    /// rejected even though both pass signature validation. A resolver reports a JWT without the header as
+    /// <see cref="Abblix.Jwt.JsonWebTokenTypes.Jwt"/>. <c>null</c> means the subject_token is not a JWT, and no
+    /// type is checked.
     /// </summary>
     public string? JwtTokenType { get; init; }
 }

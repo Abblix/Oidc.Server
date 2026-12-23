@@ -63,7 +63,7 @@ public class RevocationRequestValidatorTests
 
     private static JsonWebToken CreateValidJsonWebToken(string clientId = TestConstants.DefaultClientId)
     {
-        var token = new JsonWebToken();
+        var token = new JsonWebToken { Header = { Type = JsonWebTokenTypes.AccessToken } };
         token.Payload.ClientId = clientId;
         token.Payload.JwtId = "jwt_id_123";
         return token;
@@ -402,5 +402,35 @@ public class RevocationRequestValidatorTests
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.NotNull(validRequest.Token);
         Assert.Equal(clientInfo.ClientId, validRequest.Token.Payload.ClientId);
+    }
+
+    /// <summary>
+    /// The endpoint takes the typed tokens of its protocol; an ID token carries no type, or the generic one.
+    /// </summary>
+    [Theory]
+    [InlineData(JsonWebTokenTypes.AccessToken, true)]
+    [InlineData("application/at+jwt", true)]
+    [InlineData(JwtTypes.RefreshToken, true)]
+    [InlineData(JwtTypes.RegistrationAccessToken, true)]
+    [InlineData(JwtTypes.InitialAccessToken, true)]
+    [InlineData(null, false)]
+    [InlineData(JsonWebTokenTypes.Jwt, false)]
+    [InlineData(JsonWebTokenTypes.LogoutToken, false)]
+    [InlineData(JsonWebTokenTypes.TokenIntrospection, false)]
+    public async Task ValidateAsync_TakesTheTokensOfItsProtocol(string? tokenType, bool taken)
+    {
+        var token = CreateValidJsonWebToken();
+        token.Header.Type = tokenType;
+        _clientAuthenticator
+            .Setup(a => a.TryAuthenticateClientAsync(It.IsAny<ClientRequest>()))
+            .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId));
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(token);
+
+        var result = await _validator.ValidateAsync(CreateRevocationRequest(), CreateClientRequest());
+
+        Assert.True(result.TryGetSuccess(out var validRequest));
+        Assert.Equal(taken ? token : null, validRequest.Token);
     }
 }
