@@ -345,6 +345,10 @@ internal sealed class DecisionPointChecks(HttpClient http, string identifier)
             $$$"""{{{{Alice}}}, "action": {}, {{{First}}}}""",
             $$$"""{{{{Alice}}}, {{{Read}}}, "resource": {"id": "1"}}""",
             $$$"""{{{{Alice}}}, {{{Read}}}, "resource": {"type": "document"}}""",
+            // One rule for the three: blank is missing.
+            $$$"""{"subject": {"type": " ", "id": "alice@example.com"}, {{{Read}}}, {{{First}}}}""",
+            $$$"""{"subject": {"type": "user", "id": " "}, {{{Read}}}, {{{First}}}}""",
+            $$$"""{{{{Alice}}}, "action": {"name": " "}, {{{First}}}}""",
             $$$"""{"Subject": {"type": "user", "id": "alice@example.com"}, {{{Read}}}, {{{First}}}}""",
         })
         {
@@ -355,6 +359,7 @@ internal sealed class DecisionPointChecks(HttpClient http, string identifier)
         await RefusedAsync(SubjectSearch, $$$"""{"subject": {}, {{{Read}}}, {{{First}}}}""");
         await RefusedAsync(SubjectSearch, $$$"""{"subject": {"type": "user"}, {{{First}}}}""");
         await RefusedAsync(ResourceSearch, $$$"""{{{{Alice}}}, {{{Read}}}, "resource": {}}""");
+        await RefusedAsync(ResourceSearch, $$$"""{{{{Alice}}}, {{{Read}}}, "resource": {"type": " "}}""");
         await RefusedAsync(ActionSearch, $"{{{Alice}}}");
     }
 

@@ -20,7 +20,7 @@ namespace Abblix.AuthZen.Server;
 /// Every refusal here is a 400 with an error message string, the transport binding's shape for a
 /// request that omits a required attribute (sections 10.1.1 and 10.1.2). What a present value MEANS -
 /// whether this subject type is known, whether this resource exists - is not decided here: that is the
-/// decision point's, through <see cref="IPolicyDecisionPoint.ScreenAsync"/>.
+/// decision point's, through the screening of whichever interface is asked.
 /// </remarks>
 internal static class AuthZenBinding
 {
@@ -243,7 +243,7 @@ internal static class AuthZenBinding
         refusal = entity switch
         {
             null => BadRequest($"'{key}' is required."),
-            { Type: null or "" } => BadRequest($"'{key}.type' is required."),
+            { Type: var type } when string.IsNullOrWhiteSpace(type) => BadRequest($"'{key}.type' is required."),
             _ => null,
         };
 
@@ -265,8 +265,8 @@ internal static class AuthZenBinding
         refusal = entity switch
         {
             null => BadRequest($"'{key}' is required."),
-            { Type: null or "" } => BadRequest($"'{key}.type' is required."),
-            { Id: null or "" } => BadRequest($"'{key}.id' is required."),
+            { Type: var type } when string.IsNullOrWhiteSpace(type) => BadRequest($"'{key}.type' is required."),
+            { Id: var id } when string.IsNullOrWhiteSpace(id) => BadRequest($"'{key}.id' is required."),
             _ => null,
         };
 
