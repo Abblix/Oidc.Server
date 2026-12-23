@@ -14,6 +14,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
+using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Endpoints.Introspection;
@@ -71,6 +72,13 @@ public class IntrospectionRequestProcessor(
 		if (request.Token.Payload.ClientId != request.ClientInfo.ClientId)
 		{
 			payload = WithoutPrivateClaims(payload, request.ClientInfo);
+
+			// RFC 9700 section 4.15.1: a resource server tells a token issued to the client itself from one issued
+			// for an end user, whose identity provider stays private
+			if (ClientCredentialsSession.IsClientItself(request.Token.Payload.IdentityProvider))
+			{
+				payload[JwtClaimTypes.IdentityProvider] = ClientCredentialsSession.IdentityProvider;
+			}
 
 			var pseudonym = await PseudonymForCallerAsync(request);
 			if (pseudonym != null)
