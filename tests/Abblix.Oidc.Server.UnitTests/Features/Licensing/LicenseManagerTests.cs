@@ -321,7 +321,7 @@ public class LicenseManagerTests
     /// <remarks>
     /// One of the three dimensions the record names, and the one nothing measured: deleting its whole
     /// block left every row green. It matters more than the client count, because the issuer limit is
-    /// what the free tier is made of - a deployment past it is refused every issuer it has seen.
+    /// what the free tier is made of.
     /// </remarks>
     [Fact]
     public void A_renewal_with_a_lower_issuer_limit_is_announced()
@@ -1221,8 +1221,7 @@ public class LicenseManagerTests
     /// </summary>
     /// <remarks>
     /// The ordinary shape of a deployment, and the one an operator alerts on: without this record the
-    /// server falls back to the free tier in silence, and the fallback is not graceful - a deployment
-    /// serving more than one issuer starts refusing every issuer it has seen.
+    /// server falls back to the free tier, which allows one issuer, in silence.
     ///
     /// Deliberately not the two-license arrangement that also reaches the record. That one enters through
     /// the grace-period search and exercises a path a single-license installation never takes, so a test

@@ -176,8 +176,7 @@ public partial class LicenseManager
         // severity, so the operator who filters out the noise has filtered out the signal.
         //
         // With nothing in force the message is exactly true: the server is on the free tier, which allows
-        // one issuer, and a deployment serving more than one then refuses every issuer it has seen,
-        // including the first, until it restarts under a valid license.
+        // one issuer.
         ReportNextNarrowing(utcNow);
 
         if (result is null && expired is not null)
