@@ -196,9 +196,9 @@ jobs:
     name: OIDF AuthZEN plans
     # GitHub-hosted for the reason the certified plans' job gives
     runs-on: ubuntu-latest
-    # A developer machine with the images already pulled took 3m28s for the whole run; a hosted runner pulls them first.
-    # Both ceilings leave room for that and are to be set from the first hosted runs
-    timeout-minutes: 12
+    # A hosted runner took 1m54s for the plans, the images pulled, and 2m10s for the job. Both ceilings leave room for a
+    # slow pull
+    timeout-minutes: 8
     permissions:
       contents: read
     steps:
@@ -231,7 +231,7 @@ jobs:
         env:
           RESULTS: ${{ runner.temp }}/conformance-authzen-results
         run: ./conformance/run.ps1 -Target AuthZen -ResultsPath $env:RESULTS
-        timeout-minutes: 10
+        timeout-minutes: 6
 
       # A step stopped at its ceiling may not finish its finally block, so the host's container may still be there
       # holding its log; what the script already saved is kept

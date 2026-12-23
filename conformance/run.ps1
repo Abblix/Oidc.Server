@@ -565,8 +565,7 @@ function Select-UnfinishedModules {
 }
 
 function Format-RunSummary {
-    # The run as Markdown: how many modules of each plan ended with each verdict, and every one that did not pass. A plan
-    # listed with no module ran none
+    # The run as Markdown: how many modules of each plan ended with each verdict, and every one that did not pass
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Modules,
@@ -1084,9 +1083,11 @@ finally {
         Write-Step "Left running: the suite at $SuiteUrl and the host as $HostContainer; stop them with"
         $stopSuite = if ($ComposeFile) { "; docker compose -f `"$ComposeFile`" -p $ProjectName down" } else { '' }
         Write-Host "  docker rm -f $HostContainer$stopSuite"
-        # The password was made for this run only, so the one copy left is in the host's environment
-        Write-Host "Signing in by hand takes the conformance user's password, which this prints:"
-        Write-Host "  docker exec $HostContainer printenv Conformance__UserPassword"
+        if ($DrivesBrowser) {
+            # The password was made for this run only, so the one copy left is in the host's environment
+            Write-Host "Signing in by hand takes the conformance user's password, which this prints:"
+            Write-Host "  docker exec $HostContainer printenv Conformance__UserPassword"
+        }
     }
     else {
         Write-Step ($Hosted ? 'Removing the browser driver' : 'Removing the host and the suite')
