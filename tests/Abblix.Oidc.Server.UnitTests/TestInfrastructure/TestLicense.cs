@@ -81,9 +81,18 @@ internal static class TestLicense
 
         checker.GetField("_knownClientIds", Statics)!.SetValue(null, null);
         checker.GetField("_knownIssuers", Statics)!.SetValue(null, null);
+        ClearLicenses();
+    }
+
+    /// <summary>
+    /// Takes every license off the checker, leaving what it has counted.
+    /// </summary>
+    internal static void ClearLicenses()
+    {
+        const BindingFlags Statics = BindingFlags.NonPublic | BindingFlags.Static;
 
         // The manager itself is readonly, so its contents are emptied rather than the instance replaced.
-        var manager = checker.GetField("LicenseManager", Statics)!.GetValue(null)!;
+        var manager = typeof(LicenseChecker).GetField("LicenseManager", Statics)!.GetValue(null)!;
         var managerType = manager.GetType();
         const BindingFlags Instances = BindingFlags.NonPublic | BindingFlags.Instance;
 

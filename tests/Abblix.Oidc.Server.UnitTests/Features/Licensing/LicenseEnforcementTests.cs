@@ -8,6 +8,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
@@ -87,6 +90,105 @@ public sealed class LicenseEnforcementTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// The issuer beyond the count is the one refused, and an issuer served within the limit keeps being served.
+    /// </summary>
+    [Fact]
+    public void An_issuer_within_the_licensed_count_is_still_served_after_one_beyond_it_asked()
+    {
+        ArrangeLicenceThatCountsIssuers();
+        Assert.Equal(TestLicense.Issuer, LicenseChecker.CheckIssuer(TestLicense.Issuer));
+
+        Assert.Throws<InvalidOperationException>(() => LicenseChecker.CheckIssuer(UnlicensedIssuer));
+
+        Assert.Equal(TestLicense.Issuer, LicenseChecker.CheckIssuer(TestLicense.Issuer));
+    }
+
+    /// <summary>
+    /// A license narrowing under the issuers already served leaves the deployment beyond its terms, and every issuer
+    /// is refused, the ones counted before included.
+    /// </summary>
+    [Fact]
+    public void Issuers_served_under_a_license_that_narrows_beneath_them_are_all_refused()
+    {
+        ArrangeLicenceThatCountsIssuers(issuerLimit: 2);
+        Assert.Equal(TestLicense.Issuer, LicenseChecker.CheckIssuer(TestLicense.Issuer));
+        Assert.Equal(UnlicensedIssuer, LicenseChecker.CheckIssuer(UnlicensedIssuer));
+
+        TestLicense.ClearLicenses();
+        LicenseChecker.AddLicense(LicenceThatCountsIssuers(issuerLimit: 1));
+
+        Assert.Throws<InvalidOperationException>(() => LicenseChecker.CheckIssuer(TestLicense.Issuer));
+        Assert.Throws<InvalidOperationException>(() => LicenseChecker.CheckIssuer(UnlicensedIssuer));
+    }
+
+    /// <summary>
+    /// Issuers asking at once for the last place under the limit take it one at a time, so exactly one is served.
+    /// </summary>
+    [Fact]
+    public async Task Issuers_asking_at_once_for_the_last_place_are_served_one()
+    {
+        for (var round = 0; round < ConcurrentRounds; round++)
+        {
+            ArrangeLicenceThatCountsIssuers();
+
+            var served = await AskAtOnceAsync(8, index =>
+            {
+                try
+                {
+                    LicenseChecker.CheckIssuer($"https://issuer-{index}.example.com");
+                    return true;
+                }
+                catch (InvalidOperationException)
+                {
+                    return false;
+                }
+            });
+
+            Assert.Equal(1, served);
+        }
+    }
+
+    /// <summary>
+    /// Clients arriving together as the first ones are all counted, so the next one finds the margin already spent.
+    /// </summary>
+    [Fact]
+    public async Task Clients_arriving_together_as_the_first_ones_are_all_counted()
+    {
+        for (var round = 0; round < ConcurrentRounds; round++)
+        {
+            TestLicense.ClearChecker();
+            LicenseChecker.AddLicense(new License
+            {
+                ClientLimit = 2,
+                NotBefore = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero),
+                ExpiresAt = new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            });
+
+            var served = await AskAtOnceAsync(
+                3, index => new ClientInfo($"client-{index}").CheckClientLicense() is not null);
+
+            Assert.Equal(3, served);
+            Assert.Null(new ClientInfo("one-client-too-many").CheckClientLicense());
+        }
+    }
+
+    private const int ConcurrentRounds = 200;
+
+    /// <summary>
+    /// Runs <paramref name="ask"/> on that many threads released together, and answers how many were served.
+    /// </summary>
+    private static async Task<int> AskAtOnceAsync(int asking, Func<int, bool> ask)
+    {
+        using var start = new Barrier(asking);
+        var answers = await Task.WhenAll(Enumerable.Range(0, asking).Select(index => Task.Run(() =>
+        {
+            start.SignalAndWait(TestContext.Current.CancellationToken);
+            return ask(index);
+        })));
+        return answers.Count(served => served);
+    }
+
     [Fact]
     public void A_client_is_accepted_while_the_licence_sets_no_client_limit()
     {
@@ -147,7 +249,7 @@ public sealed class LicenseEnforcementTests : IDisposable
         Assert.Equal(LogEvents.Licensing.LicenseChecker.IssuerLimitExceeded, record.EventId.Id);
         Assert.Equal(LogLevel.Error, record.Level);
 
-        // The message carries what an operator needs to act: which issuers were counted against the limit.
+        // The message carries what an operator needs to act: which issuers hold the places and which one was refused.
         Assert.Contains(UnlicensedIssuer, record.Message, StringComparison.Ordinal);
         Assert.Contains(TestLicense.Issuer, record.Message, StringComparison.Ordinal);
     }
@@ -176,16 +278,18 @@ public sealed class LicenseEnforcementTests : IDisposable
     /// The period is stated as fixed instants rather than read from the clock: the checker reads the clock
     /// itself and cannot be driven from here, so the licence is simply made wide enough to cover any run.
     /// </remarks>
-    private static void ArrangeLicenceThatCountsIssuers()
+    private static void ArrangeLicenceThatCountsIssuers(int issuerLimit = 1)
     {
         TestLicense.ClearChecker();
-        LicenseChecker.AddLicense(new License
-        {
-            IssuerLimit = 1,
-            NotBefore = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero),
-            ExpiresAt = new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero),
-        });
+        LicenseChecker.AddLicense(LicenceThatCountsIssuers(issuerLimit));
     }
+
+    private static License LicenceThatCountsIssuers(int issuerLimit) => new()
+    {
+        IssuerLimit = issuerLimit,
+        NotBefore = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero),
+        ExpiresAt = new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero),
+    };
 
     [Fact]
     public void An_installation_running_before_a_licence_is_supplied_still_serves_every_client()
