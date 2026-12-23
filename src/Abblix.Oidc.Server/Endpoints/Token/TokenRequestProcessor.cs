@@ -21,8 +21,8 @@ namespace Abblix.Oidc.Server.Endpoints.Token;
 
 /// <summary>
 /// Default <see cref="ITokenRequestProcessor"/>: always issues an access token (RFC 6749 §5.1),
-/// adds a refresh token when <c>offline_access</c> is in the granted scope (OIDC Core 1.0 §11) and the client is
-/// allowed offline access,
+/// adds a refresh token when <c>offline_access</c> is in the granted scope (OIDC Core 1.0 section 11) and the client is
+/// allowed offline access, or for a presented refresh token that rotates,
 /// and adds an ID token when <c>openid</c> is in scope (OIDC Core 1.0 §3.1.3.3, with <c>at_hash</c>
 /// computed from the issued access token).
 /// </summary>
@@ -130,7 +130,19 @@ public class TokenRequestProcessor(
 			grantType != GrantTypes.ClientCredentials &&
 			grantType != GrantTypes.TokenExchange;
 
-		if (mayIssueDerivedTokens && authContext.Scope.HasFlag(Scopes.OfflineAccess))
+		var presentedRefreshToken =
+			request.AuthorizedGrant is RefreshTokenAuthorizedGrant { RefreshToken: var refreshToken }
+				? refreshToken
+				: null;
+
+		// A token that rotates (RFC 9700 sections 2.2.2 and 4.14.2) is renewed, and so spent, for any scope the request
+		// names. The successor keeps the scope of the presented token (RFC 6749 section 6).
+		var issuesRefreshToken =
+			mayIssueDerivedTokens &&
+			(authContext.Scope.HasFlag(Scopes.OfflineAccess) ||
+			 (presentedRefreshToken is not null && refreshTokenService.Rotates(presentedRefreshToken, clientInfo)));
+
+		if (issuesRefreshToken)
 		{
 			var refreshContext = request.AuthorizedGrant.Context with
 			{
@@ -154,11 +166,6 @@ public class TokenRequestProcessor(
 					_ => authContext.ProofKeyThumbprint,
 				},
 			};
-
-			var presentedRefreshToken =
-				request.AuthorizedGrant is RefreshTokenAuthorizedGrant { RefreshToken: var refreshToken }
-					? refreshToken
-					: null;
 
 			response.RefreshToken = await refreshTokenService.CreateRefreshTokenAsync(
 				request.AuthorizedGrant.AuthSession,

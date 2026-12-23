@@ -333,6 +333,28 @@ public class RefreshTokenServiceTests
     }
 
     /// <summary>
+    /// RFC 9700 section 2.2.2: a public client's refresh token rotates unless a DPoP key binds it, and the reuse
+    /// setting decides for every other token.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.None, null, true, true)]
+    [InlineData(ClientAuthenticationMethods.None, "jkt", true, false)]
+    [InlineData(ClientAuthenticationMethods.None, "jkt", false, true)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, null, true, false)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, null, false, true)]
+    public void Rotates_FollowsTheReuseSettingExceptForAPublicClientsUnboundToken(
+        string authMethod, string? thumbprint, bool allowReuse, bool rotates)
+    {
+        var clientInfo = CreateClientInfo(refreshTokenOptions: new RefreshTokenOptions { AllowReuse = allowReuse });
+        clientInfo.TokenEndpointAuthMethod = authMethod;
+        var refreshToken = new JsonWebToken();
+        if (thumbprint is not null)
+            refreshToken.Payload.Confirmation = new JsonWebTokenConfirmation { JwkThumbprint = thumbprint };
+
+        Assert.Equal(rotates, _service.Rotates(refreshToken, clientInfo));
+    }
+
+    /// <summary>
     /// A refresh token another request has already spent is not renewed, and its grant ends as on a replay.
     /// </summary>
     [Fact]

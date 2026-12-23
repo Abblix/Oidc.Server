@@ -346,7 +346,7 @@ internal static class LogEvents
     }
 
     /// <summary>
-    /// Range 5000-5099: <c>Features/Tokens</c> - validation, issuance, revocation.
+    /// Range 5000-5119: <c>Features/Tokens</c> - validation, issuance, revocation.
     /// Each source class lives in its own nested static class with a packed sub-range
     /// inside the feature window.
     /// </summary>
@@ -420,6 +420,17 @@ internal static class LogEvents
 
             public const int SecretGenerated = Base + 1;
             public const int ValidationFailed = Base + 2;
+        }
+
+        /// <summary>
+        /// <c>Common/Configuration/RefreshTokenReusePolicyCheck.cs</c> - a client whose refresh token reuse is not
+        /// followed for every token (sub-range 5100-5119).
+        /// </summary>
+        public static class RefreshTokenReusePolicyCheck
+        {
+            private const int Base = 5100;
+
+            public const int ReuseNotFollowed = Base + 1;
         }
     }
 

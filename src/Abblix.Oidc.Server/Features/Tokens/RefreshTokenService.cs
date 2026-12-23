@@ -57,8 +57,9 @@ public class RefreshTokenService(
 		// whenever it fails to store the token it was handed. The profile decides over the client's own
 		// setting here, which is the one place a profile removes a control rather than adding one; the
 		// two controls that make the removal sound are required by the same profile.
-		=> !clientInfo.RefreshToken.AllowReuse &&
-		   !SecurityProfileRequirements.For(clientInfo, options.Value.DefaultSecurityProfile).ForbidRefreshTokenRotation;
+		=> (!clientInfo.RefreshToken.AllowReuse &&
+		    !SecurityProfileRequirements.For(clientInfo, options.Value.DefaultSecurityProfile).ForbidRefreshTokenRotation) ||
+		   RefreshTokenRotationPolicy.MustRotate(clientInfo, refreshToken.Payload);
 
 	/// <summary>
 	/// Generates a new refresh token based on the user's current authentication session and authorization context,

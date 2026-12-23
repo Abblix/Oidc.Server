@@ -81,6 +81,15 @@ public sealed class RefreshTokenSubjectTokenResolver(
                 "The subject_token's client is not allowed offline access.");
         }
 
+        // RFC 9700 section 2.2.2: a token that must rotate cannot be exchanged, as no refresh token is issued; RFC
+        // 8693 section 2.2.2 answers a token unacceptable by policy with invalid_request.
+        if (RefreshTokenRotationPolicy.MustRotate(originalClient, jwt.Payload))
+        {
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                "The subject_token is a public client's refresh token bound to no DPoP key, which is not exchanged.");
+        }
+
         var grantLookup = await refreshTokenService.AuthorizeByRefreshTokenAsync(jwt, originalClient);
         if (!grantLookup.TryGetSuccess(out var grant))
         {

@@ -43,6 +43,7 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
     private const string ClientId = "e2e-refresh";
     private const string OnlineClientId = "e2e-online";
     private const string ReusingClientId = "e2e-reusing";
+    private const string PublicReusingClientId = "e2e-public-reusing";
 
     private const string OfflineScope = $"{Scopes.OpenId} {Scopes.OfflineAccess}";
 
@@ -191,6 +192,66 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         }
     }
 
+    /// <summary>
+    /// RFC 9700 section 2.2.2: a public client's refresh token bound to no key rotates, whatever the client's reuse
+    /// setting. A rotating token is spent for any scope the request names, and its successor keeps the whole scope.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientId, Scopes.OpenId)]
+    [InlineData(PublicReusingClientId, Scopes.OpenId)]
+    [InlineData(PublicReusingClientId, null)]
+    public async Task RotatingRefreshToken_IsSpentByAnyRenewal(string clientId, string? scope)
+    {
+        await using var host = CreateHost();
+        var (client, discovery) = await EndpointsAsync(host);
+        var refreshToken = RefreshTokenOf(await PasswordTokensAsync(client, discovery, clientId, OfflineScope));
+
+        var renewed = await ReadTokensAsync(await RefreshAsync(client, discovery, refreshToken, clientId, scope));
+        Assert.Equal(scope ?? OfflineScope, renewed[TokenRequest.Parameters.Scope]!.GetValue<string>());
+
+        var again = await ReadTokensAsync(
+            await RefreshAsync(client, discovery, RefreshTokenOf(renewed), clientId));
+        Assert.Equal(OfflineScope, again[TokenRequest.Parameters.Scope]!.GetValue<string>());
+
+        await AssertRefusedAsync(
+            ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, refreshToken, clientId));
+    }
+
+    /// <summary>
+    /// A confidential client's reuse setting is followed, by a renewal naming a narrower scope too.
+    /// </summary>
+    [Fact]
+    public async Task ReusableRefreshToken_IsNotSpent()
+    {
+        await using var host = CreateHost();
+        var (client, discovery) = await EndpointsAsync(host);
+        var refreshToken = RefreshTokenOf(
+            await PasswordTokensAsync(client, discovery, ReusingClientId, OfflineScope));
+
+        var narrowed = await ReadTokensAsync(
+            await RefreshAsync(client, discovery, refreshToken, ReusingClientId, Scopes.OpenId));
+        Assert.Null(narrowed[TokenRequest.Parameters.RefreshToken]);
+
+        for (var renewal = 0; renewal < 2; renewal++)
+            await ReadTokensAsync(await RefreshAsync(client, discovery, refreshToken, ReusingClientId));
+    }
+
+    /// <summary>
+    /// An exchange issues no refresh token to replace the presented one, so a token that must rotate is not exchanged.
+    /// </summary>
+    [Fact]
+    public async Task PublicClientsUnboundRefreshToken_IsNotExchanged()
+    {
+        await using var host = CreateHost();
+        var (client, discovery) = await EndpointsAsync(host);
+        var refreshToken = RefreshTokenOf(
+            await PasswordTokensAsync(client, discovery, PublicReusingClientId, OfflineScope));
+
+        await AssertRefusedAsync(
+            ErrorCodes.InvalidRequest,
+            await ExchangeAsync(client, discovery, refreshToken, PublicReusingClientId));
+    }
+
     private static async Task<JsonObject> PasswordTokensAsync(
         HttpClient client, DiscoveryDocument discovery, string clientId, string scope)
         => await ReadTokensAsync(await PostTokenAsync(client, discovery, GrantTypes.Password, new()
@@ -202,12 +263,22 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         }));
 
     private static Task<HttpResponseMessage> RefreshAsync(
-        HttpClient client, DiscoveryDocument discovery, string refreshToken, string clientId = ClientId)
-        => PostTokenAsync(client, discovery, GrantTypes.RefreshToken, new()
+        HttpClient client,
+        DiscoveryDocument discovery,
+        string refreshToken,
+        string clientId = ClientId,
+        string? scope = null)
+    {
+        var form = new Dictionary<string, string>
         {
             [ClientRequest.Parameters.ClientId] = clientId,
             [TokenRequest.Parameters.RefreshToken] = refreshToken,
-        });
+        };
+        if (scope is not null)
+            form[TokenRequest.Parameters.Scope] = scope;
+
+        return PostTokenAsync(client, discovery, GrantTypes.RefreshToken, form);
+    }
 
     private static async Task RevokeAsync(
         HttpClient client, DiscoveryDocument discovery, string refreshToken, string clientId)
@@ -222,9 +293,10 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
     }
 
     private static Task<HttpResponseMessage> ExchangeAsync(
-        HttpClient client, DiscoveryDocument discovery, string refreshToken)
+        HttpClient client, DiscoveryDocument discovery, string refreshToken, string clientId = ClientId)
         => PostTokenAsync(client, discovery, GrantTypes.TokenExchange, new()
         {
+            [ClientRequest.Parameters.ClientId] = clientId,
             [TokenRequest.Parameters.SubjectToken] = refreshToken,
             [TokenRequest.Parameters.SubjectTokenType] = TokenExchangeTokenTypes.RefreshToken,
         });
@@ -234,7 +306,9 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
     {
         form[TokenRequest.Parameters.GrantType] = grantType;
         form.TryAdd(ClientRequest.Parameters.ClientId, ClientId);
-        form[ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret;
+        if (form[ClientRequest.Parameters.ClientId] != PublicReusingClientId)
+            form[ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret;
+
         return FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, form);
     }
 
@@ -247,7 +321,11 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
     }
 
     private static string RefreshTokenOf(JsonObject tokens)
-        => tokens[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
+    {
+        var refreshToken = tokens[TokenRequest.Parameters.RefreshToken];
+        Assert.NotNull(refreshToken);
+        return refreshToken.GetValue<string>();
+    }
 
     private static async Task AssertRefusedAsync(string expectedError, HttpResponseMessage response)
     {
@@ -285,6 +363,12 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
                 Client(ClientId),
                 Client(OnlineClientId, offlineAccessAllowed: false),
                 Client(ReusingClientId) with { RefreshToken = new RefreshTokenOptions { AllowReuse = true } },
+                Client(PublicReusingClientId) with
+                {
+                    ClientSecrets = [],
+                    TokenEndpointAuthMethod = ClientAuthenticationMethods.None,
+                    RefreshToken = new RefreshTokenOptions { AllowReuse = true },
+                },
             ]);
         }));
 
