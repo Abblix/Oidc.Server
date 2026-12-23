@@ -61,7 +61,11 @@ public class RefreshTokenSubjectTokenResolverTests
 
         var grant = new AuthorizedGrant(
             new AuthSession("user-9", "session-1", _timeProvider.GetUtcNow(), "https://idp.example.com"),
-            new AuthorizationContext("client-1", ["openid"], null) { ProofKeyThumbprint = "the-key" });
+            new AuthorizationContext("client-1", ["openid"], null)
+            {
+                ProofKeyThumbprint = "the-key",
+                CertificateSha256Thumbprint = "the-certificate",
+            });
 
         _refreshTokenService
             .Setup(s => s.AuthorizeByRefreshTokenAsync(jwt, It.IsAny<ClientInfo>()))
@@ -75,6 +79,7 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Equal("https://idp.example.com", ctx.IdentityProvider);
         Assert.Equal(["openid"], ctx.Scope!);
         Assert.Equal("the-key", ctx.ProofKeyThumbprint);
+        Assert.Equal("the-certificate", ctx.CertificateSha256Thumbprint);
     }
 
     [Fact]

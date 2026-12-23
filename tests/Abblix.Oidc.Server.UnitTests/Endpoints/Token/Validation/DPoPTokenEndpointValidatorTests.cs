@@ -360,22 +360,27 @@ public class DPoPTokenEndpointValidatorTests
     }
 
     /// <summary>
-    /// A client that authenticates with mutual TLS is skipped: its authentication already proved
-    /// certificate possession on the connection, so the binding check does not additionally demand the
-    /// certificate be re-presented here.
+    /// A client that authenticates with mutual TLS refreshes over a renewed certificate, and exchanges a
+    /// token only over the certificate that token is bound to.
     /// </summary>
-    [Fact]
-    public async Task ValidateAsync_CertBoundGrant_MutualTlsClient_NoCertificate_ReturnsNull()
+    [Theory]
+    [InlineData(GrantTypes.RefreshToken, null)]
+    [InlineData(GrantTypes.TokenExchange, ErrorCodes.InvalidGrant)]
+    public async Task ValidateAsync_CertBoundGrant_MutualTlsClient_AnotherCertificate(
+        string grantType, string? expectedError)
     {
+        using var certificate = CreateCertificate();
         var context = CreateContext(
             proofJwt: null,
             clientRequiresDPoP: false,
+            clientCertificate: certificate,
             committedCertThumbprint: "committed-x5t-s256",
-            tokenEndpointAuthMethod: ClientAuthenticationMethods.TlsClientAuth);
+            tokenEndpointAuthMethod: ClientAuthenticationMethods.TlsClientAuth,
+            grantType: grantType);
 
         var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
 
-        Assert.Null(error);
+        Assert.Equal(expectedError, error?.Error);
     }
 
     private static TokenValidationContext CreateContext(
@@ -386,7 +391,8 @@ public class DPoPTokenEndpointValidatorTests
         X509Certificate2? clientCertificate = null,
         bool tlsClientCertificateBoundAccessTokens = false,
         string? committedCertThumbprint = null,
-        string? tokenEndpointAuthMethod = null)
+        string? tokenEndpointAuthMethod = null,
+        string? grantType = null)
     {
         var clientRequest = new ClientRequest { DPoPProof = proofJwt, ClientCertificate = clientCertificate };
         var authContext = new AuthorizationContext(TestConstants.DefaultClientId, [], null)
@@ -395,7 +401,7 @@ public class DPoPTokenEndpointValidatorTests
             CertificateSha256Thumbprint = committedCertThumbprint,
         };
         var authSession = new AuthSession("user-1", "session-1", ProofIssuedAt, "local");
-        return new TokenValidationContext(new TokenRequest(), clientRequest)
+        return new TokenValidationContext(new TokenRequest { GrantType = grantType! }, clientRequest)
         {
             ClientInfo = new ClientInfo(TestConstants.DefaultClientId)
             {

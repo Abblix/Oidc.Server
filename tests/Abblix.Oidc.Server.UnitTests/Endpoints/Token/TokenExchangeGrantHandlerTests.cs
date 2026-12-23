@@ -897,14 +897,15 @@ public class TokenExchangeGrantHandlerTests
     }
 
     [Theory]
-    [InlineData(ClientId, "the-key")]
-    [InlineData("another-client", null)]
-    public async Task ADPoPBoundSubjectToken_CommitsItsOwnClientToTheKey(string issuedTo, string? committed)
+    [InlineData(ClientId, true)]
+    [InlineData("another-client", false)]
+    public async Task ABoundSubjectToken_CommitsItsOwnClientToTheBinding(string issuedTo, bool committed)
     {
         var subject = new SubjectTokenContext(TestSubject, Issuer: null, Scope: null, AuthorizationDetails: null)
         {
             OriginalClientId = issuedTo,
             ProofKeyThumbprint = "the-key",
+            CertificateSha256Thumbprint = "the-certificate",
         };
         var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
         var requester = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken) with
@@ -916,6 +917,7 @@ public class TokenExchangeGrantHandlerTests
             ExchangeRequest(TokenExchangeTokenTypes.AccessToken), requester, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetSuccess(out var grant));
-        Assert.Equal(committed, grant.Context.ProofKeyThumbprint);
+        Assert.Equal(committed ? "the-key" : null, grant.Context.ProofKeyThumbprint);
+        Assert.Equal(committed ? "the-certificate" : null, grant.Context.CertificateSha256Thumbprint);
     }
 }

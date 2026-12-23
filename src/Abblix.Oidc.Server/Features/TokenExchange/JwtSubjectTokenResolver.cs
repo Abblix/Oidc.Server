@@ -132,6 +132,7 @@ public sealed class JwtSubjectTokenResolver(
             // stays null, i.e. its origin is genuinely undeterminable.
             OriginalClientId = originalClientId,
             ProofKeyThumbprint = jwt.Payload.Confirmation?.JwkThumbprint,
+            CertificateSha256Thumbprint = jwt.Payload.Confirmation?.CertificateSha256Thumbprint,
 
             // An ID token carries no typ, and the grant handler reads null as a token that is not a JWT
             JwtTokenType = jwt.Header.Type ?? JsonWebTokenTypes.Jwt,
