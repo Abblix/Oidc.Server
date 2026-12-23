@@ -198,6 +198,7 @@ internal sealed class DecisionPointChecks(HttpClient http, string identifier)
             $$$"""{{{{question}}}, "context": {"new": true}, "page": {"limit": 1, "token": "{{{token}}}"}}""",
             $$$"""{{{{Alice}}}, "action": {"name": "can_edit"}, {{{Documents}}}, "page": {"limit": 1, "token": "{{{token}}}"}}""",
             $$$"""{{{{question}}}, "page": {"limit": 1, "token": "nobody issued it"}}""",
+            $$$"""{{{{question}}}, "page": {"limit": 1, "token": "{{{token}}}", "properties": {"sort": "name"} }}""",
         })
         {
             await RefusedAsync(ResourceSearch, changed);
@@ -326,6 +327,13 @@ internal sealed class DecisionPointChecks(HttpClient http, string identifier)
             foreach (var body in new[] { "", "null", "[]", "\"text\"", "{", """{"subject": "alice"}""" })
                 await RefusedAsync(path, body);
         }
+
+        // RFC 8259 section 8.1 lets a receiver skip a byte order mark.
+        using var marked = new ByteArrayContent([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(Permitted)]);
+        marked.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        using var accepted = await http.PostAsync(
+            new Uri(identifier).AbsolutePath.TrimEnd('/') + Evaluation, marked, Cancellation);
+        Assert.True(Decision(await ObjectAsync(accepted)));
 
         using var response = await PostAsync(Evaluation, Permitted, contentType: "text/plain");
         Assert.InRange((int)response.StatusCode, 400, 499);

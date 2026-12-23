@@ -26,7 +26,6 @@ public static class AuthZenJson
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             AllowDuplicateProperties = false,
             PropertyNameCaseInsensitive = false,
-            NumberHandling = JsonNumberHandling.Strict,
             Converters = { new IntegerConverter() },
         };
         options.MakeReadOnly(populateMissingResolver: true);
