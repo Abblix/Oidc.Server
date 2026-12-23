@@ -6,6 +6,7 @@
 // http://www.apache.org/licenses/LICENSE-2.0
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
 
 namespace Abblix.AuthZen.Server;
 
@@ -17,6 +18,7 @@ internal static class AuthZenSearchHandlers
         RequestBody<ActionSearchRequest> body,
         HttpContext context,
         IPolicyDecisionPoint decisionPoint,
+        IOptions<AuthZenServerOptions> options,
         CancellationToken cancellationToken)
     {
         if (!body.TryGet(out var request, out var refusal))
@@ -25,8 +27,8 @@ internal static class AuthZenSearchHandlers
         if (!AuthZenBinding.AreObjects(
                 out refusal, subject: request.Subject, resource: request.Resource, context: request.Context)
             || !AuthZenBinding.TryBind(context.User, request.Subject, request.Resource, request.Context, out var question, out refusal)
-            || !AuthZenBinding.TryBindPage(
-                request.Page, token => request with { Page = token }, out var page, out refusal))
+            || !PageRequest.TryBind(
+                request.Page, options.Value.MaxPageSize, next => request with { Page = next }, out var page, out refusal))
         {
             return refusal;
         }
@@ -36,7 +38,7 @@ internal static class AuthZenSearchHandlers
 
         var answer = await decisionPoint.SearchActionsAsync(question, cancellationToken);
 
-        var (window, carried) = Cut(answer.Actions, page);
+        var (window, carried) = PageRequest.Cut(answer.Actions, page);
         return AuthZenBinding.Answer(new ActionSearchResponse { Page = carried, Context = answer.Context, Results = window });
     }
 
@@ -45,6 +47,7 @@ internal static class AuthZenSearchHandlers
         RequestBody<SubjectSearchRequest> body,
         HttpContext context,
         ISubjectSearch search,
+        IOptions<AuthZenServerOptions> options,
         CancellationToken cancellationToken)
     {
         if (!body.TryGet(out var request, out var refusal))
@@ -57,8 +60,8 @@ internal static class AuthZenSearchHandlers
                 action: request.Action,
                 context: request.Context)
             || !AuthZenBinding.TryBindSubjectSearch(context.User, request, out var question, out refusal)
-            || !AuthZenBinding.TryBindPage(
-                request.Page, token => request with { Page = token }, out var page, out refusal))
+            || !PageRequest.TryBind(
+                request.Page, options.Value.MaxPageSize, next => request with { Page = next }, out var page, out refusal))
         {
             return refusal;
         }
@@ -68,7 +71,7 @@ internal static class AuthZenSearchHandlers
 
         var answer = await search.SearchAsync(question, cancellationToken);
 
-        var (window, carried) = Cut(answer.Subjects, page);
+        var (window, carried) = PageRequest.Cut(answer.Subjects, page);
         return AuthZenBinding.Answer(new SubjectSearchResponse { Page = carried, Context = answer.Context, Results = window });
     }
 
@@ -77,6 +80,7 @@ internal static class AuthZenSearchHandlers
         RequestBody<ResourceSearchRequest> body,
         HttpContext context,
         IPolicyDecisionPoint decisionPoint,
+        IOptions<AuthZenServerOptions> options,
         CancellationToken cancellationToken)
     {
         if (!body.TryGet(out var request, out var refusal))
@@ -89,8 +93,8 @@ internal static class AuthZenSearchHandlers
                 action: request.Action,
                 context: request.Context)
             || !AuthZenBinding.TryBindResourceSearch(context.User, request, out var question, out refusal)
-            || !AuthZenBinding.TryBindPage(
-                request.Page, token => request with { Page = token }, out var page, out refusal))
+            || !PageRequest.TryBind(
+                request.Page, options.Value.MaxPageSize, next => request with { Page = next }, out var page, out refusal))
         {
             return refusal;
         }
@@ -100,24 +104,7 @@ internal static class AuthZenSearchHandlers
 
         var answer = await decisionPoint.SearchResourcesAsync(question, cancellationToken);
 
-        var (window, carried) = Cut(answer.Resources, page);
+        var (window, carried) = PageRequest.Cut(answer.Resources, page);
         return AuthZenBinding.Answer(new ResourceSearchResponse { Page = carried, Context = answer.Context, Results = window });
-    }
-
-    /// <summary>Cuts the page asked for out of the whole answer, or hands the whole answer over when none was.</summary>
-    private static (IReadOnlyList<T> Window, AuthZenPageResult? Page) Cut<T>(
-        IReadOnlyList<T> whole, AuthZenBinding.PageRequest? page)
-    {
-        if (page is not { } requested)
-            return (whole, null);
-
-        // AuthZEN 8.2 permits the result set to change between pages.
-        var window = whole.Skip(requested.Offset).Take(requested.Limit).ToArray();
-        var after = requested.Offset + window.Length;
-
-        return (window, new AuthZenPageResult(
-            after < whole.Count ? PageToken.Issue(after, requested.Limit, requested.Fingerprint) : string.Empty,
-            window.Length,
-            whole.Count));
     }
 }

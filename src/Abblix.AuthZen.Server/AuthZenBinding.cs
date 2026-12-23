@@ -24,12 +24,6 @@ namespace Abblix.AuthZen.Server;
 /// </remarks>
 internal static class AuthZenBinding
 {
-    private const string ForeignToken =
-        "'page.token' must come from the previous page of this same request, and nothing else in it may change.";
-
-    /// <summary>The page to cut, and the fingerprint the token of the page after it carries.</summary>
-    internal readonly record struct PageRequest(int Offset, int Limit, string Fingerprint);
-
     internal static bool TryBind(
         ClaimsPrincipal caller,
         AuthZenEntity? subject,
@@ -224,58 +218,6 @@ internal static class AuthZenBinding
         }
 
         questions = bound;
-        return true;
-    }
-
-    /// <summary>Reads the page asked for, or none when the caller named neither a limit nor a token.</summary>
-    /// <param name="page">The page as the caller asked for it.</param>
-    /// <param name="requestWith">The request itself with another page in place of the asked one.</param>
-    /// <param name="requested">The page to cut, null for the whole answer.</param>
-    /// <param name="refusal">Why the page cannot be given.</param>
-    internal static bool TryBindPage<TRequest>(
-        AuthZenPage? page,
-        Func<AuthZenPage, TRequest> requestWith,
-        out PageRequest? requested,
-        [NotNullWhen(false)] out IResult? refusal)
-    {
-        requested = null;
-        refusal = null;
-
-        if (page is { Properties: { ValueKind: not JsonValueKind.Object } })
-        {
-            refusal = BadRequest("'page.properties' must be an object.");
-            return false;
-        }
-
-        // Without a limit and a token the caller asks for no pages.
-        if (page is not ({ Limit: not null } or { Token.Length: > 0 }))
-            return true;
-
-        if (page.Limit < 0)
-        {
-            refusal = BadRequest("'page.limit' must not be negative.");
-            return false;
-        }
-
-        var fingerprint = PageToken.Fingerprint(requestWith(page with { Token = null, Limit = null }));
-
-        // No answer holds more than int.MaxValue results, so a larger limit asks for no less than that one.
-        int? asked = page.Limit is { } most ? (int)Math.Min(most, int.MaxValue) : null;
-
-        if (page.Token is not { Length: > 0 } token)
-        {
-            requested = new PageRequest(Offset: 0, asked.GetValueOrDefault(), fingerprint);
-            return true;
-        }
-
-        // The token keeps the limit, since the specification's own example (figure 17) sends the token alone.
-        if (!PageToken.TryRead(token, fingerprint, out var offset, out var limit) || (asked ?? limit) != limit)
-        {
-            refusal = BadRequest(ForeignToken);
-            return false;
-        }
-
-        requested = new PageRequest(offset, limit, fingerprint);
         return true;
     }
 

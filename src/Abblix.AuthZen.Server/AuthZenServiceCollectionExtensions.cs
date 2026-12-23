@@ -44,6 +44,9 @@ public static class AuthZenServiceCollectionExtensions
                 options => options.MaxEvaluations > 0,
                 $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.MaxEvaluations)} must be positive.")
             .Validate(
+                options => options.MaxPageSize is null or > 0,
+                $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.MaxPageSize)} must be positive or unset.")
+            .Validate(
                 options => options.Capabilities.All(IsUrn),
                 $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.Capabilities)} must be URNs (section 9.1.2).")
             .Validate(

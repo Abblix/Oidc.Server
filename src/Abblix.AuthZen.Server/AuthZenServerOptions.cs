@@ -35,6 +35,17 @@ public sealed class AuthZenServerOptions
     public int MaxEvaluations { get; set; } = DefaultMaxEvaluations;
 
     /// <summary>
+    /// The most results one search answer carries, or null, the default, for no ceiling.
+    /// </summary>
+    /// <remarks>
+    /// Section 8.2 lets a decision point answer with a part of the set, and section 11.7 asks it to protect itself.
+    /// With a ceiling, a longer answer is cut into pages with a token even when the caller asked for none, and a larger
+    /// limit is lowered to it, the limit being a maximum (section 8.2.1). A caller that ignores pages then misses
+    /// results.
+    /// </remarks>
+    public int? MaxPageSize { get; set; }
+
+    /// <summary>
     /// The URNs from the IANA registry of capabilities (section 12.3) this decision point has; published in the
     /// metadata as they are written here.
     /// </summary>
