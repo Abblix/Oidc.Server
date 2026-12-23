@@ -123,7 +123,7 @@ internal static class AuthorizationRequestMapper
             CodeChallengeMethod = ProtoMapper.GetString(source.CodeChallengeMethod, source.HasCodeChallengeMethod),
             Request = ProtoMapper.GetString(source.Request, source.HasRequest),
             RequestUri = ProtoMapper.GetUri(source.RequestUri, source.HasRequestUri),
-            Resources = source.Resources.GetArray(r => new Uri(r)),
+            Resources = source.Resources.GetArray(r => new Uri(r, UriKind.RelativeOrAbsolute)),
             ProofKeyThumbprint = ProtoMapper.GetString(source.ProofKeyThumbprint, source.HasProofKeyThumbprint),
             AuthorizationDetails = source.HasAuthorizationDetailsJson
                 ? JsonNode.Parse(source.AuthorizationDetailsJson) as JsonArray
