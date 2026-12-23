@@ -56,7 +56,7 @@ public class RefreshTokenGrantHandlerTests
     [Fact]
     public async Task AuthorizeAsync_MissingRefreshToken_ReturnsInvalidRequest()
     {
-        var result = await _handler.AuthorizeAsync(new TokenRequest(), new ClientInfo(ClientId), TestContext.Current.CancellationToken);
+        var result = await _handler.AuthorizeAsync(new TokenRequest(), new ClientInfo(ClientId) { OfflineAccessAllowed = true }, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
@@ -70,7 +70,7 @@ public class RefreshTokenGrantHandlerTests
     public async Task ValidRefreshToken_ShouldReturnNewGrant()
     {
         // Arrange
-        var clientInfo = new ClientInfo(ClientId);
+        var clientInfo = new ClientInfo(ClientId) { OfflineAccessAllowed = true };
         var tokenRequest = new TokenRequest { RefreshToken = ValidRefreshToken };
         var refreshToken = CreateValidRefreshToken(ClientId);
 
@@ -103,7 +103,7 @@ public class RefreshTokenGrantHandlerTests
     public async Task RefreshToken_BelongsToDifferentClient_ShouldReturnError()
     {
         // Arrange
-        var clientInfo = new ClientInfo(ClientId);
+        var clientInfo = new ClientInfo(ClientId) { OfflineAccessAllowed = true };
         var tokenRequest = new TokenRequest { RefreshToken = ValidRefreshToken };
         var refreshToken = CreateValidRefreshToken(ClientId);
 
@@ -137,7 +137,7 @@ public class RefreshTokenGrantHandlerTests
     public async Task WrongTokenType_AccessToken_ShouldReturnError()
     {
         // Arrange
-        var clientInfo = new ClientInfo(ClientId);
+        var clientInfo = new ClientInfo(ClientId) { OfflineAccessAllowed = true };
         var tokenRequest = new TokenRequest { RefreshToken = ValidRefreshToken };
         var accessToken = CreateTokenWithType(JsonWebTokenTypes.AccessToken);
 
@@ -161,7 +161,7 @@ public class RefreshTokenGrantHandlerTests
     public async Task WrongTokenType_IdToken_ShouldReturnError()
     {
         // Arrange
-        var clientInfo = new ClientInfo(ClientId);
+        var clientInfo = new ClientInfo(ClientId) { OfflineAccessAllowed = true };
         var tokenRequest = new TokenRequest { RefreshToken = ValidRefreshToken };
         var idToken = CreateTokenWithType("JWT");
 
@@ -185,7 +185,7 @@ public class RefreshTokenGrantHandlerTests
     public async Task MalformedJwt_ShouldReturnError()
     {
         // Arrange
-        var clientInfo = new ClientInfo(ClientId);
+        var clientInfo = new ClientInfo(ClientId) { OfflineAccessAllowed = true };
         var tokenRequest = new TokenRequest { RefreshToken = "malformed.jwt" };
 
         _jwtValidator
@@ -208,7 +208,7 @@ public class RefreshTokenGrantHandlerTests
     public async Task ExpiredRefreshToken_ShouldReturnError()
     {
         // Arrange
-        var clientInfo = new ClientInfo(ClientId);
+        var clientInfo = new ClientInfo(ClientId) { OfflineAccessAllowed = true };
         var tokenRequest = new TokenRequest { RefreshToken = ValidRefreshToken };
 
         _jwtValidator
@@ -232,7 +232,7 @@ public class RefreshTokenGrantHandlerTests
     public async Task RefreshTokenService_ReturnsError_ShouldPropagateError()
     {
         // Arrange
-        var clientInfo = new ClientInfo(ClientId);
+        var clientInfo = new ClientInfo(ClientId) { OfflineAccessAllowed = true };
         var tokenRequest = new TokenRequest { RefreshToken = ValidRefreshToken };
         var refreshToken = CreateValidRefreshToken(ClientId);
 

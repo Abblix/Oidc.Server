@@ -71,7 +71,7 @@ public class TokenRequestProcessorTests
         return new ValidTokenRequest(
             tokenRequest,
             authorizedGrant,
-            new ClientInfo(TestConstants.DefaultClientId),
+            new ClientInfo(TestConstants.DefaultClientId) { OfflineAccessAllowed = true },
             [],
             []);
     }
@@ -631,7 +631,7 @@ public class TokenRequestProcessorTests
         var request = new ValidTokenRequest(
             tokenRequest,
             refreshTokenGrant,
-            new ClientInfo(TestConstants.DefaultClientId),
+            new ClientInfo(TestConstants.DefaultClientId) { OfflineAccessAllowed = true },
             [],
             []);
 
@@ -786,6 +786,7 @@ public class TokenRequestProcessorTests
         var authorizedGrant = new AuthorizedGrant(authSession, storedContext);
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId)
         {
+            OfflineAccessAllowed = true,
             TokenEndpointAuthMethod = tokenEndpointAuthMethod,
         };
         var request = new ValidTokenRequest(tokenRequest, authorizedGrant, clientInfo, [], []);
@@ -836,7 +837,7 @@ public class TokenRequestProcessorTests
         var request = new ValidTokenRequest(
             tokenRequest,
             authorizedGrant,
-            new ClientInfo(TestConstants.DefaultClientId),
+            new ClientInfo(TestConstants.DefaultClientId) { OfflineAccessAllowed = true },
             [],
             []);
         var accessToken = CreateAccessToken();

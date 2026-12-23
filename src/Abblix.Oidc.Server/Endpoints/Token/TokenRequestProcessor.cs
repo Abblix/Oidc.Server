@@ -12,6 +12,7 @@ using Abblix.Utils;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens;
 
@@ -20,7 +21,8 @@ namespace Abblix.Oidc.Server.Endpoints.Token;
 
 /// <summary>
 /// Default <see cref="ITokenRequestProcessor"/>: always issues an access token (RFC 6749 §5.1),
-/// adds a refresh token when <c>offline_access</c> is in the granted scope (OIDC Core 1.0 §11),
+/// adds a refresh token when <c>offline_access</c> is in the granted scope (OIDC Core 1.0 §11) and the client is
+/// allowed offline access,
 /// and adds an ID token when <c>openid</c> is in scope (OIDC Core 1.0 §3.1.3.3, with <c>at_hash</c>
 /// computed from the issued access token).
 /// </summary>
@@ -54,7 +56,9 @@ public class TokenRequestProcessor(
 		var clientInfo = request.ClientInfo;
 		clientInfo.CheckClientLicense();
 
-		var authContext = tokenContextEvaluator.EvaluateAuthorizationContext(request);
+		var authContext = OfflineAccessIgnoredUnlessAllowed(
+			clientInfo,
+			tokenContextEvaluator.EvaluateAuthorizationContext(request));
 
 		// RFC 6749 §5.2/§6 and RFC 8707 §2.2: a token request may only narrow what the grant carries,
 		// never reach for scopes or resources it never held. The evaluator intersects requested with
@@ -65,7 +69,7 @@ public class TokenRequestProcessor(
 		{
 			return new OidcError(
 				ErrorCodes.InvalidScope,
-				"The requested scope exceeds the scope granted by the resource owner.");
+				"None of the requested scopes is both covered by the grant and allowed to this client.");
 		}
 
 		if (request.Resources is { Length: > 0 }
@@ -184,5 +188,19 @@ public class TokenRequestProcessor(
 		}
 
 		return response;
+	}
+
+	/// <summary>
+	/// The context without <c>offline_access</c> for a client not allowed offline access, whichever grant brought it:
+	/// a grant taking its scope from the token request has no authorization request in front of it to refuse the scope.
+	/// </summary>
+	private static AuthorizationContext OfflineAccessIgnoredUnlessAllowed(
+		ClientInfo clientInfo,
+		AuthorizationContext authContext)
+	{
+		if (clientInfo.OfflineAccessAllowed == true || !authContext.Scope.HasFlag(Scopes.OfflineAccess))
+			return authContext;
+
+		return authContext with { Scope = [.. authContext.Scope.Where(scope => scope != Scopes.OfflineAccess)] };
 	}
 }

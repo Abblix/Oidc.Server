@@ -73,6 +73,14 @@ public sealed class RefreshTokenSubjectTokenResolver(
             return new OidcError(ErrorCodes.InvalidRequest, "The subject_token's client is not known.");
         }
 
+        // A refresh token exists only for offline access, so withdrawing the permission of its client ends it here too.
+        if (originalClient.OfflineAccessAllowed != true)
+        {
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                "The subject_token's client is not allowed offline access.");
+        }
+
         var grantLookup = await refreshTokenService.AuthorizeByRefreshTokenAsync(jwt, originalClient);
         if (!grantLookup.TryGetSuccess(out var grant))
         {
