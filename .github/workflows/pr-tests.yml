@@ -22,13 +22,10 @@ jobs:
     uses: ./.github/workflows/test-shards.yml
 
   build:
-    # Every framework the packages ship, which the suite structurally cannot see: each test project
-    # targets net10.0 alone, so anything that compiles there and refuses on net8.0 or net9.0 - a
-    # language feature of a newer version, a BCL type that arrived later - passes every shard. Such a
-    # refusal used to surface only after the merge, in the job that packs the dev build, where it
-    # stops publishing without failing anything a pull request can see: consumers floating the
-    # prerelease range then keep restoring the last good build and notice nothing.
-    name: Build all target frameworks
+    # The whole solution, as the dev-build publish compiles it after the merge: a refusal there stops
+    # publishing without failing anything a pull request can see, and consumers floating the
+    # prerelease range keep restoring the last good build and notice nothing.
+    name: Build the solution
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -53,12 +50,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
         with:
-          # Every target framework the projects declare, because the point of this job is to compile
-          # all of them: the 10.x SDK builds net8.0 and net9.0 only with their runtime packs present.
-          dotnet-version: |
-            8.x
-            9.x
-            10.x
+          dotnet-version: '10.x'
         timeout-minutes: 3
       - name: Cache NuGet packages
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
@@ -77,7 +69,7 @@ jobs:
         timeout-minutes: 3
 
   test:
-    # Single required status check aggregating the shards and the multi-framework build: it succeeds
+    # Single required status check aggregating the shards and the solution build: it succeeds
     # only when both did. It stays a job of THIS workflow on purpose - a job inside a called workflow
     # is reported as "<caller job> / <job name>", which would rename the check that branch protection
     # requires and leave every pull request waiting for a check that no longer appears. The name is
@@ -94,6 +86,6 @@ jobs:
       - name: Fail if any shard failed
         if: needs.shards.result != 'success'
         run: exit 1
-      - name: Fail if the multi-framework build failed
+      - name: Fail if the solution build failed
         if: needs.build.result != 'success'
         run: exit 1

@@ -7,7 +7,7 @@ name: CodeQL
 # May 2026 incident that led to the restrictions.
 #
 # Analysis runs buildless (build-mode: none). Autobuild used to compile the
-# multi-target (net8/9/10) solution, which exceeded the 5-minute step cap and
+# whole solution, which exceeded the 5-minute step cap and
 # left every run with nothing extracted - a green job that analysed no code.
 # The C# extractor reads the sources directly, so the compile is not needed
 # at all and the run finishes in a couple of minutes.

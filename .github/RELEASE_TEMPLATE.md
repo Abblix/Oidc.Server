@@ -17,8 +17,8 @@ Usage:
 - **Result Pattern Migration**: Completely migrated to `Result<TSuccess, TFailure>` pattern
   - All handler methods now return `Result<TSuccess, TFailure>` instead of throwing exceptions
   - See [MIGRATION-2.0.md](MIGRATION-2.0.md) for detailed migration guide
-- **Framework Support Changes**: Dropped .NET 6 and .NET 7 support
-  - Now exclusively targets .NET 8 (LTS), .NET 9, and .NET 10
+- **Framework Support Changes**: Dropped support for the .NET versions out of support
+  - Now exclusively targets .NET 10 (LTS)
 - **API Simplification**: All response types renamed to remove redundant 'Response' suffix
   - `SuccessfulAuthorizationResponse` → `SuccessfulAuthorization`
   - `AuthorizationErrorResponse` → `AuthorizationError`
