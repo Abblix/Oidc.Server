@@ -80,6 +80,7 @@ public class TokenExchangeGrantHandler(
             .Bind(ValidateForwardedAuthorizationDetails)
             .BindAsync(ResolveActorTokenAsync)
             .Bind(ValidateActorTokenOriginAndType)
+            .Bind(ValidateKeyBinding)
             .Bind(ValidateAudiences)
             .MapSuccessAsync(ctx => Task.FromResult(BuildAuthorizedGrant(ctx)));
     }
@@ -87,13 +88,16 @@ public class TokenExchangeGrantHandler(
     /// <summary>
     /// Accumulator threaded through the <c>Bind</c>-chain. <see cref="Subject"/> is populated by
     /// <see cref="ResolveSubjectTokenAsync"/>; <see cref="Actor"/> is populated by
-    /// <see cref="ResolveActorTokenAsync"/> only when the request supplied <c>actor_token</c>.
+    /// <see cref="ResolveActorTokenAsync"/> only when the request supplied <c>actor_token</c>; the two
+    /// thumbprints are populated by <see cref="ValidateKeyBinding"/>.
     /// </summary>
     private sealed record ValidationContext(
         TokenRequest Request,
         ClientInfo ClientInfo,
         SubjectTokenContext? Subject = null,
-        SubjectTokenContext? Actor = null);
+        SubjectTokenContext? Actor = null,
+        string? ProofKeyThumbprint = null,
+        string? CertificateSha256Thumbprint = null);
 
     /// <summary>
     /// RFC 8693 §2.1: <c>subject_token</c> and <c>subject_token_type</c> are REQUIRED. A missing one
@@ -320,6 +324,18 @@ public class TokenExchangeGrantHandler(
     }
 
     /// <summary>
+    /// Records the key and the certificate the client must prove, or refuses the exchange, as
+    /// <see cref="SubjectTokenBinding"/> decides.
+    /// </summary>
+    private static Result<ValidationContext, OidcError> ValidateKeyBinding(ValidationContext ctx)
+        => SubjectTokenBinding.RequiredOf(ctx.Subject.NotNull(nameof(ctx.Subject)), ctx.Actor, ctx.ClientInfo)
+            .MapSuccess(required => ctx with
+            {
+                ProofKeyThumbprint = required.ProofKeyThumbprint,
+                CertificateSha256Thumbprint = required.CertificateSha256Thumbprint,
+            });
+
+    /// <summary>
     /// Enforces the per-client <c>audience</c> allowlist (RFC 8693 §2.1). The requested audience is
     /// written into the issued token's <c>aud</c> claim, so it must be constrained - otherwise a
     /// client could mint a token for any target service it names. The allowlist is default-deny: an
@@ -496,10 +512,6 @@ public class TokenExchangeGrantHandler(
             }
         }
 
-        // The client a bound token was issued to holds its key or certificate, so the token endpoint requires it.
-        // A broker exchanging another client's token never had it.
-        var requesterIsTheHolder = string.Equals(subject.OriginalClientId, clientInfo.ClientId, StringComparison.Ordinal);
-
         // propagate the requested resource(s) (RFC 8707) through the ctor and audience(s)
         // (RFC 8693 §2.1) through the initializer into the issued token's claims rather than
         // silently dropping them
@@ -508,8 +520,10 @@ public class TokenExchangeGrantHandler(
             AuthorizationDetails = subject.AuthorizationDetails,
             Actor = actorClaim,
             Audiences = request.Audiences is { Length: > 0 } ? request.Audiences : null,
-            ProofKeyThumbprint = requesterIsTheHolder ? subject.ProofKeyThumbprint : null,
-            CertificateSha256Thumbprint = requesterIsTheHolder ? subject.CertificateSha256Thumbprint : null,
+
+            // The keys the token endpoint then requires a proof of (RFC 9700 sections 2.2.1 and 2.2.2, the server's policy)
+            ProofKeyThumbprint = ctx.ProofKeyThumbprint,
+            CertificateSha256Thumbprint = ctx.CertificateSha256Thumbprint,
         };
 
         var authSession = new AuthSession(
