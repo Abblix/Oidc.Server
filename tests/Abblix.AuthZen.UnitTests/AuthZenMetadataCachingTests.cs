@@ -29,6 +29,8 @@ public sealed class AuthZenMetadataCachingTests
     [InlineData("max-age=60", "30", null, null, 20, 1)]
     [InlineData("max-age=60", "30", null, null, 30, 2)]
     [InlineData("max-age=60", "3600", null, null, 0, 2)]
+    // Age alone says nothing of the lifetime: the default one stays.
+    [InlineData(null, "3600", null, null, 3599, 1)]
     // Without max-age, Expires against Date decides, less the age.
     [InlineData(null, null, 0, 60, 59, 1)]
     [InlineData(null, null, 0, 60, 60, 2)]
