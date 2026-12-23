@@ -280,10 +280,11 @@ class GenerateRefusals(unittest.TestCase):
             sbom.restore([package], work, work)
 
     def test_a_failed_restore(self):
+        package = sbom.read_nuspec(nuspec(*ROOT))
         failed = subprocess.CompletedProcess([], returncode=1)
         with tempfile.TemporaryDirectory() as work, mock.patch.object(sbom.subprocess, "run", return_value=failed), \
                 self.assertRaisesRegex(sbom.Refusal, "did not restore") as raised:
-            sbom.restore([sbom.read_nuspec(nuspec(*ROOT))], work, work)
+            sbom.restore([package], work, work)
         self.assertIn("re-run this job when NuGet's output above names a source it could not reach", raised.exception.step)
         self.assertIn("otherwise fix .github/scripts/release-sbom.py", raised.exception.step)
 
