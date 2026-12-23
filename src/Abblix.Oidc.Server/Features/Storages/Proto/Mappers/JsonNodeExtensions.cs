@@ -259,11 +259,8 @@ internal static class JsonNodeExtensions
 
         var listValue = new ListValue();
         foreach (var item in array)
-        {
-            var value = item.ToValue();
-            if (value != null)
-                listValue.Values.Add(value);
-        }
+            listValue.Values.Add(item.ToValue() ?? Value.ForNull());
+
         return listValue;
     }
 

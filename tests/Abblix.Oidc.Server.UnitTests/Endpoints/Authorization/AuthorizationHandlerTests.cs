@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Authorization;
@@ -14,6 +15,8 @@ using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
 using Abblix.Oidc.Server.Endpoints.Authorization.Validation;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
+using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
 using Core = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
@@ -47,6 +50,73 @@ public class AuthorizationHandlerTests
             _validator.Object,
             _processor.Object,
             _encoder.Object);
+    }
+
+    private static readonly AuthSession Session = new(
+        "subject", "session", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), "local");
+
+    /// <summary>
+    /// The answer to a request the validator refuses with invalid_scope, on a server holding these sessions.
+    /// </summary>
+    private async Task<Core.AuthorizationResponse> RefuseAsync(
+        AuthorizationRequest received, AuthorizationRequest fetched, Uri? redirectUri, bool revoked, params AuthSession[] sessions)
+    {
+        _fetcher.Setup(f => f.FetchAsync(received)).ReturnsAsync(fetched);
+        _validator.Setup(v => v.ValidateAsync(fetched)).ReturnsAsync(new AuthorizationRequestValidationError(
+            ErrorCodes.InvalidScope, "The scope is not available", redirectUri, ResponseModes.Query));
+
+        var sessionService = new Mock<IAuthSessionService>(MockBehavior.Strict);
+        sessionService.Setup(s => s.GetAvailableAuthSessions()).Returns(sessions.ToAsyncEnumerable());
+        var cutoffs = new Mock<IRevocationCutoffChecker>(MockBehavior.Strict);
+        cutoffs.Setup(c => c.IsSessionRefusedAsync(It.IsAny<AuthSession>())).ReturnsAsync(revoked);
+
+        var handler = new AuthorizationHandler(
+            _fetcher.Object,
+            _validator.Object,
+            _processor.Object,
+            _encoder.Object,
+            sessionService.Object,
+            cutoffs.Object);
+        return await handler.HandleAsync(received);
+    }
+
+    /// <summary>
+    /// RFC 9700 section 4.11.2: the end user is authenticated before an error is redirected. The login page is handed
+    /// the request as it was fetched; a session a revocation refuses is nobody signed in.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_RedirectedErrorWithNobodySignedIn_AsksForLoginFirst(bool revokedSessionHeld)
+    {
+        var fetched = CreateRequest();
+
+        var response = await RefuseAsync(
+            CreateRequest(), fetched, fetched.RedirectUri, revoked: true, revokedSessionHeld ? [Session] : []);
+
+        Assert.Same(fetched, Assert.IsType<LoginRequired>(response).Model);
+        _encoder.Verify(e => e.EncodeAsync(It.IsAny<Core.AuthorizationResponse>()), Times.Never);
+    }
+
+    /// <summary>
+    /// Answered at once: a silent request, which may show no page, an error no redirect URI receives, and one whose
+    /// end user is signed in.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public async Task HandleAsync_ErrorOwingNoLogin_IsAnsweredAtOnce(bool silent, bool redirected, bool signedIn)
+    {
+        var request = CreateRequest() with { Prompt = silent ? Prompts.None : null };
+        var redirectUri = redirected ? request.RedirectUri : null;
+
+        var response = await RefuseAsync(request, request, redirectUri, revoked: false, signedIn ? [Session] : []);
+
+        var error = Assert.IsType<AuthorizationError>(response);
+        Assert.Equal(ErrorCodes.InvalidScope, error.Error);
+        Assert.Equal(redirectUri, error.RedirectUri);
+        _encoder.Verify(e => e.EncodeAsync(error), Times.Once);
     }
 
     private static AuthorizationRequest CreateRequest() => new()

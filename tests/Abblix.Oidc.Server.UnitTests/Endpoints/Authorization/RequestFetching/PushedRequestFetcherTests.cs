@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System;
 using System.Threading.Tasks;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
@@ -53,6 +54,42 @@ public class PushedRequestFetcherTests
         RedirectUri = TestConstants.DefaultRedirectUri,
         Scope = [Scopes.OpenId],
     };
+
+    /// <summary>
+    /// The client_id the authorization request names and the one the pushed request carries must be identical
+    /// (RFC 9101 section 6.3, applied to a pushed request by RFC 9126 section 4).
+    /// </summary>
+    [Fact]
+    public async Task FetchAsync_PushedByAnotherClient_ReturnsInvalidRequestUri()
+    {
+        var requestUri = new Uri(RequestUrn.Prefix + "pushed");
+        _storage.Setup(s => s.TryGetAsync(requestUri, false)).ReturnsAsync(CreateRequest());
+
+        var result = await CreateFetcher().FetchAsync(
+            new AuthorizationRequest { ClientId = "another-client", RequestUri = requestUri });
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequestUri, error.Error);
+    }
+
+    /// <summary>
+    /// The pushing client naming itself, or a request naming no client at all, gets the pushed request back.
+    /// </summary>
+    [Theory]
+    [InlineData(TestConstants.DefaultClientId)]
+    [InlineData(null)]
+    public async Task FetchAsync_PushedBySameClientOrNoneNamed_ReturnsPushedRequest(string? clientId)
+    {
+        var requestUri = new Uri(RequestUrn.Prefix + "pushed");
+        _storage.Setup(s => s.TryGetAsync(requestUri, false)).ReturnsAsync(CreateRequest());
+
+        var result = await CreateFetcher().FetchAsync(
+            new AuthorizationRequest { ClientId = clientId, RequestUri = requestUri });
+
+        Assert.True(result.TryGetSuccess(out var request));
+        Assert.Equal(TestConstants.DefaultClientId, request.ClientId);
+        Assert.Equal(requestUri, request.PushedRequestUri);
+    }
 
     [Fact]
     public async Task FetchAsync_FlaggedClientWithoutPushedRequest_ReturnsError()

@@ -6,9 +6,11 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Reflection;
 using Abblix.Utils;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.DeclarativeBinding;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Authorization.Validation;
 using Abblix.Oidc.Server.Features.RequestObject;
@@ -39,6 +41,10 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
     public async Task<Result<AuthorizationRequest, AuthorizationRequestValidationError>> FetchAsync(
         AuthorizationRequest request)
     {
+        // A stored request already had its object applied; reading it again would refuse an object expired meanwhile.
+        if (request.PushedRequestUri is not null)
+            return request;
+
         var fetchResult = await requestObjectFetcher.FetchAsync(
             request, request.Request, client => client.RequestObjectSigningAlgorithm);
 
@@ -48,11 +54,20 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
     }
 
     /// <summary>
+    /// The <c>prompt</c> values the request model declares supported, which the query is held to as it is bound.
+    /// </summary>
+    private static readonly string[] SupportedPrompts = typeof(AuthorizationRequest)
+        .GetProperty(nameof(AuthorizationRequest.Prompt))!
+        .GetCustomAttribute<AllowedValuesAttribute>()!
+        .AllowedValues;
+
+    /// <summary>
     /// OIDC Core §6.1: the response_type and client_id values passed in the OAuth request syntax
     /// MUST match the ones inside the request object when the object carries them. The merge gives
     /// the request object's values precedence, so a mismatch surfaces as the merged value differing
     /// from the outer one - without this check an attacker-supplied object could silently swap the
     /// flow or the client identity relative to what the plain OAuth parameters declared.
+    /// A prompt outside <see cref="SupportedPrompts"/> is refused with invalid_request, as in the query.
     /// </summary>
     private static Result<AuthorizationRequest, OidcError> ValidateMergedParameters(
         AuthorizationRequest outer,
@@ -73,6 +88,14 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
                 ErrorCodes.InvalidRequestObject,
                 $"The {AuthorizationRequest.Parameters.ResponseType} inside the request object " +
                 "does not match the one outside of it");
+        }
+
+        if (merged.Prompt.HasValue() && !SupportedPrompts.Contains(merged.Prompt, StringComparer.Ordinal))
+        {
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                $"The {AuthorizationRequest.Parameters.Prompt} inside the request object has a value that is " +
+                "not supported");
         }
 
         return merged;

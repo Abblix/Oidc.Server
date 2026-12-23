@@ -95,7 +95,8 @@ public partial class RequestUriFetcher(
         var contentResult = await secureHttpFetcher.FetchAsync<string>(requestUri);
 
         return contentResult.Match<Result<AuthorizationRequest, AuthorizationRequestValidationError>>(
-            requestObject => request with { RedirectUri = null, Request = requestObject },
+            // The object replaces the reference: a request stored for a login page with both would be refused
+            requestObject => request with { RedirectUri = null, Request = requestObject, RequestUri = null },
             contentError => AuthorizationErrorFactory.InvalidRequestUri(contentError.ErrorDescription));
     }
 }
