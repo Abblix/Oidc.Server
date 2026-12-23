@@ -123,6 +123,35 @@ public class TokenStatusValidatorDecoratorTests
     }
 
     /// <summary>
+    /// Only a token this server issued revokes a grant. One naming another issuer, or whose issuer nobody validated,
+    /// is refused and leaves the grant it names alone.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientId, true)]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    public async Task ValidateAsync_ReusedTokenOfAnotherIssuer_LeavesTheFamilyAlone(
+        string? otherIssuer, bool issuerValidated)
+    {
+        var token = RefreshToken(GrantId);
+        token.Payload.Issuer = issuerValidated ? otherIssuer : Issuer;
+        SetupInnerReturns(token);
+        _registry.Setup(r => r.GetStatusAsync(GrantId)).ReturnsAsync(JsonWebTokenStatus.Unknown);
+        _registry.Setup(r => r.GetStatusAsync(ActiveJwtId)).ReturnsAsync(JsonWebTokenStatus.Used);
+        var decorator = new TokenStatusValidatorDecorator(
+            _registry.Object, CutoffChecker(TimeSpan.Zero), _inner.Object, _clients.Object, _issuers.Object);
+
+        var result = await decorator.ValidateAsync("opaque.jwt", new ValidationParameters
+        {
+            Options = issuerValidated
+                ? ValidationOptions.Default
+                : ValidationOptions.Default & ~ValidationOptions.ValidateIssuer,
+        });
+
+        Assert.Equal(JwtError.TokenAlreadyUsed, result.GetFailure().Error);
+    }
+
+    /// <summary>
     /// The family stays revoked until its last token can expire, which its first issuance and the client's absolute
     /// lifetime decide, and never less than until the replayed token expires.
     /// </summary>
@@ -148,7 +177,7 @@ public class TokenStatusValidatorDecoratorTests
             .Setup(r => r.SetStatusAsync(GrantId, JsonWebTokenStatus.Revoked, revokedUntil))
             .Returns(Task.CompletedTask);
         var decorator = new TokenStatusValidatorDecorator(
-            _registry.Object, CutoffChecker(TimeSpan.Zero), _inner.Object, _clients.Object);
+            _registry.Object, CutoffChecker(TimeSpan.Zero), _inner.Object, _clients.Object, _issuers.Object);
 
         await decorator.ValidateAsync("opaque.rt.jwt", new ValidationParameters());
 

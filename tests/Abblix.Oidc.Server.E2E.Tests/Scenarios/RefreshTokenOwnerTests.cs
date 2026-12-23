@@ -11,17 +11,20 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using HttpRequestHeaders = Abblix.Oidc.Server.Common.Constants.HttpRequestHeaders;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
@@ -33,6 +36,17 @@ public class RefreshTokenOwnerTests(TestFactory factory) : TestBase(factory)
 {
     private const string OwnerId = "e2e-owner";
     private const string OtherId = "e2e-other";
+
+    private static readonly RsaJsonWebKey OtherKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
+
+    private static readonly RsaJsonWebKey PublicOtherKey = new()
+    {
+        Algorithm = OtherKey.Algorithm,
+        Usage = OtherKey.Usage,
+        KeyId = OtherKey.KeyId,
+        Exponent = OtherKey.Exponent,
+        Modulus = OtherKey.Modulus,
+    };
 
     /// <summary>
     /// The places that read a token this server issued.
@@ -72,6 +86,110 @@ public class RefreshTokenOwnerTests(TestFactory factory) : TestBase(factory)
         await PresentAsync(client, discovery, reader, superseded);
 
         await RefreshAsync(client, discovery, OwnerId, active);
+    }
+
+    /// <summary>
+    /// The JWTs a client signs itself and this server validates.
+    /// </summary>
+    public enum ClientSigned
+    {
+        ClientAssertion,
+        DPoPProof,
+    }
+
+    /// <summary>
+    /// The identifiers of a grant and its tokens mean something only in a token this server issued.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientSigned.ClientAssertion)]
+    [InlineData(ClientSigned.DPoPProof)]
+    public async Task ClientSignedJwt_LeavesTheGrantItNamesAsItIs(ClientSigned kind)
+    {
+        await using var host = CreateHost();
+        var (client, discovery) = await EndpointsAsync(host);
+        var superseded = RefreshTokenOf(await CodeFlowTokensAsync(client, discovery, OwnerId));
+        var issued = (await host.Services.GetRequiredService<IAuthServiceJwtValidator>().ValidateAsync(superseded))
+            .GetSuccess().Payload;
+        var active = await RefreshAsync(client, discovery, OwnerId, superseded);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, discovery.TokenEndpoint);
+        var form = new Dictionary<string, string>
+        {
+            [ClientRequest.Parameters.ClientId] = OtherId,
+            [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
+            [TokenRequest.Parameters.RefreshToken] = RefreshTokenOf(
+                await CodeFlowTokensAsync(client, discovery, OtherId)),
+        };
+        var jwt = await SignAsync(host, discovery, kind, issued);
+        switch (kind)
+        {
+            case ClientSigned.ClientAssertion:
+                form[ClientRequest.Parameters.ClientAssertionType] = ClientAssertionTypes.JwtBearer;
+                form[ClientRequest.Parameters.ClientAssertion] = jwt;
+                break;
+
+            case ClientSigned.DPoPProof:
+                form[ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret;
+                request.Headers.Add(HttpRequestHeaders.DPoP, jwt);
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
+
+        request.Content = new FormUrlEncodedContent(form);
+        using (var response = await client.SendAsync(request, TestContext.Current.CancellationToken))
+        {
+            Assert.False(response.IsSuccessStatusCode);
+        }
+
+        await RefreshAsync(client, discovery, OwnerId, active);
+    }
+
+    /// <summary>
+    /// A JWT signed by the other client and carrying the identifiers of <paramref name="issued"/>.
+    /// </summary>
+    private static Task<string> SignAsync(
+        WebApplicationFactory<Program> host,
+        DiscoveryDocument discovery,
+        ClientSigned kind,
+        JsonWebTokenPayload issued)
+    {
+        var now = host.Services.GetRequiredService<TimeProvider>().GetUtcNow();
+        var token = new JsonWebToken
+        {
+            Header = { Algorithm = SigningAlgorithms.RS256 },
+            Payload =
+            {
+                JwtId = issued.JwtId,
+                GrantId = issued.GrantId,
+                IssuedAt = now,
+                ExpiresAt = now.AddMinutes(1),
+            },
+        };
+
+        switch (kind)
+        {
+            case ClientSigned.ClientAssertion:
+                token.Header.KeyId = OtherKey.KeyId;
+                token.Payload.Issuer = OtherId;
+                token.Payload.Subject = OtherId;
+                token.Payload.Audiences = [discovery.Issuer.OriginalString];
+                break;
+
+            case ClientSigned.DPoPProof:
+                token.Header.Type = JsonWebTokenTypes.DPoPProof;
+                token.Header.VerificationKey = PublicOtherKey;
+                token.Payload.Issuer = issued.Issuer;
+                token.Payload.DPoPHttpMethod = HttpMethod.Post.Method;
+                token.Payload.DPoPHttpUri = discovery.TokenEndpoint.OriginalString;
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
+
+        return host.Services.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(token, OtherKey);
     }
 
     /// <summary>
@@ -264,10 +382,10 @@ public class RefreshTokenOwnerTests(TestFactory factory) : TestBase(factory)
             services.PostConfigure<OidcOptions>(options =>
             {
                 options.RequireInitialAccessToken = true;
-                options.Clients = [.. options.Clients, Client(OwnerId), Client(OtherId)];
+                options.Clients = [.. options.Clients, Client(OwnerId), Client(OtherId, PublicOtherKey)];
             })));
 
-    private static ClientInfo Client(string clientId) => new(clientId)
+    private static ClientInfo Client(string clientId, params JsonWebKey[] keys) => new(clientId)
     {
         ClientSecrets =
         [
@@ -280,5 +398,6 @@ public class RefreshTokenOwnerTests(TestFactory factory) : TestBase(factory)
         AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken, GrantTypes.TokenExchange],
         RedirectUris = [new Uri(TestConstants.RedirectUri, UriKind.Absolute)],
         OfflineAccessAllowed = true,
+        Jwks = new JsonWebKeySet(keys),
     };
 }

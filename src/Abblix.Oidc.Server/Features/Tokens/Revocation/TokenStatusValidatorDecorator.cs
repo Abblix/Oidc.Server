@@ -8,6 +8,7 @@
 
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Utils;
@@ -30,12 +31,15 @@ namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 /// <param name="innerValidator">The inner validator for initial token validation.</param>
 /// <param name="clientInfoProvider">Finds the client of a replayed refresh token, whose lifetimes say how long its
 /// grant stays revoked; without it the grant is revoked until the replayed token expires.</param>
+/// <param name="issuerProvider">Names this server, whose tokens alone can revoke a grant; without it every token
+/// accepted by the inner validator can.</param>
 [method: ActivatorUtilitiesConstructor]
 public class TokenStatusValidatorDecorator(
 	ITokenRegistry tokenRegistry,
 	IRevocationCutoffChecker cutoffChecker,
 	IJsonWebTokenValidator innerValidator,
-	IClientInfoProvider? clientInfoProvider) : IJsonWebTokenValidator
+	IClientInfoProvider? clientInfoProvider,
+	IIssuerProvider? issuerProvider) : IJsonWebTokenValidator
 {
 	/// <summary>
 	/// Creates a validator that revokes the grant of a replayed refresh token until that token expires.
@@ -47,7 +51,7 @@ public class TokenStatusValidatorDecorator(
 		ITokenRegistry tokenRegistry,
 		IRevocationCutoffChecker cutoffChecker,
 		IJsonWebTokenValidator innerValidator)
-		: this(tokenRegistry, cutoffChecker, innerValidator, clientInfoProvider: null)
+		: this(tokenRegistry, cutoffChecker, innerValidator, clientInfoProvider: null, issuerProvider: null)
 	{
 	}
 
@@ -123,7 +127,8 @@ public class TokenStatusValidatorDecorator(
 				case JsonWebTokenStatus.Used:
 					// Replay of a superseded (rotated) token. We cannot tell an attacker from a lagging client,
 					// so revoke the whole grant family; the active token dies with it on its next use.
-					await tokenRegistry.RevokeGrantAsync(token.Payload, await TokenClientAsync(token.Payload));
+					if (IssuedHere(token, parameters))
+						await tokenRegistry.RevokeGrantAsync(token.Payload, await TokenClientAsync(token.Payload));
 
 					return new JwtValidationError(JwtError.TokenAlreadyUsed, "Token was already used");
 
@@ -142,6 +147,14 @@ public class TokenStatusValidatorDecorator(
 
 		return result;
 	}
+
+	/// <summary>
+	/// Whether this server issued the token: its issuer is this server, and the caller had that claim validated.
+	/// </summary>
+	private bool IssuedHere(JsonWebToken token, ValidationParameters parameters)
+		=> issuerProvider is null ||
+		   parameters.Options.HasFlag(ValidationOptions.ValidateIssuer) &&
+		   token.Payload.Issuer == issuerProvider.GetIssuer();
 
 	/// <summary>
 	/// The client the token was issued to, or null where it names none or none is found.
