@@ -13,6 +13,7 @@ references include build-only packages and projects that ship inside another pac
 """
 
 import hashlib
+import http.client
 import json
 import re
 import subprocess
@@ -30,24 +31,28 @@ OWN_LICENCE_NAME = "Abblix OIDC Server License Agreement"
 OWN_LICENCE_REF = "LicenseRef-Abblix-OIDC-Server"
 SPDX_CONTEXT = "https://spdx.org/rdf/3.0.1/spdx-context.jsonld"
 
+SPDX_GRAPH = "@graph"
+
 # The specifications' own schemas, at a released version each, refused when their bytes differ
 CYCLONEDX_SCHEMAS = "https://raw.githubusercontent.com/CycloneDX/specification/1.6.1/schema/"
-SCHEMAS = {
-    "bom-1.6.schema.json": (CYCLONEDX_SCHEMAS + "bom-1.6.schema.json",
-                            "efc54d749e32a6e16abd19394b80b4c67d846e12c782e04505130375f94ea541"),
-    "spdx.schema.json": (CYCLONEDX_SCHEMAS + "spdx.schema.json",
-                         "c41917196639055e9f9670811bac23ef777732144f3ff5a2f39686f61580dbe6"),
-    "jsf-0.82.schema.json": (CYCLONEDX_SCHEMAS + "jsf-0.82.schema.json",
-                             "8bae002c25e723db7ee1f26afde680ae1a2b1a8f6b4b4b0fd65dc3becb090aae"),
-    "spdx-json-schema.json": ("https://spdx.org/schema/3.0.1/spdx-json-schema.json",
-                              "582c64e809d5b3ef9bd0c4de13a32391b47b0284a3e8d199569fb96f649234b1"),
-}
-FIX = ("Skipped step: the SBOMs of the packed packages - fix .github/scripts/release-sbom.py or the package on the "
-       "release branch and dispatch the release again")
+CYCLONEDX_SCHEMA = "bom-1.6.schema.json"
+CYCLONEDX_REFERENCED = ("spdx.schema.json", "jsf-0.82.schema.json")
+SPDX_SCHEMA = "spdx-json-schema.json"
+SCHEMAS = {name: (CYCLONEDX_SCHEMAS + name, digest) for name, digest in zip(
+    (CYCLONEDX_SCHEMA, *CYCLONEDX_REFERENCED),
+    ("efc54d749e32a6e16abd19394b80b4c67d846e12c782e04505130375f94ea541",
+     "c41917196639055e9f9670811bac23ef777732144f3ff5a2f39686f61580dbe6",
+     "8bae002c25e723db7ee1f26afde680ae1a2b1a8f6b4b4b0fd65dc3becb090aae"))}
+SCHEMAS[SPDX_SCHEMA] = ("https://spdx.org/schema/3.0.1/spdx-json-schema.json",
+                        "582c64e809d5b3ef9bd0c4de13a32391b47b0284a3e8d199569fb96f649234b1")
+FIX_HERE = "fix .github/scripts/release-sbom.py or the package on the release branch and dispatch the release again"
+FIX = "Skipped step: the SBOMs of the packed packages - " + FIX_HERE
 
 
 class Refusal(Exception):
-    pass
+    def __init__(self, message, step=FIX):
+        super().__init__(message)
+        self.step = step
 
 
 # Reading a package
@@ -95,10 +100,7 @@ def read_packages(folder):
 
 def moniker(framework):
     """The TargetFramework a project names for a nuspec's dependency group"""
-    match = re.fullmatch(r"\.NETStandard(\d+\.\d+)", framework or "")
-    if match:
-        return "netstandard" + match.group(1)
-    if re.fullmatch(r"net(standard)?\d+\.\d+", framework or ""):
+    if re.fullmatch(r"net\d+\.\d+", framework or ""):
         return framework
     raise Refusal(f"the target framework '{framework}' of a dependency group is not one this script can restore for")
 
@@ -118,9 +120,8 @@ def restore(packages, folder, work):
     for key, pattern in (("this-run", "Abblix.*"), ("nuget.org", "*")):
         ElementTree.SubElement(ElementTree.SubElement(mapping, "packageSource", key=key), "package", pattern=pattern)
     ElementTree.ElementTree(configuration).write(work / "nuget.config", encoding="utf-8")
-    (work / "Directory.Build.props").write_text("<Project />", encoding="utf-8")
-    (work / "Directory.Build.targets").write_text("<Project />", encoding="utf-8")
-    (work / "Directory.Packages.props").write_text("<Project />", encoding="utf-8")
+    for name in ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"):
+        (work / name).write_text("<Project />", encoding="utf-8")
 
     solution = ElementTree.Element("Solution")
     assets = {}
@@ -145,7 +146,9 @@ def restore(packages, folder, work):
     command = ["dotnet", "restore", str(work / "consumers.slnx"), "--packages", str(work / "packages"),
                "--configfile", str(work / "nuget.config")]
     if subprocess.run(command).returncode != 0:
-        raise Refusal("a project that installs the packed packages did not restore; NuGet's output above says why")
+        raise Refusal("a project that installs the packed packages did not restore; NuGet's output above says why",
+                      "Skipped step: the restore of those projects - re-run this job when NuGet's output above names a "
+                      "source it could not reach; otherwise " + FIX_HERE)
     return assets, work / "packages"
 
 
@@ -171,15 +174,15 @@ def resolved_graph(assets_files, package):
 # Licences
 
 def licence_of(metadata, own):
-    """('expression', text) | ('named', name, url) | None when the package states no licence at all"""
+    """('expression', text, None) | ('named', name, url) | None when the package states no licence at all"""
     if own:
         if metadata["licence_type"] == "expression":
-            return ("expression", metadata["licence"])
+            return ("expression", metadata["licence"], None)
         if metadata["licence_type"] == "file" and metadata["licence"] == OWN_LICENCE_FILE:
             return ("named", OWN_LICENCE_NAME, f"{metadata['repository']}/blob/{metadata['commit']}/{OWN_LICENCE_FILE}")
         raise Refusal(f"{metadata['id']}: its nuspec states neither a licence expression nor {OWN_LICENCE_FILE}")
     if metadata["licence_type"] == "expression":
-        return ("expression", metadata["licence"])
+        return ("expression", metadata["licence"], None)
     name = f"{metadata['id']} {metadata['version']} licence"
     if metadata["licence_type"] == "file":
         return ("named", name, f"https://www.nuget.org/packages/{metadata['id']}/{metadata['version']}/License")
@@ -211,9 +214,8 @@ def cyclonedx_component(key, licence, supplier):
 def cyclonedx(package, graph, licences, suppliers, created):
     root = (package["id"], package["version"])
     component = cyclonedx_component(root, licences[root], suppliers.get(root))
-    component["externalReferences"] = [{"type": "vcs", "url": package["repository"]}]
-    component["pedigree"] = {"commits": [{"uid": package["commit"],
-                                          "url": f"{package['repository']}/commit/{package['commit']}"}]}
+    component["externalReferences"] = [{"type": "vcs", "url": package["repository"],
+                                        "comment": f"commit {package['commit']}"}]
     return {
         "bomFormat": "CycloneDX",
         "specVersion": "1.6",
@@ -227,6 +229,18 @@ def cyclonedx(package, graph, licences, suppliers, created):
     }
 
 
+def spdx_licence(element, number, licence):
+    """The licence element of one expression or named licence, numbered in the order first met"""
+    kind, text, url = licence
+    fields = {"simplelicensing_licenseExpression": text}
+    if kind == "named":
+        fields = {"name": text,
+                  "simplelicensing_licenseExpression":
+                      OWN_LICENCE_REF if text == OWN_LICENCE_NAME else f"LicenseRef-{number}",
+                  "externalRef": [{"type": "ExternalRef", "externalRefType": "license", "locator": [url]}]}
+    return element("simplelicensing_LicenseExpression", f"licence-{number}", **fields)
+
+
 def spdx(package, graph, licences, suppliers, created):
     root = (package["id"], package["version"])
     base = f"https://github.com/Abblix/Oidc.Server/spdx/{package['id']}/{package['version']}/{uuid.uuid4()}#"
@@ -236,12 +250,7 @@ def spdx(package, graph, licences, suppliers, created):
     def element(kind, spdx_id, **fields):
         return {"type": kind, "spdxId": base + spdx_id, "creationInfo": info, **fields}
 
-    def relationship(number, source, kind, targets):
-        return element("Relationship", f"relationship-{number}", **{"from": source, "relationshipType": kind,
-                                                                     "to": targets})
-
-    ids = {key: f"{base}package-{key[0]}-{key[1]}" for key in graph}
-    content, licence_ids = [], {}
+    content, ids = [], {}
     for key in sorted(graph):
         fields = {"name": key[0], "software_packageVersion": key[1], "software_packageUrl": purl(*key),
                   "software_primaryPurpose": "library"}
@@ -251,28 +260,21 @@ def spdx(package, graph, licences, suppliers, created):
             fields["externalRef"] = [{"type": "ExternalRef", "externalRefType": "vcs",
                                       "locator": [f"{package['repository']}/commit/{package['commit']}"]}]
         content.append(element("software_Package", f"package-{key[0]}-{key[1]}", **fields))
+        ids[key] = content[-1]["spdxId"]
 
-        licence = licences[key]
-        if licence is None:
-            continue
-        if licence not in licence_ids:
-            number = len(licence_ids)
-            fields = {"simplelicensing_licenseExpression": licence[1]}
-            if licence[0] == "named":
-                reference = OWN_LICENCE_REF if licence[1] == OWN_LICENCE_NAME else f"LicenseRef-{number}"
-                fields = {"name": licence[1], "simplelicensing_licenseExpression": reference,
-                          "simplelicensing_customIdToUri": [
-                              {"type": "DictionaryEntry", "key": reference, "value": licence[2]}]}
-            licence_ids[licence] = f"{base}licence-{number}"
-            content.append(element("simplelicensing_LicenseExpression", f"licence-{number}", **fields))
-    number = 0
+    licence_ids, relations = {}, []
     for key in sorted(graph):
-        if licences[key]:
-            content.append(relationship(number, ids[key], "hasDeclaredLicense", [licence_ids[licences[key]]]))
-            number += 1
+        licence = licences[key]
+        if licence:
+            if licence not in licence_ids:
+                content.append(spdx_licence(element, len(licence_ids), licence))
+                licence_ids[licence] = content[-1]["spdxId"]
+            relations.append((ids[key], "hasDeclaredLicense", [licence_ids[licence]]))
         if graph[key]:
-            content.append(relationship(number, ids[key], "dependsOn", sorted(ids[other] for other in graph[key])))
-            number += 1
+            relations.append((ids[key], "dependsOn", sorted(ids[other] for other in graph[key])))
+    content.extend(element("Relationship", f"relationship-{number}",
+                           **{"from": source, "relationshipType": kind, "to": targets})
+                   for number, (source, kind, targets) in enumerate(relations))
 
     organisation_element = element("Organization", "supplier", name=SUPPLIER)
     bom = element("software_Sbom", "sbom", rootElement=[ids[root]],
@@ -281,7 +283,7 @@ def spdx(package, graph, licences, suppliers, created):
                        rootElement=[bom["spdxId"]], profileConformance=["core", "software", "simpleLicensing"])
     creation = {"type": "CreationInfo", "@id": info, "specVersion": "3.0.1", "created": created,
                 "createdBy": [organisation]}
-    return {"@context": SPDX_CONTEXT, "@graph": [creation, organisation_element, document, bom] + content}
+    return {"@context": SPDX_CONTEXT, SPDX_GRAPH: [creation, organisation_element, document, bom] + content}
 
 
 def file_names(package):
@@ -321,6 +323,15 @@ def generate(folder, output, work):
 
 # The check
 
+def download(url):
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            return response.read()
+    except (OSError, http.client.HTTPException) as error:
+        raise Refusal(f"the schema {url} could not be downloaded: {error!r}",
+                      "Skipped step: the download of the schemas - re-run this job") from error
+
+
 def load_schemas(folder):
     """Downloads the schemas not already in <folder>, and returns {name: parsed} once every digest matches"""
     folder = Path(folder)
@@ -329,8 +340,7 @@ def load_schemas(folder):
     for name, (url, digest) in SCHEMAS.items():
         path = folder / name
         if not path.exists():
-            with urllib.request.urlopen(url, timeout=60) as response:
-                path.write_bytes(response.read())
+            path.write_bytes(download(url))
         data = path.read_bytes()
         if hashlib.sha256(data).hexdigest() != digest:
             raise Refusal(f"the schema {url} does not have the digest this script pins")
@@ -344,9 +354,9 @@ def validators(schemas):
 
     registry = Registry().with_resources(
         (schema["$id"], Resource.from_contents(schema))
-        for name, schema in schemas.items() if name in ("spdx.schema.json", "jsf-0.82.schema.json"))
+        for name, schema in schemas.items() if name in CYCLONEDX_REFERENCED)
     return [jsonschema.validators.validator_for(schemas[name])(schemas[name], registry=registry)
-            for name in ("bom-1.6.schema.json", "spdx-json-schema.json")]
+            for name in (CYCLONEDX_SCHEMA, SPDX_SCHEMA)]
 
 
 def cyclonedx_contents(document):
@@ -360,7 +370,7 @@ def cyclonedx_contents(document):
 
 
 def spdx_contents(document):
-    graph = document["@graph"]
+    graph = document[SPDX_GRAPH]
     keys = {entry["spdxId"]: (entry["name"], entry["software_packageVersion"])
             for entry in graph if entry["type"] == "software_Package"}
     bom = next(entry for entry in graph if entry["type"] == "software_Sbom")
@@ -369,12 +379,6 @@ def spdx_contents(document):
               if entry["type"] == "Relationship" and entry["relationshipType"] == "dependsOn" and entry["from"] == root
               for target in entry["to"]}
     return keys[root], set(keys.values()), direct
-
-
-def listed_components(document, form):
-    if form == "CycloneDX":
-        return document.get("components", [])
-    return [entry for entry in document["@graph"] if entry["type"] == "software_Package"]
 
 
 def floor(version_range):
@@ -386,45 +390,57 @@ def named(keys):
     return ", ".join(sorted(f"{name} {version}" for name, version in keys))
 
 
+def lists_nothing(document, form, dependency_free):
+    # A package without dependencies lists none in CycloneDX, whose own component is apart from the list
+    if form == "CycloneDX":
+        return not document.get("components") and not dependency_free
+    return not any(entry["type"] == "software_Package" for entry in document[SPDX_GRAPH])
+
+
+def read_document(who, path, form, validator, dependency_free):
+    """((root, names and versions, direct dependencies) or None, problems) for one file"""
+    if not path.is_file():
+        return None, [f"{who}: {path.name} is missing"]
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        return None, [f"{who}: {path.name} is not JSON: {error}"]
+    errors = sorted(validator.iter_errors(document), key=lambda error: str(error.json_path))
+    if errors:
+        return None, [f"{who}: {path.name} breaks the {form} schema at {error.json_path}: {error.message[:300]}"
+                      for error in errors[:3]]
+    try:
+        if lists_nothing(document, form, dependency_free):
+            return None, [f"{who}: {path.name} has an empty component list"]
+        return (cyclonedx_contents if form == "CycloneDX" else spdx_contents)(document), []
+    except (KeyError, IndexError, StopIteration) as error:
+        return None, [f"{who}: {path.name} refers to something it does not hold: {error!r}"]
+
+
+def compare_direct(who, name, direct, declared):
+    direct = {(dependency.lower(), version) for dependency, version in direct}
+    problems = []
+    if direct - declared:
+        problems.append(f"{who}: {name} depends directly on {named(direct - declared)}, "
+                        "which the nuspec does not declare")
+    if declared - direct:
+        problems.append(f"{who}: {name} lacks the direct dependency {named(declared - direct)} of the nuspec")
+    return problems
+
+
 def check_package(package, sboms, validator_pair):
     who = f"{package['id']} {package['version']}"
     declared = {(name.lower(), floor(version)) for name, versions in package["dependencies"].items()
                 for version in versions}
     problems, contents = [], {}
-    for form, name, validator, read in zip(("CycloneDX", "SPDX"), file_names(package), validator_pair,
-                                           (cyclonedx_contents, spdx_contents)):
-        path = Path(sboms) / name
-        if not path.is_file():
-            problems.append(f"{who}: {name} is missing")
-            continue
-        try:
-            document = json.loads(path.read_text(encoding="utf-8"))
-        except ValueError as error:
-            problems.append(f"{who}: {name} is not JSON: {error}")
-            continue
-        errors = sorted(validator.iter_errors(document), key=lambda error: str(error.json_path))
-        if errors:
-            problems.extend(f"{who}: {name} breaks the {form} schema at {error.json_path}: {error.message[:300]}"
-                            for error in errors[:3])
-            continue
-        try:
-            # A package without dependencies lists none in CycloneDX, whose own component is apart from the list
-            if not listed_components(document, form) and (declared or form == "SPDX"):
-                problems.append(f"{who}: {name} has an empty component list")
-                continue
-            root, keys, direct = read(document)
-        except (KeyError, IndexError, StopIteration) as error:
-            problems.append(f"{who}: {name} refers to something it does not hold: {error!r}")
-            continue
-        if root != (package["id"], package["version"]):
-            problems.append(f"{who}: {name} describes {named([root])}")
-        contents[form] = keys
-        direct = {(dependency.lower(), version) for dependency, version in direct}
-        if direct - declared:
-            problems.append(f"{who}: {name} depends directly on {named(direct - declared)}, "
-                            "which the nuspec does not declare")
-        if declared - direct:
-            problems.append(f"{who}: {name} lacks the direct dependency {named(declared - direct)} of the nuspec")
+    for form, name, validator in zip(("CycloneDX", "SPDX"), file_names(package), validator_pair):
+        read, refused = read_document(who, Path(sboms) / name, form, validator, not declared)
+        problems.extend(refused)
+        if read:
+            root, contents[form], direct = read
+            if root != (package["id"], package["version"]):
+                problems.append(f"{who}: {name} describes {named([root])}")
+            problems.extend(compare_direct(who, name, direct, declared))
     if len(contents) == 2:
         for here, there in (("CycloneDX", "SPDX"), ("SPDX", "CycloneDX")):
             if contents[here] - contents[there]:
@@ -449,11 +465,11 @@ def main(arguments):
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        problems = commands[arguments[0]](*arguments[1:]) or []
+        problems = [(problem, FIX) for problem in commands[arguments[0]](*arguments[1:]) or []]
     except Refusal as refusal:
-        problems = [str(refusal)]
-    for problem in problems:
-        print(f"::error title=SBOM::{problem}. {FIX}", file=sys.stderr)
+        problems = [(str(refusal), refusal.step)]
+    for problem, step in problems:
+        print(f"::error title=SBOM::{problem}. {step}", file=sys.stderr)
     return 1 if problems else 0
 
 
