@@ -48,9 +48,12 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
         var fetchResult = await requestObjectFetcher.FetchAsync(
             request, request.Request, client => client.RequestObjectSigningAlgorithm);
 
+        // Strict processing (RFC 9101 section 6.3) starts from an empty request, which drops the object. Only the fact
+        // that one was read is carried on, so the stored request holds nothing to be applied a second time.
         return fetchResult
             .Bind(merged => ValidateMergedParameters(request, merged with
             {
+                IsReadFromRequestObject = request.Request.HasValue(),
                 ResponseMode = string.IsNullOrWhiteSpace(merged.ResponseMode) ? null : merged.ResponseMode,
             }))
             .MapFailure(error => ErrorFactory.ValidationError(error.Error, error.ErrorDescription));
