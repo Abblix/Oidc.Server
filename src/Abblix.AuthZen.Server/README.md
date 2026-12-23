@@ -4,6 +4,8 @@ A policy decision point of the [OpenID AuthZEN Authorization API 1.0](https://op
 
 It serves access evaluation, batch evaluations and the metadata document. Resource search, action search and subject search are each served only when you register them, and the metadata names exactly the searches you registered (section 9.1.1).
 
+Every release runs the OpenID Foundation conformance plans for the Authorization API 1.0 against this server, and a failing plan stops the release.
+
 ## Install
 
 ```bash

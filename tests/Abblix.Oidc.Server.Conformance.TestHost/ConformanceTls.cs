@@ -7,8 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Net.Security;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
+using Abblix.Tests.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 
@@ -23,14 +22,14 @@ public static class ConformanceTls
         {
             kestrel.ListenAnyIP(issuer.Port, listen => listen.UseHttps(FapiTls(new HttpsConnectionAdapterOptions
             {
-                ServerCertificate = CreateCertificate(issuer.Host),
+                ServerCertificate = SelfSignedServerCertificate.Create(issuer.Host),
             })));
 
             // The mutual-TLS endpoint aliases (RFC 8705 section 5) take any client certificate: the server matches it
             // against the client's registered keys, or binds the token to it
             kestrel.ListenAnyIP(mtlsBase.Port, listen => listen.UseHttps(FapiTls(new HttpsConnectionAdapterOptions
             {
-                ServerCertificate = CreateCertificate(mtlsBase.Host),
+                ServerCertificate = SelfSignedServerCertificate.Create(mtlsBase.Host),
                 ClientCertificateMode = ClientCertificateMode.RequireCertificate,
                 ClientCertificateValidation = (_, _, _) => true,
             })));
@@ -56,20 +55,5 @@ public static class ConformanceTls
         ]);
         options.OnAuthenticate = (_, ssl) => ssl.CipherSuitesPolicy = policy;
         return options;
-    }
-
-    private static X509Certificate2 CreateCertificate(string hostName)
-    {
-        using var key = RSA.Create(2048);
-        var request = new CertificateRequest($"CN={hostName}", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        var names = new SubjectAlternativeNameBuilder();
-        names.AddDnsName(hostName);
-        request.CertificateExtensions.Add(names.Build());
-
-        var now = TimeProvider.System.GetUtcNow();
-        using var certificate = request.CreateSelfSigned(now.AddMinutes(-5), now.AddDays(30));
-
-        // Kestrel needs the private key in a form the platform's TLS stack can use, which an exported PFX gives
-        return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), password: null);
     }
 }
