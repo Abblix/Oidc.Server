@@ -1,0 +1,12 @@
+# The OpenID AuthZEN Authorization API 1.0 plans for a policy decision point, run with
+# ./conformance/run.ps1 -Target AuthZen against tests/Abblix.AuthZen.Conformance.TestHost: every plan the suite marks as
+# certifiable, and the batch plan with the optional evaluation semantics. The host writes the configuration named after
+# ' @ ', with a token and a metadata signing key minted for the run. One plan per line, in the suite runner's syntax; a
+# line starting with # is a comment.
+authzen-pdp-evaluation-test-plan[pdp_auth_type=api_key][pdp_server_metadata=discovery][authzen_support=properties] @ abblix-authzen
+authzen-pdp-evaluations-test-plan[pdp_auth_type=api_key][pdp_server_metadata=discovery][authzen_support=properties] @ abblix-authzen
+authzen-pdp-evaluations-comprehensive-test-plan[pdp_auth_type=api_key][pdp_server_metadata=discovery][authzen_support=properties] @ abblix-authzen
+authzen-pdp-subject-search-test-plan[pdp_auth_type=api_key][pdp_server_metadata=discovery][authzen_support=properties] @ abblix-authzen
+authzen-pdp-resource-search-test-plan[pdp_auth_type=api_key][pdp_server_metadata=discovery][authzen_support=properties] @ abblix-authzen
+authzen-pdp-action-search-test-plan[pdp_auth_type=api_key][pdp_server_metadata=discovery][authzen_support=properties] @ abblix-authzen
+authzen-pdp-discovery-test-plan @ abblix-authzen

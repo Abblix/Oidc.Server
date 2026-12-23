@@ -1,7 +1,7 @@
 #Requires -Version 7.3
 <#
 .SYNOPSIS
-Runs OpenID Foundation conformance test plans against the conformance test host, locally and without a person.
+Runs OpenID Foundation conformance test plans against a conformance test host, locally and without a person.
 
 .DESCRIPTION
 Starts the suite from its published images, publishes the test host and runs it as a container on the suite's
@@ -18,6 +18,10 @@ than falling back to an older release.
 A checkout of https://gitlab.com/openid/conformance-suite to take the runner script and compose file from, instead
 of the newest release. The images are then the ones the IMAGE_TAG environment variable names, or latest.
 
+.PARAMETER Target
+The library under test: Oidc, the default, runs the OpenID Connect server's conformance host; AuthZen runs the
+AuthZEN decision point's, whose plans the suite drives over its API alone, so no browser driver is started.
+
 .PARAMETER Plan
 Test plans to run, each with its variants and optionally a module list after a colon, in the runner's syntax.
 Several are passed from a PowerShell prompt or with the call operator; under pwsh -File a list arrives as one
@@ -29,7 +33,8 @@ without one runs with oidcc.json, whose clients the suite registers itself.
 
 .PARAMETER PlanFile
 A file with one plan per line, lines starting with # ignored. Used when -Plan is not given; by default the plans
-Abblix OIDC Server is certified against, certified-plans.txt. fapi-plans.txt holds the FAPI and FAPI-CIBA plans.
+Abblix OIDC Server is certified against, certified-plans.txt, or with -Target AuthZen the AuthZEN plans,
+authzen-plans.txt. fapi-plans.txt holds the FAPI and FAPI-CIBA plans.
 
 .PARAMETER ResultsPath
 A directory to leave the evidence of the run in: the runner's exported results, the screenshots the browser driver
@@ -126,6 +131,9 @@ them only as the names of the environment variables that carry them.
 ./conformance/run.ps1 -Adapter Mvc -PlanFile conformance/fapi-plans.txt
 
 .EXAMPLE
+./conformance/run.ps1 -Target AuthZen
+
+.EXAMPLE
 ./conformance/run.ps1 -SuitePath ../conformance-suite -Plan 'oidcc-basic-certification-test-plan[server_metadata=discovery][client_registration=dynamic_client]:oidcc-server'
 
 .EXAMPLE
@@ -140,11 +148,14 @@ param(
 
     [string[]] $Plan,
 
-    [string] $PlanFile = (Join-Path $PSScriptRoot 'certified-plans.txt'),
+    [string] $PlanFile,
 
     [string] $ResultsPath,
 
     [switch] $KeepRunning,
+
+    [ValidateSet('Oidc', 'AuthZen')]
+    [string] $Target = 'Oidc',
 
     [ValidateSet('MinimalApi', 'Mvc')]
     [string] $Adapter = 'MinimalApi',
@@ -196,6 +207,8 @@ $HostMtlsAlias = 'oidc-mtls'
 $SuiteUrl = 'https://localhost.emobix.co.uk:8443/'
 $SuiteMtlsUrl = 'https://localhost.emobix.co.uk:8444/'
 $DiscoveryUrl = 'https://oidc-host:9443/.well-known/openid-configuration'
+# The browser driver plays the end user, whom only the OpenID Connect plans have
+$DrivesBrowser = $Target -eq 'Oidc'
 $RotateUrl = 'https://oidc-host:9443/conformance/rotate-keys'
 $KeyRotationModule = 'oidcc-server-rotate-keys'
 
@@ -209,16 +222,33 @@ $ProbeImage = 'curlimages/curl:8.24.0'
 $RunnerImage = 'python:3.15-slim'
 
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
-$HostName = switch ($Adapter) {
-    'MinimalApi' { 'Abblix.Oidc.Server.MinimalApi.Conformance.TestHost' }
-    'Mvc' { 'Abblix.Oidc.Server.Mvc.Conformance.TestHost' }
-    default { throw "No conformance host serves the $Adapter adapter" }
+if ($Target -eq 'AuthZen') {
+    # The AuthZEN server is Minimal API route handlers only
+    if ($PSBoundParameters.ContainsKey('Adapter')) {
+        throw '-Adapter chooses the OpenID Connect server''s adapter and does not apply with -Target AuthZen'
+    }
+    $HostName = 'Abblix.AuthZen.Conformance.TestHost'
+    $DiscoveryUrl = 'https://oidc-host:9443/.well-known/authzen-configuration'
+    # The settings the AuthZEN host starts with
+    $HostSettingsFile = Join-Path $RepositoryRoot "tests/$HostName/appsettings.json"
+}
+else {
+    $HostName = switch ($Adapter) {
+        'MinimalApi' { 'Abblix.Oidc.Server.MinimalApi.Conformance.TestHost' }
+        'Mvc' { 'Abblix.Oidc.Server.Mvc.Conformance.TestHost' }
+        default { throw "No conformance host serves the $Adapter adapter" }
+    }
+    # The settings both hosts start with, kept in the library they share
+    $HostSettingsFile = Join-Path $RepositoryRoot 'tests/Abblix.Oidc.Server.Conformance.TestHost/appsettings.json'
+}
+if (-not $PlanFile) {
+    $PlanFile = Join-Path $PSScriptRoot ($Target -eq 'AuthZen' ? 'authzen-plans.txt' : 'certified-plans.txt')
 }
 $HostProject = Join-Path $RepositoryRoot "tests/$HostName"
 $HostAssembly = "$HostName.dll"
-# The settings both hosts start with, kept in the library they share
-$HostSettingsFile = Join-Path $RepositoryRoot 'tests/Abblix.Oidc.Server.Conformance.TestHost/appsettings.json'
-$PublishDirectory = Join-Path ([IO.Path]::GetTempPath()) 'abblix-conformance-host'
+# A directory per host: a publish leaves a newer file of the same name in place, so one host would start with another's
+# settings
+$PublishDirectory = Join-Path ([IO.Path]::GetTempPath()) "abblix-conformance-host/$HostName"
 # Where the host writes the configuration of each plan run with static clients, private keys included, and where the
 # runner reads it from
 $PlanConfigurationsDirectory = Join-Path ([IO.Path]::GetTempPath()) 'abblix-conformance-plan-configurations'
@@ -479,14 +509,8 @@ function Get-SuiteTime {
     [DateTimeOffset]::ParseExact($date, 'r', [Globalization.CultureInfo]::InvariantCulture)
 }
 
-function Get-UnfinishedModules {
-    # Every module of the plans started since $Since that ran and did not end FINISHED with a verdict. The suite's runner
-    # counts a module the suite INTERRUPTED as complete and passes it when its log holds no FAILURE entry, so the outcome
-    # is read from the suite itself. A module that never ran is not judged here: each plan deliberately leaves some out,
-    # and the runner already reports a module it meant to run and did not. Which verdict passes is the runner's to say:
-    # it judges every FAILURE and WARNING entry of each module's log against expected-failures.json, and a SKIPPED
-    # result against expected-skips.json, and fails the run on one they do not list, so a finished module's verdict is
-    # not judged a second time here.
+function Get-RunModules {
+    # Every module of the plans started since $Since that ran, with the status and verdict the suite records for it
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [DateTimeOffset] $Since,
@@ -511,11 +535,61 @@ function Get-UnfinishedModules {
     foreach ($plan in $plans) {
         $detail = Invoke-Suite -Path "api/plan/$($plan._id)"
         foreach ($module in @($detail.modules | ForEach-Object { $_ } | Where-Object { $_.status })) {
-            if ($module.status -ne 'FINISHED' -or $module.result -notin 'PASSED', 'REVIEW', 'SKIPPED', 'WARNING', 'FAILED') {
-                [pscustomobject]@{ Plan = $detail.planName; Module = $module.testModule; Status = $module.status; Result = $module.result }
+            [pscustomobject]@{
+                PlanId  = $plan._id
+                Plan    = $detail.planName
+                Variant = (@($detail.variant.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', ')
+                Module  = $module.testModule
+                Status  = $module.status
+                Result  = $module.result
             }
         }
     }
+}
+
+function Select-UnfinishedModules {
+    # Every module that ran and did not end FINISHED with a verdict. The suite's runner counts a module the suite
+    # INTERRUPTED as complete and passes it when its log holds no FAILURE entry, so the outcome is read from the suite
+    # itself. A module that never ran is not judged here: each plan deliberately leaves some out, and the runner already
+    # reports a module it meant to run and did not. Which verdict passes is the runner's to say: it judges every FAILURE
+    # and WARNING entry of each module's log against expected-failures.json, and a SKIPPED result against
+    # expected-skips.json, and fails the run on one they do not list, so a finished module's verdict is not judged a
+    # second time here.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Modules
+    )
+    @($Modules | Where-Object {
+            $_.Status -ne 'FINISHED' -or $_.Result -notin 'PASSED', 'REVIEW', 'SKIPPED', 'WARNING', 'FAILED'
+        })
+}
+
+function Format-RunSummary {
+    # The run as Markdown: how many modules of each plan ended with each verdict, and every one that did not pass. A plan
+    # listed with no module ran none
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Modules,
+        [Parameter(Mandatory)] [string] $Title
+    )
+    $lines = @("### $Title", '')
+    if (-not $Modules) {
+        return $lines + 'No module ran.'
+    }
+    $lines += '| Plan | Modules | Verdicts |', '| --- | --- | --- |'
+    foreach ($plan in $Modules | Group-Object -Property PlanId) {
+        $first = $plan.Group[0]
+        $name = if ($first.Variant) { "$($first.Plan) [$($first.Variant)]" } else { $first.Plan }
+        $verdicts = @($plan.Group | Group-Object -Property Result | Sort-Object -Property Name |
+                ForEach-Object { "$($_.Name ? $_.Name : 'none') $($_.Count)" }) -join ', '
+        $lines += "| $name | $($plan.Count) | $verdicts |"
+    }
+    $others = @($Modules | Where-Object { $_.Result -ne 'PASSED' -or $_.Status -ne 'FINISHED' })
+    if ($others) {
+        $lines += '', '| Module | Plan | Status | Verdict |', '| --- | --- | --- | --- |'
+        $lines += @($others | ForEach-Object { "| $($_.Module) | $($_.Plan) | $($_.Status) | $($_.Result) |" })
+    }
+    $lines
 }
 
 function Save-Evidence {
@@ -526,8 +600,10 @@ function Save-Evidence {
     if (-not $Hosted) {
         & $Docker logs $HostContainer *> (Join-Path $ResultsPath 'host.log')
     }
-    & $Docker logs $BrowserContainer *> (Join-Path $ResultsPath 'driver.log')
-    & $Docker cp "${BrowserContainer}:$BrowserScreenshots" (Join-Path $ResultsPath 'screenshots') *> $null
+    if ($DrivesBrowser) {
+        & $Docker logs $BrowserContainer *> (Join-Path $ResultsPath 'driver.log')
+        & $Docker cp "${BrowserContainer}:$BrowserScreenshots" (Join-Path $ResultsPath 'screenshots') *> $null
+    }
 }
 
 function Get-DriverCommand {
@@ -665,6 +741,9 @@ $DriverSettings = [ordered]@{
     LOGOUT_CONFIRM_SELECTOR = $LogoutConfirmSelector
 }
 if ($Hosted) {
+    if ($Target -ne 'Oidc') {
+        throw '-HostedSuiteUrl runs the OpenID Connect plans against a deployed server, so it does not apply with -Target AuthZen'
+    }
     if (-not $HostedSuiteUrl.StartsWith('https://', [StringComparison]::OrdinalIgnoreCase)) {
         throw "-HostedSuiteUrl has to be an https URL, such as https://www.certification.openid.net/, not '$HostedSuiteUrl'"
     }
@@ -876,15 +955,17 @@ try {
 
     # A real browser plays the end user for every page the suite publishes, in place of the suite's own headless
     # one, which can neither take the screenshots review modules wait for nor run the session check's hashing
-    Write-Step 'Starting the browser driver'
-    & $Docker build -q -t $BrowserImage (Join-Path $PSScriptRoot 'browser') | Out-Null
-    Assert-LastExit 'docker build (browser driver)'
-    & $Docker rm -f $BrowserContainer 2>$null | Out-Null
-    # The screenshots stay inside the container and are copied out at the end, so whoever owns the results
-    # directory does not decide whether the driver can write them
-    $driver = Get-DriverCommand
-    & $Docker @driver | Out-Null
-    Assert-LastExit 'docker run (browser driver)'
+    if ($DrivesBrowser) {
+        Write-Step 'Starting the browser driver'
+        & $Docker build -q -t $BrowserImage (Join-Path $PSScriptRoot 'browser') | Out-Null
+        Assert-LastExit 'docker build (browser driver)'
+        & $Docker rm -f $BrowserContainer 2>$null | Out-Null
+        # The screenshots stay inside the container and are copied out at the end, so whoever owns the results
+        # directory does not decide whether the driver can write them
+        $driver = Get-DriverCommand
+        & $Docker @driver | Out-Null
+        Assert-LastExit 'docker run (browser driver)'
+    }
 
     # Invoke-RestMethod hands a JSON array on as one object, so it is enumerated here into the plans it holds
     $availablePlans = @(Invoke-Suite -Path 'api/plan/available' |
@@ -959,17 +1040,24 @@ try {
         }
     }
 
-    # The driver reports each module it could not drive once it is told to stop
-    Write-Step 'Stopping the browser driver'
-    & $Docker stop -t 30 $BrowserContainer | Out-Null
-    $driverExit = [int](& $Docker wait $BrowserContainer)
-    & $Docker logs $BrowserContainer 2>&1 | Select-Object -Last 40
-    if ($driverExit -ne 0 -and $exitCode -eq 0) {
-        $exitCode = $driverExit
+    if ($DrivesBrowser) {
+        # The driver reports each module it could not drive once it is told to stop
+        Write-Step 'Stopping the browser driver'
+        & $Docker stop -t 30 $BrowserContainer | Out-Null
+        $driverExit = [int](& $Docker wait $BrowserContainer)
+        & $Docker logs $BrowserContainer 2>&1 | Select-Object -Last 40
+        if ($driverExit -ne 0 -and $exitCode -eq 0) {
+            $exitCode = $driverExit
+        }
     }
 
     Write-Step 'Reading the outcome of every module from the suite'
-    $unfinished = @(Get-UnfinishedModules -Since $plansSince -ExpectedPlans ($Plan.Count + $keyRotationPlans.Count))
+    $modules = @(Get-RunModules -Since $plansSince -ExpectedPlans ($Plan.Count + $keyRotationPlans.Count))
+    if ($env:GITHUB_STEP_SUMMARY) {
+        $title = if ($Target -eq 'AuthZen') { 'AuthZEN conformance' } else { "OpenID Connect conformance, $Adapter" }
+        Format-RunSummary -Title $title -Modules $modules | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+    }
+    $unfinished = @(Select-UnfinishedModules -Modules $modules)
     if ($unfinished) {
         $unfinished | Format-Table -AutoSize | Out-String | Write-Host
         Write-Host "$($unfinished.Count) module(s) did not finish with a verdict" -ForegroundColor Red
