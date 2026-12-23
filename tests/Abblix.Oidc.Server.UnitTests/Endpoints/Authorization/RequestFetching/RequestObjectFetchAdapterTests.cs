@@ -38,8 +38,10 @@ public class RequestObjectFetchAdapterTests
 
     private static AuthorizationRequest CreateRequest(
         string? clientId = ClientId,
-        string[]? responseType = null) => new()
+        string[]? responseType = null,
+        string? prompt = null) => new()
     {
+        Prompt = prompt,
         ClientId = clientId,
         ResponseType = responseType ?? [ResponseTypes.Code],
         RedirectUri = new Uri("https://client.example.com/cb"),
@@ -90,6 +92,41 @@ public class RequestObjectFetchAdapterTests
         SetupFetcher(CreateRequest(responseType: [ResponseTypes.Code, ResponseTypes.IdToken]));
 
         var result = await _adapter.FetchAsync(outer);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
+    }
+
+    /// <summary>
+    /// A prompt inside the object is held to the values the query is held to; an empty one asks for nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("login consent", false)]
+    [InlineData("Login", false)]
+    [InlineData(Prompts.Login, true)]
+    [InlineData(Prompts.None, true)]
+    [InlineData("", true)]
+    [InlineData(null, true)]
+    public async Task FetchAsync_PromptInsideTheObject_IsHeldToTheSupportedValues(string? prompt, bool accepted)
+    {
+        SetupFetcher(CreateRequest(prompt: prompt));
+
+        var result = await _adapter.FetchAsync(CreateRequest());
+
+        Assert.Equal(accepted, result.TryGetSuccess(out _));
+        if (result.TryGetFailure(out var error))
+            Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+    }
+
+    /// <summary>
+    /// An object rebinding the request to another client is told about that before its prompt.
+    /// </summary>
+    [Fact]
+    public async Task FetchAsync_ClientIdMismatchAndUnsupportedPrompt_ReportsTheMismatch()
+    {
+        SetupFetcher(CreateRequest(clientId: "another-client", prompt: "login consent"));
+
+        var result = await _adapter.FetchAsync(CreateRequest());
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
