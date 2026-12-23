@@ -14,8 +14,8 @@ namespace Abblix.AuthZen.Client;
 public sealed record AuthZenCallOptions
 {
     /// <summary>
-    /// The request identifier to send (section 10.1.3), in printable ASCII; without one, the current activity's
-    /// identifier is sent, or a new one.
+    /// The request identifier to send (section 10.1.3), in printable ASCII; without one, each call gets a new one of
+    /// its own. Calls of one trace are correlated by the <c>traceparent</c> header <see cref="HttpClient"/> sends.
     /// </summary>
     public string? RequestId { get; init; }
 

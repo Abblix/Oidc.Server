@@ -46,7 +46,7 @@ public sealed class AuthZenTransportGuardTests
         await using var provider = Discovering(app.Urls.First()).BuildServiceProvider();
 
         var outcome = await provider.GetRequiredService<IAuthZenClient>().EvaluateAsync(
-            new AccessEvaluationRequest(), cancellationToken: Cancellation);
+            SampleRequests.Evaluation, cancellationToken: Cancellation);
 
         Assert.IsType<AuthZenUndiscovered>(outcome.Value);
         Assert.Equal(0, followed);
@@ -67,8 +67,8 @@ public sealed class AuthZenTransportGuardTests
         await using var provider = services.BuildServiceProvider();
         var client = provider.GetRequiredService<IAuthZenClient>();
 
-        await client.EvaluateAsync(new AccessEvaluationRequest(), cancellationToken: Cancellation);
-        await client.EvaluateAsync(new AccessEvaluationRequest(), cancellationToken: Cancellation);
+        await client.EvaluateAsync(SampleRequests.Evaluation, cancellationToken: Cancellation);
+        await client.EvaluateAsync(SampleRequests.Evaluation, cancellationToken: Cancellation);
 
         Assert.Equal(4, cookies.Count);
         Assert.All(cookies, one => Assert.Empty(one.Cookie));
@@ -116,7 +116,7 @@ public sealed class AuthZenTransportGuardTests
         await using var provider = services.BuildServiceProvider();
 
         var outcome = await provider.GetRequiredService<IAuthZenClient>().EvaluateAsync(
-            new AccessEvaluationRequest(), cancellationToken: Cancellation);
+            SampleRequests.Evaluation, cancellationToken: Cancellation);
 
         Assert.Equal(HttpStatusCode.Found, Assert.IsType<AuthZenRefused>(outcome.Value).StatusCode);
         Assert.Equal(0, followed);

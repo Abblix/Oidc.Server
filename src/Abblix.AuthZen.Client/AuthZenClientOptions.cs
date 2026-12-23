@@ -24,8 +24,9 @@ public sealed class AuthZenClientOptions
     public SignedMetadataTrust? SignedMetadata { get; set; }
 
     /// <summary>
-    /// How long fetched metadata is used, unless its Cache-Control says otherwise; signed metadata never outlives its
-    /// own expiry.
+    /// How long fetched metadata is used when the response says nothing of its freshness. <c>max-age</c>, or without
+    /// it Expires, each less Age, decides otherwise, up to a year, and <c>no-store</c> and <c>no-cache</c> forbid
+    /// reuse; signed metadata never outlives its own expiry.
     /// </summary>
     public TimeSpan MetadataLifetime { get; set; } = TimeSpan.FromHours(1);
 
