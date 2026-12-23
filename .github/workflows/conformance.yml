@@ -7,7 +7,8 @@ name: OIDF conformance
 # release-tag job and both publishes need, so before the tag is checked, and for a pre-release created, before any
 # package is published and before the GitHub release. They run at once, each on a runner of its own.
 # A stable release's signed tag is pushed by hand before the workflow starts, so a failed run leaves that
-# tag in place. A pull request touching the run itself runs it too, and it can be started by hand.
+# tag in place. A pull request touching the run itself or the AuthZEN server runs it too, every job of it, and it can
+# be started by hand.
 on:
   pull_request:
     branches: [develop, 'release/**']
@@ -17,6 +18,8 @@ on:
       - 'tests/Abblix.Oidc.Server.MinimalApi.Conformance.TestHost/**'
       - 'tests/Abblix.Oidc.Server.Mvc.Conformance.TestHost/**'
       - 'tests/Abblix.AuthZen.Conformance.TestHost/**'
+      - 'src/Abblix.AuthZen/**'
+      - 'src/Abblix.AuthZen.Server/**'
       - 'tests/Shared/SelfSignedServerCertificate.cs'
       - '.github/workflows/conformance.yml'
   workflow_dispatch:
