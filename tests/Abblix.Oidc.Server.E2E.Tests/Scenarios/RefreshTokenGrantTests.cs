@@ -165,6 +165,32 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         await AssertRefusedAsync(ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, second));
     }
 
+    /// <summary>
+    /// RFC 9700 section 4.14.2: of two requests renewing one refresh token at once, one is served, and the other is the
+    /// replay it cannot be told from, which ends the grant, the token just issued included.
+    /// </summary>
+    [Fact]
+    public async Task ConcurrentRenewals_ServeOneAndEndTheGrant()
+    {
+        await using var host = CreateHost();
+        var (client, discovery) = await EndpointsAsync(host);
+
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var refreshToken = RefreshTokenOf(await PasswordTokensAsync(client, discovery, ClientId, OfflineScope));
+
+            var responses = await Task.WhenAll(
+                Enumerable.Range(0, 4).Select(_ => Task.Run(() => RefreshAsync(client, discovery, refreshToken))));
+
+            var served = Assert.Single(responses, response => response.IsSuccessStatusCode);
+            foreach (var refused in responses.Where(response => response != served))
+                await AssertRefusedAsync(ErrorCodes.InvalidGrant, refused);
+
+            var renewed = RefreshTokenOf(await ReadTokensAsync(served));
+            await AssertRefusedAsync(ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, renewed));
+        }
+    }
+
     private static async Task<JsonObject> PasswordTokensAsync(
         HttpClient client, DiscoveryDocument discovery, string clientId, string scope)
         => await ReadTokensAsync(await PostTokenAsync(client, discovery, GrantTypes.Password, new()

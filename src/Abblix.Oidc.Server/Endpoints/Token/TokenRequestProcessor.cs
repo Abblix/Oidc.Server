@@ -155,13 +155,24 @@ public class TokenRequestProcessor(
 				},
 			};
 
+			var presentedRefreshToken =
+				request.AuthorizedGrant is RefreshTokenAuthorizedGrant { RefreshToken: var refreshToken }
+					? refreshToken
+					: null;
+
 			response.RefreshToken = await refreshTokenService.CreateRefreshTokenAsync(
 				request.AuthorizedGrant.AuthSession,
 				refreshContext,
 				clientInfo,
-				request.AuthorizedGrant is RefreshTokenAuthorizedGrant { RefreshToken: var refreshToken }
-					? refreshToken
-					: null);
+				presentedRefreshToken);
+
+			// A token that rotates is served once: a request that did not renew it hands over nothing it issued
+			if (response.RefreshToken is null &&
+			    presentedRefreshToken is not null &&
+			    refreshTokenService.Rotates(presentedRefreshToken, clientInfo))
+			{
+				return new OidcError(ErrorCodes.InvalidGrant, "The refresh token can no longer be renewed");
+			}
 		}
 
 		if (mayIssueDerivedTokens && authContext.Scope.HasFlag(Scopes.OpenId))
