@@ -35,7 +35,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="System.Linq.Async" />
         <PackageReference Update="SonarAnalyzer.CSharp">
           <PrivateAssets>all</PrivateAssets>
           <IncludeAssets>build; analyzers; buildtransitive</IncludeAssets>
