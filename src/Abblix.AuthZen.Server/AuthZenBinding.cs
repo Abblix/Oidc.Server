@@ -129,6 +129,69 @@ internal static class AuthZenBinding
         return true;
     }
 
+    /// <summary>Refuses a context or properties that is present and not a JSON object (sections 5.1 to 5.4).</summary>
+    /// <remarks>The prefix is the path of the message holding the members, empty for the request itself.</remarks>
+    internal static bool AreObjects(
+        [NotNullWhen(false)] out IResult? refusal,
+        string prefix = "",
+        AuthZenEntity? subject = null,
+        AuthZenEntity? resource = null,
+        AuthZenAction? action = null,
+        JsonElement? context = null)
+    {
+        (string Name, JsonElement? Value)[] members =
+        [
+            ("subject.properties", subject?.Properties),
+            ("resource.properties", resource?.Properties),
+            ("action.properties", action?.Properties),
+            ("context", context),
+        ];
+
+        foreach (var (name, value) in members)
+        {
+            if (value is { ValueKind: not JsonValueKind.Object })
+            {
+                refusal = BadRequest($"'{prefix}{name}' must be an object.");
+                return false;
+            }
+        }
+
+        refusal = null;
+        return true;
+    }
+
+    /// <summary>The same check over a batch: the defaults, then each item, which has to be an object itself.</summary>
+    internal static bool AreObjects(
+        AccessEvaluationsRequest request,
+        [NotNullWhen(false)] out IResult? refusal)
+    {
+        if (!AreObjects(
+                out refusal,
+                subject: request.Subject,
+                resource: request.Resource,
+                action: request.Action,
+                context: request.Context))
+        {
+            return false;
+        }
+
+        var items = request.Evaluations ?? [];
+        for (var index = 0; index < items.Count; index++)
+        {
+            var path = $"evaluations[{index}]";
+            if (items[index] is not { } item)
+            {
+                refusal = BadRequest($"'{path}' must be an object.");
+                return false;
+            }
+
+            if (!AreObjects(out refusal, path + ".", item.Subject, item.Resource, item.Action, item.Context))
+                return false;
+        }
+
+        return true;
+    }
+
     /// <summary>Binds every item of a batch, filled in from the defaults, or refuses by the first bad one.</summary>
     internal static bool TryBindAll(
         ClaimsPrincipal caller,
@@ -138,7 +201,9 @@ internal static class AuthZenBinding
         [NotNullWhen(false)] out IResult? refusal)
     {
         questions = null;
-        refusal = null;
+
+        if (!AreObjects(request, out refusal))
+            return false;
 
         var bound = new List<(AuthZenQuestion Question, ActionName Action)>(items.Count);
         foreach (var item in items)
@@ -176,6 +241,12 @@ internal static class AuthZenBinding
         requested = null;
         refusal = null;
 
+        if (page is { Properties: { ValueKind: not JsonValueKind.Object } })
+        {
+            refusal = BadRequest("'page.properties' must be an object.");
+            return false;
+        }
+
         // Without a limit and a token the caller asks for no pages.
         if (page is not ({ Limit: not null } or { Token.Length: > 0 }))
             return true;
@@ -186,25 +257,19 @@ internal static class AuthZenBinding
             return false;
         }
 
-        string fingerprint;
-        try
-        {
-            fingerprint = PageToken.Fingerprint(requestWith(page with { Token = null, Limit = null }));
-        }
-        catch (JsonException)
-        {
-            refusal = BadRequest("The request carries a string that is not valid Unicode.");
-            return false;
-        }
+        var fingerprint = PageToken.Fingerprint(requestWith(page with { Token = null, Limit = null }));
+
+        // No answer holds more than int.MaxValue results, so a larger limit asks for no less than that one.
+        int? asked = page.Limit is { } most ? (int)Math.Min(most, int.MaxValue) : null;
 
         if (page.Token is not { Length: > 0 } token)
         {
-            requested = new PageRequest(Offset: 0, page.Limit.GetValueOrDefault(), fingerprint);
+            requested = new PageRequest(Offset: 0, asked.GetValueOrDefault(), fingerprint);
             return true;
         }
 
         // The token keeps the limit, since the specification's own example (figure 17) sends the token alone.
-        if (!PageToken.TryRead(token, fingerprint, out var offset, out var limit) || (page.Limit ?? limit) != limit)
+        if (!PageToken.TryRead(token, fingerprint, out var offset, out var limit) || (asked ?? limit) != limit)
         {
             refusal = BadRequest(ForeignToken);
             return false;

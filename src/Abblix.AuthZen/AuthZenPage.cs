@@ -16,7 +16,7 @@ public sealed record AuthZenPage
     public string? Token { get; init; }
 
     /// <summary>How many results this page may carry at most; zero asks for none.</summary>
-    public int? Limit { get; init; }
+    public long? Limit { get; init; }
 
     /// <summary>Attributes of the decision point's own, such as sorting; one that does not know them ignores them.</summary>
     public JsonElement? Properties { get; init; }

@@ -66,6 +66,11 @@ internal sealed class DecisionPointChecks(HttpClient http, string identifier)
             ["11.5 a repeated member name is refused"] = checks => checks.RepeatedNamesAsync(),
             ["11.5 a paged search refuses an unpaired surrogate"] = checks => checks.UnpairedSurrogatesAsync(),
             ["11.5 answers carry no null"] = checks => checks.NoNullsAsync(),
+            ["5.1-5.4 context and properties are objects"] = checks => checks.ObjectAttributesAsync(),
+            ["7.1 an evaluation is an object"] = checks => checks.NullEvaluationAsync(),
+            ["11.5 invalid text is refused"] = checks => checks.InvalidTextAsync(),
+            ["10.1.1 an integral number is an integer"] = checks => checks.IntegersAsync(),
+            ["8.2.1 a token belongs to the search that issued it"] = checks => checks.ForeignSearchTokenAsync(),
         };
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -388,6 +393,137 @@ internal sealed class DecisionPointChecks(HttpClient http, string identifier)
             Assert.DoesNotContain("null", (await AnswerAsync(path, $"{{{question}}}")).ToJsonString(), StringComparison.Ordinal);
     }
 
+    private async Task ObjectAttributesAsync()
+    {
+        foreach (var wrong in new[] { "\"text\"", "5", "true", "[1]" })
+        {
+            var properties = $$"""{"type": "user", "id": "a", "properties": {{wrong}}}""";
+            var document = $$"""{"type": "document", "id": "1", "properties": {{wrong}}}""";
+
+            foreach (var (path, body, member) in new[]
+            {
+                (Evaluation, $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "context": {{{wrong}}}}""", "'context'"),
+                (Evaluation, $$$"""{"subject": {{{properties}}}, {{{Read}}}, {{{First}}}}""", "'subject.properties'"),
+                (Evaluation, $$$"""{{{{Alice}}}, {{{Read}}}, "resource": {{{document}}}}""", "'resource.properties'"),
+                (Evaluation,
+                    $$$"""{{{{Alice}}}, "action": {"name": "can_read", "properties": {{{wrong}}}}, {{{First}}}}""",
+                    "'action.properties'"),
+                (Evaluations, $$$"""{{{{Alice}}}, {{{Read}}}, {{{Three}}}, "context": {{{wrong}}}}""", "'context'"),
+                (Evaluations, $$$"""{"subject": {{{properties}}}, {{{Read}}}, {{{Three}}}}""", "'subject.properties'"),
+                (Evaluations,
+                    $$$"""{{{{Alice}}}, {{{Read}}}, "evaluations": [{{{{First}}}}, {{{{First}}}, "context": {{{wrong}}}}]}""",
+                    "'evaluations[1].context'"),
+                (Evaluations,
+                    $$$"""{{{{Read}}}, "evaluations": [{"subject": {{{properties}}}, {{{First}}}}]}""",
+                    "'evaluations[0].subject.properties'"),
+                (Evaluations, $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "context": {{{wrong}}}}""", "'context'"),
+                (SubjectSearch,
+                    $$$"""{"subject": {"type": "user", "properties": {{{wrong}}}}, {{{Read}}}, {{{First}}}}""",
+                    "'subject.properties'"),
+                (SubjectSearch, $$$"""{"subject": {"type": "user"}, {{{Read}}}, {{{First}}}, "context": {{{wrong}}}}""", "'context'"),
+                (ResourceSearch,
+                    $$$"""{{{{Alice}}}, {{{Read}}}, "resource": {"type": "document", "properties": {{{wrong}}}}}""",
+                    "'resource.properties'"),
+                (ResourceSearch, $$$"""{{{{Alice}}}, {{{Read}}}, {{{Documents}}}, "context": {{{wrong}}}}""", "'context'"),
+                (ActionSearch, $$$"""{{{{Alice}}}, "resource": {{{document}}}}""", "'resource.properties'"),
+                (ActionSearch, $$$"""{{{{Alice}}}, {{{First}}}, "context": {{{wrong}}}}""", "'context'"),
+                (ResourceSearch,
+                    $$$"""{{{{Alice}}}, {{{Read}}}, {{{Documents}}}, "page": {"limit": 1, "properties": {{{wrong}}}}}""",
+                    "'page.properties'"),
+                (ActionSearch, $$$"""{{{{Alice}}}, {{{First}}}, "page": {"properties": {{{wrong}}}}}""", "'page.properties'"),
+            })
+            {
+                await RefusedAsync(path, body, member);
+            }
+        }
+
+        // A null is an attribute left out.
+        Assert.True(Decision(await AnswerAsync(
+            Evaluation,
+            $$$"""{"subject": {"type": "user", "id": "alice@example.com", "properties": null}, {{{Read}}}, {{{First}}}, "context": null}""")));
+    }
+
+    private async Task NullEvaluationAsync()
+    {
+        await RefusedAsync(Evaluations, """{"evaluations": [null]}""", "'evaluations[0]'");
+        await RefusedAsync(Evaluations, $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "evaluations": [{}, null]}""", "'evaluations[1]'");
+    }
+
+    private async Task InvalidTextAsync()
+    {
+        var invalid = new[]
+        {
+            $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "context": {"a": "~"}}""",
+            $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "context": {"~": 1}}""",
+            $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "ignored": "~"}""",
+        };
+
+        foreach (var body in invalid)
+        {
+            var bytes = Encoding.UTF8.GetBytes(body);
+            bytes[Array.IndexOf(bytes, (byte)'~')] = 0xFF;
+            await RefusedAsync(Evaluation, bytes);
+        }
+
+        foreach (var body in new[]
+        {
+            $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "context": {"a": "\ud800"}}""",
+            $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "context": {"a": ["x\udc00y"]}}""",
+            $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "context": {"\ud800": 1}}""",
+            $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "ignored": {"a": "\ud800"}}""",
+            $$$"""{"subject": {"type": "user", "id": "alice@example.com", "properties": {"a": "\ud800"}}, {{{Read}}}, {{{First}}}}""",
+            $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "x": 1, "x": 2}""",
+            $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "x": {"y": 1, "y": 2}}""",
+        })
+        {
+            await RefusedAsync(Evaluation, body);
+            await RefusedAsync(ResourceSearch, body);
+        }
+
+        // A paired surrogate is valid text.
+        Assert.True(Decision(await AnswerAsync(
+            Evaluation, $$$"""{{{{Alice}}}, {{{Read}}}, {{{First}}}, "context": {"a": "\ud83d\ude00"}}""")));
+    }
+
+    private async Task IntegersAsync()
+    {
+        const string question = $"{Alice}, {Read}, {Documents}";
+
+        foreach (var one in new[] { "1", "1.0", "1e0", "10e-1" })
+        {
+            var answer = await AnswerAsync(ResourceSearch, $$$"""{{{{question}}}, "page": {"limit": {{{one}}}}}""");
+            Assert.Single(Results(answer));
+        }
+
+        var huge = await AnswerAsync(ResourceSearch, $$$"""{{{{question}}}, "page": {"limit": 3000000000}}""");
+        Assert.Equal(2, Results(huge).Count);
+        Assert.Equal(2, Results(await AnswerAsync(
+            ResourceSearch, $$$"""{{{{question}}}, "page": {"limit": 99999999999999999999999999999999999999}}""")).Count);
+
+        foreach (var wrong in new[] { "\"1\"", "1.5", "-1", "-1.0", "true", "-99999999999999999999999999999999999999" })
+            await RefusedAsync(ResourceSearch, $$$"""{{{{question}}}, "page": {"limit": {{{wrong}}}}}""");
+    }
+
+    private async Task ForeignSearchTokenAsync()
+    {
+        // Valid for all three searches, which ignore the parts they do not use.
+        const string question = $"{Alice}, {Read}, {First}";
+
+        foreach (var (issuer, others) in new[]
+        {
+            (ResourceSearch, new[] { SubjectSearch, ActionSearch }),
+            (SubjectSearch, new[] { ResourceSearch, ActionSearch }),
+            (ActionSearch, new[] { ResourceSearch, SubjectSearch }),
+        })
+        {
+            var token = NextToken(await AnswerAsync(issuer, $$$"""{{{{question}}}, "page": {"limit": 1}}"""));
+            Assert.NotEmpty(token);
+
+            foreach (var other in others)
+                await RefusedAsync(other, $$$"""{{{{question}}}, "page": {"token": "{{{token}}}"}}""");
+        }
+    }
+
     private static (string Path, string Question)[] Searches() =>
     [
         (SubjectSearch, $$$""" "subject": {"type": "user"}, {{{Read}}}, {{{First}}} """),
@@ -423,12 +559,24 @@ internal sealed class DecisionPointChecks(HttpClient http, string identifier)
     }
 
     // Section 10.1.2: a 400 carries an error message string.
-    private async Task RefusedAsync(string path, string body)
+    private async Task RefusedAsync(string path, string body, string? member = null)
     {
         using var response = await PostAsync(path, body);
 
         Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{path} answered {(int)response.StatusCode} to {body}");
-        Assert.NotEmpty(await response.Content.ReadAsStringAsync(Cancellation));
+        var message = await response.Content.ReadAsStringAsync(Cancellation);
+        Assert.NotEmpty(message);
+        if (member is not null)
+            Assert.Contains(member, message, StringComparison.Ordinal);
+    }
+
+    private async Task RefusedAsync(string path, byte[] body)
+    {
+        using var content = new ByteArrayContent(body);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        using var response = await http.PostAsync(new Uri(identifier).AbsolutePath.TrimEnd('/') + path, content, Cancellation);
+
+        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{path} answered {(int)response.StatusCode}");
     }
 
     private async Task<HttpResponseMessage> PostAsync(

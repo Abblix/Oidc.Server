@@ -22,7 +22,9 @@ internal static class AuthZenSearchHandlers
         if (!body.TryGet(out var request, out var refusal))
             return refusal;
 
-        if (!AuthZenBinding.TryBind(context.User, request.Subject, request.Resource, request.Context, out var question, out refusal)
+        if (!AuthZenBinding.AreObjects(
+                out refusal, subject: request.Subject, resource: request.Resource, context: request.Context)
+            || !AuthZenBinding.TryBind(context.User, request.Subject, request.Resource, request.Context, out var question, out refusal)
             || !AuthZenBinding.TryBindPage(
                 request.Page, token => request with { Page = token }, out var page, out refusal))
         {
@@ -48,7 +50,13 @@ internal static class AuthZenSearchHandlers
         if (!body.TryGet(out var request, out var refusal))
             return refusal;
 
-        if (!AuthZenBinding.TryBindSubjectSearch(context.User, request, out var question, out refusal)
+        if (!AuthZenBinding.AreObjects(
+                out refusal,
+                subject: request.Subject,
+                resource: request.Resource,
+                action: request.Action,
+                context: request.Context)
+            || !AuthZenBinding.TryBindSubjectSearch(context.User, request, out var question, out refusal)
             || !AuthZenBinding.TryBindPage(
                 request.Page, token => request with { Page = token }, out var page, out refusal))
         {
@@ -74,7 +82,13 @@ internal static class AuthZenSearchHandlers
         if (!body.TryGet(out var request, out var refusal))
             return refusal;
 
-        if (!AuthZenBinding.TryBindResourceSearch(context.User, request, out var question, out refusal)
+        if (!AuthZenBinding.AreObjects(
+                out refusal,
+                subject: request.Subject,
+                resource: request.Resource,
+                action: request.Action,
+                context: request.Context)
+            || !AuthZenBinding.TryBindResourceSearch(context.User, request, out var question, out refusal)
             || !AuthZenBinding.TryBindPage(
                 request.Page, token => request with { Page = token }, out var page, out refusal))
         {

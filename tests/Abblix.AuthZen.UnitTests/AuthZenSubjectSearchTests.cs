@@ -66,16 +66,16 @@ public sealed class AuthZenSubjectSearchTests
     {
         await SearchAsync(Request() with
         {
-            Subject = new AuthZenEntity { Type = UserType, Properties = JsonSerializer.SerializeToElement("department") },
-            Context = JsonSerializer.SerializeToElement("evening"),
+            Subject = new AuthZenEntity { Type = UserType, Properties = JsonSerializer.SerializeToElement(new { department = "Sales" }) },
+            Context = JsonSerializer.SerializeToElement(new { time = "evening" }),
         });
 
         var question = Assert.Single(_asked.Searched);
         Assert.Equal(UserType, question.SubjectType);
-        Assert.Equal("department", question.SubjectProperties?.GetString());
+        Assert.Equal("Sales", question.SubjectProperties?.GetProperty("department").GetString());
         Assert.Equal(Read, question.Action.Name);
         Assert.Equal(("document", "1"), (question.Resource.Type, question.Resource.Id));
-        Assert.Equal("evening", question.Context?.GetString());
+        Assert.Equal("evening", question.Context?.GetProperty("time").GetString());
     }
 
     public static TheoryData<string, SubjectSearchRequest> Malformed => new()
