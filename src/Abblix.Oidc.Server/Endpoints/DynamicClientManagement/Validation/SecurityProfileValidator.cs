@@ -19,19 +19,20 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 /// so the contradiction surfaces at registration with a clear <c>invalid_client_metadata</c> diagnostic instead of as a
 /// per-request rejection the client has to reverse-engineer later. Whether a client is held to a
 /// profile is a server-side policy decision: a dynamically registered client cannot declare one, so it
-/// inherits the server-wide <see cref="OidcOptions.DefaultSecurityProfile"/>.
+/// inherits the server-wide <see cref="OidcOptions.DefaultSecurityProfile"/>. An update is judged under the profile
+/// the host holds the stored client to on top of that default.
 /// </summary>
 /// <param name="options">Provides the server-wide default profile a registered client inherits.</param>
 public class SecurityProfileValidator(IOptions<OidcOptions> options) : SyncClientRegistrationContextValidator
 {
     /// <summary>
     /// Returns an <c>invalid_client_metadata</c> error describing how the requested metadata
-    /// conflicts with the server-wide security profile, or <c>null</c> when the registration is
+    /// conflicts with the security profile the client is held to, or <c>null</c> when the registration is
     /// self-consistent (including when no profile applies).
     /// </summary>
     protected override OidcError? Validate(ClientRegistrationValidationContext context)
     {
-        var requirements = SecurityProfileRequirements.Resolve(options.Value.DefaultSecurityProfile);
+        var requirements = context.SecurityProfileRequirementsUnder(options.Value.DefaultSecurityProfile);
         IReadOnlyList<string> violations =
         [
             ..SecurityProfileConsistency.FindViolations(

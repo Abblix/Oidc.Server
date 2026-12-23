@@ -53,8 +53,7 @@ public partial class SoftwareStatementValidator(
                 "No trusted issuers configured for software statement validation");
         }
 
-        var profile = SecurityProfileRequirements.Resolve(
-            options.CurrentValue.DefaultSecurityProfile);
+        var profile = context.SecurityProfileRequirementsUnder(options.CurrentValue.DefaultSecurityProfile);
 
         var validationParameters = new ValidationParameters
         {

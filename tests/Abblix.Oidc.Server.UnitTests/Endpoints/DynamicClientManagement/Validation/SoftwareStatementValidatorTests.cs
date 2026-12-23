@@ -13,6 +13,7 @@ using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
@@ -226,5 +227,39 @@ public class SoftwareStatementValidatorTests
 
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.UnapprovedSoftwareStatement, result.Error);
+    }
+
+    /// <summary>
+    /// An update is judged under the profile the stored client is held to: the software statement of a client held to
+    /// FAPI 2.0 at a server held to none is accepted only within that profile's clock tolerance.
+    /// </summary>
+    [Fact]
+    public async Task AnUpdatesClockTolerance_IsTheStoredClientsOwnProfiles()
+    {
+        _oidcOptions.SoftwareStatement.TrustedIssuers =
+        [
+            new TrustedIssuer
+            {
+                Issuer = "https://trusted-issuer.example.com",
+                JwksUri = new Uri("https://trusted-issuer.example.com/.well-known/jwks.json"),
+            },
+        ];
+        ValidationParameters? captured = null;
+        _jwtValidator
+            .Setup(v => v.ValidateAsync("eyJ.valid.jwt", It.IsAny<ValidationParameters>()))
+            .Callback(new Action<string, ValidationParameters>((_, p) => captured = p))
+            .ReturnsAsync(new JsonWebToken { Payload = new JsonWebTokenPayload(new JsonObject()) });
+        var stored = new ClientInfo(TestConstants.DefaultClientId) { SecurityProfile = ClientSecurityProfile.Fapi2 };
+        var context = CreateContext("eyJ.valid.jwt") with
+        {
+            Operation = DynamicClientOperation.Update,
+            StoredClient = stored,
+        };
+
+        await _validator.ValidateAsync(context);
+
+        var fapi = SecurityProfileRequirements.For(stored, ClientSecurityProfile.None).ClockSkewOrDefault();
+        Assert.NotEqual(SecurityProfileRequirements.Resolve(ClientSecurityProfile.None).ClockSkewOrDefault(), fapi);
+        Assert.Equal(fapi, captured!.ClockSkew);
     }
 }
