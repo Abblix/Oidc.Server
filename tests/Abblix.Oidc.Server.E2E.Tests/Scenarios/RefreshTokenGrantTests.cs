@@ -128,6 +128,43 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
             ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, remaining, ReusingClientId));
     }
 
+    /// <summary>
+    /// RFC 6749 section 4.1.2: a reused authorization code ends the tokens based on it, those its refresh token was
+    /// renewed into since included.
+    /// </summary>
+    [Fact]
+    public async Task ReusedAuthorizationCode_EndsTheRefreshTokensIssuedSince()
+    {
+        var clock = new TestClock();
+        await using var host = CreateHost(clock);
+        var (client, discovery) = await EndpointsAsync(host);
+        var (verifier, challenge) = GeneratePkcePair();
+        var code = await AuthorizeAndExtractCodeAsync(client, discovery, new()
+        {
+            [AuthorizationRequest.Parameters.ClientId] = ClientId,
+            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
+            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
+            [AuthorizationRequest.Parameters.Scope] = OfflineScope,
+            [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
+            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
+        });
+        Task<HttpResponseMessage> RedeemAsync() => PostTokenAsync(client, discovery, GrantTypes.AuthorizationCode, new()
+        {
+            [TokenRequest.Parameters.Code] = code,
+            [TokenRequest.Parameters.CodeVerifier] = verifier,
+            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
+        });
+
+        var first = RefreshTokenOf(await ReadTokensAsync(await RedeemAsync()));
+        clock.Advance(TimeSpan.FromSeconds(30));
+        var second = RefreshTokenOf(await ReadTokensAsync(await RefreshAsync(client, discovery, first)));
+        await AssertRefusedAsync(ErrorCodes.InvalidGrant, await RedeemAsync());
+
+        // The refresh token the code was redeemed for has expired by now, and the renewed one has not
+        clock.Advance(TimeSpan.FromHours(1) - TimeSpan.FromSeconds(15));
+        await AssertRefusedAsync(ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, second));
+    }
+
     private static async Task<JsonObject> PasswordTokensAsync(
         HttpClient client, DiscoveryDocument discovery, string clientId, string scope)
         => await ReadTokensAsync(await PostTokenAsync(client, discovery, GrantTypes.Password, new()

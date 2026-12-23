@@ -7,13 +7,16 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Linq;
 using System.Threading.Tasks;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Storages;
+using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
@@ -109,6 +112,35 @@ public class AuthorizationCodeReusePreventingDecoratorTests
         _tokenRegistry.Verify(r => r.SetStatusAsync("access-jti", JsonWebTokenStatus.Revoked, expiresAt), Times.Once);
         _tokenRegistry.Verify(r => r.SetStatusAsync("refresh-jti", JsonWebTokenStatus.Revoked, expiresAt), Times.Once);
         _inner.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Never);
+    }
+
+    /// <summary>
+    /// The first redemption records the refresh token grant ahead of its tokens, so a reuse ends the grant even when
+    /// a store refuses to record the status of an access token that has expired since.
+    /// </summary>
+    [Fact]
+    public async Task FirstRedemption_RecordsTheGrantAheadOfItsTokens()
+    {
+        var expiresAt = DateTimeOffset.UnixEpoch.AddHours(1);
+        var issued = new TokenIssued(
+            Token("access-jti", grantId: null), "Bearer", TimeSpan.FromMinutes(10), TokenTypeIdentifiers.AccessToken)
+        {
+            RefreshToken = Token("refresh-jti", "grant"),
+        };
+        _codeService.Setup(s => s.RemoveAuthorizationCodeAsync(Code)).ReturnsAsync(CreateGrant());
+        _inner.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>())).ReturnsAsync(issued);
+        AuthorizedGrant? stored = null;
+        _codeService
+            .Setup(s => s.UpdateAuthorizationGrantAsync(Code, It.IsAny<AuthorizedGrant>(), It.IsAny<TimeSpan>()))
+            .Callback<string, AuthorizedGrant, TimeSpan>((_, grant, _) => stored = grant)
+            .Returns(Task.CompletedTask);
+
+        await _decorator.ProcessAsync(CreateRequest(CreateGrant()));
+
+        Assert.Equal(["grant", "access-jti", "refresh-jti"], stored!.IssuedTokens!.Select(token => token.JwtId));
+
+        EncodedJsonWebToken Token(string jwtId, string? grantId) => new(
+            new JsonWebToken { Payload = { JwtId = jwtId, GrantId = grantId, ExpiresAt = expiresAt } }, "encoded");
     }
 
     /// <summary>

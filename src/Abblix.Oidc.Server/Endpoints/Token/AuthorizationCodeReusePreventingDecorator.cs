@@ -113,6 +113,14 @@ public class AuthorizationCodeReusePreventingDecorator(
                 }
             }
 
+            // RFC 6749 section 4.1.2: through the grant, a reuse also revokes the refresh tokens renewed since. It goes
+            // first: a store refusing to record an access token expired since must not keep the grant alive
+            if (tokenResponse.RefreshToken is { Token.Payload: var refreshToken } &&
+                GrantRevocation.GrantOf(refreshToken, request.ClientInfo) is { } grant)
+            {
+                issuedTokensList.Add(grant);
+            }
+
             TryRegisterToken(tokenResponse.AccessToken.Token);
             TryRegisterToken(tokenResponse.RefreshToken?.Token);
 

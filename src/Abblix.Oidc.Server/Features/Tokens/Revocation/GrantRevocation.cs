@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Storages;
 
@@ -36,15 +37,25 @@ internal static class GrantRevocation
 		JsonWebTokenPayload refreshToken,
 		ClientInfo? client)
 	{
+		if (GrantOf(refreshToken, client) is var (grantId, expiresAt))
+			await tokenRegistry.SetStatusAsync(grantId, JsonWebTokenStatus.Revoked, expiresAt);
+	}
+
+	/// <summary>
+	/// The grant <paramref name="refreshToken"/> was issued under, recorded as a token is: what the registry revokes it
+	/// by, and the last moment any refresh token of it could still be valid. Null for a token naming no grant.
+	/// </summary>
+	/// <param name="refreshToken">The payload of a refresh token of the grant.</param>
+	/// <param name="client">The client the token was issued to, or null where it is not known.</param>
+	public static TokenInfo? GrantOf(JsonWebTokenPayload refreshToken, ClientInfo? client)
+	{
 		if (refreshToken is not { GrantId: { } grantId, ExpiresAt: { } expiresAt })
-			return;
+			return null;
 
-		if (client is not null && refreshToken.IssuedAt + client.RefreshToken.AbsoluteExpiresIn is { } lastValidMoment
-		                       && lastValidMoment > expiresAt)
-		{
-			expiresAt = lastValidMoment;
-		}
-
-		await tokenRegistry.SetStatusAsync(grantId, JsonWebTokenStatus.Revoked, expiresAt);
+		return client is not null &&
+		       refreshToken.IssuedAt + client.RefreshToken.AbsoluteExpiresIn is { } lastValidMoment &&
+		       lastValidMoment > expiresAt
+			? new TokenInfo(grantId, lastValidMoment)
+			: new TokenInfo(grantId, expiresAt);
 	}
 }
