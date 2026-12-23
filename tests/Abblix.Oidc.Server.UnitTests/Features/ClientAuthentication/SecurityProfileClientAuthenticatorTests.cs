@@ -80,6 +80,28 @@ public class SecurityProfileClientAuthenticatorTests
     }
 
     /// <summary>
+    /// The delivery mode is judged where the client may use it: without the CIBA grant it cannot start a request, so
+    /// it keeps the flows it has.
+    /// </summary>
+    [Theory]
+    [InlineData(GrantTypes.Ciba, false)]
+    [InlineData(GrantTypes.AuthorizationCode, true)]
+    public async Task APushModeClient_IsHeldToTheProfileWhereItMayUseTheMode(string grantType, bool authenticated)
+    {
+        var (authenticator, inner) = CreateAuthenticator(ClientSecurityProfile.Fapi2);
+        Authenticates(inner, new ClientInfo(ClientId)
+        {
+            TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
+            AllowedGrantTypes = [grantType],
+            BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push,
+        });
+
+        var client = await authenticator.TryAuthenticateClientAsync(new ClientRequest());
+
+        Assert.Equal(authenticated, client is not null);
+    }
+
+    /// <summary>
     /// The refusal an operator reads names BOTH sides, because the controls come from the two
     /// together and neither alone says where the requirement came from. A client naming the empty
     /// profile satisfies it and is refused anyway, which is the line that would otherwise send the

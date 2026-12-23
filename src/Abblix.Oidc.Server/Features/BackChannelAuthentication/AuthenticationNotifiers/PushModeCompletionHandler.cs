@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
@@ -15,6 +16,7 @@ using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Model;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNotifiers;
 
@@ -34,6 +36,8 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// the grant the host completed with is still one the deployment will issue.</param>
 /// <param name="cutoffChecker">Asked before minting whether a revocation refuses the session, as the token
 /// endpoint asks for a poll or ping client. A derived handler that passes none does not get this check.</param>
+/// <param name="options">Carries the deployment's security profile. A derived handler that passes none is held to
+/// the client's own profile alone.</param>
 public partial class PushModeCompletionHandler(
     ILogger<PushModeCompletionHandler> logger,
     IBackChannelRequestStorage storage,
@@ -41,7 +45,8 @@ public partial class PushModeCompletionHandler(
     INotificationDeliveryService notificationService,
     ITokenRequestProcessor tokenRequestProcessor,
     IAuthorizationDetailsPolicy authorizationDetailsPolicy,
-    IRevocationCutoffChecker? cutoffChecker = null)
+    IRevocationCutoffChecker? cutoffChecker = null,
+    IOptions<OidcOptions>? options = null)
     : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter)
 {
     private readonly ILogger<AuthenticationCompletionHandler> _logger = logger;
@@ -91,6 +96,18 @@ public partial class PushModeCompletionHandler(
         {
             // Removed rather than denied, for the reason RefuseAsync above states: this client never
             // polls, so a denied request it cannot read is an orphan waiting out its expiry.
+            await RefuseAsync(authenticationRequestId, request, expiresIn);
+            return;
+        }
+
+        // The profile may have been raised since the client started the request. A poll or ping client meets it
+        // again at the token endpoint, a push client only here.
+        var requirements = SecurityProfileRequirements.For(
+            clientInfo, options?.Value.DefaultSecurityProfile ?? ClientSecurityProfile.None);
+        if (SecurityProfileConsistency.FindTokenDeliveryViolations(
+                BackchannelTokenDeliveryModes.Push, requirements).Count > 0)
+        {
+            LogDeliveryRefusedByProfile(authenticationRequestId, clientInfo.ClientId);
             await RefuseAsync(authenticationRequestId, request, expiresIn);
             return;
         }

@@ -56,6 +56,15 @@ partial class PushModeCompletionHandler
     private partial void LogGrantedAuthorizationDetailsRefused(
         string AuthReqId, string ClientId, string Reason);
 
+    // Warning: the client's profile was raised while the request was pending, and the client has to move to the
+    // poll or ping mode.
+    [LoggerMessage(
+        EventId = LogEvents.Device.PushModeCompletionHandler.DeliveryRefusedByProfile,
+        Level = LogLevel.Warning,
+        Message = "The security profile of client {ClientId} does not admit the push mode, so the request " +
+                  "auth_req_id {AuthReqId} was removed and no tokens were issued")]
+    private partial void LogDeliveryRefusedByProfile(string AuthReqId, string ClientId);
+
     // Information: a revoked grant refused is the control working.
     [LoggerMessage(
         EventId = LogEvents.Device.PushModeCompletionHandler.GrantRevoked,

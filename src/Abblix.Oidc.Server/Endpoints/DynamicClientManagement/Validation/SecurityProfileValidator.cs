@@ -15,8 +15,8 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 
 /// <summary>
 /// Fail-loud companion to the request-time profile enforcement: rejects a registration whose declared
-/// response types can never satisfy the security profile the client falls under, so the contradiction
-/// surfaces at registration with a clear <c>invalid_client_metadata</c> diagnostic instead of as a
+/// response types or token delivery mode can never satisfy the security profile the client falls under,
+/// so the contradiction surfaces at registration with a clear <c>invalid_client_metadata</c> diagnostic instead of as a
 /// per-request rejection the client has to reverse-engineer later. Whether a client is held to a
 /// profile is a server-side policy decision: a dynamically registered client cannot declare one, so it
 /// inherits the server-wide <see cref="OidcOptions.DefaultSecurityProfile"/>.
@@ -25,16 +25,20 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 public class SecurityProfileValidator(IOptions<OidcOptions> options) : SyncClientRegistrationContextValidator
 {
     /// <summary>
-    /// Returns an <c>invalid_client_metadata</c> error describing how the requested response types
-    /// conflict with the server-wide security profile, or <c>null</c> when the registration is
+    /// Returns an <c>invalid_client_metadata</c> error describing how the requested metadata
+    /// conflicts with the server-wide security profile, or <c>null</c> when the registration is
     /// self-consistent (including when no profile applies).
     /// </summary>
     protected override OidcError? Validate(ClientRegistrationValidationContext context)
     {
-        var violations = SecurityProfileConsistency.FindViolations(
-            context.Request.ResponseTypes,
-            context.Request.TokenEndpointAuthMethod,
-            SecurityProfileRequirements.Resolve(options.Value.DefaultSecurityProfile));
+        var requirements = SecurityProfileRequirements.Resolve(options.Value.DefaultSecurityProfile);
+        IReadOnlyList<string> violations =
+        [
+            ..SecurityProfileConsistency.FindViolations(
+                context.Request.ResponseTypes, context.Request.TokenEndpointAuthMethod, requirements),
+            ..SecurityProfileConsistency.FindTokenDeliveryViolations(
+                context.Request.BackChannelTokenDeliveryMode, requirements),
+        ];
 
         return violations.Count == 0
             ? null

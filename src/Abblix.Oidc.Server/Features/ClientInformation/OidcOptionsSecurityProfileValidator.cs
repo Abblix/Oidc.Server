@@ -61,14 +61,15 @@ public class OidcOptionsSecurityProfileValidator : IValidateOptions<OidcOptions>
                 continue;
             }
 
-            foreach (var violation in
-                     SecurityProfileConsistency.FindViolations(
-                         client.EffectiveResponseTypes,
-                         client.TokenEndpointAuthMethod,
-                         SecurityProfileRequirements.For(client, options.DefaultSecurityProfile)))
-            {
-                failures.Add($"Client '{client.ClientId}': {violation}.");
-            }
+            var requirements = SecurityProfileRequirements.For(client, options.DefaultSecurityProfile);
+            IEnumerable<string> violations =
+            [
+                ..SecurityProfileConsistency.FindViolations(
+                    client.EffectiveResponseTypes, client.TokenEndpointAuthMethod, requirements),
+                ..SecurityProfileConsistency.FindTokenDeliveryViolations(client, requirements),
+            ];
+
+            failures.AddRange(violations.Select(violation => $"Client '{client.ClientId}': {violation}."));
         }
 
         return failures.Count == 0
