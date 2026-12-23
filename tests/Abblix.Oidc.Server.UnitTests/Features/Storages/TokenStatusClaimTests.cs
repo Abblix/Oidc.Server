@@ -74,7 +74,8 @@ public class TokenStatusClaimTests
         using var cancellation = new CancellationTokenSource();
         var cancelled = gate.HoldAsync(key, () => Task.FromResult(true), cancellation.Token);
         await cancellation.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => cancelled.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
         var next = gate.HoldAsync(key, () => Task.FromResult(true), TestContext.Current.CancellationToken);
         Assert.False(next.IsCompleted);
