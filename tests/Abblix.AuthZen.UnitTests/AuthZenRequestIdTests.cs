@@ -53,7 +53,18 @@ public sealed class AuthZenRequestIdTests
         Assert.Equal(1, _asked.Times);
     }
 
-    private async Task<(int Status, string[] Echoed, string Body)> SendAsync(string[] identifiers)
+    // The endpoints refuse it on their own, where the host left the middleware out.
+    [Fact]
+    public async Task IdentifierThatCannotBeEchoed_IsRefused_WithoutTheMiddleware()
+    {
+        var (status, _, answer) = await SendAsync(["requ\u00eate"], middleware: false);
+
+        Assert.Equal(400, status);
+        Assert.Contains("X-Request-ID", answer, StringComparison.Ordinal);
+        Assert.Equal(0, _asked.Times);
+    }
+
+    private async Task<(int Status, string[] Echoed, string Body)> SendAsync(string[] identifiers, bool middleware = true)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -61,7 +72,8 @@ public sealed class AuthZenRequestIdTests
         builder.Services.AddAuthZen<Counting>()
             .Configure(options => options.PolicyDecisionPoint = "https://pdp.example.com");
         await using var app = builder.Build();
-        app.UseAuthZenRequestId();
+        if (middleware)
+            app.UseAuthZenRequestId();
         app.MapAuthZenEndpoints();
         await app.StartAsync(Cancellation);
 
@@ -102,16 +114,5 @@ public sealed class AuthZenRequestIdTests
         public Task<AuthZenDecision> EvaluateAsync(
             AuthZenQuestion question, ActionName action, CancellationToken cancellationToken)
             => Task.FromResult(new AuthZenDecision { Decision = true });
-
-        public Task<ActionSearchAnswer> SearchActionsAsync(AuthZenQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(Counting)} is not asked for actions.");
-
-        public ValueTask<PdpRefusal?> ScreenResourceSearchAsync(
-            ResourceSearchQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(Counting)} is not asked for resources.");
-
-        public Task<ResourceSearchAnswer> SearchResourcesAsync(
-            ResourceSearchQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(Counting)} is not asked for resources.");
     }
 }

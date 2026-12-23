@@ -14,7 +14,7 @@ using Abblix.AuthZen.Server;
 namespace Abblix.DocSamples.Samples;
 
 // <sample>
-public sealed class DocumentPolicy : IPolicyDecisionPoint
+public sealed class DocumentPolicy : IPolicyDecisionPoint, IResourceSearch, IActionSearch
 {
     public ValueTask<PdpRefusal?> ScreenAsync(AuthZenQuestion question, CancellationToken cancellationToken)
         => ValueTask.FromResult<PdpRefusal?>(
@@ -24,17 +24,19 @@ public sealed class DocumentPolicy : IPolicyDecisionPoint
         AuthZenQuestion question, ActionName action, CancellationToken cancellationToken)
         => Task.FromResult(new AuthZenDecision { Decision = action.Name == "can_read" });
 
-    public Task<ActionSearchAnswer> SearchActionsAsync(AuthZenQuestion question, CancellationToken cancellationToken)
-        => Task.FromResult(new ActionSearchAnswer([new AuthZenAction { Name = "can_read" }], Context: null));
-
-    public ValueTask<PdpRefusal?> ScreenResourceSearchAsync(
-        ResourceSearchQuestion question, CancellationToken cancellationToken)
+    public ValueTask<PdpRefusal?> ScreenAsync(ResourceSearchQuestion question, CancellationToken cancellationToken)
         => ValueTask.FromResult<PdpRefusal?>(null);
 
-    public Task<ResourceSearchAnswer> SearchResourcesAsync(
+    public Task<ResourceSearchAnswer> SearchAsync(
         ResourceSearchQuestion question, CancellationToken cancellationToken)
         => Task.FromResult(new ResourceSearchAnswer(
             question.ResourceType == "document" ? [new AuthZenEntity { Type = "document", Id = "1" }] : [],
             Context: null));
+
+    public ValueTask<PdpRefusal?> ScreenAsync(ActionSearchQuestion question, CancellationToken cancellationToken)
+        => ValueTask.FromResult<PdpRefusal?>(null);
+
+    public Task<ActionSearchAnswer> SearchAsync(ActionSearchQuestion question, CancellationToken cancellationToken)
+        => Task.FromResult(new ActionSearchAnswer([new AuthZenAction { Name = "can_read" }], Context: null));
 }
 // </sample>

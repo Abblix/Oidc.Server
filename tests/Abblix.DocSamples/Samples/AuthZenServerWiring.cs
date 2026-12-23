@@ -26,6 +26,10 @@ internal static class AuthZenServerWiringSample
         builder.Services.AddAuthZen<DocumentPolicy>()
             .Configure(options => options.PolicyDecisionPoint = "https://pdp.example.com");
 
+        // Each search is served only when it is registered
+        builder.Services.AddAuthZenResourceSearch<DocumentPolicy>();
+        builder.Services.AddAuthZenActionSearch<DocumentPolicy>();
+
         var app = builder.Build();
 
         app.UseAuthZenRequestId();

@@ -19,6 +19,6 @@ namespace Abblix.AuthZen;
 /// <param name="Properties">Whatever the decision point adds about the page.</param>
 public sealed record AuthZenPageResult(
     [property: JsonPropertyName("next_token")] string NextToken,
-    int? Count = null,
-    int? Total = null,
+    long? Count = null,
+    long? Total = null,
     JsonObject? Properties = null);

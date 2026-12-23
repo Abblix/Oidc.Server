@@ -15,7 +15,7 @@ dotnet add package Abblix.AuthZEN
 
 ## What the types keep to
 
-`AuthZenJson.Options` is the serializer setting both sides use, whatever the host configures for its own JSON. Member names are matched exactly, a repeated member name is refused (section 11.5), a null is omitted, and unknown members are ignored (section 10.1.1).
+`AuthZenJson.Options` is the serializer setting both sides use, whatever the host configures for its own JSON. Member names are matched exactly, a repeated member name is refused (section 11.5), a null is omitted, unknown members are ignored, and an integer is a JSON number of integral value, so `1.0` is one and `"1"` is not (section 10.1.1).
 
 `AuthZenPaths` holds the default paths of the HTTPS binding (section 10.1) and the well-known path of the metadata (section 9.2).
 

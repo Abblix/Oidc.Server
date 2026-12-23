@@ -14,8 +14,8 @@ using System.Text.Json;
 namespace Abblix.AuthZen.Server;
 
 /// <summary>
-/// The token of the next page (section 8.2): where it starts, how long it is, and the request it continues, so a
-/// request changed on the way is refused without the server remembering any.
+/// The token of the next page (section 8.2): where it starts, how long it is, and the search and request it continues,
+/// so a request changed on the way, or sent to another search, is refused without the server remembering any.
 /// </summary>
 internal static class PageToken
 {
@@ -36,13 +36,20 @@ internal static class PageToken
             && int.TryParse(length, NumberStyles.None, CultureInfo.InvariantCulture, out limit);
     }
 
-    /// <summary>What a request asks, whatever order its members came in (section 10.1.1 gives the order no meaning).</summary>
-    /// <exception cref="JsonException">A string of the request is not valid Unicode.</exception>
+    /// <summary>
+    /// Which search is asked what, whatever order its members came in (section 10.1.1 gives the order no meaning). The
+    /// request types are one per search, so the type names the search.
+    /// </summary>
     public static string Fingerprint<TRequest>(TRequest request)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartArray();
+            writer.WriteStringValue(typeof(TRequest).Name);
             WriteOrdered(JsonSerializer.SerializeToElement(request, AuthZenJson.Options), writer);
+            writer.WriteEndArray();
+        }
 
         return Base64Url.EncodeToString(SHA256.HashData(buffer.WrittenSpan));
     }

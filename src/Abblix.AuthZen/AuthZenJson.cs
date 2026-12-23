@@ -14,8 +14,8 @@ namespace Abblix.AuthZen;
 public static class AuthZenJson
 {
     /// <summary>
-    /// Member names are exact and never repeat, and a null is omitted (section 11.5); unknown members are ignored
-    /// (section 10.1.1).
+    /// Member names are exact and never repeat, and a null is omitted (section 11.5); unknown members are ignored, and
+    /// an integer is a JSON number of integral value (section 10.1.1).
     /// </summary>
     public static JsonSerializerOptions Options { get; } = Create();
 
@@ -26,6 +26,7 @@ public static class AuthZenJson
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             AllowDuplicateProperties = false,
             PropertyNameCaseInsensitive = false,
+            Converters = { new IntegerConverter() },
         };
         options.MakeReadOnly(populateMissingResolver: true);
 

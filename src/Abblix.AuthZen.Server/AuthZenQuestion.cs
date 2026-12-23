@@ -12,8 +12,7 @@ namespace Abblix.AuthZen.Server;
 
 /// <summary>
 /// What a decision point is asked about: who is asking, on whose behalf, about what, and in what
-/// environment - everything the wire carries except the action, which the evaluation names separately
-/// and the search asks for.
+/// environment - everything the wire carries except the action, which the evaluation names separately.
 /// </summary>
 /// <param name="Caller">
 /// The authenticated principal that presented the request. The binding does not interpret it; the

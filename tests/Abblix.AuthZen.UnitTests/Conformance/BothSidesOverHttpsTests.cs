@@ -88,6 +88,8 @@ public sealed class BothSidesOverHttpsTests
                         options.MetadataSigningKey = key;
                     });
                     services.AddAuthZenSubjectSearch<ReferencePolicy>();
+                    services.AddAuthZenResourceSearch<ReferencePolicy>();
+                    services.AddAuthZenActionSearch<ReferencePolicy>();
                 })
                 .Configure(app =>
                 {

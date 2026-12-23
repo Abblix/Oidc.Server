@@ -13,7 +13,7 @@ using Abblix.AuthZen.Server;
 namespace Abblix.AuthZen.UnitTests.Conformance;
 
 // The rights every conformance check assumes: Alice reads both documents and edits the first, Bob reads the first.
-internal sealed class ReferencePolicy : IPolicyDecisionPoint, ISubjectSearch
+internal sealed class ReferencePolicy : IPolicyDecisionPoint, ISubjectSearch, IResourceSearch, IActionSearch
 {
     private static readonly (string Subject, string Action, string Resource)[] Rights =
     [
@@ -27,8 +27,9 @@ internal sealed class ReferencePolicy : IPolicyDecisionPoint, ISubjectSearch
 
     public ValueTask<PdpRefusal?> ScreenAsync(SubjectSearchQuestion question, CancellationToken cancellationToken) => default;
 
-    public ValueTask<PdpRefusal?> ScreenResourceSearchAsync(ResourceSearchQuestion question, CancellationToken cancellationToken)
-        => default;
+    public ValueTask<PdpRefusal?> ScreenAsync(ResourceSearchQuestion question, CancellationToken cancellationToken) => default;
+
+    public ValueTask<PdpRefusal?> ScreenAsync(ActionSearchQuestion question, CancellationToken cancellationToken) => default;
 
     // What reached the policy travels back in the context, so a check sees that nothing was lost on the way.
     public Task<AuthZenDecision> EvaluateAsync(
@@ -53,13 +54,13 @@ internal sealed class ReferencePolicy : IPolicyDecisionPoint, ISubjectSearch
             },
         };
 
-    public Task<ActionSearchAnswer> SearchActionsAsync(AuthZenQuestion question, CancellationToken cancellationToken)
+    public Task<ActionSearchAnswer> SearchAsync(ActionSearchQuestion question, CancellationToken cancellationToken)
         => Task.FromResult(new ActionSearchAnswer(
             [.. Rights.Where(right => right.Subject == question.Subject.Id && right.Resource == question.Resource.Id)
                 .Select(right => new AuthZenAction { Name = right.Action })],
             Context: null));
 
-    public Task<ResourceSearchAnswer> SearchResourcesAsync(ResourceSearchQuestion question, CancellationToken cancellationToken)
+    public Task<ResourceSearchAnswer> SearchAsync(ResourceSearchQuestion question, CancellationToken cancellationToken)
         => Task.FromResult(new ResourceSearchAnswer(
             [.. Rights.Where(right => right.Subject == question.Subject.Id && right.Action == question.Action.Name)
                 .Select(right => new AuthZenEntity { Type = question.ResourceType, Id = right.Resource })],

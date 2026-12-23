@@ -20,16 +20,10 @@ namespace Abblix.AuthZen.Server;
 /// Every refusal here is a 400 with an error message string, the transport binding's shape for a
 /// request that omits a required attribute (sections 10.1.1 and 10.1.2). What a present value MEANS -
 /// whether this subject type is known, whether this resource exists - is not decided here: that is the
-/// decision point's, through <see cref="IPolicyDecisionPoint.ScreenAsync"/>.
+/// decision point's, through the screening of whichever interface is asked.
 /// </remarks>
 internal static class AuthZenBinding
 {
-    private const string ForeignToken =
-        "'page.token' must come from the previous page of this same request, and nothing else in it may change.";
-
-    /// <summary>The page to cut, and the fingerprint the token of the page after it carries.</summary>
-    internal readonly record struct PageRequest(int Offset, int Limit, string Fingerprint);
-
     internal static bool TryBind(
         ClaimsPrincipal caller,
         AuthZenEntity? subject,
@@ -115,17 +109,74 @@ internal static class AuthZenBinding
         bound = null;
 
         // Recording a denial for a blank name would turn a typo into an access decision.
-        refusal = action switch
-        {
-            null => BadRequest("'action' is required."),
-            { Name: var name } when string.IsNullOrWhiteSpace(name) => BadRequest("'action.name' is required."),
-            _ => null,
-        };
-
+        refusal = Lacking(RequiredMembers.Named(action, "action"));
         if (refusal is not null)
             return false;
 
         bound = new ActionName(action!.Name!, action.Properties);
+        return true;
+    }
+
+    /// <summary>Refuses a context or properties that is present and not a JSON object (sections 5.1 to 5.4).</summary>
+    /// <remarks>The prefix is the path of the message holding the members, empty for the request itself.</remarks>
+    internal static bool AreObjects(
+        [NotNullWhen(false)] out IResult? refusal,
+        string prefix = "",
+        AuthZenEntity? subject = null,
+        AuthZenEntity? resource = null,
+        AuthZenAction? action = null,
+        JsonElement? context = null)
+    {
+        (string Name, JsonElement? Value)[] members =
+        [
+            ("subject.properties", subject?.Properties),
+            ("resource.properties", resource?.Properties),
+            ("action.properties", action?.Properties),
+            ("context", context),
+        ];
+
+        foreach (var (name, value) in members)
+        {
+            if (value is { ValueKind: not JsonValueKind.Object })
+            {
+                refusal = BadRequest($"'{prefix}{name}' must be an object.");
+                return false;
+            }
+        }
+
+        refusal = null;
+        return true;
+    }
+
+    /// <summary>The same check over a batch: the defaults, then each item, which has to be an object itself.</summary>
+    internal static bool AreObjects(
+        AccessEvaluationsRequest request,
+        [NotNullWhen(false)] out IResult? refusal)
+    {
+        if (!AreObjects(
+                out refusal,
+                subject: request.Subject,
+                resource: request.Resource,
+                action: request.Action,
+                context: request.Context))
+        {
+            return false;
+        }
+
+        var items = request.Evaluations ?? [];
+        for (var index = 0; index < items.Count; index++)
+        {
+            var path = $"evaluations[{index}]";
+            if (items[index] is not { } item)
+            {
+                refusal = BadRequest($"'{path}' must be an object.");
+                return false;
+            }
+
+            if (!AreObjects(out refusal, path + ".", item.Subject, item.Resource, item.Action, item.Context))
+                return false;
+        }
+
         return true;
     }
 
@@ -138,7 +189,9 @@ internal static class AuthZenBinding
         [NotNullWhen(false)] out IResult? refusal)
     {
         questions = null;
-        refusal = null;
+
+        if (!AreObjects(request, out refusal))
+            return false;
 
         var bound = new List<(AuthZenQuestion Question, ActionName Action)>(items.Count);
         foreach (var item in items)
@@ -162,60 +215,12 @@ internal static class AuthZenBinding
         return true;
     }
 
-    /// <summary>Reads the page asked for, or none when the caller named neither a limit nor a token.</summary>
-    /// <param name="page">The page as the caller asked for it.</param>
-    /// <param name="requestWith">The request itself with another page in place of the asked one.</param>
-    /// <param name="requested">The page to cut, null for the whole answer.</param>
-    /// <param name="refusal">Why the page cannot be given.</param>
-    internal static bool TryBindPage<TRequest>(
-        AuthZenPage? page,
-        Func<AuthZenPage, TRequest> requestWith,
-        out PageRequest? requested,
-        [NotNullWhen(false)] out IResult? refusal)
-    {
-        requested = null;
-        refusal = null;
-
-        // Without a limit and a token the caller asks for no pages.
-        if (page is not ({ Limit: not null } or { Token.Length: > 0 }))
-            return true;
-
-        if (page.Limit < 0)
-        {
-            refusal = BadRequest("'page.limit' must not be negative.");
-            return false;
-        }
-
-        string fingerprint;
-        try
-        {
-            fingerprint = PageToken.Fingerprint(requestWith(page with { Token = null, Limit = null }));
-        }
-        catch (JsonException)
-        {
-            refusal = BadRequest("The request carries a string that is not valid Unicode.");
-            return false;
-        }
-
-        if (page.Token is not { Length: > 0 } token)
-        {
-            requested = new PageRequest(Offset: 0, page.Limit.GetValueOrDefault(), fingerprint);
-            return true;
-        }
-
-        // The token keeps the limit, since the specification's own example (figure 17) sends the token alone.
-        if (!PageToken.TryRead(token, fingerprint, out var offset, out var limit) || (page.Limit ?? limit) != limit)
-        {
-            refusal = BadRequest(ForeignToken);
-            return false;
-        }
-
-        requested = new PageRequest(offset, limit, fingerprint);
-        return true;
-    }
-
     /// <summary>An answer of the API: a 200 with a JSON object (section 10.1).</summary>
-    internal static IResult Answer<TAnswer>(TAnswer answer) => Results.Json(answer, AuthZenJson.Options);
+    internal static IResult Answer<TAnswer>(TAnswer answer)
+        // Written whole before the response is touched: a server takes what has been written so far, and an answer that
+        // fails part way through could then no longer be replaced by the 500.
+        => Results.Text(
+            JsonSerializer.SerializeToUtf8Bytes(answer, AuthZenJson.Options), "application/json; charset=utf-8");
 
     /// <summary>The transport binding's refusal: a status and an error message string (section 10.1.2).</summary>
     internal static IResult BadRequest(string message)
@@ -225,6 +230,8 @@ internal static class AuthZenBinding
     internal static IResult Refuse(PdpRefusal refusal)
         => Results.Text(refusal.Message, statusCode: refusal.StatusCode);
 
+    private static IResult? Lacking(string? missing) => missing is null ? null : BadRequest($"'{missing}' is required.");
+
     private static bool TryBindSearched(
         AuthZenEntity? entity,
         string key,
@@ -233,13 +240,7 @@ internal static class AuthZenBinding
     {
         bound = default;
 
-        refusal = entity switch
-        {
-            null => BadRequest($"'{key}' is required."),
-            { Type: null or "" } => BadRequest($"'{key}.type' is required."),
-            _ => null,
-        };
-
+        refusal = Lacking(RequiredMembers.Typed(entity, key));
         if (refusal is not null)
             return false;
 
@@ -255,14 +256,7 @@ internal static class AuthZenBinding
     {
         bound = default;
 
-        refusal = entity switch
-        {
-            null => BadRequest($"'{key}' is required."),
-            { Type: null or "" } => BadRequest($"'{key}.type' is required."),
-            { Id: null or "" } => BadRequest($"'{key}.id' is required."),
-            _ => null,
-        };
-
+        refusal = Lacking(RequiredMembers.Identified(entity, key));
         if (refusal is not null)
             return false;
 

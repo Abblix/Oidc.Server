@@ -6,6 +6,7 @@
 // http://www.apache.org/licenses/LICENSE-2.0
 
 using Abblix.Jwt;
+using Abblix.Jwt.Signing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -31,6 +32,7 @@ public static class AuthZenServiceCollectionExtensions
     {
         services.AddScoped<IPolicyDecisionPoint, TDecisionPoint>();
         services.AddJsonWebTokens();
+        services.TryAddSingleton<ServedSearches>();
         services.TryAddSingleton<MetadataDocument>();
 
         // The identifier is published verbatim. Appending the default paths to a trailing slash would double it.
@@ -44,15 +46,18 @@ public static class AuthZenServiceCollectionExtensions
                 options => options.MaxEvaluations > 0,
                 $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.MaxEvaluations)} must be positive.")
             .Validate(
+                options => options.MaxPageSize is null or > 0,
+                $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.MaxPageSize)} must be positive or unset.")
+            .Validate(
                 options => options.Capabilities.All(IsUrn),
                 $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.Capabilities)} must be URNs (section 9.1.2).")
             .Validate(
                 options => options.MetadataLifetime >= TimeSpan.Zero,
                 $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.MetadataLifetime)} must not be negative.")
-            .Validate(
-                options => options.MetadataSigningKey is null or { Algorithm.Length: > 0 },
-                $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.MetadataSigningKey)} must name "
-                + "its algorithm.")
+            .Validate<SigningAlgorithmsProvider, IDataSigner>(
+                CanSign,
+                $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.MetadataSigningKey)} must name its "
+                + "algorithm and be a key something can sign with: its private half, or an external key backend.")
             .ValidateOnStart();
     }
 
@@ -63,6 +68,27 @@ public static class AuthZenServiceCollectionExtensions
     public static IServiceCollection AddAuthZenSubjectSearch<TSubjectSearch>(this IServiceCollection services)
         where TSubjectSearch : class, ISubjectSearch
         => services.AddScoped<ISubjectSearch, TSubjectSearch>();
+
+    /// <summary>
+    /// Turns the Resource Search API on: the route is mapped and the metadata names it. Registered before the endpoints
+    /// are mapped, scoped to the request like the decision point.
+    /// </summary>
+    public static IServiceCollection AddAuthZenResourceSearch<TResourceSearch>(this IServiceCollection services)
+        where TResourceSearch : class, IResourceSearch
+        => services.AddScoped<IResourceSearch, TResourceSearch>();
+
+    /// <summary>
+    /// Turns the Action Search API on: the route is mapped and the metadata names it. Registered before the endpoints are
+    /// mapped, scoped to the request like the decision point.
+    /// </summary>
+    public static IServiceCollection AddAuthZenActionSearch<TActionSearch>(this IServiceCollection services)
+        where TActionSearch : class, IActionSearch
+        => services.AddScoped<IActionSearch, TActionSearch>();
+
+    // Asked of the parts that sign, so that a key accepted here does not fail on the first metadata request.
+    private static bool CanSign(AuthZenServerOptions options, SigningAlgorithmsProvider algorithms, IDataSigner signer)
+        => options.MetadataSigningKey is not { } key
+            || (key.Algorithm is { } algorithm && algorithms.CanSign(key, algorithm) && signer.CanSign(key));
 
     private static bool IsUrn(string capability)
         => Uri.TryCreate(capability, UriKind.Absolute, out var parsed) && parsed.Scheme == "urn";

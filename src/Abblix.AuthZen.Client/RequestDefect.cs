@@ -89,24 +89,14 @@ internal static class RequestDefect
             ?? Named(action, $"{at}action");
 
     // The searched entity: its type alone is required, and an identifier is ignored (sections 8.4.1 and 8.5.1).
-    private static string? Typed(AuthZenEntity? entity, string member)
-    {
-        if (entity is null)
-            return Defect(member, "is required");
-
-        return string.IsNullOrWhiteSpace(entity.Type) ? Defect($"{member}.type", "is required") : null;
-    }
+    private static string? Typed(AuthZenEntity? entity, string member) => Lacking(RequiredMembers.Typed(entity, member));
 
     private static string? Identified(AuthZenEntity? entity, string member)
-        => Typed(entity, member) ?? (string.IsNullOrWhiteSpace(entity!.Id) ? Defect($"{member}.id", "is required") : null);
+        => Lacking(RequiredMembers.Identified(entity, member));
 
-    private static string? Named(AuthZenAction? action, string member)
-    {
-        if (action is null)
-            return Defect(member, "is required");
+    private static string? Named(AuthZenAction? action, string member) => Lacking(RequiredMembers.Named(action, member));
 
-        return string.IsNullOrWhiteSpace(action.Name) ? Defect($"{member}.name", "is required") : null;
-    }
+    private static string? Lacking(string? missing) => missing is null ? null : Defect(missing, "is required");
 
     private static string? Sent(AuthZenEntity? entity, string member)
         => Text(entity?.Type, $"{member}.type")

@@ -66,16 +66,16 @@ public sealed class AuthZenSubjectSearchTests
     {
         await SearchAsync(Request() with
         {
-            Subject = new AuthZenEntity { Type = UserType, Properties = JsonSerializer.SerializeToElement("department") },
-            Context = JsonSerializer.SerializeToElement("evening"),
+            Subject = new AuthZenEntity { Type = UserType, Properties = JsonSerializer.SerializeToElement(new { department = "Sales" }) },
+            Context = JsonSerializer.SerializeToElement(new { time = "evening" }),
         });
 
         var question = Assert.Single(_asked.Searched);
         Assert.Equal(UserType, question.SubjectType);
-        Assert.Equal("department", question.SubjectProperties?.GetString());
+        Assert.Equal("Sales", question.SubjectProperties?.GetProperty("department").GetString());
         Assert.Equal(Read, question.Action.Name);
         Assert.Equal(("document", "1"), (question.Resource.Type, question.Resource.Id));
-        Assert.Equal("evening", question.Context?.GetString());
+        Assert.Equal("evening", question.Context?.GetProperty("time").GetString());
     }
 
     public static TheoryData<string, SubjectSearchRequest> Malformed => new()
@@ -303,16 +303,5 @@ public sealed class AuthZenSubjectSearchTests
         public Task<AuthZenDecision> EvaluateAsync(
             AuthZenQuestion question, ActionName action, CancellationToken cancellationToken)
             => Task.FromResult(new AuthZenDecision { Decision = Grants.Contains((question.Subject.Id, action.Name)) });
-
-        public Task<ActionSearchAnswer> SearchActionsAsync(AuthZenQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(Directory)} is not asked for actions.");
-
-        public ValueTask<PdpRefusal?> ScreenResourceSearchAsync(
-            ResourceSearchQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(Directory)} is not asked for resources.");
-
-        public Task<ResourceSearchAnswer> SearchResourcesAsync(
-            ResourceSearchQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(Directory)} is not asked for resources.");
     }
 }

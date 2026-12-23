@@ -8,7 +8,7 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <PackageId>Abblix.AuthZEN.Server</PackageId>
     <Title>Abblix AuthZEN Server</Title>
-    <Description>An OpenID AuthZEN Authorization API 1.0 policy decision point for ASP.NET Core as Minimal API route handlers: access evaluation, batch evaluations, resource search, action search, optional subject search and the metadata document, optionally signed. The host supplies the policy.</Description>
+    <Description>An OpenID AuthZEN Authorization API 1.0 policy decision point for ASP.NET Core as Minimal API route handlers: access evaluation, batch evaluations, optional resource, action and subject search, and the metadata document, optionally signed. The host supplies the policy.</Description>
     <Authors>Abblix LLP</Authors>
     <PackageProjectUrl>https://github.com/Abblix/Oidc.Server/tree/master/src/Abblix.AuthZen.Server</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Abblix/Oidc.Server</RepositoryUrl>

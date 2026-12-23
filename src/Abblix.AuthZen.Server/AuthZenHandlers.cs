@@ -33,7 +33,13 @@ internal static class AuthZenHandlers
         IPolicyDecisionPoint decisionPoint,
         CancellationToken cancellationToken)
     {
-        if (!AuthZenBinding.TryBind(context.User, request.Subject, request.Resource, request.Context, out var question, out var refusal)
+        if (!AuthZenBinding.AreObjects(
+                out var refusal,
+                subject: request.Subject,
+                resource: request.Resource,
+                action: request.Action,
+                context: request.Context)
+            || !AuthZenBinding.TryBind(context.User, request.Subject, request.Resource, request.Context, out var question, out refusal)
             || !AuthZenBinding.TryBindAction(request.Action, out var action, out refusal))
         {
             return refusal;
