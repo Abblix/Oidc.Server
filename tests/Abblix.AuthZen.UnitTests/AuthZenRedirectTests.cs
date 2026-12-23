@@ -73,7 +73,7 @@ public sealed class AuthZenRedirectTests
         await using var provider = services.BuildServiceProvider();
 
         var outcome = await provider.GetRequiredKeyedService<IAuthZenClient>(name).EvaluateAsync(
-            new AccessEvaluationRequest(), cancellationToken: Cancellation);
+            SampleRequests.Evaluation, cancellationToken: Cancellation);
 
         Assert.Equal((HttpStatusCode)status, Assert.IsType<AuthZenRefused>(outcome.Value).StatusCode);
         Assert.Equal(0, followed);
