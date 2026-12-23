@@ -181,7 +181,7 @@ jobs:
     permissions:
       contents: read
     env:
-      VERSION: ${{ needs.versioning.outputs.version }}
+      VERSION_FULL: ${{ needs.versioning.outputs.version_full }}
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
@@ -220,38 +220,58 @@ jobs:
           dotnet nuget add source "$(pwd)/local-packages" --name "LocalAbblix"
           dotnet nuget locals all --clear
         timeout-minutes: 3
-      - name: Update package references
+      - name: Point the samples at this run's packages
         run: |
           cd getting-started
-          sed -i "s|<PackageReference Include=\"Abblix.Oidc.Server.Mvc\" Version=\"[^\"]*\"|<PackageReference Include=\"Abblix.Oidc.Server.Mvc\" Version=\"$VERSION\"|g" OpenIDProviderApp/OpenIDProviderApp.csproj
+          find . -name '*.csproj' -exec sed -i -E "s|(<PackageReference Include=\"Abblix\.[^\"]*\" Version=\")[^\"]*\"|\1$VERSION_FULL\"|I" {} +
+          REFERENCES=$(grep -rniE --include='*.csproj' 'Include="Abblix\.' . || true)
+          if [ -z "$REFERENCES" ]; then
+            echo "::error::No sample references an Abblix package, so nothing would test this release"
+            exit 1
+          fi
+          if STALE=$(grep -vF "Version=\"$VERSION_FULL\"" <<< "$REFERENCES"); then
+            echo "::error::Sample references that stay on a version other than $VERSION_FULL are listed below; correct the replacement in this step"
+            echo "$STALE"
+            exit 1
+          fi
+          echo "$REFERENCES"
         timeout-minutes: 3
       - name: Test GettingStarted builds
         run: |
           cd getting-started
           dotnet restore
           dotnet build
-        timeout-minutes: 3
-      - name: Test OpenIDProviderApp runs
+        # Above the 3-minute baseline: this step took 2 min 20 s in the 3.0 release run.
+        timeout-minutes: 5
+      # The launch profile's address is also the sample's issuer. -k: the sample serves the runner's
+      # untrusted ASP.NET Core development certificate on loopback.
+      - name: Test OpenIDProviderApp answers discovery
         run: |
           cd getting-started/OpenIDProviderApp
-          dotnet run &
+          BASE=$(python3 -c "import json; print(json.load(open('Properties/launchSettings.json', encoding='utf-8-sig'))['profiles']['https']['applicationUrl'].split(';')[0])")
+          dotnet run --launch-profile https &
           APP_PID=$!
-          for _ in {1..30}; do
-            if curl -fsS http://localhost:5000 >/dev/null 2>&1 \
-               || curl -fsS http://localhost:5000/.well-known/openid-configuration >/dev/null 2>&1; then
-              echo "App is responding"
-              break
+          trap 'kill "$APP_PID" 2>/dev/null || true' EXIT
+          DEADLINE=$((SECONDS + 60))
+          while [ "$SECONDS" -lt "$DEADLINE" ]; do
+            if curl -fsSk --max-time 5 -o discovery.json "$BASE/.well-known/openid-configuration"; then
+              if ! python3 -c "import json, sys; sys.exit(0 if json.load(open('discovery.json')).get('issuer', '').startswith(sys.argv[1]) else 1)" "$BASE"; then
+                echo "::error::The discovery document at $BASE names no issuer under that address"
+                exit 1
+              fi
+              echo "App answers discovery at $BASE"
+              exit 0
             fi
             if ! kill -0 "$APP_PID" 2>/dev/null; then
-              echo "App process died before responding"
+              echo "::error::The app stopped before answering; its output is above"
               exit 1
             fi
             sleep 1
           done
-          kill "$APP_PID" 2>/dev/null || true
-
+          echo "::error::The app did not answer discovery at $BASE within 60 seconds"
+          exit 1
         timeout-minutes: 3
-    timeout-minutes: 5
+    timeout-minutes: 8
   create-release:
     needs: [versioning, build-and-pack, test-getting-started]
     runs-on: ubuntu-latest
