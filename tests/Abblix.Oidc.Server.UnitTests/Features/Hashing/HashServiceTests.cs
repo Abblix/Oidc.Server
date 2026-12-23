@@ -352,23 +352,21 @@ public class HashServiceTests
         Assert.Equal(32, result.Length);
     }
 
-    /// <summary>
-    /// Verifies ASCII encoding is used correctly.
-    /// Non-ASCII characters should be handled by ASCII encoding rules.
-    /// </summary>
+    // The digest a standard tool computes for the same text
     [Fact]
-    public void Sha_UsesAsciiEncoding()
+    public void ANonAsciiValueIsHashedAsItsUtf8Octets()
     {
-        // Arrange
-        var data = "test";
-        var expectedBytes = Encoding.ASCII.GetBytes(data);
-        var expectedHash = SHA256.HashData(expectedBytes);
+        const string data = "pass£";
 
-        // Act
-        var result = _service.Sha(HashAlgorithm.Sha256, data);
+        Assert.Equal(SHA512.HashData(Encoding.UTF8.GetBytes(data)), _service.Sha(HashAlgorithm.Sha512, data));
+    }
 
-        // Assert
-        Assert.Equal(expectedHash, result);
+    [Theory]
+    [InlineData("pass€")]
+    [InlineData("pass?")]
+    public void ValuesThatDifferInANonAsciiCharacterHashDifferently(string other)
+    {
+        Assert.NotEqual(_service.Sha(HashAlgorithm.Sha256, "pass£"), _service.Sha(HashAlgorithm.Sha256, other));
     }
 
     /// <summary>

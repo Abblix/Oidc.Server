@@ -48,7 +48,7 @@ public class ClientSecretBasicAuthenticatorTests : ClientAuthenticatorTestsBase<
     protected override ClientRequest PrepareValidRequest(string clientId, string clientSecret)
     {
         var credentials = $"{clientId}:{clientSecret}";
-        var base64Credentials = Convert.ToBase64String(Encoding.ASCII.GetBytes(credentials));
+        var base64Credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials));
 
         return new ClientRequest
         {
