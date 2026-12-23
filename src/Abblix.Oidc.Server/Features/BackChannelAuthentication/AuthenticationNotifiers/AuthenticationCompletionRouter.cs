@@ -48,7 +48,8 @@ public partial class AuthenticationCompletionRouter(
     /// </summary>
     /// <param name="authenticationRequestId">The auth_req_id to complete.</param>
     /// <param name="request">The authentication request to mark as completed.</param>
-    /// <param name="expiresIn">How long the authenticated request remains valid for token retrieval.</param>
+    /// <param name="expiresIn">How long the approved record is kept in the store. It does not extend the request:
+    /// a poll after the request's own expiry is answered expired_token.</param>
     public async Task CompleteAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,

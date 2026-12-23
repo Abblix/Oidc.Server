@@ -29,7 +29,8 @@ public interface IAuthenticationCompletionHandler
     /// <param name="request">The authentication request carrying the grant the end user approved. Its
     /// own Status is not read: whether this request may still be answered is decided from the STORED
     /// record, so a caller cannot make the decision by setting a field on its own copy.</param>
-    /// <param name="expiresIn">How long the authenticated request remains valid for token retrieval.</param>
+    /// <param name="expiresIn">How long the approved record is kept in the store. It does not extend the request:
+    /// a poll after the request's own expiry is answered expired_token.</param>
     /// <returns>A task representing the asynchronous completion operation.</returns>
     /// <remarks>
     /// This method automatically:

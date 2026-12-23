@@ -92,6 +92,37 @@ public static class SecurityProfileConsistency
     }
 
     /// <summary>
+    /// Names a CIBA token delivery mode the profile refuses, or nothing. FAPI 2.0 Security Profile section 5.3.2.1
+    /// has the server "only issue sender-constrained access tokens", and a push mode client is handed its tokens in
+    /// a request this server sends to it (CIBA Core 1.0 section 10.3.1), with no DPoP proof and no client
+    /// certificate of a token request to bind them to.
+    /// </summary>
+    /// <param name="backChannelTokenDeliveryMode">The token delivery mode the client is configured or registers for,
+    /// null where it uses no CIBA.</param>
+    /// <param name="requirements">The control bundle the client is held to, floor included.</param>
+    public static IReadOnlyList<string> FindTokenDeliveryViolations(
+        string? backChannelTokenDeliveryMode,
+        SecurityProfileRequirements requirements)
+        => requirements.RequireSenderConstrainedTokens &&
+           backChannelTokenDeliveryMode == BackchannelTokenDeliveryModes.Push
+            ? ["the client's security profile issues sender-constrained access tokens only, but the client is " +
+               "registered for the CIBA push mode, which delivers them to the client unbound"]
+            : [];
+
+    /// <summary>
+    /// The same for a client already registered, whose delivery mode counts only where it may use CIBA: without that
+    /// grant it cannot start a request. The completion of a pending request asks by the mode alone.
+    /// </summary>
+    /// <param name="client">The configured or stored client.</param>
+    /// <param name="requirements">The control bundle the client is held to, floor included.</param>
+    public static IReadOnlyList<string> FindTokenDeliveryViolations(
+        ClientInfo client,
+        SecurityProfileRequirements requirements)
+        => client.EffectiveGrantTypes.Contains(GrantTypes.Ciba)
+            ? FindTokenDeliveryViolations(client.BackChannelTokenDeliveryMode, requirements)
+            : [];
+
+    /// <summary>
     /// The client authentication methods that prove possession of a key rather than of a shared
     /// secret: mutual TLS in both its forms (RFC 8705 section 2) and the private key JWT assertion
     /// (OpenID Connect Core section 9).

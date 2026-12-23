@@ -924,6 +924,78 @@ public class BackChannelAuthenticationGrantHandlerTests
         storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
     }
 
+    // CIBA Core 1.0 section 7.3: the expiry the client was told ends an approved request too.
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    public async Task AuthenticatedRequest_IsRedeemedOnlyBeforeItsExpiry(int secondsPastExpiry, bool redeemed)
+    {
+        var approved = ApprovedRequest(expiresAt: _currentTime.AddSeconds(-secondsPastExpiry));
+        _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(approved);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(approved);
+
+        var result = await _handler.AuthorizeAsync(
+            new TokenRequest { AuthenticationRequestId = AuthReqId },
+            new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(redeemed, result.TryGetSuccess(out _));
+        if (result.TryGetFailure(out var error))
+            Assert.Equal(ErrorCodes.ExpiredToken, error.Error);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+    }
+
+    [Fact]
+    public async Task LongPolling_WhenTheApprovedRequestHasExpired_ReturnsExpiredToken()
+    {
+        var clock = new FakeTimeProvider(_currentTime);
+        var expiresAt = _currentTime.AddSeconds(2);
+        var pending = ApprovedRequest(expiresAt);
+        pending.Status = BackChannelAuthenticationStatus.Pending;
+        var approved = ApprovedRequest(expiresAt);
+
+        _storage.SetupSequence(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(pending).ReturnsAsync(approved);
+        _storage.Setup(s => s.UpdateAsync(AuthReqId, pending, It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(approved);
+
+        var statusNotifier = new Mock<IBackChannelLongPollingService>(MockBehavior.Strict);
+        statusNotifier
+            .Setup(n => n.WaitForStatusChangeAsync(AuthReqId, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .Callback(() => clock.Advance(TimeSpan.FromSeconds(3)))
+            .ReturnsAsync(true);
+
+        var handler = new BackChannelAuthenticationGrantHandler(
+            NullLogger<BackChannelAuthenticationGrantHandler>.Instance,
+            _storage.Object,
+            StubAuthorizationDetailsPolicy.Accepting,
+            clock,
+            Options.Create(new OidcOptions
+            {
+                BackChannelAuthentication = new BackChannelAuthenticationOptions { UseLongPolling = true },
+            }),
+            CreateMockServiceProvider(_storage.Object),
+            PublicSubjects(),
+            statusNotifier.Object);
+
+        var result = await handler.AuthorizeAsync(
+            new TokenRequest { AuthenticationRequestId = AuthReqId },
+            new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll },
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.ExpiredToken, error.Error);
+    }
+
+    private BackChannelAuthenticationRequest ApprovedRequest(DateTimeOffset expiresAt) => new(
+        new AuthorizedGrant(
+            new AuthSession(UserId, "session_123", _currentTime, "backchannel"),
+            new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
+        expiresAt)
+    {
+        Status = BackChannelAuthenticationStatus.Authenticated,
+    };
+
     /// <summary>
     /// Verifies that when long-polling is enabled but timeout occurs before status change,
     /// the handler returns authorization_pending error.
