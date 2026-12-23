@@ -26,7 +26,10 @@ using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Internal;
 using Xunit;
 using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
 
@@ -39,6 +42,7 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
 {
     private const string ClientId = "e2e-refresh";
     private const string OnlineClientId = "e2e-online";
+    private const string ReusingClientId = "e2e-reusing";
 
     private const string OfflineScope = $"{Scopes.OpenId} {Scopes.OfflineAccess}";
 
@@ -81,6 +85,49 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         await AssertRefusedAsync(ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, refreshToken));
     }
 
+    /// <summary>
+    /// RFC 9700 section 4.14.2: presenting a superseded refresh token ends its grant, for the token issued last too,
+    /// which lives past the superseded one.
+    /// </summary>
+    [Fact]
+    public async Task SupersededRefreshToken_EndsTheGrantForGood()
+    {
+        var clock = new TestClock();
+        await using var host = CreateHost(clock);
+        var (client, discovery) = await EndpointsAsync(host);
+        var superseded = RefreshTokenOf(await PasswordTokensAsync(client, discovery, ClientId, OfflineScope));
+
+        clock.Advance(TimeSpan.FromMinutes(30));
+        var active = RefreshTokenOf(await ReadTokensAsync(await RefreshAsync(client, discovery, superseded)));
+        await AssertRefusedAsync(ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, superseded));
+
+        // The superseded token, an hour long, has expired by now, and the active one has not
+        clock.Advance(TimeSpan.FromMinutes(45));
+        await AssertRefusedAsync(ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, active));
+    }
+
+    /// <summary>
+    /// Revoking a refresh token ends the grant it stands for, as RFC 7009 section 2.1 allows, so the other refresh
+    /// tokens of a client that may reuse them end with it.
+    /// </summary>
+    [Fact]
+    public async Task RevokedRefreshToken_EndsTheOtherRefreshTokensOfItsGrant()
+    {
+        var clock = new TestClock();
+        await using var host = CreateHost(clock);
+        var (client, discovery) = await EndpointsAsync(host);
+        var revoked = RefreshTokenOf(await PasswordTokensAsync(client, discovery, ReusingClientId, OfflineScope));
+
+        clock.Advance(TimeSpan.FromMinutes(30));
+        var remaining = RefreshTokenOf(
+            await ReadTokensAsync(await RefreshAsync(client, discovery, revoked, ReusingClientId)));
+        await RevokeAsync(client, discovery, revoked, ReusingClientId);
+
+        clock.Advance(TimeSpan.FromMinutes(45));
+        await AssertRefusedAsync(
+            ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, remaining, ReusingClientId));
+    }
+
     private static async Task<JsonObject> PasswordTokensAsync(
         HttpClient client, DiscoveryDocument discovery, string clientId, string scope)
         => await ReadTokensAsync(await PostTokenAsync(client, discovery, GrantTypes.Password, new()
@@ -92,11 +139,24 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         }));
 
     private static Task<HttpResponseMessage> RefreshAsync(
-        HttpClient client, DiscoveryDocument discovery, string refreshToken)
+        HttpClient client, DiscoveryDocument discovery, string refreshToken, string clientId = ClientId)
         => PostTokenAsync(client, discovery, GrantTypes.RefreshToken, new()
         {
+            [ClientRequest.Parameters.ClientId] = clientId,
             [TokenRequest.Parameters.RefreshToken] = refreshToken,
         });
+
+    private static async Task RevokeAsync(
+        HttpClient client, DiscoveryDocument discovery, string refreshToken, string clientId)
+    {
+        using var response = await FormPostHelpers.PostFormAsync(client, discovery.RevocationEndpoint!, new Dictionary<string, string>
+        {
+            [RevocationRequest.Parameters.Token] = refreshToken,
+            [ClientRequest.Parameters.ClientId] = clientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
 
     private static Task<HttpResponseMessage> ExchangeAsync(
         HttpClient client, DiscoveryDocument discovery, string refreshToken)
@@ -144,17 +204,24 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         return (client, await FetchDiscoveryAsync(client));
     }
 
-    private WebApplicationFactory<Program> CreateHost() => Factory.WithWebHostBuilder(
+    private WebApplicationFactory<Program> CreateHost(TestClock? clock = null) => Factory.WithWebHostBuilder(
         builder => builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IUserCredentialsAuthenticator, AnyCredentialsAuthenticator>();
             services.Decompose<IAuthorizationGrantHandler>()
                 .AddLast(ServiceDescriptor.Singleton<IAuthorizationGrantHandler, PasswordGrantHandler>());
+            if (clock is not null)
+            {
+                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
+                services.Configure<MemoryDistributedCacheOptions>(options => options.Clock = clock);
+            }
+
             services.PostConfigure<OidcOptions>(options => options.Clients =
             [
                 .. options.Clients,
                 Client(ClientId),
                 Client(OnlineClientId, offlineAccessAllowed: false),
+                Client(ReusingClientId) with { RefreshToken = new RefreshTokenOptions { AllowReuse = true } },
             ]);
         }));
 
@@ -178,6 +245,20 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         RedirectUris = [new Uri(TestConstants.RedirectUri, UriKind.Absolute)],
         OfflineAccessAllowed = offlineAccessAllowed,
     };
+
+    /// <summary>
+    /// The clock of the server and of its token records, moved by the test.
+    /// </summary>
+    private sealed class TestClock : TimeProvider, ISystemClock
+    {
+        private TimeSpan _offset;
+
+        public DateTimeOffset UtcNow => GetUtcNow();
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + _offset;
+
+        public void Advance(TimeSpan by) => _offset += by;
+    }
 
     private sealed class AnyCredentialsAuthenticator(TimeProvider clock) : IUserCredentialsAuthenticator
     {

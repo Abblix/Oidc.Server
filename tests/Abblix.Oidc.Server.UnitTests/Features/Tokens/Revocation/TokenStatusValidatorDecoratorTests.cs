@@ -105,6 +105,39 @@ public class TokenStatusValidatorDecoratorTests
     }
 
     /// <summary>
+    /// The family stays revoked until its last token can expire, which its first issuance and the client's absolute
+    /// lifetime decide, and never less than until the replayed token expires.
+    /// </summary>
+    [Theory]
+    [InlineData(480, 480)]
+    [InlineData(10, 60)]
+    public async Task ValidateAsync_ReusedRefreshToken_RevokesFamilyUntilItsLastTokenExpires(
+        int absoluteLifetimeMinutes, int expectedMinutes)
+    {
+        _clients
+            .Setup(p => p.TryFindClientAsync(ClientId))
+            .ReturnsAsync(new ClientInfo(ClientId)
+            {
+                RefreshToken = new RefreshTokenOptions { AbsoluteExpiresIn = TimeSpan.FromMinutes(absoluteLifetimeMinutes) },
+            });
+        var token = RefreshToken(GrantId);
+        token.Payload.ClientId = ClientId;
+        SetupInnerReturns(token);
+        var revokedUntil = IssuedAt.AddMinutes(expectedMinutes);
+        _registry.Setup(r => r.GetStatusAsync(GrantId)).ReturnsAsync(JsonWebTokenStatus.Unknown);
+        _registry.Setup(r => r.GetStatusAsync(ActiveJwtId)).ReturnsAsync(JsonWebTokenStatus.Used);
+        _registry
+            .Setup(r => r.SetStatusAsync(GrantId, JsonWebTokenStatus.Revoked, revokedUntil))
+            .Returns(Task.CompletedTask);
+        var decorator = new TokenStatusValidatorDecorator(
+            _registry.Object, CutoffChecker(TimeSpan.Zero), _inner.Object, _clients.Object);
+
+        await decorator.ValidateAsync("opaque.rt.jwt", new ValidationParameters());
+
+        _registry.Verify(r => r.SetStatusAsync(GrantId, JsonWebTokenStatus.Revoked, revokedUntil), Times.Once);
+    }
+
+    /// <summary>
     /// A structurally valid, not-yet-used refresh token whose family has already been revoked is rejected.
     /// This is the kill switch that outlives any single token: once a replay elsewhere in the lineage revoked
     /// the family, the currently active token dies on its next use, even though its own <c>jti</c> is still

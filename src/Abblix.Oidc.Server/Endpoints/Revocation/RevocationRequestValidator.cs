@@ -103,7 +103,7 @@ public partial class RevocationRequestValidator(
 				}
 
 				// If the token is valid and belongs to the authenticated client, return a valid revocation request.
-				return new ValidRevocationRequest(revocationRequest, token);
+				return new ValidRevocationRequest(revocationRequest, token) { ClientInfo = clientInfo };
 			},
 			error =>
 			{
