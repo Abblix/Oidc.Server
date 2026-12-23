@@ -49,15 +49,29 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
             request, request.Request, client => client.RequestObjectSigningAlgorithm);
 
         return fetchResult
-            .Bind(merged => ValidateMergedParameters(request, merged))
+            .Bind(merged => ValidateMergedParameters(request, merged with
+            {
+                ResponseMode = string.IsNullOrWhiteSpace(merged.ResponseMode) ? null : merged.ResponseMode,
+            }))
             .MapFailure(error => ErrorFactory.ValidationError(error.Error, error.ErrorDescription));
     }
 
     /// <summary>
     /// The <c>prompt</c> values the request model declares supported, which the query is held to as it is bound.
     /// </summary>
-    private static readonly string[] SupportedPrompts = typeof(AuthorizationRequest)
-        .GetProperty(nameof(AuthorizationRequest.Prompt))!
+    private static readonly string[] SupportedPrompts = DeclaredValuesOf(nameof(AuthorizationRequest.Prompt));
+
+    /// <summary>
+    /// The <c>response_mode</c> values the request model declares supported, which the query is held to as well.
+    /// </summary>
+    private static readonly string[] SupportedResponseModes =
+        DeclaredValuesOf(nameof(AuthorizationRequest.ResponseMode));
+
+    /// <summary>
+    /// The value list the request model declares on a property, which refuses a value outside it in the query.
+    /// </summary>
+    private static string[] DeclaredValuesOf(string property) => typeof(AuthorizationRequest)
+        .GetProperty(property)!
         .GetCustomAttribute<AllowedValuesAttribute>()!
         .AllowedValues;
 
@@ -67,7 +81,8 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
     /// the request object's values precedence, so a mismatch surfaces as the merged value differing
     /// from the outer one - without this check an attacker-supplied object could silently swap the
     /// flow or the client identity relative to what the plain OAuth parameters declared.
-    /// A prompt outside <see cref="SupportedPrompts"/> is refused with invalid_request, as in the query.
+    /// A prompt outside <see cref="SupportedPrompts"/>, or a response mode outside
+    /// <see cref="SupportedResponseModes"/>, is refused with invalid_request, as in the query.
     /// </summary>
     private static Result<AuthorizationRequest, OidcError> ValidateMergedParameters(
         AuthorizationRequest outer,
@@ -95,6 +110,15 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
             return new OidcError(
                 ErrorCodes.InvalidRequest,
                 $"The {AuthorizationRequest.Parameters.Prompt} inside the request object has a value that is " +
+                "not supported");
+        }
+
+        if (merged.ResponseMode is { } responseMode &&
+            !SupportedResponseModes.Contains(responseMode, StringComparer.Ordinal))
+        {
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                $"The {AuthorizationRequest.Parameters.ResponseMode} inside the request object has a value that is " +
                 "not supported");
         }
 
