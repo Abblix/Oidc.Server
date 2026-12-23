@@ -6,6 +6,7 @@
 // http://www.apache.org/licenses/LICENSE-2.0
 
 using Abblix.Jwt;
+using Abblix.Jwt.Signing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -52,10 +53,10 @@ public static class AuthZenServiceCollectionExtensions
             .Validate(
                 options => options.MetadataLifetime >= TimeSpan.Zero,
                 $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.MetadataLifetime)} must not be negative.")
-            .Validate(
-                options => options.MetadataSigningKey is null or { Algorithm.Length: > 0 },
-                $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.MetadataSigningKey)} must name "
-                + "its algorithm.")
+            .Validate<SigningAlgorithmsProvider, IDataSigner>(
+                CanSign,
+                $"{nameof(AuthZenServerOptions)}.{nameof(AuthZenServerOptions.MetadataSigningKey)} must name its "
+                + "algorithm and be a key something can sign with: its private half, or an external key backend.")
             .ValidateOnStart();
     }
 
@@ -66,6 +67,11 @@ public static class AuthZenServiceCollectionExtensions
     public static IServiceCollection AddAuthZenSubjectSearch<TSubjectSearch>(this IServiceCollection services)
         where TSubjectSearch : class, ISubjectSearch
         => services.AddScoped<ISubjectSearch, TSubjectSearch>();
+
+    // Asked of the parts that sign, so that a key accepted here does not fail on the first metadata request.
+    private static bool CanSign(AuthZenServerOptions options, SigningAlgorithmsProvider algorithms, IDataSigner signer)
+        => options.MetadataSigningKey is not { } key
+            || (key.Algorithm is { } algorithm && algorithms.CanSign(key, algorithm) && signer.CanSign(key));
 
     private static bool IsUrn(string capability)
         => Uri.TryCreate(capability, UriKind.Absolute, out var parsed) && parsed.Scheme == "urn";
