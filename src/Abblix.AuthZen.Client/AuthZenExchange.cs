@@ -5,7 +5,6 @@
 // Licensed under the Apache License, Version 2.0. You may obtain a copy at
 // http://www.apache.org/licenses/LICENSE-2.0
 
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -25,7 +24,8 @@ internal sealed class AuthZenExchange(
         CancellationToken cancellationToken)
         where TAnswer : class
     {
-        var id = options?.RequestId ?? Activity.Current?.Id ?? Guid.NewGuid().ToString();
+        // Section 10.1.3: the identifier names this request alone; correlating calls is what traceparent does.
+        var id = options?.RequestId ?? Guid.NewGuid().ToString();
         if (!AuthZenHeaders.IsRequestId(id))
             throw new ArgumentException("The request identifier must be printable ASCII.", nameof(options));
 
