@@ -611,6 +611,36 @@ public class TokenRequestProcessorTests
     }
 
     /// <summary>
+    /// A rotating refresh token its service no longer renews is answered with invalid_grant.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_RotatingTokenThatIsNotRenewed_ReturnsInvalidGrant()
+    {
+        var presented = new Jwt.JsonWebToken();
+        var authContext = new AuthorizationContext(TestConstants.DefaultClientId, [Scopes.OfflineAccess], null);
+        var request = new ValidTokenRequest(
+            CreateTokenRequest(),
+            new RefreshTokenAuthorizedGrant(CreateAuthSession(), authContext, presented),
+            new ClientInfo(TestConstants.DefaultClientId) { OfflineAccessAllowed = true },
+            [],
+            []);
+        _contextEvaluator.Setup(e => e.EvaluateAuthorizationContext(request)).Returns(authContext);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(It.IsAny<AuthSession>(), authContext, request.ClientInfo))
+            .ReturnsAsync(CreateAccessToken());
+        _refreshTokenService.Setup(s => s.Rotates(presented, request.ClientInfo)).Returns(true);
+        _refreshTokenService
+            .Setup(s => s.CreateRefreshTokenAsync(
+                It.IsAny<AuthSession>(), It.IsAny<AuthorizationContext>(), request.ClientInfo, presented))
+            .ReturnsAsync((EncodedJsonWebToken?)null);
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+    }
+
+    /// <summary>
     /// Verifies refresh token service receives existing refresh token for rotation.
     /// Per RFC 6749 Section 6, refresh token rotation improves security.
     /// </summary>

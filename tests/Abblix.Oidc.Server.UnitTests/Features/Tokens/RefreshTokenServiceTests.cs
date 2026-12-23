@@ -375,6 +375,12 @@ public class RefreshTokenServiceTests
                 ExpiresAt = _currentTime.AddHours(1),
             }
         };
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
         _tokenRegistry
             .Setup(r => r.TrySetStatusAsync(OldTokenId, JsonWebTokenStatus.Used, _currentTime.AddHours(1)))
             .ReturnsAsync(false);

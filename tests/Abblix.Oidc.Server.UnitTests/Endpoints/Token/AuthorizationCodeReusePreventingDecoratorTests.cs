@@ -89,11 +89,13 @@ public class AuthorizationCodeReusePreventingDecoratorTests
     }
 
     /// <summary>
-    /// When the claimed grant already carries issued tokens (a sequential reuse), the decorator
-    /// revokes every previously issued token by jti and rejects, without issuing new tokens.
+    /// When the code already carries issued tokens, whether the request read them with the code or a redemption
+    /// recorded them since, the decorator revokes every one by jti and rejects, without issuing new tokens.
     /// </summary>
-    [Fact]
-    public async Task ReusedCode_RevokesPreviouslyIssuedTokens_AndRejects()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReusedCode_RevokesPreviouslyIssuedTokens_AndRejects(bool readWithTheCode)
     {
         // Arrange
         var expiresAt = DateTimeOffset.UnixEpoch.AddHours(1);
@@ -104,7 +106,7 @@ public class AuthorizationCodeReusePreventingDecoratorTests
             .Returns(Task.CompletedTask);
 
         // Act
-        var result = await _decorator.ProcessAsync(CreateRequest(CreateGrant(issued)));
+        var result = await _decorator.ProcessAsync(CreateRequest(CreateGrant(readWithTheCode ? issued : null)));
 
         // Assert
         Assert.True(result.TryGetFailure(out var error));

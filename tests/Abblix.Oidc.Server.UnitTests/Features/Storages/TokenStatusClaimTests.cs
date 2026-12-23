@@ -59,6 +59,31 @@ public class TokenStatusClaimTests
     }
 
     /// <summary>
+    /// A body that throws and a wait that is cancelled leave the key free for the next caller.
+    /// </summary>
+    [Fact]
+    public async Task Gate_IsFreeAfterAFailedBodyAndACancelledWait()
+    {
+        const string key = "key";
+        var gate = new StripedGate();
+        await Assert.ThrowsAsync<TimeoutException>(
+            () => gate.HoldAsync<bool>(key, () => throw new TimeoutException(), TestContext.Current.CancellationToken));
+
+        var release = new TaskCompletionSource<bool>();
+        var holding = gate.HoldAsync(key, () => release.Task, TestContext.Current.CancellationToken);
+        using var cancellation = new CancellationTokenSource();
+        var cancelled = gate.HoldAsync(key, () => Task.FromResult(true), cancellation.Token);
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+
+        var next = gate.HoldAsync(key, () => Task.FromResult(true), TestContext.Current.CancellationToken);
+        Assert.False(next.IsCompleted);
+        release.SetResult(true);
+        Assert.True(await holding.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.True(await next.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
     /// A cache that gives up the thread between a read and the write after it, as one over a network does.
     /// </summary>
     private sealed class YieldingCache : IDistributedCache

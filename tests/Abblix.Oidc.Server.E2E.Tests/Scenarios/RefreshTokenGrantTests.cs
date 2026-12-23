@@ -10,6 +10,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Abblix.Jwt;
 using Abblix.DependencyInjection;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
@@ -21,6 +22,10 @@ using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Endpoints.Token.Grants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Storages;
+using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
@@ -139,31 +144,87 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         var clock = new TestClock();
         await using var host = CreateHost(clock);
         var (client, discovery) = await EndpointsAsync(host);
-        var (verifier, challenge) = GeneratePkcePair();
-        var code = await AuthorizeAndExtractCodeAsync(client, discovery, new()
-        {
-            [AuthorizationRequest.Parameters.ClientId] = ClientId,
-            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = OfflineScope,
-            [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
-            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
-        });
-        Task<HttpResponseMessage> RedeemAsync() => PostTokenAsync(client, discovery, GrantTypes.AuthorizationCode, new()
-        {
-            [TokenRequest.Parameters.Code] = code,
-            [TokenRequest.Parameters.CodeVerifier] = verifier,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-        });
+        var redeemAsync = await ObtainCodeAsync(client, discovery);
 
-        var first = RefreshTokenOf(await ReadTokensAsync(await RedeemAsync()));
+        var first = RefreshTokenOf(await ReadTokensAsync(await redeemAsync()));
         clock.Advance(TimeSpan.FromSeconds(30));
         var second = RefreshTokenOf(await ReadTokensAsync(await RefreshAsync(client, discovery, first)));
-        await AssertRefusedAsync(ErrorCodes.InvalidGrant, await RedeemAsync());
+        await AssertRefusedAsync(ErrorCodes.InvalidGrant, await redeemAsync());
 
         // The refresh token the code was redeemed for has expired by now, and the renewed one has not
         clock.Advance(TimeSpan.FromHours(1) - TimeSpan.FromSeconds(15));
         await AssertRefusedAsync(ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, second));
+    }
+
+    /// <summary>
+    /// A reused code ends the grant on the next attempt when the store fails on the first.
+    /// </summary>
+    [Fact]
+    public async Task ReusedAuthorizationCode_EndsTheGrantAfterAStoreFailure()
+    {
+        var failure = new OneTimeFailure();
+        await using var host = CreateHost(failure: failure);
+        var (client, discovery) = await EndpointsAsync(host);
+        var redeemAsync = await ObtainCodeAsync(client, discovery);
+        var refreshToken = RefreshTokenOf(await ReadTokensAsync(await redeemAsync()));
+
+        failure.Arm(OneTimeFailure.Revocation);
+        await AssertFailsAsync(redeemAsync);
+        Assert.False(failure.Armed);
+        await AssertRefusedAsync(ErrorCodes.InvalidGrant, await redeemAsync());
+
+        await AssertRefusedAsync(ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, refreshToken));
+    }
+
+    /// <summary>
+    /// A refresh token is spent once every token of the response is issued, so a request that failed to issue one is
+    /// served when repeated.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientId, OneTimeFailure.IdentityToken)]
+    [InlineData(ClientId, OneTimeFailure.RefreshToken)]
+    [InlineData(PublicReusingClientId, OneTimeFailure.IdentityToken)]
+    public async Task RenewalThatFailedToIssueAToken_IsServedWhenRepeated(string clientId, string failing)
+    {
+        var failure = new OneTimeFailure();
+        await using var host = CreateHost(failure: failure);
+        var (client, discovery) = await EndpointsAsync(host);
+        var refreshToken = RefreshTokenOf(await PasswordTokensAsync(client, discovery, clientId, OfflineScope));
+
+        failure.Arm(failing);
+        await AssertFailsAsync(() => RefreshAsync(client, discovery, refreshToken, clientId));
+        Assert.False(failure.Armed);
+
+        var renewed = await ReadTokensAsync(await RefreshAsync(client, discovery, refreshToken, clientId));
+        await ReadTokensAsync(await RefreshAsync(client, discovery, RefreshTokenOf(renewed), clientId));
+    }
+
+    /// <summary>
+    /// The client's current absolute lifetime bounds the refresh tokens already issued to it, however they are used.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientId)]
+    [InlineData(ReusingClientId)]
+    public async Task ShortenedLifetime_BoundsTheRefreshTokensAlreadyIssued(string clientId)
+    {
+        var clock = new TestClock();
+        await using var host = CreateHost(clock);
+        var (client, discovery) = await EndpointsAsync(host);
+        var refreshToken = RefreshTokenOf(await PasswordTokensAsync(client, discovery, clientId, OfflineScope));
+        clock.Advance(TimeSpan.FromMinutes(20));
+        await ReadTokensAsync(await ExchangeAsync(client, discovery, refreshToken, clientId));
+
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var registered = await scope.ServiceProvider.GetRequiredService<IClientInfoProvider>()
+                .TryFindClientAsync(clientId);
+            registered!.RefreshToken = registered.RefreshToken with { AbsoluteExpiresIn = TimeSpan.FromMinutes(10) };
+        }
+
+        await AssertRefusedAsync(
+            ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, refreshToken, clientId));
+        await AssertRefusedAsync(
+            ErrorCodes.InvalidRequest, await ExchangeAsync(client, discovery, refreshToken, clientId));
     }
 
     /// <summary>
@@ -250,6 +311,46 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         await AssertRefusedAsync(
             ErrorCodes.InvalidRequest,
             await ExchangeAsync(client, discovery, refreshToken, PublicReusingClientId));
+    }
+
+    /// <summary>
+    /// Obtains an authorization code and returns its redemption.
+    /// </summary>
+    private static async Task<Func<Task<HttpResponseMessage>>> ObtainCodeAsync(
+        HttpClient client, DiscoveryDocument discovery)
+    {
+        var (verifier, challenge) = GeneratePkcePair();
+        var code = await AuthorizeAndExtractCodeAsync(client, discovery, new()
+        {
+            [AuthorizationRequest.Parameters.ClientId] = ClientId,
+            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
+            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
+            [AuthorizationRequest.Parameters.Scope] = OfflineScope,
+            [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
+            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
+        });
+        return () => PostTokenAsync(client, discovery, GrantTypes.AuthorizationCode, new()
+        {
+            [TokenRequest.Parameters.Code] = code,
+            [TokenRequest.Parameters.CodeVerifier] = verifier,
+            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
+        });
+    }
+
+    /// <summary>
+    /// The request ends in a server fault, which the test server raises or answers as the pipeline decides.
+    /// </summary>
+    private static async Task AssertFailsAsync(Func<Task<HttpResponseMessage>> requestAsync)
+    {
+        try
+        {
+            using var response = await requestAsync();
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        }
+        catch (TimeoutException)
+        {
+            // Raised by OneTimeFailure
+        }
     }
 
     private static async Task<JsonObject> PasswordTokensAsync(
@@ -345,7 +446,8 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         return (client, await FetchDiscoveryAsync(client));
     }
 
-    private WebApplicationFactory<Program> CreateHost(TestClock? clock = null) => Factory.WithWebHostBuilder(
+    private WebApplicationFactory<Program> CreateHost(
+        TestClock? clock = null, OneTimeFailure? failure = null) => Factory.WithWebHostBuilder(
         builder => builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IUserCredentialsAuthenticator, AnyCredentialsAuthenticator>();
@@ -355,6 +457,14 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
             {
                 services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
                 services.Configure<MemoryDistributedCacheOptions>(options => options.Clock = clock);
+            }
+
+            if (failure is not null)
+            {
+                services.AddSingleton(failure);
+                services.Decorate<IIdentityTokenService, FailingIdentityTokenService>();
+                services.Decorate<IAuthServiceJwtFormatter, FailingJwtFormatter>();
+                services.Decorate<ITokenRegistry, FailingTokenRegistry>();
             }
 
             services.PostConfigure<OidcOptions>(options => options.Clients =
@@ -405,6 +515,79 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + _offset;
 
         public void Advance(TimeSpan by) => _offset += by;
+    }
+
+    /// <summary>
+    /// Fails the armed operation once, as a dependency out of reach for a moment does.
+    /// </summary>
+    private sealed class OneTimeFailure
+    {
+        public const string IdentityToken = "identity token";
+        public const string RefreshToken = "refresh token";
+        public const string Revocation = "revocation";
+
+        private string? _operation;
+
+        public bool Armed => _operation is not null;
+
+        public void Arm(string operation) => _operation = operation;
+
+        public void ThrowOn(string operation)
+        {
+            if (_operation != operation)
+                return;
+
+            _operation = null;
+            throw new TimeoutException(operation);
+        }
+    }
+
+    private sealed class FailingIdentityTokenService(IIdentityTokenService inner, OneTimeFailure failure)
+        : IIdentityTokenService
+    {
+        public Task<EncodedJsonWebToken?> CreateIdentityTokenAsync(
+            AuthSession authSession,
+            AuthorizationContext authContext,
+            ClientInfo clientInfo,
+            bool includeUserClaims,
+            string? authorizationCode,
+            string? accessToken,
+            PushDeliveryBindings? pushBindings = null)
+        {
+            failure.ThrowOn(OneTimeFailure.IdentityToken);
+            return inner.CreateIdentityTokenAsync(
+                authSession, authContext, clientInfo, includeUserClaims, authorizationCode, accessToken, pushBindings);
+        }
+    }
+
+    private sealed class FailingJwtFormatter(IAuthServiceJwtFormatter inner, OneTimeFailure failure)
+        : IAuthServiceJwtFormatter
+    {
+        public Task<string> FormatAsync(JsonWebToken token) => throw new NotSupportedException();
+
+        public Task<string> FormatAsync(JsonWebToken token, ServiceJwtEncryption encryption)
+        {
+            if (token.Header.Type == JwtTypes.RefreshToken)
+                failure.ThrowOn(OneTimeFailure.RefreshToken);
+
+            return inner.FormatAsync(token, encryption);
+        }
+    }
+
+    private sealed class FailingTokenRegistry(ITokenRegistry inner, OneTimeFailure failure) : ITokenRegistry
+    {
+        public Task<JsonWebTokenStatus> GetStatusAsync(string jwtId) => inner.GetStatusAsync(jwtId);
+
+        public Task SetStatusAsync(string jwtId, JsonWebTokenStatus status, DateTimeOffset expiresAt)
+        {
+            if (status == JsonWebTokenStatus.Revoked)
+                failure.ThrowOn(OneTimeFailure.Revocation);
+
+            return inner.SetStatusAsync(jwtId, status, expiresAt);
+        }
+
+        public Task<bool> TrySetStatusAsync(string jwtId, JsonWebTokenStatus status, DateTimeOffset expiresAt)
+            => inner.TrySetStatusAsync(jwtId, status, expiresAt);
     }
 
     private sealed class AnyCredentialsAuthenticator(TimeProvider clock) : IUserCredentialsAuthenticator

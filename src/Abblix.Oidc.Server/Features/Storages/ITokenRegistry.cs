@@ -45,7 +45,8 @@ public interface ITokenRegistry
 	/// <remarks>
 	/// Of several callers racing for one token, at most one is told it recorded the status. The default decides it
 	/// between the callers of one process only; a registry serving several nodes overrides it with one command of
-	/// its store.
+	/// its store, and one wrapping another passes the call on. The default holds a gate while it calls
+	/// <see cref="GetStatusAsync"/> and <see cref="SetStatusAsync"/>, so neither may call this member.
 	/// </remarks>
 	/// <param name="jwtId">The identifier of the JWT whose status is to be recorded.</param>
 	/// <param name="status">The status to record.</param>

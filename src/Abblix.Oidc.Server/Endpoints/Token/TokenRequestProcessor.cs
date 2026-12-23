@@ -142,6 +142,11 @@ public class TokenRequestProcessor(
 			(authContext.Scope.HasFlag(Scopes.OfflineAccess) ||
 			 (presentedRefreshToken is not null && refreshTokenService.Rotates(presentedRefreshToken, clientInfo)));
 
+		// Renewing spends the presented token, so that comes once every other token of the response is issued, and a
+		// request that failed to issue one is served when repeated
+		if (presentedRefreshToken is not null)
+			await AddIdentityTokenAsync();
+
 		if (issuesRefreshToken)
 		{
 			var refreshContext = request.AuthorizedGrant.Context with
@@ -182,8 +187,16 @@ public class TokenRequestProcessor(
 			}
 		}
 
-		if (mayIssueDerivedTokens && authContext.Scope.HasFlag(Scopes.OpenId))
+		if (presentedRefreshToken is null)
+			await AddIdentityTokenAsync();
+
+		return response;
+
+		async Task AddIdentityTokenAsync()
 		{
+			if (!mayIssueDerivedTokens || !authContext.Scope.HasFlag(Scopes.OpenId))
+				return;
+
 			// The bindings exist only when the caller says it IS the push path. The mode could be read
 			// off clientInfo instead, and is not, so that this method does not have to know CIBA's
 			// delivery rules to serve every other grant type - see PushDeliveryBindings.
@@ -204,8 +217,6 @@ public class TokenRequestProcessor(
 				accessToken.EncodedJwt,
 				pushBindings);
 		}
-
-		return response;
 	}
 
 	/// <summary>

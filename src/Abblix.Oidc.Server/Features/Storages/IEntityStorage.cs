@@ -54,7 +54,9 @@ public interface IEntityStorage
     /// <remarks>
     /// Implementations must decide this between concurrent callers: of several racing for one key, at
     /// most one may be told it wrote. The default decides it between the callers of one process only; a storage
-    /// serving several nodes overrides it with one command of its store, such as <c>SET key value NX</c> in Redis.
+    /// serving several nodes overrides it with one command of its store, such as <c>SET key value NX</c> in Redis,
+    /// and one wrapping another passes the call on. The default holds a gate while it calls
+    /// <see cref="GetAsync{T}"/> and <see cref="SetAsync{T}"/>, so neither may call this member.
     /// </remarks>
     /// <typeparam name="T">The type of the entity to store.</typeparam>
     /// <param name="key">The key to claim.</param>
