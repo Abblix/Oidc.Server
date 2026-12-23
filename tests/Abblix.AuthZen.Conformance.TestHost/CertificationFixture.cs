@@ -15,7 +15,7 @@ namespace Abblix.AuthZen.Conformance.TestHost;
 /// The fixture of the OpenID AuthZEN certification scenario, sections 4.1 to 4.5: two users, two records, and a
 /// policy over read, write and delete. A property a request carries overrides the one the fixture holds.
 /// </summary>
-public sealed class CertificationFixture : IPolicyDecisionPoint, ISubjectSearch
+public sealed class CertificationFixture : IPolicyDecisionPoint, ISubjectSearch, IResourceSearch, IActionSearch
 {
     private const string User = "user";
     private const string Record = "record";
@@ -44,7 +44,12 @@ public sealed class CertificationFixture : IPolicyDecisionPoint, ISubjectSearch
         AuthZenQuestion question, ActionName action, CancellationToken cancellationToken)
         => Task.FromResult(new AuthZenDecision { Decision = IsPermitted(question.Subject, action, question.Resource) });
 
-    public Task<ActionSearchAnswer> SearchActionsAsync(AuthZenQuestion question, CancellationToken cancellationToken)
+    ValueTask<PdpRefusal?> IActionSearch.ScreenAsync(
+        ActionSearchQuestion question, CancellationToken cancellationToken)
+        => default;
+
+    Task<ActionSearchAnswer> IActionSearch.SearchAsync(
+        ActionSearchQuestion question, CancellationToken cancellationToken)
         => Task.FromResult(new ActionSearchAnswer(
             Actions
                 .Where(name => IsPermitted(question.Subject, new ActionName(name, null), question.Resource))
@@ -52,11 +57,11 @@ public sealed class CertificationFixture : IPolicyDecisionPoint, ISubjectSearch
                 .ToArray(),
             Context: null));
 
-    public ValueTask<PdpRefusal?> ScreenResourceSearchAsync(
+    ValueTask<PdpRefusal?> IResourceSearch.ScreenAsync(
         ResourceSearchQuestion question, CancellationToken cancellationToken)
         => default;
 
-    public Task<ResourceSearchAnswer> SearchResourcesAsync(
+    Task<ResourceSearchAnswer> IResourceSearch.SearchAsync(
         ResourceSearchQuestion question, CancellationToken cancellationToken)
         => Task.FromResult(new ResourceSearchAnswer(
             Statuses.Keys
@@ -72,7 +77,8 @@ public sealed class CertificationFixture : IPolicyDecisionPoint, ISubjectSearch
         SubjectSearchQuestion question, CancellationToken cancellationToken)
         => default;
 
-    public Task<SubjectSearchAnswer> SearchAsync(SubjectSearchQuestion question, CancellationToken cancellationToken)
+    Task<SubjectSearchAnswer> ISubjectSearch.SearchAsync(
+        SubjectSearchQuestion question, CancellationToken cancellationToken)
         => Task.FromResult(new SubjectSearchAnswer(
             Roles.Keys
                 .Where(id => IsPermitted(

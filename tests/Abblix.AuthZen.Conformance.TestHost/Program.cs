@@ -55,6 +55,8 @@ services.AddAuthZen<CertificationFixture>()
         options.MetadataSigningKey = metadataKey;
     });
 services.AddAuthZenSubjectSearch<CertificationFixture>();
+services.AddAuthZenResourceSearch<CertificationFixture>();
+services.AddAuthZenActionSearch<CertificationFixture>();
 services.AddAuthentication(BearerTokenAuthentication.SchemeName)
     .AddScheme<BearerTokenOptions, BearerTokenAuthentication>(
         BearerTokenAuthentication.SchemeName, options => options.Token = token);
