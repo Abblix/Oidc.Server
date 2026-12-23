@@ -22,7 +22,7 @@ The custom workflow fires only on:
 
 - `workflow_dispatch` (manual)
 
-No `push`, no `pull_request`, no `schedule`. The `push`-to-`develop` auto-trigger was **removed (2026-07)**: autobuild of the whole solution consistently exceeded the autobuild step's 5-minute cap and failed with `analyze` skipped — ~5 min burned per develop push for no result. Before re-enabling any trigger, first raise the autobuild step `timeout-minutes` (compile + analyze needs ~10-15m) or switch to `build-mode: none`. `concurrency: cancel-in-progress: true` still cancels stale manual runs.
+No `push`, no `pull_request`, no `schedule`. The `push`-to-`develop` auto-trigger was **removed (2026-07)**: autobuild of the whole solution consistently exceeded the autobuild step's 5-minute cap and failed with `analyze` skipped - ~5 min burned per develop push for no result. Before re-enabling any trigger, first raise the autobuild step `timeout-minutes` (compile + analyze needs ~10-15m) or switch to `build-mode: none`. `concurrency: cancel-in-progress: true` still cancels stale manual runs.
 
 Billing footprint of the custom workflow: **~0 min/month** while manual-only (was ~50-225 min/month on push). Note the Default Setup `"Code Quality: Push on develop"` run still fires ~3 min per develop push (a green no-op — see Current state), so per-push CodeQL cost is ~3 min, not zero.
 

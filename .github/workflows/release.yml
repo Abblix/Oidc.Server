@@ -435,10 +435,8 @@ jobs:
           sha256sum nupkg/*.nupkg
         timeout-minutes: 3
     timeout-minutes: 5
-  # NuGet.org trusted publishing: the job proves its identity with GitHub's OIDC token and receives a
-  # one-hour, single-use API key for this push, so no long-lived key is stored. The nuget.org policy
-  # names this repository, this workflow file and the publish-packages environment, so another
-  # workflow or a run without the approval cannot obtain a key.
+  # NuGet.org trusted publishing: GitHub's single-use OIDC token buys an API key valid for one hour. The
+  # nuget.org policy names this repository, this workflow file and the publish-packages environment.
   publish-nuget-org:
     needs: [versioning, build-and-pack, test-getting-started, create-release]
     runs-on: ubuntu-latest
