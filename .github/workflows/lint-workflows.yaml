@@ -1,7 +1,7 @@
 name: Lint workflows
 
 on:
-  # Both jobs below are required status checks on the protected branches, so they must run on every
+  # The protected branches take required status checks from the jobs below, so this workflow must run on every
   # pull request targeting one. A path filter here made them required-but-absent for any PR outside
   # .github/, and a missing check can never be satisfied - the only way to merge was an admin bypass,
   # on every such PR. A required check has to be one CI can actually produce.
@@ -84,5 +84,30 @@ jobs:
         timeout-minutes: 3
       - name: Run actionlint
         run: ./actionlint -color
+        timeout-minutes: 3
+    timeout-minutes: 5
+  # The release's SBOM check runs only when a release is dispatched, so its refusals are driven here, on the
+  # pull request that changes it
+  release-sbom-check:
+    name: Release SBOM check refuses what it should
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+        timeout-minutes: 3
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.15'
+        timeout-minutes: 3
+      - name: Install the SBOM check's packages
+        run: |
+          pip install --disable-pip-version-check --only-binary :all: \
+            --require-hashes -r .github/workflows/requirements/release-sbom.txt
+        timeout-minutes: 3
+      - name: Drive every refusal
+        run: python3 -I .github/scripts/test_release_sbom.py
         timeout-minutes: 3
     timeout-minutes: 5

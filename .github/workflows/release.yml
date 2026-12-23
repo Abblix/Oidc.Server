@@ -249,10 +249,32 @@ jobs:
         run: dotnet pack --no-restore -c Release -o nupkg -p:MinVerVersionOverride="$VERSION_FULL" -p:GeneratePackageOnBuild=false
         # Above the step baseline: pack re-enters the build of every packable project first.
         timeout-minutes: 10
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+        timeout-minutes: 3
+      - name: Install the SBOM check's packages
+        run: |
+          pip install --disable-pip-version-check --only-binary :all: \
+            --require-hashes -r .github/workflows/requirements/release-sbom.txt
+        timeout-minutes: 3
+      # A CycloneDX and an SPDX file per package, written beside the packages so they travel, are attested and are
+      # released with them. Each lists what installing that package restores, so the packages themselves are read
+      # and not changed. The consumer projects are made outside the checkout, away from its build settings
+      - name: Write an SBOM of every packed package
+        run: python3 -I .github/scripts/release-sbom.py generate nupkg nupkg "$RUNNER_TEMP/sbom-consumers"
+        timeout-minutes: 3
+      - name: Check the SBOMs against their schemas and the nuspecs
+        run: python3 -I .github/scripts/release-sbom.py check nupkg nupkg "$RUNNER_TEMP/sbom-schemas"
+        timeout-minutes: 3
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: 'nupkg/*.nupkg'
+          subject-path: |
+            nupkg/*.nupkg
+            nupkg/*.cdx.json
+            nupkg/*.spdx.json
         timeout-minutes: 3
       - name: Upload NuGet packages as artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -261,6 +283,8 @@ jobs:
           path: |
             nupkg/*.nupkg
             nupkg/*.snupkg
+            nupkg/*.cdx.json
+            nupkg/*.spdx.json
           # Read only by the later jobs of this same run, behind the release-approval gate of release-tag and the
           # publish-packages gate of the two publishes; delete-nuget-packages removes it once they all succeeded. The
           # retention covers a run that stops short of that. After it, an approval given late or a re-run of a failed
@@ -268,8 +292,8 @@ jobs:
           retention-days: 1
 
         timeout-minutes: 3
-    # The Build step's ceiling, the seconds Pack takes after it and the steps around them
-    timeout-minutes: 13
+    # The Build step's ceiling, the seconds Pack takes after it, the SBOMs and the steps around them
+    timeout-minutes: 15
   # The consumer path: what a reader builds from our documentation, built from the packages THIS run packed (the
   # nuget-packages artifact, restored through a source mapping that lets no Abblix package come from a feed) and
   # started. release-tag and both publishes need every job below, so a release whose quickstart, samples, guide or
@@ -925,7 +949,7 @@ jobs:
           fi
 
           # Nothing is appended to the notes. The release body is the tag's annotation and no more:
-          # the packages are the release's own assets, listed right under the body by GitHub, and a
+          # the packages and their SBOMs are the release's own assets, listed right under the body by GitHub, and a
           # section repeating their names is a list that goes stale the day a package is added.
         timeout-minutes: 3
       - name: Create GitHub Release
@@ -937,6 +961,8 @@ jobs:
           files: |
             nupkg/*.nupkg
             nupkg/*.snupkg
+            nupkg/*.cdx.json
+            nupkg/*.spdx.json
           prerelease: ${{ steps.validate_inputs.outputs.is_prerelease == 'true' }}
           make_latest: ${{ steps.validate_inputs.outputs.is_prerelease != 'true' }}
         env:
