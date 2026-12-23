@@ -325,16 +325,16 @@ jobs:
               fi
               echo "Tag v$VERSION exists, is annotated and is on the commit being built - using it"
             else
-              echo "Error: tag v$VERSION is lightweight (not annotated/signed)."
+              echo "::error title=Release tag::Tag v$VERSION is lightweight (not annotated/signed)."
               echo "Stable releases require an annotated, GPG-signed tag carrying the release notes."
-              echo "Recreate it: git tag -a v$VERSION -F RELEASE_NOTES_v$VERSION.md -s && git push origin v$VERSION"
+              echo "Recreate it: git tag -a v$VERSION --cleanup=verbatim -F RELEASE_NOTES_v$VERSION.md -s && git push origin v$VERSION"
               exit 1
             fi
           else
             if [ "$INPUT_PRE_RELEASE" != "true" ]; then
-              echo "Error: no tag v$VERSION found."
+              echo "::error title=Release tag::No tag v$VERSION found."
               echo "A stable release must be tagged (annotated + GPG-signed) before this workflow runs."
-              echo "Create it on the release branch: git tag -a v$VERSION -F RELEASE_NOTES_v$VERSION.md -s && git push origin v$VERSION"
+              echo "Create it on the release branch: git tag -a v$VERSION --cleanup=verbatim -F RELEASE_NOTES_v$VERSION.md -s && git push origin v$VERSION"
               exit 1
             fi
             echo "Pre-release: creating annotated tag v$VERSION"
