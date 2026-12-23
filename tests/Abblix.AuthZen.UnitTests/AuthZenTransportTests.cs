@@ -39,7 +39,7 @@ public sealed class AuthZenTransportTests
         await using var provider = services.BuildServiceProvider();
 
         await provider.GetRequiredService<IAuthZenClient>().EvaluateAsync(
-            new AccessEvaluationRequest(), cancellationToken: TestContext.Current.CancellationToken);
+            SampleRequests.Evaluation, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(
             [

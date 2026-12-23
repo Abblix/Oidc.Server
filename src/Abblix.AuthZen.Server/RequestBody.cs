@@ -18,6 +18,10 @@ namespace Abblix.AuthZen.Server;
 /// The JSON object a request carries (section 10.1), or the refusal of a body that is not one. The framework's own
 /// binding would answer it by the host's settings and without the message section 10.1.2 asks for.
 /// </summary>
+/// <remarks>
+/// The whole body is checked once, before the policy sees any of it: valid UTF-8, no unpaired surrogate and no member
+/// name repeated, inside ignored members and open objects too (section 11.5).
+/// </remarks>
 internal sealed class RequestBody<TRequest> : IBindableFromHttpContext<RequestBody<TRequest>>, IEndpointParameterMetadataProvider
     where TRequest : class
 {
@@ -42,8 +46,19 @@ internal sealed class RequestBody<TRequest> : IBindableFromHttpContext<RequestBo
 
         try
         {
-            var request = await JsonSerializer.DeserializeAsync<TRequest>(
-                context.Request.Body, AuthZenJson.Options, context.RequestAborted);
+            using var buffer = new MemoryStream();
+            await context.Request.Body.CopyToAsync(buffer, context.RequestAborted);
+
+            ReadOnlyMemory<byte> body = buffer.GetBuffer().AsMemory(0, (int)buffer.Length);
+
+            // RFC 8259 section 8.1 lets a receiver skip a byte order mark.
+            if (body.Span.StartsWith("\uFEFF"u8))
+                body = body[3..];
+
+            if (!IsValidText(body))
+                return new(StatusCodes.Status400BadRequest, "The request body carries text that is not valid Unicode.");
+
+            var request = JsonSerializer.Deserialize<TRequest>(body.Span, AuthZenJson.Options);
 
             return request is null
                 ? new(StatusCodes.Status400BadRequest, "The request body must be a JSON object.")
@@ -58,6 +73,56 @@ internal sealed class RequestBody<TRequest> : IBindableFromHttpContext<RequestBo
         catch (BadHttpRequestException exception)
         {
             return new(exception.StatusCode, exception.Message);
+        }
+        catch (IOException)
+        {
+            // The connection or the stream broke while the caller was sending: nothing of the host's failed.
+            return new(StatusCodes.Status400BadRequest, "The request body could not be read.");
+        }
+    }
+
+    // Bytes that are not UTF-8, and half of a surrogate pair escaped, are JSON by grammar and no Unicode text, which
+    // decoding tells: the parser decodes member names to find repeats, and the walk decodes the rest.
+    private static bool IsValidText(ReadOnlyMemory<byte> body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            Decode(document.RootElement);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static void Decode(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var member in element.EnumerateObject())
+                {
+                    _ = member.Name;
+                    Decode(member.Value);
+                }
+
+                break;
+
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                    Decode(item);
+
+                break;
+
+            case JsonValueKind.String:
+                _ = element.GetString();
+                break;
+
+            default:
+                // A number, a boolean or a null carries no text.
+                break;
         }
     }
 

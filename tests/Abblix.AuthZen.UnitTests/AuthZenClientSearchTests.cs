@@ -78,9 +78,9 @@ public sealed class AuthZenClientSearchTests
             .Answers("""{"results": []}""").Answers("""{"results": []}""").Answers("""{"results": []}""");
         var client = server.Client();
 
-        Assert.Empty(Answer(await client.SearchSubjectsAsync(new(), cancellationToken: Cancellation)).Results);
-        Assert.Empty(Answer(await client.SearchResourcesAsync(new(), cancellationToken: Cancellation)).Results);
-        Assert.Empty(Answer(await client.SearchActionsAsync(new(), cancellationToken: Cancellation)).Results);
+        Assert.Empty(Answer(await client.SearchSubjectsAsync(SampleRequests.Subjects, cancellationToken: Cancellation)).Results);
+        Assert.Empty(Answer(await client.SearchResourcesAsync(SampleRequests.Resources, cancellationToken: Cancellation)).Results);
+        Assert.Empty(Answer(await client.SearchActionsAsync(SampleRequests.Actions, cancellationToken: Cancellation)).Results);
     }
 
     [Theory]
@@ -106,7 +106,7 @@ public sealed class AuthZenClientSearchTests
         var server = new ScriptedDecisionPoint().Answers("""{"results": [{"type": "group", "id": "sales"}]}""");
 
         var outcome = await server.Client().SearchSubjectsAsync(
-            new SubjectSearchRequest { Subject = new AuthZenEntity { Type = "user" } }, cancellationToken: Cancellation);
+            SampleRequests.Subjects, cancellationToken: Cancellation);
 
         Assert.IsType<AuthZenMalformed>(outcome.Value);
     }
@@ -116,7 +116,7 @@ public sealed class AuthZenClientSearchTests
     {
         var server = new ScriptedDecisionPoint().Answers("""{"results": [{"name": "can_read"}, {}]}""");
 
-        var outcome = await server.Client().SearchActionsAsync(new(), cancellationToken: Cancellation);
+        var outcome = await server.Client().SearchActionsAsync(SampleRequests.Actions, cancellationToken: Cancellation);
 
         Assert.IsType<AuthZenMalformed>(outcome.Value);
     }

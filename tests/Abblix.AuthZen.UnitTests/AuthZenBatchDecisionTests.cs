@@ -82,16 +82,5 @@ public sealed class AuthZenBatchDecisionTests
         public Task<AuthZenDecision> EvaluateAsync(
             AuthZenQuestion question, ActionName action, CancellationToken cancellationToken)
             => Task.FromResult(shared);
-
-        public Task<ActionSearchAnswer> SearchActionsAsync(AuthZenQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(OneDecision)} is not asked for actions.");
-
-        public ValueTask<PdpRefusal?> ScreenResourceSearchAsync(
-            ResourceSearchQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(OneDecision)} is not asked for resources.");
-
-        public Task<ResourceSearchAnswer> SearchResourcesAsync(
-            ResourceSearchQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(OneDecision)} is not asked for resources.");
     }
 }

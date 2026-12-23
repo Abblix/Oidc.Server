@@ -68,6 +68,8 @@ public sealed class DecisionPointConformanceTests
                     services.AddRouting();
                     services.AddAuthZen<ReferencePolicy>().Configure(options => options.PolicyDecisionPoint = identifier);
                     services.AddAuthZenSubjectSearch<ReferencePolicy>();
+                    services.AddAuthZenResourceSearch<ReferencePolicy>();
+                    services.AddAuthZenActionSearch<ReferencePolicy>();
                 })
                 .Configure(app =>
                 {

@@ -55,7 +55,7 @@ public sealed class AuthZenDiscoveryTests
         Assert.IsType<AuthZenOutcome<AuthZenDecision>.Answered>((await EvaluateAsync(client)).Value);
         Assert.IsType<AuthZenOutcome<AuthZenDecision>.Answered>((await EvaluateAsync(client)).Value);
         Assert.IsType<AuthZenUnsupported>(
-            (await client.SearchSubjectsAsync(new(), cancellationToken: Cancellation)).Value);
+            (await client.SearchSubjectsAsync(SampleRequests.Subjects, cancellationToken: Cancellation)).Value);
 
         Assert.Equal([HttpMethod.Get, HttpMethod.Post, HttpMethod.Post], server.Methods);
         Assert.Equal([Evaluation, Evaluation], server.Received.Skip(1).Select(one => one.Address?.AbsoluteUri));
@@ -437,5 +437,5 @@ public sealed class AuthZenDiscoveryTests
     }
 
     private static Task<AuthZenOutcome<AuthZenDecision>> EvaluateAsync(IAuthZenClient client)
-        => client.EvaluateAsync(new AccessEvaluationRequest(), cancellationToken: Cancellation);
+        => client.EvaluateAsync(SampleRequests.Evaluation, cancellationToken: Cancellation);
 }

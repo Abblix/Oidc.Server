@@ -18,7 +18,9 @@ internal static class AuthZenResponse
         TAnswer? answer;
         try
         {
-            answer = JsonSerializer.Deserialize<TAnswer>(await response.Content.ReadAsByteArrayAsync(), AuthZenJson.Options);
+            // Read as a stream, which skips a leading byte order mark (RFC 8259 section 8.1).
+            await using var body = await response.Content.ReadAsStreamAsync();
+            answer = await JsonSerializer.DeserializeAsync<TAnswer>(body, AuthZenJson.Options);
         }
         // JsonObject refuses a value of another kind with InvalidOperationException, a repeated name with
         // ArgumentException.

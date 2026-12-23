@@ -23,11 +23,11 @@ internal sealed class MetadataReader(SignedMetadataVerifier verifier, AuthZenCli
 {
     private const string IdentifierKey = "policy_decision_point";
 
-    public async Task<MetadataReading> ReadAsync(byte[] body)
+    public async Task<MetadataReading> ReadAsync(Stream body)
     {
         try
         {
-            return JsonSerializer.Deserialize<JsonObject>(body, AuthZenJson.Options) is { } document
+            return await JsonSerializer.DeserializeAsync<JsonObject>(body, AuthZenJson.Options) is { } document
                 ? await ReadAsync(document)
                 : new AuthZenUndiscovered("The metadata is null.");
         }

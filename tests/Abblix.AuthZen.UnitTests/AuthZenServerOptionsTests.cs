@@ -8,6 +8,7 @@
 using Abblix.AuthZen;
 using Abblix.AuthZen.Server;
 using Abblix.Jwt;
+using Abblix.Jwt.Signing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -72,6 +73,65 @@ public sealed class AuthZenServerOptionsTests
     }
 
     [Fact]
+    public void KeyOfNoAlgorithm_IsRefusedAtStart()
+    {
+        var failure = SigningKeyFailure(JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.None));
+
+        Assert.IsType<OptionsValidationException>(failure);
+    }
+
+    [Fact]
+    public void KeyWithoutItsPrivateHalf_IsRefusedAtStart()
+    {
+        var failure = SigningKeyFailure(PublicHalf());
+
+        Assert.IsType<OptionsValidationException>(failure);
+    }
+
+    // A custodian signs with a public key alone, so what decides is whether anything can sign with it.
+    [Fact]
+    public void KeyWithoutItsPrivateHalf_ThatABackendSigns_IsAccepted()
+    {
+        var failure = SigningKeyFailure(PublicHalf(), services => services.AddSingleton<IDataSigner, AnyKeySigner>());
+
+        Assert.Null(failure);
+    }
+
+    private static JsonWebKey PublicHalf()
+        => JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)
+            .Sanitize(includePrivateKeys: false);
+
+    private static Exception? SigningKeyFailure(JsonWebKey key, Action<IServiceCollection>? configure = null)
+    {
+        var services = new ServiceCollection();
+        services.AddAuthZen<NobodyDecides>().Configure(options =>
+        {
+            options.PolicyDecisionPoint = "https://pdp.example.com";
+            options.MetadataSigningKey = key;
+        });
+        configure?.Invoke(services);
+        using var provider = services.BuildServiceProvider();
+
+        return Record.Exception(() => provider.GetRequiredService<IOptions<AuthZenServerOptions>>().Value);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(200)]
+    [InlineData(302)]
+    [InlineData(399)]
+    [InlineData(600)]
+    public void RefusalThatIsNoError_IsRefusedWhereItIsMade(int status)
+        => Assert.Throws<ArgumentOutOfRangeException>(() => new PdpRefusal(status, "no"));
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(403)]
+    [InlineData(599)]
+    public void RefusalWithAnErrorStatus_IsMade(int status)
+        => Assert.Equal(status, new PdpRefusal(status, "no").StatusCode);
+
+    [Fact]
     public void HostsOwnIdentifier_IsAccepted_AndNoKeyIsRequired()
     {
         var options = Resolve("https://pdp.example.com", maxEvaluations: 10);
@@ -95,22 +155,20 @@ public sealed class AuthZenServerOptionsTests
         return provider.GetRequiredService<IOptions<AuthZenServerOptions>>().Value;
     }
 
+    private sealed class AnyKeySigner : IDataSigner
+    {
+        public bool CanSign(JsonWebKey key) => true;
+
+        public Task<byte[]> SignAsync(JsonWebKey key, string algorithm, byte[] data, CancellationToken cancellationToken)
+            => Task.FromResult(Array.Empty<byte>());
+    }
+
     private sealed class NobodyDecides : IPolicyDecisionPoint
     {
         public ValueTask<PdpRefusal?> ScreenAsync(AuthZenQuestion question, CancellationToken cancellationToken)
             => throw new InvalidOperationException($"{nameof(NobodyDecides)} is not asked.");
 
         public Task<AuthZenDecision> EvaluateAsync(AuthZenQuestion question, ActionName action, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(NobodyDecides)} is not asked.");
-
-        public Task<ActionSearchAnswer> SearchActionsAsync(AuthZenQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(NobodyDecides)} is not asked.");
-
-        public ValueTask<PdpRefusal?> ScreenResourceSearchAsync(ResourceSearchQuestion question, CancellationToken cancellationToken)
-            => throw new InvalidOperationException($"{nameof(NobodyDecides)} is not asked.");
-
-        public Task<ResourceSearchAnswer> SearchResourcesAsync(
-            ResourceSearchQuestion question, CancellationToken cancellationToken)
             => throw new InvalidOperationException($"{nameof(NobodyDecides)} is not asked.");
     }
 }
