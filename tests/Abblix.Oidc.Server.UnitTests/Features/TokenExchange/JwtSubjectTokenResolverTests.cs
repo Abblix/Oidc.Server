@@ -30,10 +30,10 @@ public class JwtSubjectTokenResolverTests
 
     private const string TokenWire = "header.payload.signature";
 
-    // RFC 8693 subject tokens are not minted for this AS, so validation drops the audience constraint.
-    // The strict mocks match this exact option set.
+    // RFC 8693 subject tokens are not minted for this AS, so validation drops the audience constraint, and requires the
+    // expiry every token it reads states. The strict mocks match this exact option set.
     private const ValidationOptions SubjectTokenValidation =
-        ValidationOptions.Default & ~ValidationOptions.RequireValidAudience;
+        (ValidationOptions.Default & ~ValidationOptions.RequireValidAudience) | ValidationOptions.RequireExpirationTime;
 
     private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = new(MockBehavior.Strict);
     private readonly Mock<IClientInfoProvider> _clientInfoProvider = new(MockBehavior.Strict);

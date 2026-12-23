@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Mime;
 using System.Text.Json;
@@ -14,15 +15,22 @@ using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
+using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.MultiTenancy;
+using Abblix.Oidc.Server.Features.UserAuthentication;
+using Abblix.Oidc.Server.Features.UserInfo;
 using Abblix.Oidc.Server.Model;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.Parameters;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
+using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.Parameters;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
-// OpenID Connect Core 1.0 section 5.3.2: a client registering userinfo_signed_response_alg gets a signed JWT. It is
-// registered dynamically, because the metadata selecting that arm is registration metadata.
+// OpenID Connect Core 1.0 section 5.3.2: a client registering userinfo_signed_response_alg gets a signed JWT.
 public class SignedUserInfoTests(TestFactory factory) : TestBase(factory)
 {
     private static async Task<(string ClientId, string ClientSecret)> RegisterSigningClientAsync(
@@ -115,6 +123,94 @@ public class SignedUserInfoTests(TestFactory factory) : TestBase(factory)
         Assert.True(response.IsSuccessStatusCode, $"/userinfo failed: {(int)response.StatusCode} {body}");
         Assert.Equal(MediaTypeNames.Application.Json, response.Content.Headers.ContentType?.MediaType);
         Assert.NotNull(JsonNode.Parse(body)?.AsObject());
+    }
+
+    // The claims carry the sid and auth_time the exchange asks for, so the refusal is about exp; the access token is
+    // the control.
+    [Theory]
+    [InlineData(TokenExchangeTokenTypes.IdToken, false)]
+    [InlineData(TokenExchangeTokenTypes.IdToken, true)]
+    [InlineData(TokenExchangeTokenTypes.Jwt, false)]
+    [InlineData(TokenExchangeTokenTypes.Jwt, true)]
+    public async Task A_signed_answer_states_no_expiry_and_is_not_exchanged(string tokenType, bool asActor)
+    {
+        await using var host = HostSigningSessionClaims();
+        var httpClient = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
+        var discovery = await FetchDiscoveryAsync(httpClient);
+        var tokens = await ObtainConfidentialOfflineTokensAsync(httpClient, discovery);
+        var accessToken = tokens[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
+
+        var userInfo = await CallUserInfoAsync(httpClient, discovery, accessToken);
+        var answer = await userInfo.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var claims = DecodeJwtPayload(answer);
+        Assert.NotNull(claims[IanaClaimTypes.Sid]);
+        Assert.NotNull(claims[IanaClaimTypes.AuthTime]);
+
+        var control = await ExchangeAsync(httpClient, discovery, accessToken, TokenExchangeTokenTypes.Jwt, accessToken, asActor);
+        Assert.Equal(HttpStatusCode.OK, control.StatusCode);
+
+        var refused = await ExchangeAsync(httpClient, discovery, answer, tokenType, accessToken, asActor);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        var body = JsonNode.Parse(await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
+        Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
+    }
+
+    private static Task<HttpResponseMessage> ExchangeAsync(
+        HttpClient client,
+        DiscoveryDocument discovery,
+        string token,
+        string tokenType,
+        string accessToken,
+        bool asActor)
+    {
+        var form = new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = GrantTypes.TokenExchange,
+            [TokenRequest.Parameters.SubjectToken] = asActor ? accessToken : token,
+            [TokenRequest.Parameters.SubjectTokenType] = asActor ? TokenExchangeTokenTypes.AccessToken : tokenType,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        };
+        if (asActor)
+        {
+            form[TokenRequest.Parameters.ActorToken] = token;
+            form[TokenRequest.Parameters.ActorTokenType] = tokenType;
+        }
+
+        return FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, form);
+    }
+
+    private WebApplicationFactory<Program> HostSigningSessionClaims()
+        => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IUserClaimsProvider, SessionClaimsProvider>());
+            services.PostConfigure<TestTenantSettings>(tenant => tenant.Clients =
+            [
+                .. tenant.Clients.Select(client => client.ClientId == TestConstants.ConfidentialClientId
+                    ? client with { UserInfoSignedResponseAlgorithm = SigningAlgorithms.RS256 }
+                    : client),
+            ]);
+        }));
+
+    // Answers with the claims of the sign-in beside the subject
+    private sealed class SessionClaimsProvider : IUserClaimsProvider
+    {
+        public Task<JsonObject?> GetUserClaimsAsync(
+            TenantDefinition tenant,
+            AuthSession authSession,
+            ICollection<string> scope,
+            ICollection<KeyValuePair<string, RequestedClaimDetails>>? requestedClaims,
+            ClientInfo clientInfo)
+            => Task.FromResult<JsonObject?>(new JsonObject
+            {
+                [IanaClaimTypes.Sub] = authSession.Subject,
+                [IanaClaimTypes.Sid] = authSession.SessionId,
+                [IanaClaimTypes.AuthTime] = authSession.AuthenticationTime.ToUnixTimeSeconds(),
+            });
     }
 
     private static IJsonWebTokenValidator CreateValidator()

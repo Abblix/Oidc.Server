@@ -78,7 +78,8 @@ public sealed class JwtSubjectTokenResolver(
             clients,
             subjectToken,
             accepted,
-            ServiceTokenValidation.AnyAudience);
+            // RFC 9068 section 2.2 and OpenID Connect Core section 2 require exp of an access token and an ID token
+            ServiceTokenValidation.AnyAudience | ValidationOptions.RequireExpirationTime);
         if (!validation.TryGetSuccess(out var jwt))
         {
             return new OidcError(ErrorCodes.InvalidRequest, "The token is invalid or has expired.");
