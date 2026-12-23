@@ -87,10 +87,15 @@ public partial class IntrospectionRequestValidator(
 			token => new ValidIntrospectionRequest(introspectionRequest, clientInfo, token),
 			error =>
 			{
-				LogInvalidJwt(error);
+				if (!ReferenceEquals(error, IssuedToAnotherClient))
+					LogInvalidJwt(error);
+
 				return ValidIntrospectionRequest.InvalidToken(introspectionRequest, clientInfo);
 			});
 	}
+
+	private static readonly JwtValidationError IssuedToAnotherClient = new(
+		JwtError.InvalidToken, "The token was issued to another client");
 
 	/// <summary>
 	/// The reason <paramref name="clientInfo"/> is told nothing about <paramref name="token"/>, if any.
@@ -106,7 +111,7 @@ public partial class IntrospectionRequestValidator(
 		// endpoint" - and says nothing about who the token belongs to, so ownership is what stands
 		// in for the permission on a client that was never granted it.
 		return !clientInfo.AllowCrossClientIntrospection && token.NamesAnotherClient(clientInfo)
-			? new JwtValidationError(JwtError.InvalidToken, "The token was issued to another client")
+			? IssuedToAnotherClient
 			: null;
 	}
 }

@@ -89,6 +89,31 @@ public class RefreshTokenOwnerTests(TestFactory factory) : TestBase(factory)
     }
 
     /// <summary>
+    /// The client of a superseded token ends the grant wherever it may present that token.
+    /// </summary>
+    [Theory]
+    [InlineData(Reader.RefreshGrant)]
+    [InlineData(Reader.Revocation)]
+    [InlineData(Reader.Introspection)]
+    [InlineData(Reader.SubjectToken)]
+    public async Task SupersededRefreshToken_PresentedByItsClient_EndsTheGrant(Reader reader)
+    {
+        await using var host = CreateHost();
+        var (client, discovery) = await EndpointsAsync(host);
+        var superseded = RefreshTokenOf(await CodeFlowTokensAsync(client, discovery, OwnerId));
+        var active = await RefreshAsync(client, discovery, OwnerId, superseded);
+
+        await PresentAsync(client, discovery, reader, superseded, OwnerId);
+
+        await AssertRefusedAsync(ErrorCodes.InvalidGrant, await PostAsync(client, discovery.TokenEndpoint, new()
+        {
+            [ClientRequest.Parameters.ClientId] = OwnerId,
+            [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
+            [TokenRequest.Parameters.RefreshToken] = active,
+        }));
+    }
+
+    /// <summary>
     /// The JWTs a client signs itself and this server validates.
     /// </summary>
     public enum ClientSigned
@@ -193,16 +218,18 @@ public class RefreshTokenOwnerTests(TestFactory factory) : TestBase(factory)
     }
 
     /// <summary>
-    /// Presents <paramref name="token"/> as anybody but its client can, and sees it refused.
+    /// Presents <paramref name="token"/> as <paramref name="presenter"/> where the client is named, and sees it
+    /// refused.
     /// </summary>
     private static async Task PresentAsync(
-        HttpClient client, DiscoveryDocument discovery, Reader reader, string token)
+        HttpClient client, DiscoveryDocument discovery, Reader reader, string token, string presenter = OtherId)
     {
         switch (reader)
         {
             case Reader.RefreshGrant:
                 await AssertRefusedAsync(ErrorCodes.InvalidGrant, await PostAsync(client, discovery.TokenEndpoint, new()
                 {
+                    [ClientRequest.Parameters.ClientId] = presenter,
                     [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
                     [TokenRequest.Parameters.RefreshToken] = token,
                 }));
@@ -211,6 +238,7 @@ public class RefreshTokenOwnerTests(TestFactory factory) : TestBase(factory)
             case Reader.Revocation:
                 using (var response = await PostAsync(client, discovery.RevocationEndpoint!, new()
                 {
+                    [ClientRequest.Parameters.ClientId] = presenter,
                     [RevocationRequest.Parameters.Token] = token,
                 }))
                 {
@@ -221,6 +249,7 @@ public class RefreshTokenOwnerTests(TestFactory factory) : TestBase(factory)
             case Reader.Introspection:
                 using (var response = await PostAsync(client, discovery.IntrospectionEndpoint!, new()
                 {
+                    [ClientRequest.Parameters.ClientId] = presenter,
                     [IntrospectionRequest.Parameters.Token] = token,
                 }))
                 {
@@ -235,11 +264,11 @@ public class RefreshTokenOwnerTests(TestFactory factory) : TestBase(factory)
                 break;
 
             case Reader.SubjectToken:
-                await AssertNotExchangedAsync(client, discovery, token, TokenExchangeTokenTypes.RefreshToken);
+                await AssertNotExchangedAsync(client, discovery, token, TokenExchangeTokenTypes.RefreshToken, presenter);
                 break;
 
             case Reader.SubjectTokenAsJwt:
-                await AssertNotExchangedAsync(client, discovery, token, TokenExchangeTokenTypes.Jwt);
+                await AssertNotExchangedAsync(client, discovery, token, TokenExchangeTokenTypes.Jwt, presenter);
                 break;
 
             case Reader.ActorToken:
@@ -282,9 +311,10 @@ public class RefreshTokenOwnerTests(TestFactory factory) : TestBase(factory)
     }
 
     private static async Task AssertNotExchangedAsync(
-        HttpClient client, DiscoveryDocument discovery, string token, string tokenType)
+        HttpClient client, DiscoveryDocument discovery, string token, string tokenType, string presenter)
         => await AssertRefusedAsync(ErrorCodes.InvalidRequest, await PostAsync(client, discovery.TokenEndpoint, new()
         {
+            [ClientRequest.Parameters.ClientId] = presenter,
             [TokenRequest.Parameters.GrantType] = GrantTypes.TokenExchange,
             [TokenRequest.Parameters.SubjectToken] = token,
             [TokenRequest.Parameters.SubjectTokenType] = tokenType,
