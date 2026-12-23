@@ -5,14 +5,18 @@ the network for the schemas unless SBOM_SCHEMAS names a folder already holding t
 """
 
 import contextlib
+import http.client
 import importlib.util
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).with_name("release-sbom.py")
 spec = importlib.util.spec_from_file_location("release_sbom", SCRIPT)
@@ -97,6 +101,46 @@ class CheckRefusals(unittest.TestCase):
     def test_the_generated_files_pass(self):
         self.assertEqual([], self.problems())
 
+    def described(self, key):
+        """(CycloneDX component, SPDX package, SPDX licence elements of the package, SPDX supplier names)"""
+        document = json.loads((self.folder / f"{key[0]}.{key[1]}.cdx.json").read_text(encoding="utf-8"))
+        graph = json.loads((self.folder / f"{key[0]}.{key[1]}.spdx.json").read_text(encoding="utf-8"))["@graph"]
+        by_id = {entry["spdxId"]: entry for entry in graph if "spdxId" in entry}
+        package = self.element({"@graph": graph}, key[0])
+        licences = [by_id[target] for entry in graph
+                    if entry.get("relationshipType") == "hasDeclaredLicense" and entry["from"] == package["spdxId"]
+                    for target in entry["to"]]
+        return document["metadata"]["component"], package, licences, by_id.get(package.get("suppliedBy"), {}).get("name")
+
+    def assert_origin(self, component, package, supplier):
+        self.assertEqual({"name": "Abblix LLP"}, component["supplier"])
+        self.assertEqual("Abblix LLP", supplier)
+        self.assertEqual([{"type": "vcs", "url": REPOSITORY, "comment": "commit abc123"}],
+                         component["externalReferences"])
+        self.assertNotIn("pedigree", component)
+        self.assertEqual([{"type": "ExternalRef", "externalRefType": "vcs", "locator": [f"{REPOSITORY}/commit/abc123"]}],
+                         package["externalRef"])
+
+    def test_an_own_license_file_package_is_described_in_both(self):
+        component, package, licences, supplier = self.described(ROOT)
+        url = f"{REPOSITORY}/blob/abc123/LICENSE.md"
+        self.assertEqual([{"license": {"name": "Abblix OIDC Server License Agreement", "url": url}}],
+                         component["licenses"])
+        [licence] = licences
+        self.assertEqual("Abblix OIDC Server License Agreement", licence["name"])
+        self.assertEqual("LicenseRef-Abblix-OIDC-Server", licence["simplelicensing_licenseExpression"])
+        self.assertEqual([{"type": "ExternalRef", "externalRefType": "license", "locator": [url]}],
+                         licence["externalRef"])
+        self.assertNotIn("simplelicensing_customIdToUri", licence)
+        self.assert_origin(component, package, supplier)
+
+    def test_an_apache_package_is_described_in_both(self):
+        component, package, licences, supplier = self.described(BARE)
+        self.assertEqual([{"license": {"id": "Apache-2.0"}}], component["licenses"])
+        self.assertEqual(["Apache-2.0"], [licence["simplelicensing_licenseExpression"] for licence in licences])
+        self.assertNotIn("externalRef", licences[0])
+        self.assert_origin(component, package, supplier)
+
     def test_missing_files(self):
         (self.folder / "Abblix.Root.3.3.0.cdx.json").unlink()
         (self.folder / "Abblix.Bare.3.3.0.spdx.json").unlink()
@@ -163,6 +207,24 @@ class CheckRefusals(unittest.TestCase):
         with tempfile.TemporaryDirectory() as empty, self.assertRaisesRegex(sbom.Refusal, "holds no .nupkg"):
             sbom.read_packages(empty)
 
+    def test_a_package_without_repository_or_commit(self):
+        for missing in ("repository", "commit"):
+            package = dict(self.packages[0], **{missing: None})
+            with self.assertRaisesRegex(sbom.Refusal, "names no repository and commit"):
+                sbom.write_documents([package], {}, {}, self.folder)
+
+    def test_an_unreachable_schema_site_asks_for_a_re_run(self):
+        for failure in (urllib.error.URLError("unreachable"), http.client.IncompleteRead(b"")):
+            errors = io.StringIO()
+            with tempfile.TemporaryDirectory() as empty, contextlib.redirect_stderr(errors), \
+                    mock.patch.object(sbom.urllib.request, "urlopen", side_effect=failure):
+                status = sbom.main(["check", str(self.folder), str(self.folder), empty])
+            self.assertEqual(1, status)
+            self.assertIn("could not be downloaded", errors.getvalue())
+            self.assertIn("https://raw.githubusercontent.com/CycloneDX/specification/", errors.getvalue())
+            self.assertIn("Skipped step: the download of the schemas - re-run this job", errors.getvalue())
+            self.assertNotIn("release-sbom.py", errors.getvalue())
+
     def test_schema_with_another_digest(self):
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "bom-1.6.schema.json").write_text("{}", encoding="utf-8")
@@ -206,9 +268,24 @@ class GenerateRefusals(unittest.TestCase):
         self.assertIsNone(sbom.licence_of(sbom.read_nuspec(nuspec(*THIRD, licence="")), own=False))
 
     def test_a_framework_it_cannot_restore_for(self):
-        with self.assertRaisesRegex(sbom.Refusal, "uap10.0"):
-            sbom.moniker("uap10.0")
-        self.assertEqual("netstandard2.0", sbom.moniker(".NETStandard2.0"))
+        for framework in ("uap10.0", ".NETStandard2.0", "netstandard2.0"):
+            with self.assertRaisesRegex(sbom.Refusal, framework):
+                sbom.moniker(framework)
+        self.assertEqual("net11.0", sbom.moniker("net11.0"))
+
+    def test_a_package_without_a_dependency_group(self):
+        package = sbom.read_nuspec(nuspec(*ROOT))
+        package["frameworks"] = []
+        with tempfile.TemporaryDirectory() as work, self.assertRaisesRegex(sbom.Refusal, "has no dependency group"):
+            sbom.restore([package], work, work)
+
+    def test_a_failed_restore(self):
+        failed = subprocess.CompletedProcess([], returncode=1)
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sbom.subprocess, "run", return_value=failed), \
+                self.assertRaisesRegex(sbom.Refusal, "did not restore") as raised:
+            sbom.restore([sbom.read_nuspec(nuspec(*ROOT))], work, work)
+        self.assertIn("re-run this job when NuGet's output above names a source it could not reach", raised.exception.step)
+        self.assertIn("otherwise fix .github/scripts/release-sbom.py", raised.exception.step)
 
 
 if __name__ == "__main__":
