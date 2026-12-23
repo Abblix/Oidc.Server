@@ -161,7 +161,7 @@ public partial class TlsMetadataClientAuthenticator(
     /// false if any required entry is missing or the certificate has no SAN extension.
     /// </returns>
     /// <remarks>
-    /// SAN matching is case-insensitive for DNS names and emails.
+    /// SAN matching is case-insensitive for DNS names and for the host of an email.
     /// All configured SAN entries must be present in the certificate for validation to succeed.
     /// </remarks>
     private static bool MatchSans(TlsClientAuthOptions options, X509Certificate2 cert)
@@ -187,12 +187,24 @@ public partial class TlsMetadataClientAuthenticator(
         if (options.SanIps is { Length: > 0 } && !options.SanIps.All(ip => san.Ips.Contains(ip)))
             return false;
 
-        if (options.SanEmails is { Length: > 0 } && !options.SanEmails.All(e => san.Emails.Contains(e)))
+        if (options.SanEmails is { Length: > 0 } &&
+            !options.SanEmails.All(e => san.Emails.Any(presented => IsSameMailbox(e, presented))))
             return false;
 
         return true;
 
     }
+
+    // RFC 5280 section 7.5: the part before the at sign is compared exactly, the host without case
+    private static bool IsSameMailbox(string registered, string presented)
+    {
+        var hostStart = registered.LastIndexOf('@') + 1;
+
+        return presented.StartsWith(registered[..hostStart], StringComparison.Ordinal)
+            && presented.Skip(hostStart).Select(LowerAscii).SequenceEqual(registered.Skip(hostStart).Select(LowerAscii));
+    }
+
+    private static char LowerAscii(char c) => char.IsAsciiLetterUpper(c) ? char.ToLowerInvariant(c) : c;
 
     /// <summary>
     /// Represents parsed Subject Alternative Name entries from a certificate.
@@ -218,9 +230,8 @@ public partial class TlsMetadataClientAuthenticator(
 
         /// <summary>
         /// Gets the collection of email addresses from the SAN extension.
-        /// Comparison is case-insensitive per email standards.
         /// </summary>
-        public HashSet<string> Emails { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> Emails { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>
