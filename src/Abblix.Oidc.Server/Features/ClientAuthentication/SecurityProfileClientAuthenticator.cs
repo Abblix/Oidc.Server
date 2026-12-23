@@ -69,10 +69,13 @@ internal partial class SecurityProfileClientAuthenticator(
             LogProfileIsNotOneThisServerDefines(clientInfo.ClientId, (int)profile);
         }
 
-        var violations = SecurityProfileConsistency.FindViolations(
-            clientInfo.EffectiveResponseTypes,
-            clientInfo.TokenEndpointAuthMethod,
-            SecurityProfileRequirements.For(clientInfo, options.Value.DefaultSecurityProfile));
+        var requirements = SecurityProfileRequirements.For(clientInfo, options.Value.DefaultSecurityProfile);
+        IReadOnlyList<string> violations =
+        [
+            ..SecurityProfileConsistency.FindViolations(
+                clientInfo.EffectiveResponseTypes, clientInfo.TokenEndpointAuthMethod, requirements),
+            ..SecurityProfileConsistency.FindTokenDeliveryViolations(clientInfo, requirements),
+        ];
 
         if (violations.Count == 0)
             return clientInfo;

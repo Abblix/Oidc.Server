@@ -12,6 +12,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Configuration.Interfaces;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.LogoutNotification;
@@ -113,7 +114,9 @@ public sealed class ConfigurationHandler(
 
 		BackChannelAuthenticationRequestSigningAlgValuesSupported =
 			cibaCompletionHandler is null ? null : jwtAlgorithms.BackChannelAuthenticationRequestSigningAlgValuesSupported,
-		BackChannelTokenDeliveryModesSupported = cibaCompletionHandler?.TokenDeliveryModesSupported,
+		BackChannelTokenDeliveryModesSupported = cibaCompletionHandler is null
+			? null
+			: AdmittedTokenDeliveryModes(cibaCompletionHandler.TokenDeliveryModesSupported),
 		BackChannelUserCodeParameterSupported =
 			cibaCompletionHandler is null ? null : options.Value.BackChannelAuthentication.UserCodeParameterSupported,
 
@@ -123,4 +126,15 @@ public sealed class ConfigurationHandler(
 
 		AuthorizationDetailsTypesSupported = authorizationDetailsMetadata.SupportedTypes,
 	});
+
+	/// <summary>
+	/// The CIBA token delivery modes the deployment's profile admits a client in, so a profile that refuses every
+	/// client registered for the push mode does not list it.
+	/// </summary>
+	private IEnumerable<string> AdmittedTokenDeliveryModes(IEnumerable<string> deliveryModes)
+	{
+		var requirements = SecurityProfileRequirements.Resolve(options.Value.DefaultSecurityProfile);
+		return deliveryModes.Where(deliveryMode =>
+			SecurityProfileConsistency.FindTokenDeliveryViolations(deliveryMode, requirements).Count == 0);
+	}
 }

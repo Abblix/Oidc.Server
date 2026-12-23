@@ -166,6 +166,8 @@ public static class ServiceCollectionExtensions
 
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, ClockSkewCeilingValidator>());
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, BackChannelClientAuthenticationValidator>());
 
         // Warn of a client whose refresh token reuse is not followed for every token.
         services.TryAddEnumerable(

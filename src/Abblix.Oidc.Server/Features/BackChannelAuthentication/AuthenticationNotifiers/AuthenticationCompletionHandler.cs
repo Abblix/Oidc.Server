@@ -49,7 +49,8 @@ public abstract partial class AuthenticationCompletionHandler(
     /// own Status is not read: whether this request may still be answered is decided from the STORED
     /// record, so a caller cannot make the decision by setting a field on its own copy.</param>
     /// <param name="clientInfo">Client information including delivery mode configuration.</param>
-    /// <param name="expiresIn">How long the authenticated request remains valid.</param>
+    /// <param name="expiresIn">How long the approved record is kept in the store. It does not extend the request:
+    /// a poll after the request's own expiry is answered expired_token.</param>
     /// <returns>A task representing the asynchronous authentication completion operation.</returns>
     /// <remarks>
     /// This method:
@@ -109,6 +110,9 @@ public abstract partial class AuthenticationCompletionHandler(
                 + ". Only a pending request can be answered. Recovering from a failed delivery means "
                 + "asking the end user again rather than completing the same request twice.");
         }
+
+        // The expiry the client was told is the stored record's, whatever the host's own copy names.
+        request.ExpiresAt = stored.ExpiresAt;
 
         // Whoever answered the device has to be the end user the request named. OpenID Connect Core 1.0
         // Section 3.1.2.2: the server "MUST NOT reply with an ID Token or Access Token for a different user,
@@ -225,7 +229,7 @@ public abstract partial class AuthenticationCompletionHandler(
     /// <param name="authenticationRequestId">The authentication request identifier.</param>
     /// <param name="request">The authenticated request containing the authorized grant.</param>
     /// <param name="clientInfo">Client information including delivery mode configuration.</param>
-    /// <param name="expiresIn">How long the authenticated request remains valid.</param>
+    /// <param name="expiresIn">How long the approved record is kept in the store.</param>
     protected abstract Task HandleDeliveryAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,

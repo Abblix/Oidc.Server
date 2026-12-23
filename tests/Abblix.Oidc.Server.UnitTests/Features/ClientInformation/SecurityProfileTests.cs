@@ -187,6 +187,34 @@ public class SecurityProfileTests
     }
 
     /// <summary>
+    /// The delivery mode is judged where the client may use it: without the CIBA grant it cannot start a request.
+    /// </summary>
+    [Theory]
+    [InlineData(GrantTypes.Ciba, false)]
+    [InlineData(GrantTypes.AuthorizationCode, true)]
+    public void OptionsValidator_Fapi2ClientInPushMode_IsJudgedByItsGrant(string grantType, bool succeeds)
+    {
+        var options = new OidcOptions
+        {
+            Clients =
+            [
+                new ClientInfo(TestConstants.DefaultClientId)
+                {
+                    SecurityProfile = ClientSecurityProfile.Fapi2,
+                    AllowedResponseTypes = [[ResponseTypes.Code]],
+                    AllowedGrantTypes = [grantType],
+                    TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
+                    BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push,
+                },
+            ],
+        };
+
+        var result = new OidcOptionsSecurityProfileValidator().Validate(null, options);
+
+        Assert.Equal(succeeds, result.Succeeded);
+    }
+
+    /// <summary>
     /// An unprofiled (None) client is not constrained even with an implicit/hybrid response type:
     /// the client's profile is authoritative and None imposes nothing, so startup validation passes.
     /// </summary>

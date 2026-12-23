@@ -6,9 +6,12 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Exceptions;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
+using Abblix.Oidc.Server.Features.UserAuthentication;
 
 namespace Abblix.Oidc.Server.Endpoints.Authorization;
 
@@ -21,11 +24,17 @@ namespace Abblix.Oidc.Server.Endpoints.Authorization;
 /// <param name="processor">Produces the validated authorization result projected onto the wire.</param>
 /// <param name="responseEncoder">Applies iss/scope gating and, for a JARM request, packs the response
 /// parameters into the response JWT, at the single convergence point for success and every error variant.</param>
+/// <param name="authSessionService">The host's sessions, which tell whether the end user is authenticated before an
+/// error is redirected. Without them an error is redirected at once.</param>
+/// <param name="cutoffChecker">The revocation cutoffs, so a session the server no longer honors counts as nobody
+/// signed in.</param>
 public class AuthorizationHandler(
     IAuthorizationRequestFetcher fetcher,
     IAuthorizationRequestValidator validator,
     IAuthorizationRequestProcessor processor,
-    IAuthorizationResponseEncoder responseEncoder)
+    IAuthorizationResponseEncoder responseEncoder,
+    IAuthSessionService? authSessionService = null,
+    IRevocationCutoffChecker? cutoffChecker = null)
     : IAuthorizationHandler
 {
     /// <summary>
@@ -55,8 +64,44 @@ public class AuthorizationHandler(
         // JARM request - pack the parameters into the response JWT. Encoding happens here, at the single
         // convergence point for success and every error variant, after session_state is finalised.
         var response = await ProduceResponseAsync(request);
+        if (await AuthenticationOwedAsync(response) is { } login)
+            return login;
+
         await responseEncoder.EncodeAsync(response);
         return response;
+    }
+
+    /// <summary>
+    /// The login an authorization error owes before it is redirected, when nobody is signed in. RFC 9700 section
+    /// 4.11.2: "The authorization server MUST always authenticate the user first and, with the exception of the silent
+    /// authentication use case, prompt the user for credentials when needed, before redirecting the user."
+    /// </summary>
+    /// <remarks>
+    /// The login page sends the request back by its request_uri as it does a valid one, the same check fails again,
+    /// and the error is redirected. An error without a redirect URI is answered by the server, so it owes no login.
+    /// </remarks>
+    private async Task<LoginRequired?> AuthenticationOwedAsync(AuthorizationResponse response)
+    {
+        if (response is not AuthorizationError { RedirectUri: not null, Model: var model } ||
+            model.Prompt == Prompts.None ||
+            authSessionService is null ||
+            await AnyoneSignedInAsync(authSessionService))
+        {
+            return null;
+        }
+
+        return new LoginRequired(model);
+    }
+
+    private async Task<bool> AnyoneSignedInAsync(IAuthSessionService sessions)
+    {
+        await foreach (var session in sessions.GetAvailableAuthSessions())
+        {
+            if (cutoffChecker is null || !await cutoffChecker.IsSessionRefusedAsync(session))
+                return true;
+        }
+
+        return false;
     }
 
     private async Task<AuthorizationResponse> ProduceResponseAsync(Model.AuthorizationRequest request)

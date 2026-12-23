@@ -70,6 +70,11 @@ public class PushedRequestFetcher(
             {
                 null => ErrorFactory.InvalidRequestUri($"Can't find a request by {requestUrn}"),
 
+                // RFC 9101 section 6.3, applied by RFC 9126 section 4: both client_id values must be identical
+                _ when request.ClientId != null && requestObject.ClientId != request.ClientId
+                    => ErrorFactory.InvalidRequestUri(
+                        $"The request by {requestUrn} was pushed by a different client than the one this request names"),
+
                 // Carry the URN forward on a dedicated, non-wire field - not RequestUri, whose https
                 // validation a urn: value would fail in the next fetcher - so the validator can surface it
                 // on ValidAuthorizationRequest and the single-use decorator can consume it at code issuance.
