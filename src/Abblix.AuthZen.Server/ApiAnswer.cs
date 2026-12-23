@@ -57,7 +57,4 @@ internal static partial class ApiAnswer
     private static bool IsFailure(HttpContext context, Exception exception)
         => exception is not BadHttpRequestException
             && !(exception is OperationCanceledException && context.RequestAborted.IsCancellationRequested);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "The AuthZEN decision point failed to answer a request.")]
-    private static partial void LogFailure(ILogger logger, Exception exception);
 }

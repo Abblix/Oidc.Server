@@ -74,6 +74,11 @@ internal sealed class RequestBody<TRequest> : IBindableFromHttpContext<RequestBo
         {
             return new(exception.StatusCode, exception.Message);
         }
+        catch (IOException)
+        {
+            // The connection or the stream broke while the caller was sending: nothing of the host's failed.
+            return new(StatusCodes.Status400BadRequest, "The request body could not be read.");
+        }
     }
 
     // Bytes that are not UTF-8, and half of a surrogate pair escaped, are JSON by grammar and no Unicode text, which

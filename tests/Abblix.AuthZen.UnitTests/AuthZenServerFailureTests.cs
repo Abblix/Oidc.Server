@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using HttpProtocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -55,6 +56,7 @@ public sealed class AuthZenServerFailureTests
         await IsTheFixed500Async(response);
         var entry = Assert.Single(_log.Errors);
         Assert.Equal(Secret, entry.Message);
+        Assert.Equal(16001, Assert.Single(_log.ErrorIds));
     }
 
     // Construction fails before any handler runs, and is a failure of the policy as much as any.
@@ -80,7 +82,8 @@ public sealed class AuthZenServerFailureTests
         await IsTheFixed500Async(response);
     }
 
-    // A real server holds what was written and not yet sent, and it must not go out ahead of the message.
+    // A real server takes a few kilobytes of an answer before the serializer reaches what it cannot write, and none
+    // of them may go out.
     [Fact]
     public async Task AnswerThatCannotBeWritten_IsAFixed500_OverARealServer()
     {
@@ -102,24 +105,118 @@ public sealed class AuthZenServerFailureTests
         await IsTheFixed500Async(response);
     }
 
-    // Once the answer has begun there is no status left to set, so the failure is the pipeline's. The serializer
-    // sends what it has between the decisions of a batch.
+    [Theory]
+    [InlineData(AuthZenPaths.Evaluation)]
+    [InlineData(AuthZenPaths.Metadata)]
+    public async Task AnswerOverARealServer_IsJsonOfAStatedLength(string path)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddAuthZen<Failing>().Configure(options => options.PolicyDecisionPoint = Identifier);
+        await using var app = builder.Build();
+        app.MapAuthZenEndpoints();
+        app.MapAuthZenMetadata();
+        await app.StartAsync(Cancellation);
+
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+        using var request = new HttpRequestMessage(
+            path == AuthZenPaths.Metadata ? HttpMethod.Get : HttpMethod.Post, path);
+        if (path != AuthZenPaths.Metadata)
+        {
+            request.Content = new StringContent(
+                Question.Replace("ID", "1", StringComparison.Ordinal), Encoding.UTF8, "application/json");
+        }
+
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Cancellation);
+        var length = response.Content.Headers.ContentLength;
+        var body = await response.Content.ReadAsByteArrayAsync(Cancellation);
+
+        Assert.Equal("application/json; charset=utf-8", response.Content.Headers.ContentType?.ToString());
+        Assert.Equal(body.Length, length);
+        string[] headers = path == AuthZenPaths.Metadata
+            ? ["Cache-Control", "Content-Length", "Content-Type", "Date", "Server"]
+            : ["Content-Length", "Content-Type", "Date", "Server"];
+        Assert.Equal(
+            headers,
+            response.Headers.Concat(response.Content.Headers).Select(header => header.Key).Order(StringComparer.Ordinal));
+    }
+
+    // Once the answer has begun there is no status left to set, so the failure is the pipeline's.
     [Fact]
     public async Task FailureAfterTheAnswerHasBegun_GoesOn()
     {
         using var host = await StartAsync();
 
-        await Assert.ThrowsAnyAsync<Exception>(async () =>
+        await Record.ExceptionAsync(async () =>
         {
-            var big = Question.Replace("ID", "big", StringComparison.Ordinal);
-            var broken = Question.Replace("ID", "unwritable", StringComparison.Ordinal);
             using var response = await PostAsync(
-                host, AuthZenPaths.Evaluations,
-                $$"""{"evaluations": [{{big}}, {{big}}, {{big}}, {{broken}}]}""");
+                host, AuthZenPaths.Evaluation, Question.Replace("ID", "started", StringComparison.Ordinal));
             await response.Content.ReadAsStringAsync(Cancellation);
         });
 
-        Assert.NotNull(_escaped);
+        Assert.IsType<InvalidOperationException>(_escaped);
+        Assert.Empty(_log.Errors);
+    }
+
+    // A caller that goes away while still sending is not the decision point failing.
+    [Fact]
+    public async Task BodyThatCannotBeRead_IsA400_AndNoFailureOfTheDecisionPoint()
+    {
+        using var host = await StartAsync(configure: app => app.Use((context, next) =>
+        {
+            context.Request.Body = new BrokenBody();
+            return next(context);
+        }));
+
+        using var response = await PostAsync(host, AuthZenPaths.Evaluation, Question);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("The request body could not be read.", await response.Content.ReadAsStringAsync(Cancellation));
+        Assert.Empty(_log.Errors);
+    }
+
+    // What a real server throws into the body read when the caller resets its stream.
+    [Fact]
+    public async Task StreamResetWhileSendingTheBody_IsNoFailureOfTheDecisionPoint()
+    {
+        var served = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(
+            IPAddress.Loopback, 0, listen => listen.Protocols = HttpProtocols.Http2));
+        builder.Logging.AddProvider(_log);
+        builder.Services.AddAuthZen<Failing>().Configure(options => options.PolicyDecisionPoint = Identifier);
+        await using var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            try
+            {
+                reading.TrySetResult();
+                await next(context);
+            }
+            finally
+            {
+                served.TrySetResult();
+            }
+        });
+        app.MapAuthZenEndpoints();
+        await app.StartAsync(Cancellation);
+
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+        using var reset = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        using var request = new HttpRequestMessage(HttpMethod.Post, AuthZenPaths.Evaluation)
+        {
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            Content = new UnfinishedContent(),
+        };
+        var sending = client.SendAsync(request, reset.Token);
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+        await Task.Delay(TimeSpan.FromMilliseconds(200), Cancellation);
+        await reset.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sending);
+        await served.Task.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
         Assert.Empty(_log.Errors);
     }
 
@@ -256,6 +353,38 @@ public sealed class AuthZenServerFailureTests
         return await client.SendAsync(request, Cancellation);
     }
 
+    private sealed class BrokenBody : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => throw new IOException("The client reset the request stream.");
+
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+            => throw new IOException("The client reset the request stream.");
+    }
+
+    // The beginning of a body whose end never comes.
+    private sealed class UnfinishedContent : HttpContent
+    {
+        public UnfinishedContent() => Headers.ContentType = new MediaTypeHeaderValue("application/json");
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(
+            Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            await stream.WriteAsync("{\"subject\": "u8.ToArray(), cancellationToken);
+            await stream.FlushAsync(cancellationToken);
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
     // What the policy does is named by the id of the resource.
     private sealed class Failing(IHttpContextAccessor? http = null)
         : IPolicyDecisionPoint, ISubjectSearch, IResourceSearch, IActionSearch
@@ -276,15 +405,17 @@ public sealed class AuthZenServerFailureTests
                 "unwritable" => Task.FromResult(new AuthZenDecision
                 {
                     Decision = true,
-                    Context = new JsonObject { ["broken"] = double.NaN },
+                    Context = new JsonObject { ["padding"] = new string('x', 3_000), ["broken"] = double.NaN },
                 }),
-                "big" => Task.FromResult(new AuthZenDecision
-                {
-                    Decision = true,
-                    Context = new JsonObject { ["padding"] = new string('x', 100_000) },
-                }),
+                "started" => StartedAsync(),
                 _ => Task.FromResult(new AuthZenDecision { Decision = true }),
             };
+
+        private async Task<AuthZenDecision> StartedAsync()
+        {
+            await http!.HttpContext!.Response.StartAsync();
+            throw new InvalidOperationException(Secret);
+        }
 
         private Task<AuthZenDecision> Cancelled()
         {
@@ -320,6 +451,8 @@ public sealed class AuthZenServerFailureTests
     {
         public ConcurrentQueue<Exception> Errors { get; } = [];
 
+        public ConcurrentQueue<int> ErrorIds { get; } = [];
+
         public ILogger CreateLogger(string categoryName)
             => categoryName.StartsWith("Abblix", StringComparison.Ordinal) ? this : Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
 
@@ -332,7 +465,10 @@ public sealed class AuthZenServerFailureTests
             Func<TState, Exception?, string> formatter)
         {
             if (logLevel >= LogLevel.Error && exception is not null)
+            {
                 Errors.Enqueue(exception);
+                ErrorIds.Enqueue(eventId.Id);
+            }
         }
 
         public void Dispose()

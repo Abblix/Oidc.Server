@@ -216,7 +216,11 @@ internal static class AuthZenBinding
     }
 
     /// <summary>An answer of the API: a 200 with a JSON object (section 10.1).</summary>
-    internal static IResult Answer<TAnswer>(TAnswer answer) => Results.Json(answer, AuthZenJson.Options);
+    internal static IResult Answer<TAnswer>(TAnswer answer)
+        // Written whole before the response is touched: a server takes what has been written so far, and an answer that
+        // fails part way through could then no longer be replaced by the 500.
+        => Results.Text(
+            JsonSerializer.SerializeToUtf8Bytes(answer, AuthZenJson.Options), "application/json; charset=utf-8");
 
     /// <summary>The transport binding's refusal: a status and an error message string (section 10.1.2).</summary>
     internal static IResult BadRequest(string message)
