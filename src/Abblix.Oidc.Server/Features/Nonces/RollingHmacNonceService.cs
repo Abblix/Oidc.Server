@@ -76,18 +76,15 @@ public partial class RollingHmacNonceService(
         string nonce,
         CancellationToken cancellationToken = default)
     {
-        // The 24-byte allocation is dwarfed by the cache round-trip; using
-        // byte[] (rather than stackalloc Span<byte>) sidesteps two issues at
-        // once - Span cannot cross the await on GetOrCreateSecretAsync, and
-        // ref structs are not allowed inside async method bodies pre-C# 13
-        // (the .NET 8 target's language version).
+        // A byte[] rather than a stackalloc Span<byte>: a Span cannot cross the
+        // await below, and the cache round-trip dwarfs the 24-byte allocation.
         var decoded = new byte[NonceBytes];
         int written;
         try
         {
             // TryDecodeFromChars returns false only on insufficient destination
             // size; invalid characters and length-mod-4-of-1 surface as
-            // FormatException on both the .NET 9+ BCL and the net8.0 polyfill.
+            // FormatException.
             if (!Base64Url.TryDecodeFromChars(nonce.AsSpan(), decoded, out written))
             {
                 LogValidationFailed(NonceValidationFailure.Malformed);
@@ -140,11 +137,7 @@ public partial class RollingHmacNonceService(
     }
 
     /// <summary>
-    /// Sync HMAC computation kept separate from <see cref="ComputeTagAsync"/>
-    /// because <see cref="Span{T}"/> is a ref struct and pre-C# 13 (the .NET 8
-    /// target's language version) ref structs are not allowed inside async
-    /// method bodies. Isolating the Span work in a sync helper keeps the
-    /// async surface portable across all TFMs we ship to.
+    /// Sync part of <see cref="ComputeTagAsync"/>: the HMAC over the timestamp bytes.
     /// </summary>
     private static byte[] ComputeTagSync(byte[] secret, long timestamp)
     {
@@ -159,7 +152,6 @@ public partial class RollingHmacNonceService(
     /// <summary>
     /// Sync helper: glues <paramref name="timestamp"/> and <paramref name="tag"/>
     /// into the on-the-wire nonce byte sequence and base64url-encodes it.
-    /// Same async-vs-ref-struct rationale as <see cref="ComputeTagSync"/>.
     /// </summary>
     private static string BuildNonceString(byte[] tag, long timestamp)
     {
@@ -172,8 +164,7 @@ public partial class RollingHmacNonceService(
 
     /// <summary>
     /// Sync helper: constant-time compare between the recomputed expected tag
-    /// and the tag bytes embedded in the inbound nonce. Same ref-struct-in-async
-    /// rationale as the other sync helpers.
+    /// and the tag bytes embedded in the inbound nonce.
     /// </summary>
     private static bool VerifyTag(byte[] expected, byte[] decoded)
         => CryptographicOperations.FixedTimeEquals(expected, decoded.AsSpan(sizeof(long)));

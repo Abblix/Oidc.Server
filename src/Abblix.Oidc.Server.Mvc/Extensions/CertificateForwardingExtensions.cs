@@ -93,7 +93,6 @@ public static class CertificateForwardingExtensions
 
     /// <summary>
     /// Loads an X.509 certificate from Base64-encoded DER bytes.
-    /// Uses the modern X509CertificateLoader API on .NET 9+ for better security and performance.
     /// </summary>
     /// <param name="value">Base64-encoded certificate data, potentially with whitespace.</param>
     /// <returns>The loaded X.509 certificate.</returns>
@@ -102,11 +101,7 @@ public static class CertificateForwardingExtensions
     private static X509Certificate2 LoadCertificate2(string value)
     {
         var bytes = Convert.FromBase64String(NormalizeBase64(value));
-#if NET9_0_OR_GREATER
-            return X509CertificateLoader.LoadCertificate(bytes);
-#else
-        return new X509Certificate2(bytes);
-#endif
+        return X509CertificateLoader.LoadCertificate(bytes);
     }
 
     /// <summary>

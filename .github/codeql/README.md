@@ -2,7 +2,7 @@
 
 **Current state: no verifiable CodeQL results on `develop`.** The custom workflow at
 `.github/workflows/codeql.yml` is **manual-only** (its push-to-`develop` auto-trigger was removed — see
-Trigger policy). While it was enabled, `autobuild` of the multi-target (net8/9/10) solution timed out at
+Trigger policy). While it was enabled, `autobuild` of the whole solution timed out at
 the 5-minute step cap on every run, so every analysis it produced carried `rules=0` (nothing extracted). A
 GitHub **"Code Quality: Push on develop"** run (`dynamic/github-code-scanning/codeql`) still fires on each
 develop push and finishes green in ~3 min, but uploads no code-scanning analysis while Default Setup is
@@ -22,7 +22,7 @@ The custom workflow fires only on:
 
 - `workflow_dispatch` (manual)
 
-No `push`, no `pull_request`, no `schedule`. The `push`-to-`develop` auto-trigger was **removed (2026-07)**: autobuild of the multi-target (net8/9/10) solution consistently exceeded the autobuild step's 5-minute cap and failed with `analyze` skipped — ~5 min burned per develop push for no result. Before re-enabling any trigger, first raise the autobuild step `timeout-minutes` (compile + analyze needs ~10-15m) or switch to `build-mode: none`. `concurrency: cancel-in-progress: true` still cancels stale manual runs.
+No `push`, no `pull_request`, no `schedule`. The `push`-to-`develop` auto-trigger was **removed (2026-07)**: autobuild of the whole solution consistently exceeded the autobuild step's 5-minute cap and failed with `analyze` skipped - ~5 min burned per develop push for no result. Before re-enabling any trigger, first raise the autobuild step `timeout-minutes` (compile + analyze needs ~10-15m) or switch to `build-mode: none`. `concurrency: cancel-in-progress: true` still cancels stale manual runs.
 
 Billing footprint of the custom workflow: **~0 min/month** while manual-only (was ~50-225 min/month on push). Note the Default Setup `"Code Quality: Push on develop"` run still fires ~3 min per develop push (a green no-op — see Current state), so per-push CodeQL cost is ~3 min, not zero.
 

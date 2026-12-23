@@ -6,9 +6,9 @@ on:
   # .github/, and a missing check can never be satisfied - the only way to merge was an admin bypass,
   # on every such PR. A required check has to be one CI can actually produce.
   pull_request:
-    branches: [master, develop]
+    branches: [master, develop, "release/**"]
   push:
-    branches: [master, develop]
+    branches: [master, develop, "release/**"]
   workflow_dispatch:
 
 permissions:

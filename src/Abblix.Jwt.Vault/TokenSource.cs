@@ -63,8 +63,6 @@ internal sealed partial class TokenSource(
         DateTimeOffset RefreshAt,
         TimeSpan FullLease);
 
-    // Entered through EnterScope rather than with a lock statement: the statement form on this type is a
-    // C# 13 feature, and net8.0 compiles as C# 12 against the polyfill in Abblix.Utils.
     private readonly Lock _gate = new();
     private LeaseState? _state;
     private Task? _refresh;

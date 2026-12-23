@@ -12,17 +12,13 @@ using System.Text;
 namespace Abblix.Utils.UnitTests;
 
 /// <summary>
-/// Contract tests for <see cref="Base64Url"/>. On net9.0+ exercises the BCL implementation;
-/// on net8.0 exercises the in-tree polyfill in <c>Abblix.Utils/Polyfills/Base64Url.cs</c>.
-/// The two sides MUST behave identically - these tests are the parity contract.
+/// Contract tests for the behavior this library relies on in the platform's <see cref="Base64Url"/>.
 /// </summary>
 /// <remarks>
 /// BCL's <see cref="Base64Url.DecodeFromChars(System.ReadOnlySpan{char})"/> is strict on the alphabet (rejects standard-base64
-/// <c>+</c> and <c>/</c>) and on length-mod-4-equals-1 inputs, which fixes the main correctness gap
-/// in the legacy <c>HttpServerUtility.UrlTokenDecode</c>. The BCL is permissive on <c>=</c> padding
-/// and on whitespace inside the input - accepting them as compat tolerance. That residual leniency
-/// is wider than RFC 7515 §3 strict mandates, but narrower than the legacy decoder, and is
-/// acceptable for the migration's scope. Tests assert what BCL actually enforces.
+/// <c>+</c> and <c>/</c>) and on length-mod-4-equals-1 inputs. It is permissive on <c>=</c> padding
+/// and on whitespace inside the input, which is wider than RFC 7515 section 3 mandates.
+/// Tests assert what BCL actually enforces.
 /// </remarks>
 public class Base64UrlTests
 {

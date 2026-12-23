@@ -13,7 +13,7 @@ namespace Abblix.Oidc.Server.Features.RichAuthorizationRequests;
 /// <summary>
 /// Default implementation of <see cref="IAuthorizationDetailsMetadataProvider"/>. Enumerates
 /// every keyed <see cref="IAuthorizationDetailValidator"/> registration via
-/// <see cref="KeyedService.AnyKey"/> (.NET 8+) and projects each instance's
+/// <see cref="KeyedService.AnyKey"/> and projects each instance's
 /// <see cref="IAuthorizationDetailValidator.Type"/>, so discovery's
 /// <c>authorization_details_types_supported</c> list always reflects exactly the per-type
 /// validators the host currently has registered - no separate config to keep in sync.

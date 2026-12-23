@@ -34,8 +34,8 @@ public static class ServiceCollectionExtensions
     /// serves both O(1) request-time dispatch
     /// (<c>GetKeyedService&lt;IAuthorizationDetailValidator&gt;(type)</c>) and discovery
     /// enumeration in slice #132 via
-    /// <c>GetKeyedServices&lt;IAuthorizationDetailValidator&gt;(KeyedService.AnyKey)</c>
-    /// (.NET 8+). No <c>TryAddEnumerable</c> parallel slot.
+    /// <c>GetKeyedServices&lt;IAuthorizationDetailValidator&gt;(KeyedService.AnyKey)</c>.
+    /// No <c>TryAddEnumerable</c> parallel slot.
     /// </remarks>
     public static IServiceCollection AddAuthorizationDetailValidator<TValidator>(
         this IServiceCollection services,

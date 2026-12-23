@@ -23,7 +23,7 @@ namespace Abblix.Oidc.Server.SourceGenerators.MinimalApi;
 [Generator]
 public class MinimalApiModelGenerator : IIncrementalGenerator
 {
-    // The generator targets netstandard2.0 and analyses the net8+ Abblix assemblies through compilation symbols only,
+    // The generator targets netstandard2.0 and analyses the net10.0 Abblix assemblies through compilation symbols only,
     // so it mirrors the marker identities as constants instead of referencing the types.
     private const string GeneratedFromAttributeName = "Abblix.Oidc.Server.MinimalApi.Attributes.GeneratedFromAttribute";
     private const string SupportsGetPropertyName = "SupportsGet";

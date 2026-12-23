@@ -141,18 +141,12 @@ public static class AuthSessionExtensions
 
     /// <summary>
     /// Creates a deep clone of a <see cref="JsonNode"/>.
-    /// Uses <see cref="JsonNode.DeepClone"/> on .NET 8+ for better performance,
-    /// falls back to serialization/deserialization on earlier frameworks.
     /// </summary>
     /// <param name="node">The JSON node to clone.</param>
     /// <returns>A deep clone of the input node.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static JsonNode Clone(JsonNode node)
     {
-#if NET8_0_OR_GREATER
         return node.DeepClone();
-#else
-        return JsonNode.Parse(node.ToJsonString())!;
-#endif
     }
 }

@@ -23,7 +23,7 @@ namespace Abblix.Oidc.Server.SourceGenerators.Mvc;
 [Generator]
 public class MvcModelGenerator : IIncrementalGenerator
 {
-	// The generator targets netstandard2.0 and analyses the net8+ Abblix assemblies and the
+	// The generator targets netstandard2.0 and analyses the net10.0 Abblix assemblies and the
 	// System.Text.Json serialization attributes through compilation symbols only, so it cannot
 	// reference those types for nameof/typeof - their identities are mirrored here as constants.
 	// A marker renamed on the core side does not drift silently: an unrecognised declarative
