@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.Endpoints.Introspection.Interfaces;
@@ -62,6 +63,32 @@ public class IntrospectionCallerTests(TestFactory factory) : TestBase(factory)
             body.ContainsKey(IanaClaimTypes.Sub),
             $"the end-user identifier reached a caller the token was not issued to: {body.ToJsonString()}");
         Assert.True(body.ContainsKey(IanaClaimTypes.Exp), "the caller still needs the token's lifetime");
+        Assert.False(
+            body.ContainsKey(JwtClaimTypes.IdentityProvider),
+            $"the end user's identity provider reached a caller the token was not issued to: {body.ToJsonString()}");
+    }
+
+    /// <summary>
+    /// RFC 9700 section 4.15.1: a resource server tells a token issued to the client itself from one issued for an end
+    /// user, so the caller is shown <c>idp</c> for the former.
+    /// </summary>
+    [Fact]
+    public async Task An_authorized_caller_is_shown_that_a_token_was_issued_to_the_client_itself()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var tokens = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = GrantTypes.ClientCredentials,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ClientCredentialsClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
+        var accessToken = tokens[UserInfoRequest.Parameters.AccessToken]!.GetValue<string>();
+
+        var body = await IntrospectAsync(client, discovery, accessToken, TestConstants.UnrestrictedClientId);
+
+        Assert.True(body[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
+        Assert.Equal(GrantTypes.ClientCredentials, body[JwtClaimTypes.IdentityProvider]?.GetValue<string>());
     }
 
     /// <summary>

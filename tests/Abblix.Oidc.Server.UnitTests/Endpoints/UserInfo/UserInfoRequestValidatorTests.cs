@@ -151,6 +151,30 @@ public class UserInfoRequestValidatorTests
     }
 
     /// <summary>
+    /// The session the access token service restores decides, also where the token itself carries no idp.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_WithSessionOfTheClientItself_ShouldReturnInvalidToken()
+    {
+        var accessToken = CreateValidAccessToken();
+        var authSession = CreateAuthSession() with { IdentityProvider = GrantTypes.ClientCredentials };
+        _jwtValidator
+            .Setup(v => v.ValidateAsync("valid_token_123", It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(accessToken);
+        _accessTokenService
+            .Setup(s => s.AuthenticateByAccessTokenAsync(accessToken, It.IsAny<ClientInfo>()))
+            .ReturnsAsync((Result<AuthorizedGrant, OidcError>)new AuthorizedGrant(authSession, CreateAuthContext()));
+        _clientInfoProvider
+            .Setup(p => p.TryFindClientAsync(TestConstants.DefaultClientId))
+            .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId));
+
+        var result = await _validator.ValidateAsync(CreateUserInfoRequest("valid_token_123"), CreateClientRequest());
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidToken, error.Error);
+    }
+
+    /// <summary>
     /// Verifies successful validation with valid token in parameter.
     /// Per OIDC Core, access token can also be passed as a parameter.
     /// </summary>

@@ -58,6 +58,7 @@ public class JwtSubjectTokenResolverTests
     {
         var jwt = NewJwt(subject: "user-1", issuer: "https://idp.example.com");
         jwt.Payload.Scope = ["openid", "profile"];
+        jwt.Payload.IdentityProvider = "local";
         _jwtValidator
             .Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation))
             .ReturnsAsync(jwt);
@@ -67,6 +68,7 @@ public class JwtSubjectTokenResolverTests
         Assert.True(result.TryGetSuccess(out var ctx));
         Assert.Equal("user-1", ctx.Subject);
         Assert.Equal("https://idp.example.com", ctx.Issuer);
+        Assert.Equal("local", ctx.IdentityProvider);
         Assert.Equal(["openid", "profile"], ctx.Scope!);
         Assert.Null(ctx.AuthorizationDetails);
     }

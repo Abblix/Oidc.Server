@@ -93,6 +93,7 @@ public sealed class RefreshTokenSubjectTokenResolver(
             AuthorizationDetails: authorizationDetails)
         {
             Act = act,
+            IdentityProvider = grant.AuthSession.IdentityProvider,
 
             // Origin tracking from the recovered grant -- the refresh_token's storage record
             // names the client it was issued to. Mismatch with the requesting client triggers

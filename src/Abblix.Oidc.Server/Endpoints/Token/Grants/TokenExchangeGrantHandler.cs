@@ -503,7 +503,7 @@ public class TokenExchangeGrantHandler(
             Subject: subject.Subject,
             SessionId: sessionIdGenerator.GenerateSessionId(),
             AuthenticationTime: timeProvider.GetUtcNow(),
-            IdentityProvider: subject.Issuer ?? "self")
+            IdentityProvider: subject.IdentityProvider ?? subject.Issuer ?? "self")
         {
             AffectedClientIds = { clientInfo.ClientId },
         };

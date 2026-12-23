@@ -21,6 +21,18 @@ public record NewClientOptions
     public ClientIdOptions ClientId { get; init; } = new();
 
     /// <summary>
+    /// Lets a client registering itself choose its client identifier by sending a <c>client_id</c> member. Off by
+    /// default: the server assigns every identifier and a proposed one is ignored, as RFC 9700 section 4.15.1
+    /// recommends.
+    /// </summary>
+    /// <remarks>
+    /// It governs the library's registration handler, which the dynamic client registration endpoint runs. A proposed
+    /// identifier is refused when another client holds it. Applied on registration only: an RFC 7592 update keeps the
+    /// identifier the client has.
+    /// </remarks>
+    public bool AcceptProposedClientId { get; set; }
+
+    /// <summary>
     /// Generation parameters and lifetime policy for the client secret issued to a newly registered client.
     /// </summary>
     public ClientSecretOptions ClientSecret { get; init; } = new();
