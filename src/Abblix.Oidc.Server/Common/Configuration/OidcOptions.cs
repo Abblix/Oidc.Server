@@ -68,6 +68,16 @@ public record OidcOptions
 	/// direct users to a specific login interface or when integrating with external identity providers. Configuring
 	/// this URI allows the OIDC server to delegate the initial user authentication step to another service or UI.
 	/// </summary>
+	/// <remarks>
+	/// The page is also reached by an end user who is signed in, when the request asks for a more recent or a stronger
+	/// authentication. It has to authenticate the end user again and sign in with the new
+	/// <see cref="Features.UserAuthentication.AuthSession.AuthenticationTime"/> and the level reached in
+	/// <see cref="Features.UserAuthentication.AuthSession.AuthContextClassRef"/>, spelled as the request spells it:
+	/// a session returned unchanged is sent back to the page. The levels asked for are in the stored request:
+	/// <see cref="Model.AuthorizationRequest.AcrValues"/>, and
+	/// <see cref="Model.RequestedClaimsExtensions.RequiredAuthContextClassRefs"/> for an essential <c>acr</c> claim.
+	/// A request naming neither is held to <see cref="Features.ClientInformation.ClientInfo.DefaultAcrValues"/>.
+	/// </remarks>
 	public Uri? LoginUri { get; set; }
 
 	/// <summary>
