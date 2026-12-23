@@ -9,13 +9,15 @@
 using System;
 using System.Net;
 using System.Threading.Tasks;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Model;
+using Abblix.Tests.Shared;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
 
@@ -27,6 +29,8 @@ namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 /// </summary>
 public class TlsMetadataClientAuthenticatorTests
 {
+    private static readonly TestCertificateAuthority Authority = TestCertificateAuthority.Create();
+
     private readonly Mock<ILogger<TlsMetadataClientAuthenticator>> _loggerMock;
     private readonly Mock<IClientInfoProvider> _clientInfoProviderMock;
     private readonly TlsMetadataClientAuthenticator _authenticator;
@@ -38,7 +42,8 @@ public class TlsMetadataClientAuthenticatorTests
 
         _authenticator = new TlsMetadataClientAuthenticator(
             _loggerMock.Object,
-            _clientInfoProviderMock.Object);
+            _clientInfoProviderMock.Object,
+            Options.Create(new OidcOptions { TlsClientAuthCertificateAuthorities = [Authority.RootEncoded] }));
     }
 
     /// <summary>
@@ -52,6 +57,17 @@ public class TlsMetadataClientAuthenticatorTests
 
         // Assert
         Assert.Contains(ClientAuthenticationMethods.TlsClientAuth, methods);
+    }
+
+    /// <summary>
+    /// Verifies an authenticator given no certificate authorities advertises no method.
+    /// </summary>
+    [Fact]
+    public void ClientAuthenticationMethodsSupported_WithNoAuthorities_ShouldBeEmpty()
+    {
+        var authenticator = new TlsMetadataClientAuthenticator(_loggerMock.Object, _clientInfoProviderMock.Object);
+
+        Assert.Empty(authenticator.ClientAuthenticationMethodsSupported);
     }
 
     /// <summary>
@@ -715,19 +731,7 @@ public class TlsMetadataClientAuthenticatorTests
     /// <summary>
     /// Creates a certificate with specified subject DN.
     /// </summary>
-    private static X509Certificate2 CreateCertificate(string subjectName)
-    {
-        using var rsa = RSA.Create(2048);
-        var request = new CertificateRequest(
-            subjectName,
-            rsa,
-            HashAlgorithmName.SHA256,
-            RSASignaturePadding.Pkcs1);
-
-        return request.CreateSelfSigned(
-            DateTimeOffset.UtcNow.AddDays(-1),
-            DateTimeOffset.UtcNow.AddDays(365));
-    }
+    private static X509Certificate2 CreateCertificate(string subjectName) => Authority.Issue(subjectName);
 
     /// <summary>
     /// Creates a certificate with specified Subject DN and SAN extension.
@@ -739,13 +743,6 @@ public class TlsMetadataClientAuthenticatorTests
         IPAddress[]? ipAddresses = null,
         string[]? emails = null)
     {
-        using var rsa = RSA.Create(2048);
-        var request = new CertificateRequest(
-            subjectName,
-            rsa,
-            HashAlgorithmName.SHA256,
-            RSASignaturePadding.Pkcs1);
-
         var sanBuilder = new SubjectAlternativeNameBuilder();
 
         if (dnsNames != null)
@@ -772,10 +769,6 @@ public class TlsMetadataClientAuthenticatorTests
                 sanBuilder.AddEmailAddress(email);
         }
 
-        request.CertificateExtensions.Add(sanBuilder.Build());
-
-        return request.CreateSelfSigned(
-            DateTimeOffset.UtcNow.AddDays(-1),
-            DateTimeOffset.UtcNow.AddDays(365));
+        return Authority.Issue(subjectName, request => request.CertificateExtensions.Add(sanBuilder.Build()));
     }
 }

@@ -536,6 +536,23 @@ public record OidcOptions
 	public DPoPOptions DPoP { get; set; } = new();
 
 	/// <summary>
+	/// The certificates of the certificate authorities trusted to issue the certificates <c>tls_client_auth</c>
+	/// clients authenticate with, each base64-encoded DER, as the <c>x5c</c> member of a JWK carries one (RFC 7517
+	/// Section 4.7). A self-signed one is a trust anchor; any other is an intermediate certificate a client
+	/// certificate may chain through to one of the anchors listed beside it.
+	/// </summary>
+	/// <remarks>
+	/// RFC 8705 Section 2.1 has the PKI method rely "on a validated certificate chain [RFC5280]", and Section 7.4 has
+	/// the authorization server "only accept, as trust anchors, a limited number of CAs whose certificate issuance
+	/// policy meets its security requirements". The chain is built against these authorities alone, whatever the TLS
+	/// layer, a proxy or the operating system trusts. Only the client's own certificate reaches the server, so an
+	/// intermediate certificate between it and the anchor is listed here. With none listed the server serves no
+	/// <c>tls_client_auth</c>: discovery does not name the method, registration refuses it, and a client registered
+	/// for it is refused. <c>self_signed_tls_client_auth</c> does not depend on this list.
+	/// </remarks>
+	public IReadOnlyCollection<string> TlsClientAuthCertificateAuthorities { get; set; } = [];
+
+	/// <summary>
 	/// The security profile this deployment holds EVERY client to, whatever
 	/// <see cref="ClientInfo.SecurityProfile"/> each one names for itself. A single-profile
 	/// deployment sets this once - for example to <see cref="ClientSecurityProfile.Fapi2"/> - and
