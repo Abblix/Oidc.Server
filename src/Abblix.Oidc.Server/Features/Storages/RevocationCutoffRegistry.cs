@@ -21,6 +21,9 @@ namespace Abblix.Oidc.Server.Features.Storages;
 public class RevocationCutoffRegistry(IEntityStorage storage, IEntityStorageKeyFactory keyFactory)
     : IRevocationCutoffRegistry
 {
+    // Static, so that every instance in the process decides over one gate
+    private static readonly StripedGate Gate = new();
+
     /// <inheritdoc />
     public async Task<DateTimeOffset?> GetCutoffAsync(
         RevocationScope scope,
@@ -36,15 +39,67 @@ public class RevocationCutoffRegistry(IEntityStorage storage, IEntityStorageKeyF
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The record is read, merged and written under a gate shared by the callers of one process. Several nodes
+    /// recording a cutoff for one principal at the same instant are ordered only by a registry that writes
+    /// conditionally in its store.
+    /// </remarks>
     public Task SetCutoffAsync(
         RevocationScope scope,
         string principal,
         DateTimeOffset cutoff,
         DateTimeOffset expiresAt,
         CancellationToken cancellationToken = default)
-        => storage.SetAsync(
-            keyFactory.RevocationCutoffKey(scope, principal),
-            new Proto.RevocationCutoff { Cutoff = Timestamp.FromDateTimeOffset(cutoff) },
-            new StorageOptions { AbsoluteExpiration = expiresAt },
+    {
+        var key = keyFactory.RevocationCutoffKey(scope, principal);
+
+        return Gate.HoldAsync(
+            key,
+            async () =>
+            {
+                var stored = await storage.GetAsync<Proto.RevocationCutoff>(key, false, cancellationToken);
+                if (Merged(stored, cutoff, expiresAt) is not { } merged)
+                    return false;
+
+                await storage.SetAsync(
+                    key,
+                    merged,
+                    new StorageOptions { AbsoluteExpiration = merged.ExpiresAt.ToDateTimeOffset() },
+                    cancellationToken);
+                return true;
+            },
             cancellationToken);
+    }
+
+    /// <summary>
+    /// The record to write over <paramref name="stored"/>, keeping the later cutoff and the later expiry, or null
+    /// when it already holds both.
+    /// </summary>
+    private static Proto.RevocationCutoff? Merged(
+        Proto.RevocationCutoff? stored, DateTimeOffset cutoff, DateTimeOffset expiresAt)
+    {
+        var keptCutoff = Later(stored?.Cutoff, cutoff);
+        var cutoffKept = keptCutoff == stored?.Cutoff?.ToDateTimeOffset();
+
+        // A record with no stored expiry already outlasts this call when its cutoff is ahead of now; only a later
+        // cutoff replaces it.
+        if (stored is { ExpiresAt: null } && cutoffKept)
+            return null;
+
+        var keptExpiry = Later(stored?.ExpiresAt, expiresAt);
+        if (cutoffKept && keptExpiry == stored?.ExpiresAt?.ToDateTimeOffset())
+            return null;
+
+        return new Proto.RevocationCutoff
+        {
+            Cutoff = Timestamp.FromDateTimeOffset(keptCutoff),
+            ExpiresAt = Timestamp.FromDateTimeOffset(keptExpiry),
+        };
+    }
+
+    /// <summary>
+    /// The later of a recorded instant and a new one; an instant not recorded yields the new one.
+    /// </summary>
+    private static DateTimeOffset Later(Timestamp? recorded, DateTimeOffset given)
+        => recorded?.ToDateTimeOffset() is { } instant && instant > given ? instant : given;
 }

@@ -17,8 +17,12 @@ import "google/protobuf/timestamp.proto";
 // fails - so a store carrying cutoffs from a build that encoded them differently must be
 // cleared before deploying this one, or those principals see errors until the records
 // expire. Failing that way round is the right one: an unreadable revocation must not read
-// as no revocation.
+// as no revocation. A new revocation of such a principal fails the same way, since the
+// record is read before it is replaced.
 message RevocationCutoff {
   // The instant recorded by whoever performed the revocation.
   google.protobuf.Timestamp cutoff = 1;
+
+  // When the record may be dropped. A record written before this field existed carries none.
+  google.protobuf.Timestamp expires_at = 2;
 }

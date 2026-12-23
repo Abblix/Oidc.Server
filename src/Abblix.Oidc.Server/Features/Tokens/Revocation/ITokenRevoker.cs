@@ -43,7 +43,8 @@ public interface ITokenRevoker
     /// </remarks>
     /// <param name="subject">The subject identifier the tokens carry.</param>
     /// <param name="before">The moment to cut off at; the current time when omitted. Tokens issued at or
-    /// after it are unaffected, so the user signing in again works with nothing to undo.</param>
+    /// after it are unaffected, so the user signing in again works with nothing to undo. A moment earlier than
+    /// the one already recorded for this subject changes nothing.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>A task that completes once the revocation is recorded.</returns>
     Task RevokeSubjectAsync(
@@ -58,7 +59,8 @@ public interface ITokenRevoker
     /// browser, and this call is made by somebody else.
     /// </remarks>
     /// <param name="sessionId">The session identifier the tokens carry.</param>
-    /// <param name="before">The moment to revoke up to; the current time when omitted.</param>
+    /// <param name="before">The moment to revoke up to; the current time when omitted. A moment earlier than the
+    /// one already recorded for this session changes nothing.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>A task that completes once the revocation is recorded.</returns>
     Task RevokeSessionAsync(

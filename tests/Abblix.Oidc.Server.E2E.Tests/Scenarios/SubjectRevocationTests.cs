@@ -95,6 +95,27 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
     }
 
     /// <summary>
+    /// A revocation dated earlier than the recorded one leaves the recorded one in force.
+    /// </summary>
+    [Fact]
+    public async Task A_revocation_with_an_earlier_moment_keeps_the_recorded_one()
+    {
+        await using var host = CreateIsolatedHost();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var refreshToken = tokens[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
+        var subject = SubjectOf(tokens);
+        var now = ClockOf(host).GetUtcNow();
+
+        await RevokerOf(host).RevokeSubjectAsync(subject, now.AddHours(1), TestContext.Current.CancellationToken);
+        await RevokerOf(host).RevokeSubjectAsync(subject, now.AddHours(-1), TestContext.Current.CancellationToken);
+
+        await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, refreshToken));
+    }
+
+    /// <summary>
     /// Revoking one subject does not touch another's tokens. A cutoff is keyed by principal, and a key that
     /// collided would sign out users nobody asked about - which no test built around a single user can see.
     /// </summary>

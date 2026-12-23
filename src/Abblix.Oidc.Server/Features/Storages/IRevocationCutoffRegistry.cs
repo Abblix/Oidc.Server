@@ -39,15 +39,21 @@ public interface IRevocationCutoffRegistry
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Records a cutoff for a principal.
+    /// Records a cutoff for a principal, keeping the later of the one already recorded and this one.
     /// </summary>
+    /// <remarks>
+    /// A cutoff only ever moves forward: one earlier than the recorded cutoff changes nothing, however late it
+    /// arrives. The record is kept until the later of the two expiries, so a revocation repeated later keeps it
+    /// longer either way. Implementations must decide this between concurrent callers, so of two racing writes the
+    /// later cutoff stays. The one supplied decides it between the callers of one process.
+    /// </remarks>
     /// <param name="scope">Whether the principal is an end user or a single session.</param>
     /// <param name="principal">The subject identifier or the session identifier.</param>
     /// <param name="cutoff">The moment before which tokens for this principal are revoked.</param>
     /// <param name="expiresAt">When the record may be dropped, which is when the longest-lived token it
     /// could refuse has expired anyway.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
-    /// <returns>A task that completes once the cutoff has been written.</returns>
+    /// <returns>A task that completes once the cutoff is recorded.</returns>
     Task SetCutoffAsync(
         RevocationScope scope,
         string principal,
