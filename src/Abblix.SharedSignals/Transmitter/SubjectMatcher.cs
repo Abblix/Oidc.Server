@@ -76,7 +76,7 @@ public static class SubjectMatcher
         foreach (var (name, firstValue) in first)
         {
             if (second.TryGetValue(name, out var secondValue)
-                && !JsonElement.DeepEquals(firstValue, secondValue))
+                && !Same(firstValue, secondValue))
             {
                 return false;
             }
@@ -94,7 +94,12 @@ public static class SubjectMatcher
     /// undoes exactly what was added, where the wildcard matching would over-reach.
     /// </summary>
     public static bool Identical(SubjectIdentifier first, SubjectIdentifier second)
-        => JsonElement.DeepEquals(
-            JsonSerializer.SerializeToElement<SubjectIdentifier>(first),
-            JsonSerializer.SerializeToElement<SubjectIdentifier>(second));
+        => Same(first, second);
+
+    /// <summary>
+    /// Whether two values are the same JSON. Both are written out first, since an element read from bytes that are not
+    /// valid UTF-8 keeps them and may throw when compared, while the writer replaces them.
+    /// </summary>
+    private static bool Same<TValue>(TValue first, TValue second)
+        => JsonElement.DeepEquals(JsonSerializer.SerializeToElement(first), JsonSerializer.SerializeToElement(second));
 }
