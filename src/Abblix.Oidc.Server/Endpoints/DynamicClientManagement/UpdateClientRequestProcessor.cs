@@ -61,12 +61,12 @@ public class UpdateClientRequestProcessor(
         var existingClient = request.Client.ClientInfo;
         var newClientOptions = options.CurrentValue.NewClientOptions;
 
-        // RFC 7592 section 2.2 replaces metadata, not credentials: secrets, the sector identifier and host-set
-        // settings (the security profile included) are kept.
+        // RFC 7592 section 2.2 replaces metadata, not credentials: secrets, the sector identifier and what
+        // HostSettingsKept returns are kept.
         var updatedClient = new ClientInfoBuilder(existingClient.ClientId, request.RegistrationRequest)
             .WithSectorIdentifier(existingClient.SectorIdentifier)
             .WithSoftwareStatement(existingClient.SoftwareStatement)
-            .WithHostSettingsOf(existingClient)
+            .WithHostSettingsOf(HostSettingsKept(existingClient, request.RegistrationRequest))
             .WithDefaultScope(newClientOptions.Scope)
             .WithDefaultAllowedResources(newClientOptions.AllowedResources)
             .WithDefaultTokenExchangeAudiences(newClientOptions.TokenExchangeAudiences)
@@ -106,6 +106,27 @@ public class UpdateClientRequestProcessor(
             ClientSecret = IssuedClientSecret.Of(tenant, updatedClient, clientSecretEncryptor),
             ClientSecretExpiresAt = IssuedClientSecret.ExpiresAt(updatedClient),
             RegistrationAccessToken = registrationAccessToken,
+        };
+    }
+
+    /// <summary>
+    /// What the host set on <paramref name="existing"/>, as the client keeps it through <paramref name="update"/>: one
+    /// that becomes public holds the permissions of a newly registered client, since the host gave its own to a client
+    /// that authenticates.
+    /// </summary>
+    private static ClientInfo HostSettingsKept(ClientInfo existing, ClientRegistrationRequest update)
+    {
+        var newlyRegistered = new ClientInfo(existing.ClientId);
+        return (existing.ClientType, ClientInfo.ClientTypeOf(update.TokenEndpointAuthMethod)) switch
+        {
+            (ClientType.Confidential, ClientType.Public) => existing with
+            {
+                PlainPkceAllowed = newlyRegistered.PlainPkceAllowed,
+                CrossClientSubjectTokenExchange = newlyRegistered.CrossClientSubjectTokenExchange,
+            },
+            (ClientType.Public, ClientType.Public) or (_, ClientType.Confidential) => existing,
+            var clientTypes => throw new InvalidOperationException(
+                $"Unexpected {nameof(ClientType)}: {clientTypes}"),
         };
     }
 }

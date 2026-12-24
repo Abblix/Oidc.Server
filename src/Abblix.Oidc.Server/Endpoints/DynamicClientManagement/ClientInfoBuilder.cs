@@ -123,7 +123,7 @@ internal sealed class ClientInfoBuilder(string clientId, ClientRegistrationReque
 
     /// <summary>
     /// Takes what the host set on <paramref name="stored"/> and no registration metadata can carry, its security
-    /// profile among them: RFC 7592 section 2.2 replaces the client metadata, so an update keeps these as they were.
+    /// profile among them: RFC 7592 section 2.2 replaces the client metadata and not these.
     /// A new registration takes what <see cref="NewClientOptions"/> sets instead.
     /// </summary>
     public ClientInfoBuilder WithHostSettingsOf(ClientInfo stored)
