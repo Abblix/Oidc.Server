@@ -171,7 +171,10 @@ public class AuthorizationCodeReusePreventingDecorator(
     /// </remarks>
     private async Task RevokeAsync(TenantDefinition tenant, TokenInfo[] issuedTokens, string? grantId, ClientInfo client)
     {
-        foreach (var (jwtId, expiresAt) in issuedTokens)
+        var now = clock.GetUtcNow();
+
+        // A mark ends at its token's expiry: an expired token needs none, and a store may refuse one
+        foreach (var (jwtId, expiresAt) in issuedTokens.Where(token => now < token.ExpiresAt))
         {
             await tokenRegistry.SetStatusAsync(tenant, jwtId, JsonWebTokenStatus.Revoked, expiresAt);
         }
@@ -180,7 +183,7 @@ public class AuthorizationCodeReusePreventingDecorator(
         if (grantId is { Length: > 0 })
         {
             await grantRevocation.RevokeAsync(
-                tenant, grantId, client, clock.GetUtcNow(), issuedTokens.Max(token => token.ExpiresAt));
+                tenant, grantId, client, now, issuedTokens.Max(token => token.ExpiresAt));
         }
     }
 }
