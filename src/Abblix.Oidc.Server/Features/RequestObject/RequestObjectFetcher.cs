@@ -156,27 +156,25 @@ public partial class RequestObjectFetcher(
         var target = strict ? Activator.CreateInstance<T>() : request;
 
         T? updatedRequest;
+        IReadOnlyList<string> ignored;
         try
         {
             updatedRequest = await jsonObjectBinder.BindModelAsync(payload, target);
+            ignored = strict ? StrictProcessing.IgnoredOutsideParameters(request, requestObject, payload) : [];
         }
         catch (JsonException)
         {
             // A member the request object carries in a shape its parameter cannot take, such as a negative
             // max_age, is the client's malformed object rather than a fault of the server
-            return InvalidRequestObject("The request object carries a parameter of the wrong shape");
+            return InvalidRequestObject("The request object, or the request beside it, carries a parameter of the wrong shape");
         }
 
         if (updatedRequest == null)
             return InvalidRequestObject("Unable to bind request object");
 
-        if (strict)
-        {
-            // Strict mode drops outside parameters silently, so an operator is told which never take effect.
-            var ignored = StrictProcessing.IgnoredOutsideParameters(request, requestObject, payload);
-            if (ignored.Count > 0)
-                LogParametersOutsideRequestObjectIgnored(string.Join(", ", ignored));
-        }
+        // Strict mode drops outside parameters silently, so an operator is told which never take effect
+        if (ignored.Count > 0)
+            LogParametersOutsideRequestObjectIgnored(string.Join(", ", ignored));
 
         return updatedRequest;
     }

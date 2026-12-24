@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Text;
 using System.Text.Json;
 using Abblix.Oidc.Server.DeclarativeBinding;
 using Abblix.Oidc.Server.Mvc.Attributes;
@@ -38,6 +39,9 @@ public class JsonSerializerModelBinder : ModelBinderBase
     {
         // The base binder returns early when the value provider held nothing, so an empty set cannot arrive here.
         var stringValue = ((string?)values).NotNull(nameof(values));
+
+        if (!JsonText.IsUnicode(Encoding.UTF8.GetBytes(stringValue)))
+            throw new JsonException("The value holds a string that is not Unicode text");
 
         result = JsonSerializer.Deserialize(stringValue, type);
         return true;

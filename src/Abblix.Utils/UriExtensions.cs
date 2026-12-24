@@ -5,6 +5,9 @@
 // Licensed under the Apache License, Version 2.0. You may obtain a copy at
 // http://www.apache.org/licenses/LICENSE-2.0
 
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
+
 namespace Abblix.Utils;
 
 /// <summary>
@@ -38,6 +41,52 @@ public static class UriExtensions
 		var builder = new UriBuilder(uri);
 		builder.Fragment.AddNotEmptyParameters(parameters);
 		return builder;
+	}
+
+	/// <summary>
+	/// The address in ASCII, the only text a response header carries: unchanged when it is a URI already, and otherwise
+	/// as RFC 3987 section 3.1 maps it to one, with the host in Punycode and the rest percent-encoded. A host with no
+	/// Punycode form is percent-encoded too, which that section allows.
+	/// </summary>
+	/// <param name="uri">The address, whose text a relative one has to give in ASCII itself.</param>
+	/// <returns>The address as text.</returns>
+	public static string ToAsciiString(this Uri uri)
+	{
+		if (!uri.IsAbsoluteUri || (Ascii.IsValid(uri.OriginalString) && uri.IsWellFormedOriginalString()))
+			return uri.OriginalString;
+
+		var address = uri.AbsoluteUri;
+		if (!Ascii.IsValid(address) && TryGetPunycodeHost(uri, out var host))
+			address = new System.UriBuilder(address) { Host = host }.Uri.AbsoluteUri;
+
+		return string.Concat(
+			address.EnumerateRunes().Select(rune => rune.IsAscii ? rune.ToString() : Uri.EscapeDataString(rune.ToString())));
+	}
+
+	/// <summary>
+	/// The host of an address in ASCII, with an internationalized name in Punycode (RFC 5891).
+	/// </summary>
+	/// <param name="uri">The absolute address.</param>
+	/// <param name="host">The host, without the brackets of an IPv6 literal.</param>
+	/// <returns>False when the address has no host, or one with no such form, so no request can be sent to it.</returns>
+	public static bool TryGetPunycodeHost(this Uri uri, [NotNullWhen(true)] out string? host)
+	{
+		try
+		{
+			// The platform either throws on a name with no such form or gives it back as it was
+			host = uri.IdnHost;
+		}
+		catch (UriFormatException)
+		{
+			host = null;
+		}
+
+		// What the platform gives may hold a space or a percent sign, which no host name does
+		if (host is not null && Ascii.IsValid(host) && Uri.CheckHostName(host) != UriHostNameType.Unknown)
+			return true;
+
+		host = null;
+		return false;
 	}
 
 	/// <summary>

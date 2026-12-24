@@ -45,6 +45,9 @@ public static class AuthorizationValidationServiceCollectionExtensions
             // After the redirect URI and response mode validators: they decide where a refusal goes (RFC 6749 section
             // 4.1.2.1). It also keeps signature verification behind the cheap checks.
             ServiceDescriptor.Singleton<IAuthorizationContextValidator, Authorization.Validation.IdTokenHintValidator>(),
+            // Before the two that read a claim of the same parameter
+            ServiceDescriptor.Singleton<IAuthorizationContextValidator,
+                Authorization.Validation.RequestedClaimsValidator>(),
             // Beside the hint validator because it answers the same question by the other parameter the
             // specification names for it, and it inherits the placement reasoning above for the same reason.
             ServiceDescriptor.Singleton<IAuthorizationContextValidator,
