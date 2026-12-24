@@ -355,7 +355,6 @@ public class UserInfoSubjectTests(TestFactory factory) : TestBase(factory)
             TokenEndpointAuthMethod = ClientAuthenticationMethods.ClientSecretPost,
             AllowedGrantTypes = [GrantTypes.TokenExchange],
             SubjectType = SubjectTypes.Pairwise,
-            SectorIdentifier = "pairwise.example.com",
         };
 
         return Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>

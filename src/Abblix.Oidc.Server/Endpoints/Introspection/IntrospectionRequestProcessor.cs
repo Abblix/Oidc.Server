@@ -104,12 +104,16 @@ public class IntrospectionRequestProcessor(
 	/// identifiers, which is a statement about the tokens issued to it, not a licence to learn the identity of
 	/// a user who authorized somebody else.
 	/// </para>
+	/// <para>
+	/// A pairwise caller gets it where its sector is proven by a key it publishes there, or is its own client id.
+	/// </para>
 	/// Anything uncertain also yields nothing: an owner that no longer resolves, or a subject that will not
 	/// open, leaves the response as it would have been without this.
 	/// </remarks>
 	private async Task<string?> PseudonymForCallerAsync(ValidIntrospectionRequest request)
 	{
-		if (request.ClientInfo.SubjectType != SubjectTypes.Pairwise)
+		if (request.ClientInfo.SubjectType != SubjectTypes.Pairwise ||
+		    !PairwiseSectors.AdmitsIdentifiersOfOtherClientsTokens(request.ClientInfo))
 			return null;
 
 		var token = request.Token.NotNull(nameof(request.Token));

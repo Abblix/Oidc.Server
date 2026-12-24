@@ -104,6 +104,14 @@ public partial class PushModeCompletionHandler(
             return;
         }
 
+        // The tokens of a pairwise client go only to the notification endpoint it holds now
+        if (!PairwiseSectors.AdmitsPushDeliveredTo(clientInfo, request.ClientNotificationEndpoint))
+        {
+            LogEndpointNotTheOneRequested(authenticationRequestId, clientInfo.ClientId);
+            await RefuseAsync(authenticationRequestId, request, expiresIn);
+            return;
+        }
+
         // Asked here because a push client never reaches the token endpoint, where RevokedSessionValidator
         // asks the same of a poll or ping client.
         if (cutoffChecker != null &&
