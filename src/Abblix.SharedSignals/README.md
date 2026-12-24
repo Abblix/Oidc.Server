@@ -63,6 +63,28 @@ Without it a receiver cannot obtain a key and cannot verify a single event. Shar
 requires the member of any transmitter that signs, which this one always does, so leave it unset only
 while you are still wiring things up. Both gaps are logged once, when the routes are mapped.
 
+Receivers can add subjects in an Identifier Format of your own once two places know it: the host's HTTP JSON
+options, which the management requests are read with, and `SubjectConverter`, which a stream store reads the
+stored subjects with. Give both the same converter:
+
+```csharp
+var subjectConverter = new SubjectIdentifierJsonConverter(
+    new Dictionary<string, Type> { ["urn:example:format"] = typeof(MyFormatSubject) });
+
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(subjectConverter));
+
+builder.Services.AddSharedSignalsTransmitter(new SharedSignalsTransmitterOptions
+{
+    Issuer = "https://issuer.example.com",
+    EventsSupported = [CaepEventTypes.SessionRevoked],
+    SubjectConverter = subjectConverter,
+});
+```
+
+The in-memory store keeps subjects as they are and works without `SubjectConverter`. The Redis store refuses to
+write a subject it could not read back.
+
 When a session actually ends, one call reaches every receiver that subscribed to it:
 
 ```csharp

@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Text.Json.Nodes;
+using Abblix.SecurityEvents.Subjects;
 using Abblix.SharedSignals.Model;
 
 namespace Abblix.SharedSignals.Transmitter;
@@ -55,6 +56,18 @@ public sealed record SharedSignalsTransmitterOptions
     /// </para>
     /// </remarks>
     public StreamSubjectsMode DefaultSubjectsMode { get; init; } = StreamSubjectsMode.None;
+
+    /// <summary>
+    /// The converter a stream store reads the subjects of a stored stream with. Null - the common case - reads the
+    /// built-in vocabulary; a deployment whose receivers add subjects in formats of its own sets the converter that
+    /// knows them.
+    /// </summary>
+    /// <remarks>
+    /// The requests that add and remove subjects are read with the host's HTTP JSON options, so the same converter
+    /// belongs there too. A store that writes streams out needs it to read them again; the in-memory one keeps the
+    /// subjects as they are and does not use it.
+    /// </remarks>
+    public SubjectIdentifierJsonConverter? SubjectConverter { get; init; }
 
     /// <summary>
     /// Whether one receiver may hold several streams. When false - the default - a second

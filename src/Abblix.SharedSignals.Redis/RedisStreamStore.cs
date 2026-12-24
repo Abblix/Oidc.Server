@@ -6,9 +6,12 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Abblix.SharedSignals.Transmitter;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using StackExchange.Redis;
 
 namespace Abblix.SharedSignals.Redis;
@@ -38,13 +41,17 @@ namespace Abblix.SharedSignals.Redis;
 /// TLS, authentication, and a database of its own.</para>
 /// <para>Each partition keeps its streams on a hash of its own, named after the transmitter's hash and the partition,
 /// so a transmitter serving tenants reads one tenant's streams without the others'.</para>
+/// <para>A stream is written only when it can be read back. A subject in a format of the host's own can be once
+/// <see cref="SharedSignalsTransmitterOptions.SubjectConverter"/> holds the converter that knows the format; without
+/// it the write is refused with an <see cref="InvalidOperationException"/>, and the stream stays as it was
+/// stored.</para>
 /// </remarks>
 /// <param name="connection">The Redis connection; opening and configuring it is the host's.</param>
 /// <param name="options">The transmitter's options, whose issuer the key is scoped by. It is the configured issuer
 /// rather than the one a request is answered as, so a deployment answering as many issuers keeps its streams under
 /// one name, each tenant's on the partition it is handed where the deployment hands its tenants partitions, and a
 /// tenant moving to another issuer keeps its streams.</param>
-public sealed class RedisStreamStore(IConnectionMultiplexer connection, SharedSignalsTransmitterOptions options)
+public sealed partial class RedisStreamStore(IConnectionMultiplexer connection, SharedSignalsTransmitterOptions options)
     : IPartitionedStreamStore
 {
     /// <summary>
@@ -53,11 +60,28 @@ public sealed class RedisStreamStore(IConnectionMultiplexer connection, SharedSi
     private RedisStreamStore(
         IConnectionMultiplexer connection,
         SharedSignalsTransmitterOptions options,
-        string partition)
+        string partition,
+        RedisStreamStore whole)
         : this(connection, options)
     {
         _partition = partition;
+        _serializerOptions = whole._serializerOptions;
+        _logger = whole._logger;
     }
+
+    /// <summary>
+    /// The store a registration builds, which writes to the application's log.
+    /// </summary>
+    internal RedisStreamStore(
+        ILogger logger,
+        IConnectionMultiplexer connection,
+        SharedSignalsTransmitterOptions options)
+        : this(connection, options)
+    {
+        _logger = logger;
+    }
+
+    private readonly ILogger _logger = NullLogger.Instance;
 
     /// <summary>
     /// The partition whose streams this store holds, or null for the transmitter's own hash.
@@ -70,10 +94,14 @@ public sealed class RedisStreamStore(IConnectionMultiplexer connection, SharedSi
     /// every stored registration: <see cref="StreamSubjectsMode.All"/> would read back as
     /// <see cref="StreamSubjectsMode.None"/>, and a stream covering everyone would cover nobody.
     /// </summary>
-    private static readonly JsonSerializerOptions SerializerOptions = new()
+    private static readonly JsonSerializerOptions BuiltInFormats = new()
     {
         Converters = { new JsonStringEnumConverter() },
     };
+
+    private readonly JsonSerializerOptions _serializerOptions = options.SubjectConverter is { } subjects
+        ? new JsonSerializerOptions(BuiltInFormats) { Converters = { subjects } }
+        : BuiltInFormats;
 
     private RedisKey HashKey
         => _partition is null ? TransmitterKey : $"{TransmitterKey}:{Uri.EscapeDataString(_partition)}";
@@ -88,7 +116,7 @@ public sealed class RedisStreamStore(IConnectionMultiplexer connection, SharedSi
     public IStreamStore Partition(string partition)
     {
         ArgumentException.ThrowIfNullOrEmpty(partition);
-        return new RedisStreamStore(connection, options, partition);
+        return new RedisStreamStore(connection, options, partition, this);
     }
 
     /// <summary>
@@ -137,8 +165,7 @@ public sealed class RedisStreamStore(IConnectionMultiplexer connection, SharedSi
         return await _database.HashSetAsync(
             HashKey,
             FieldOf(stream.ReceiverId, stream.StreamId),
-            JsonSerializer.SerializeToUtf8Bytes(
-                stream with { Version = Guid.NewGuid().ToString("N") }, SerializerOptions),
+            Serialize(stream),
             When.NotExists);
     }
 
@@ -175,8 +202,10 @@ public sealed class RedisStreamStore(IConnectionMultiplexer connection, SharedSi
         var streams = new List<StreamState>(entries.Length);
         foreach (var entry in entries)
         {
-            if (TryDeserialize(entry.Value, out var stream))
+            if (TryDeserialize(entry.Value, out var stream, out var failure))
                 streams.Add(stream);
+            else
+                LogStreamNotRead(failure, entry.Name.ToString(), HashKey.ToString());
         }
 
         return streams;
@@ -209,8 +238,7 @@ public sealed class RedisStreamStore(IConnectionMultiplexer connection, SharedSi
             """,
             [HashKey],
             [FieldOf(stream.ReceiverId, stream.StreamId),
-             (RedisValue)JsonSerializer.SerializeToUtf8Bytes(
-                 stream with { Version = Guid.NewGuid().ToString("N") }, SerializerOptions),
+             (RedisValue)Serialize(stream),
              (RedisValue)needle,
              (RedisValue)mustBeFound]);
 
@@ -225,24 +253,48 @@ public sealed class RedisStreamStore(IConnectionMultiplexer connection, SharedSi
         return await _database.HashDeleteAsync(HashKey, FieldOf(receiverId, streamId));
     }
 
-    private static StreamState Deserialize(RedisValue stored, RedisValue field)
-        => TryDeserialize(stored, out var stream)
+    /// <summary>
+    /// The document a stream is stored as, carrying a version of its own.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The store could not read the document back.</exception>
+    private byte[] Serialize(StreamState stream)
+    {
+        var document = JsonSerializer.SerializeToUtf8Bytes(
+            stream with { Version = Guid.NewGuid().ToString("N") }, _serializerOptions);
+
+        // An unreadable document would cost the receiver the whole stream, not just the subject that made it so.
+        return TryDeserialize(document, out _, out var failure)
+            ? document
+            : throw new InvalidOperationException(
+                $"The stream was not written to Redis, because it could not be read back. {OwnFormats}", failure);
+    }
+
+    private StreamState Deserialize(RedisValue stored, RedisValue field)
+        => TryDeserialize(stored, out var stream, out var failure)
             ? stream
             : throw new InvalidOperationException(
-                $"The stored stream registration '{field}' could not be read.");
+                $"The stored stream registration '{field}' could not be read. {OwnFormats}", failure);
 
-    private static bool TryDeserialize(RedisValue stored, out StreamState stream)
+    private const string OwnFormats =
+        "A subject in a format of the host's own is read with the converter set in "
+        + $"{nameof(SharedSignalsTransmitterOptions)}.{nameof(SharedSignalsTransmitterOptions.SubjectConverter)}.";
+
+    private bool TryDeserialize(
+        RedisValue stored,
+        [NotNullWhen(true)] out StreamState? stream,
+        out JsonException? failure)
     {
+        failure = null;
         try
         {
-            var read = JsonSerializer.Deserialize<StreamState>((byte[]?)stored, SerializerOptions);
-            stream = read!;
-            return read is not null;
+            stream = JsonSerializer.Deserialize<StreamState>((byte[]?)stored, _serializerOptions);
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            stream = null!;
-            return false;
+            stream = null;
+            failure = exception;
         }
+
+        return stream is not null;
     }
 }
