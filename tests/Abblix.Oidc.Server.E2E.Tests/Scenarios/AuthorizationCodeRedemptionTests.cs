@@ -8,10 +8,19 @@
 
 using System.Net;
 using System.Text.Json.Nodes;
+using Abblix.DependencyInjection;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.Endpoints.Token.Grants;
+using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Model;
+using Abblix.Utils;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Xunit;
 using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
 
@@ -19,8 +28,8 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 /// <summary>
 /// An authorization code is spent only once tokens are issued for it: a request refused for a scope outside its grant
-/// leaves the code for the corrected request, a code tokens were issued for is refused the next time, and of requests
-/// redeeming one code at once exactly one is issued tokens.
+/// or for another redirect URI leaves the code for the corrected request, a code tokens were issued for is refused the
+/// next time, and of requests redeeming one code at once exactly one is issued tokens.
 /// </summary>
 public class AuthorizationCodeRedemptionTests(TestFactory factory) : TestBase(factory)
 {
@@ -29,7 +38,7 @@ public class AuthorizationCodeRedemptionTests(TestFactory factory) : TestBase(fa
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
-        var redeem = await AuthorizeAsync(client, discovery);
+        var redeem = await ObtainCodeAsync(client, discovery);
 
         using var refused = await FormPostHelpers.PostFormAsync(
             client, discovery.TokenEndpoint, [.. redeem, new(TokenRequest.Parameters.Scope, Scopes.Email)]);
@@ -42,13 +51,58 @@ public class AuthorizationCodeRedemptionTests(TestFactory factory) : TestBase(fa
         await AssertRefusedAsync(reused, ErrorCodes.InvalidGrant);
     }
 
+    // RFC 6749 section 4.1.3; compared for a host's own handler of the grant as for the library's
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_code_refused_another_redirect_uri_is_redeemed_by_the_corrected_request(bool hostsOwnHandler)
+    {
+        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            if (hostsOwnHandler)
+                services.Decorate<IAuthorizationGrantHandler, HostCodeHandler>();
+        }));
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
+        var discovery = await FetchDiscoveryAsync(client);
+        var redeem = await ObtainCodeAsync(client, discovery);
+
+        using var refused = await FormPostHelpers.PostFormAsync(
+            client,
+            discovery.TokenEndpoint,
+            [
+                .. redeem.Where(parameter => parameter.Key != TokenRequest.Parameters.RedirectUri),
+                new(TokenRequest.Parameters.RedirectUri, "https://client.example.com/another"),
+            ]);
+        await AssertRefusedAsync(refused, ErrorCodes.InvalidGrant);
+
+        using var granted = await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, redeem);
+        Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
+    }
+
+    // Reads the code itself and compares no redirect_uri
+    private sealed class HostCodeHandler(IAuthorizationGrantHandler others, IAuthorizationCodeService codes)
+        : IAuthorizationGrantHandler
+    {
+        public IEnumerable<string> GrantTypesSupported => others.GrantTypesSupported;
+
+        public Task<Result<AuthorizedGrant, OidcError>> AuthorizeAsync(
+            TokenRequest request, ClientInfo clientInfo, CancellationToken cancellationToken)
+            => request is { GrantType: GrantTypes.AuthorizationCode, Code: { } code }
+                ? codes.AuthorizeByCodeAsync(code)
+                : others.AuthorizeAsync(request, clientInfo, cancellationToken);
+    }
+
     [Fact]
     public async Task A_code_redeemed_by_concurrent_requests_is_redeemed_once()
     {
         const int requests = 8;
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
-        var redeem = await AuthorizeAsync(client, discovery);
+        var redeem = await ObtainCodeAsync(client, discovery);
 
         var responses = await Task.WhenAll(Enumerable.Range(0, requests)
             .Select(_ => FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, redeem)));
@@ -68,7 +122,7 @@ public class AuthorizationCodeRedemptionTests(TestFactory factory) : TestBase(fa
     /// <summary>
     /// Authorizes the openid scope alone and returns the form redeeming the code.
     /// </summary>
-    private static async Task<KeyValuePair<string, string>[]> AuthorizeAsync(HttpClient client, Model.DiscoveryDocument discovery)
+    private static async Task<KeyValuePair<string, string>[]> ObtainCodeAsync(HttpClient client, Model.DiscoveryDocument discovery)
     {
         var (verifier, challenge) = GeneratePkcePair();
         var code = await AuthorizeAndExtractCodeAsync(client, discovery, new Dictionary<string, string>

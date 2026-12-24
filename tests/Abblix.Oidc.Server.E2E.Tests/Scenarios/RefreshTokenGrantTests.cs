@@ -91,6 +91,26 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         await AssertRefusedAsync(ErrorCodes.InvalidGrant, await RefreshAsync(client, discovery, refreshToken));
     }
 
+    // RFC 6749 section 6 lists no redirect_uri for this grant, and section 3.2 has an unrecognized parameter ignored
+    [Fact]
+    public async Task A_redirect_uri_on_a_refresh_is_ignored()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+
+        using var response = await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
+            [TokenRequest.Parameters.RefreshToken] = RefreshTokenOf(tokens),
+            [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     /// <summary>
     /// RFC 9700 section 4.14.2: presenting a superseded refresh token ends its grant, for the token issued last too,
     /// which lives past the superseded one.

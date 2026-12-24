@@ -341,6 +341,62 @@ public class AuthorizationGrantValidatorTests
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
     }
 
+    // RFC 6749 section 3.2 has the server "ignore unrecognized request parameters", and section 4.1.3 defines this one
+    // for an authorization code
+    [Theory]
+    [InlineData(GrantTypes.TokenExchange)]
+    [InlineData(GrantTypes.RefreshToken)]
+    [InlineData(GrantTypes.ClientCredentials)]
+    [InlineData(GrantTypes.Password)]
+    [InlineData(GrantTypes.JwtBearer)]
+    [InlineData(GrantTypes.DeviceAuthorization)]
+    [InlineData(GrantTypes.Ciba)]
+    [InlineData(HostsGrantType)]
+    public async Task ARedirectUriForAGrantWithoutOne_IsIgnored(string grantType)
+    {
+        var context = CreateContext(grantType, redirectUri: new Uri("https://client.example.com/callback"));
+        var authorizedGrant = CreateAuthorizedGrant(redirectUri: null);
+        SetupGrant(authorizedGrant);
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Null(error);
+        Assert.Same(authorizedGrant, context.AuthorizedGrant);
+    }
+
+    // The grant decides, so a host's own grant type redeeming a code is held to the URI too
+    [Theory]
+    [InlineData(GrantTypes.AuthorizationCode, "https://client.example.com/another")]
+    [InlineData(GrantTypes.AuthorizationCode, null)]
+    [InlineData("Authorization_Code", "https://client.example.com/another")]
+    [InlineData(HostsGrantType, "https://client.example.com/another")]
+    public async Task AGrantWithARedirectUri_IsRedeemedOnlyWithIt(string grantType, string? sent)
+    {
+        var context = CreateContext(grantType, redirectUri: sent is null ? null : new Uri(sent));
+        SetupGrant(CreateAuthorizedGrant(new Uri("https://client.example.com/callback")));
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorCodes.InvalidGrant, error?.Error);
+    }
+
+    [Fact]
+    public async Task ACodeWithoutARedirectUri_IsRefusedOne()
+    {
+        var context = CreateContext(redirectUri: new Uri("https://client.example.com/callback"));
+        SetupGrant(CreateAuthorizedGrant(redirectUri: null));
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorCodes.InvalidGrant, error?.Error);
+    }
+
+    private const string HostsGrantType = "urn:example:params:oauth:grant-type:hosts-own";
+
+    private void SetupGrant(AuthorizedGrant grant) => _grantHandler
+        .Setup(h => h.AuthorizeAsync(It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync((Result<AuthorizedGrant, OidcError>)grant);
+
     // A pairwise client is given an end user's identifier only through a URI or a key within its sector, so a grant that
     // names one and has neither is closed to it before the grant handler consumes anything
     [Theory]
