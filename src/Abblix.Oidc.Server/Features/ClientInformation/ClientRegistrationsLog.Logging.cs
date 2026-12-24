@@ -24,7 +24,7 @@ internal sealed partial class ClientRegistrationsLog
         ClientTrust Trust,
         Sanitized[] GrantTypes,
         Sanitized[]? Scope,
-        Uri[]? Resources);
+        Sanitized[]? Resources);
 
     [LoggerMessage(
         EventId = LogEvents.ClientInformation.ClientRegistrationsLog.ClientUpdated,
@@ -37,7 +37,7 @@ internal sealed partial class ClientRegistrationsLog
         ClientTrust Trust,
         Sanitized[] GrantTypes,
         Sanitized[]? Scope,
-        Uri[]? Resources);
+        Sanitized[]? Resources);
 
     [LoggerMessage(
         EventId = LogEvents.ClientInformation.ClientRegistrationsLog.ClientRemoved,

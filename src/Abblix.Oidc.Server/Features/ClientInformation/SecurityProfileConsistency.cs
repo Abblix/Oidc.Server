@@ -13,6 +13,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Endpoints.Token;
 using Abblix.Oidc.Server.Features.Tokens.Formatters;
+using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Features.ClientInformation;
 
@@ -414,7 +415,7 @@ public static class SecurityProfileConsistency
     /// <param name="requirements">The control bundle the client is held to, floor included.</param>
     public static IReadOnlyList<string> FindJwksUriViolations(Uri? jwksUri, SecurityProfileRequirements requirements)
         => requirements.RequireHttpsJwksUri && jwksUri is { } uri && uri is not { IsAbsoluteUri: true, Scheme: "https" }
-            ? [$"the client's security profile requires a jwks_uri served over TLS, but {uri} is not"]
+            ? [$"the client's security profile requires a jwks_uri served over TLS, but {Sanitized.Value(uri)} is not"]
             : [];
 
     /// <summary>

@@ -56,5 +56,5 @@ partial class ClientIdMetadataDocumentClients
         Sanitized ClientId,
         Sanitized[] GrantTypes,
         Sanitized[]? Scope,
-        Uri[]? Resources);
+        Sanitized[]? Resources);
 }

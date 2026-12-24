@@ -34,7 +34,7 @@ internal sealed partial class ClientRegistrationsLog(ILogger logger)
             client.Trust,
             Sanitized.Values(client.EffectiveGrantTypes),
             Sanitized.Values(client.AllowedScopes),
-            client.AllowedResources);
+            Sanitized.Values(client.AllowedResources));
 
     /// <summary>
     /// Records a registration replaced at the client configuration endpoint, as it now stands.
@@ -46,7 +46,7 @@ internal sealed partial class ClientRegistrationsLog(ILogger logger)
             client.Trust,
             Sanitized.Values(client.EffectiveGrantTypes),
             Sanitized.Values(client.AllowedScopes),
-            client.AllowedResources);
+            Sanitized.Values(client.AllowedResources));
 
     /// <summary>
     /// Records a registration removed at the client configuration endpoint.

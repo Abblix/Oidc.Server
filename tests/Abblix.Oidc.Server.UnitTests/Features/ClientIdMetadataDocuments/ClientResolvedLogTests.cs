@@ -72,7 +72,10 @@ public sealed class ClientResolvedLogTests : IDisposable
     {
         var document = new HeldMetadataDocument(Document, DateTimeOffset.UnixEpoch);
         var clients = CreateClients();
-        var first = new ClientInfo(ClientId);
+        var first = new ClientInfo(ClientId)
+        {
+            AllowedResources = [new Uri("https://api.example.com#\r\nsecond line")],
+        };
 
         Assert.Same(first, clients.Keep(Tenant, document, first));
         Assert.Same(first, clients.Keep(Tenant, document, new ClientInfo(ClientId)));
@@ -84,6 +87,8 @@ public sealed class ClientResolvedLogTests : IDisposable
         Assert.Equal(
             first.EffectiveGrantTypes,
             Assert.IsType<Sanitized[]>(record.Value("GrantTypes")).Select(value => value.ToString()));
+        Assert.Contains("second line", Assert.Single(Assert.IsType<Sanitized[]>(record.Value("Resources"))).ToString());
+        Assert.DoesNotContain(record.Message, char.IsControl);
     }
 
     [Fact]
