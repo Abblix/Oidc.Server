@@ -65,6 +65,12 @@ public class AuthorizationCodeReusePreventingDecoratorTests
         return new ValidTokenRequest(model, grant, new ClientInfo("client-1"), [], []);
     }
 
+    private static TokenIssued IssuedTokens() => new(
+        new EncodedJsonWebToken(new JsonWebToken(), "access_token_jwt"),
+        TokenTypes.Bearer,
+        TimeSpan.FromHours(1),
+        TokenTypeIdentifiers.AccessToken);
+
     private static AuthorizedGrant CreateGrant(TokenInfo[]? issuedTokens = null, string? grantId = null)
         => new(
             new AuthSession("subject", "session-1", DateTimeOffset.UnixEpoch, "idp"),
@@ -75,15 +81,16 @@ public class AuthorizationCodeReusePreventingDecoratorTests
         };
 
     /// <summary>
-    /// When the code does not come back, the decorator rejects with invalid_grant and never invokes the
-    /// inner processor, so no second set of tokens is issued. What this row pins is that outcome, not a
-    /// reason for it: the claim answers only when this caller ran the protocol to the end with its own
-    /// claim still in the store, and everything short of that arrives the same way.
+    /// When the code does not come back to the claim made once tokens are issued, the decorator rejects with
+    /// invalid_grant and hands over none of them, so no second set of tokens reaches a client. What this row pins is
+    /// that outcome, not a reason for it: the claim answers only when this caller ran the protocol to the end with its
+    /// own claim still in the store, and everything short of that arrives the same way.
     /// </summary>
     [Fact]
-    public async Task UnclaimableCode_IsRejected_WithoutIssuingTokens()
+    public async Task UnclaimableCode_IsRejected_WithoutHandingOverTokens()
     {
         // Arrange
+        _inner.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>())).ReturnsAsync(IssuedTokens());
         _codeService
             .Setup(s => s.RemoveAuthorizationCodeAsync(Code))
             .ReturnsAsync(new OidcError(ErrorCodes.InvalidGrant, "Authorization code is invalid"));
@@ -94,12 +101,12 @@ public class AuthorizationCodeReusePreventingDecoratorTests
         // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
-        _inner.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Never);
     }
 
     /// <summary>
-    /// When the code already carries issued tokens, whether the request read them with the code or a redemption
-    /// recorded them since, the decorator revokes every one by jti and rejects, without issuing new tokens.
+    /// When the code already carries issued tokens, the decorator revokes every one by jti and rejects: without issuing
+    /// new tokens where the request read them with the code, and without handing over the issued ones where a redemption
+    /// recorded them since.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -107,6 +114,7 @@ public class AuthorizationCodeReusePreventingDecoratorTests
     public async Task ReusedCode_RevokesPreviouslyIssuedTokens_AndRejects(bool readWithTheCode)
     {
         // Arrange
+        _inner.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>())).ReturnsAsync(IssuedTokens());
         var expiresAt = Now.AddHours(1);
         var issued = new[] { new TokenInfo("access-jti", expiresAt), new TokenInfo("refresh-jti", expiresAt) };
         _codeService.Setup(s => s.RemoveAuthorizationCodeAsync(Code)).ReturnsAsync(CreateGrant(issued));
@@ -122,7 +130,8 @@ public class AuthorizationCodeReusePreventingDecoratorTests
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
         _tokenRegistry.Verify(r => r.SetStatusAsync("access-jti", JsonWebTokenStatus.Revoked, expiresAt), Times.Once);
         _tokenRegistry.Verify(r => r.SetStatusAsync("refresh-jti", JsonWebTokenStatus.Revoked, expiresAt), Times.Once);
-        _inner.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Never);
+        _inner.Verify(
+            p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), readWithTheCode ? Times.Never() : Times.Once());
     }
 
     // RFC 6749 section 4.1.2, RFC 9700 section 4.2.4: a replayed code revokes the refresh token family it
@@ -133,6 +142,7 @@ public class AuthorizationCodeReusePreventingDecoratorTests
         var expiresAt = Now.AddMinutes(10);
         var issued = new[] { new TokenInfo("access-jti", expiresAt), new TokenInfo("refresh-jti", expiresAt) };
         var request = CreateRequest(CreateGrant());
+        _inner.Setup(p => p.ProcessAsync(request)).ReturnsAsync(IssuedTokens());
         var familyRevokedUntil =
             Now + request.ClientInfo.RefreshToken.AbsoluteExpiresIn + request.ClientInfo.AccessTokenExpiresIn;
         _codeService
@@ -158,6 +168,7 @@ public class AuthorizationCodeReusePreventingDecoratorTests
     public async Task ReusedCode_OfAGrantThatFoundedAFamily_RevokesItUntilItsLongestLivedTokenExpires()
     {
         var request = CreateRequest(CreateGrant());
+        _inner.Setup(p => p.ProcessAsync(request)).ReturnsAsync(IssuedTokens());
         var familyCeiling =
             Now + request.ClientInfo.RefreshToken.AbsoluteExpiresIn + request.ClientInfo.AccessTokenExpiresIn;
         var longestLived = familyCeiling.AddHours(1);
@@ -247,24 +258,23 @@ public class AuthorizationCodeReusePreventingDecoratorTests
     }
 
     /// <summary>
-    /// When the claim succeeds and the grant has no prior tokens, the decorator delegates to the
-    /// inner processor (the winning redemption proceeds).
+    /// A request the inner processor refuses, for a resource outside its grant or a scope narrowed to none, leaves the
+    /// code unclaimed, so the corrected request redeems it.
     /// </summary>
     [Fact]
-    public async Task FreshClaim_DelegatesToInnerProcessor()
+    public async Task ARefusalOfTheProcessor_LeavesTheCodeUnclaimed()
     {
         // Arrange
-        _codeService.Setup(s => s.RemoveAuthorizationCodeAsync(Code)).ReturnsAsync(CreateGrant());
         var innerError = new OidcError(ErrorCodes.InvalidGrant, "inner-marker");
         _inner.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>())).ReturnsAsync(innerError);
 
         // Act
         var result = await _decorator.ProcessAsync(CreateRequest(CreateGrant()));
 
-        // Assert: the inner processor was invoked (its result flowed through unchanged).
+        // Assert: the inner processor's refusal flowed through unchanged, and the strict code service saw no claim
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal("inner-marker", error.ErrorDescription);
-        _inner.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Once);
+        _codeService.Verify(s => s.RemoveAuthorizationCodeAsync(Code), Times.Never);
     }
 
     /// <summary>

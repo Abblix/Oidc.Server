@@ -22,6 +22,12 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 /// to issue based on the request's scope and authorization, and generating a token response that conforms to
 /// the protocol specifications. While the typical response includes an Access Token and, in the case of OpenID Connect,
 /// an ID Token, the exact contents of the response may vary based on the request parameters and server policies.
+/// <para>
+/// An authorization code, a device code or a backchannel authentication request is spent by the decorators around the
+/// registered processor once it has issued tokens, so of requests redeeming one at once each may reach the processor
+/// and only one is answered with what it issued. A processor registered in place of this one after the server's
+/// services has none of these decorators around it.
+/// </para>
 /// </remarks>
 public interface ITokenRequestProcessor
 {

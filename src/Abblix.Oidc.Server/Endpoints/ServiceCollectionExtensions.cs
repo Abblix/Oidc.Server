@@ -259,6 +259,7 @@ public static class ServiceCollectionExtensions
          services.TryAddSingleton<GrantRevocation>();
          services.TryAddScoped<ITokenRequestProcessor, TokenRequestProcessor>();
          services.Decorate<ITokenRequestProcessor, AuthorizationCodeReusePreventingDecorator>();
+         services.Decorate<ITokenRequestProcessor, SingleUseRedemptionDecorator>();
 
          return services;
     }
@@ -279,14 +280,16 @@ public static class ServiceCollectionExtensions
         // - ClientValidator must also precede the scope validators: they enforce the client's registered scope
         //   set and therefore read ClientInfo, which ClientValidator populates.
         // - AuthorizationGrantValidator must precede RevokedSessionValidator, which reads the AuthSession
-        //   the former resolves. It also has to stay in validation rather than move into the processor:
-        //   the authorization code is spent by a decorator around the processor, so a refusal there would
-        //   burn a code the request never earned.
+        //   the former resolves.
         // - ScopeValidator judges a grant the request itself authorizes before AuthorizationGrantValidator builds it,
         //   so a refusal spends nothing its handler consumes, a JWT bearer assertion's jti included.
         // - GrantNarrowingValidator and GrantedScopeValidator read the grant the token is built from, so they follow
         //   AuthorizationGrantValidator. GrantNarrowingValidator comes first, so a resource outside the grant is
         //   refused as not granted before a scope only that resource declares is judged unavailable.
+        // - Nothing here spends an authorization code, a device code or a backchannel authentication request: they
+        //   are spent by the decorators around the processor once it has issued tokens
+        //   (AuthorizationCodeReusePreventingDecorator, SingleUseRedemptionDecorator), so a refusal of any validator
+        //   here, or of the processor, leaves them for the corrected request.
         services.TryAddEnumerable([
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.ResourceValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.ClientValidator>(),
