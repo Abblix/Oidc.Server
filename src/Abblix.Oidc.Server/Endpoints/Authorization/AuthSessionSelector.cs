@@ -192,16 +192,17 @@ internal sealed class AuthSessionSelector(
 
 		foreach (var prompt in SessionPrompts)
 		{
-			// Creating an account chooses it, so the sessions signed in since come first without a selection asked
-			var asked = PromptPages.Asks(model, prompt);
-			if (!asked && (prompt != Prompts.SelectAccount || !PromptPages.Asks(model, Prompts.Create)))
+			// The sessions signed in since the registration page were chosen there; one held before is for the end user to
+			// pick, whether or not the request asks for a selection
+			var chosenByCreation = prompt == Prompts.SelectAccount && PromptPages.Asks(model, Prompts.Create);
+			if (!PromptPages.Asks(model, prompt) && !(chosenByCreation && authSessions.Count > 0))
 				continue;
 
 			var answering = authSessions.FindAll(session => Answers(model, prompt, session));
-			if (answering.Count > 0)
-				authSessions = answering;
-			else if (asked)
+			if (answering.Count == 0)
 				return (prompt, authSessions);
+
+			authSessions = answering;
 		}
 
 		return (null, authSessions);

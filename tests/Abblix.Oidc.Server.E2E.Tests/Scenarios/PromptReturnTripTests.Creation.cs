@@ -201,6 +201,48 @@ public partial class PromptReturnTripTests
         Assert.Equal("first", await SubjectOfCodeAsync(client, discovery, code, verifier));
     }
 
+    [Fact]
+    public async Task PromptCreate_ReturningFromTheLoginPageWithoutTheLevel_AsksWhetherAnEarlierAccountGoesOn()
+    {
+        const string level = "urn:example:loa:2";
+        var (client, endUser, _, host) = StartHoldingSessions();
+        using var _ = host;
+        endUser.SignIn("held", authenticate: true, level);
+        var discovery = await FetchDiscoveryAsync(client);
+        var parameters = AuthorizeParameters(Prompts.Create, out var verifier);
+        parameters[AuthorizationRequest.Parameters.AcrValues] = level;
+        var sentTo = await RedirectOf(client, QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters));
+
+        var code = await WalkPagesAsync(
+            client, discovery, TestConstants.ConfidentialClientId, sentTo, returnWithoutAnswerFirst: false,
+            (RegistrationPath, () => endUser.SignIn("created", authenticate: true)),
+            (LoginPath, () => { }),
+            (AccountSelectionPath, () => endUser.SignIn("held", authenticate: false)));
+
+        Assert.Equal("held", await SubjectOfCodeAsync(client, discovery, code, verifier));
+    }
+
+    [Fact]
+    public async Task PromptCreateConsent_TheNewAccountSignedOutOnTheConsentPage_AsksWhetherAnEarlierOneGoesOn()
+    {
+        var (client, endUser, consents, host) = StartHoldingSessions();
+        using var _ = host;
+        endUser.SignIn("held", authenticate: true);
+        var discovery = await FetchDiscoveryAsync(client);
+        var sentTo = await RedirectOf(client, QueryHelpers.BuildUri(
+            discovery.AuthorizationEndpoint,
+            AuthorizeParameters($"{Prompts.Create} {Prompts.Consent}", out var verifier)));
+
+        var code = await WalkPagesAsync(
+            client, discovery, sentTo,
+            (RegistrationPath, () => endUser.SignIn("created", authenticate: true)),
+            (ConsentPath, () => endUser.SignOut("created")),
+            (AccountSelectionPath, () => endUser.SignIn("held", authenticate: false)),
+            (ConsentPath, consents.Give));
+
+        Assert.Equal("held", await SubjectOfCodeAsync(client, discovery, code, verifier));
+    }
+
     private static async Task<string> SubjectOfCodeAsync(
         HttpClient client, DiscoveryDocument discovery, Uri location, string verifier)
         => DecodeJwtPayload(await IdTokenOfCodeAsync(client, discovery, location, verifier))
@@ -227,12 +269,16 @@ public partial class PromptReturnTripTests
 
         public Task SignOutAsync() => Task.CompletedTask;
 
-        public void SignIn(string subject, bool authenticate)
+        public void SignOut(string subject) => _sessions.Remove(subject);
+
+        public void SignIn(string subject, bool authenticate, string? level = null)
         {
             // Moments are compared to the second, so every sign-in gets seconds of its own
             clock.Advance(TimeSpan.FromSeconds(2));
             var now = clock.GetUtcNow();
-            var session = authenticate ? new AuthSession(subject, subject, now, "local") : _sessions[subject];
+            var session = authenticate
+                ? new AuthSession(subject, subject, now, "local") { AuthContextClassRef = level }
+                : _sessions[subject];
             _sessions[subject] = session with { SignedInAt = now };
             clock.Advance(TimeSpan.FromSeconds(2));
         }

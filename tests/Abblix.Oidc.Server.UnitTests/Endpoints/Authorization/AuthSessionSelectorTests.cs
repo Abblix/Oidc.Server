@@ -524,18 +524,25 @@ public class AuthSessionSelectorTests
         Assert.Equal(prompted[Prompts.Create], prompted[Prompts.SelectAccount]);
     }
 
-    // Without create such a session answers at once; the end user came back from the login page without another.
+    // Without create such a session answers at once; beside create it goes on only when the end user picks it.
     [Fact]
-    public async Task AnEarlierSession_AnswersOnceTheLoginPageAfterACreationGaveNoOther()
+    public async Task AnEarlierSession_IsOfferedOnceTheLoginPageAfterACreationGaveNoOther()
     {
         var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultAcrValues = ["strong"] };
         var held = Session("held", Now.AddHours(-1), Now.AddHours(-1)) with { AuthContextClassRef = "strong" };
         var created = Session("created", PageShownAt.AddSeconds(-10), PageShownAt.AddSeconds(-10));
 
-        var result = await SelectAsync(
+        var first = await SelectAsync(
             [Prompts.Create], LoginPageAfterACreation(Prompts.Create), null, client, held, created);
 
-        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.True(first.TryGetFailure(out var response), $"the request was answered with {first}");
+        var selection = Assert.IsType<AccountSelectionRequired>(response);
+        Assert.Equal(held.SessionId, Assert.Single(selection.Users).SessionId);
+
+        var picked = held with { SignedInAt = _clock.GetUtcNow().AddSeconds(10) };
+        var second = await SelectAsync([Prompts.Create], selection.Model.Prompted, null, client, picked, created);
+
+        Assert.True(second.TryGetSuccess(out var session), $"the request was answered with {second}");
         Assert.Equal(held.SessionId, session.SessionId);
     }
 

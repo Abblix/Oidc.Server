@@ -36,8 +36,8 @@ internal static class PromptPages
 
     /// <summary>
     /// The request once account creation is answered. The registration page stands for the login and the selection page
-    /// too, so they are stamped with the moment it was shown, and from then on the request is judged as one without
-    /// creation. A selection the client asked for stays to come when no session passed (<paramref name="chosen"/>).
+    /// too, so they are stamped with the moment it was shown, and from then on those two alone are judged. A selection
+    /// the client asked for stays to come when no session passed (<paramref name="chosen"/>).
     /// </summary>
     public static Model.AuthorizationRequest CreationAnswered(Model.AuthorizationRequest model, bool chosen)
     {
