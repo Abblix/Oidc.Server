@@ -104,6 +104,24 @@ public class BackChannelLogoutTokenSenderTests
         });
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    public async Task SendBackChannelLogoutAsync_RecordsTheRegisteredAddressOnOneLine(HttpStatusCode statusCode)
+    {
+        var loggers = new RecordingLoggerFactory();
+        var sender = new BackChannelLogoutTokenSender(
+            loggers.CreateLogger<BackChannelLogoutTokenSender>(), _httpClient);
+        SetupHttpResponse(statusCode);
+        var client = CreateClientInfo(new Uri("https://client.example.com/logout?\r\nsecond line"));
+
+        await Record.ExceptionAsync(() => sender.SendBackChannelLogoutAsync(client, CreateLogoutToken()));
+
+        var records = loggers.Entries.Where(entry => entry.Message.Contains("second line", StringComparison.Ordinal));
+        Assert.Equal(statusCode == HttpStatusCode.OK ? 1 : 2, records.Count());
+        Assert.All(records, entry => Assert.DoesNotContain(entry.Message, char.IsControl));
+    }
+
     [Fact]
     public async Task SendBackChannelLogoutAsync_WithSuccessResponse_ShouldComplete()
     {

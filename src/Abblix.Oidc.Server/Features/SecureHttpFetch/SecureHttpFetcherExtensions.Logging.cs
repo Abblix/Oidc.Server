@@ -17,17 +17,17 @@ partial class SecureHttpFetcherExtensions
 		EventId = LogEvents.HttpFetch.SecureHttpFetcherExtensions.FetchingJwks,
 		Level = LogLevel.Debug,
 		Message = "Fetching JWKS for {EntityType} {EntityId} from {JwksUri}")]
-	private static partial void LogFetchingJwks(ILogger logger, string EntityType, string EntityId, Uri JwksUri);
+	private static partial void LogFetchingJwks(ILogger logger, string EntityType, Sanitized EntityId, Sanitized JwksUri);
 
 	[LoggerMessage(
 		EventId = LogEvents.HttpFetch.SecureHttpFetcherExtensions.JwksEmpty,
 		Level = LogLevel.Warning,
 		Message = "JWKS for {EntityType} {EntityId} from {JwksUri} is empty or invalid")]
-	private static partial void LogJwksEmpty(ILogger logger, string EntityType, string EntityId, Uri JwksUri);
+	private static partial void LogJwksEmpty(ILogger logger, string EntityType, Sanitized EntityId, Sanitized JwksUri);
 
 	[LoggerMessage(
 		EventId = LogEvents.HttpFetch.SecureHttpFetcherExtensions.JwksFetchFailed,
 		Level = LogLevel.Error,
 		Message = "Failed to fetch JWKS for {EntityType} {EntityId} from {JwksUri}: {Error}")]
-	private static partial void LogJwksFetchFailed(ILogger logger, string EntityType, string EntityId, Uri JwksUri, Sanitized Error);
+	private static partial void LogJwksFetchFailed(ILogger logger, string EntityType, Sanitized EntityId, Sanitized JwksUri, Sanitized Error);
 }
