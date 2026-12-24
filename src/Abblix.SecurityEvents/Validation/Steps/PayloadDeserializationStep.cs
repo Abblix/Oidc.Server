@@ -7,6 +7,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Abblix.Jwt;
 using Abblix.SecurityEvents.Events;
 
 namespace Abblix.SecurityEvents.Validation.Steps;
@@ -46,6 +47,14 @@ public sealed class PayloadDeserializationStep(EventTypeRegistry registry) : ISe
 
         foreach (var (eventType, payload) in events.Json)
         {
+            if (eventType.Length == 0)
+            {
+                error = new SecurityEventTokenValidationError(
+                    SecurityEventTokenErrorCode.MalformedToken,
+                    $"The '{IanaClaimTypes.Events}' claim holds an event without a name.");
+                break;
+            }
+
             if (payload is not JsonObject payloadObject)
             {
                 error = new SecurityEventTokenValidationError(

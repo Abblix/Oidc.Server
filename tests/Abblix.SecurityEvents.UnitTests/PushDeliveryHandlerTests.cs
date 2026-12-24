@@ -208,6 +208,31 @@ public class PushDeliveryHandlerTests
         Assert.Empty(sink.Consumed);
     }
 
+    // The profile is the host's own, without the freshness step; the bound is a day before the last instant.
+    [Theory]
+    [InlineData(253402300799L, 1, false)]
+    [InlineData(253401955199L, 3, true)]
+    [InlineData(253401955200L, 3, false)]
+    public async Task AnIssueTimeNoReservationCanOutlast_IsRefused_BeforeTheSink(
+        long issuedAt, int retentionDays, bool accepted)
+    {
+        var token = BuildToken();
+        token.Token.Payload.Json[Abblix.Jwt.JwtClaimTypes.IssuedAt] = issuedAt;
+        var sink = new RecordingSink();
+        var handler = new PushDeliveryHandler(
+            new StubValidator(error: null, token: token),
+            new SecurityEventTokenValidationOptions { ReplayRetention = TimeSpan.FromDays(retentionDays) },
+            sink,
+            new FakeReplayCache());
+
+        var result = await handler.HandleAsync(
+            SetMediaType, "a.b.c", TestContext.Current.CancellationToken);
+
+        Assert.Equal(accepted ? HttpStatusCode.Accepted : HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.Equal(accepted ? null : DeliveryErrorCodes.InvalidRequest, result.Error?.Error);
+        Assert.Equal(accepted ? 1 : 0, sink.Consumed.Count);
+    }
+
     // RFC 8935 Section 2 lets a transmitter redeliver regardless of earlier responses, and the sink's own contract
     // requires it to be idempotent.
     [Fact]
