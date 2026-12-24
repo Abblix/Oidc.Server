@@ -546,6 +546,17 @@ public record OidcOptions
 	public bool RevokeSessionTokensOnLogout { get; set; }
 
 	/// <summary>
+	/// Whether the end user's answer to the logout confirmation is taken only from a <c>POST</c>.
+	/// </summary>
+	/// <remarks>
+	/// Off, so <c>confirmed=true</c> ends the session whichever method carries it, a link or a redirect included.
+	/// On, a <c>GET</c> carrying it does not count as the answer, so the host's confirmation page has to submit
+	/// a form. Where the authentication cookie is <c>SameSite=Lax</c> or <c>Strict</c>, that form can
+	/// then only be one of the host's own site.
+	/// </remarks>
+	public bool RequirePostForLogoutConfirmation { get; set; }
+
+	/// <summary>
 	/// Configuration options for JWT Bearer grant type (RFC 7523).
 	/// Defines trusted external identity providers whose JWT assertions can be exchanged for access tokens.
 	/// </summary>

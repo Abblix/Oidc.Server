@@ -130,6 +130,30 @@ public sealed class BindingTests(TestFactory factory) : IClassFixture<TestFactor
         Assert.StartsWith(MinimalApiTestConstants.PostLogoutRedirectUri, response.Headers.Location!.ToString());
     }
 
+    /// <summary>
+    /// The session-management cookie tells clients that someone is signed in, so a logout still to be confirmed
+    /// keeps it.
+    /// </summary>
+    [Theory]
+    [InlineData(false, HttpStatusCode.BadRequest)]
+    [InlineData(true, HttpStatusCode.NoContent)]
+    public async Task Endsession_deletes_the_session_cookie_only_where_the_session_ended(
+        bool confirmed, HttpStatusCode expected)
+    {
+        var client = CreateClient();
+        var discovery = await client.FetchDiscoveryAsync();
+        var query = new Dictionary<string, string>();
+        if (confirmed)
+            query[EndSessionRequest.Parameters.Confirmed] = bool.TrueString;
+
+        var response = await client.GetAsync(
+            OidcFlows.BuildQuery(OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.EndSessionEndpoint), query),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(confirmed, response.Headers.Contains("Set-Cookie"));
+    }
+
     [Fact]
     public async Task Device_authorization_request_returns_device_and_user_codes()
     {
