@@ -879,9 +879,125 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
         var discovery = await FetchDiscoveryAsync(client);
         var metadata = NewClientMetadata("secret-signer");
         metadata[RequestMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretJwt;
+        metadata[RequestMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.ClientCredentials);
         var registered = await RegisterClientAsync(client, discovery, metadata);
 
         AssertEchoed(metadata, await SendBackWhatIsReadAsync(client, registered));
+
+        using var response = await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = GrantTypes.ClientCredentials,
+            [ClientRequest.Parameters.ClientAssertionType] = ClientAssertionTypes.JwtBearer,
+            [ClientRequest.Parameters.ClientAssertion] = await SignWithSecretAsync(registered, discovery),
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private async Task<string> SignWithSecretAsync(JsonObject registered, DiscoveryDocument discovery)
+    {
+        var clientId = registered[ResponseMembers.ClientId]!.GetValue<string>();
+        var now = TimeProvider.System.GetUtcNow();
+        var assertion = new JsonWebToken
+        {
+            Header = { Algorithm = SigningAlgorithms.HS256 },
+            Payload =
+            {
+                Issuer = clientId,
+                Subject = clientId,
+                Audiences = [discovery.Issuer.OriginalString],
+                JwtId = Guid.NewGuid().ToString("N"),
+                IssuedAt = now,
+                ExpiresAt = now.AddMinutes(1),
+            },
+        };
+        var key = new OctetJsonWebKey
+        {
+            Algorithm = SigningAlgorithms.HS256,
+            KeyValue = Encoding.UTF8.GetBytes(registered[ResponseMembers.ClientSecret]!.GetValue<string>()),
+        };
+
+        return await Factory.Services.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(assertion, key);
+    }
+
+    // RFC 7592 section 2.2: an update issues no secret, so the stored one has to serve the method moved to
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.ClientSecretJwt, false)]
+    [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, ClientAuthenticationMethods.ClientSecretBasic, false)]
+    [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, ClientAuthenticationMethods.ClientSecretPost, false)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.ClientSecretBasic, false)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.ClientSecretPost, false)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.ClientSecretJwt, false)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.ClientSecretPost, true)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretJwt, ClientAuthenticationMethods.ClientSecretBasic, true)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.PrivateKeyJwt, true)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.None, true)]
+    public async Task An_update_moves_only_to_a_method_the_stored_secret_serves(string from, string to, bool served)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var registered = await RegisterClientAsync(client, discovery, MetadataOf(from));
+
+        using var response = await UpdateAsync(client, registered, MetadataOf(to));
+
+        await AssertServedAsync(response, served);
+        var stored = await Factory.Services.GetRequiredService<IClientInfoProvider>().TryFindClientAsync(
+            registered[ResponseMembers.ClientId]!.GetValue<string>());
+        Assert.Equal(served ? to : from, stored!.TokenEndpointAuthMethod);
+
+        static JsonObject MetadataOf(string method)
+        {
+            var metadata = NewClientMetadata("mover");
+            metadata[RequestMembers.TokenEndpointAuthMethod] = method;
+            if (method == ClientAuthenticationMethods.PrivateKeyJwt)
+                metadata[RequestMembers.JwksUri] = "https://client.example.com/jwks";
+            return metadata;
+        }
+    }
+
+    // An update changing something else is judged the same: by the form of the stored secret, not by its lifetime
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task An_update_keeping_the_method_needs_a_secret_of_its_form(bool holdsAHash, bool served)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var registered = await RegisterClientAsync(client, discovery, NewClientMetadata("expired-secret"));
+        await RewriteStoredAsync(registered, stored => stored with
+        {
+            ClientSecrets =
+            [
+                new ClientSecret
+                {
+                    Sha512Hash = holdsAHash ? stored.ClientSecrets![0].Sha512Hash : null,
+                    Value = holdsAHash ? null : "the value alone",
+                    ExpiresAt = DateTimeOffset.UnixEpoch,
+                },
+            ],
+        });
+
+        using var response = await UpdateAsync(client, registered, NewClientMetadata("renamed"));
+
+        await AssertServedAsync(response, served);
+    }
+
+    private static async Task<HttpResponseMessage> UpdateAsync(
+        HttpClient client, JsonObject registered, JsonObject metadata)
+    {
+        metadata[RequestMembers.ClientId] = registered[ResponseMembers.ClientId]!.GetValue<string>();
+        var update = Request(
+            HttpMethod.Put,
+            new Uri(registered[ResponseMembers.RegistrationClientUri]!.GetValue<string>(), UriKind.RelativeOrAbsolute),
+            registered[ResponseMembers.RegistrationAccessToken]!.GetValue<string>());
+        update.Content = JsonContent.Create(metadata);
+        return await client.SendAsync(update, TestContext.Current.CancellationToken);
+    }
+
+    private static async Task AssertServedAsync(HttpResponseMessage response, bool served)
+    {
+        Assert.Equal(served ? HttpStatusCode.OK : HttpStatusCode.BadRequest, response.StatusCode);
+        if (!served)
+            Assert.Equal(ErrorCodes.InvalidClientMetadata, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
     }
 
     [Fact]

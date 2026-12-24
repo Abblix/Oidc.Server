@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Model;
 
@@ -70,6 +71,19 @@ public class CredentialsValidator : SyncClientRegistrationContextValidator
                     ErrorCodes.InvalidClientMetadata,
                     "Clients using 'self_signed_tls_client_auth' authentication must provide either TLS metadata fields " +
                     "('tls_client_auth_subject_dn', 'tls_client_auth_san_dns', etc.) or 'jwks'/'jwks_uri' to convey the client certificate.");
+        }
+
+        // RFC 7592 section 2.2 issues no new secret on update, so moving to a method the stored secrets cannot serve
+        // is refused.
+        if (context.Operation == DynamicClientOperation.Update &&
+            !ClientSecretsOptionsValidator.HoldsSecretFor(
+                request.TokenEndpointAuthMethod,
+                (context.StoredClient ?? throw new InvalidOperationException(
+                    $"An update is judged without the {nameof(context.StoredClient)} it replaces")).ClientSecrets))
+        {
+            return ErrorFactory.InvalidClientMetadata(
+                $"The client holds no secret {request.TokenEndpointAuthMethod} can authenticate it with, and an " +
+                "update issues none");
         }
 
         return null;
