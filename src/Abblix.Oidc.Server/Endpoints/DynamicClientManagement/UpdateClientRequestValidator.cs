@@ -71,7 +71,7 @@ public class UpdateClientRequestValidator(
         var isPairwise = storedClient.SubjectType == SubjectTypes.Pairwise;
         if (isPairwise != (validRegistration.Model.SubjectType == SubjectTypes.Pairwise) ||
             isPairwise && !string.Equals(
-                validRegistration.SectorIdentifier, SubjectTypeConverter.SectorOf(storedClient), StringComparison.Ordinal))
+                validRegistration.SectorIdentifier, PairwiseSectors.Of(storedClient).Identifier, StringComparison.Ordinal))
         {
             return new OidcError(
                 ErrorCodes.InvalidClientMetadata,

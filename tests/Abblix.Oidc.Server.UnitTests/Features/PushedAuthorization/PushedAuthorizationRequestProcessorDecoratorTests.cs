@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
@@ -38,7 +39,7 @@ public class PushedAuthorizationRequestProcessorDecoratorTests
         _decorator = new PushedAuthorizationRequestProcessorDecorator(_inner.Object, _storage.Object);
     }
 
-    private static ValidAuthorizationRequest CreateValidRequest(Uri? requestUri)
+    private static ValidAuthorizationRequest CreateValidRequest(Uri? requestUri, DateTimeOffset? promptedAt = null)
     {
         var model = new AuthorizationRequest
         {
@@ -47,6 +48,9 @@ public class PushedAuthorizationRequestProcessorDecoratorTests
             RedirectUri = new Uri("https://client.example.com/callback"),
             Scope = [Scopes.OpenId],
             PushedRequestUri = requestUri,
+            Prompted = promptedAt is { } shownAt
+                ? new Dictionary<string, DateTimeOffset> { [Prompts.Login] = shownAt }
+                : null,
         };
         var context = new AuthorizationValidationContext(model)
         {
@@ -87,6 +91,20 @@ public class PushedAuthorizationRequestProcessorDecoratorTests
         await _decorator.ProcessAsync(request);
 
         _storage.Verify(s => s.TryGetAsync(It.IsAny<Uri>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    // Left behind, the old page's request_uri would let the browser skip signing in again until it expires.
+    [Fact]
+    public async Task ProcessAsync_ReturnFromPromptedPageSentOnward_ConsumesRequestUri()
+    {
+        var requestUri = new Uri("urn:ietf:params:oauth:request_uri:login-page");
+        var request = CreateValidRequest(requestUri, promptedAt: DateTimeOffset.UnixEpoch);
+        _inner.Setup(p => p.ProcessAsync(request)).ReturnsAsync(new LoginRequired(request.Model));
+        _storage.Setup(s => s.TryGetAsync(requestUri, true)).ReturnsAsync((AuthorizationRequest?)null);
+
+        await _decorator.ProcessAsync(request);
+
+        _storage.Verify(s => s.TryGetAsync(requestUri, true), Times.Once);
     }
 
     /// <summary>

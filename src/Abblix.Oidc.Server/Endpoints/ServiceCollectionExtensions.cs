@@ -52,6 +52,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using CompositeRequestFetcher = Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching.CompositeRequestFetcher;
 using Abblix.Oidc.Server.Features.ReplayPrevention;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using JwtBearer = Abblix.Oidc.Server.Features.JwtBearer;
 
 namespace Abblix.Oidc.Server.Endpoints;
@@ -252,6 +253,7 @@ public static class ServiceCollectionExtensions
 
          services.TryAddScoped<ITokenHandler, TokenHandler>();
          services.TryAddScoped<ITokenRequestValidator, TokenRequestValidator>();
+         services.TryAddSingleton<GrantRevocation>();
          services.TryAddScoped<ITokenRequestProcessor, TokenRequestProcessor>();
          services.Decorate<ITokenRequestProcessor, AuthorizationCodeReusePreventingDecorator>();
 
@@ -495,6 +497,7 @@ public static class ServiceCollectionExtensions
     {
         services.TryAddScoped<IRevocationHandler, RevocationHandler>();
         services.TryAddScoped<IRevocationRequestValidator, RevocationRequestValidator>();
+        services.TryAddSingleton<GrantRevocation>();
         services.TryAddScoped<IRevocationRequestProcessor, RevocationRequestProcessor>();
         return services;
     }
@@ -632,7 +635,6 @@ public static class ServiceCollectionExtensions
             ServiceDescriptor.Singleton<IClientRegistrationContextValidator, SecurityProfileValidator>(),
             ServiceDescriptor.Singleton<IClientRegistrationContextValidator, DynamicClientManagement.Validation.ScopeValidator>(),
             ServiceDescriptor.Singleton<IClientRegistrationContextValidator, SoftwareStatementValidator>(),
-            ServiceDescriptor.Singleton<IClientRegistrationContextValidator, SubjectTypeValidator>(),
             ServiceDescriptor.Singleton<IClientRegistrationContextValidator, InitiateLoginUriValidator>(),
             ServiceDescriptor.Singleton<IClientRegistrationContextValidator, OfflineAccessValidator>(),
             ServiceDescriptor.Singleton<IClientRegistrationContextValidator, BackChannelLogoutUriValidator>(),
@@ -645,6 +647,7 @@ public static class ServiceCollectionExtensions
             ServiceDescriptor.Singleton<IClientRegistrationContextValidator, TokenEndpointAuthMethodValidator>(),
             ServiceDescriptor.Singleton<IClientRegistrationContextValidator, ConfidentialGrantTypeValidator>(),
             ServiceDescriptor.Singleton<IClientRegistrationContextValidator, CredentialsValidator>(),
+            ServiceDescriptor.Singleton<IClientRegistrationContextValidator, SubjectTypeValidator>(),
             ServiceDescriptor.Singleton<IClientRegistrationContextValidator, TlsClientAuthValidator>(),
             ServiceDescriptor.Singleton<IClientRegistrationContextValidator, AuthorizationDetailsTypesValidator>()
         ]);

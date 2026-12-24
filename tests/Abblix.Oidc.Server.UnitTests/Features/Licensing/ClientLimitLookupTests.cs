@@ -206,6 +206,8 @@ public sealed class ClientLimitLookupTests : IDisposable
         {
             SubjectType = SubjectTypes.Pairwise,
             SectorIdentifier = "caller.example.com",
+            TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
+            JwksUri = new Uri("https://caller.example.com/keys"),
         };
 
         var result = await new IntrospectionRequestProcessor(_clients.Object, _subjects).ProcessAsync(

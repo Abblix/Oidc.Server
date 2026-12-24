@@ -21,13 +21,14 @@ namespace Abblix.Oidc.Server.Features.Consents;
 public static class ConsentsServiceCollectionExtensions
 {
 	/// <summary>
-	/// Grants every client everything it asks for, so an end user is asked for consent only when a client requests
-	/// it with <c>prompt=consent</c>.
+	/// Grants every client everything it asks for, so no end user is ever asked for consent.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> to register the consent provider in.</param>
 	/// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
 	/// <remarks>
-	/// It suits only a deployment whose every client is its own. A server without this call and without a consent
+	/// It suits only a deployment whose every client is its own. With it, <c>prompt=none</c> never answers
+	/// <c>consent_required</c> and <c>prompt=consent</c> never shows a consent page, so the end user cannot refuse
+	/// what a client asks for (OpenID Connect Core 1.0, section 3.1.2.4). A server without this call and without a consent
 	/// provider of the host behaves the same and warns of it at startup, so the call states that this is the choice.
 	/// A host serving clients it does not own registers its own <see cref="IUserConsentsProvider"/> instead, which
 	/// wins over this call whichever comes first when registered with an <c>Add*</c> method. A <c>TryAdd*</c>

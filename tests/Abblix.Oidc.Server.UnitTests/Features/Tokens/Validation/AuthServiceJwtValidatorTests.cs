@@ -679,9 +679,8 @@ public class AuthServiceJwtValidatorTests
             _serviceKeysProvider.Object,
             named switch
             {
-                NamedCheck.OfTheSameRecords => new TokenStatusCheck(registry, cutoffs, null, null),
-                NamedCheck.OfOtherRecords =>
-                    new TokenStatusCheck(RegistryRecording(JsonWebTokenStatus.Unknown), cutoffs, null, null),
+                NamedCheck.OfTheSameRecords => StatusCheck(registry, cutoffs),
+                NamedCheck.OfOtherRecords => StatusCheck(RegistryRecording(JsonWebTokenStatus.Unknown), cutoffs),
                 _ => null,
             });
 
@@ -711,7 +710,7 @@ public class AuthServiceJwtValidatorTests
             _jwtValidator.Object,
             Mock.Of<IIssuerProvider>(),
             _serviceKeysProvider.Object,
-            new TokenStatusCheck(new Mock<ITokenRegistry>(MockBehavior.Strict).Object, cutoffs.Object, null, null));
+            StatusCheck(new Mock<ITokenRegistry>(MockBehavior.Strict).Object, cutoffs.Object));
 
         var result = await reader.ReadRecordsAsync(CreateValidToken(), options);
 
@@ -735,6 +734,7 @@ public class AuthServiceJwtValidatorTests
             .AddSingleton(RegistryRecording(JsonWebTokenStatus.Revoked))
             .AddSingleton(Mock.Of<IRevocationCutoffChecker>())
             .AddSingleton(Mock.Of<IClientInfoProvider>())
+            .AddSingleton<GrantRevocation>()
             .AddSingleton<TokenStatusCheck>()
             .AddSingleton<IAuthServiceJwtValidator, AuthServiceJwtValidator>(Dependency.Override(_jwtValidator.Object))
             .BuildServiceProvider();
@@ -760,6 +760,9 @@ public class AuthServiceJwtValidatorTests
 
         Assert.IsType<AuthServiceJwtValidator>(provider.GetRequiredService<IAuthServiceJwtValidator>());
     }
+
+    private static TokenStatusCheck StatusCheck(ITokenRegistry registry, IRevocationCutoffChecker cutoffs)
+        => new(registry, cutoffs, new GrantRevocation(registry), clientInfoProvider: null, issuerProvider: null);
 
     private static ITokenRegistry RegistryRecording(JsonWebTokenStatus status)
     {

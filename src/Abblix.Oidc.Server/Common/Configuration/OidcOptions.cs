@@ -51,7 +51,10 @@ public record OidcOptions
 
 	/// <summary>
 	/// The URL to a user interface or service that allows users to select an account during the authentication process.
-	/// This is useful in scenarios where users have multiple accounts and need to choose which one to use for signing in.
+	/// This is useful in scenarios where users have multiple accounts and need to choose which one to use for signing in,
+	/// or when a client asks for the choice with <c>prompt=select_account</c>.
+	/// When not set, <see cref="LoginUri"/> is used instead, which suits a host that keeps one session per browser and
+	/// whose login page signs the user in again even when a session exists.
 	/// </summary>
 	public Uri? AccountSelectionUri { get; set; }
 

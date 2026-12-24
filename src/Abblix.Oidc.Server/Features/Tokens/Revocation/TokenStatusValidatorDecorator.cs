@@ -27,6 +27,7 @@ namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 /// <param name="tokenRegistry">The token registry used to check token status.</param>
 /// <param name="cutoffChecker">Decides whether a revocation cutoff reaches this token.</param>
 /// <param name="innerValidator">The inner validator for initial token validation.</param>
+/// <param name="grantRevocation">Revokes the grant of a replayed refresh token.</param>
 /// <param name="clientInfoProvider">Finds the client of a replayed refresh token, whose lifetimes say how long its
 /// grant stays revoked; without it the grant is revoked until the replayed token expires.</param>
 /// <param name="issuerProvider">Names this server, whose tokens alone can revoke a grant; without it every token
@@ -36,13 +37,15 @@ public class TokenStatusValidatorDecorator(
 	ITokenRegistry tokenRegistry,
 	IRevocationCutoffChecker cutoffChecker,
 	IJsonWebTokenValidator innerValidator,
+	GrantRevocation grantRevocation,
 	IClientInfoProvider? clientInfoProvider,
 	IIssuerProvider? issuerProvider) : IJsonWebTokenValidator
 {
 	/// <summary>
 	/// What this validator asks of the records, for a caller that asks it at a moment of its own.
 	/// </summary>
-	internal TokenStatusCheck StatusCheck { get; } = new(tokenRegistry, cutoffChecker, clientInfoProvider, issuerProvider);
+	internal TokenStatusCheck StatusCheck { get; } = new(
+		tokenRegistry, cutoffChecker, grantRevocation, clientInfoProvider, issuerProvider);
 
 	/// <summary>
 	/// Creates a validator that revokes the grant of a replayed refresh token until that token expires.
@@ -54,7 +57,13 @@ public class TokenStatusValidatorDecorator(
 		ITokenRegistry tokenRegistry,
 		IRevocationCutoffChecker cutoffChecker,
 		IJsonWebTokenValidator innerValidator)
-		: this(tokenRegistry, cutoffChecker, innerValidator, clientInfoProvider: null, issuerProvider: null)
+		: this(
+			tokenRegistry,
+			cutoffChecker,
+			innerValidator,
+			new GrantRevocation(tokenRegistry),
+			clientInfoProvider: null,
+			issuerProvider: null)
 	{
 	}
 

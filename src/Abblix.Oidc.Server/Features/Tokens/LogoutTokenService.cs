@@ -30,8 +30,8 @@ namespace Abblix.Oidc.Server.Features.Tokens;
 /// <param name="jwtFormatter">Formatter for encoding the generated logout token into a compact serialized format.
 /// </param>
 /// <param name="tokenIdGenerator">Generator for creating unique JWT identifiers.</param>
-/// <param name="options">Supplies the default content-encryption algorithm used when the client registered a
-/// key-management algorithm but no <c>id_token_encrypted_response_enc</c>.</param>
+/// <param name="options">Not read: the specification names the content encryption algorithm of a client that
+/// registered none.</param>
 public partial class LogoutTokenService(
     ILogger<LogoutTokenService> logger,
     TimeProvider clock,
@@ -58,7 +58,11 @@ public partial class LogoutTokenService(
             throw new InvalidOperationException($"The client {clientInfo.ClientId} requires session id");
         }
 
-        var subjectId = subjectTypeConverter.Convert(logoutContext.SubjectId, clientInfo);
+        // Back-Channel Logout 1.0 section 2.4 asks for sub or sid: a logout URI outside the sector of a pairwise client
+        // is told sid alone.
+        var subjectId = PairwiseSectors.AdmitsLogoutSubject(clientInfo)
+            ? subjectTypeConverter.Convert(logoutContext.SubjectId, clientInfo)
+            : null;
         if (string.IsNullOrEmpty(subjectId) && string.IsNullOrEmpty(logoutContext.SessionId))
         {
             throw new InvalidOperationException(

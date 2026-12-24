@@ -17,18 +17,23 @@ namespace Abblix.Oidc.Server.Features.PushedAuthorization;
 /// authorization request processor. Once processing yields a terminal success - an authorization code or
 /// token has been minted - the <c>request_uri</c> is removed from storage so it cannot be replayed within
 /// its remaining time-to-live. Interactive continuations (login, consent, account selection) leave it in
-/// place so the user agent can re-enter the authorization endpoint with the same <c>request_uri</c>.
+/// place so the user agent can re-enter the authorization endpoint with the same <c>request_uri</c>. Once the server
+/// has stamped the request for a page (<c>AuthorizationRequest.Prompted</c>) - every login or account-creation page
+/// the session selection sends it to, and an account selection or consent page the request asks for - each
+/// <c>request_uri</c> it comes back with is consumed on its first return, from that page and from every page after
+/// it, consent pages included.
 /// </summary>
 /// <param name="inner">The authorization request processor being decorated.</param>
 /// <param name="authorizationRequestStorage">The storage backing pushed authorization requests, from which
-/// the consumed <c>request_uri</c> is removed on a terminal success.</param>
+/// the consumed <c>request_uri</c> is removed.</param>
 public class PushedAuthorizationRequestProcessorDecorator(
     IAuthorizationRequestProcessor inner,
     IAuthorizationRequestStorage authorizationRequestStorage) : IAuthorizationRequestProcessor
 {
     /// <summary>
-    /// Delegates to the wrapped processor and, when the outcome is a successful authentication originating
-    /// from a pushed request, consumes the originating <c>request_uri</c> to enforce single use.
+    /// Delegates to the wrapped processor and consumes the <c>request_uri</c> values the request is done with: on a
+    /// successful authentication the one it came by, and on any answer the one it came back with from a page the
+    /// server stamped the request for (<c>AuthorizationRequest.Prompted</c>).
     /// </summary>
     /// <param name="request">The validated authorization request to process.</param>
     /// <returns>The inner processor's <see cref="AuthorizationResponse"/>, unchanged.</returns>
@@ -36,10 +41,9 @@ public class PushedAuthorizationRequestProcessorDecorator(
     {
         var response = await inner.ProcessAsync(request);
 
-        // Consume the request_uri only on a terminal success: PushedRequestFetcher carries the URN forward
-        // onto the resolved request (surfaced as ValidAuthorizationRequest.RequestUri) and deliberately does
-        // not consume on fetch, so multi-step UI re-reads the same URN until a code or token is issued here.
-        if (response is SuccessfullyAuthenticated &&
+        // The URN is not consumed on fetch, so UI steps can re-read it. A request back from a stamped page spends it:
+        // the next page gets its own, and this one would let a browser skip signing in.
+        if ((response is SuccessfullyAuthenticated || request.Model.Prompted is { Count: > 0 }) &&
             request.RequestUri is { } requestUri &&
             requestUri.OriginalString.StartsWith(RequestUrn.Prefix))
         {

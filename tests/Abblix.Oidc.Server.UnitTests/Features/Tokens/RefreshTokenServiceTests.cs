@@ -365,6 +365,7 @@ public class RefreshTokenServiceTests
             AbsoluteExpiresIn = TimeSpan.FromHours(8),
         });
         var issuedAt = _currentTime.AddHours(-4);
+        var lastValidMoment = issuedAt.AddHours(8) + clientInfo.AccessTokenExpiresIn;
         var oldToken = new JsonWebToken
         {
             Payload =
@@ -382,7 +383,7 @@ public class RefreshTokenServiceTests
             .Setup(r => r.TrySetStatusAsync(OldTokenId, JsonWebTokenStatus.Used, _currentTime.AddHours(1)))
             .ReturnsAsync(false);
         _tokenRegistry
-            .Setup(r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, issuedAt.AddHours(8)))
+            .Setup(r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, lastValidMoment))
             .Returns(Task.CompletedTask);
 
         var renewed = await _service.CreateRefreshTokenAsync(
@@ -390,7 +391,7 @@ public class RefreshTokenServiceTests
 
         Assert.Null(renewed);
         _tokenRegistry.Verify(
-            r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, issuedAt.AddHours(8)), Times.Once);
+            r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, lastValidMoment), Times.Once);
     }
 
     /// <summary>

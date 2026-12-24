@@ -9,6 +9,7 @@
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 
 namespace Abblix.Oidc.Server.Endpoints.DeviceAuthorization.Validation;
 
@@ -34,6 +35,14 @@ public class ClientValidator(IClientAuthenticator clientAuthenticator) : IDevice
             return new OidcError(
                 ErrorCodes.UnauthorizedClient,
                 "The client is not authorized to use the device authorization grant");
+        }
+
+        // Before any code is issued to a user who would approve it
+        if (!PairwiseSectors.Admits(clientInfo, GrantTypes.DeviceAuthorization))
+        {
+            return new OidcError(
+                ErrorCodes.UnauthorizedClient,
+                "The client is not authorized to use the device authorization grant, as its sector is not proven for it");
         }
 
         context.ClientInfo = clientInfo;
