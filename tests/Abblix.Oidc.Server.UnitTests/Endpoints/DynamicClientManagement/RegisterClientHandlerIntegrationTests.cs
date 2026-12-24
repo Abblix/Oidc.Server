@@ -7,19 +7,25 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Endpoints;
+using Abblix.Oidc.Server.Endpoints.DeviceAuthorization;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Features;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.ImplicitFlow;
+using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Abblix.Oidc.Server.Features.UserInfo;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.Mvc;
+using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Xunit;
@@ -40,7 +46,8 @@ public class RegisterClientHandlerIntegrationTests
 {
     private static IServiceProvider BuildProvider(
         Action<IServiceCollection>? configure = null,
-        Action<OidcOptions>? configureOptions = null)
+        Action<OidcOptions>? configureOptions = null,
+        Action<IServiceCollection>? afterServer = null)
     {
         var services = new ServiceCollection();
 
@@ -84,6 +91,8 @@ public class RegisterClientHandlerIntegrationTests
             // A test that exercises the initial access token gate re-enables it here.
             configureOptions?.Invoke(opts);
         });
+
+        afterServer?.Invoke(services);
 
         return services.BuildServiceProvider();
     }
@@ -452,5 +461,138 @@ public class RegisterClientHandlerIntegrationTests
         Assert.Equal([GrantTypes.AuthorizationCode], success.GrantTypes!);
         Assert.Equal([[ResponseTypes.Code]], success.ResponseTypes);
         Assert.Equal([Scopes.OpenId, Scopes.Profile], success.Scope!);
+    }
+
+    private static Action<OidcOptions> WithTheDeviceGrant()
+        => opts =>
+        {
+            opts.DeviceAuthorization = new DeviceAuthorizationOptions
+            {
+                VerificationUri = new Uri("https://op.example.com/device"),
+                CodeLifetime = TimeSpan.FromMinutes(5),
+                PollingInterval = TimeSpan.FromSeconds(5),
+                DeviceCodeLength = 32,
+                UserCodeLength = 8,
+            };
+        };
+
+    private static ClientRegistrationRequest PairwiseDeviceRequest(
+        string authMethod,
+        Uri? redirectUri,
+        Uri? jwksUri,
+        Uri? sectorIdentifierUri = null,
+        Uri? logoutUri = null) => new()
+    {
+        RedirectUris = redirectUri is null ? [] : [redirectUri],
+        ResponseTypes = redirectUri is null ? [] : [[ResponseTypes.Code]],
+        GrantTypes = redirectUri is null
+            ? [GrantTypes.DeviceAuthorization]
+            : [GrantTypes.AuthorizationCode, GrantTypes.DeviceAuthorization],
+        SubjectType = SubjectTypes.Pairwise,
+        TokenEndpointAuthMethod = authMethod,
+        JwksUri = jwksUri,
+        SectorIdentifierUri = sectorIdentifierUri,
+        BackChannelLogoutUri = logoutUri,
+    };
+
+    // A pairwise client of a grant that names an end user and has no redirect publishes its key within the sector
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, "https://app.a.example/keys", false)]
+    [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, "https://app.b.example/keys", false)]
+    [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, "https://app.a.example/keys", true)]
+    public async Task ADeviceClientWithARedirectUri_RegistersOnlyWithItsKeysWithinItsSector(
+        string authMethod, string jwksUri, bool registers)
+    {
+        var provider = BuildProvider(
+            configure: s => s.AddDeviceAuthorization(),
+            configureOptions: WithTheDeviceGrant());
+        var request = PairwiseDeviceRequest(authMethod, new Uri("https://app.a.example/cb"), new Uri(jwksUri));
+
+        var result = await provider.GetRequiredService<IRegisterClientHandler>().HandleAsync(request);
+
+        Assert.True(
+            registers == result.TryGetSuccess(out var success),
+            result.TryGetFailure(out var refusal) ? refusal.ErrorDescription : "registered");
+        if (registers)
+        {
+            var stored = await provider.GetRequiredService<IClientInfoProvider>().TryFindClientAsync(success!.ClientId);
+            Assert.Equal("app.a.example", stored!.SectorIdentifier);
+        }
+        else
+        {
+            Assert.Equal(ErrorCodes.InvalidClientMetadata, result.GetFailure().Error);
+        }
+    }
+
+    // The control for the next test, which names the key of a client that has one on the host of its document
+    [Fact]
+    public async Task ADeviceClientWithOnlyASectorDocumentAndItsKeysThere_FetchesTheDocument()
+    {
+        var fetches = new CountingFetcher();
+        var provider = BuildProvider(
+            configure: s => s.AddDeviceAuthorization(),
+            configureOptions: WithTheDeviceGrant(),
+            afterServer: services => services.AddSingleton<ISecureHttpFetcher>(fetches));
+        var request = PairwiseDeviceRequest(
+            ClientAuthenticationMethods.PrivateKeyJwt,
+            redirectUri: null,
+            jwksUri: new Uri("https://app.b.example/keys"),
+            sectorIdentifierUri: new Uri("https://app.b.example/sector.json"));
+
+        await provider.GetRequiredService<IRegisterClientHandler>().HandleAsync(request);
+
+        Assert.Equal(1, fetches.Count);
+    }
+
+    [Fact]
+    public async Task ADeviceClientWithOnlyASectorDocumentAndASecret_IsRefusedBeforeTheDocumentIsFetched()
+    {
+        var fetches = new CountingFetcher();
+        var provider = BuildProvider(
+            configure: s => s.AddDeviceAuthorization(),
+            configureOptions: WithTheDeviceGrant(),
+            afterServer: services => services.AddSingleton<ISecureHttpFetcher>(fetches));
+        var request = PairwiseDeviceRequest(
+            ClientAuthenticationMethods.ClientSecretBasic,
+            redirectUri: null,
+            jwksUri: null,
+            sectorIdentifierUri: new Uri("https://app.b.example/sector.json"));
+
+        var result = await provider.GetRequiredService<IRegisterClientHandler>().HandleAsync(request);
+
+        Assert.Equal(ErrorCodes.InvalidClientMetadata, result.GetFailure().Error);
+        Assert.Equal(0, fetches.Count);
+    }
+
+    [Theory]
+    [InlineData("https://app.a.example/logout", true)]
+    [InlineData("https://app.b.example/logout", false)]
+    public async Task ABackChannelLogoutUri_IsAcceptedOnlyWithinTheSectorOfAPairwiseClient(string logoutUri, bool registers)
+    {
+        var provider = BuildProvider();
+        var request = CreateRequest() with
+        {
+            RedirectUris = [new Uri("https://app.a.example/cb")],
+            SubjectType = SubjectTypes.Pairwise,
+            BackChannelLogoutUri = new Uri(logoutUri),
+        };
+
+        var result = await provider.GetRequiredService<IRegisterClientHandler>().HandleAsync(request);
+
+        Assert.Equal(registers, result.TryGetSuccess(out _));
+    }
+
+    private sealed class CountingFetcher : ISecureHttpFetcher
+    {
+        private int _count;
+
+        public int Count => _count;
+
+        public Task<Result<T, OidcError>> FetchAsync<T>(Uri uri)
+        {
+            Interlocked.Increment(ref _count);
+            return Task.FromResult<Result<T, OidcError>>(
+                new OidcError(ErrorCodes.InvalidClientMetadata, "The document is not served"));
+        }
     }
 }

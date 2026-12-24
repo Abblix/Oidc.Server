@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System;
 using System.Threading.Tasks;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.Validation;
@@ -287,5 +288,36 @@ public class ClientValidatorTests
         // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.UnauthorizedClient, result.Error);
+    }
+
+    // A pairwise client is given an end user's identifier only through the URI of its delivery mode within its sector,
+    // and by a key it publishes there in poll and ping, so the flow is closed to one with neither
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Poll, "https://elsewhere.example.net/keys", ClientAuthenticationMethods.PrivateKeyJwt, null, false)]
+    [InlineData(BackchannelTokenDeliveryModes.Poll, "https://client.example.com/keys", ClientAuthenticationMethods.ClientSecretBasic, null, false)]
+    [InlineData(BackchannelTokenDeliveryModes.Ping, "https://client.example.com/keys", ClientAuthenticationMethods.ClientSecretBasic, null, false)]
+    [InlineData(BackchannelTokenDeliveryModes.Push, null, ClientAuthenticationMethods.ClientSecretBasic, "https://elsewhere.example.net/notify", false)]
+    [InlineData(BackchannelTokenDeliveryModes.Poll, "https://client.example.com/keys", ClientAuthenticationMethods.PrivateKeyJwt, null, true)]
+    [InlineData(BackchannelTokenDeliveryModes.Push, null, ClientAuthenticationMethods.ClientSecretBasic, "https://client.example.com/notify", true)]
+    public async Task APairwiseClient_IsAdmittedOnlyWithItsSectorProven(
+        string deliveryMode, string? jwksUri, string authenticationMethod, string? notificationEndpoint, bool admitted)
+    {
+        var context = CreateContext();
+        _clientAuthenticator
+            .Setup(a => a.TryAuthenticateClientAsync(context.ClientRequest))
+            .ReturnsAsync(new ClientInfo("test-client")
+            {
+                AllowedGrantTypes = [GrantTypes.Ciba],
+                SubjectType = SubjectTypes.Pairwise,
+                SectorIdentifier = "client.example.com",
+                TokenEndpointAuthMethod = authenticationMethod,
+                BackChannelTokenDeliveryMode = deliveryMode,
+                JwksUri = jwksUri is null ? null : new Uri(jwksUri),
+                BackChannelClientNotificationEndpoint = notificationEndpoint is null ? null : new Uri(notificationEndpoint),
+            });
+
+        var error = await _validator.ValidateAsync(context);
+
+        Assert.Equal(admitted ? null : ErrorCodes.UnauthorizedClient, error?.Error);
     }
 }

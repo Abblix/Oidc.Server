@@ -59,7 +59,7 @@ public class LogEventUniquenessTests
     [Fact]
     public void TheWalkFindsEveryDeclaredEvent()
     {
-        Assert.Equal(172, EventIds().Count);
+        Assert.Equal(173, EventIds().Count);
     }
 
     private static IReadOnlyList<(int Id, string Name)> EventIds()
