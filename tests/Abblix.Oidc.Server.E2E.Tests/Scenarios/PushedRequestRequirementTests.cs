@@ -17,14 +17,12 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 /// <summary>
-/// A client registered to push its requests (RFC 9126 section 6) starts no flow otherwise, wherever the request names it.
+/// A client registered to push its requests (RFC 9126 section 6) starts no flow otherwise.
 /// </summary>
 public class PushedRequestRequirementTests(TestFactory factory) : RequestObjectTestBase(factory)
 {
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_client_that_must_push_gets_no_code_for_a_request_object_sent_directly(bool namedOutside)
+    [Fact]
+    public async Task A_client_that_must_push_gets_no_code_for_a_request_object_sent_directly()
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
@@ -32,9 +30,11 @@ public class PushedRequestRequirementTests(TestFactory factory) : RequestObjectT
         {
             [RegistrationMembers.RequirePushedAuthorizationRequests] = true,
         });
-        var query = new Dictionary<string, string> { [AuthorizationRequest.Parameters.Request] = signed.RequestObject };
-        if (namedOutside)
-            query[AuthorizationRequest.Parameters.ClientId] = signed.ClientId;
+        var query = new Dictionary<string, string>
+        {
+            [AuthorizationRequest.Parameters.ClientId] = signed.ClientId,
+            [AuthorizationRequest.Parameters.Request] = signed.RequestObject,
+        };
 
         using var response = await client.GetAsync(
             QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, query), TestContext.Current.CancellationToken);
@@ -44,7 +44,7 @@ public class PushedRequestRequirementTests(TestFactory factory) : RequestObjectT
             response.StatusCode == HttpStatusCode.BadRequest,
             $"answered {(int)response.StatusCode}, Location {response.Headers.Location}: {raw}");
         Assert.Equal(
-            ErrorCodes.InvalidRequestObject, JsonNode.Parse(raw)![ResponseParameters.Error]!.GetValue<string>());
+            ErrorCodes.InvalidRequest, JsonNode.Parse(raw)![ResponseParameters.Error]!.GetValue<string>());
     }
 
     [Fact]
@@ -67,19 +67,6 @@ public class PushedRequestRequirementTests(TestFactory factory) : RequestObjectT
         {
             [AuthorizationRequest.Parameters.RequestUri] =
                 pushed[AuthorizationRequest.Parameters.RequestUri]!.GetValue<string>(),
-        }));
-    }
-
-    [Fact]
-    public async Task A_client_free_to_push_gets_a_code_for_a_request_object_that_alone_names_it()
-    {
-        var client = CreateClient();
-        var discovery = await FetchDiscoveryAsync(client);
-        var signed = await SignRequestAsync(client, discovery, CodeRequestParameters());
-
-        Assert.NotEmpty(await AuthorizeAndExtractCodeAsync(client, discovery, new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.Request] = signed.RequestObject,
         }));
     }
 }

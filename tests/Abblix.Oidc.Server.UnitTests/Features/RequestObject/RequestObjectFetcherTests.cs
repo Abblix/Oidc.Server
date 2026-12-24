@@ -11,6 +11,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Interfaces;
@@ -18,6 +19,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.RequestObject;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -109,7 +111,11 @@ public class RequestObjectFetcherTests
 
         const string jwt = "eyJhbGciOiJSUzI1NiJ9.eyJjbGllbnRfaWQiOiJjMSJ9.signature";
         var request = new JarTestRequest { ClientId = "c1", State = "outside-only", Request = jwt };
-        var payload = new JsonObject { [RequestParameters.ClientId] = "c1" };
+        var payload = new JsonObject
+        {
+            [RequestParameters.ClientId] = "c1",
+            [RequestParameters.Scope] = Scopes.OpenId,
+        };
         var token = new JsonWebToken
         {
             Header = new JsonWebTokenHeader(new JsonObject()),
@@ -118,7 +124,7 @@ public class RequestObjectFetcherTests
         var fapiClient = new ClientInfo("c1") { SecurityProfile = ClientSecurityProfile.Fapi2 };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, fapiClient));
         _jsonObjectBinder
             .Setup(b => b.BindModelAsync(payload, It.IsAny<JarTestRequest>()))
@@ -199,7 +205,7 @@ public class RequestObjectFetcherTests
         var boundRequest = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, "newstate");
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         _jsonObjectBinder
@@ -234,7 +240,7 @@ public class RequestObjectFetcherTests
         };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         _jsonObjectBinder
@@ -269,7 +275,7 @@ public class RequestObjectFetcherTests
         var clientInfo = new ClientInfo("test-client") { RequestObjectSigningAlgorithm = SigningAlgorithms.RS256 };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, clientInfo));
 
         // Act - the binder is strict and unset, so the alg pin must reject before any binding.
@@ -300,7 +306,7 @@ public class RequestObjectFetcherTests
         var clientInfo = new ClientInfo("test-client") { RequestObjectSigningAlgorithm = SigningAlgorithms.RS256 };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, clientInfo));
         _jsonObjectBinder
             .Setup(b => b.BindModelAsync(payload, request))
@@ -312,6 +318,29 @@ public class RequestObjectFetcherTests
         // Assert
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Same(request, value);
+    }
+
+    /// <summary>
+    /// The refusal of a token quotes what its sender wrote, its algorithm among it, so the record of it stays on one
+    /// line.
+    /// </summary>
+    [Fact]
+    public async Task FetchAsync_WithInvalidJwt_RecordsTheRefusalOnOneLine()
+    {
+        const string jwt = "invalid.jwt.token";
+        using var log = new RecordingLoggerFactory();
+        var fetcher = new RequestObjectFetcher(
+            log.CreateLogger<RequestObjectFetcher>(), _jsonObjectBinder.Object, _serviceProvider.Object, _options.Object);
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidAlgorithm, "The algorithm is sent\r\nnext"));
+
+        await fetcher.FetchAsync(
+            new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null), jwt);
+
+        var record = Assert.Single(log.Entries);
+        Assert.Contains("sent", record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(record.Message, char.IsControl);
     }
 
     /// <summary>
@@ -328,7 +357,7 @@ public class RequestObjectFetcherTests
         var validationError = new JwtValidationError(JwtError.InvalidToken, "Invalid JWT format");
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(validationError);
 
         // Act
@@ -360,8 +389,8 @@ public class RequestObjectFetcherTests
         ValidationOptions? capturedOptions = null;
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
-            .Callback<string, ValidationOptions>((_, options) => capturedOptions = options)
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
+            .Callback<string?, string, ValidationOptions>((_, _, options) => capturedOptions = options)
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         _jsonObjectBinder
@@ -398,8 +427,8 @@ public class RequestObjectFetcherTests
         ValidationOptions? capturedOptions = null;
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
-            .Callback<string, ValidationOptions>((_, options) => capturedOptions = options)
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
+            .Callback<string?, string, ValidationOptions>((_, _, options) => capturedOptions = options)
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         _jsonObjectBinder
@@ -434,7 +463,7 @@ public class RequestObjectFetcherTests
         };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         _jsonObjectBinder
@@ -468,7 +497,7 @@ public class RequestObjectFetcherTests
         };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         _jsonObjectBinder
@@ -509,8 +538,8 @@ public class RequestObjectFetcherTests
         };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
-            .ReturnsAsync((string jwt, ValidationOptions _) =>
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<ValidationOptions>()))
+            .ReturnsAsync((string? _, string jwt, ValidationOptions _) =>
             {
                 var token = jwt == jwt1 ? token1 : token2;
                 return new ValidJsonWebToken(token, new ClientInfo("test-client"));
@@ -544,7 +573,7 @@ public class RequestObjectFetcherTests
         var validationError = new JwtValidationError(JwtError.InvalidToken, "Token has expired");
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(validationError);
 
         // Act
@@ -569,7 +598,7 @@ public class RequestObjectFetcherTests
         var validationError = new JwtValidationError(JwtError.InvalidToken, "Invalid signature");
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(validationError);
 
         // Act
@@ -607,7 +636,7 @@ public class RequestObjectFetcherTests
         var boundRequest = new TestRequest(TestConstants.DefaultClientId, "https://new.example.com/callback", "complex_state_123");
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         _jsonObjectBinder
@@ -642,7 +671,7 @@ public class RequestObjectFetcherTests
         };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         _jsonObjectBinder
@@ -672,7 +701,7 @@ public class RequestObjectFetcherTests
         var validationError = new JwtValidationError(JwtError.InvalidToken, "Malformed JWT");
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(validationError);
 
         // Act
@@ -702,7 +731,7 @@ public class RequestObjectFetcherTests
         };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         _jsonObjectBinder
@@ -737,7 +766,7 @@ public class RequestObjectFetcherTests
         var boundRequest = new { ClientId = TestConstants.DefaultClientId, Scope = "openid profile" };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         _jsonObjectBinder
@@ -781,7 +810,7 @@ public class RequestObjectFetcherTests
         var boundRequest = new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, "test_state");
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(unsignedJwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), unsignedJwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         _jsonObjectBinder
@@ -798,6 +827,7 @@ public class RequestObjectFetcherTests
         // Verify that RequireSignedTokens flag was NOT set
         _jwtValidator.Verify(
             v => v.ValidateAsync(
+                It.IsAny<string?>(),
                 unsignedJwt,
                 It.Is<ValidationOptions>(opts => !opts.HasFlag(ValidationOptions.RequireSignedTokens))),
             Times.Once);
@@ -820,7 +850,7 @@ public class RequestObjectFetcherTests
         var validationError = new JwtValidationError(JwtError.InvalidToken, "Unsigned tokens are not allowed");
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(unsignedJwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), unsignedJwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(validationError);
 
         // Act
@@ -833,6 +863,7 @@ public class RequestObjectFetcherTests
         // Verify that RequireSignedTokens flag WAS set
         _jwtValidator.Verify(
             v => v.ValidateAsync(
+                It.IsAny<string?>(),
                 unsignedJwt,
                 It.Is<ValidationOptions>(opts => opts.HasFlag(ValidationOptions.RequireSignedTokens))),
             Times.Once);
@@ -858,7 +889,7 @@ public class RequestObjectFetcherTests
         var committedClient = new ClientInfo("test-client") { RequireSignedRequestObject = true };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, committedClient));
 
         // Act
@@ -881,7 +912,11 @@ public class RequestObjectFetcherTests
         var fetcher = CreateFetcher();
         var outerRequest = new Abblix.Oidc.Server.Model.AuthorizationRequest { State = "outer-state" };
         var jwt = "eyJhbGciOiJSUzI1NiJ9.eyJjbGllbnRfaWQiOiJjbGllbnQxIn0.signature";
-        var payload = new JsonObject { [RequestParameters.ClientId] = TestConstants.DefaultClientId };
+        var payload = new JsonObject
+        {
+            [RequestParameters.ClientId] = TestConstants.DefaultClientId,
+            [RequestParameters.Scope] = Scopes.OpenId,
+        };
         var token = new JsonWebToken
         {
             Header = new JsonWebTokenHeader(new JsonObject()) { Algorithm = SigningAlgorithms.RS256 },
@@ -893,7 +928,7 @@ public class RequestObjectFetcherTests
         };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), jwt, It.IsAny<ValidationOptions>()))
             .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
 
         // The binder must receive a FRESH target, not the outer request - that is what makes the
@@ -911,5 +946,197 @@ public class RequestObjectFetcherTests
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Same(boundRequest, value);
         Assert.Null(value.State);
+    }
+
+    /// <summary>
+    /// A member is refused only where the request forbids it, whatever its value, and before the object is bound. An
+    /// authorization request forbids request and request_uri, and any other request forbids none.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task FetchAsync_WithAForbiddenMember_IsAnInvalidRequestObjectOnlyWhereTheRequestForbidsIt(
+        bool forbidden,
+        bool withValue)
+    {
+        var payload = new JsonObject
+        {
+            [RequestParameters.RequestUri] = withValue ? "https://client.example.com/request.jwt" : null,
+        };
+        var token = new JsonWebToken
+        {
+            Header = new JsonWebTokenHeader(new JsonObject()),
+            Payload = new JsonWebTokenPayload(payload),
+        };
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo(TestConstants.DefaultClientId)));
+
+        if (forbidden)
+        {
+            // The binder is strict and unset, so the member must be refused before any binding
+            var request = new Server.Model.AuthorizationRequest();
+            var result = await CreateFetcher().FetchAsync(request, "header.payload.signature");
+
+            Assert.True(result.TryGetFailure(out var error));
+            Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
+        }
+        else
+        {
+            var request = new JarTestRequest();
+            _jsonObjectBinder.Setup(b => b.BindModelAsync(payload, request)).ReturnsAsync(request);
+
+            var result = await CreateFetcher().FetchAsync(request, "header.payload.signature");
+
+            Assert.True(result.TryGetSuccess(out _));
+        }
+    }
+
+    /// <summary>
+    /// An object issued by a client other than the one the request names is refused.
+    /// A request naming no client has nothing to compare.
+    /// </summary>
+    [Theory]
+    [InlineData("c1", true)]
+    [InlineData("c2", false)]
+    [InlineData(null, true)]
+    public async Task FetchAsync_HoldsTheObjectToTheClientTheRequestNames(string? named, bool accepted)
+    {
+        SetUpObjectIssuedBy(new ClientInfo("c1"));
+        IRequestObjectFetcher fetcher = CreateFetcher();
+
+        var result = await fetcher.FetchAsync(
+            named is null ? null : new ClientInfo(named),
+            new JarTestRequest { ClientId = named },
+            "header.payload.signature",
+            requiredSigningAlgorithm: null);
+
+        AssertHeld(result, accepted);
+    }
+
+    /// <summary>
+    /// A fetcher of the host's own, which implements the first overload alone, is still called and held to the same rule.
+    /// </summary>
+    [Theory]
+    [InlineData("c1", true)]
+    [InlineData("c2", false)]
+    public async Task FetchAsync_OfAHostsOwnFetcher_HoldsTheObjectToTheClientTheRequestNames(string named, bool accepted)
+    {
+        IRequestObjectFetcher fetcher = new HostFetcher(new ClientInfo("c1") { RequestObjectSigningAlgorithm = "PS256" });
+
+        var result = await fetcher.FetchAsync(
+            new ClientInfo(named), new JarTestRequest(), "object", client => client.RequestObjectSigningAlgorithm);
+
+        AssertHeld(result, accepted);
+        if (accepted)
+            Assert.Equal("PS256", result.GetSuccess().State);
+    }
+
+    /// <summary>
+    /// A host's fetcher inheriting the library's and reading objects its own way is the one called, whether or not the
+    /// caller names the client.
+    /// </summary>
+    [Fact]
+    public async Task FetchAsync_OfAHostsFetcherInheritingTheLibrarys_IsTheOneCalled()
+    {
+        SetUpObjectIssuedBy(new ClientInfo("c1"));
+        IRequestObjectFetcher fetcher = new InheritingHostFetcher(
+            _logger.Object, _jsonObjectBinder.Object, _serviceProvider.Object, _options.Object);
+
+        var result = await fetcher.FetchAsync(
+            new ClientInfo("c1"), new JarTestRequest(), "object", requiredSigningAlgorithm: null);
+
+        Assert.Equal(InheritingHostFetcher.State, result.GetSuccess().State);
+    }
+
+    /// <summary>
+    /// RFC 9101 section 6.3 has a signed object name its client; OpenID Connect Core 1.0 section 6.1 lets an unsecured
+    /// one leave it out, and RFC 9126 section 3 step 3 has every pushed one name it.
+    /// </summary>
+    [Theory]
+    [InlineData(SigningAlgorithms.RS256, false, false, false)]
+    [InlineData(SigningAlgorithms.RS256, true, false, true)]
+    [InlineData(SigningAlgorithms.None, false, false, true)]
+    [InlineData(SigningAlgorithms.None, true, false, true)]
+    [InlineData(SigningAlgorithms.RS256, false, true, false)]
+    [InlineData(SigningAlgorithms.RS256, true, true, true)]
+    [InlineData(SigningAlgorithms.None, false, true, false)]
+    [InlineData(SigningAlgorithms.None, true, true, true)]
+    public async Task FetchAsync_AnAuthorizationRequestObject_NamesItsClient(
+        string algorithm, bool namesClient, bool pushed, bool accepted)
+    {
+        var payload = new JsonObject();
+        if (namesClient)
+            payload[RequestParameters.ClientId] = "c1";
+        var token = new JsonWebToken
+        {
+            Header = new JsonWebTokenHeader(new JsonObject()) { Algorithm = algorithm },
+            Payload = new JsonWebTokenPayload(payload),
+        };
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), "object", It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("c1")));
+        _jsonObjectBinder
+            .Setup(b => b.BindModelAsync(payload, It.IsAny<Abblix.Oidc.Server.Model.AuthorizationRequest>()))
+            .ReturnsAsync((JsonObject _, Abblix.Oidc.Server.Model.AuthorizationRequest bound) => bound);
+
+        var result = await CreateFetcher().FetchAsync(
+            new Abblix.Oidc.Server.Model.AuthorizationRequest { ClientId = "c1", IsBeingPushed = pushed }, "object");
+
+        Assert.Equal(accepted, result.TryGetSuccess(out _));
+        if (result.TryGetFailure(out var error))
+            Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
+    }
+
+    private void SetUpObjectIssuedBy(ClientInfo issuer)
+    {
+        var token = new JsonWebToken
+        {
+            Header = new JsonWebTokenHeader(new JsonObject()),
+            Payload = new JsonWebTokenPayload(new JsonObject()),
+        };
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new ValidJsonWebToken(token, issuer));
+        _jsonObjectBinder
+            .Setup(b => b.BindModelAsync(It.IsAny<JsonObject>(), It.IsAny<JarTestRequest>()))
+            .ReturnsAsync((JsonObject _, JarTestRequest bound) => bound);
+    }
+
+    private static void AssertHeld(Result<JarTestRequest, OidcError> result, bool accepted)
+    {
+        Assert.Equal(accepted, result.TryGetSuccess(out _));
+        if (result.TryGetFailure(out var error))
+            Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
+    }
+
+    private sealed class HostFetcher(ClientInfo issuer) : IRequestObjectFetcher
+    {
+        public Task<Result<T, OidcError>> FetchAsync<T>(
+            T request, string? requestObject, Func<ClientInfo, string?>? requiredSigningAlgorithm = null)
+            where T : class
+        {
+            object fetched = new JarTestRequest { State = requiredSigningAlgorithm?.Invoke(issuer) };
+            return Task.FromResult<Result<T, OidcError>>((T)fetched);
+        }
+    }
+
+    private sealed class InheritingHostFetcher(
+        ILogger<RequestObjectFetcher> logger,
+        IJsonObjectBinder jsonObjectBinder,
+        IServiceProvider serviceProvider,
+        IOptionsSnapshot<OidcOptions> options)
+        : RequestObjectFetcher(logger, jsonObjectBinder, serviceProvider, options), IRequestObjectFetcher
+    {
+        public const string State = "read by the host";
+
+        public new Task<Result<T, OidcError>> FetchAsync<T>(
+            T request, string? requestObject, Func<ClientInfo, string?>? requiredSigningAlgorithm = null)
+            where T : class
+        {
+            object fetched = new JarTestRequest { State = State };
+            return Task.FromResult<Result<T, OidcError>>((T)fetched);
+        }
     }
 }

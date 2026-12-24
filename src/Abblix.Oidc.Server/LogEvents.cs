@@ -176,6 +176,7 @@ internal static class LogEvents
 
             public const int TokenIssuedToAnotherClient = Base + 1;
             public const int TokenValidationFailed = Base + 2;
+            public const int TokenOfNoClient = Base + 6;
         }
     }
 
@@ -204,9 +205,11 @@ internal static class LogEvents
             public const int MissingExpiration = Base + 9;
             public const int ReplayDetected = Base + 10;
             public const int OtherKindPresentedAsAssertion = Base + 11;
-            public const int AudienceIsNotTheIssuerAlone = Base + 12;
+            public const int AudienceIsNotOneTheClientMayName = Base + 12;
             public const int TimestampsOutsideTheClientsProfile = Base + 13;
             public const int TimestampUnreadable = Base + 14;
+            public const int TokenEndpointAudienceAccepted = Base + 15;
+            public const int BackChannelAuthenticationEndpointAudienceAccepted = Base + 16;
         }
 
         /// <summary>
@@ -531,6 +534,9 @@ internal static class LogEvents
             public const int AuthenticatedUserNotTheOneRequested = Base + 2;
             public const int GrantedAuthorizationDetailsExceedTheRequest = Base + 3;
             public const int NotPendingOnCompletion = Base + 4;
+            public const int AuthenticationLevelNotTheOneRequired = Base + 5;
+            public const int GrantNamesAnotherClient = Base + 6;
+            public const int ExpiredBeforeAnswered = Base + 7;
         }
 
         /// <summary>
@@ -568,7 +574,7 @@ internal static class LogEvents
 
         /// <summary>
         /// <c>Features/BackChannelAuthentication/AuthenticationNotifiers/PushModeCompletionHandler.cs</c> -
-        /// CIBA push mode token delivery (sub-range 7050-7059).
+        /// CIBA push mode token delivery (sub-range 7050-7059, and 7120).
         /// </summary>
         public static class PushModeCompletionHandler
         {
@@ -580,7 +586,11 @@ internal static class LogEvents
             public const int TokenGenerationFailed = Base + 3;
             public const int PushDeliveryFailed = Base + 4;
             public const int GrantedAuthorizationDetailsRefused = Base + 5;
+            public const int GrantedAuthorizationDetailsFaulted = Base + 6;
+            public const int TokenIssuanceFaulted = Base + 7;
             public const int GrantRevoked = Base + 8;
+            public const int RevocationCheckFaulted = Base + 9;
+            public const int EndpointNotTheOneRequested = 7120;
         }
 
         /// <summary>
@@ -714,7 +724,7 @@ internal static class LogEvents
     }
 
     /// <summary>
-    /// Range 9000-9099: misc - Discovery, Storage, Issuer, Session, RandomGenerator.
+    /// Range 9000-9079 and 9140-9159: misc - Discovery, Storage, Issuer, Session, RandomGenerator, Consents.
     /// </summary>
     public static class Misc
     {
@@ -766,6 +776,17 @@ internal static class LogEvents
 
             public const int PrivateKeyStrippedFromPublishedSet = Base + 1;
         }
+
+        /// <summary>
+        /// <c>Features/Consents/ConsentProviderCheck.cs</c> - a host that chose neither its own consent provider nor
+        /// granting every client everything (sub-range 9140-9159).
+        /// </summary>
+        public static class ConsentProviderCheck
+        {
+            private const int Base = 9140;
+
+            public const int NotChosen = Base + 1;
+        }
     }
 
     /// <summary>
@@ -790,8 +811,10 @@ internal static class LogEvents
         }
 
         /// <summary>
-        /// <c>Endpoints/Token/Validation/DPoPTokenEndpointValidator.cs</c> - RFC 9449 §5
-        /// token-endpoint binding (sub-range 10020-10039).
+        /// <c>Endpoints/Token/Validation/DPoPTokenEndpointValidator.cs</c> and
+        /// <c>DPoPBindingValidator.cs</c> beside it - RFC 9449 section 5 token-endpoint proof and binding
+        /// (sub-range 10020-10039). The two report under one range because they are one check split
+        /// around grant resolution.
         /// </summary>
         public static class DPoPTokenEndpointValidator
         {
@@ -801,6 +824,7 @@ internal static class LogEvents
             public const int ProofRequiredButMissing = Base + 2;
             public const int ProofKeyMismatch = Base + 3;
             public const int ProofRejected = Base + 4;
+            public const int CertificateRequiredButMissing = Base + 5;
         }
     }
 
@@ -814,7 +838,7 @@ internal static class LogEvents
     {
         /// <summary>
         /// <c>Features/Tokens/Revocation/TokenRevoker.cs</c> - the write side, so an operator
-        /// can answer whether a suspension was recorded at all (sub-range 10100-10119).
+        /// can answer whether a suspension was requested at all (sub-range 10100-10119).
         /// </summary>
         public static class TokenRevoker
         {
@@ -862,6 +886,58 @@ internal static class LogEvents
             private const int Base = 10200;
 
             public const int GrantedAuthorizationDetailsRefused = Base;
+        }
+    }
+
+    /// <summary>
+    /// Range 10300-10399: <c>Features/LogoutNotification</c> - telling the clients of a session when it ends.
+    /// </summary>
+    public static class LogoutNotification
+    {
+        /// <summary>
+        /// <c>Features/LogoutNotification/BackChannelLogoutNotifier.cs</c> - a notification not sent
+        /// (sub-range 10320-10339).
+        /// </summary>
+        public static class BackChannelLogoutNotifier
+        {
+            private const int Base = 10320;
+
+            public const int LogoutTokenNotIssued = Base;
+        }
+    }
+
+    /// <summary>
+    /// Range 11000-11099: <c>Endpoints/Authorization</c>, a second window, because 2000-2099 is fully
+    /// allocated.
+    /// </summary>
+    public static class AuthorizationConsent
+    {
+        /// <summary>
+        /// <c>Endpoints/Authorization/ConsentConstraintEnforcer.cs</c> - what the consent backstop refuses as
+        /// a protocol answer rather than a host defect (sub-range 11000-11009).
+        /// </summary>
+        public static class ConsentConstraintEnforcer
+        {
+            private const int Base = 11000;
+
+            public const int GrantedAuthorizationDetailsRefused = Base;
+        }
+    }
+
+    /// <summary>
+    /// Range 11100-11199: issuing the JWTs addressed to a client.
+    /// </summary>
+    public static class TokenIssuance
+    {
+        /// <summary>
+        /// <c>Features/Tokens/Formatters/ClientJwtFormatter.cs</c> - a JWT not issued to a client, signed or encrypted
+        /// for it (sub-range 11110-11119).
+        /// </summary>
+        public static class ClientJwtFormatter
+        {
+            private const int Base = 11110;
+
+            public const int JwtNotIssued = Base;
         }
     }
 }

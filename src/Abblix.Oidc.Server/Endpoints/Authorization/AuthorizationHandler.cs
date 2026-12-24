@@ -10,6 +10,8 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Exceptions;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
+using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 
@@ -28,13 +30,18 @@ namespace Abblix.Oidc.Server.Endpoints.Authorization;
 /// error is redirected. Without them an error is redirected at once.</param>
 /// <param name="cutoffChecker">The revocation cutoffs, so a session the server no longer honors counts as nobody
 /// signed in.</param>
+/// <param name="clientInfoProvider">Finds the client whose redirect URIs are judged.</param>
+/// <param name="redirectUriTrust">Decides whether an authorization error may be redirected to the client. Without it,
+/// or without <paramref name="clientInfoProvider"/>, every error is.</param>
 public class AuthorizationHandler(
     IAuthorizationRequestFetcher fetcher,
     IAuthorizationRequestValidator validator,
     IAuthorizationRequestProcessor processor,
     IAuthorizationResponseEncoder responseEncoder,
     IAuthSessionService? authSessionService = null,
-    IRevocationCutoffChecker? cutoffChecker = null)
+    IRevocationCutoffChecker? cutoffChecker = null,
+    IClientInfoProvider? clientInfoProvider = null,
+    IRedirectUriTrustPolicy? redirectUriTrust = null)
     : IAuthorizationHandler
 {
     /// <summary>
@@ -64,11 +71,35 @@ public class AuthorizationHandler(
         // JARM request - pack the parameters into the response JWT. Encoding happens here, at the single
         // convergence point for success and every error variant, after session_state is finalised.
         var response = await ProduceResponseAsync(request);
-        if (await AuthenticationOwedAsync(response) is { } login)
+        Task<bool>? verdict = null;
+        Task<bool> Redirected(AuthorizationError error) => verdict ??= IsRedirectedAsync(error);
+        if (await AuthenticationOwedAsync(response, Redirected) is { } login)
             return login;
 
-        await responseEncoder.EncodeAsync(response);
-        return response;
+        var encoded = await EncodeAsync(response);
+        return await KeptAtTheServerUnlessTrustedAsync(encoded, Redirected);
+    }
+
+    /// <summary>
+    /// Encodes the response in place, or answers with the error of a client no JWT can be issued to.
+    /// </summary>
+    private async Task<AuthorizationResponse> EncodeAsync(AuthorizationResponse response)
+    {
+        try
+        {
+            await responseEncoder.EncodeAsync(response);
+            return response;
+        }
+        catch (ClientJwtRefusedException refused) when (response is SuccessfullyAuthenticated success)
+        {
+            // The error response of RFC 6749 section 4.1.2.1, in the plain mode the JARM mode delivers through
+            return new AuthorizationError(
+                success.Model,
+                ErrorCodes.UnauthorizedClient,
+                refused.Refusal.ErrorDescription,
+                success.ResponseMode,
+                success.Model.RedirectUri) { Issuer = success.Issuer };
+        }
     }
 
     /// <summary>
@@ -78,13 +109,17 @@ public class AuthorizationHandler(
     /// </summary>
     /// <remarks>
     /// The login page sends the request back by its request_uri as it does a valid one, the same check fails again,
-    /// and the error is redirected. An error without a redirect URI is answered by the server, so it owes no login.
+    /// and the error is redirected. Only an error that is going to be redirected owes the login, so one without a
+    /// redirect URI, or for a client whose redirect URIs are not trusted, is answered by the server at once.
     /// </remarks>
-    private async Task<LoginRequired?> AuthenticationOwedAsync(AuthorizationResponse response)
+    private async Task<LoginRequired?> AuthenticationOwedAsync(
+        AuthorizationResponse response,
+        Func<AuthorizationError, Task<bool>> redirected)
     {
-        if (response is not AuthorizationError { RedirectUri: not null, Model: var model } ||
+        if (response is not AuthorizationError { RedirectUri: not null, Model: var model } error ||
             model.Prompt == Prompts.None ||
             authSessionService is null ||
+            !await redirected(error) ||
             await AnyoneSignedInAsync(authSessionService))
         {
             return null;
@@ -93,15 +128,48 @@ public class AuthorizationHandler(
         return new LoginRequired(model);
     }
 
-    private async Task<bool> AnyoneSignedInAsync(IAuthSessionService sessions)
+    /// <summary>
+    /// An authorization error for a client whose redirect URIs are not trusted, answered by the server rather than at
+    /// the client's redirect URI. RFC 9700 section 4.11.2 has the server "only automatically redirect the user agent if
+    /// it trusts the redirection URI", while every error reaches the user agent without the end user choosing that
+    /// client: a refused request, a declined consent, a silent request. Decided after encoding, so a packed error is
+    /// answered without its JWT.
+    /// </summary>
+    private static async Task<AuthorizationResponse> KeptAtTheServerUnlessTrustedAsync(
+        AuthorizationResponse response,
+        Func<AuthorizationError, Task<bool>> redirected)
     {
-        await foreach (var session in sessions.GetAvailableAuthSessions())
+        if (response is not AuthorizationError { RedirectUri: not null } error ||
+            await redirected(error))
         {
-            if (cutoffChecker is null || !await cutoffChecker.IsSessionRefusedAsync(session))
-                return true;
+            return response;
         }
 
-        return false;
+        return error with { RedirectUri = null, ResponseJwt = null };
+    }
+
+    /// <summary>
+    /// Whether <paramref name="error"/> may be redirected to its client. <see cref="HandleAsync"/> asks it once per
+    /// request and hands the verdict to the login owed before an error and to the error kept at the server, so a policy
+    /// answering differently the second time cannot let an error skip the login and still be redirected. An error naming
+    /// no client has no client to trust, so it stays at the server like an untrusted one.
+    /// </summary>
+    private async Task<bool> IsRedirectedAsync(AuthorizationError error)
+    {
+        if (clientInfoProvider is null || redirectUriTrust is null)
+            return true;
+
+        return error.Model.ClientId is { } clientId &&
+               await clientInfoProvider.TryFindClientAsync(clientId) is { } client &&
+               await redirectUriTrust.IsTrustedAsync(client);
+    }
+
+    private async Task<bool> AnyoneSignedInAsync(IAuthSessionService sessions)
+    {
+        var available = sessions.GetAvailableAuthSessions();
+        return cutoffChecker is null
+            ? await available.AnyAsync()
+            : await new UnrevokedSessions(cutoffChecker).AnyAsync(available);
     }
 
     private async Task<AuthorizationResponse> ProduceResponseAsync(Model.AuthorizationRequest request)

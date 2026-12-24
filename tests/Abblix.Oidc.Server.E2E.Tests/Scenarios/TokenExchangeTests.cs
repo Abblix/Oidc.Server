@@ -6,8 +6,11 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Net;
 using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
+using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.Common.Constants;
 using Xunit;
@@ -99,6 +102,54 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(actorSub, act!["sub"]!.GetValue<string>());
     }
 
+    // Each exchange waits a second, so a fresh lifetime or authentication time would show in a JWT's whole seconds.
+    [Theory]
+    [InlineData(TokenExchangeTokenTypes.AccessToken, Scopes.OfflineAccess)]
+    [InlineData(TokenExchangeTokenTypes.AccessToken, Scopes.Profile)]
+    [InlineData(TokenExchangeTokenTypes.IdToken, Scopes.Profile)]
+    [InlineData(TokenExchangeTokenTypes.RefreshToken, Scopes.OfflineAccess)]
+    public async Task A_chain_of_exchanges_never_outlives_its_subject_token_and_keeps_its_sign_in(
+        string subjectTokenType, string scope)
+    {
+        // The client uses the session at logout, so its ID token names the session and may be exchanged
+        await using var host = Factory.WithSessionLogout();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery, $"{Scopes.OpenId} {scope}");
+        var signedInAt = DecodeJwtPayload(tokens[ResponseParameters.IdToken]!.GetValue<string>())[IanaClaimTypes.AuthTime]!
+            .GetValue<long>();
+
+        // An ID token states no identity provider, so a chain started from one names the server that issued it
+        var accessPayload = DecodeJwtPayload(tokens[ResponseParameters.AccessToken]!.GetValue<string>());
+        var signedInWith = accessPayload[
+            subjectTokenType == TokenExchangeTokenTypes.IdToken ? IanaClaimTypes.Iss : JwtClaimTypes.IdentityProvider]!
+            .GetValue<string>();
+
+        var token = tokens[ResponseMemberOf(subjectTokenType)]!.GetValue<string>();
+        var tokenType = subjectTokenType;
+        for (var exchange = 1; exchange <= 2; exchange++)
+        {
+            var subjectExpiresAt = DecodeJwtPayload(token)[IanaClaimTypes.Exp]!.GetValue<long>();
+            await Task.Delay(TimeSpan.FromSeconds(1.1), TestContext.Current.CancellationToken);
+
+            var response = await ExchangeAsConfidentialClientAsync(client, discovery, token, tokenType);
+            token = response[ResponseParameters.AccessToken]!.GetValue<string>();
+            tokenType = TokenExchangeTokenTypes.AccessToken;
+
+            var payload = DecodeJwtPayload(token);
+            var expiresAt = payload[IanaClaimTypes.Exp]!.GetValue<long>();
+            Assert.True(
+                expiresAt <= subjectExpiresAt,
+                $"exchange {exchange}: the token expires at {expiresAt}, after its subject token at {subjectExpiresAt}");
+            Assert.Equal(
+                expiresAt - payload[IanaClaimTypes.Iat]!.GetValue<long>(),
+                response[ResponseParameters.ExpiresIn]!.GetValue<long>());
+            Assert.Equal(signedInAt, payload[IanaClaimTypes.AuthTime]!.GetValue<long>());
+            Assert.Equal(signedInWith, payload[JwtClaimTypes.IdentityProvider]!.GetValue<string>());
+        }
+    }
+
     [Fact]
     public async Task Dynamic_client_registration_round_trips_token_exchange_subject_token_types_metadata()
     {
@@ -130,6 +181,71 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal("urn:ietf:params:oauth:token-type:id_token", echoed[1]!.GetValue<string>());
     }
 
+    /// <summary>
+    /// An actor_token is checked against a session revocation the same way a subject_token is, so an ID token naming
+    /// no session is refused as the actor too, while the same exchange with an ID token that names its session goes
+    /// through.
+    /// </summary>
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.BadRequest)]
+    public async Task An_actor_id_token_is_exchanged_only_when_it_names_its_session(
+        bool clientUsesSessionAtLogout, HttpStatusCode expected)
+    {
+        await using var host = clientUsesSessionAtLogout
+            ? Factory.WithSessionLogout()
+            : Factory.WithWebHostBuilder(_ => { });
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var subject = await PerformParFlowAsync(
+            TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret,
+            TestConstants.RedirectUri, PaymentInitiationWireJson, client: client);
+        var actor = await PerformParFlowAsync(
+            TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret,
+            TestConstants.RedirectUri, PaymentInitiationWireJson, client: client);
+
+        using var response = await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = TokenExchangeGrantType,
+            [TokenRequest.Parameters.SubjectToken] = subject[UserInfoRequest.Parameters.AccessToken]!.GetValue<string>(),
+            [TokenRequest.Parameters.SubjectTokenType] = TokenExchangeTokenTypes.AccessToken,
+            [TokenRequest.Parameters.ActorToken] = actor[ResponseParameters.IdToken]!.GetValue<string>(),
+            [TokenRequest.Parameters.ActorTokenType] = TokenExchangeTokenTypes.IdToken,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.BadRequest)
+        {
+            var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            Assert.Equal(ErrorCodes.InvalidRequest, body?[ResponseParameters.Error]?.GetValue<string>());
+        }
+    }
+
+    // RFC 8693 section 2.1 lists no redirect_uri, and RFC 6749 section 3.2 has an unrecognized one ignored.
+    [Fact]
+    public async Task A_redirect_uri_on_an_exchange_is_ignored()
+    {
+        var initial = await PerformParFlowAsync(
+            TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret,
+            TestConstants.RedirectUri, PaymentInitiationWireJson);
+        var subjectToken = initial[ResponseParameters.AccessToken]!.GetValue<string>();
+
+        var exchanged = await PerformTokenExchangeAsync(new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = TokenExchangeGrantType,
+            [TokenRequest.Parameters.SubjectToken] = subjectToken,
+            [TokenRequest.Parameters.SubjectTokenType] = TokenExchangeTokenTypes.AccessToken,
+            [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
+
+        Assert.NotNull(exchanged[ResponseParameters.AccessToken]);
+    }
+
     [Fact]
     public async Task Cross_client_id_token_exchange_rejected_by_default()
     {
@@ -138,18 +254,21 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         // though the id_token is a valid, AS-signed token: an id_token carries no client_id claim,
         // so its origin is recovered from the audience. Without that recovery any client could
         // exchange any user's id_token for an access token bound to itself.
+        // Client A uses the session at logout, so its id_token names the session and only the origin is at issue
         var clientA = TestConstants.ConfidentialClientId;
+        await using var host = Factory.WithSessionLogout();
+        var client = CreateClientFor(host);
         var issued = await PerformParFlowAsync(
             clientA, TestConstants.ConfidentialClientSecret,
-            TestConstants.RedirectUri, PaymentInitiationWireJson);
+            TestConstants.RedirectUri, PaymentInitiationWireJson, client: client);
         var idToken = issued[ResponseParameters.IdToken]!.GetValue<string>();
 
         // Premise of the finding: the id_token's aud is client A and it has no client_id claim.
         var idPayload = DecodeJwtPayload(idToken);
         Assert.Equal(clientA, idPayload["aud"]!.GetValue<string>());
         Assert.Null(idPayload[IanaClaimTypes.ClientId]);
+        Assert.NotNull(idPayload[IanaClaimTypes.Sid]);
 
-        var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
         var response = await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
         {
@@ -167,6 +286,13 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         var error = JsonNode.Parse(raw)?.AsObject();
         Assert.Equal(ErrorCodes.InvalidRequest, error?[ResponseParameters.Error]?.GetValue<string>());
     }
+
+    private static HttpClient CreateClientFor(WebApplicationFactory<Program> host)
+        => host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
 
     private async Task<JsonObject> PerformTokenExchangeAsync(Dictionary<string, string> form)
     {

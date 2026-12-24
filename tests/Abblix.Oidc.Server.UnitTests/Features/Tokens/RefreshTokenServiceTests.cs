@@ -8,6 +8,7 @@
 
 using System;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
@@ -48,38 +49,35 @@ public class RefreshTokenServiceTests
 
     private readonly Mock<IAuthServiceJwtFormatter> _jwtFormatter;
     private readonly Mock<ITokenRegistry> _tokenRegistry;
+    private readonly Mock<IIssuerProvider> _issuerProvider = new(MockBehavior.Strict);
+    private readonly Mock<ITokenIdGenerator> _tokenIdGenerator = new(MockBehavior.Strict);
+    private readonly Mock<IGrantIdGenerator> _grantIdGenerator = new(MockBehavior.Strict);
     private readonly RefreshTokenService _service;
     private readonly DateTimeOffset _currentTime = new(2024, 1, 15, 12, 0, 0, TimeSpan.Zero);
 
     public RefreshTokenServiceTests()
     {
-        var issuerProvider = new Mock<IIssuerProvider>(MockBehavior.Strict);
-        issuerProvider.Setup(p => p.GetIssuer()).Returns(Issuer);
-
-        var timeProvider = new FakeTimeProvider(_currentTime);
-
-        var tokenIdGenerator = new Mock<ITokenIdGenerator>(MockBehavior.Strict);
-        tokenIdGenerator.Setup(g => g.GenerateTokenId()).Returns(TokenId);
-
-        var grantIdGenerator = new Mock<IGrantIdGenerator>(MockBehavior.Strict);
-        grantIdGenerator.Setup(g => g.GenerateGrantId()).Returns(GrantId);
+        _issuerProvider.Setup(p => p.GetIssuer()).Returns(Issuer);
+        _tokenIdGenerator.Setup(g => g.GenerateTokenId()).Returns(TokenId);
+        _grantIdGenerator.Setup(g => g.GenerateGrantId()).Returns(GrantId);
 
         _jwtFormatter = new Mock<IAuthServiceJwtFormatter>(MockBehavior.Strict);
 
         _tokenRegistry = new Mock<ITokenRegistry>(MockBehavior.Strict);
 
-        // These tests exercise only public clients (default SubjectType), so a converter with no pairwise settings is
-        // the exact production path: Convert and ConvertBack both pass the subject through unchanged.
-        _service = new RefreshTokenService(
-            issuerProvider.Object,
-            timeProvider,
-            tokenIdGenerator.Object,
-            grantIdGenerator.Object,
-            _jwtFormatter.Object,
-            _tokenRegistry.Object,
-            new SubjectTypeConverter(),
-            Options.Create(new OidcOptions()));
+        // A public client's subject passes a converter with no pairwise settings unchanged, as in production
+        _service = CreateService(new SubjectTypeConverter());
     }
+
+    private RefreshTokenService CreateService(ISubjectTypeConverter converter) => new(
+        _issuerProvider.Object,
+        new FakeTimeProvider(_currentTime),
+        _tokenIdGenerator.Object,
+        _grantIdGenerator.Object,
+        _jwtFormatter.Object,
+        _tokenRegistry.Object,
+        converter,
+        Options.Create(new OidcOptions()));
 
     /// <summary>
     /// Verifies that CreateRefreshTokenAsync generates a JWT with correct header fields:
@@ -354,6 +352,56 @@ public class RefreshTokenServiceTests
         Assert.Equal(rotates, _service.Rotates(refreshToken, clientInfo));
     }
 
+    // FAPI 2.0 checks the binding only at the token endpoint, so a client taking tokens elsewhere keeps rotating.
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Push, ResponseTypes.Code, true)]
+    [InlineData(BackchannelTokenDeliveryModes.Ping, ResponseTypes.Code, false)]
+    [InlineData(null, ResponseTypes.Token, true)]
+    [InlineData(null, ResponseTypes.Code, false)]
+    public void Rotates_UnderFapi2_WhenTokensArriveOutsideTheTokenEndpoint(
+        string? deliveryMode, string responseType, bool rotates)
+    {
+        var clientInfo = CreateClientInfo(refreshTokenOptions: new RefreshTokenOptions { AllowReuse = false });
+        clientInfo.TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt;
+        clientInfo.SecurityProfile = ClientSecurityProfile.Fapi2;
+        clientInfo.BackChannelTokenDeliveryMode = deliveryMode;
+        clientInfo.AllowedResponseTypes = [[responseType]];
+
+        Assert.Equal(rotates, _service.Rotates(new JsonWebToken(), clientInfo));
+    }
+
+    /// <summary>
+    /// A token issued in the family its caller names joins it and leaves the presented token for
+    /// <see cref="IRefreshTokenService.TrySpendAsync"/>.
+    /// </summary>
+    [Fact]
+    public async Task CreateRefreshToken_InANamedFamily_JoinsItAndSpendsNothing()
+    {
+        var clientInfo = CreateClientInfo(refreshTokenOptions: new RefreshTokenOptions
+        {
+            AbsoluteExpiresIn = TimeSpan.FromHours(8),
+        });
+        var presented = new JsonWebToken
+        {
+            Payload =
+            {
+                JwtId = OldTokenId,
+                IssuedAt = _currentTime.AddHours(-4),
+                ExpiresAt = _currentTime.AddHours(4),
+            }
+        };
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+
+        var renewed = await _service.CreateRefreshTokenAsync(
+            CreateAuthSession(), CreateAuthorizationContext(), clientInfo, presented, "named");
+
+        Assert.NotNull(renewed);
+        Assert.Equal("named", renewed.Token.Payload.GrantId);
+        _tokenRegistry.VerifyNoOtherCalls();
+    }
+
     /// <summary>
     /// A refresh token another request has already spent is not renewed, and its grant ends as on a replay.
     /// </summary>
@@ -365,6 +413,7 @@ public class RefreshTokenServiceTests
             AbsoluteExpiresIn = TimeSpan.FromHours(8),
         });
         var issuedAt = _currentTime.AddHours(-4);
+        var lastValidMoment = issuedAt.AddHours(8) + clientInfo.AccessTokenExpiresIn;
         var oldToken = new JsonWebToken
         {
             Payload =
@@ -382,7 +431,7 @@ public class RefreshTokenServiceTests
             .Setup(r => r.TrySetStatusAsync(OldTokenId, JsonWebTokenStatus.Used, _currentTime.AddHours(1)))
             .ReturnsAsync(false);
         _tokenRegistry
-            .Setup(r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, issuedAt.AddHours(8)))
+            .Setup(r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, lastValidMoment))
             .Returns(Task.CompletedTask);
 
         var renewed = await _service.CreateRefreshTokenAsync(
@@ -390,7 +439,7 @@ public class RefreshTokenServiceTests
 
         Assert.Null(renewed);
         _tokenRegistry.Verify(
-            r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, issuedAt.AddHours(8)), Times.Once);
+            r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, lastValidMoment), Times.Once);
     }
 
     /// <summary>
@@ -861,6 +910,140 @@ public class RefreshTokenServiceTests
         Assert.False(new RefreshTokenOptions().AllowReuse);
     }
 
+    /// <summary>
+    /// A refresh token of a grant for a resource names this server as its audience, so a resource server checking
+    /// the audience of a token presented to it (RFC 9068 section 4) refuses it, and keeps the grant's resources in
+    /// the server's own claim instead.
+    /// </summary>
+    [Fact]
+    public async Task CreateRefreshToken_ForAResourceGrant_NamesTheIssuer_AndKeepsTheResourcesInTheServersClaim()
+    {
+        var authContext = CreateAuthorizationContext() with { Resources = [ApiResource, OtherApiResource] };
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+
+        var issued = await _service.CreateRefreshTokenAsync(
+            CreateAuthSession(), authContext, CreateClientInfo(), null);
+
+        Assert.NotNull(issued);
+        Assert.Equal([Issuer], issued.Token.Payload.Audiences);
+        Assert.Equal(
+            [ApiResource.OriginalString, OtherApiResource.OriginalString],
+            issued.Token.Payload.Json.GetArrayOfStringsOrNull(RefreshTokenResources.ClaimType));
+    }
+
+    /// <summary>
+    /// A refresh token of a grant naming no resource still states that it names none, so its reader tells it from a
+    /// token that carries its resources in the audience.
+    /// </summary>
+    [Fact]
+    public async Task CreateRefreshToken_ForAGrantNamingNoResource_StatesAnEmptyList()
+    {
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+
+        var issued = await _service.CreateRefreshTokenAsync(
+            CreateAuthSession(), CreateAuthorizationContext(), CreateClientInfo(), null);
+
+        Assert.NotNull(issued);
+        Assert.Equal([Issuer], issued.Token.Payload.Audiences);
+        Assert.IsType<JsonArray>(issued.Token.Payload.Json[RefreshTokenResources.ClaimType]);
+        Assert.Empty(issued.Token.Payload.Json.GetArrayOfStringsOrNull(RefreshTokenResources.ClaimType)!);
+    }
+
+    /// <summary>
+    /// The grant's resources are read from the server's claim where the token carries it, an empty one naming no
+    /// resource, and from the audience where it does not, as a refresh token issued by 2.4 has them.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { "https://api.example.com" }, null, new[] { "https://api.example.com" })]
+    [InlineData(new string[0], null, null)]
+    [InlineData(new string[0], new[] { "https://api.example.com" }, new[] { "https://api.example.com" })]
+    [InlineData(new string[0], new string[0], null)]
+    [InlineData(new[] { "https://api.example.com" }, new string[0], null)]
+    [InlineData(new string[0], new[] { "not-a-uri", "https://api.example.com" }, new[] { "https://api.example.com" })]
+    public async Task AuthorizeByRefreshToken_ReadsTheResourcesFromTheServersClaim_ElseFromTheAudience(
+        string[] audienceResources,
+        string[]? claimed,
+        string[]? expected)
+    {
+        var refreshToken = new JsonWebToken
+        {
+            Payload =
+            {
+                Subject = UserId,
+                SessionId = SessionId,
+                AuthenticationTime = _currentTime.AddMinutes(-30),
+                IdentityProvider = "local",
+                Issuer = Issuer,
+                Audiences = audienceResources is { Length: > 0 } ? audienceResources : [Issuer],
+                ClientId = ClientId,
+                Scope = [Scopes.OpenId],
+                GrantId = GrantId,
+            },
+        };
+        if (claimed is not null)
+        {
+            refreshToken.Payload.Json[RefreshTokenResources.ClaimType] =
+                new JsonArray([.. claimed.Select(value => (JsonNode?)JsonValue.Create(value))]);
+        }
+
+        var result = await _service.AuthorizeByRefreshTokenAsync(refreshToken, CreateClientInfo());
+
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.Equal(expected?.Select(value => new Uri(value)).ToArray(), grant.Context.Resources);
+    }
+
+    /// <summary>
+    /// A refresh token issued for a resource grant is read back to the same resources, which the access tokens
+    /// renewed from it are issued for.
+    /// </summary>
+    [Fact]
+    public async Task ARefreshTokenOfAResourceGrant_IsReadBackToTheSameResources()
+    {
+        var authContext = CreateAuthorizationContext() with { Resources = [ApiResource, OtherApiResource] };
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+        var issued = await _service.CreateRefreshTokenAsync(
+            CreateAuthSession(), authContext, CreateClientInfo(), null);
+
+        var result = await _service.AuthorizeByRefreshTokenAsync(issued!.Token, CreateClientInfo());
+
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.Equal([ApiResource, OtherApiResource], grant.Context.Resources!);
+    }
+
+    /// <summary>
+    /// The RFC 8693 audiences of a grant are kept in the refresh token beside its resources and read back, so the access
+    /// tokens renewed from it are addressed to the same services; a grant naming none keeps no such claim.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheAudiencesOfAGrant_AreKeptInItsRefreshToken(bool namesAudiences)
+    {
+        string[]? audiences = namesAudiences ? ["billing", "ledger"] : null;
+        var authContext = CreateAuthorizationContext() with { Audiences = audiences };
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+        var issued = await _service.CreateRefreshTokenAsync(
+            CreateAuthSession(), authContext, CreateClientInfo(), null);
+
+        var result = await _service.AuthorizeByRefreshTokenAsync(issued!.Token, CreateClientInfo());
+
+        Assert.Equal([Issuer], issued.Token.Payload.Audiences);
+        Assert.Equal(audiences is not null, issued.Token.Payload.Json.ContainsKey(RefreshTokenResources.AudiencesClaimType));
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.Equal(audiences, grant.Context.Audiences);
+    }
+
+    private static readonly Uri ApiResource = new("https://api.example.com");
+    private static readonly Uri OtherApiResource = new("https://other.example.com/mcp");
+
     private static AuthSession CreateAuthSession() => new(
         Subject: UserId,
         SessionId: SessionId,
@@ -881,4 +1064,39 @@ public class RefreshTokenServiceTests
             AllowReuse = true,
         }
     };
+
+    // A refresh then issues tokens naming the same real parties instead of sealing a pseudonym a second time.
+    [Fact]
+    public async Task APairwiseDelegatedRefreshToken_SealsEveryActor_AndOpensThemBack()
+    {
+        var converter = new SubjectTypeConverter(
+            new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) });
+        var service = CreateService(converter);
+        var client = CreateClientInfo();
+        client.SubjectType = SubjectTypes.Pairwise;
+        var actor = new JsonObject
+        {
+            [IanaClaimTypes.Sub] = "current-actor",
+            [IanaClaimTypes.Act] = new JsonObject { [IanaClaimTypes.Sub] = "prior-actor" },
+        };
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+
+        var issued = await service.CreateRefreshTokenAsync(
+            CreateAuthSession(), CreateAuthorizationContext() with { Actor = actor }, client, null);
+
+        Assert.NotNull(issued);
+        var act = Assert.IsType<JsonObject>(issued.Token.Payload.Json[IanaClaimTypes.Act]);
+        Assert.Equal(converter.Convert("current-actor", client), act[IanaClaimTypes.Sub]!.GetValue<string>());
+        Assert.Equal(
+            converter.Convert("prior-actor", client),
+            act[IanaClaimTypes.Act]![IanaClaimTypes.Sub]!.GetValue<string>());
+
+        var redeemed = await service.AuthorizeByRefreshTokenAsync(issued.Token, client);
+
+        Assert.True(redeemed.TryGetSuccess(out var grant));
+        Assert.Equal(UserId, grant.AuthSession.Subject);
+        Assert.True(JsonNode.DeepEquals(actor, grant.Context.Actor));
+    }
 }

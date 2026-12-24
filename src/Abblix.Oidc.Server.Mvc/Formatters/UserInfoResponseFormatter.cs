@@ -51,17 +51,25 @@ public class UserInfoResponseFormatter(
     {
         return await response.MatchAsync(
             onSuccess: FormatSuccessAsync,
-            onFailure: error => Task.FromResult(
-                error.Format(
-                    StatusCodes.Status401Unauthorized,
-                    issuerProvider.GetIssuer(),
-                    DPoPAlgorithms.Allowed,
-                    advertiseBearer: true)));
+            onFailure: error => Task.FromResult(FormatError(error)));
     }
+
+    /// <summary>
+    /// RFC 6750 section 3.1: invalid_token and insufficient_scope carry their own status, and what is left at a
+    /// protected resource is invalid_request, which SHOULD be a 400.
+    /// </summary>
+    private ActionResult FormatError(OidcError error)
+        => error.Format(
+            StatusCodes.Status400BadRequest,
+            issuerProvider.GetIssuer(),
+            DPoPAlgorithms.Allowed,
+            advertiseBearer: true);
 
     private async Task<ActionResult> FormatSuccessAsync(UserInfoFoundResponse found)
     {
-        if (found.ClientInfo.UserInfoSignedResponseAlgorithm == SigningAlgorithms.None)
+        // OpenID Connect Core 1.0 section 5.3.2: "The response MAY be encrypted without also being signed"
+        if (found.ClientInfo is
+            { UserInfoSignedResponseAlgorithm: SigningAlgorithms.None, UserInfoEncryptedResponseAlgorithm: null })
         {
             return new JsonResult(found.User);
         }
@@ -78,10 +86,20 @@ public class UserInfoResponseFormatter(
         };
 
         // A UserInfo response is encrypted with the client's userinfo_encrypted_response_* metadata.
-        var jwt = await clientJwtFormatter.FormatAsync(
-            token,
-            found.ClientInfo,
-            ClientJwtEncryption.ForUserInfo(found.ClientInfo, options.Value));
+        string jwt;
+        try
+        {
+            jwt = await clientJwtFormatter.FormatAsync(
+                token,
+                found.ClientInfo,
+                ClientJwtEncryption.ForUserInfo(found.ClientInfo, options.Value));
+        }
+        catch (ClientJwtRefusedException refused)
+        {
+            // RFC 6750 section 3.1 invalid_token: a response in the clear, or signed with another algorithm, would ignore
+            // what the client registered
+            return FormatError(new OidcError(ErrorCodes.InvalidToken, refused.Refusal.ErrorDescription));
+        }
 
         return new ContentResult
         {

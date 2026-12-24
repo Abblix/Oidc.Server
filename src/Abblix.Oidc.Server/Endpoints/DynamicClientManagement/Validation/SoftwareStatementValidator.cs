@@ -9,6 +9,7 @@
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
+using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -66,6 +67,7 @@ public partial class SoftwareStatementValidator(
 
             ValidateIssuer = issuer => ValidateIssuer(softwareStatementOptions, issuer),
             ResolveIssuerSigningKeys = issuer => ResolveSigningKeysAsync(softwareStatementOptions, issuer),
+            RefetchIssuerSigningKeys = issuer => ResolveSigningKeysAsync(softwareStatementOptions, issuer, refetch: true),
         };
 
         var result = await jwtValidator.ValidateAsync(softwareStatement, validationParameters);
@@ -77,7 +79,17 @@ public partial class SoftwareStatementValidator(
                 $"The software_statement is invalid: {error.ErrorDescription}");
         }
 
-        return ValidateSoftwareId(softwareStatementOptions, result.GetSuccess());
+        var statement = result.GetSuccess();
+
+        // A JWT declaring itself some other kind this server names is one replayed where a statement about the
+        // software belongs (RFC 8725 section 3.11)
+        if (!JwtTypes.IsPermitted(statement.Header.Type))
+        {
+            return ErrorFactory.InvalidSoftwareStatement(
+                $"A token of type '{statement.Header.Type}' cannot be used as a software statement");
+        }
+
+        return ValidateSoftwareId(softwareStatementOptions, statement);
     }
 
     /// <summary>
@@ -127,14 +139,15 @@ public partial class SoftwareStatementValidator(
     /// </summary>
     private async IAsyncEnumerable<JsonWebKey> ResolveSigningKeysAsync(
         SoftwareStatementOptions statementOptions,
-        string issuer)
+        string issuer,
+        bool refetch = false)
     {
         var trustedIssuer = FindTrustedIssuer(statementOptions, issuer);
         if (trustedIssuer == null)
             yield break;
 
         var keys = secureFetcher.FetchKeysAsync(
-            trustedIssuer.JwksUri, logger, issuer, KeySetOwners.SoftwareStatementIssuer);
+            trustedIssuer.JwksUri, logger, issuer, KeySetOwners.SoftwareStatementIssuer, refetch);
         await foreach (var key in keys.Where(k => k.Usage is null or PublicKeyUsages.Signature))
         {
             yield return key;

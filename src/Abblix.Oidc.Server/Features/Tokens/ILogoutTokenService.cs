@@ -35,5 +35,7 @@ public interface ILogoutTokenService
     /// <returns>A task that returns a <see cref="JsonWebToken"/>.
     /// This token is specifically formatted to conform to the OpenID Connect back-channel logout specification,
     /// containing claims such as 'sub', 'sid', and 'events' to indicate the logout event to the client.</returns>
+    /// <exception cref="Formatters.ClientJwtRefusedException">The token cannot be issued to this client: see
+    /// <see cref="Formatters.ClientJwtRefusedException.Refusal"/>.</exception>
     Task<EncodedJsonWebToken> CreateLogoutTokenAsync(ClientInfo clientInfo, LogoutContext logoutContext);
 }

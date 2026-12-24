@@ -71,4 +71,15 @@ public sealed class MutableAuthSessionService(TimeProvider clock) : IAuthSession
         _sessions = [];
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// Replaces the logged-in users with one session of the given identifier.
+    /// </summary>
+    public void SignedInto(string subject, string sessionId) =>
+        SignedIn(new AuthSession(subject, sessionId, clock.GetUtcNow(), "e2e-test"));
+
+    /// <summary>
+    /// Replaces the logged-in users with the sessions given.
+    /// </summary>
+    public void SignedIn(params AuthSession[] sessions) => _sessions = sessions;
 }

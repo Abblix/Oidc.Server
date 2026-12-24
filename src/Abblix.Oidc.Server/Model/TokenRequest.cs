@@ -120,8 +120,8 @@ public record TokenRequest
 	public string? Code { get; set; }
 
 	/// <summary>
-	/// The redirect URI where the response will be sent.
-	/// This must match the redirect URI registered with the authorization server during the initial request.
+	/// The redirect URI of the authorization request the redeemed authorization code was issued for (RFC 6749 section
+	/// 4.1.3). Any other grant without one ignores it.
 	/// </summary>
 	[JsonPropertyName(Parameters.RedirectUri)]
 	public Uri? RedirectUri { get; set; }

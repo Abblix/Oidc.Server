@@ -21,9 +21,8 @@ namespace Abblix.Oidc.Server.Model;
 public static class RequestedClaimsExtensions
 {
     /// <summary>
-    /// The end users this request will accept for <c>sub</c>: <c>null</c> when it named none in particular,
-    /// an empty array when it named a combination nobody can satisfy, or a failure describing a malformed
-    /// qualifier.
+    /// The end users this request will accept for <c>sub</c>: <c>null</c> when it named none in particular, or a
+    /// failure describing a qualifier that is malformed or that nobody can satisfy.
     /// </summary>
     /// <remarks>
     /// OpenID Connect Core 1.0 Section 3.1.2.2 names this and <c>id_token_hint</c> as two ways to make one
@@ -36,7 +35,9 @@ public static class RequestedClaimsExtensions
     /// Section 5.5.1 defines both qualifiers as OPTIONAL and says nothing about carrying them together, so a
     /// request doing so is read as stating both constraints: the subject has to be the one named by
     /// <c>value</c> AND one of those listed in <c>values</c>. Incompatible constraints leave nothing
-    /// acceptable, which is the guaranteed mismatch that same section already prescribes an outcome for.
+    /// acceptable, which is the guaranteed mismatch that same section prescribes an outcome for - said
+    /// here as a refusal naming the contradiction, rather than as a set that silently matches no session
+    /// and sends the end user to authenticate for a request that can never be answered.
     /// </para>
     /// <para>
     /// Only the <c>id_token</c> member is read, deliberately. Section 3.1.2.2 scopes the requirement to a
@@ -52,7 +53,10 @@ public static class RequestedClaimsExtensions
             details is null)
             return (string[]?)null;
 
-        return AcceptedValues(details, MalformedSubject);
+        return details.AcceptedValues(MalformedSubject, NoAcceptableSubject)
+            .Match<Result<string[]?, string>>(
+                subjects => subjects is { Length: > 0 } ? subjects : (string[]?)null,
+                reason => reason);
     }
 
     /// <summary>
@@ -72,16 +76,7 @@ public static class RequestedClaimsExtensions
             details is not { Essential: true })
             return Array.Empty<string>();
 
-        var accepted = AcceptedValues(details, MalformedAcr);
-        if (accepted.TryGetFailure(out var reason))
-            return reason;
-
-        return accepted.GetSuccess() switch
-        {
-            null => Array.Empty<string>(),
-            [] => NoAcceptableAcr,
-            { } levels => levels,
-        };
+        return details.AcceptedValues(MalformedAcr, NoAcceptableAcr);
     }
 
     /// <summary>
@@ -93,36 +88,65 @@ public static class RequestedClaimsExtensions
            AuthenticationLevels.Accept(levels, level);
 
     /// <summary>
-    /// The values the two qualifiers of a requested claim accept together: <c>null</c> when it carries neither, and an
-    /// empty array when nothing satisfies both.
+    /// The values a requested claim's qualifiers accept together, or a failure when one of them is malformed
+    /// or the two leave nothing acceptable.
     /// </summary>
-    private static Result<string[]?, string> AcceptedValues(RequestedClaimDetails details, string malformed)
+    /// <remarks>
+    /// A helper parameterized by each public reader: the reader passes the refusals that are specific to its
+    /// claim, and this reads the qualifiers and then combines them the same way for all of them.
+    /// </remarks>
+    /// <param name="details">The requested claim's qualifiers.</param>
+    /// <param name="malformed">The refusal for a qualifier that is not a string.</param>
+    /// <param name="noneAcceptable">The refusal for qualifiers nothing can satisfy.</param>
+    private static Result<string[], string> AcceptedValues(
+        this RequestedClaimDetails details,
+        string malformed,
+        string noneAcceptable)
+        => TryReadQualifiers(details, out var value, out var values)
+            ? Combined(value, values, noneAcceptable)
+            : malformed;
+
+    /// <summary>
+    /// Reads both qualifiers of a requested claim, failing when either holds a value that is not a string.
+    /// </summary>
+    private static bool TryReadQualifiers(RequestedClaimDetails details, out string? value, out string[]? values)
     {
-        string? value = null;
+        value = null;
+        values = null;
         if (details.Value is not null && !TryReadQualifier(details.Value, out value))
-            return malformed;
+            return false;
 
-        string[]? values = null;
-        if (details.Values is { } requestedValues)
+        if (details.Values is not { } requestedValues)
+            return true;
+
+        var read = new string[requestedValues.Length];
+        for (var i = 0; i < requestedValues.Length; i++)
         {
-            values = new string[requestedValues.Length];
-            for (var i = 0; i < requestedValues.Length; i++)
-            {
-                if (!TryReadQualifier(requestedValues[i], out var text))
-                    return malformed;
+            if (!TryReadQualifier(requestedValues[i], out var qualifier))
+                return false;
 
-                values[i] = text;
-            }
+            read[i] = qualifier;
         }
 
-        return (value, values) switch
-        {
-            (null, null) => (string[]?)null,
-            (null, { } many) => many,
-            ({ } one, null) => [one],
-            ({ } one, { } many) => many.Contains(one, StringComparer.Ordinal) ? [one] : [],
-        };
+        values = read;
+        return true;
     }
+
+    /// <summary>
+    /// What <c>value</c> and <c>values</c> accept together: <c>value</c> AND one of <c>values</c>, each
+    /// constraining only when present.
+    /// </summary>
+    private static Result<string[], string> Combined(string? value, string[]? values, string noneAcceptable)
+        => (value, values) switch
+        {
+            (null, null) => Array.Empty<string>(),
+            (null, []) => noneAcceptable,
+            (null, { } many) => many,
+            ({ } one, null) => new[] { one },
+            ({ } one, { } many) => many.Contains(one, StringComparer.Ordinal)
+                ? new[] { one }
+                : noneAcceptable,
+        };
 
     private const string MalformedAcr = "The acr claim was requested with a value that is not a string";
 
@@ -130,6 +154,9 @@ public static class RequestedClaimsExtensions
         "The acr claim was requested with qualifiers no authentication can satisfy";
 
     private const string MalformedSubject = "The sub claim was requested with a value that is not a string";
+
+    private const string NoAcceptableSubject =
+        "The sub claim was requested with qualifiers no end user can satisfy";
 
     /// <summary>
     /// Reads one qualifier of a requested claim, failing when it is not a string.

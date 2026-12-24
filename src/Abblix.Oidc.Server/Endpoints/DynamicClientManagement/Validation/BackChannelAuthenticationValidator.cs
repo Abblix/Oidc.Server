@@ -12,6 +12,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Utils;
 
 using static Abblix.Oidc.Server.Model.ClientRegistrationRequest;
+using Abblix.Oidc.Server.Features.ClientInformation;
 
 namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 
@@ -69,9 +70,10 @@ public class BackChannelAuthenticationValidator(IJsonWebTokenValidator jwtValida
                     ErrorCodes.InvalidClientMetadata,
                     "The specified token delivery mode is not supported");
 
-            // CIBA Core 1.0 sections 7.1 and 10.1 have the client authenticate at both endpoints of the flow.
-            case { TokenEndpointAuthMethod: ClientAuthenticationMethods.None } request
-                when request.BackChannelTokenDeliveryMode is not null || request.GrantTypes.Contains(GrantTypes.Ciba):
+            // CIBA Core 1.0 sections 7.1 and 10.1 require client authentication, so naming a delivery mode is judged
+            // like asking for the grant.
+            case { BackChannelTokenDeliveryMode: not null }
+                when ConfidentialGrantTypes.Refuses(context.Request.TokenEndpointAuthMethod, GrantTypes.Ciba):
                 return new OidcError(
                     ErrorCodes.InvalidClientMetadata,
                     "A client using backchannel authentication must authenticate to the server");
@@ -99,7 +101,7 @@ public class BackChannelAuthenticationValidator(IJsonWebTokenValidator jwtValida
         // The TLS half is NOT in Section 4. It is Section 9, which restates the HTTPS rule and adds
         // "Communication with the Client Notification Endpoint MUST utilize TLS" - a property of the
         // transport a host establishes when it calls the endpoint, so nothing about the registered value
-        // can decide it. PingModeValidator and PushModeValidator quote Section 9 and say the same of it.
+        // can decide it. ClientNotificationRules quotes Section 9 and says the same of it.
         //
         // Section 4 carries two further rules about this parameter, and both belong to PUSH mode under
         // pairwise subject types: the endpoint "is used in place of the redirect_uri" as the sector

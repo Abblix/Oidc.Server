@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -28,6 +29,7 @@ using Abblix.Oidc.Server.Features.ImplicitFlow;
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
@@ -44,7 +46,7 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 /// Unit tests for <see cref="AuthorizationRequestProcessor"/> verifying authorization
 /// request processing logic per OAuth 2.0 and OIDC specifications.
 /// </summary>
-public class AuthorizationRequestProcessorTests
+public partial class AuthorizationRequestProcessorTests
 {
     private readonly Mock<IAuthSessionService> _authSessionService;
     private readonly Mock<IUserConsentsProvider> _consentsProvider;
@@ -71,8 +73,8 @@ public class AuthorizationRequestProcessorTests
         // covered in ConsentConstraintEnforcerTests against the real enforcer.
         _authorizationDetailsPolicy
             .Setup(p => p.ApplyGrantedAsync(
-                It.IsAny<JsonArray?>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((JsonArray? ad, ClientInfo _, CancellationToken _) => ad);
+                It.IsAny<JsonArray?>(), It.IsAny<JsonArray?>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((JsonArray? ad, JsonArray? _, ClientInfo _, CancellationToken _) => ad);
 
         _timeProvider = new FakeTimeProvider();
 
@@ -84,19 +86,25 @@ public class AuthorizationRequestProcessorTests
         // A real ConsentConstraintEnforcer (not a mock) so the anti-escalation backstop is
         // exercised end-to-end through the processor - granted scopes/resources that exceed the
         // request must throw before the grant is built.
-        _processor = new AuthorizationRequestProcessor(
+        _processor = ProcessorWith(
+        [
+            new AuthorizationCodeBuilder(_authorizationCodeService.Object, Mock.Of<IAuthorizationValueReuseDetector>()),
+            new TokenResponseBuilder(_accessTokenService.Object),
+            new IdTokenResponseBuilder(_identityTokenService.Object),
+        ]);
+    }
+
+    // The builders are registered in the order given.
+    private AuthorizationRequestProcessor ProcessorWith(
+        IAuthorizationResponseBuilder[] responseBuilders, IConsentConstraintEnforcer? consentConstraintEnforcer = null)
+        => new(
             _authSessionService.Object,
-            _consentsProvider.Object,
+            new PromptConsentDecorator(_consentsProvider.Object),
             _cutoffChecker.Object,
             new SubjectTypeConverter(),
             _timeProvider,
-            [
-                new AuthorizationCodeBuilder(_authorizationCodeService.Object, Mock.Of<IAuthorizationValueReuseDetector>()),
-                new TokenResponseBuilder(_accessTokenService.Object),
-                new IdTokenResponseBuilder(_identityTokenService.Object),
-            ],
-            new ConsentConstraintEnforcer(_authorizationDetailsPolicy.Object));
-    }
+            responseBuilders,
+            consentConstraintEnforcer ?? new ConsentConstraintEnforcer(_authorizationDetailsPolicy.Object));
 
     private static ValidAuthorizationRequest CreateRequest(
         string[]? responseType = null,
@@ -108,7 +116,9 @@ public class AuthorizationRequestProcessorTests
         TimeSpan? defaultMaxAge = null,
         string[]? defaultAcrValues = null,
         string? idTokenHintSubject = null,
-        string[]? requiredLevels = null)
+        string[]? requiredLevels = null,
+        ResourceDefinition[]? resources = null,
+        DateTimeOffset? promptedAt = null)
     {
         var authRequest = new AuthorizationRequest
         {
@@ -117,6 +127,9 @@ public class AuthorizationRequestProcessorTests
             RedirectUri = TestConstants.DefaultRedirectUri,
             Scope = scope ?? [Scopes.OpenId],
             Prompt = prompt,
+            Prompted = promptedAt is { } shownAt
+                ? new Dictionary<string, DateTimeOffset> { [prompt ?? Prompts.Login] = shownAt }
+                : null,
             MaxAge = maxAge,
             AcrValues = acrValues,
             AuthorizationDetails = authorizationDetails,
@@ -134,7 +147,7 @@ public class AuthorizationRequestProcessorTests
             ClientInfo = clientInfo,
             ResponseMode = ResponseModes.Query,
             Scope = scope?.Select(s => new ScopeDefinition(s)).ToArray() ?? [new ScopeDefinition(Scopes.OpenId)],
-            Resources = [],
+            Resources = resources ?? [],
             AuthorizationDetails = authorizationDetails,
             IdTokenHintSubject = idTokenHintSubject,
             RequiredAuthContextClassRefs = requiredLevels,
@@ -503,7 +516,8 @@ public class AuthorizationRequestProcessorTests
 
         // Assert
         var loginRequired = Assert.IsType<LoginRequired>(result);
-        Assert.Same(request.Model, loginRequired.Model);
+        Assert.Equal(request.Model with { Prompted = loginRequired.Model.Prompted }, loginRequired.Model);
+        Assert.Equal(_timeProvider.GetUtcNow(), loginRequired.Model.Prompted![Prompts.Login]);
     }
 
     /// <summary>
@@ -901,6 +915,32 @@ public class AuthorizationRequestProcessorTests
     }
 
     /// <summary>
+    /// RFC 6749 section 4.2.2.1: a client that cannot be issued the ID token it asks for is answered at its redirect
+    /// URI, in the mode it asked for.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_AnIdTokenTheClientCannotBeIssued_IsUnauthorizedClient()
+    {
+        var request = CreateRequest(responseType: [ResponseTypes.IdToken]);
+        var session = CreateAuthSession();
+        _authSessionService.Setup(s => s.GetAvailableAuthSessions()).Returns(new[] { session }.ToAsyncEnumerable());
+        _authSessionService.Setup(s => s.SignInAsync(session)).Returns(Task.CompletedTask);
+        _consentsProvider.Setup(p => p.GetUserConsentsAsync(request, session)).ReturnsAsync(CreateConsents());
+        _identityTokenService
+            .Setup(s => s.CreateIdentityTokenAsync(
+                session, It.IsAny<AuthorizationContext>(), request.ClientInfo, true, null, null))
+            .ThrowsAsync(new ClientJwtRefusedException(
+                new ClientJwtRefusal(ClientJwtRefusalCause.NoClientEncryptionKey, "no key to encrypt to")));
+
+        var error = Assert.IsType<AuthorizationError>(await _processor.ProcessAsync(request));
+
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
+        Assert.Equal("no key to encrypt to", error.ErrorDescription);
+        Assert.Equal(request.ResponseMode, error.ResponseMode);
+        Assert.Equal(TestConstants.DefaultRedirectUri, error.RedirectUri);
+    }
+
+    /// <summary>
     /// Verifies hybrid flow with code and token.
     /// Per OIDC Hybrid Flow, response_type=code token generates both.
     /// </summary>
@@ -1287,6 +1327,96 @@ public class AuthorizationRequestProcessorTests
         Assert.Null(success.Code);
         Assert.Same(expectedToken, success.AccessToken);
         Assert.Equal(TokenTypes.Bearer, success.TokenType);
+        Assert.Same(expectedIdToken, success.IdToken);
+    }
+
+    /// <summary>
+    /// The ID token is built after everything it hashes (OpenID Connect Core 1.0 sections 3.3.2.11 and 3.2.2.10)
+    /// whatever order the builders are registered in, and the others, a host's own among them, keep that order.
+    /// </summary>
+    [Theory]
+    [InlineData("host id_token token code", "host token code id_token")]
+    [InlineData("token id_token code host", "token code host id_token")]
+    [InlineData("code host token id_token", "code host token id_token")]
+    public async Task TheIdToken_IsBuiltLast_AndTheOthersInRegistrationOrder(string order, string expected)
+    {
+        var registered = order.Split(' ');
+        var built = new List<string>();
+        var request = CreateRequest(responseType: registered);
+        var session = CreateAuthSession();
+        _authSessionService
+            .Setup(s => s.GetAvailableAuthSessions())
+            .Returns(new[] { session }.ToAsyncEnumerable());
+        _authSessionService.Setup(s => s.SignInAsync(It.IsAny<AuthSession>())).Returns(Task.CompletedTask);
+        _consentsProvider
+            .Setup(p => p.GetUserConsentsAsync(request, session))
+            .ReturnsAsync(CreateConsents());
+        var processor = ProcessorWith(Array.ConvertAll(registered, responseType => Recording(responseType, built)));
+
+        await processor.ProcessAsync(request);
+
+        Assert.Equal(expected.Split(' '), built);
+    }
+
+    private static IAuthorizationResponseBuilder Recording(string responseType, List<string> built)
+    {
+        var builder = new Mock<IAuthorizationResponseBuilder>();
+        builder.Setup(b => b.ResponseType).Returns(responseType);
+        builder
+            .Setup(b => b.BuildResponseAsync(
+                It.IsAny<ValidAuthorizationRequest>(), It.IsAny<AuthorizedGrant>(), It.IsAny<SuccessfullyAuthenticated>()))
+            .Callback(() => built.Add(responseType))
+            .Returns(Task.CompletedTask);
+        return builder.Object;
+    }
+
+    // OpenID Connect Core 1.0 sections 3.3.2.11 and 3.2.2.10: the ID token hashes the code and token
+    // issued beside it, so it is built after them whatever order the builders are registered in.
+    [Fact]
+    public async Task ProcessAsync_HybridResponse_HashesTheCodeAndTokenWhateverTheBuildersOrder()
+    {
+        var processor = ProcessorWith(
+        [
+            new IdTokenResponseBuilder(_identityTokenService.Object),
+            new TokenResponseBuilder(_accessTokenService.Object),
+            new AuthorizationCodeBuilder(_authorizationCodeService.Object, Mock.Of<IAuthorizationValueReuseDetector>()),
+        ]);
+
+        var request = CreateRequest(responseType: [ResponseTypes.Code, ResponseTypes.IdToken, ResponseTypes.Token]);
+        var session = CreateAuthSession();
+        const string expectedCode = "auth_code_for_c_hash";
+        var expectedToken = new EncodedJsonWebToken(new JsonWebToken(), "access_token_for_at_hash");
+        var expectedIdToken = new EncodedJsonWebToken(new JsonWebToken(), "id_token_jwt");
+
+        _authSessionService
+            .Setup(s => s.GetAvailableAuthSessions())
+            .Returns(new[] { session }.ToAsyncEnumerable());
+
+        _authSessionService
+            .Setup(s => s.SignInAsync(session))
+            .Returns(Task.CompletedTask);
+
+        _consentsProvider
+            .Setup(p => p.GetUserConsentsAsync(request, session))
+            .ReturnsAsync(CreateConsents());
+
+        _authorizationCodeService
+            .Setup(s => s.GenerateAuthorizationCodeAsync(
+                It.IsAny<AuthorizedGrant>(), request.ClientInfo.AuthorizationCodeExpiresIn))
+            .ReturnsAsync(expectedCode);
+
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(session, It.IsAny<AuthorizationContext>(), request.ClientInfo))
+            .ReturnsAsync(expectedToken);
+
+        _identityTokenService
+            .Setup(s => s.CreateIdentityTokenAsync(
+                session, It.IsAny<AuthorizationContext>(), request.ClientInfo, false, expectedCode, expectedToken.EncodedJwt))
+            .ReturnsAsync(expectedIdToken);
+
+        var result = await processor.ProcessAsync(request);
+
+        var success = Assert.IsType<SuccessfullyAuthenticated>(result);
         Assert.Same(expectedIdToken, success.IdToken);
     }
 
@@ -1712,8 +1842,8 @@ public class AuthorizationRequestProcessorTests
 
         _authorizationDetailsPolicy
             .Setup(p => p.ApplyGrantedAsync(
-                It.IsAny<JsonArray?>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((JsonArray? ad, ClientInfo _, CancellationToken _) => CapAmount(ad, 800m));
+                It.IsAny<JsonArray?>(), It.IsAny<JsonArray?>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((JsonArray? ad, JsonArray? _, ClientInfo _, CancellationToken _) => CapAmount(ad, 800m));
 
         var capture = SetupSuccessfulAuthCodeFlow(request, session, consents);
 
@@ -1750,6 +1880,132 @@ public class AuthorizationRequestProcessorTests
         }
 
         return capped;
+    }
+
+    /// <summary>
+    /// The request passes through only when the consent provider gave no list. A backstop a host put in place
+    /// that answers with nothing cannot bring the requested entries back over the ones the end user narrowed: an
+    /// empty answer issues none, and no answer leaves the granted ones standing.
+    /// </summary>
+    [Theory]
+    [InlineData("[]", null)]
+    [InlineData(null, """[{"type":"payment_initiation","amount":"100"}]""")]
+    public async Task ProcessAsync_ReplacedBackstopAnsweringWithNothing_DoesNotEmitTheRequest(
+        string? answered, string? issued)
+    {
+        var requestedAd = new JsonArray(
+            new JsonObject { ["type"] = "payment_initiation", ["amount"] = "200" });
+        var grantedAd = new JsonArray(
+            new JsonObject { ["type"] = "payment_initiation", ["amount"] = "100" });
+        var request = CreateRequest(authorizationDetails: requestedAd);
+        var session = CreateAuthSession();
+        var consents = CreateConsents(grantedAuthorizationDetails: grantedAd);
+
+        var backstop = new Mock<IConsentConstraintEnforcer>(MockBehavior.Strict);
+        backstop
+            .Setup(b => b.EnforceAsync(
+                It.IsAny<ValidAuthorizationRequest>(), It.IsAny<ConsentDefinition>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(answered is null ? null : (JsonArray)JsonNode.Parse(answered)!);
+
+        var capture = SetupSuccessfulAuthCodeFlow(request, session, consents);
+        var processor = ProcessorWith(
+            [new AuthorizationCodeBuilder(_authorizationCodeService.Object, Mock.Of<IAuthorizationValueReuseDetector>())],
+            backstop.Object);
+
+        await processor.ProcessAsync(request);
+
+        Assert.NotNull(capture.Grant);
+        Assert.Equal(issued, capture.Grant.Context.AuthorizationDetails?.ToJsonString());
+    }
+
+    /// <summary>
+    /// A consent provider that gives no list and edits the requested entries in place grants what it left behind.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_ProviderNarrowsTheRequestInPlace_IssuesItAsNarrowed()
+    {
+        var (result, grant) = await ProcessWithAmountEditedInPlaceAsync(requested: "200", edited: "100");
+
+        Assert.IsType<SuccessfullyAuthenticated>(result);
+        Assert.Equal("100", grant!.Context.AuthorizationDetails![0]!["amount"]!.GetValue<string>());
+    }
+
+    /// <summary>
+    /// A consent provider that gives no list and empties the requested entries in place grants none of them.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_ProviderEmptiesTheRequestInPlace_IssuesNoDetails()
+    {
+        var request = CreateRequest(authorizationDetails: new JsonArray(
+            new JsonObject { ["type"] = "payment_initiation" }));
+        var session = CreateAuthSession();
+        var consents = CreateConsents();
+        var capture = SetupSuccessfulAuthCodeFlow(request, session, consents);
+        _consentsProvider
+            .Setup(p => p.GetUserConsentsAsync(request, session))
+            .Callback(() => request.AuthorizationDetails!.Clear())
+            .ReturnsAsync(consents);
+
+        await _processor.ProcessAsync(request);
+
+        Assert.NotNull(capture.Grant);
+        Assert.Null(capture.Grant.Context.AuthorizationDetails);
+    }
+
+    /// <summary>
+    /// A member an entry repeats inside a nested object, which JSON allows, is issued as the client sent it.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_RequestedEntryRepeatsANestedMember_IsIssuedAsSent()
+    {
+        const string wire = """[{"type":"payment_initiation","extra":{"key":1,"key":2}}]""";
+        var request = CreateRequest(authorizationDetails: JsonNode.Parse(wire)!.AsArray());
+        var capture = SetupSuccessfulAuthCodeFlow(request, CreateAuthSession(), CreateConsents());
+
+        await _processor.ProcessAsync(request);
+
+        Assert.NotNull(capture.Grant);
+        Assert.Equal(wire, capture.Grant.Context.AuthorizationDetails!.ToJsonString());
+    }
+
+    /// <summary>
+    /// What such a provider left behind is held to the request as it arrived, so widening it is refused.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_ProviderWidensTheRequestInPlace_IsAccessDenied()
+    {
+        var (result, grant) = await ProcessWithAmountEditedInPlaceAsync(requested: "200", edited: "300");
+
+        Assert.Equal(ErrorCodes.AccessDenied, Assert.IsType<AuthorizationError>(result).Error);
+        Assert.Null(grant);
+    }
+
+    private async Task<(object Result, AuthorizedGrant? Grant)> ProcessWithAmountEditedInPlaceAsync(
+        string requested, string edited)
+    {
+        var request = CreateRequest(authorizationDetails: new JsonArray(
+            new JsonObject { ["type"] = "payment_initiation", ["amount"] = requested }));
+        var session = CreateAuthSession();
+        var consents = CreateConsents();
+        var capture = SetupSuccessfulAuthCodeFlow(request, session, consents);
+
+        _consentsProvider
+            .Setup(p => p.GetUserConsentsAsync(request, session))
+            .Callback(() => request.AuthorizationDetails![0]!["amount"] = edited)
+            .ReturnsAsync(consents);
+
+        _authorizationDetailsPolicy
+            .Setup(p => p.ApplyGrantedAsync(
+                It.IsAny<JsonArray?>(), It.IsAny<JsonArray?>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((JsonArray? granted, JsonArray? asked, ClientInfo _, CancellationToken _) =>
+                AmountOf(granted) <= AmountOf(asked)
+                    ? granted
+                    : new OidcError(ErrorCodes.InvalidAuthorizationDetails, "amount exceeds the requested one"));
+
+        return (await _processor.ProcessAsync(request), capture.Grant);
+
+        static decimal AmountOf(JsonArray? details)
+            => decimal.Parse(details![0]!["amount"]!.GetValue<string>(), CultureInfo.InvariantCulture);
     }
 
     [Fact]
@@ -1827,5 +2083,11 @@ public class AuthorizationRequestProcessorTests
         Assert.NotNull(capture.Grant);
         // Defensive DeepClone at the boundary (C2): value-equality, not reference.
         Assert.Equal(requestedAd.ToJsonString(), capture.Grant.Context.AuthorizationDetails!.ToJsonString());
+
+        // A validator may refuse or cap what it is asked about twice, so entries nobody edited are not asked about
+        _authorizationDetailsPolicy.Verify(
+            p => p.ApplyGrantedAsync(
+                It.IsAny<JsonArray?>(), It.IsAny<JsonArray?>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

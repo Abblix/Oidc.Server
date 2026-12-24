@@ -9,6 +9,7 @@
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -47,23 +48,42 @@ public class UpdateClientRequestValidator(
 
         var clientInfo = validClientRequest.GetSuccess();
 
-        // RFC 7592 Section 2.2: client_id in request body must match authenticated client
+        // RFC 7592 Section 2.2: client_id in request body must match authenticated client. The section names no code of
+        // its own and sends an invalid field to the RFC 7591 section 3.2.2 errors, which name none for the request as such
         if (request.RegistrationRequest.ClientId != clientInfo.ClientInfo.ClientId)
         {
             return new OidcError(
-                ErrorCodes.InvalidRequest,
+                ErrorCodes.InvalidClientMetadata,
                 "The client_id in the request body must match the authenticated client");
         }
 
-        // Validate the registration request metadata using update-specific validator
-        var registrationValidation = await registrationRequestValidator.ValidateAsync(request.RegistrationRequest);
+        // Validate the registration request metadata using update-specific validator, against the registration the
+        // request is authenticated for, which the update is then built from
+        var storedClient = clientInfo.ClientInfo;
+        var registrationValidation = await registrationRequestValidator.ValidateAsync(
+            request.RegistrationRequest, storedClient);
 
-        // Built from the copy of the client the metadata was judged against. A validator the host registered in
-        // place of the update one may hand no copy back, and then the authenticated one serves.
-        return registrationValidation.MapSuccess(
-            validRegistration => new ValidUpdateClientRequest(
-                request,
-                validRegistration.StoredClient ?? clientInfo.ClientInfo,
-                validRegistration.Model));
+        if (registrationValidation.TryGetFailure(out var registrationError))
+            return registrationError;
+
+        var validRegistration = registrationValidation.GetSuccess();
+
+        // The identifiers of the client's end users follow from its subject type and its sector, so both stay
+        var isPairwise = storedClient.SubjectType == SubjectTypes.Pairwise;
+        if (isPairwise != (validRegistration.Model.SubjectType == SubjectTypes.Pairwise) ||
+            isPairwise && !string.Equals(
+                validRegistration.SectorIdentifier, PairwiseSectors.Of(storedClient).Identifier, StringComparison.Ordinal))
+        {
+            return new OidcError(
+                ErrorCodes.InvalidClientMetadata,
+                "The subject type and the sector of a registered client cannot change, since its end users would be given new " +
+                "identifiers; a client that needs others registers anew");
+        }
+
+        // A sector taken from the redirect URIs is stored, so that the URIs updated here do not decide it anew
+        if (isPairwise && storedClient.SectorIdentifier is null)
+            storedClient = storedClient with { SectorIdentifier = validRegistration.SectorIdentifier };
+
+        return new ValidUpdateClientRequest(request, storedClient, validRegistration.Model);
     }
 }

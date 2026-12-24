@@ -8,12 +8,14 @@
 
 using System;
 using System.Threading.Tasks;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Authorization.Validation;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.ResourceIndicators;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
 
@@ -66,6 +68,27 @@ public class ResourceValidatorTests
         {
             ClientInfo = clientInfo,
         };
+    }
+
+    // An ignored offline_access is dropped before the resources are settled, so a resource cannot keep it.
+    [Fact]
+    public async Task AnIgnoredOfflineAccess_IsNotKeptOnAResourceDeclaringIt()
+    {
+        var resourceManager = new ResourceManager(Options.Create(new OidcOptions
+        {
+            Resources =
+            [
+                new ResourceDefinition(
+                    Resource1, new ScopeDefinition("orders.read"), new ScopeDefinition(Scopes.OfflineAccess)),
+            ],
+        }));
+        var context = CreateContext(resources: [Resource1], scopes: ["orders.read", Scopes.OfflineAccess]);
+        context.ClientInfo.AllowedGrantTypes = [GrantTypes.AuthorizationCode];
+
+        var result = await new ResourceValidator(resourceManager).ValidateAsync(context);
+
+        Assert.Null(result);
+        Assert.Equal("orders.read", Assert.Single(Assert.Single(context.Resources).Scopes).Scope);
     }
 
     /// <summary>

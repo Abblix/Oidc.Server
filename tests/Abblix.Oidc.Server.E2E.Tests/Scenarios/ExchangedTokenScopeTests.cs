@@ -14,6 +14,7 @@ using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Model;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
 
@@ -32,7 +33,13 @@ public class ExchangedTokenScopeTests(TestFactory factory) : TestBase(factory)
     [InlineData(Scopes.OpenId, TokenExchangeTokenTypes.IdToken, $"{Scopes.OpenId} {Scopes.Email}")]
     public async Task RequestedScope_IsBoundedByTheSubjectToken(string? granted, string subjectTokenType, string? expected)
     {
-        var client = CreateClient();
+        // The client uses the session at logout, so its id_token names the session and can be exchanged at all
+        await using var host = Factory.WithSessionLogout();
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
         var discovery = await FetchDiscoveryAsync(client);
         var tokens = await AuthorizeAsync(client, discovery, granted);
         var subjectToken = tokens[subjectTokenType == TokenExchangeTokenTypes.IdToken ? "id_token" : "access_token"];

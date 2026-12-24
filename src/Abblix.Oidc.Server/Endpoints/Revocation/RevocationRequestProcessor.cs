@@ -12,6 +12,7 @@ using Abblix.Oidc.Server.Endpoints.Revocation.Interfaces;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Endpoints.Revocation;
 
@@ -20,11 +21,24 @@ namespace Abblix.Oidc.Server.Endpoints.Revocation;
 /// This class is responsible for handling the logic associated with revoking tokens, such as access tokens or refresh tokens.
 /// </summary>
 /// <param name="tokenRegistry">The token registry to be used by this processor for managing token statuses.</param>
+/// <param name="grantRevocation">Revokes the grant a refresh token was issued under.</param>
 /// <param name="clock">Provides the current time for timestamping the revocation operation.</param>
+[method: ActivatorUtilitiesConstructor]
 public class RevocationRequestProcessor(
 	ITokenRegistry tokenRegistry,
+	GrantRevocation grantRevocation,
 	TimeProvider clock) : IRevocationRequestProcessor
 {
+	/// <summary>
+	/// Creates a processor that records a revoked grant in the given registry.
+	/// </summary>
+	/// <param name="tokenRegistry">The token registry to be used by this processor for managing token statuses.</param>
+	/// <param name="clock">Provides the current time for timestamping the revocation operation.</param>
+	public RevocationRequestProcessor(ITokenRegistry tokenRegistry, TimeProvider clock)
+		: this(tokenRegistry, new GrantRevocation(tokenRegistry), clock)
+	{
+	}
+
 	/// <summary>
 	/// Asynchronously processes a valid revocation request.
 	/// This method handles the revocation of a specified token by changing its status to 'Revoked' in the token registry.
@@ -42,7 +56,7 @@ public class RevocationRequestProcessor(
 		// RFC 7009 section 2.1 lets revoking a refresh token revoke its grant. The grant goes first: a request repeated
 		// after a failure between the two finds the token revoked and would leave the grant
 		if (request.Token is { Header.Type: JwtTypes.RefreshToken } refreshToken)
-			await tokenRegistry.RevokeGrantAsync(refreshToken.Payload, request.ClientInfo);
+			await grantRevocation.RevokeAsync(refreshToken.Payload, request.ClientInfo);
 
 		if (payload is { JwtId: {} jwtId, ExpiresAt: {} expiresAt })
 			await tokenRegistry.SetStatusAsync(jwtId, JsonWebTokenStatus.Revoked, expiresAt);

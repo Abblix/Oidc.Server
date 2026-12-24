@@ -7,15 +7,19 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Features.DeviceAuthorization;
 using Abblix.Oidc.Server.Features.Storages;
-using Microsoft.Extensions.Logging.Abstractions;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Google.Protobuf.WellKnownTypes;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
+using RateLimitState = Abblix.Oidc.Server.Features.Storages.Proto.RateLimitState;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.DeviceAuthorization;
 
@@ -37,6 +41,7 @@ public class UserCodeRateLimiterTests
 
     private readonly Mock<IEntityStorage> _storage;
     private readonly UserCodeRateLimiter _rateLimiter;
+    private readonly RecordingLoggerFactory _logs = new();
 
     public UserCodeRateLimiterTests()
     {
@@ -47,11 +52,12 @@ public class UserCodeRateLimiterTests
         keyFactory.Setup(f => f.IpRateLimitKey(ClientIdentifier)).Returns(IpKey);
 
         _rateLimiter = new UserCodeRateLimiter(
-            NullLogger<UserCodeRateLimiter>.Instance,
+            _logs.CreateLogger<UserCodeRateLimiter>(),
             _storage.Object,
             keyFactory.Object,
             TimeProvider.System,
-            Options.Create(new OidcOptions { DeviceAuthorization = CreateDeviceAuthorizationOptions() }));
+            Options.Create(new OidcOptions { DeviceAuthorization = CreateDeviceAuthorizationOptions() }),
+            TestFingerprints.Instance);
     }
 
     private static DeviceAuthorizationOptions CreateDeviceAuthorizationOptions() => new()
@@ -82,5 +88,36 @@ public class UserCodeRateLimiterTests
         _storage.Verify(
             s => s.RemoveAsync(IpKey, It.IsAny<CancellationToken?>()),
             Times.Never);
+    }
+
+    // A user code approves a device, so a log record may identify it only by fingerprint.
+    [Fact]
+    public async Task TheRecordsOfACode_NameItOnlyByFingerprint()
+    {
+        _storage
+            .Setup(s => s.GetAsync<RateLimitState>(UserCodeKey, false, It.IsAny<CancellationToken?>()))
+            .ReturnsAsync(new RateLimitState
+            {
+                FailureCount = 3,
+                BlockedUntil = Timestamp.FromDateTimeOffset(DateTimeOffset.UtcNow.AddMinutes(1)),
+            });
+
+        await _rateLimiter.CheckAsync(UserCode, ClientIdentifier);
+        await _rateLimiter.RecordFailureAsync(UserCode, ClientIdentifier);
+        await _rateLimiter.RecordSuccessAsync(UserCode, ClientIdentifier);
+
+        Assert.Equal(
+            [
+                LogEvents.Device.UserCodeRateLimiter.UserCodeRateLimited,
+                LogEvents.Device.UserCodeRateLimiter.UserCodeBlocked,
+                LogEvents.Device.UserCodeRateLimiter.BruteForceDetected,
+                LogEvents.Device.UserCodeRateLimiter.UserCodeVerified,
+            ],
+            _logs.Entries.Select(entry => entry.EventId.Id));
+        Assert.All(_logs.Entries, entry =>
+        {
+            Assert.DoesNotContain(UserCode, entry.Message);
+            Assert.Contains(TestFingerprints.Instance.Of(UserCode).ToString(), entry.Message);
+        });
     }
 }

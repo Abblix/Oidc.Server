@@ -31,14 +31,16 @@ namespace Abblix.Oidc.Server.Endpoints.Revocation;
 /// revocation request is authenticated and authorized to revoke tokens.
 /// </param>
 /// <param name="jwtValidator">
-/// The JWT validator to be used for validating the token included in the revocation request. Ensures that
-/// the token is valid and that it belongs to the client requesting revocation.
+/// Reads the token included in the revocation request: first that it is authentic, then, once it is found to belong to
+/// the client requesting revocation, what is recorded about it.
 /// </param>
 public partial class RevocationRequestValidator(
 	ILogger<RevocationRequestValidator> logger,
 	IClientAuthenticator clientAuthenticator,
 	IAuthServiceJwtValidator jwtValidator) : IRevocationRequestValidator
 {
+	private readonly IAuthServiceJwtReader _jwtReader = WholeTokenReader.Of(jwtValidator);
+
 	/// <summary>
 	/// Asynchronously validates a revocation request against the OAuth 2.0 revocation request specifications.
 	/// It checks the client's credentials and the validity of the token to be revoked. The validation ensures
@@ -82,33 +84,44 @@ public partial class RevocationRequestValidator(
 		// revoke a token it holds, and what settles the request is whether the token belongs to that client -
 		// the check below. A token minted for a resource indicator names that resource in its audience, and
 		// demanding otherwise would leave the client unable to revoke exactly the tokens most worth revoking.
-		var result = await jwtValidator.ValidateAsync(
+		var authentic = await _jwtReader.ReadAuthenticAsync(
 			revocationRequest.Token,
-			ValidationOptions.Default & ~ValidationOptions.RequireValidAudience);
+			JwtTypes.IntrospectableTokens,
+			ServiceTokenValidation.AnyAudience);
 
-		return result.Match(
-			token =>
+		if (!authentic.TryGetSuccess(out var token))
+			return Refused(revocationRequest, authentic.GetFailure());
+
+		// RFC 7009 section 2.1: decided before the records are read, which would revoke another client's grant on a
+		// superseded token. Answered 200 (section 2.2), revealing nothing.
+		if (!token.BelongsTo(clientInfo.ClientId))
+		{
+			if (token.OwnerOf() is { } owner)
 			{
-				if (JwtTypes.RefuseIntrospectionOf(token) is { } refusal)
-				{
-					LogTokenValidationFailed(refusal);
-					return ValidRevocationRequest.InvalidToken(revocationRequest);
-				}
-
-				// If the token was issued to a different client, log a warning and return an invalid token result.
-				if (token is { Payload.ClientId: {} clientId } && clientId != clientInfo.ClientId)
-				{
-					LogTokenIssuedToAnotherClient(clientId);
-					return ValidRevocationRequest.InvalidToken(revocationRequest);
-				}
-
-				// If the token is valid and belongs to the authenticated client, return a valid revocation request.
-				return new ValidRevocationRequest(revocationRequest, token) { ClientInfo = clientInfo };
-			},
-			error =>
+				LogTokenIssuedToAnotherClient(owner);
+			}
+			else
 			{
-				LogTokenValidationFailed(error);
-				return ValidRevocationRequest.InvalidToken(revocationRequest);
-			});
+				LogTokenOfNoClient(clientInfo.ClientId);
+			}
+
+			return ValidRevocationRequest.InvalidToken(revocationRequest);
+		}
+
+		var recorded = await _jwtReader.ReadRecordsAsync(token, ServiceTokenValidation.AnyAudience);
+		if (!recorded.TryGetSuccess(out var valid))
+			return Refused(revocationRequest, recorded.GetFailure());
+
+		return new ValidRevocationRequest(revocationRequest, valid) { ClientInfo = clientInfo };
+	}
+
+	/// <summary>
+	/// The answer to a request naming a token that was not read: the request is served as one naming an invalid token,
+	/// which RFC 7009 Section 2.2 answers with success.
+	/// </summary>
+	private ValidRevocationRequest Refused(RevocationRequest revocationRequest, JwtValidationError error)
+	{
+		LogTokenValidationFailed(Sanitized.Value(error));
+		return ValidRevocationRequest.InvalidToken(revocationRequest);
 	}
 }

@@ -26,9 +26,11 @@ public interface IAuthenticationCompletionHandler
     /// the client's configured delivery mode.
     /// </summary>
     /// <param name="authenticationRequestId">The auth_req_id identifying the authentication request.</param>
-    /// <param name="request">The authentication request carrying the grant the end user approved. Its
-    /// own Status is not read: whether this request may still be answered is decided from the STORED
-    /// record, so a caller cannot make the decision by setting a field on its own copy.</param>
+    /// <param name="request">The authentication request carrying the grant the end user approved. Only the grant is
+    /// read from it, and it has to be for the client the request came from. Everything the request recorded when it
+    /// arrived - its status, the end users it named, the authorization_details and authentication levels it asked for,
+    /// the client's notification endpoint and token, and when it expires - is taken from the STORED record and written
+    /// over this copy.</param>
     /// <param name="expiresIn">How long the approved record is kept in the store. It does not extend the request:
     /// a poll after the request's own expiry is answered expired_token.</param>
     /// <returns>A task representing the asynchronous completion operation.</returns>
@@ -40,17 +42,22 @@ public interface IAuthenticationCompletionHandler
     ///   <item>Delegates to the mode-specific implementation for token delivery</item>
     /// </list>
     /// </remarks>
-    /// <exception cref="InvalidOperationException">The store does not hold a PENDING record under this
-    /// identifier. Stated as what must be true rather than as a list of causes, because the causes are
-    /// more numerous than they look and this seam cannot tell them apart: the request may have been
-    /// answered, refused or expired, its record may have been redeemed and removed by a poll, removed by
-    /// push's own refusal path after a configuration fault where nothing was answered at all, evicted,
-    /// or never stored. A host that persists the status itself before calling lands here too, on its
+    /// <exception cref="InvalidOperationException">The store does not hold, under this identifier, a
+    /// PENDING record whose expiry has not come. Stated as what must be true rather than as a list of causes, because
+    /// the causes are more numerous than they look and this seam cannot tell them apart: the request may have been
+    /// answered, refused or expired, its record may have been redeemed and removed by a poll, taken by
+    /// push - by a rival answer, or by push itself after a configuration fault where nothing was answered
+    /// at all - evicted, or never stored. A host that persists the status itself before calling lands here too, on its
     /// FIRST completion and with nothing over-granted.
     /// <para>
     /// Completing a request that is not pending would deliver a second answer for one authentication.
     /// Recovering from a failed delivery therefore means asking the end user again, not repeating the
     /// call.
+    /// </para>
+    /// <para>
+    /// When the check of the authorization details, the check for a revocation or the issuance of the tokens throws
+    /// during a push-mode completion, the exception comes after the request was taken and the client was sent
+    /// <c>transaction_failed</c>. The request is gone, so here too the recovery is to ask the end user again.
     /// </para></exception>
     Task CompleteAsync(
         string authenticationRequestId,

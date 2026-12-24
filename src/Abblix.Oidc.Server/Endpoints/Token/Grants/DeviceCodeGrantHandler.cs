@@ -14,6 +14,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.DeviceAuthorization;
 using Abblix.Oidc.Server.Features.DeviceAuthorization.Interfaces;
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
+using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
@@ -34,13 +35,20 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// entry.</param>
 /// <param name="timeProvider">Provides access to the current time.</param>
 /// <param name="options">Configuration options containing polling interval settings.</param>
+/// <param name="pollSchedule">Holds the instant before which this code's client is told to slow down. A derived handler
+/// that passes none sets its clients no pace.</param>
+/// <param name="keyFactory">Names the key that instant lives under, and is passed together with it.</param>
 public partial class DeviceCodeGrantHandler(
     ILogger<DeviceCodeGrantHandler> logger,
     IDeviceAuthorizationStorage storage,
     IAuthorizationDetailsPolicy authorizationDetailsPolicy,
     TimeProvider timeProvider,
-    IOptions<OidcOptions> options) : IAuthorizationGrantHandler
+    IOptions<OidcOptions> options,
+    IPollScheduleStore? pollSchedule = null,
+    IEntityStorageKeyFactory? keyFactory = null) : IAuthorizationGrantHandler
 {
+    private readonly DeviceGrantRedeemer _redeemer = new(logger, storage, authorizationDetailsPolicy);
+
     /// <inheritdoc />
     public IEnumerable<string> GrantTypesSupported
     {
@@ -62,13 +70,38 @@ public partial class DeviceCodeGrantHandler(
 
         var deviceRequest = await storage.TryGetByDeviceCodeAsync(request.DeviceCode);
 
+        // A single clock read shared by the expiry gate and the lifetime of the poll schedule, so that lifetime is
+        // positive (RFC 8628 section 3.2)
+        var now = timeProvider.GetUtcNow();
+
+        return await DecideAsync(request.DeviceCode, clientInfo, deviceRequest, now, cancellationToken);
+    }
+
+    /// <summary>
+    /// Decides the answer from one reading of the stored request.
+    /// </summary>
+    /// <remarks>
+    /// Apart from the entry point because the pending arm reads the record once more and decides again on
+    /// what it finds: the user's approval can land between the first read and the answer, and a poll that
+    /// says "still pending" while the record says otherwise costs the user a whole polling interval with the
+    /// device in front of them. The second decision is reached only for a record that is no longer pending,
+    /// so it cannot enter the arm that reads again.
+    /// </remarks>
+    /// <param name="deviceCode">The device code being redeemed, already known to be present.</param>
+    /// <param name="clientInfo">The client the answer goes to.</param>
+    /// <param name="deviceRequest">What the store held when it was read, or null when it held nothing.</param>
+    /// <param name="now">The one clock reading this answer is decided on.</param>
+    /// <param name="cancellationToken">Abandons the decision when the caller stops waiting.</param>
+    private async Task<Result<AuthorizedGrant, OidcError>> DecideAsync(
+        string deviceCode,
+        ClientInfo clientInfo,
+        Features.DeviceAuthorization.DeviceAuthorizationRequest? deviceRequest,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
         var deviceAuthOptions = options.Value.DeviceAuthorization
             .NotNull(nameof(OidcOptions.DeviceAuthorization));
         var pollingInterval = deviceAuthOptions.PollingInterval;
-
-        // A single clock read shared by the expiry gate and the remaining-lifetime passed to UpdateAsync, so
-        // the two never disagree and the refreshed cache TTL is guaranteed positive (RFC 8628 section 3.2).
-        var now = timeProvider.GetUtcNow();
 
         switch (deviceRequest)
         {
@@ -80,77 +113,20 @@ public partial class DeviceCodeGrantHandler(
             case { ClientId: var clientId } when clientId != clientInfo.ClientId:
                 return new OidcError(ErrorCodes.InvalidGrant, "The device code was issued to another client");
 
-            // Code has reached its fixed RFC 8628 section 3.2 lifetime - reject and clean up rather than
-            // letting a polling client keep it alive by resetting the cache TTL.
+            // Code has reached its fixed RFC 8628 section 3.2 lifetime - reject and clean up.
             //
             // The same predicate the record answers for the verification, approval and denial paths, so
             // the token endpoint and those three cannot disagree about the instant a device code stops
             // being usable - one expression rather than two comparisons kept in step by hand.
             case { } when !deviceRequest.HasLifetimeLeft(now, out _):
-                await storage.RemoveAsync(request.DeviceCode);
+                await storage.RemoveAsync(deviceCode);
                 return new OidcError(ErrorCodes.ExpiredToken, "The device code has expired");
-
-            // User has authorized the device - claim the authorization
-            case { Status: DeviceAuthorizationStatus.Authorized }
-                when !await storage.TryRemoveAsync(request.DeviceCode, deviceRequest.UserCode):
-
-                // Removed through the store's claim protocol, which is what keeps two polls from both
-                // being told they took the authorized grant, however many processes are polling. The
-                // grant itself was read before the switch, outside any of it. A decision landing after
-                // the claim re-reads the record and refuses, so what stays open is the window between
-                // that read and its write: issues 194 and 435.
-                // A refusal below is not a diagnosis: a competitor produces it, and so does a
-                // claim that expired mid-protocol with nobody to lose to. RFC 8628 requires no such
-                // single exchange of a device code anywhere; that is this library's decision, and this
-                // arm is where it is enforced.
-
-                return new OidcError(
-                    ErrorCodes.ExpiredToken,
-                    "The device code has expired or was already used");
 
             // User has authorized the device - return the authorized grant
             case { Status: DeviceAuthorizationStatus.Authorized, AuthorizedGrant: { } authorizedGrant }:
 
-                // Judged again, on what is actually being redeemed. IUserCodeVerificationService refuses a
-                // widened grant when the end user approves, but a host writes to that same storage through
-                // the public seam and can do so afterwards - a retried or corrected approval is the ordinary
-                // shape of that, not an attack. CIBA judges at both ends for the same reason.
-                //
-                // What this catches is a host that FORGOT, not one that lies: the baseline it compares
-                // against lives in the same host-owned record, so anything able to widen the grant can
-                // widen the baseline in the same write. Worth having anyway, because forgetting is what
-                // actually happens, and the record still carries what the client asked for, so the
-                // comparison costs no new state.
-                //
-                // The same computation as at approval, deliberately: a second, slightly different test here
-                // would disagree with the first on exactly the inputs nobody wrote a test for.
-                if (GrantedAuthorizationDetails.EscapedTypes(deviceRequest, authorizedGrant) is
-                    { Length: > 0 } escaped)
-                {
-                    LogGrantedAuthorizationDetailsExceedTheRequest(
-                        clientInfo.ClientId, string.Join(", ", escaped));
-
-                    return new OidcError(
-                        ErrorCodes.AccessDenied,
-                        "The grant carries authorization_details the device authorization request "
-                        + "did not ask for");
-                }
-
-                // And what the type comparison above structurally cannot see: an entry of a type the
-                // request DID ask for, carrying content it did not - a raised amount, a widened set of
-                // accounts. RFC 9396 section 6.1 leaves that to the type's own validator, so this asks it.
-                // On a copy: the question must not rewrite its own subject.
-                if (await authorizationDetailsPolicy.RefuseAsync(
-                        authorizedGrant, clientInfo, cancellationToken) is { } refusal)
-                {
-                    // The reason goes to the log and a fixed string to the client, matching the gate
-                    // above: a granted-phase rejection names a host-side defect, and its text is
-                    // written for whoever fixes it.
-                    LogGrantedAuthorizationDetailsRefused(clientInfo.ClientId, refusal.Reason);
-                    return refusal.Error;
-                }
-
-                return authorizedGrant;
+                return await _redeemer.RedeemAsync(
+                    deviceCode, clientInfo, deviceRequest, authorizedGrant, cancellationToken);
 
             // Authorized, and nothing to issue from. Reached only when the grant is missing, because the
             // arm above binds it - and nothing in this library writes such a record: approval sets the
@@ -162,19 +138,10 @@ public partial class DeviceCodeGrantHandler(
             // got HTTP 500 and an operator got a sentence pointing at a state machine that is not the
             // problem.
             //
-            // The code is already claimed by the arm two above, which removes it before anything is
-            // judged, so the record is gone by the time this is reached: a retry answers expired_token and
-            // nobody can look at what was stored. That makes this log line the only account of it, which
-            // is why it names the missing member rather than the status, and why it sits at Error.
-            //
-            // Refusing WITHOUT consuming the code, so the record survives for an operator to inspect, is
-            // the real alternative. It cannot be taken HERE, because by this point the code is already
-            // spent, but it could be taken in an arm of its own placed above the claiming one - a property
-            // pattern naming the missing member compiles there and leaves storage untouched.
-            //
-            // Declined anyway. Such an arm carves an exception out of single use, and makes whether a
-            // device code survives its redemption depend on which member of the record happened to be
-            // missing - a rule nobody would find while reading either arm on its own.
+            // Nothing can ever be issued from such a record, so it is removed as an expired one is, and a retry
+            // answers as for a code the storage does not hold. That makes this log line the only account of it,
+            // which is why it names the missing member rather than the status, and why it sits at Error. Keeping
+            // the record for an operator to inspect would answer every poll until its expiry with this line again.
             //
             // invalid_grant rather than one of the device-specific codes: section 3.5 admits the errors of
             // RFC 6749 section 5.2 alongside its own four, and this is a grant that cannot be used rather
@@ -182,44 +149,51 @@ public partial class DeviceCodeGrantHandler(
             case { Status: DeviceAuthorizationStatus.Authorized }:
 
                 LogAuthorizedRecordCarriesNoGrant(clientInfo.ClientId);
+                await storage.RemoveAsync(deviceCode);
 
                 return new OidcError(
                     ErrorCodes.InvalidGrant,
                     "The device authorization cannot be redeemed");
 
-            // Authorization still pending - check polling rate
-            case { Status: DeviceAuthorizationStatus.Pending, NextPollAt: { } nextPollAt }
-                when now < nextPollAt:
-
-                // Polling too fast - increase the interval per RFC 8628 Section 3.5. Persisting the stale
-                // Pending snapshot here would revert an approval that landed after the read above, so the
-                // helper re-reads and this re-dispatches when the status has advanced under us.
-                if (!await TryBumpNextPollAsync(
-                        request.DeviceCode, nextPollAt + pollingInterval, deviceRequest.ExpiresAt - now))
-                {
-                    return await AuthorizeAsync(request, clientInfo, cancellationToken);
-                }
-
-                return new OidcError(
-                    ErrorCodes.SlowDown,
-                    "Polling too frequently. Increase the interval between requests.");
-
-            // Authorization still pending - update next poll time
+            // Authorization still pending
             case { Status: DeviceAuthorizationStatus.Pending }:
 
-                if (!await TryBumpNextPollAsync(
-                        request.DeviceCode, now + pollingInterval, deviceRequest.ExpiresAt - now))
+                var pollKey = keyFactory?.DeviceAuthorizationNextPollKey(deviceCode);
+                var nextPollAt = pollSchedule != null && pollKey != null
+                    ? await pollSchedule.TryGetNextPollAtAsync(pollKey) ?? deviceRequest.NextPollAt
+                    : deviceRequest.NextPollAt;
+
+                var asked = nextPollAt is { } earliest && now < earliest;
+
+                // Read again so the answer is current; nothing on this path writes the record.
+                if (await storage.TryGetByDeviceCodeAsync(deviceCode) is
+                    { Status: not DeviceAuthorizationStatus.Pending } advanced)
                 {
-                    return await AuthorizeAsync(request, clientInfo, cancellationToken);
+                    return await DecideAsync(deviceCode, clientInfo, advanced, now, cancellationToken);
                 }
 
-                return new OidcError(
-                    ErrorCodes.AuthorizationPending,
-                    "The authorization request is still pending. The user has not yet completed authorization.");
+                // Asking early pushes the instant further out, our enforcement of the RFC 8628 section 3.5 slowdown,
+                // which binds the client only; the code's expiry bounds it.
+                if (pollSchedule != null && pollKey != null)
+                {
+                    var pushedTo = (asked ? nextPollAt!.Value : now) + pollingInterval;
+                    await pollSchedule.SetNextPollAtAsync(
+                        pollKey,
+                        pushedTo < deviceRequest.ExpiresAt ? pushedTo : deviceRequest.ExpiresAt,
+                        deviceRequest.ExpiresAt - now);
+                }
+
+                return asked
+                    ? new OidcError(
+                        ErrorCodes.SlowDown,
+                        "Polling too frequently. Increase the interval between requests.")
+                    : new OidcError(
+                        ErrorCodes.AuthorizationPending,
+                        "The authorization request is still pending. The user has not yet completed authorization.");
 
             // User denied the request
             case { Status: DeviceAuthorizationStatus.Denied }:
-                await storage.RemoveAsync(request.DeviceCode);
+                await storage.RemoveAsync(deviceCode);
                 return new OidcError(
                     ErrorCodes.AccessDenied,
                     "The user denied the authorization request.");
@@ -228,22 +202,5 @@ public partial class DeviceCodeGrantHandler(
                 throw new InvalidOperationException(
                     $"Unexpected device authorization status: {deviceRequest.Status}");
         }
-    }
-
-    // Re-reads the record and only writes the rate-limit bump when it is still Pending, so a concurrent
-    // approval is not overwritten. Returns false when the status has advanced, signalling the caller to
-    // re-dispatch on the fresh state. The remaining lifetime is computed by the caller from the same clock
-    // read as the expiry gate, so the refreshed cache TTL stays positive and cannot extend the code
-    private async Task<bool> TryBumpNextPollAsync(string deviceCode, DateTimeOffset nextPollAt, TimeSpan remaining)
-    {
-        var current = await storage.TryGetByDeviceCodeAsync(deviceCode);
-        if (current is not { Status: DeviceAuthorizationStatus.Pending })
-        {
-            return false;
-        }
-
-        current.NextPollAt = nextPollAt;
-        await storage.UpdateAsync(deviceCode, current, remaining);
-        return true;
     }
 }

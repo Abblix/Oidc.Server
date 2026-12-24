@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Common;
@@ -18,6 +19,7 @@ using Abblix.Oidc.Server.Model;
 using Xunit;
 using BackChannelAuthenticationRequest = Abblix.Oidc.Server.Features.BackChannelAuthentication.BackChannelAuthenticationRequest;
 using BackChannelAuthenticationStatus = Abblix.Oidc.Server.Features.BackChannelAuthentication.BackChannelAuthenticationStatus;
+using StoredDeviceRequest = Abblix.Oidc.Server.Features.DeviceAuthorization.DeviceAuthorizationRequest;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Storages.Proto;
@@ -236,6 +238,21 @@ public class MappersTests
         Assert.Equal(context.Resources![0], result.Resources[0]);
     }
 
+    /// <summary>
+    /// A device request keeps each resource as it was written, so a token issued for it names the resource
+    /// exactly as registered rather than in a form with a path added.
+    /// </summary>
+    [Fact]
+    public void DeviceAuthorizationRequestMapper_RoundTrips_AResourceAsWritten()
+    {
+        const string resource = "https://orders.example.com";
+        var request = new StoredDeviceRequest("client", [TestConstants.DefaultScope], [new Uri(resource)], "USERCODE");
+
+        var result = request.ToProto().FromProto();
+
+        Assert.Equal(resource, Assert.Single(result.Resources!).OriginalString);
+    }
+
     [Fact]
     public void AuthorizationContextMapper_RoundTrips_AuthorizationDetails_ByteExact()
     {
@@ -284,6 +301,95 @@ public class MappersTests
         Assert.Equal(wireJson, proto.AuthorizationDetailsJson);
         Assert.NotNull(result.AuthorizationDetails);
         Assert.Equal(wireJson, result.AuthorizationDetails!.ToJsonString());
+    }
+
+    [Fact]
+    public void AuthorizationRequestMapper_RoundTrips_WhenThePagesWereShown()
+    {
+        var sentAt = new DateTimeOffset(2025, 1, 1, 12, 0, 0, 123, TimeSpan.Zero);
+        var request = new Abblix.Oidc.Server.Model.AuthorizationRequest
+        {
+            ClientId = "client-123",
+            Prompted = new Dictionary<string, DateTimeOffset> { ["login"] = sentAt, ["consent"] = sentAt.AddMinutes(1) },
+        };
+
+        var stored = Google.Protobuf.MessageExtensions.ToByteArray(request.ToProto());
+        var result = Abblix.Oidc.Server.Features.Storages.Proto.AuthorizationRequest.Parser.ParseFrom(stored).FromProto();
+
+        Assert.Equal(request.Prompted, result.Prompted);
+    }
+
+    [Fact]
+    public void AuthorizationRequestMapper_RoundTrips_OriginRequestUri()
+    {
+        var pushed = new Uri("urn:ietf:params:oauth:request_uri:pushed");
+        var request = new Abblix.Oidc.Server.Model.AuthorizationRequest { Scope = [TestConstants.DefaultScope], OriginRequestUri = pushed };
+
+        Assert.Equal(pushed, request.ToProto().FromProto().OriginRequestUri);
+    }
+
+    [Fact]
+    public void AuthorizationRequestMapper_ReadsARequestStoredWithoutPages_AsNeverPrompted()
+    {
+        var request = new Abblix.Oidc.Server.Model.AuthorizationRequest { ClientId = "client-123", Prompt = "login" };
+
+        var result = request.ToProto().FromProto();
+
+        Assert.Null(result.Prompted);
+        Assert.Equal("login", result.Prompt);
+    }
+
+    /// <summary>
+    /// A node knowing only the fields up to 23 skips the stamp and reads the rest: the field is an entry of its own
+    /// under a number such a node has never used.
+    /// </summary>
+    [Fact]
+    public void AuthorizationRequestMapper_WritesThePagesUnderANumberOfTheirOwn()
+    {
+        var request = new Abblix.Oidc.Server.Model.AuthorizationRequest { ClientId = "client-123", Prompt = "login" };
+        var plain = Google.Protobuf.MessageExtensions.ToByteArray(request.ToProto());
+
+        var stamped = Google.Protobuf.MessageExtensions.ToByteArray((request with
+        {
+            Prompted = new Dictionary<string, DateTimeOffset> { ["login"] = DateTimeOffset.UnixEpoch.AddDays(1) },
+        }).ToProto());
+
+        Assert.Equal(plain, stamped[..plain.Length]);
+        var added = new Google.Protobuf.CodedInputStream(stamped[plain.Length..]);
+        Assert.Equal(26, Google.Protobuf.WireFormat.GetTagFieldNumber(added.ReadTag()));
+        added.SkipLastField();
+        Assert.True(added.IsAtEnd);
+    }
+
+    /// <summary>
+    /// A request object is read through JSON, so the moment a page was shown takes no part in it either way.
+    /// </summary>
+    [Fact]
+    public void AuthorizationRequest_KeepsThePagesOutOfJson()
+    {
+        const string claimed = """{"client_id":"client-123","prompted":{"login":"2020-01-01T00:00:00Z"},"Prompted":{"login":"2020-01-01T00:00:00Z"}}""";
+        var request = System.Text.Json.JsonSerializer.Deserialize<Abblix.Oidc.Server.Model.AuthorizationRequest>(claimed)!;
+
+        Assert.Equal("client-123", request.ClientId);
+        Assert.Null(request.Prompted);
+        Assert.DoesNotContain("rompted", System.Text.Json.JsonSerializer.Serialize(request with
+        {
+            Prompted = new Dictionary<string, DateTimeOffset> { ["login"] = DateTimeOffset.UnixEpoch },
+        }));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1_735_732_800L)]
+    public void AuthSessionMapper_RoundTrips_SignedInAt(long? signedInAt)
+    {
+        var session = new Abblix.Oidc.Server.Features.UserAuthentication.AuthSession(
+            "user", "session", DateTimeOffset.UnixEpoch.AddDays(1), "local")
+        {
+            SignedInAt = signedInAt is { } seconds ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null,
+        };
+
+        Assert.Equal(session.SignedInAt, session.ToProto().FromProto().SignedInAt);
     }
 
     [Fact]
@@ -492,6 +598,7 @@ public class MappersTests
                 new TokenInfo("refresh-456", DateTimeOffset.UtcNow.AddDays(30)),
                 new TokenInfo("id-789", DateTimeOffset.UtcNow.AddHours(1))
             ],
+            GrantId = "grant-1",
         };
 
         // Act
@@ -505,6 +612,7 @@ public class MappersTests
         Assert.NotNull(result.IssuedTokens);
         Assert.Equal(3, result.IssuedTokens.Length);
         Assert.Equal(grant.IssuedTokens[0].JwtId, result.IssuedTokens[0].JwtId);
+        Assert.Equal(grant.GrantId, result.GrantId);
     }
 
     [Fact]
@@ -523,6 +631,7 @@ public class MappersTests
 
         var result = proto.FromProto();
         Assert.Null(result.IssuedTokens);
+        Assert.Null(result.GrantId);
     }
 
     [Fact]
@@ -693,6 +802,31 @@ public class MappersTests
         var result = request.ToProto().FromProto();
 
         Assert.Equal(subjects, result.RequestedSubjects);
+    }
+
+    /// <summary>
+    /// The levels a decoupled request requires survive the store in all three states: absent (written by a
+    /// build that did not record them), empty (nothing required) and carrying values.
+    /// </summary>
+    /// <remarks>
+    /// Absent and empty answer differently at completion - the first reads the requirement from the grant,
+    /// the second requires nothing - so a round trip folding one into the other changes what is refused.
+    /// </remarks>
+    [Theory]
+    [MemberData(nameof(RequestedSubjectShapes))]
+    public void BackChannelAuthenticationRequestMapper_RoundTrip_KeepsRequiredAuthenticationLevels(string[]? levels)
+    {
+        var session = new AuthSession("user-123", "session-456", TimeProvider.System.GetUtcNow(), "local");
+        var context = new AuthorizationContext("client-123", [TestConstants.DefaultScope], null);
+        var request = new BackChannelAuthenticationRequest(
+            new AuthorizedGrant(session, context), TimeProvider.System.GetUtcNow().AddMinutes(5))
+        {
+            RequiredAuthContextClassRefs = levels,
+        };
+
+        var result = request.ToProto().FromProto();
+
+        Assert.Equal(levels, result.RequiredAuthContextClassRefs);
     }
 
     /// <summary>

@@ -30,6 +30,11 @@ internal sealed class UnlicensedScope : IDisposable
 
     public UnlicensedScope() => Set(knownIssuers: null, knownClientIds: null, currentLicense: null, licenses: []);
 
+    /// <summary>
+    /// Leaves <paramref name="license"/> as the only one, with nothing counted under it.
+    /// </summary>
+    public UnlicensedScope(License license) : this() => ((LicenseManager)Manager).AddLicense(license);
+
     public void Dispose() => Set(_knownIssuers, _knownClientIds, _currentLicense, _licenses);
 
     private static IList LoadedLicenses => (IList)Licenses.GetValue(Manager)!;

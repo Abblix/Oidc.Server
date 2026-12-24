@@ -8,6 +8,7 @@
 using System.Net;
 using System.Net.Mime;
 using Abblix.SecurityEvents.BackChannelLogout;
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -248,12 +249,45 @@ public class BackChannelLogoutHandlerTests
         Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
 
         var (eventId, warning) = Assert.Single(logger.Warnings);
-        Assert.Contains(expected, warning, StringComparison.Ordinal);
+        Assert.Contains(Sanitized.Value(expected).ToString(), warning, StringComparison.Ordinal);
         Assert.Contains(result.Error!.Error, warning, StringComparison.Ordinal);
 
         // The number is the contract a runbook keys off, so it is asserted rather than the message:
         // the text may be reworded, the identifier may not move.
         Assert.Equal(LogEvents.BackChannelLogout.RequestRefused, eventId.Id);
+    }
+
+    /// <summary>
+    /// The endpoint is unauthenticated, and a refusal quotes what the caller sent, its Content-Type or the algorithm of
+    /// its token, so the record of it stays on one line.
+    /// </summary>
+    [Theory]
+    [InlineData("text/plain\r\nnext", null)]
+    [InlineData(MediaTypeNames.Application.FormUrlEncoded, "The algorithm is sent\r\nnext")]
+    public async Task ARefusalQuotingTheCaller_IsRecordedOnOneLine(string contentType, string? refusal)
+    {
+        var logger = new RecordingLogger();
+        var handler = new BackChannelLogoutHandler(logger, new StubValidator(refusal), new RecordingSink());
+
+        await handler.HandleAsync(contentType, $"logout_token={Token}", TestContext.Current.CancellationToken);
+
+        var (_, warning) = Assert.Single(logger.Warnings);
+        Assert.Contains("next", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain(warning, char.IsControl);
+    }
+
+    /// <summary>What a caller sends is recorded cut short, whatever its length.</summary>
+    [Fact]
+    public async Task ARefusalQuotingTheCaller_IsRecordedCutShort()
+    {
+        var logger = new RecordingLogger();
+        var handler = new BackChannelLogoutHandler(logger, new StubValidator(), new RecordingSink());
+        var contentType = "text/plain " + new string('x', 5000);
+
+        await handler.HandleAsync(contentType, $"logout_token={Token}", TestContext.Current.CancellationToken);
+
+        var (_, warning) = Assert.Single(logger.Warnings);
+        Assert.True(warning.Length < 512, $"the line grew to {warning.Length} characters");
     }
 
     /// <summary>Success is silent at EVERY level, so the refusals stay findable among ordinary traffic.</summary>

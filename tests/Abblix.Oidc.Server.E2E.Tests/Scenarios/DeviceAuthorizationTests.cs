@@ -8,10 +8,15 @@
 
 using System.Net;
 using System.Text.Json.Nodes;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Features.DeviceAuthorization.Interfaces;
+using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -41,7 +46,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 /// the pre-seeded clients carry the device grant, so these tests register their own through dynamic client
 /// registration - which also gives each test a client of its own to prove the cross-client boundary.
 /// </remarks>
-public class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
+public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
     public async Task The_device_authorization_endpoint_is_published_in_discovery()
@@ -142,13 +147,43 @@ public class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
                 [ClientRequest.Parameters.ClientSecret] = device.ClientSecret + "-tampered",
             });
 
-        await AssertRefusedAsync(response, ErrorCodes.UnauthorizedClient);
+        // RFC 8628 section 3.2 answers an error the way the token endpoint does: RFC 6749 section 5.2, invalid_client,
+        // which the token endpoint gives as a 401.
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        Assert.Equal(ErrorCodes.InvalidClient, body[ResponseParameters.Error]!.GetValue<string>());
 
         // The refusal must also produce no code pair. A rejected request that still minted a user code would
         // leave a code live on the verification page for a user to approve.
-        var body = await ReadJsonAsync(response);
         Assert.Null(body[DeviceResponse.Parameters.DeviceCode]);
         Assert.Null(body[DeviceResponse.Parameters.UserCode]);
+    }
+
+    [Fact]
+    public async Task A_device_request_for_a_scope_the_resource_it_names_declares_is_accepted()
+    {
+        // A scope declared only by a resource is valid only beside that resource, so the resource has to be
+        // read before the scope is judged, as the other endpoints read it.
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var device = await RegisterDeviceClientAsync(client, discovery, "device-resource-scope");
+
+        var response = await FormPostHelpers.PostFormAsync(
+            client,
+            discovery.DeviceAuthorizationEndpoint!,
+            new Dictionary<string, string>
+            {
+                [DeviceRequest.Parameters.Scope] = $"{Scopes.OpenId} {TestConstants.ApiScope}",
+                [DeviceRequest.Parameters.Resource] = TestConstants.ApiResource,
+                [ClientRequest.Parameters.ClientId] = device.ClientId,
+                [ClientRequest.Parameters.ClientSecret] = device.ClientSecret,
+            });
+
+        var body = await ReadJsonAsync(response);
+        Assert.True(
+            response.IsSuccessStatusCode,
+            $"device authorization should succeed, got {(int)response.StatusCode}: {body}");
+        Assert.NotNull(body[DeviceResponse.Parameters.DeviceCode]);
     }
 
     [Fact]
@@ -184,6 +219,128 @@ public class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
         Assert.Null(body[ResponseParameters.AccessToken]);
     }
 
+    /// <summary>
+    /// A grant raising the amount the device asked for is refused when the device code is redeemed, and one the end
+    /// user lowered is issued as lowered.
+    /// </summary>
+    [Fact]
+    public async Task A_redeemed_grant_stays_within_the_requested_amount()
+    {
+        const string requested =
+            """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"200"}}]""";
+        const string raised =
+            """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"300"}}]""";
+        const string lowered =
+            """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"100"}}]""";
+
+        await using var host = CreateHostWithoutPollingDelay();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var device = await RegisterDeviceClientAsync(client, discovery, "amounts", TestConstants.PaymentInitiationType);
+
+        var widened = await StartDeviceFlowAsync(client, discovery, device, requested);
+        await ApproveAsync(host, device, widened, raised);
+        var refused = await PollAsync(
+            client, discovery, device, widened[DeviceResponse.Parameters.DeviceCode]!.GetValue<string>());
+
+        await AssertRefusedAsync(refused, ErrorCodes.InvalidAuthorizationDetails);
+
+        var narrowed = await StartDeviceFlowAsync(client, discovery, device, requested);
+        await ApproveAsync(host, device, narrowed, lowered);
+        var issued = await ReadJsonAsync(await PollAsync(
+            client, discovery, device, narrowed[DeviceResponse.Parameters.DeviceCode]!.GetValue<string>()));
+
+        var accessToken = issued[ResponseParameters.AccessToken]!.GetValue<string>();
+        Assert.Equal(
+            lowered,
+            DecodeJwtPayload(accessToken)[AuthorizationRequest.Parameters.AuthorizationDetails]!.ToJsonString());
+    }
+
+    /// <summary>
+    /// A granted entry that repeats a member inside a nested object, which JSON allows, is issued as the client sent
+    /// it.
+    /// </summary>
+    [Fact]
+    public async Task A_granted_entry_repeating_a_nested_member_is_issued_as_the_client_sent_it()
+    {
+        const string requested =
+            """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"},"remittance":{"reference":"A","reference":"B"}}]""";
+
+        await using var host = CreateHostWithoutPollingDelay();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var device = await RegisterDeviceClientAsync(
+            client, discovery, "repeated-member", TestConstants.PaymentInitiationType);
+
+        var authorization = await StartDeviceFlowAsync(client, discovery, device, requested);
+        await ApproveAsync(host, device, authorization, requested);
+        var response = await PollAsync(
+            client, discovery, device, authorization[DeviceResponse.Parameters.DeviceCode]!.GetValue<string>());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var accessToken = (await ReadJsonAsync(response))[ResponseParameters.AccessToken]!.GetValue<string>();
+        Assert.Equal(
+            requested,
+            DecodeJwtPayload(accessToken)[AuthorizationRequest.Parameters.AuthorizationDetails]!.ToJsonString());
+    }
+
+    /// <summary>
+    /// A request for offline access alone, from a client that may not receive a refresh token, is approved and answered
+    /// with an access token alone.
+    /// </summary>
+    [Fact]
+    public async Task An_ignored_offline_access_does_not_stand_between_the_approval_and_the_token()
+    {
+        await using var host = CreateHostWithoutPollingDelay();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var device = await RegisterDeviceClientAsync(client, discovery, "ignored-offline-access");
+
+        var authorization = await StartDeviceFlowAsync(client, discovery, device, scope: Scopes.OfflineAccess);
+        var userCode = authorization[DeviceResponse.Parameters.UserCode]!.GetValue<string>();
+        var requested = await host.Services.GetRequiredService<IDeviceAuthorizationStorage>()
+            .TryGetByUserCodeAsync(userCode);
+        Assert.NotNull(requested);
+        await ApproveAsync(
+            host, authorization, new AuthorizationContext(device.ClientId, requested.Value.Request.Scope, null));
+
+        var response = await PollAsync(
+            client, discovery, device, authorization[DeviceResponse.Parameters.DeviceCode]!.GetValue<string>());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var issued = await ReadJsonAsync(response);
+        Assert.NotNull(issued[ResponseParameters.AccessToken]);
+        Assert.Null(issued[TokenRequest.Parameters.RefreshToken]);
+    }
+
+    /// <summary>
+    /// Approves the user code with the authorization details given, as a host's verification page does.
+    /// </summary>
+    private static async Task ApproveAsync(
+        WebApplicationFactory<Program> host, DeviceClient device, JsonObject authorization, string grantedDetails)
+        => await ApproveAsync(
+            host,
+            authorization,
+            new AuthorizationContext(device.ClientId, [new ScopeDefinition(Scopes.OpenId)], [], null)
+            {
+                AuthorizationDetails = JsonNode.Parse(grantedDetails)!.AsArray(),
+            });
+
+    private static async Task ApproveAsync(
+        WebApplicationFactory<Program> host, JsonObject authorization, AuthorizationContext context)
+    {
+        using var scope = host.Services.CreateScope();
+        var session = new AuthSession(
+            Subject: "e2e-subject",
+            SessionId: Guid.NewGuid().ToString("N"),
+            AuthenticationTime: scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow(),
+            IdentityProvider: "e2e-test");
+
+        Assert.True(await scope.ServiceProvider.GetRequiredService<IUserCodeVerificationService>().ApproveAsync(
+            authorization[DeviceResponse.Parameters.UserCode]!.GetValue<string>(),
+            new AuthorizedGrant(session, context)));
+    }
+
     /// <summary>A dynamically registered client allowed to use the device authorization grant.</summary>
     private sealed record DeviceClient(string ClientId, string ClientSecret);
 
@@ -212,7 +369,7 @@ public class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
     /// pre-seeded E2E clients carry it, and registering per test also gives each test an isolated identity.
     /// </summary>
     private static async Task<DeviceClient> RegisterDeviceClientAsync(
-        HttpClient client, DiscoveryDocument discovery, string clientName)
+        HttpClient client, DiscoveryDocument discovery, string clientName, params string[] authorizationDetailsTypes)
     {
         var registered = await RegisterClientAsync(client, discovery, new JsonObject
         {
@@ -225,6 +382,8 @@ public class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
             // client_secret_post keeps the credentials in the same form body the other scenarios post.
             [RegistrationRequest.ResponseTypes] = new JsonArray(),
             [RegistrationRequest.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost,
+            [RegistrationRequest.AuthorizationDetailsTypes] =
+                new JsonArray([..authorizationDetailsTypes.Select(type => (JsonNode)type)]),
         });
 
         return new DeviceClient(
@@ -237,19 +396,24 @@ public class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
     /// succeeded so a negative test downstream cannot pass against a flow that never started.
     /// </summary>
     private static async Task<JsonObject> StartDeviceFlowAsync(
-        HttpClient client, DiscoveryDocument discovery, DeviceClient device)
+        HttpClient client,
+        DiscoveryDocument discovery,
+        DeviceClient device,
+        string? authorizationDetails = null,
+        string scope = Scopes.OpenId)
     {
         Assert.NotNull(discovery.DeviceAuthorizationEndpoint);
 
-        var response = await FormPostHelpers.PostFormAsync(
-            client,
-            discovery.DeviceAuthorizationEndpoint,
-            new Dictionary<string, string>
-            {
-                [DeviceRequest.Parameters.Scope] = Scopes.OpenId,
-                [ClientRequest.Parameters.ClientId] = device.ClientId,
-                [ClientRequest.Parameters.ClientSecret] = device.ClientSecret,
-            });
+        var form = new Dictionary<string, string>
+        {
+            [DeviceRequest.Parameters.Scope] = scope,
+            [ClientRequest.Parameters.ClientId] = device.ClientId,
+            [ClientRequest.Parameters.ClientSecret] = device.ClientSecret,
+        };
+        if (authorizationDetails is not null)
+            form[AuthorizationRequest.Parameters.AuthorizationDetails] = authorizationDetails;
+
+        var response = await FormPostHelpers.PostFormAsync(client, discovery.DeviceAuthorizationEndpoint, form);
 
         var body = await ReadJsonAsync(response);
         Assert.True(
@@ -266,13 +430,7 @@ public class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
 
     private static async Task<HttpResponseMessage> PollAsync(
         HttpClient client, DiscoveryDocument discovery, DeviceClient device, string deviceCode) =>
-        await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.DeviceAuthorization,
-            [TokenRequest.Parameters.DeviceCode] = deviceCode,
-            [ClientRequest.Parameters.ClientId] = device.ClientId,
-            [ClientRequest.Parameters.ClientSecret] = device.ClientSecret,
-        });
+        await PollAsync(client, discovery, device, deviceCode, []);
 
     private static async Task<JsonObject> ReadJsonAsync(HttpResponseMessage response) =>
         JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();

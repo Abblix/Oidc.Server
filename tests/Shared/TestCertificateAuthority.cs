@@ -61,6 +61,15 @@ public sealed class TestCertificateAuthority : IDisposable
         DateTimeOffset? notBefore = null,
         DateTimeOffset? notAfter = null,
         bool serverOnly = false)
+        => Issue(new X500DistinguishedName(subject), configure, notBefore, notAfter, serverOnly);
+
+    /// <summary>Issues a client certificate to a subject encoded as the caller built it.</summary>
+    public X509Certificate2 Issue(
+        X500DistinguishedName subject,
+        Action<CertificateRequest>? configure = null,
+        DateTimeOffset? notBefore = null,
+        DateTimeOffset? notAfter = null,
+        bool serverOnly = false)
     {
         using var key = RSA.Create(KeySize);
         var request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

@@ -31,7 +31,8 @@ public class EndSessionResponseFormatterDecorator(
     {
         var result = await inner.FormatResponseAsync(request, response);
 
-        if (sessionManagementService.Enabled)
+        // Clients read this cookie to tell whether someone is signed in, and a refused logout ended no session.
+        if (sessionManagementService.Enabled && response.TryGetSuccess(out _))
         {
             var cookie = sessionManagementService.GetSessionCookie();
             result = result.WithDeleteCookie(cookie.Name, cookie.Options.ConvertOptions());

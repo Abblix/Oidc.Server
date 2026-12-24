@@ -44,28 +44,8 @@ public static class SecurityProfileConsistency
         string tokenEndpointAuthMethod,
         SecurityProfileRequirements requirements)
     {
-        var violations = new List<string>();
-
-        // RFC 6749 draws the line at whether the client can hold a credential at all, and the
-        // registered authentication method is where that shows: a client authenticating with
-        // nothing IS the public client the profile excludes.
-        if (requirements.RequireConfidentialClient &&
-            tokenEndpointAuthMethod == ClientAuthenticationMethods.None)
-        {
-            violations.Add(
-                "the FAPI 2.0 Security Profile admits confidential clients only, " +
-                "but the client authenticates with none at the token endpoint");
-        }
-
-        // Both surviving methods prove possession of a key. Every other method the server offers
-        // proves possession of a shared secret, which is what the profile removes.
-        if (requirements.RequireKeyBasedClientAuthentication &&
-            !KeyBasedAuthenticationMethods.Contains(tokenEndpointAuthMethod))
-        {
-            violations.Add(
-                "the FAPI 2.0 Security Profile requires client authentication by mutual TLS or a " +
-                $"private key JWT, but the client uses {tokenEndpointAuthMethod}");
-        }
+        var violations = new List<string>(
+            FindAuthenticationMethodViolations(tokenEndpointAuthMethod, requirements));
 
         if (!requirements.RequireCodeResponseTypeOnly)
             return violations;
@@ -92,6 +72,43 @@ public static class SecurityProfileConsistency
     }
 
     /// <summary>
+    /// Names what the profile refuses in a client authenticating with <paramref name="tokenEndpointAuthMethod"/>, or
+    /// nothing: the profile binds every client of a deployment held to it, so a method named here is one no such
+    /// client authenticates with.
+    /// </summary>
+    /// <param name="tokenEndpointAuthMethod">How the client authenticates at the token endpoint.</param>
+    /// <param name="requirements">The control bundle the client is held to, floor included.</param>
+    public static IReadOnlyList<string> FindAuthenticationMethodViolations(
+        string tokenEndpointAuthMethod,
+        SecurityProfileRequirements requirements)
+    {
+        var violations = new List<string>();
+
+        // RFC 6749 draws the line at whether the client can hold a credential at all, and the
+        // registered authentication method is where that shows: a client authenticating with
+        // nothing IS the public client the profile excludes.
+        if (requirements.RequireConfidentialClient &&
+            tokenEndpointAuthMethod == ClientAuthenticationMethods.None)
+        {
+            violations.Add(
+                "the FAPI 2.0 Security Profile admits confidential clients only, " +
+                "but the client authenticates with none at the token endpoint");
+        }
+
+        // Both surviving methods prove possession of a key. Every other method the server offers
+        // proves possession of a shared secret, which is what the profile removes.
+        if (requirements.RequireKeyBasedClientAuthentication &&
+            !KeyBasedAuthenticationMethods.Contains(tokenEndpointAuthMethod))
+        {
+            violations.Add(
+                "the FAPI 2.0 Security Profile requires client authentication by mutual TLS or a " +
+                $"private key JWT, but the client uses {tokenEndpointAuthMethod}");
+        }
+
+        return violations;
+    }
+
+    /// <summary>
     /// Names a CIBA token delivery mode the profile refuses, or nothing. FAPI 2.0 Security Profile section 5.3.2.1
     /// has the server "only issue sender-constrained access tokens", and a push mode client is handed its tokens in
     /// a request this server sends to it (CIBA Core 1.0 section 10.3.1), with no DPoP proof and no client
@@ -107,19 +124,6 @@ public static class SecurityProfileConsistency
            backChannelTokenDeliveryMode == BackchannelTokenDeliveryModes.Push
             ? ["the client's security profile issues sender-constrained access tokens only, but the client is " +
                "registered for the CIBA push mode, which delivers them to the client unbound"]
-            : [];
-
-    /// <summary>
-    /// The same for a client already registered, whose delivery mode counts only where it may use CIBA: without that
-    /// grant it cannot start a request. The completion of a pending request asks by the mode alone.
-    /// </summary>
-    /// <param name="client">The configured or stored client.</param>
-    /// <param name="requirements">The control bundle the client is held to, floor included.</param>
-    public static IReadOnlyList<string> FindTokenDeliveryViolations(
-        ClientInfo client,
-        SecurityProfileRequirements requirements)
-        => client.EffectiveGrantTypes.Contains(GrantTypes.Ciba)
-            ? FindTokenDeliveryViolations(client.BackChannelTokenDeliveryMode, requirements)
             : [];
 
     /// <summary>

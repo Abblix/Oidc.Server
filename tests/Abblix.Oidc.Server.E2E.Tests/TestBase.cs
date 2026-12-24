@@ -11,6 +11,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.Model;
@@ -82,6 +83,18 @@ public abstract class TestBase(TestFactory factory)
         return parsed;
     }
 
+    protected static Dictionary<string, string> CodeFlowParameters(string clientId, string codeChallenge) => new()
+    {
+        [AuthorizationRequest.Parameters.ClientId] = clientId,
+        [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
+        [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
+        [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
+        [AuthorizationRequest.Parameters.State] = Guid.NewGuid().ToString("N"),
+        [AuthorizationRequest.Parameters.Nonce] = Guid.NewGuid().ToString("N"),
+        [AuthorizationRequest.Parameters.CodeChallenge] = codeChallenge,
+        [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
+    };
+
     protected static async Task<string> AuthorizeAndExtractCodeAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -152,11 +165,12 @@ public abstract class TestBase(TestFactory factory)
     protected static async Task<JsonObject> ObtainConfidentialOfflineTokensAsync(
         HttpClient client,
         DiscoveryDocument discovery,
-        string scope = $"{Scopes.OpenId} {Scopes.OfflineAccess}")
+        string scope = $"{Scopes.OpenId} {Scopes.OfflineAccess}",
+        string? resource = null)
     {
         var (verifier, challenge) = GeneratePkcePair();
 
-        var code = await AuthorizeAndExtractCodeAsync(client, discovery, new Dictionary<string, string>
+        var authorization = new Dictionary<string, string>
         {
             [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
             [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
@@ -166,7 +180,11 @@ public abstract class TestBase(TestFactory factory)
             [AuthorizationRequest.Parameters.Nonce] = Guid.NewGuid().ToString("N"),
             [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
             [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
-        });
+        };
+        if (resource is not null)
+            authorization[AuthorizationRequest.Parameters.Resource] = resource;
+
+        var code = await AuthorizeAndExtractCodeAsync(client, discovery, authorization);
 
         return await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
         {
@@ -178,6 +196,80 @@ public abstract class TestBase(TestFactory factory)
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
     }
+
+    /// <summary>
+    /// The token response of an authorization code grant the confidential client is given for the registered
+    /// resource, with a refresh token.
+    /// </summary>
+    protected static Task<JsonObject> ObtainResourceGrantTokensAsync(HttpClient client, DiscoveryDocument discovery)
+        => ObtainConfidentialOfflineTokensAsync(client, discovery, resource: TestConstants.ApiResource);
+
+    /// <summary>
+    /// The token request parameters naming <paramref name="scope"/>, and the test resource too when
+    /// <paramref name="namesResource"/>.
+    /// </summary>
+    protected static KeyValuePair<string, string>[] ScopeNaming(string[] scope, bool namesResource) =>
+    [
+        new(TokenRequest.Parameters.Scope, string.Join(' ', scope)),
+        .. namesResource
+            ? [new KeyValuePair<string, string>(TokenRequest.Parameters.Resource, TestConstants.ApiResource)]
+            : Array.Empty<KeyValuePair<string, string>>(),
+    ];
+
+    /// <summary>Asserts that a token request was answered with tokens, and returns the response.</summary>
+    protected static async Task<JsonObject> AssertAnsweredAsync(HttpResponseMessage response)
+    {
+        var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var body = JsonNode.Parse(raw)!.AsObject();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"expected 200, got {(int)response.StatusCode}: {body}");
+        return body;
+    }
+
+    /// <summary>
+    /// Asserts that a token response states <paramref name="expected"/> as its scope and that its access token carries
+    /// exactly that scope, in any order.
+    /// </summary>
+    protected static void AssertIssuedScope(string[] expected, JsonObject tokens)
+    {
+        var stated = tokens[TokenRequest.Parameters.Scope]?.GetValue<string>().Split(' ') ?? [];
+        var payload = DecodeJwtPayload(tokens[ResponseParameters.AccessToken]!.GetValue<string>());
+        var carried = payload[IanaClaimTypes.Scope]?.GetValue<string>().Split(' ') ?? [];
+
+        Assert.Equal(expected.Order(StringComparer.Ordinal), stated.Order(StringComparer.Ordinal));
+        Assert.Equal(expected.Order(StringComparer.Ordinal), carried.Order(StringComparer.Ordinal));
+    }
+
+    // RFC 7519 section 4.1.3: aud is serialized as a single string when there is one value, or an array
+    // when there are several. Normalize both shapes to a flat list for assertion.
+    protected static string[] ExtractAudiences(JsonObject payload) =>
+        payload[JwtClaimTypes.Audience] switch
+        {
+            JsonArray array => array.Select(node => node!.GetValue<string>()).ToArray(),
+            JsonValue value => [value.GetValue<string>()],
+            _ => [],
+        };
+
+    /// <summary>
+    /// The member of a token response that carries a token of the given RFC 8693 type.
+    /// </summary>
+    protected static string ResponseMemberOf(string tokenType) => tokenType switch
+    {
+        TokenExchangeTokenTypes.AccessToken => ResponseParameters.AccessToken,
+        TokenExchangeTokenTypes.IdToken => ResponseParameters.IdToken,
+        TokenExchangeTokenTypes.RefreshToken => TokenRequest.Parameters.RefreshToken,
+        _ => throw new ArgumentOutOfRangeException(nameof(tokenType), tokenType, null),
+    };
+
+    protected static Task<JsonObject> ExchangeAsConfidentialClientAsync(
+        HttpClient client, DiscoveryDocument discovery, string subjectToken, string subjectTokenType)
+        => ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = GrantTypes.TokenExchange,
+            [TokenRequest.Parameters.SubjectToken] = subjectToken,
+            [TokenRequest.Parameters.SubjectTokenType] = subjectTokenType,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
 
     protected static JsonObject DecodeJwtPayload(string jwt)
     {

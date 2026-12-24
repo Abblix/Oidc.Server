@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Text;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Hashing;
@@ -55,10 +56,15 @@ public class ClientSecretBasicAuthenticator(
 	/// </returns>
 	public async Task<ClientInfo?> TryAuthenticateClientAsync(ClientRequest request)
 	{
-		if (request.AuthorizationHeader is not { Scheme: "Basic", Parameter: { } parameter })
+		if (request.AuthorizationHeader is not { Parameter: { } parameter } header || !header.HasScheme(TokenTypes.Basic))
 			return null;
 
-		var value = Encoding.UTF8.GetString(Convert.FromBase64String(parameter));
+		// Credentials that are not base64 authenticate nobody, so the caller answers invalid_client (RFC 6749 section 5.2)
+		var decoded = new byte[parameter.Length];
+		if (!Convert.TryFromBase64String(parameter, decoded, out var length))
+			return null;
+
+		var value = Encoding.UTF8.GetString(decoded, 0, length);
 
 		// According to RFC 7617: https://www.rfc-editor.org/rfc/rfc7617#section-2.1
 		// the first colon in a user-pass string separates user-id and password from one another,

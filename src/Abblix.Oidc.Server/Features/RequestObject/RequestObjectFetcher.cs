@@ -13,8 +13,13 @@ using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Interfaces;
+using Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
+using Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.RequestFetching;
+using Abblix.Oidc.Server.Endpoints.Configuration.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
+using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -62,75 +67,95 @@ public partial class RequestObjectFetcher(
         if (!requestObject.HasValue())
             return request;
 
-        var validationResult = await ValidateAsync(requestObject, requiredSigningAlgorithm);
+        // Read off the request, so a host's own fetcher deriving from this one or wrapping it passes the name on as well
+        var clientId = (request as AuthorizationRequest)?.ClientId;
+
+        var validationResult = await ValidateAsync(clientId, requestObject, requiredSigningAlgorithm);
         return await validationResult.BindAsync<T>(
             async validated =>
             {
-                var (payload, client) = validated;
+                var (token, client) = validated;
+                if (WhyRefusedByTheRequestKind(request, token) is { } refusal)
+                    return InvalidRequestObject(refusal);
 
-                // Strict RFC 9101 §6.3 processing - only the request object's parameters are used and anything
-                // passed outside it is ignored - applies when the host turns it on globally or the client's
-                // security profile (FAPI 2.0) mandates it. Otherwise the OpenID Connect Core §6.1 merge
-                // semantics bind the payload over the outer request. The OAuth-syntax client_id/response_type
-                // duplicates are cross-checked against the result by the authorization-endpoint adapter in both.
-                var strict = options.Value.IgnoreParametersOutsideRequestObject
-                    || SecurityProfileRequirements.For(client, options.Value.DefaultSecurityProfile)
-                        .RequireStrictRequestObjectProcessing;
-                var target = strict ? Activator.CreateInstance<T>() : request;
-
-                var updatedRequest = await jsonObjectBinder.BindModelAsync(payload, target);
-                if (updatedRequest == null)
-                    return InvalidRequestObject("Unable to bind request object");
-
-                if (strict)
-                    WarnAboutIgnoredOutsideParameters(request, requestObject, payload);
-
-                return updatedRequest;
+                return await BindPayloadAsync(client, request, requestObject, token.Payload.Json);
             }
         );
     }
 
     /// <summary>
-    /// In strict mode (RFC 9101 §6.3) parameters passed outside the request object are silently dropped.
-    /// This surfaces them as a warning so an operator can see a client sending parameters that never take
-    /// effect. A parameter is reported only when it is absent from the object, is not the parameter that
-    /// carries the object itself, and differs from the request model's default (so it was actually supplied).
+    /// Binds the request object's parameters to the request model, over the outer request or, under strict
+    /// processing, alone.
     /// </summary>
-    private void WarnAboutIgnoredOutsideParameters<T>(T request, string? requestObject, JsonObject payload)
+    /// <param name="issuer">The client the object resolved to, whose profile may demand strict processing.</param>
+    /// <param name="request">The request model as received outside the object.</param>
+    /// <param name="requestObject">The JWT that carried the object.</param>
+    /// <param name="payload">The object's parameters.</param>
+    private async Task<Result<T, OidcError>> BindPayloadAsync<T>(
+        ClientInfo issuer,
+        T request,
+        string requestObject,
+        JsonObject payload)
         where T : class
     {
-        var outer = JsonSerializer.SerializeToNode(request)?.AsObject();
-        if (outer is null)
-            return;
+        // RFC 9101 section 6.3 strict processing ignores outside parameters when the host or the client's profile asks.
+        // Otherwise the OpenID Connect Core section 6.1 merge applies.
+        var strict = options.Value.IgnoreParametersOutsideRequestObject
+            || SecurityProfileRequirements.For(issuer, options.Value.DefaultSecurityProfile)
+                .RequireStrictRequestObjectProcessing;
 
-        var defaults = JsonSerializer.SerializeToNode(Activator.CreateInstance<T>())?.AsObject();
+        // Otherwise a scope named only outside would get the client's default
+        if (strict && StrictProcessing.WhyRefused(payload) is { } incomplete)
+            return InvalidRequestObject(incomplete);
 
-        var ignored = new List<string>();
-        foreach (var (name, value) in outer)
+        var target = strict ? Activator.CreateInstance<T>() : request;
+
+        T? updatedRequest;
+        try
         {
-            // Carried by the object as well - used, not dropped.
-            if (payload.ContainsKey(name))
-                continue;
-
-            // The parameter that carries the request object itself is expected to be outside it.
-            if (value?.GetValueKind() == JsonValueKind.String && value.GetValue<string>() == requestObject)
-                continue;
-
-            // Left at its type default - the client did not actually supply it.
-            if (JsonNode.DeepEquals(value, defaults?[name]))
-                continue;
-
-            ignored.Add(name);
+            updatedRequest = await jsonObjectBinder.BindModelAsync(payload, target);
+        }
+        catch (JsonException)
+        {
+            // A member in a shape its parameter cannot take is the client's malformed object rather than a
+            // fault of the server.
+            return InvalidRequestObject("The request object carries a parameter of the wrong shape");
         }
 
-        if (ignored.Count > 0)
-            LogParametersOutsideRequestObjectIgnored(string.Join(", ", ignored));
+        if (updatedRequest == null)
+            return InvalidRequestObject("Unable to bind request object");
+
+        if (strict)
+        {
+            // Strict mode drops outside parameters silently, so an operator is told which never take effect
+            var ignored = StrictProcessing.IgnoredOutsideParameters(request, requestObject, payload);
+            if (ignored.Count > 0)
+                LogParametersOutsideRequestObjectIgnored(string.Join(", ", ignored));
+        }
+
+        return updatedRequest;
     }
+
+    /// <summary>
+    /// The rule the kind of <paramref name="request"/> has for its validated object: why it refuses it, or null.
+    /// </summary>
+    private string? WhyRefusedByTheRequestKind(object request, JsonWebToken token) => request switch
+    {
+        AuthorizationRequest authorizationRequest
+            => AuthorizationRequestObjectRules.WhyRefused(authorizationRequest, token),
+        BackChannelAuthenticationRequest => SignedAuthenticationRequestRules.WhyRefused(
+            token,
+            serviceProvider.GetRequiredService<IIssuerProvider>().GetIssuer(),
+            serviceProvider.GetRequiredService<IJwtAlgorithmsProvider>()
+                .BackChannelAuthenticationRequestSigningAlgValuesSupported),
+        _ => null,
+    };
 
     /// <summary>
     /// Validates the JWT request object to ensure it complies with the required signing algorithm
     /// and structure, based on the OIDC options.
     /// </summary>
+    /// <param name="clientId">The client the request names outside the object, or null.</param>
     /// <param name="requestObject">The JWT request object to be validated.</param>
     /// <param name="requiredSigningAlgorithm">An optional selector returning the signing algorithm the
     /// request object must use for a given client, or <c>null</c> to impose no per-client requirement.</param>
@@ -142,7 +167,8 @@ public partial class RequestObjectFetcher(
     /// This method uses the configured OIDC options to determine whether the JWT must be signed and validates
     /// it accordingly. It retrieves a validator service from the DI container to perform the validation.
     /// </remarks>
-    private async Task<Result<(JsonObject Payload, ClientInfo Client), OidcError>> ValidateAsync(
+    private async Task<Result<(JsonWebToken Token, ClientInfo Client), OidcError>> ValidateAsync(
+        string? clientId,
         string requestObject,
         Func<ClientInfo, string?>? requiredSigningAlgorithm)
     {
@@ -163,9 +189,9 @@ public partial class RequestObjectFetcher(
 
         using var scope = serviceProvider.CreateScope();
         var tokenValidator = scope.ServiceProvider.GetRequiredService<IClientJwtValidator>();
-        var result = await tokenValidator.ValidateAsync(requestObject, validationOptions);
+        var result = await tokenValidator.ValidateAsync(clientId, requestObject, validationOptions);
 
-        return result.Match<Result<(JsonObject Payload, ClientInfo Client), OidcError>>(
+        return result.Match<Result<(JsonWebToken Token, ClientInfo Client), OidcError>>(
             validJwt =>
             {
                 // A request object carries authorization request parameters; it is not a token. RFC 9101 §4
@@ -186,8 +212,7 @@ public partial class RequestObjectFetcher(
                 // RFC 9101 §10.5: a client registered with require_signed_request_object committed
                 // to SIGNED request objects - an unsigned (alg=none) object satisfies the
                 // structural check but not the commitment.
-                if (validJwt.Client.RequireSignedRequestObject &&
-                    string.Equals(validJwt.Token.Header.Algorithm, SigningAlgorithms.None, StringComparison.Ordinal))
+                if (validJwt.Client.RequireSignedRequestObject && UnsecuredToken.Is(validJwt.Token))
                 {
                     return new OidcError(
                         ErrorCodes.InvalidRequestObject,
@@ -208,14 +233,24 @@ public partial class RequestObjectFetcher(
                         "The request object signing algorithm does not match the client's registered algorithm");
                 }
 
-                return (validJwt.Token.Payload.Json, validJwt.Client);
+                return (validJwt.Token, validJwt.Client);
             },
             error => InvalidRequestObject(error));
     }
 
+    /// <summary>
+    /// Why an object issued by another client than the one the request names is refused, or null. CIBA Core 1.0
+    /// section 7.1.1: "The Issuer claim MUST be the client_id of the OAuth Client"; RFC 9101 section 6.3: "The client
+    /// ID values in the "client_id" request parameter and in the Request Object "client_id" claim MUST be identical".
+    /// </summary>
+    internal static OidcError? IssuedByAnotherClient(ClientInfo? namedClient, ClientInfo issuer)
+        => namedClient != null && !string.Equals(issuer.ClientId, namedClient.ClientId, StringComparison.Ordinal)
+            ? InvalidRequestObject("The request object is issued by a client other than the one the request names")
+            : null;
+
     private OidcError InvalidRequestObject(JwtValidationError error)
     {
-        LogInvalidToken(error);
+        LogInvalidToken(Sanitized.Value(error));
         return new OidcError(ErrorCodes.InvalidRequestObject, "The request object is invalid.");
     }
 

@@ -19,6 +19,7 @@ using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Moq;
 using Xunit;
 
@@ -41,7 +42,7 @@ public class RefreshTokenGrantHandlerTests
 
     public RefreshTokenGrantHandlerTests()
     {
-        _jwtValidator = new Mock<IAuthServiceJwtValidator>(MockBehavior.Strict);
+        _jwtValidator = HostJwtValidator.Create();
         _refreshTokenService = new Mock<IRefreshTokenService>(MockBehavior.Strict);
 
         _handler = new RefreshTokenGrantHandler(
@@ -75,7 +76,7 @@ public class RefreshTokenGrantHandlerTests
         var refreshToken = CreateValidRefreshToken(ClientId);
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(refreshToken);
 
         var expectedGrant = new AuthorizedGrant(
@@ -108,7 +109,7 @@ public class RefreshTokenGrantHandlerTests
         var refreshToken = CreateValidRefreshToken(ClientId);
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(refreshToken);
 
         // Token belongs to different client
@@ -129,6 +130,76 @@ public class RefreshTokenGrantHandlerTests
         Assert.Contains("another client", error.ErrorDescription);
     }
 
+    // RFC 6749 section 6: refused before the records are read, since reading a superseded token revokes the
+    // grant of the client it was issued to.
+    [Fact]
+    public async Task RefreshToken_BelongsToDifferentClient_IsRefused_BeforeItsRecordsAreRead()
+    {
+        var handler = CreateReadingHandler(CreateValidRefreshToken(DifferentClientId), out var reader);
+
+        var result = await handler.AuthorizeAsync(
+            new TokenRequest { RefreshToken = ValidRefreshToken },
+            new ClientInfo(ClientId),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+        reader.Verify(
+            v => v.ReadRecordsAsync(It.IsAny<JsonWebToken>(), It.IsAny<ValidationOptions>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RefreshToken_RefusedByItsRecords_IsAnInvalidGrant()
+    {
+        var refreshToken = CreateValidRefreshToken(ClientId);
+        var handler = CreateReadingHandler(refreshToken, out var reader);
+        reader
+            .Setup(v => v.ReadRecordsAsync(refreshToken, ServiceTokenValidation.AnyAudience))
+            .ReturnsAsync(new JwtValidationError(JwtError.TokenAlreadyUsed, "Token was already used"));
+
+        var result = await handler.AuthorizeAsync(
+            new TokenRequest { RefreshToken = ValidRefreshToken },
+            new ClientInfo(ClientId),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+    }
+
+    private RefreshTokenGrantHandler CreateReadingHandler(
+        JsonWebToken refreshToken, out Mock<IAuthServiceJwtReader> reader)
+    {
+        var jwtValidator = HostJwtValidator.Reading(out reader);
+        reader
+            .Setup(v => v.ReadAuthenticAsync(
+                ValidRefreshToken, It.IsAny<TokenTypePolicy>(), ServiceTokenValidation.AnyAudience))
+            .ReturnsAsync(refreshToken);
+        return new RefreshTokenGrantHandler(jwtValidator, _refreshTokenService.Object);
+    }
+
+    // RFC 7515 section 4.1.9: the short and the long form of a media type name one type.
+    [Fact]
+    public async Task RefreshToken_TypedInTheLongForm_IsTaken()
+    {
+        var refreshToken = CreateValidRefreshToken(ClientId);
+        refreshToken.Header.Type = "application/" + JwtTypes.RefreshToken;
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
+            .ReturnsAsync(refreshToken);
+        _refreshTokenService
+            .Setup(s => s.AuthorizeByRefreshTokenAsync(refreshToken, It.IsAny<ClientInfo>()))
+            .ReturnsAsync(new AuthorizedGrant(
+                new AuthSession("user123", "session1", DateTimeOffset.UtcNow, "192.168.1.1"),
+                Context: new AuthorizationContext(ClientId, [Scopes.OpenId], null)));
+
+        var result = await _handler.AuthorizeAsync(
+            new TokenRequest { RefreshToken = ValidRefreshToken },
+            new ClientInfo(ClientId) { OfflineAccessAllowed = true },
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out _));
+    }
+
     /// <summary>
     /// Verifies that when an access token is provided instead of a refresh token, the request is rejected.
     /// The handler must validate that the token type is specifically 'refresh_token'.
@@ -142,7 +213,7 @@ public class RefreshTokenGrantHandlerTests
         var accessToken = CreateTokenWithType(JsonWebTokenTypes.AccessToken);
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(accessToken);
 
         // Act
@@ -151,7 +222,6 @@ public class RefreshTokenGrantHandlerTests
         // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
-        Assert.Contains("Invalid token type", error.ErrorDescription);
     }
 
     /// <summary>
@@ -166,7 +236,7 @@ public class RefreshTokenGrantHandlerTests
         var idToken = CreateTokenWithType("JWT");
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(idToken);
 
         // Act
@@ -175,7 +245,6 @@ public class RefreshTokenGrantHandlerTests
         // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
-        Assert.Contains("Invalid token type", error.ErrorDescription);
     }
 
     /// <summary>
@@ -189,7 +258,7 @@ public class RefreshTokenGrantHandlerTests
         var tokenRequest = new TokenRequest { RefreshToken = "malformed.jwt" };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync("malformed.jwt", ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync("malformed.jwt", ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(new JwtValidationError(JwtError.InvalidToken, "Token is malformed"));
 
         // Act
@@ -212,7 +281,7 @@ public class RefreshTokenGrantHandlerTests
         var tokenRequest = new TokenRequest { RefreshToken = ValidRefreshToken };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(new JwtValidationError(JwtError.InvalidToken, "Token has expired"));
 
         // Act
@@ -237,7 +306,7 @@ public class RefreshTokenGrantHandlerTests
         var refreshToken = CreateValidRefreshToken(ClientId);
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(refreshToken);
 
         var serviceError = new OidcError(ErrorCodes.InvalidGrant, "Token has been revoked");

@@ -62,6 +62,13 @@ internal class AccessTokenService(
 	IAudienceKeyResolver audienceKeys,
 	IServiceScopeFactory scopes) : IAccessTokenService
 {
+	/// <inheritdoc />
+	public Task<EncodedJsonWebToken> CreateAccessTokenAsync(
+		AuthSession authSession,
+		AuthorizationContext authContext,
+		ClientInfo clientInfo)
+		=> CreateAccessTokenAsync(authSession, authContext, clientInfo, grantId: null, expiresNoLaterThan: null);
+
 	/// <summary>
 	/// Asynchronously generates a new access token incorporating the authentication session and authorization context
 	/// of the user, along with client-specific settings. This token is crafted using standard JWT practices,
@@ -73,6 +80,9 @@ internal class AccessTokenService(
 	/// </param>
 	/// <param name="clientInfo">Client-specific information, including token expiration settings and required JWT
 	/// algorithms.</param>
+	/// <param name="grantId">The refresh token family this access token belongs to, or <c>null</c>.</param>
+	/// <param name="expiresNoLaterThan">The latest moment the token may expire, or <c>null</c> when only the client's
+	/// access token lifetime bounds it.</param>
 	/// <returns>A task that resolves to an <see cref="EncodedJsonWebToken"/>, representing the newly minted access
 	/// token.</returns>
 	/// <remarks>
@@ -83,7 +93,9 @@ internal class AccessTokenService(
 	public async Task<EncodedJsonWebToken> CreateAccessTokenAsync(
 		AuthSession authSession,
 		AuthorizationContext authContext,
-		ClientInfo clientInfo)
+		ClientInfo clientInfo,
+		string? grantId,
+		DateTimeOffset? expiresNoLaterThan)
 	{
 		// Four claims answer four different questions, and keeping them apart is what stops any one of them
 		// from being asked to carry two meanings at once:
@@ -120,8 +132,11 @@ internal class AccessTokenService(
 				JwtId = tokenIdGenerator.GenerateTokenId(),
 				IssuedAt = issuedAt,
 				NotBefore = issuedAt,
-				ExpiresAt = issuedAt + clientInfo.AccessTokenExpiresIn,
-				Issuer = LicenseChecker.CheckIssuer(issuerProvider.GetIssuer()),
+				ExpiresAt = expiresNoLaterThan is { } latest && latest < issuedAt + clientInfo.AccessTokenExpiresIn
+					? latest
+					: issuedAt + clientInfo.AccessTokenExpiresIn,
+				Issuer = LicenseChecker.CheckLicense(issuerProvider.GetIssuer(), authContext.ClientId),
+				GrantId = grantId,
 			},
 		};
 
@@ -144,10 +159,9 @@ internal class AccessTokenService(
 		if (options.Value.FilterAuthorizationDetailsByLocation)
 			NarrowAuthorizationDetailsToAudience(accessToken.Payload);
 
-		// For a pairwise client, replace the real subject in 'sub' with the client's reversible per-sector
-		// pseudonym (the id_token carries the same value); a public client is left untouched. The pseudonym itself
-		// carries the real subject, which the server opens back at UserInfo, refresh and token exchange.
-		accessToken.Payload.Subject = subjectTypeConverter.Convert(authSession.Subject, clientInfo);
+		// A pairwise client gets reversible per-sector pseudonyms in 'sub' and every 'act', which the server opens at
+		// UserInfo, refresh and exchange.
+		subjectTypeConverter.SealSubjects(accessToken.Payload, clientInfo);
 
 		var encryption = await ServiceJwtEncryption.ForAccessToken(options.Value)
 			.WithAudienceKeyAsync(audienceContext, audienceKeys);
@@ -248,13 +262,13 @@ internal class AccessTokenService(
 		var authSession = accessToken.Payload.ToAuthSession();
 		var authorizationContext = accessToken.Payload.ToAuthorizationContext();
 
-		// ConvertBack the real subject: for a pairwise token 'sub' is the per-sector pseudonym the server opens back to
-		// the real subject (its sector comes from clientInfo). A public client's 'sub' is already the real subject.
-		// A pairwise 'sub' that does not open (a foreign-sector or pre-change token) yields null, so reject the token
-		// at the protocol level instead of faulting.
-		var result = subjectTypeConverter.ConvertBack(authSession.Subject, clientInfo)
+		// Pairwise subjects open with the client's sector; one that does not (another sector or format) rejects the
+		// token instead of faulting.
+		var result = subjectTypeConverter.Open(TokenSubjects.Of(accessToken.Payload), clientInfo)
 			.FailIfNull(() => new OidcError(ErrorCodes.InvalidToken, "The access token subject could not be resolved for this client"))
-			.MapSuccess(recovered => new AuthorizedGrant(authSession with { Subject = recovered }, authorizationContext));
+			.MapSuccess(real => new AuthorizedGrant(
+				authSession with { Subject = real.Subject },
+				authorizationContext with { Actor = real.Actor }));
 
 		return Task.FromResult(result);
 	}

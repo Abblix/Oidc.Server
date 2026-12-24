@@ -253,8 +253,9 @@ public class JsonWebTokenPayload(JsonObject json)
 	/// (RFC 9700 Section 4.14.2).
 	/// </summary>
 	/// <remarks>
-	/// Present only on refresh tokens (<c>rt+jwt</c>); absent (null) on all other token types, which leaves
-	/// the family cascade in the token-status validator inert for them.
+	/// Present on an access or refresh token minted inside a family - the one the grant it was issued under
+	/// carried, or the one started for a request issuing a refresh token. Absent (null) on every other token, an
+	/// ID token included, which leaves the family cascade in the token-status validator inert for it.
 	/// </remarks>
 	public string? GrantId
 	{

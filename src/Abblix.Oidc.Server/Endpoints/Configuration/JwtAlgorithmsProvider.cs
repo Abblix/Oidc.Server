@@ -9,15 +9,21 @@
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Endpoints.Configuration.Interfaces;
 using Abblix.Oidc.Server.Features.DPoP;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 
 namespace Abblix.Oidc.Server.Endpoints.Configuration;
 
 /// <summary>
 /// Provides JWT algorithm metadata by delegating to JWT creator and validator.
 /// </summary>
+/// <param name="jwtCreator">Lists the algorithms the server signs and encrypts with.</param>
+/// <param name="jwtValidator">Lists the algorithms the server verifies and decrypts with.</param>
+/// <param name="encryptionAlgorithms">Tells which key types a key management algorithm is carried out with, so that one
+/// no client can hold a key for is not advertised. Without it every registered algorithm is.</param>
 public sealed class JwtAlgorithmsProvider(
 	IJsonWebTokenCreator jwtCreator,
-	IJsonWebTokenValidator jwtValidator) : IJwtAlgorithmsProvider
+	IJsonWebTokenValidator jwtValidator,
+	EncryptionAlgorithmsProvider? encryptionAlgorithms = null) : IJwtAlgorithmsProvider
 {
 	/// <summary>
 	/// HMAC algorithms are excluded from every client-addressed response-signing list: per
@@ -28,7 +34,7 @@ public sealed class JwtAlgorithmsProvider(
 	/// itself still supports HMAC signers - the constraint is about key availability here,
 	/// not signing capability.
 	/// </summary>
-	private static readonly string[] HmacAlgorithms =
+	internal static readonly string[] HmacAlgorithms =
 		[SigningAlgorithms.HS256, SigningAlgorithms.HS384, SigningAlgorithms.HS512];
 
 	private IEnumerable<string> ClientAddressedSigningAlgorithms
@@ -70,8 +76,18 @@ public sealed class JwtAlgorithmsProvider(
 	/// <inheritdoc />
 	public IEnumerable<string> AuthorizationSigningAlgValuesSupported => ClientAddressedSigningAlgorithms;
 
+	/// <summary>
+	/// The key management algorithms the creator encrypts with, less the symmetric ones OpenID Connect Core 1.0 section
+	/// 10.2 derives no key for from the client secret (it covers "the AES key wrapping or direct encryption algorithm
+	/// used"), which no client holds a key for.
+	/// </summary>
+	private IEnumerable<string> EncryptedResponseAlgorithmsSupported
+		=> jwtCreator.EncryptedResponseAlgorithmsSupported.Where(
+			algorithm => encryptionAlgorithms is null ||
+			             ClientSecretEncryptionKey.CanBeServed(encryptionAlgorithms, algorithm));
+
 	/// <inheritdoc />
-	public IEnumerable<string> AuthorizationEncryptionAlgValuesSupported => jwtValidator.EncryptionAlgorithmsSupported;
+	public IEnumerable<string> AuthorizationEncryptionAlgValuesSupported => EncryptedResponseAlgorithmsSupported;
 
 	/// <inheritdoc />
 	public IEnumerable<string> AuthorizationEncryptionEncValuesSupported => jwtValidator.EncryptionMethodsSupported;
@@ -80,7 +96,7 @@ public sealed class JwtAlgorithmsProvider(
 	public IEnumerable<string> IntrospectionSigningAlgValuesSupported => ClientAddressedSigningAlgorithms;
 
 	/// <inheritdoc />
-	public IEnumerable<string> IntrospectionEncryptionAlgValuesSupported => jwtValidator.EncryptionAlgorithmsSupported;
+	public IEnumerable<string> IntrospectionEncryptionAlgValuesSupported => EncryptedResponseAlgorithmsSupported;
 
 	/// <inheritdoc />
 	public IEnumerable<string> IntrospectionEncryptionEncValuesSupported => jwtValidator.EncryptionMethodsSupported;

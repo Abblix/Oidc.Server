@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Abblix.Jwt;
@@ -17,8 +18,10 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Abblix.Oidc.Server.Common;
 using Moq;
 using Xunit;
 
@@ -89,6 +92,65 @@ public class SoftwareStatementValidatorTests
         Assert.Contains("No trusted issuers", result.ErrorDescription);
     }
 
+    /// <summary>
+    /// The keys read again on an unfamiliar kid are the trusted issuer's, fetched past the copy held, while the keys
+    /// first returned come from the copy.
+    /// </summary>
+    [Fact]
+    public async Task TheTrustedIssuersKeys_AreReadPastTheCopyOnlyForTheRefetch()
+    {
+        const string issuer = "https://trusted-issuer.example.com";
+        var jwksUri = new Uri("https://trusted-issuer.example.com/.well-known/jwks.json");
+        _oidcOptions.SoftwareStatement.TrustedIssuers = [new TrustedIssuer { Issuer = issuer, JwksUri = jwksUri }];
+        ValidationParameters? captured = null;
+        _jwtValidator
+            .Setup(v => v.ValidateAsync("eyJ.valid.jwt", It.IsAny<ValidationParameters>()))
+            .Callback(new Action<string, ValidationParameters>((_, p) => captured = p))
+            .ReturnsAsync(new JsonWebToken());
+        var refused = new OidcError(ErrorCodes.ServerError, "not the subject of this test");
+        _secureFetcher.Setup(f => f.FetchAsync<JsonWebKeySet>(jwksUri)).ReturnsAsync(refused);
+        _secureFetcher.Setup(f => f.FetchAsync<JsonWebKeySet>(jwksUri, true)).ReturnsAsync(refused);
+
+        await _validator.ValidateAsync(CreateContext("eyJ.valid.jwt"));
+        await captured!.ResolveIssuerSigningKeys!(issuer).ToArrayAsync(TestContext.Current.CancellationToken);
+        await captured.RefetchIssuerSigningKeys!(issuer).ToArrayAsync(TestContext.Current.CancellationToken);
+
+        _secureFetcher.Verify(f => f.FetchAsync<JsonWebKeySet>(jwksUri), Times.Once);
+        _secureFetcher.Verify(f => f.FetchAsync<JsonWebKeySet>(jwksUri, true), Times.Once);
+    }
+
+    /// <summary>
+    /// The refusal of a token quotes what its sender wrote, its algorithm among it, so the record of it stays on one
+    /// line.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_WithInvalidJwt_RecordsTheRefusalOnOneLine()
+    {
+        _oidcOptions.SoftwareStatement.TrustedIssuers =
+        [
+            new TrustedIssuer
+            {
+                Issuer = "https://trusted-issuer.example.com",
+                JwksUri = new Uri("https://trusted-issuer.example.com/.well-known/jwks.json"),
+            },
+        ];
+        using var log = new RecordingLoggerFactory();
+        var validator = new SoftwareStatementValidator(
+            log.CreateLogger<SoftwareStatementValidator>(),
+            _jwtValidator.Object,
+            Mock.Of<IOptionsMonitor<OidcOptions>>(monitor => monitor.CurrentValue == _oidcOptions),
+            _secureFetcher.Object);
+        _jwtValidator
+            .Setup(v => v.ValidateAsync("eyJ.invalid.jwt", It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidAlgorithm, "The algorithm is sent\r\nnext"));
+
+        await validator.ValidateAsync(CreateContext("eyJ.invalid.jwt"));
+
+        var record = Assert.Single(log.Entries);
+        Assert.Contains("sent", record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(record.Message, char.IsControl);
+    }
+
     [Fact]
     public async Task ValidateAsync_WithInvalidJwt_ShouldReturnError()
     {
@@ -138,6 +200,59 @@ public class SoftwareStatementValidatorTests
 
         var result = await _validator.ValidateAsync(CreateContext("eyJ.valid.jwt"));
         Assert.Null(result);
+    }
+
+    /// <summary>
+    /// A signed JWT of another kind this server names, such as an access token of a trusted issuer, is refused as a
+    /// software statement rather than read as one (RFC 8725 section 3.11).
+    /// </summary>
+    [Theory]
+    [InlineData(JsonWebTokenTypes.AccessToken)]
+    [InlineData(JwtTypes.RegistrationAccessToken)]
+    public async Task ValidateAsync_WithATokenOfAnotherKind_ShouldReturnError(string tokenType)
+    {
+        var result = await ValidateStatementOfType(tokenType);
+
+        Assert.NotNull(result);
+        Assert.Equal(ErrorCodes.InvalidSoftwareStatement, result.Error);
+    }
+
+    /// <summary>
+    /// A software statement with no type, the generic one or a type this server does not name is accepted.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(JsonWebTokenTypes.Jwt)]
+    [InlineData("software-statement+jwt")]
+    public async Task ValidateAsync_WithATokenOfNoKnownKind_ShouldReturnNull(string? tokenType)
+        => Assert.Null(await ValidateStatementOfType(tokenType));
+
+    private Task<OidcError?> ValidateStatementOfType(string? tokenType)
+    {
+        _oidcOptions.SoftwareStatement.TrustedIssuers =
+        [
+            new TrustedIssuer
+            {
+                Issuer = "https://trusted-issuer.example.com",
+                JwksUri = new Uri("https://trusted-issuer.example.com/.well-known/jwks.json"),
+            },
+        ];
+        _oidcOptions.SoftwareStatement.ApprovedSoftwareIds = [];
+
+        var token = new JsonWebToken
+        {
+            Header = { Type = tokenType },
+            Payload = new JsonWebTokenPayload(new JsonObject
+            {
+                ["software_id"] = "any-software",
+            }),
+        };
+
+        _jwtValidator
+            .Setup(v => v.ValidateAsync("eyJ.valid.jwt", It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(token);
+
+        return _validator.ValidateAsync(CreateContext("eyJ.valid.jwt"));
     }
 
     [Fact]

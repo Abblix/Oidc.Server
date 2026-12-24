@@ -8,7 +8,9 @@
 
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Endpoints.Token.Validation;
 using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.Features.Tokens;
 using System.Security.Cryptography;
 
 using System.Buffers.Text;
@@ -28,32 +30,21 @@ public class TokenAuthorizationContextEvaluator : ITokenAuthorizationContextEval
     {
         var authContext = request.AuthorizedGrant.Context;
 
-        // Determine the effective scopes for the token request.
-        var scope = authContext.Scope;
-        if (scope is { Length: > 0 } && request.Scope is { Length: > 0 })
-        {
-            scope = scope
-                .Intersect(from sd in request.Scope select sd.Scope, StringComparer.Ordinal)
-                .ToArray();
-        }
+        // By the scopes the request was accepted with, which a host's own validator may have narrowed
+        var scope = TokenRequestScope.Narrow(
+            authContext.Scope,
+            [.. from definition in request.Scope select definition.Scope]);
 
-        // Determine the effective resources for the token request.
-        var resources = authContext.Resources;
-        if (resources is { Length: > 0 } && request.Resources is { Length: > 0 })
-        {
-            resources = resources
-                .Intersect(from rd in request.Resources select rd.Resource)
-                .ToArray();
-        }
+        var resources = TokenRequestResources.SpokenFor(
+            authContext.Resources,
+            from definition in request.Resources select definition.Resource);
 
         // Return a new authorization context updated with the determined scopes and resources.
-        // Certificate-bound confirmation thumbprint (RFC 8705 §3): preserve the binding the
-        // grant already carries. RFC 8705 §4 says the AS SHOULD keep a refreshed token bound to
-        // the original certificate and check that binding, so an existing thumbprint is never
-        // overwritten - neither dropped when no certificate is re-presented on refresh, nor
-        // rebound to a rotated certificate. A fresh thumbprint is computed only at initial
-        // issuance (no prior binding) when the client authenticated via mTLS.
-        var thumbprint = authContext.CertificateSha256Thumbprint;
+        // RFC 8705 section 4: the binding the request was held to is kept, never dropped or rebound. Without one, the
+        // certificate presented now binds the token, else the token is unbound (section 3.4).
+        var thumbprint = CertificateBoundAccessTokens.IsHeldToGrantCertificate(request.ClientInfo, request.Model.GrantType)
+            ? authContext.CertificateSha256Thumbprint
+            : null;
         if (thumbprint == null && request.ClientCertificate != null)
         {
             // RFC 8705 §3.4: tls_client_certificate_bound_access_tokens decouples certificate

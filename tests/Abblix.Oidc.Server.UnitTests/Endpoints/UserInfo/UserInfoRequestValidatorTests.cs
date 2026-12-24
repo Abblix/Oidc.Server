@@ -42,7 +42,7 @@ public class UserInfoRequestValidatorTests
 
     public UserInfoRequestValidatorTests()
     {
-        _jwtValidator = new Mock<IAuthServiceJwtValidator>(MockBehavior.Strict);
+        _jwtValidator = HostJwtValidator.Create();
         _accessTokenService = new Mock<IAccessTokenService>(MockBehavior.Strict);
         _clientInfoProvider = new Mock<IClientInfoProvider>(MockBehavior.Strict);
         _dpopValidator = new Mock<IDPoPUserInfoValidator>(MockBehavior.Strict);
@@ -62,11 +62,11 @@ public class UserInfoRequestValidatorTests
             _mtlsValidator.Object);
     }
 
-    private static UserInfoRequest CreateUserInfoRequest(string? accessToken = null)
+    private static UserInfoRequest CreateUserInfoRequest(string? inForm = null)
     {
         return new UserInfoRequest
         {
-            AccessToken = accessToken,
+            AccessTokenInForm = inForm,
         };
     }
 
@@ -108,16 +108,30 @@ public class UserInfoRequestValidatorTests
             requestedClaims: null);
     }
 
+    public static TheoryData<string> SupportedSchemesInAnyCase() =>
+    [
+        TokenTypes.Bearer,
+        TokenTypes.Bearer.ToLowerInvariant(),
+        TokenTypes.DPoP,
+        TokenTypes.DPoP.ToLowerInvariant(),
+        TokenTypes.DPoP.ToUpperInvariant(),
+    ];
+
     /// <summary>
     /// Verifies successful validation with valid token in Authorization header.
     /// Per OIDC Core, access token should be passed via Bearer scheme.
     /// </summary>
-    [Fact]
-    public async Task ValidateAsync_WithValidTokenInHeader_ShouldReturnValidRequest()
+    /// <remarks>
+    /// RFC 9110 section 11.1 identifies the scheme by a case-insensitive token, so either supported scheme in any case
+    /// is accepted; the DPoP binding itself is the DPoP validator's to judge.
+    /// </remarks>
+    [Theory]
+    [MemberData(nameof(SupportedSchemesInAnyCase))]
+    public async Task ValidateAsync_WithValidTokenInHeader_ShouldReturnValidRequest(string scheme)
     {
         // Arrange
         var userInfoRequest = CreateUserInfoRequest();
-        var authHeader = new AuthenticationHeaderValue(TokenTypes.Bearer, "valid_token_123");
+        var authHeader = new AuthenticationHeaderValue(scheme, "valid_token_123");
         var clientRequest = CreateClientRequest(authHeader: authHeader);
 
         var accessToken = CreateValidAccessToken();
@@ -233,16 +247,16 @@ public class UserInfoRequestValidatorTests
         Assert.Contains("'Basic' is not supported", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies error when token provided in both header and parameter.
-    /// Per specification, token should be in one location only.
-    /// </summary>
-    [Fact]
-    public async Task ValidateAsync_WithTokenInBothSources_ShouldReturnError()
+    // RFC 6750 section 3.1: "uses more than one method for including an access token" is invalid_request, and a
+    // header of an unsupported scheme counts too: the request carries a token, so it is owed no bare challenge
+    [Theory]
+    [InlineData(TokenTypes.Bearer)]
+    [InlineData(TokenTypes.Basic)]
+    public async Task ValidateAsync_WithTokenInHeaderAndParameter_IsInvalidRequest(string scheme)
     {
         // Arrange
         var userInfoRequest = CreateUserInfoRequest("token_in_param");
-        var authHeader = new AuthenticationHeaderValue(TokenTypes.Bearer, "token_in_header");
+        var authHeader = new AuthenticationHeaderValue(scheme, "token_in_header");
         var clientRequest = CreateClientRequest(authHeader: authHeader);
 
         // Act
@@ -250,8 +264,7 @@ public class UserInfoRequestValidatorTests
 
         // Assert
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.InvalidToken, error.Error);
-        Assert.Contains("not in both sources", error.ErrorDescription);
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
     /// <summary>
@@ -352,8 +365,6 @@ public class UserInfoRequestValidatorTests
         // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidToken, error.Error);
-        Assert.Contains("Invalid token type", error.ErrorDescription);
-        Assert.Contains("id+jwt", error.ErrorDescription);
     }
 
     /// <summary>

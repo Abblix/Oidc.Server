@@ -11,6 +11,7 @@ using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Configuration.Interfaces;
 using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.ResponseObject;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using P = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
 
 namespace Abblix.Oidc.Server.Endpoints.Authorization;
@@ -80,6 +81,12 @@ public class AuthorizationResponseEncoder(
 	/// When the response mode is a JARM <c>*.jwt</c> mode, packs the supplied parameters into the
 	/// <c>response</c> JWT and resolves the plaintext delivery mode; otherwise a no-op.
 	/// </summary>
+	/// <remarks>
+	/// JARM says nothing of a response JWT the server cannot produce. An error then goes to the redirect URI in the plain
+	/// mode the JARM mode delivers through and stays the error it was; the refusal of a success reaches the caller, which
+	/// answers it with an error. This plain-mode error is outside JARM: a strict JARM client, which processes nothing
+	/// before the JWT checks of section 2.4 succeed, discards it; it only spares the request a server error.
+	/// </remarks>
 	private async Task PackJwtAsync(
 		ClientDeliveredResponse response,
 		bool carriesTokens,
@@ -88,8 +95,15 @@ public class AuthorizationResponseEncoder(
 		if (!response.ResponseMode.IsJwtMode())
 			return;
 
-		response.ResponseJwt = await responseJwtBuilder.BuildAsync(response.Model.ClientId, parameters);
 		response.ResponseMode = response.ResponseMode.ToDeliveryMode(carriesTokens);
+		try
+		{
+			response.ResponseJwt = await responseJwtBuilder.BuildAsync(response.Model.ClientId, parameters);
+		}
+		catch (ClientJwtRefusedException) when (response is AuthorizationError)
+		{
+			response.ResponseJwt = null;
+		}
 	}
 
 	private static IReadOnlyList<(string name, string? value)> SuccessParameters(SuccessfullyAuthenticated success) =>

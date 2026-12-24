@@ -108,6 +108,7 @@ public class ScopeValidatorTests
         var clientInfo = new ClientInfo(ClientId)
         {
             OfflineAccessAllowed = offlineAccessAllowed,
+            AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken],
         };
 
         return new AuthorizationValidationContext(request)
@@ -205,6 +206,29 @@ public class ScopeValidatorTests
 
         // Assert
         Assert.Null(result);
+    }
+
+    // A refresh token comes through the refresh grant or a token exchange. A client with neither has
+    // offline_access ignored, so neither the consent nor the code carries it.
+    [Theory]
+    [InlineData(null, true, false)]
+    [InlineData(new[] { GrantTypes.AuthorizationCode }, true, false)]
+    [InlineData(new[] { GrantTypes.AuthorizationCode }, false, false)]
+    [InlineData(new[] { GrantTypes.AuthorizationCode, GrantTypes.RefreshToken }, true, true)]
+    [InlineData(new[] { GrantTypes.AuthorizationCode, GrantTypes.TokenExchange }, true, true)]
+    public async Task ValidateAsync_OfflineAccess_IsReceivedOnlyByAClientThatMayReceiveARefreshToken(
+        string[]? allowedGrantTypes, bool offlineAccessAllowed, bool received)
+    {
+        var context = CreateContext(
+            [Scopes.OpenId, Scopes.OfflineAccess],
+            offlineAccessAllowed: offlineAccessAllowed);
+        context.ClientInfo.AllowedGrantTypes = allowedGrantTypes;
+
+        var result = await _validator.ValidateAsync(context);
+
+        Assert.Null(result);
+        Assert.Equal(received, Array.Exists(context.Scope, scope => scope.Scope == Scopes.OfflineAccess));
+        Assert.Equal(received, Array.IndexOf(context.Request.Scope, Scopes.OfflineAccess) >= 0);
     }
 
     /// <summary>

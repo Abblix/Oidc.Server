@@ -9,6 +9,7 @@
 using Abblix.DependencyInjection;
 using Abblix.Jwt;
 using Abblix.Jwt.ExternalKeys;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Implementation;
@@ -48,11 +49,11 @@ using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Features.UserInfo;
+using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Http;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Features;
@@ -62,6 +63,10 @@ namespace Abblix.Oidc.Server.Features;
 /// </summary>
 public static class ServiceCollectionExtensions
 {
+    // Keyed so that only the cached fetchers below receive this loader: one the container hands out by its type alone
+    // would be whatever a host registered under that type for its own purposes
+    private const string FetchesKey = nameof(CachingSecureHttpFetcherDecorator);
+
     /// <summary>
     /// Registers client authentication services with the provided <see cref="IServiceCollection"/>.
     /// This setup includes various authenticators for supporting different client authentication methods
@@ -167,7 +172,16 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, ClockSkewCeilingValidator>());
         services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, BackChannelClientAuthenticationValidator>());
+            ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, ConfidentialGrantTypesCheck>());
+
+        // Refuse assertion audiences the server cannot apply, rather than failing each authentication of the clients
+        // that have them.
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, ClientAssertionAudiencesCheck>());
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, NewClientAssertionAudiencesValidator>());
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, FingerprintKeyValidator>());
 
         // Warn of a client whose refresh token reuse is not followed for every token.
         services.TryAddEnumerable(
@@ -187,11 +201,11 @@ public static class ServiceCollectionExtensions
     /// <returns>The <see cref="IServiceCollection"/> with the common services registered.</returns>
     public static IServiceCollection AddCommonServices(this IServiceCollection services)
     {
-        services.TryAddSingleton<IUserConsentsProvider, NullConsentService>();
-        services.Decorate<IUserConsentsProvider, PromptConsentDecorator>();
+        services.AddDefaultConsentProvider();
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IHashService, HashService>();
+        services.TryAddSingleton<CredentialFingerprints>();
         services.TryAddKeyedSingleton<IBinarySerializer, JsonBinarySerializer>(nameof(JsonBinarySerializer));
         services.TryAddKeyedSingleton<IBinarySerializer, ProtobufSerializer>(nameof(ProtobufSerializer));
         services.TryAddSingleton<IBinarySerializer, CompositeBinarySerializer>();
@@ -346,6 +360,7 @@ public static class ServiceCollectionExtensions
     /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
     public static IServiceCollection AddRefreshToken(this IServiceCollection services)
     {
+        services.TryAddSingleton<GrantRevocation>();
         services.TryAddSingleton<IRefreshTokenService, RefreshTokenService>();
         return services;
     }
@@ -446,8 +461,10 @@ public static class ServiceCollectionExtensions
         // than relied upon from elsewhere: this method is public and a host may call it on a
         // collection that has nothing else of ours in it.
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ClientEncryptionKeyResolver>();
         services.TryAddSingleton<IClientJwtFormatter, ClientJwtFormatter>();
         services.TryAddSingleton<IResponseJwtBuilder, ResponseJwtBuilder>();
+        services.TryAddSingleton<IIntrospectionResponseJwtBuilder, IntrospectionResponseJwtBuilder>();
         return services;
     }
 
@@ -473,6 +490,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IRevocationCutoffRegistry, RevocationCutoffRegistry>();
         services.TryAddSingleton<IRevocationCutoffChecker, RevocationCutoffChecker>();
         services.TryAddSingleton<ITokenRevoker, TokenRevoker>();
+        services.TryAddSingleton<GrantRevocation>();
+        services.TryAddSingleton<TokenStatusCheck>();
         services.TryAddSingleton(TimeProvider.System);
         return services
             .Decorate<IJsonWebTokenValidator, TokenStatusValidatorDecorator>();
@@ -542,9 +561,11 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddStorages(this IServiceCollection services)
     {
         services.TryAddSingleton<IEntityStorageKeyFactory, EntityStorageKeyFactory>();
+        services.TryAddSingleton<IPollScheduleStore, PollScheduleStore>();
         services.TryAddSingleton<IAuthorizationCodeService, AuthorizationCodeService>();
         services.TryAddSingleton<IAuthorizationValueReuseDetector, AuthorizationValueReuseDetector>();
         services.TryAddSingleton<IAuthorizationRequestStorage, AuthorizationRequestStorage>();
+        services.TryAddSingleton<IConsumedRequestUriRegistry, ConsumedRequestUriRegistry>();
         return services;
     }
 
@@ -699,8 +720,7 @@ public static class ServiceCollectionExtensions
             // was promised was absent, an enumeration yields a null element, and GetRequiredService reports
             // the service as unregistered while a descriptor for it plainly exists. Constructing it when it
             // will not be used costs one object; the alternative costs a diagnosis.
-            var logger = sp.GetRequiredService<ILogger<InMemoryLongPollingService>>();
-            return new InMemoryLongPollingService(logger);
+            return ActivatorUtilities.CreateInstance<InMemoryLongPollingService>(sp);
         });
 
         // Register HTTP client for backchannel notifications (ping and push modes) with configurable handler lifetime
@@ -878,6 +898,15 @@ public static class ServiceCollectionExtensions
             optionsBuilder.Configure(configure);
         }
 
+        // A repeat call only configures options: decorating twice would nest cached fetchers sharing a loader key, the
+        // inner one awaiting its own load.
+        if (services.Any(descriptor =>
+                descriptor is { IsKeyedService: true, ServiceKey: FetchesKey, ServiceType: var serviceType }
+                && serviceType == typeof(CoalescingLoader<string, object>)))
+        {
+            return services;
+        }
+
         // The framework resolves every registered validator, so this joins the set rather than replacing
         // whatever a host registered for the same options.
         services.TryAddEnumerable(
@@ -891,6 +920,13 @@ public static class ServiceCollectionExtensions
             var options = serviceProvider.GetRequiredService<IOptions<SecureHttpFetchOptions>>().Value;
             client.Timeout = options.RequestTimeout;
         });
+
+        // The cached fetchers are created per resolution, so the fetches they share live in one loader of the
+        // container's, and every consumer asking for the same URI at once shares a single fetch
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddKeyedSingleton(
+            FetchesKey,
+            (serviceProvider, _) => new CoalescingLoader<string, object>(serviceProvider.GetRequiredService<TimeProvider>()));
 
         // One cached fetcher per consumer, each keyed by who asks and carrying its own lifetime. Caching used
         // to hang off a single service key that only the JWT bearer grant read, so client, software-statement
@@ -916,7 +952,8 @@ public static class ServiceCollectionExtensions
             KeySetOwners.Issuer,
             Dependency.Override(serviceProvider => serviceProvider
                 .GetRequiredService<IOptionsMonitor<OidcOptions>>()
-                .CurrentValue.JwtBearer.JwksCacheDuration));
+                .CurrentValue.JwtBearer.JwksCacheDuration),
+            SharedFetches());
 
         return services;
     }
@@ -936,7 +973,12 @@ public static class ServiceCollectionExtensions
         => services.DecorateKeyed<ISecureHttpFetcher, CachingSecureHttpFetcherDecorator>(
             consumer,
             Dependency.Override(serviceProvider => duration(
-                serviceProvider.GetRequiredService<IOptionsMonitor<SecureHttpFetchOptions>>().CurrentValue)));
+                serviceProvider.GetRequiredService<IOptionsMonitor<SecureHttpFetchOptions>>().CurrentValue)),
+            SharedFetches());
+
+    private static Dependency SharedFetches()
+        => Dependency.Override(serviceProvider =>
+            serviceProvider.GetRequiredKeyedService<CoalescingLoader<string, object>>(FetchesKey));
 
     /// <summary>
     /// Registers the generic stateless-nonce service. The default

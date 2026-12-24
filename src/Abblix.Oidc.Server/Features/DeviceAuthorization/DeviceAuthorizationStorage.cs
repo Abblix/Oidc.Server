@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Features.DeviceAuthorization.Interfaces;
 using Abblix.Oidc.Server.Features.Storages;
@@ -26,19 +27,23 @@ namespace Abblix.Oidc.Server.Features.DeviceAuthorization;
 /// <param name="serializer">The serializer for converting objects to/from binary format.</param>
 /// <param name="keyFactory">The factory for generating standardized storage keys.</param>
 /// <param name="timeProvider">Provides the current time for seeding the request's absolute expiry.</param>
+/// <param name="fingerprints">Names a device code or a user code in a record by its fingerprint. Without it
+/// the fingerprints of this component match only one another.</param>
 public partial class DeviceAuthorizationStorage(
     ILogger<DeviceAuthorizationStorage> logger,
     IDistributedCache cache,
     IBinarySerializer serializer,
     IEntityStorageKeyFactory keyFactory,
-    TimeProvider timeProvider) : IDeviceAuthorizationStorage
+    TimeProvider timeProvider,
+    CredentialFingerprints? fingerprints = null) : IDeviceAuthorizationStorage
 {
+    private readonly CredentialFingerprints _fingerprints = fingerprints ?? new CredentialFingerprints();
+
     /// <inheritdoc />
     public async Task StoreAsync(string deviceCode, DeviceAuthorizationRequest request, TimeSpan expiresIn)
     {
-        // Persist the absolute expiry so a regularly-polling client cannot extend the code: the token
-        // endpoint derives the remaining cache TTL from this fixed instant instead of resetting the full
-        // lifetime on every poll (RFC 8628 section 3.2)
+        // Persist the absolute expiry, so whatever is written for this request later derives its remaining
+        // lifetime from this fixed instant (RFC 8628 section 3.2)
         request.ExpiresAt = timeProvider.GetUtcNow() + expiresIn;
 
         var cacheOptions = new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = expiresIn };
@@ -82,7 +87,7 @@ public partial class DeviceAuthorizationStorage(
     public Task UpdateAsync(string deviceCode, DeviceAuthorizationRequest request, TimeSpan expiresIn)
     {
         // Apply the caller-computed remaining lifetime as the cache TTL. The caller derives it once from the
-        // record's fixed ExpiresAt (RFC 8628 section 3.2) and gates on expiry first, so polling cannot extend the
+        // record's fixed ExpiresAt (RFC 8628 section 3.2) and gates on expiry first, so a decision cannot extend the
         // code and the TTL here is always positive - no second clock read that could race the expiry boundary
         return cache.SetAsync(
             keyFactory.DeviceAuthorizationRequestKey(deviceCode),
@@ -94,9 +99,9 @@ public partial class DeviceAuthorizationStorage(
     public async Task RemoveAsync(string deviceCode)
     {
         // The secondary index is best-effort here for the same reason it is in TryRemoveAsync: it is not
-        // what the caller asked for. The token endpoint calls this from its expired and denied arms and
+        // what the caller asked for. The token endpoint calls this where it refuses a device code for good and
         // then returns a grant error, so a store that refuses this write would turn that error into a
-        // server fault - the client gets a 500 where it should be told the code expired or was denied.
+        // server fault.
         //
         // The two arms are NOT the same shape, and the difference is the order. There the claim has
         // already removed the request, so the index is all that is left; here the request is removed
@@ -113,15 +118,14 @@ public partial class DeviceAuthorizationStorage(
             }
             catch (Exception exception)
             {
-                LogUserCodeIndexNotRemovedBeforeDiscard(exception, userCodeKey);
+                LogUserCodeIndexNotRemovedBeforeDiscard(exception, _fingerprints.Of(request.UserCode));
             }
         }
 
         // Not guarded, and the reason is not symmetry with the arm above. Removing the request is the
         // whole of what this method is for, so a store that refuses it has not done the thing asked;
         // reporting otherwise would leave a live record behind a call that looked like it worked. The
-        // caller does see a fault where it expected a grant error, which is the cost, and it is a cost
-        // over a record that is expired or denied rather than one carrying an approval.
+        // caller does see a fault where it expected a grant error, which is the cost.
         await cache.RemoveAsync(keyFactory.DeviceAuthorizationRequestKey(deviceCode));
     }
 
@@ -179,9 +183,9 @@ public partial class DeviceAuthorizationStorage(
 
         // The device code is consumed at this point, and that is the fact the caller asked about. Tidying
         // the secondary index is a different question, so a store that refuses it does not get to take the
-        // answer away: the token endpoint calls this inside a `when` clause, where an exception becomes a
-        // server fault rather than a grant error - no tokens for a code that can never be presented again,
-        // and the end user's approval lost with it.
+        // answer away: the token endpoint calls this once the tokens are issued (DeviceCodeRedemption), where an
+        // exception becomes a server fault rather than a grant error - no tokens for a code that can never be
+        // presented again, and the end user's approval lost with it.
         //
         // The entry left behind carries its own expiry, so it goes away unattended. Whether it still
         // resolves to a live request is not knowable from here, because this method never reads the
@@ -191,18 +195,17 @@ public partial class DeviceAuthorizationStorage(
         //
         // Swallowed, not hidden. Nothing else in the system reports a dangling index, so without this line
         // an operator has no way to learn the store refused a write at all.
-        var deviceCodeKey = keyFactory.DeviceAuthorizationRequestKey(deviceCode);
         try
         {
             await cache.RemoveAsync(keyFactory.DeviceAuthorizationUserCodeKey(userCode));
         }
         catch (Exception exception)
         {
-            // The DEVICE code key, not the user-code one. This method never reads the record, so it
+            // The DEVICE code, not the user code. This method never reads the record, so it
             // cannot establish that the user code it was handed belongs to the request it just claimed -
             // and on the public interface a host may hand it a live one. The device code carries no such
             // doubt: this line is reached only because the claim removed it.
-            LogUserCodeIndexNotRemovedAfterClaim(exception, deviceCodeKey);
+            LogUserCodeIndexNotRemovedAfterClaim(exception, _fingerprints.Of(deviceCode));
         }
 
         return true;

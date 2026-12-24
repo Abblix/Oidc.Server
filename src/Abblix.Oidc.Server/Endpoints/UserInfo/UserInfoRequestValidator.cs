@@ -12,7 +12,6 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Endpoints.UserInfo.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
@@ -26,7 +25,8 @@ namespace Abblix.Oidc.Server.Endpoints.UserInfo;
 
 /// <summary>
 /// Validates a UserInfo request: extracts the access token (per RFC 6750, either the
-/// <c>Authorization: Bearer</c> header or the <c>access_token</c> form/query parameter, but not both),
+/// <c>Authorization: Bearer</c> header or the <c>access_token</c> form parameter, exactly one of them; one in the
+/// query is ignored),
 /// verifies its JWT signature and claims, asserts the <c>typ</c> header equals <c>at+jwt</c>, and
 /// resolves the originating authentication session, authorization context and client.
 /// </summary>
@@ -74,26 +74,20 @@ public class UserInfoRequestValidator(
 		// what an access token carries when its request named no resource. Section 5 is why the check matters
 		// rather than being a formality: distinct audiences per resource exist to prevent cross-JWT confusion,
 		// and accepting a token minted for someone else's API here is that confusion.
+		//
+		// RFC 9068 Section 4: "The resource server MUST verify that the 'typ' header value is 'at+jwt' or
+		// 'application/at+jwt' and reject tokens carrying any other value." The two spellings name one media
+		// type, per RFC 7515 Section 4.1.9, so the comparison folds the prefix and the case rather than
+		// testing for equality against one of them.
 		var result = await jwtValidator.ValidateAsync(
 			jwtAccessToken,
+			TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken),
 			ValidationOptions.Default | ValidationOptions.RequireExpirationTime);
 
 		if (result.TryGetFailure(out var error))
 			return new OidcError(ErrorCodes.InvalidToken, error.ToString());
 
 		var token = result.GetSuccess();
-
-		// RFC 9068 Section 4: "The resource server MUST verify that the 'typ' header value is 'at+jwt' or
-		// 'application/at+jwt' and reject tokens carrying any other value." The two spellings name one media
-		// type, per RFC 7515 Section 4.1.9, so the comparison folds the prefix and the case rather than
-		// testing for equality against one of them.
-		var tokenType = token.Header.Type;
-		if (!JwtTypeName.Matches(tokenType, JsonWebTokenTypes.AccessToken))
-		{
-			return new OidcError(
-				ErrorCodes.InvalidToken,
-				$"Invalid token type: {tokenType}");
-		}
 
 		// RFC 9449 §7.1 RS-side enforcement: when the access token carries cnf.jkt the
 		// request MUST present it via the DPoP scheme together with a valid DPoP proof
@@ -115,7 +109,7 @@ public class UserInfoRequestValidator(
 		// the real subject with the client's sector, so AuthenticateByAccessTokenAsync needs the ClientInfo.
 		var clientId = token.Payload.ClientId;
 		var clientInfo = clientId is not null
-			? await clientInfoProvider.TryFindClientAsync(clientId).WithLicenseCheck()
+			? await clientInfoProvider.TryFindClientAsync(clientId)
 			: null;
 
 		if (clientInfo == null)
@@ -128,7 +122,7 @@ public class UserInfoRequestValidator(
 		// A pairwise subject that does not open for this client (a foreign-sector or pre-change token) comes back as
 		// an error rather than faulting, so it surfaces as a normal invalid_token rejection.
 		return (await accessTokenService.AuthenticateByAccessTokenAsync(token, clientInfo))
-			.Bind(grant => Authorize(userInfoRequest, token, grant, clientInfo));
+			.Bind(grant => Authorize(userInfoRequest, grant, clientInfo));
 	}
 
 	/// <summary>
@@ -137,25 +131,23 @@ public class UserInfoRequestValidator(
 	/// </summary>
 	private static Result<ValidUserInfoRequest, OidcError> Authorize(
 		UserInfoRequest userInfoRequest,
-		JsonWebToken token,
 		AuthorizedGrant grant,
 		ClientInfo clientInfo)
 	{
-		var session = grant.AuthSession;
-
-		if (ClientCredentialsSession.IsClientItself(session.IdentityProvider, session.Subject, token.Payload))
+		if (ClientCredentialsSession.IsClientItself(grant.AuthSession.IdentityProvider))
 		{
 			return new OidcError(
 				ErrorCodes.InvalidToken,
 				"The access token was issued to the client itself and names no end user");
 		}
 
-		return new ValidUserInfoRequest(userInfoRequest, session, grant.Context, clientInfo);
+		return new ValidUserInfoRequest(userInfoRequest, grant.AuthSession, grant.Context, clientInfo);
 	}
 
 	/// <summary>
-	/// Extracts the access token from exactly one source per RFC 6750 §2: the <c>Authorization</c> header (Bearer or
-	/// DPoP scheme) or the <c>access_token</c> parameter, but never both. Returns the typed
+	/// Extracts the access token from exactly one source per RFC 6750 section 2: the <c>Authorization</c> header (Bearer or
+	/// DPoP scheme) or the <c>access_token</c> parameter in the body; the two together are an invalid request, and a
+	/// token in the query is never read (OAuth 2.1 section 5.1). Returns the typed
 	/// <see cref="MissingAuthenticationError"/> when neither is present so the challenge builder omits error
 	/// attributes.
 	/// </summary>
@@ -163,31 +155,36 @@ public class UserInfoRequestValidator(
 		UserInfoRequest userInfoRequest,
 		ClientRequest clientRequest)
 	{
+		// draft-ietf-oauth-v2-1-17 section 5.1, RFC 9700 section 4.3.2, FAPI: a token in the query is ignored,
+		// so it is not even bound.
+		var parameter = userInfoRequest.AccessTokenInForm;
 		var authorizationHeader = clientRequest.AuthorizationHeader;
 		if (authorizationHeader == null)
 		{
-			if (userInfoRequest.AccessToken != null)
-				return userInfoRequest.AccessToken;
+			if (parameter is { } inForm)
+				return inForm;
 
 			// RFC 6750 §3.1: a request with no authentication information at all gets a bare WWW-Authenticate
 			// challenge - the typed marker tells the challenge builder to omit the error attributes.
 			return new MissingAuthenticationError(
 				$"The access token must be passed via '{HttpRequestHeaders.Authorization}' header " +
-				$"or '{Parameters.AccessToken}' parameter, but none of them specified");
+				$"or '{Parameters.AccessToken}' parameter of the request body, but none of them specified");
 		}
+
+		// RFC 6750 section 3.1: a header and a body token together are invalid_request, decided before the scheme, as
+		// such a request does not lack authentication.
+		if (parameter != null)
+			return new OidcError(
+				ErrorCodes.InvalidRequest,
+				$"The access token must be passed via '{HttpRequestHeaders.Authorization}' header " +
+				$"or '{Parameters.AccessToken}' parameter, but not in both sources at the same time");
 
 		// RFC 9449 §7.1: DPoP-bound access tokens are presented via the DPoP scheme. The actual scheme/binding
 		// compatibility check runs after JWT parse so we can inspect cnf.jkt - here we only reject unknown schemes.
-		if (authorizationHeader.Scheme is not (TokenTypes.Bearer or TokenTypes.DPoP))
+		if (!authorizationHeader.HasScheme(TokenTypes.Bearer) && !authorizationHeader.HasScheme(TokenTypes.DPoP))
 			return new OidcError(
 				ErrorCodes.InvalidToken,
 				$"The scheme name '{authorizationHeader.Scheme}' is not supported");
-
-		if (userInfoRequest.AccessToken != null)
-			return new OidcError(
-				ErrorCodes.InvalidToken,
-				$"The access token must be passed via '{HttpRequestHeaders.Authorization}' header " +
-				$"or '{Parameters.AccessToken}' parameter, but not in both sources at the same time");
 
 		if (authorizationHeader.Parameter == null)
 			return new OidcError(

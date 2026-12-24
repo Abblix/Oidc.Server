@@ -53,8 +53,8 @@ public record ValidAuthorizationRequest
 
 	/// <summary>
 	/// The pushed authorization request URN (RFC 9126) this request was resolved from, or <c>null</c> when
-	/// the request was not pushed. Surfaced here so the single-use decorator can consume it once a code or
-	/// token has been issued, without reaching into <see cref="Model"/>.
+	/// the request was not pushed. Surfaced here so the single-use decorator can consume it without reaching
+	/// into <see cref="Model"/>.
 	/// </summary>
 	public Uri? RequestUri { get; init; }
 

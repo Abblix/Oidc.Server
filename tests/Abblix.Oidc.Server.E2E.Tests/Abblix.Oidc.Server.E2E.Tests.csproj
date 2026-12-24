@@ -27,10 +27,13 @@
 
   <ItemGroup>
     <Compile Include="../Shared/TestCertificateAuthority.cs" Link="Shared/TestCertificateAuthority.cs" />
+    <!-- What a test host registers to have the errors of the clients it registers openly redirected. -->
+    <Compile Include="../Shared/EveryRedirectUriTrusted.cs" Link="Shared/EveryRedirectUriTrusted.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Abblix.Oidc.Server.E2E.TestHost\Abblix.Oidc.Server.E2E.TestHost.csproj" />
+    <ProjectReference Include="..\..\src\Abblix.Oidc.Server.AspNetCore\Abblix.Oidc.Server.AspNetCore.csproj" />
   </ItemGroup>
 
 </Project>

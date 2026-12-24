@@ -30,7 +30,7 @@ public record AuthorizationRequest
 	[JsonPropertyName(Parameters.Scope)]
 	[JsonConverter(typeof(SpaceSeparatedValuesConverter))]
 	[SpaceSeparatedString]
-	public string[] Scope { get; init; } = [];
+	public string[] Scope { get; init => field = value ?? []; } = [];
 
 	/// <summary>
 	/// The detailed request for specific claims (user attributes) to be included in the ID token or
@@ -114,8 +114,12 @@ public record AuthorizationRequest
 	/// The OIDC <c>display</c> parameter (OIDC Core §3.1.2.1) hinting how the authentication and consent UI
 	/// should be rendered: <c>page</c>, <c>popup</c>, <c>touch</c>, or <c>wap</c>.
 	/// </summary>
+	/// <remarks>
+	/// Deliberately not constrained by a declarative value list: a value outside the set is refused by
+	/// <see cref="Endpoints.Authorization.Validation.DisplayValidator"/> once the client and the redirect URI are known,
+	/// so the client is told at its redirect URI rather than the end user's browser showing a 400.
+	/// </remarks>
 	[JsonPropertyName(Parameters.Display)]
-    [AllowedValues(DisplayModes.Page, DisplayModes.Popup, DisplayModes.Touch, DisplayModes.Wap)]
     public string? Display { get; init; }
 
 	/// <summary>
@@ -141,7 +145,7 @@ public record AuthorizationRequest
 	/// that the client wishes the authorization UI to be rendered in.
 	/// </summary>
 	[JsonPropertyName(Parameters.UiLocales)]
-	[JsonConverter(typeof(ArrayConverter<CultureInfo, CultureInfoConverter>))]
+	[JsonConverter(typeof(CultureListConverter))]
 	[CultureList]
     public CultureInfo[]? UiLocales { get; init; }
 
@@ -150,7 +154,7 @@ public record AuthorizationRequest
 	/// the client prefers when claims are returned in localized form.
 	/// </summary>
 	[JsonPropertyName(Parameters.ClaimsLocales)]
-	[JsonConverter(typeof(ArrayConverter<CultureInfo, CultureInfoConverter>))]
+	[JsonConverter(typeof(CultureListConverter))]
 	[CultureList]
     public CultureInfo[]? ClaimsLocales { get; init; }
 
@@ -190,8 +194,13 @@ public record AuthorizationRequest
 	/// derived from the code verifier. <c>S256</c> is required by current best-practice profiles; <c>plain</c>
 	/// is supported only for legacy compatibility.
 	/// </summary>
+	/// <remarks>
+	/// Deliberately not constrained by a declarative value list: RFC 7636, section 4.4.1, requires an unsupported
+	/// method be answered with an authorization error response, which
+	/// <see cref="Endpoints.Authorization.Validation.PkceValidator"/> sends to the client's redirect URI once the client
+	/// and the redirect URI are known.
+	/// </remarks>
 	[JsonPropertyName(Parameters.CodeChallengeMethod)]
-    [AllowedValues(CodeChallengeMethods.Plain, CodeChallengeMethods.S256, CodeChallengeMethods.S512)]
     public string? CodeChallengeMethod { get; init; }
 
 	/// <summary>
@@ -215,17 +224,38 @@ public record AuthorizationRequest
 	/// <summary>
 	/// The pushed authorization request URN (RFC 9126) this request was resolved from, populated by the
 	/// fetcher after the stored request is retrieved. Kept off the wire and out of <see cref="RequestUri"/>
-	/// (whose https validation a <c>urn:</c> value would fail) so the single-use decorator can consume it
-	/// once a code or token has been issued.
+	/// (whose https validation a <c>urn:</c> value would fail) so the single-use decorator can consume it.
 	/// </summary>
 	[JsonIgnore]
 	public Uri? PushedRequestUri { get; init; }
 
 	/// <summary>
-	/// Whether the parameters were read from a validated request object (RFC 9101). Set by the fetcher and never
-	/// stored: a request read back from the store is recognized by <see cref="PushedRequestUri"/>.
+	/// When the server last sent the end user to the page of each <c>prompt</c> value, set by the server and kept with
+	/// the request it stores for that page. The page is answered by what the host wrote since: a session authenticated
+	/// since then for <c>login</c> and <c>create</c>, a session signed in since then for <c>select_account</c>, and a
+	/// consent given since then for <c>consent</c>. So the request coming back from a page proceeds rather than sending
+	/// the end user there again, and an answer given before the page was shown never counts. <c>login</c> is stamped by
+	/// <c>AuthSessionSelector.SendToLogin</c> and <c>SendToAccountSelection</c> whatever the request asks, since a
+	/// session authenticated there answers its max_age too. Kept off the wire, so no client can claim it.
 	/// </summary>
-	internal bool IsReadFromRequestObject { get; init; }
+	[JsonIgnore]
+	public IReadOnlyDictionary<string, DateTimeOffset>? Prompted { get; init; }
+
+	/// <summary>
+	/// Whether the request arrived at the pushed authorization request endpoint, where every request object names its
+	/// client (RFC 9126 section 3 step 3).
+	/// </summary>
+	internal bool IsBeingPushed { get; init; }
+
+	/// <summary>
+	/// The request URN this request was first fetched under - the one the client pushed it under (RFC 9126), or that
+	/// of the first page a request sent by value was stored for - set by the server and kept with the request it
+	/// stores for each page the end user is sent to. The request comes back from a page under a URN of that page's
+	/// own, so this is how the first URN is consumed once a code or token is issued. Kept off the wire, so no client
+	/// can claim it.
+	/// </summary>
+	[JsonIgnore]
+	public Uri? OriginRequestUri { get; init; }
 
 	/// <summary>
 	/// Specifies the resource for which the access token is requested.

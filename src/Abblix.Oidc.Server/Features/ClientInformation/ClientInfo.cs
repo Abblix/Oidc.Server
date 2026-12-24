@@ -30,6 +30,16 @@ public record ClientInfo(string ClientId)
     public string ClientId { get; set; } = ClientId;
 
     /// <summary>
+    /// Whether somebody answering for the deployment let the client in, decided when the client was created and kept
+    /// with it: <see cref="ClientTrust.Trusted"/>, the default, for a client the host declares, and the value the
+    /// server set for one it registered. A record naming none is trusted.
+    /// </summary>
+    /// <remarks>
+    /// A host changing it writes the client's record, and every replica answers from that record once it reads it again.
+    /// </remarks>
+    public ClientTrust Trust { get; set; }
+
+    /// <summary>
     /// Classifies the client based on its ability to securely maintain a client secret. Derived from
     /// <see cref="TokenEndpointAuthMethod"/>: <c>none</c> yields <see cref="ClientType.Public"/>; any
     /// other authentication method (secrets, keys, certificates) yields <see cref="ClientType.Confidential"/>.
@@ -40,11 +50,32 @@ public record ClientInfo(string ClientId)
     /// this library has never heard of still carries a credential. Enumerating the known methods here would
     /// classify every host-added one as public.
     /// </remarks>
-    public ClientType ClientType => TokenEndpointAuthMethod switch
+    public ClientType ClientType => ClientTypeOf(TokenEndpointAuthMethod);
+
+    /// <summary>
+    /// The type of a client authenticating at the token endpoint with <paramref name="tokenEndpointAuthMethod"/>, as
+    /// <see cref="ClientType"/> derives it.
+    /// </summary>
+    /// <param name="tokenEndpointAuthMethod">The client's token endpoint authentication method.</param>
+    internal static ClientType ClientTypeOf(string tokenEndpointAuthMethod) => tokenEndpointAuthMethod switch
     {
         ClientAuthenticationMethods.None => ClientType.Public,
         _ => ClientType.Confidential,
     };
+
+    /// <summary>
+    /// Whether an update to <paramref name="tokenEndpointAuthMethod"/> makes this client, which authenticates now,
+    /// public.
+    /// </summary>
+    /// <param name="tokenEndpointAuthMethod">The token endpoint authentication method the update states.</param>
+    internal bool BecomesPublicWith(string tokenEndpointAuthMethod)
+        => (ClientType, ClientTypeOf(tokenEndpointAuthMethod)) switch
+        {
+            (ClientType.Confidential, ClientType.Public) => true,
+            (ClientType.Public, ClientType.Public) or (_, ClientType.Confidential) => false,
+            var clientTypes => throw new InvalidOperationException(
+                $"Unexpected {nameof(ClientType)}: {clientTypes}"),
+        };
 
     /// <summary>
     /// A collection of secrets associated with the client, used for authenticating the client to the authorization server.
@@ -73,6 +104,7 @@ public record ClientInfo(string ClientId)
     /// <summary>
     /// Indicates if the client is allowed to use the "plain" method for PKCE.
     /// It is recommended to use stronger methods like "S256" for enhanced security.
+    /// An update that makes the client public (RFC 7592) sets it back to the default.
     /// </summary>
     public bool PlainPkceAllowed { get; set; } = false;
 
@@ -252,6 +284,32 @@ public record ClientInfo(string ClientId)
     public string[]? TokenExchangeAllowedSubjectTokenTypes { get; set; }
 
     /// <summary>
+    /// Whether this client may receive a refresh token: whether it may redeem one, through the refresh token grant or
+    /// through a token exchange naming it as the subject token (RFC 8693 section 3) where its token types admit it.
+    /// </summary>
+    /// <remarks>
+    /// The one answer both the issuance of a refresh token and the authorization steps ignoring an
+    /// <c>offline_access</c> ask, so the server neither issues a refresh token the token endpoint then refuses nor has
+    /// the end user consent to offline access the client cannot receive.
+    /// </remarks>
+    internal bool MayReceiveRefreshToken()
+        => EffectiveGrantTypes.Contains(GrantTypes.RefreshToken, StringComparer.Ordinal) ||
+           EffectiveGrantTypes.Contains(GrantTypes.TokenExchange, StringComparer.Ordinal) &&
+           TokenExchangeAllowedSubjectTokenTypes?
+               .Contains(TokenTypeIdentifiers.RefreshToken.OriginalString, StringComparer.Ordinal) != false;
+
+    /// <summary>
+    /// The scope without an <c>offline_access</c> this client may not receive a refresh token for
+    /// (<see cref="MayReceiveRefreshToken"/>), which an authorization, a device authorization or a backchannel
+    /// authentication request has ignored as if never asked for.
+    /// </summary>
+    /// <param name="scope">The scope a request names.</param>
+    internal string[] ReceivableScope(string[] scope)
+        => !scope.Contains(Scopes.OfflineAccess, StringComparer.Ordinal) || MayReceiveRefreshToken()
+            ? scope
+            : [.. scope.Where(value => value != Scopes.OfflineAccess)];
+
+    /// <summary>
     /// RFC 8693 §2.1 per-client allowlist of <c>audience</c> values this client may request when
     /// exchanging a token. The requested audience is written into the issued token's <c>aud</c>
     /// claim, so without a constraint a client could mint a token for any target service it names.
@@ -306,6 +364,7 @@ public record ClientInfo(string ClientId)
     /// to <c>true</c> to opt out of the default check. The opt-out also covers a subject_token whose
     /// origin cannot be determined at all, which is otherwise refused: a client trusted to present
     /// tokens issued to others is equally trusted to present one whose issuer cannot be read.
+    /// An update that makes the client public (RFC 7592) sets it back to the default.
     /// </summary>
     public bool AllowCrossClientSubjectTokenExchange { get; set; } = false;
 
@@ -328,6 +387,25 @@ public record ClientInfo(string ClientId)
     /// upon itself, but a permission handed out on request is not a permission.
     /// </remarks>
     public bool AllowCrossClientIntrospection { get; set; } = false;
+
+    /// <summary>
+    /// What this client's authentication assertions may name as their audience, as a string: the issuer identifier
+    /// RFC 10070 section 4 requires (<see cref="ClientAssertionAudiences.Issuer"/>), and for a client the host lets keep
+    /// an older form, the token endpoint URL (<see cref="ClientAssertionAudiences.TokenEndpoint"/>) or the backchannel
+    /// authentication endpoint URL CIBA Core 1.0 section 7.1 names
+    /// (<see cref="ClientAssertionAudiences.BackChannelAuthenticationEndpoint"/>). Unset, the default, an assertion
+    /// is accepted whose audiences include the issuer identifier or the URL of the requested endpoint, unless the
+    /// security profile of the client accepts the issuer identifier alone.
+    /// </summary>
+    /// <remarks>
+    /// An assertion naming the issuer alone can be used at this server only, so set it for a client that
+    /// authenticates to other authorization servers with the same key. A client that names an endpoint URL is refused
+    /// once it is set without that endpoint. A set without the issuer is refused at startup. The issuer is the one
+    /// <see cref="Issuer.IIssuerProvider"/> names: the default provider takes it from
+    /// <see cref="OidcOptions.Issuer"/>, or from the request where that is not configured. The host grants the setting,
+    /// never dynamic client registration, and an update of a registered client keeps it.
+    /// </remarks>
+    public ClientAssertionAudiences? ClientAssertionAudiences { get; set; }
 
     /// <summary>
     /// Describes how the client authenticates to the token endpoint per RFC 6749 §2.3 / OIDC Core §9.
@@ -373,7 +451,8 @@ public record ClientInfo(string ClientId)
     /// <c>true</c>, access tokens issued to this client are certificate-bound whenever the token
     /// request arrives over mutual TLS - independently of the client authentication method, which
     /// is what distinguishes this flag from the implicit binding the mTLS authentication methods
-    /// already get.
+    /// already get. A public client's refresh token is then bound to the same certificate, which every refresh
+    /// presents (section 4).
     /// </summary>
     public bool TlsClientCertificateBoundAccessTokens { get; set; } = false;
 
@@ -440,6 +519,12 @@ public record ClientInfo(string ClientId)
     /// representing the client's sector.
     /// </summary>
     public string? SectorIdentifier { get; set; }
+
+    /// <summary>
+    /// The sector identifier URI the client registered (OpenID Connect Core 1.0 section 8.1), kept so the
+    /// registration responses return it; <see cref="SectorIdentifier"/> is the host derived from it.
+    /// </summary>
+    public Uri? SectorIdentifierUri { get; set; }
 
     /// <summary>
     /// Indicates whether the login hint token should be parsed and validated as a JSON Web Token (JWT).
@@ -544,8 +629,9 @@ public record ClientInfo(string ClientId)
 
     /// <summary>
     /// RFC 9701 (<c>introspection_signed_response_alg</c>): the JWS algorithm used to sign introspection responses
-    /// returned to this client as a JWT. <see cref="SigningAlgorithms.None"/> (the default) means the client receives
-    /// a plain JSON introspection response; any other value opts the client into a signed JWT response.
+    /// returned to this client as a JWT, which the client asks for with
+    /// <c>Accept: application/token-introspection+jwt</c>. <see cref="SigningAlgorithms.None"/> (the default) means the
+    /// client registered none, and its JWT is signed with RS256.
     /// </summary>
     public string IntrospectionSignedResponseAlgorithm { get; set; } = SigningAlgorithms.None;
 

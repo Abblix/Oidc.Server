@@ -27,8 +27,8 @@ namespace Abblix.Oidc.Server.Mvc.UnitTests.Formatters;
 
 /// <summary>
 /// Unit tests for <see cref="IntrospectionResponseFormatter"/> verifying RFC 9701 content negotiation: a plain
-/// RFC 7662 JSON document unless the client registered <c>introspection_signed_response_alg</c> and requested the
-/// JWT media type via <c>Accept</c>, in which case a JWT carrying the <c>token_introspection</c> claim is returned.
+/// RFC 7662 JSON document unless the caller requested the JWT media type via <c>Accept</c>, in which case a JWT
+/// carrying the <c>token_introspection</c> claim is returned.
 /// </summary>
 public class IntrospectionResponseFormatterTests
 {
@@ -69,19 +69,60 @@ public class IntrospectionResponseFormatterTests
         new JsonObject { [IanaClaimTypes.Sub] = "user_123" },
         new ClientInfo(ClientId) { IntrospectionSignedResponseAlgorithm = signedResponseAlgorithm });
 
+    // RFC 9701 section 6: "The default, if omitted, is RS256".
     [Fact]
-    public async Task FormatResponseAsync_WhenClientHasNoSignedAlgorithm_ReturnsPlainJson()
+    public async Task FormatResponseAsync_WhenClientHasNoSignedAlgorithm_SignsWithRs256()
     {
+        JsonWebToken? capturedToken = null;
+        _clientJwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ClientInfo>(), It.IsAny<ClientJwtEncryption>()))
+            .Callback<JsonWebToken, ClientInfo, ClientJwtEncryption>((token, _, _) => capturedToken = token)
+            .ReturnsAsync(EncodedJwt);
+
         var result = await FormatAsync(ActiveResponse(SigningAlgorithms.None), MediaTypes.TokenIntrospectionJwt);
 
-        // RFC 7662 §2.2: active is a JSON boolean, not the string "true".
-        var json = Assert.IsType<JsonResult>(result);
-        var introspection = Assert.IsType<JsonObject>(json.Value);
-        Assert.True(introspection[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
+        Assert.Equal(EncodedJwt, Assert.IsType<ContentResult>(result).Content);
+        Assert.Equal(SigningAlgorithms.RS256, capturedToken?.Header.Algorithm);
+    }
 
-        _clientJwtFormatter.Verify(
-            f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ClientInfo>(), It.IsAny<ClientJwtEncryption>()),
-            Times.Never);
+    // RFC 7662 section 2.2 makes active a JSON boolean. RFC 9110 section 12.4.2: a quality value of 0 "means 'not
+    // acceptable'".
+    [Theory]
+    [InlineData(SigningAlgorithms.None, "application/json")]
+    [InlineData(SigningAlgorithms.RS256, "application/json, " + MediaTypes.TokenIntrospectionJwt + ";q=0")]
+    public async Task FormatResponseAsync_WhenJwtIsNotAskedFor_ReturnsPlainJson(string algorithm, string accept)
+    {
+        var result = await FormatAsync(ActiveResponse(algorithm), accept);
+
+        var introspection = Assert.IsType<JsonObject>(Assert.IsType<JsonResult>(result).Value);
+        Assert.True(introspection[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>());
+    }
+
+    // RFC 9110 section 15.5.7: a caller accepting JSON too gets the document it named, otherwise 406. RFC 6749 section
+    // 5.2: a client with no key to encrypt to is refused, and the plain document is not sent in its place.
+    [Theory]
+    [InlineData(ClientJwtRefusalCause.NoSigningKey, MediaTypes.TokenIntrospectionJwt, StatusCodes.Status406NotAcceptable)]
+    [InlineData(ClientJwtRefusalCause.NoSigningKey, MediaTypes.TokenIntrospectionJwt + ", application/json", null)]
+    [InlineData(ClientJwtRefusalCause.NoClientEncryptionKey, MediaTypes.TokenIntrospectionJwt, StatusCodes.Status400BadRequest)]
+    [InlineData(ClientJwtRefusalCause.NoClientEncryptionKey, MediaTypes.TokenIntrospectionJwt + ", application/json", StatusCodes.Status400BadRequest)]
+    public async Task FormatResponseAsync_AJwtTheFormatterRefuses_IsAnsweredByItsCause(
+        ClientJwtRefusalCause cause, string accept, int? expected)
+    {
+        _clientJwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ClientInfo>(), It.IsAny<ClientJwtEncryption>()))
+            .ThrowsAsync(new ClientJwtRefusedException(new ClientJwtRefusal(cause, "cannot be issued")));
+
+        var result = await FormatAsync(ActiveResponse(SigningAlgorithms.RS256), accept);
+
+        if (expected is null)
+        {
+            Assert.IsType<JsonResult>(result);
+            return;
+        }
+
+        var refused = Assert.IsType<ObjectResult>(result, exactMatch: false);
+        Assert.Equal(expected, refused.StatusCode);
+        Assert.IsType<ErrorResponse>(refused.Value);
     }
 
     [Fact]

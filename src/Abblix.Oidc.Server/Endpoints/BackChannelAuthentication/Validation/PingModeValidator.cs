@@ -8,7 +8,6 @@
 
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
-using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.Validation;
 
@@ -30,36 +29,6 @@ public class PingModeValidator : IBackChannelAuthenticationContextValidator
         if (context.ClientInfo.BackChannelTokenDeliveryMode != BackchannelTokenDeliveryModes.Ping)
             return Task.FromResult<OidcError?>(null);
 
-        // Ping mode requires client_notification_token in the request
-        if (!context.Request.ClientNotificationToken.HasValue())
-        {
-            return Task.FromResult<OidcError?>(new OidcError(
-                ErrorCodes.InvalidRequest,
-                "The client_notification_token parameter is required for ping mode"));
-        }
-
-        // Ping mode requires backchannel_client_notification_endpoint to be registered
-        if (context.ClientInfo.BackChannelClientNotificationEndpoint == null)
-        {
-            return Task.FromResult<OidcError?>(new OidcError(
-                ErrorCodes.InvalidClient,
-                "The client is not configured with a backchannel_client_notification_endpoint"));
-        }
-
-        // CIBA Core 1.0 Section 9 states both rules in one sentence: "It MUST be an HTTPS URL and
-        // Communication with the Client Notification Endpoint MUST utilize TLS." Only the first is a
-        // property of the registered value and checkable here; the second is the transport the host
-        // establishes when it calls the endpoint.
-        if (!string.Equals(
-            context.ClientInfo.BackChannelClientNotificationEndpoint.Scheme,
-            Uri.UriSchemeHttps,
-            StringComparison.OrdinalIgnoreCase))
-        {
-            return Task.FromResult<OidcError?>(new OidcError(
-                ErrorCodes.InvalidClient,
-                "The backchannel_client_notification_endpoint must use HTTPS for security"));
-        }
-
-        return Task.FromResult<OidcError?>(null);
+        return Task.FromResult(ClientNotificationRules.WhyRefused(context, BackchannelTokenDeliveryModes.Ping));
     }
 }

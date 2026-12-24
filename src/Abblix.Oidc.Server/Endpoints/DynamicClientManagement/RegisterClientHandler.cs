@@ -9,6 +9,7 @@
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
+using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -52,6 +53,13 @@ public class RegisterClientHandler(
         // the proposal reaches no validator or processor, one the host supplies included
         if (options is not { CurrentValue.NewClientOptions.AcceptProposedClientId: true })
             clientRegistrationRequest = clientRegistrationRequest with { ClientId = null };
+
+        // RFC 6749 appendix A.1: client-id = *VSCHAR, %x20-7E
+        if (clientRegistrationRequest.ClientId.AsSpan().ContainsAnyExceptInRange('\x20', '\x7E'))
+        {
+            return ErrorFactory.InvalidClientMetadata(
+                "The client_id carries a character outside printable ASCII (RFC 6749 appendix A.1)");
+        }
 
         var validationResult = await validator.ValidateAsync(clientRegistrationRequest);
         return await validationResult.BindAsync(processor.ProcessAsync);

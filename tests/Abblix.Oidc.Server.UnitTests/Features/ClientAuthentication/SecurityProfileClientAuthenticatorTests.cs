@@ -79,21 +79,33 @@ public class SecurityProfileClientAuthenticatorTests
         Assert.Contains(ClientId, entry.Message);
     }
 
-    /// <summary>
-    /// The delivery mode is judged where the client may use it: without the CIBA grant it cannot start a request, so
-    /// it keeps the flows it has.
-    /// </summary>
+    // FAPI 2.0 Security Profile section 5.3.2.1 has only sender-constrained access tokens issued, and a push delivery
+    // cannot bind them
     [Theory]
-    [InlineData(GrantTypes.Ciba, false)]
-    [InlineData(GrantTypes.AuthorizationCode, true)]
-    public async Task APushModeClient_IsHeldToTheProfileWhereItMayUseTheMode(string grantType, bool authenticated)
+    [InlineData(ClientSecurityProfile.Fapi2, null, GrantTypes.Ciba, BackchannelTokenDeliveryModes.Push, false)]
+    [InlineData(ClientSecurityProfile.Fapi2, null, GrantTypes.Ciba, BackchannelTokenDeliveryModes.Ping, true)]
+    [InlineData(
+        ClientSecurityProfile.Fapi2, null, GrantTypes.AuthorizationCode, BackchannelTokenDeliveryModes.Push, false)]
+    [InlineData(
+        ClientSecurityProfile.None, ClientSecurityProfile.Fapi2, GrantTypes.Ciba, BackchannelTokenDeliveryModes.Push,
+        false)]
+    [InlineData(
+        ClientSecurityProfile.None, ClientSecurityProfile.Fapi2, GrantTypes.Ciba, BackchannelTokenDeliveryModes.Ping,
+        true)]
+    public async Task StoredClientInThePushMode_DoesNotAuthenticateUnderFapi(
+        ClientSecurityProfile profile,
+        ClientSecurityProfile? clientProfile,
+        string grantType,
+        string deliveryMode,
+        bool authenticated)
     {
-        var (authenticator, inner) = CreateAuthenticator(ClientSecurityProfile.Fapi2);
+        var (authenticator, inner) = CreateAuthenticator(profile);
         Authenticates(inner, new ClientInfo(ClientId)
         {
+            SecurityProfile = clientProfile,
             TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
             AllowedGrantTypes = [grantType],
-            BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push,
+            BackChannelTokenDeliveryMode = deliveryMode,
         });
 
         var client = await authenticator.TryAuthenticateClientAsync(new ClientRequest());

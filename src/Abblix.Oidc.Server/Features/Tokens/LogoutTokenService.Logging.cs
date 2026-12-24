@@ -6,7 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using Abblix.Jwt;
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.Features.Tokens;
@@ -16,6 +16,6 @@ partial class LogoutTokenService
     [LoggerMessage(
         EventId = LogEvents.Tokens.LogoutTokenService.TokenPrepared,
         Level = LogLevel.Debug,
-        Message = "The logout token was prepared {@LogoutToken}")]
-    private partial void LogTokenPrepared(JsonWebToken LogoutToken);
+        Message = "The logout token {JwtId} was prepared for {ClientId}")]
+    private partial void LogTokenPrepared(Sanitized JwtId, string ClientId);
 }

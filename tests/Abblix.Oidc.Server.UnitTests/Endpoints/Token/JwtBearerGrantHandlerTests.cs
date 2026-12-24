@@ -24,6 +24,8 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
@@ -604,6 +606,113 @@ public class JwtBearerGrantHandlerTests
 		Assert.Equal(Subject, grant.AuthSession.Subject);
 	}
 
+	/// <summary>
+	/// The keys read again on an unfamiliar kid are the trusted issuer's, asked for past the copy held, while the keys
+	/// first returned come from the copy.
+	/// </summary>
+	[Fact]
+	public async Task TheIssuersKeys_AreReadPastTheCopyOnlyForTheRefetch()
+	{
+		const string issuer = "https://trusted-issuer.example.com";
+		var (handler, mocks) = CreateHandler();
+		ValidationParameters? captured = null;
+		mocks.JwtValidator
+			.Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationParameters>()))
+			.Callback(new Action<string, ValidationParameters>((_, p) => captured = p))
+			.ReturnsAsync(new JwtValidationError(JwtError.InvalidToken, "not the subject of this test"));
+		mocks.IssuerProvider.Setup(p => p.GetSigningKeysAsync(issuer)).Returns(AsyncEnumerable.Empty<JsonWebKey>());
+		mocks.IssuerProvider.Setup(p => p.GetSigningKeysAsync(issuer, true)).Returns(AsyncEnumerable.Empty<JsonWebKey>());
+
+		await handler.AuthorizeAsync(
+			new TokenRequest { GrantType = GrantTypes.JwtBearer, Assertion = Assertion },
+			new ClientInfo(ClientId),
+			TestContext.Current.CancellationToken);
+		mocks.IssuerProvider.Invocations.Clear();
+		await captured!.ResolveIssuerSigningKeys!(issuer).ToArrayAsync(TestContext.Current.CancellationToken);
+		await captured.RefetchIssuerSigningKeys!(issuer).ToArrayAsync(TestContext.Current.CancellationToken);
+
+		mocks.IssuerProvider.Verify(p => p.GetSigningKeysAsync(issuer), Times.Once);
+		mocks.IssuerProvider.Verify(p => p.GetSigningKeysAsync(issuer, true), Times.Once);
+	}
+
+	/// <summary>
+	/// What a request or its assertion chose is written escaped, so one record stays one line whatever they hold.
+	/// </summary>
+	[Theory]
+	[InlineData("issuer", false)]
+	[InlineData("audience", false)]
+	[InlineData("type", false)]
+	[InlineData("algorithm", false)]
+	[InlineData("scope", false)]
+	[InlineData("subject", true)]
+	[InlineData("jti", true)]
+	[InlineData("kid", true)]
+	public async Task AChosenValue_IsLoggedEscaped(string member, bool granted)
+	{
+		const string chosen = "chosen\nnext";
+		const string escaped = @"chosen\nnext";
+		using var loggers = new RecordingLoggerFactory();
+		var (handler, mocks) = CreateHandler(
+			allowedTokenTypes: [JsonWebTokenTypes.Jwt], logger: loggers.CreateLogger<JwtBearerGrantHandler>());
+		var jwt = CreateValidJwt();
+		switch (member)
+		{
+			case "issuer":
+				jwt.Payload.Issuer = chosen;
+				break;
+
+			case "audience":
+				jwt.Payload.Audiences = [chosen];
+				break;
+
+			case "type":
+				jwt.Header.Type = chosen;
+				break;
+
+			case "algorithm":
+				jwt.Header.Algorithm = chosen;
+				break;
+
+			case "subject":
+				jwt.Payload.Subject = chosen;
+				break;
+
+			case "jti":
+				jwt.Payload.JwtId = chosen;
+				break;
+
+			case "kid":
+				jwt.Header.KeyId = chosen;
+				break;
+		}
+		mocks.JwtValidator
+			.Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationParameters>()))
+			.Returns(async (string _, ValidationParameters parameters) =>
+			{
+				if (!await parameters.ValidateIssuer!(jwt.Payload.Issuer!))
+					return new JwtValidationError(JwtError.InvalidToken, "issuer");
+				if (!await parameters.ValidateAudience!(jwt.Payload.Audiences))
+					return new JwtValidationError(JwtError.InvalidToken, "audience");
+				return jwt;
+			});
+		mocks.IssuerProvider.Setup(p => p.IsTrustedIssuerAsync(It.IsAny<string>())).ReturnsAsync(member != "issuer");
+		SetupTrustedIssuer(mocks.IssuerProvider, jwt.Payload.Issuer!, allowedScopes: ["api.read"]);
+
+		var result = await handler.AuthorizeAsync(
+			new TokenRequest
+			{
+				GrantType = GrantTypes.JwtBearer,
+				Assertion = Assertion,
+				Scope = member == "scope" ? [chosen] : [],
+			},
+			new ClientInfo(ClientId),
+			TestContext.Current.CancellationToken);
+
+		Assert.Equal(granted, result.TryGetSuccess(out _));
+		Assert.Contains(loggers.Entries, entry => entry.Message.Contains(escaped, StringComparison.Ordinal));
+		Assert.DoesNotContain(loggers.Entries, entry => entry.Message.Contains('\n'));
+	}
+
 	private record Mocks(
 		Mock<IJsonWebTokenValidator> JwtValidator,
 		Mock<IJwtBearerIssuerProvider> IssuerProvider,
@@ -623,7 +732,8 @@ public class JwtBearerGrantHandlerTests
 		int? maxJwtSize = null,
 		TimeSpan? maxJwtAge = null,
 		string[]? allowedAlgorithms = null,
-		string[]? allowedTokenTypes = null)
+		string[]? allowedTokenTypes = null,
+		ILogger<JwtBearerGrantHandler>? logger = null)
 	{
 		var jwtValidator = new Mock<IJsonWebTokenValidator>(MockBehavior.Strict);
 		var issuerProvider = new Mock<IJwtBearerIssuerProvider>(MockBehavior.Strict);
@@ -667,10 +777,8 @@ public class JwtBearerGrantHandlerTests
 			.Setup(r => r.RemoteIpAddress)
 			.Returns(System.Net.IPAddress.Parse("192.168.1.100"));
 
-		var logger = new Mock<Microsoft.Extensions.Logging.ILogger<JwtBearerGrantHandler>>();
-
 		var handler = new JwtBearerGrantHandler(
-			logger.Object,
+			logger ?? NullLogger<JwtBearerGrantHandler>.Instance,
 			jwtValidator.Object,
 			issuerProvider.Object,
 			requestInfoProvider.Object,
@@ -1068,8 +1176,8 @@ public class JwtBearerGrantHandlerTests
 	[Theory]
 	[InlineData(JsonWebTokenTypes.AccessToken)]
 	[InlineData(JwtTypes.RefreshToken)]
-	[InlineData(null)]
-	public async Task TokenTypeValidation_WithDisallowedType_ShouldReject(string? tokenType)
+	[InlineData("text/jwt")]
+	public async Task TokenTypeValidation_WithDisallowedType_ShouldReject(string tokenType)
 	{
 		// Arrange
 		var (handler, mocks) = CreateHandler(allowedTokenTypes: ["JWT"]);
@@ -1092,14 +1200,14 @@ public class JwtBearerGrantHandlerTests
 		Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
 	}
 
-	/// <summary>
-	/// Verifies that JWTs with allowed token types are accepted (case-insensitive).
-	/// </summary>
+	// RFC 7523 defines no type, so an assertion without one is accepted.
 	[Theory]
 	[InlineData("JWT")]
 	[InlineData("jwt")]
 	[InlineData("Jwt")]
-	public async Task TokenTypeValidation_WithAllowedType_ShouldSucceed(string tokenType)
+	[InlineData("application/JWT")]
+	[InlineData(null)]
+	public async Task TokenTypeValidation_WithAllowedType_ShouldSucceed(string? tokenType)
 	{
 		// Arrange
 		var (handler, mocks) = CreateHandler(allowedTokenTypes: ["JWT"]);
@@ -1120,6 +1228,27 @@ public class JwtBearerGrantHandlerTests
 		// Assert
 		Assert.True(result.TryGetSuccess(out var grant));
 		Assert.Equal(Subject, grant.AuthSession.Subject);
+	}
+
+	// RFC 7515 section 4.1.9 makes the short form and the application/ form one type.
+	[Fact]
+	public async Task TokenTypeValidation_WithPrefixedConfiguredType_AcceptsTheShortForm()
+	{
+		var (handler, mocks) = CreateHandler(allowedTokenTypes: ["application/JWT"]);
+		var jwt = CreateValidJwt();
+		jwt.Header.Type = JsonWebTokenTypes.Jwt;
+		SetupValidJwtValidation(mocks.JwtValidator, jwt);
+		SetupTrustedIssuer(mocks.IssuerProvider, Issuer);
+		var tokenRequest = new TokenRequest
+		{
+			GrantType = GrantTypes.JwtBearer,
+			Assertion = Assertion
+		};
+
+		var result = await handler.AuthorizeAsync(
+			tokenRequest, new ClientInfo(ClientId), TestContext.Current.CancellationToken);
+
+		Assert.True(result.TryGetSuccess(out _));
 	}
 
 	/// <summary>

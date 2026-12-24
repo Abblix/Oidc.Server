@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.Common.Configuration;
 
-internal sealed partial class RefreshTokenReusePolicyCheck
+public sealed partial class RefreshTokenReusePolicyCheck
 {
 	[LoggerMessage(
 		EventId = LogEvents.Tokens.RefreshTokenReusePolicyCheck.ReuseNotFollowed,

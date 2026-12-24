@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
@@ -22,13 +23,15 @@ namespace Abblix.Oidc.Server.Features.RichAuthorizationRequests;
 /// specific.</param>
 /// <param name="Reason">The validator's own words, for the log.</param>
 /// <remarks>
-/// Two strings because they have two audiences. A granted-phase rejection names a HOST-side defect, so the
-/// validator writes for whoever has to fix it and may name a tenant, a ceiling or a configuration key. That
-/// is not a sentence a client asking for a token should receive, and no other granted-phase refusal in this
-/// library reaches one - the authorization endpoint wraps its own in an exception.
+/// Two strings because they have two audiences. A granted-phase rejection is explained to whoever runs the
+/// host, so the validator writes for whoever has to act on it and may name a tenant, a ceiling or a
+/// configuration key. That is not a sentence a client asking for a token should receive, and no other
+/// granted-phase refusal in this library reaches one - the authorization endpoint answers access_denied with a
+/// fixed description.
 ///
-/// One caller has no client to answer and uses <c>Reason</c> alone: the CIBA push mode delivers through a
-/// notification endpoint this server sends no error payload to, so there is nowhere for <c>Error</c> to go.
+/// One caller sends neither: the CIBA push mode answers its client with the error payload of CIBA Core 1.0
+/// section 12, which allows only access_denied, expired_token and transaction_failed, so a refused grant is
+/// sent as access_denied and <c>Reason</c> goes to the log.
 /// </remarks>
 internal readonly record struct GrantRefusal(OidcError Error, string Reason);
 
@@ -64,11 +67,14 @@ internal static class GrantedRevalidation
     /// </summary>
     /// <param name="policy">The per-type validator dispatch.</param>
     /// <param name="grant">The grant about to be spent.</param>
+    /// <param name="requested">The <c>authorization_details</c> the request carried, which the validators
+    /// hold each granted entry to.</param>
     /// <param name="client">The client the grant is being issued to.</param>
     /// <param name="cancellationToken">Cancellation token forwarded to the validators.</param>
     public static async Task<GrantRefusal?> RefuseAsync(
         this IAuthorizationDetailsPolicy policy,
         AuthorizedGrant grant,
+        JsonArray? requested,
         ClientInfo client,
         CancellationToken cancellationToken)
     {
@@ -82,7 +88,7 @@ internal static class GrantedRevalidation
         var asStored = (JsonArray)granted.DeepClone();
         var probe = (JsonArray)granted.DeepClone();
 
-        var result = await policy.ApplyGrantedAsync(probe, client, cancellationToken);
+        var result = await policy.ApplyGrantedAsync(probe, requested, client, cancellationToken);
         if (result.TryGetFailure(out var error))
             return Refusal(error.ErrorDescription);
 
@@ -100,10 +106,13 @@ internal static class GrantedRevalidation
         // Compared STRUCTURALLY rather than as text. Deserialise, validate, return a fresh entry is the
         // natural way to write a validator in C#, and the interface invites it, so a validator that changed
         // nothing but the order its members came out in would be accused of changing the grant - refused,
-        // and told so in a log naming a change that does not exist.
+        // and told so in a log naming a change that does not exist. JsonNode.DeepEquals would throw on a
+        // member repeated inside a nested object.
         var revalidated = result.GetSuccess();
-        var changed = !JsonNode.DeepEquals(probe, asStored) ||
-                      (revalidated is not null && !JsonNode.DeepEquals(revalidated, asStored));
+        var stored = JsonSerializer.SerializeToElement(asStored);
+        var changed = !JsonElement.DeepEquals(JsonSerializer.SerializeToElement(probe), stored) ||
+                      (revalidated is not null &&
+                       !JsonElement.DeepEquals(JsonSerializer.SerializeToElement(revalidated), stored));
 
         return changed
             ? Refusal(
@@ -125,9 +134,9 @@ internal static class GrantedRevalidation
     ///
     /// It is also the only available code that is TRUE on the flows that answer a waiting client - CIBA
     /// Core §11 defines <c>access_denied</c> as "The end-user denied the authorization request", and here
-    /// the end user approved while the deployment refused. The push mode answers nobody and discards this
-    /// code, which is why keeping poll and ping on the redemption path matters: they are the ones that can
-    /// still be told the truth.
+    /// the end user approved while the deployment refused. The push mode sends its client
+    /// <c>access_denied</c> in place of this code, which is why keeping poll and ping on the redemption path
+    /// matters: they are the ones that can still be told the truth.
     /// </remarks>
     private static GrantRefusal Refusal(string? reason)
         => new(

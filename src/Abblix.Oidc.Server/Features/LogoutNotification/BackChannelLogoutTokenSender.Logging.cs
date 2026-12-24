@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Net;
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.Features.LogoutNotification;
@@ -16,12 +17,12 @@ partial class BackChannelLogoutTokenSender
     [LoggerMessage(
         EventId = LogEvents.Device.BackChannelLogoutTokenSender.RequestSent,
         Level = LogLevel.Debug,
-        Message = "The request with {@Parameters} was sent to {Uri}, the status code {StatusCode} was received")]
-    private partial void LogRequestSent(KeyValuePair<string, string>[] Parameters, Uri Uri, HttpStatusCode StatusCode);
+        Message = "The logout token {JwtId} was sent to {Uri}, the status code {StatusCode} was received")]
+    private partial void LogRequestSent(Sanitized JwtId, Sanitized Uri, HttpStatusCode StatusCode);
 
     [LoggerMessage(
         EventId = LogEvents.Device.BackChannelLogoutTokenSender.SendFailed,
         Level = LogLevel.Error,
         Message = "Failed to send logout token to {Uri}. Status code: {StatusCode}")]
-    private partial void LogSendFailed(Uri Uri, HttpStatusCode StatusCode);
+    private partial void LogSendFailed(Sanitized Uri, HttpStatusCode StatusCode);
 }

@@ -218,6 +218,27 @@ public class TransmitterDeliveryTests
         Assert.Contains("bad", written, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// An error code outside the registry is any text the receiver chose, so it is written on one line and cut short.
+    /// </summary>
+    [Fact]
+    public async Task Push_BadRequest_WritesTheErrorCodeOnOneLineAndCutShort()
+    {
+        var code = "code\\r\\nsecond line" + new string('x', 5000);
+        var handler = new StubHttpHandler().Enqueue(
+            HttpStatusCode.BadRequest, $$"""{"err": "{{code}}", "description": "-"}""");
+        var outbox = await OutboxWithAsync(new OutboxItem("jti-1", "a.a.a"));
+        var logger = new CapturingLogger();
+
+        var sender = new PushDeliverySender(handler.CreateClient(), outbox, ReachingTheTestReceiver, logger);
+        await sender.SendPendingAsync(PushStream(), TestContext.Current.CancellationToken);
+
+        var written = Assert.Single(logger.Written).Text;
+        Assert.DoesNotContain(written, char.IsControl);
+        Assert.True(written.Length < 600, $"the line grew to {written.Length} characters");
+        Assert.Contains("second line", written, StringComparison.Ordinal);
+    }
+
     /// <summary>The control: a delivery the receiver accepts writes nothing.</summary>
     /// <remarks>
     /// Without it the assertions above are satisfied by a sender that logs on every pass, which would bury

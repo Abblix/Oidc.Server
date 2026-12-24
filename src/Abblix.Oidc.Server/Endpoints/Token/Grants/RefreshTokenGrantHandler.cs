@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
@@ -23,13 +24,16 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// <c>rt+jwt</c>, recovers the original <see cref="AuthorizedGrant"/>, and rejects the request with
 /// <c>invalid_grant</c> when the refreshing client differs from the client that received the token.
 /// </summary>
-/// <param name="jwtValidator">Validates the refresh-token JWT issued by this server.</param>
+/// <param name="jwtValidator">Reads the refresh token: first that it is authentic, then, once it is found to belong
+/// to the client presenting it, what is recorded about it.</param>
 /// <param name="refreshTokenService">Resolves the refresh-token JWT to an <see cref="AuthorizedGrant"/>
 /// and enforces single-use / rotation semantics.</param>
 public class RefreshTokenGrantHandler(
 	IAuthServiceJwtValidator jwtValidator,
 	IRefreshTokenService refreshTokenService) : IAuthorizationGrantHandler
 {
+	private readonly IAuthServiceJwtReader _jwtReader = WholeTokenReader.Of(jwtValidator);
+
 	/// <summary>
 	/// Indicates that this handler is responsible for processing the 'refresh_token' grant type.
 	/// The framework uses this information to ensure that this handler is only invoked for the refresh token flow.
@@ -61,28 +65,38 @@ public class RefreshTokenGrantHandler(
 			return ErrorFactory.MissingParameter(TokenRequest.Parameters.RefreshToken);
 		}
 
-		// Validate the refresh token's JWT structure and authenticity using the JWT validator service.
-		var jwtValidationResult = await jwtValidator.ValidateAsync(request.RefreshToken);
+		// A refresh token issued by 2.4 holds the resources of the grant it continues in its audience
+		// (RefreshTokenResources), so the audience need not name this server
+		var authentic = await _jwtReader.ReadAuthenticAsync(
+			request.RefreshToken,
+			TokenTypePolicy.Exactly(JwtTypes.RefreshToken),
+			ServiceTokenValidation.AnyAudience);
 
-		if (jwtValidationResult.TryGetFailure(out var error))
+		if (authentic.TryGetFailure(out var error))
 		{
 			return new OidcError(ErrorCodes.InvalidGrant, error.ErrorDescription);
 		}
 
-		var token = jwtValidationResult.GetSuccess();
-
-		// If the token type is invalid, return an error indicating the issue.
-		if (token.Header.Type is var tokenType && tokenType != JwtTypes.RefreshToken)
+		// RFC 6749 section 6: judged before the records are read, since reading them would revoke another client's
+		// grant on a superseded refresh token.
+		var presented = authentic.GetSuccess();
+		if (!presented.BelongsTo(clientInfo.ClientId))
 		{
 			return new OidcError(
 				ErrorCodes.InvalidGrant,
-				$"Invalid token type: {tokenType}");
+				"The specified grant belongs to another client");
+		}
+
+		var recorded = await _jwtReader.ReadRecordsAsync(presented, ServiceTokenValidation.AnyAudience);
+		if (recorded.TryGetFailure(out error))
+		{
+			return new OidcError(ErrorCodes.InvalidGrant, error.ErrorDescription);
 		}
 
 		// Authorize the request based on the refresh token and check if the token belongs to the correct client.
 		// The authenticated client is the one the refresh token was issued to (verified below), so its sector opens
 		// a pairwise subject back to the real subject.
-		var result = await refreshTokenService.AuthorizeByRefreshTokenAsync(token, clientInfo);
+		var result = await refreshTokenService.AuthorizeByRefreshTokenAsync(recorded.GetSuccess(), clientInfo);
 		if (result.TryGetFailure(out var authError))
 		{
 			return authError;

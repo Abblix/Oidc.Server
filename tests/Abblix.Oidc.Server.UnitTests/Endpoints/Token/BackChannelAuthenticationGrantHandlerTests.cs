@@ -10,6 +10,7 @@ using System;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
@@ -38,14 +39,14 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token;
 /// Authentication (CIBA) grant type as defined in the OpenID Connect CIBA specification.
 /// Tests cover authentication status checks, error conditions, rate limiting, and security validations.
 /// </summary>
-public class BackChannelAuthenticationGrantHandlerTests
+public partial class BackChannelAuthenticationGrantHandlerTests
 {
     private const string ClientId = "ciba_client_123";
     private const string AuthReqId = "auth_req_abc123";
     private const string UserId = "user_456";
 
     private readonly Mock<IBackChannelRequestStorage> _storage;
-    private readonly BackChannelAuthenticationGrantHandler _handler;
+    private readonly IAuthorizationGrantHandler _handler;
     private readonly DateTimeOffset _currentTime = new(2024, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
     public BackChannelAuthenticationGrantHandlerTests()
@@ -63,14 +64,14 @@ public class BackChannelAuthenticationGrantHandlerTests
 
         var serviceProvider = CreateMockServiceProvider(_storage.Object);
 
-        _handler = new BackChannelAuthenticationGrantHandler(
+        _handler = new SpendingGrantHandler(new BackChannelAuthenticationGrantHandler(
             NullLogger<BackChannelAuthenticationGrantHandler>.Instance,
             _storage.Object,
             StubAuthorizationDetailsPolicy.Accepting,
             timeProvider,
             options,
             serviceProvider,
-            PublicSubjects());
+            PublicSubjects()));
     }
 
     /// <summary>
@@ -155,7 +156,7 @@ public class BackChannelAuthenticationGrantHandlerTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("carrier-pigeon")]
-    public async Task AuthorizeAsync_WithNoUsableDeliveryMode_ReturnsInvalidClient(string? deliveryMode)
+    public async Task AuthorizeAsync_WithNoUsableDeliveryMode_ReturnsUnauthorizedClient(string? deliveryMode)
     {
         // Deliberately no storage stub. The refusal is decided from the client's registered metadata alone, so
         // the lookup must not happen, and the strict mock turns any attempt into a failure by itself. The
@@ -167,7 +168,7 @@ public class BackChannelAuthenticationGrantHandlerTests
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.InvalidClient, error.Error);
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
         _storage.Verify(s => s.TryGetAsync(It.IsAny<string>()), Times.Never);
     }
 
@@ -355,6 +356,8 @@ public class BackChannelAuthenticationGrantHandlerTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidAuthorizationDetails, error.Error);
 
+        Assert.Same(authRequest.RequestedAuthorizationDetails, policy.LastRequested);
+
         // And the grant is left as it was found: refused, not rewritten.
         Assert.Equal("5000", granted[0]!["instructedAmount"]!.GetValue<string>());
     }
@@ -364,8 +367,8 @@ public class BackChannelAuthenticationGrantHandlerTests
             new AuthSession(UserId, "session_123", _currentTime, "backchannel"),
             new AuthorizationContext(ClientId, [Scopes.OpenId], null) { AuthorizationDetails = details });
 
-    private BackChannelAuthenticationGrantHandler HandlerWith(StubAuthorizationDetailsPolicy policy)
-        => new(
+    private IAuthorizationGrantHandler HandlerWith(StubAuthorizationDetailsPolicy policy)
+        => new SpendingGrantHandler(new BackChannelAuthenticationGrantHandler(
             NullLogger<BackChannelAuthenticationGrantHandler>.Instance,
             _storage.Object,
             policy,
@@ -375,7 +378,7 @@ public class BackChannelAuthenticationGrantHandlerTests
                 BackChannelAuthentication = new BackChannelAuthenticationOptions { UseLongPolling = false },
             }),
             CreateMockServiceProvider(_storage.Object),
-            PublicSubjects());
+            PublicSubjects()));
 
     /// <summary>
     /// Verifies that when the authentication request is not found in storage (expired or never existed),
@@ -457,7 +460,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -492,7 +494,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -528,7 +529,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -644,7 +644,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -717,7 +716,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -857,7 +855,7 @@ public class BackChannelAuthenticationGrantHandlerTests
 
         var serviceProvider = CreateMockServiceProvider(storage.Object);
 
-        var handler = new BackChannelAuthenticationGrantHandler(
+        var handler = new SpendingGrantHandler(new BackChannelAuthenticationGrantHandler(
             NullLogger<BackChannelAuthenticationGrantHandler>.Instance,
             storage.Object,
             StubAuthorizationDetailsPolicy.Accepting,
@@ -865,7 +863,7 @@ public class BackChannelAuthenticationGrantHandlerTests
             options,
             serviceProvider,
             PublicSubjects(),
-            statusNotifier.Object);
+            statusNotifier.Object));
 
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -887,12 +885,11 @@ public class BackChannelAuthenticationGrantHandlerTests
             Status = BackChannelAuthenticationStatus.Authenticated
         };
 
-        // First call returns pending, second call (after status change) returns authenticated
+        // The poll reads pending twice, and authenticated once woken by the status change
         storage.SetupSequence(s => s.TryGetAsync(AuthReqId))
             .ReturnsAsync(pendingRequest)
+            .ReturnsAsync(pendingRequest)
             .ReturnsAsync(authenticatedRequest);
-
-        storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Simulate immediate status change notification (authenticated within 100ms)
         statusNotifier
@@ -917,8 +914,8 @@ public class BackChannelAuthenticationGrantHandlerTests
             n => n.WaitForStatusChangeAsync(AuthReqId, TimeSpan.FromSeconds(30), It.IsAny<CancellationToken>()),
             Times.Once);
 
-        // Verify storage was checked twice: initial pending check, then re-check after notification
-        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Exactly(2));
+        // The poll reads twice, then once more after the notification
+        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Exactly(3));
 
         // Verify storage removal in poll mode
         storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
@@ -955,8 +952,8 @@ public class BackChannelAuthenticationGrantHandlerTests
         pending.Status = BackChannelAuthenticationStatus.Pending;
         var approved = ApprovedRequest(expiresAt);
 
-        _storage.SetupSequence(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(pending).ReturnsAsync(approved);
-        _storage.Setup(s => s.UpdateAsync(AuthReqId, pending, It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
+        _storage.SetupSequence(s => s.TryGetAsync(AuthReqId))
+            .ReturnsAsync(pending).ReturnsAsync(pending).ReturnsAsync(approved);
         _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(approved);
 
         var statusNotifier = new Mock<IBackChannelLongPollingService>(MockBehavior.Strict);
@@ -965,7 +962,7 @@ public class BackChannelAuthenticationGrantHandlerTests
             .Callback(() => clock.Advance(TimeSpan.FromSeconds(3)))
             .ReturnsAsync(true);
 
-        var handler = new BackChannelAuthenticationGrantHandler(
+        var handler = new SpendingGrantHandler(new BackChannelAuthenticationGrantHandler(
             NullLogger<BackChannelAuthenticationGrantHandler>.Instance,
             _storage.Object,
             StubAuthorizationDetailsPolicy.Accepting,
@@ -976,7 +973,7 @@ public class BackChannelAuthenticationGrantHandlerTests
             }),
             CreateMockServiceProvider(_storage.Object),
             PublicSubjects(),
-            statusNotifier.Object);
+            statusNotifier.Object));
 
         var result = await handler.AuthorizeAsync(
             new TokenRequest { AuthenticationRequestId = AuthReqId },
@@ -1020,7 +1017,7 @@ public class BackChannelAuthenticationGrantHandlerTests
 
         var serviceProvider = CreateMockServiceProvider(storage.Object);
 
-        var handler = new BackChannelAuthenticationGrantHandler(
+        var handler = new SpendingGrantHandler(new BackChannelAuthenticationGrantHandler(
             NullLogger<BackChannelAuthenticationGrantHandler>.Instance,
             storage.Object,
             StubAuthorizationDetailsPolicy.Accepting,
@@ -1028,7 +1025,7 @@ public class BackChannelAuthenticationGrantHandlerTests
             options,
             serviceProvider,
             PublicSubjects(),
-            statusNotifier.Object);
+            statusNotifier.Object));
 
         var clientInfo = new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll };
         var tokenRequest = new TokenRequest { AuthenticationRequestId = AuthReqId };
@@ -1043,7 +1040,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(pendingRequest);
-        storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Simulate timeout (no status change within 30 seconds)
         statusNotifier
@@ -1061,8 +1057,8 @@ public class BackChannelAuthenticationGrantHandlerTests
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
         Assert.Contains("pending", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
 
-        // Verify storage was only checked once (initial check, no re-check after timeout)
-        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Once);
+        // The poll reads twice, and not again after the timeout
+        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Exactly(2));
     }
 
     /// <summary>
@@ -1086,7 +1082,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(pendingRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -1095,8 +1090,8 @@ public class BackChannelAuthenticationGrantHandlerTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
 
-        // Verify storage was only checked once (no waiting, immediate return)
-        _storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Once);
+        // The poll reads twice and does not wait
+        _storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Exactly(2));
     }
 
     /// <summary>
@@ -1121,14 +1116,14 @@ public class BackChannelAuthenticationGrantHandlerTests
 
         var serviceProvider = CreateMockServiceProvider(storage.Object);
 
-        var handler = new BackChannelAuthenticationGrantHandler(
+        var handler = new SpendingGrantHandler(new BackChannelAuthenticationGrantHandler(
             NullLogger<BackChannelAuthenticationGrantHandler>.Instance,
             storage.Object,
             StubAuthorizationDetailsPolicy.Accepting,
             timeProvider,
             options,
             serviceProvider,
-            PublicSubjects()); // Status notifier is null
+            PublicSubjects())); // Status notifier is null
 
         var clientInfo = new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll };
         var tokenRequest = new TokenRequest { AuthenticationRequestId = AuthReqId };
@@ -1143,7 +1138,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(pendingRequest);
-        storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -1152,8 +1146,8 @@ public class BackChannelAuthenticationGrantHandlerTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
 
-        // Verify storage was only checked once (no waiting despite UseLongPolling=true)
-        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Once);
+        // The poll reads twice and does not wait, despite UseLongPolling=true
+        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Exactly(2));
     }
 
     /// <summary>
@@ -1180,7 +1174,7 @@ public class BackChannelAuthenticationGrantHandlerTests
 
         var serviceProvider = CreateMockServiceProvider(storage.Object);
 
-        var handler = new BackChannelAuthenticationGrantHandler(
+        var handler = new SpendingGrantHandler(new BackChannelAuthenticationGrantHandler(
             NullLogger<BackChannelAuthenticationGrantHandler>.Instance,
             storage.Object,
             StubAuthorizationDetailsPolicy.Accepting,
@@ -1188,7 +1182,7 @@ public class BackChannelAuthenticationGrantHandlerTests
             options,
             serviceProvider,
             PublicSubjects(),
-            statusNotifier.Object);
+            statusNotifier.Object));
 
         var clientInfo = new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll };
         var tokenRequest = new TokenRequest { AuthenticationRequestId = AuthReqId };
@@ -1203,7 +1197,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(pendingRequest);
-        storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         statusNotifier
             .Setup(n => n.WaitForStatusChangeAsync(
@@ -1331,20 +1324,19 @@ public class BackChannelAuthenticationGrantHandlerTests
     }
 
     /// <summary>
-    /// The grant handed over is judged, not the request read a moment before it.
+    /// A grant whose session holds a level the request's essential <c>acr</c> does not accept is not
+    /// redeemed, and one at an accepted level is.
     /// </summary>
     /// <remarks>
-    /// The grant processor consumes the stored request itself: it removes the entry and returns the grant it
-    /// found there. Between the handler's read and that removal, a host - writing to that same storage
-    /// through the public seam - can replace what is stored, which is the ordinary shape of a retried or
-    /// corrected completion rather than an attack. Judging the earlier copy would approve one grant and hand over another.
-    /// <para>
-    /// Driven by making the two reads disagree, which is what every other test here cannot do: they stub
-    /// both calls to return the same object, so no arrangement of them could observe this.
-    /// </para>
+    /// The completion path judges the level too, but a host writing <c>Authenticated</c> straight into the
+    /// storage it owns never passes through it, and the client then simply polls. OpenID Connect Core 1.0
+    /// Section 5.5.1.1 makes an unmet essential <c>acr</c> a failed authentication attempt either way. The
+    /// accepted row is the control.
     /// </remarks>
-    [Fact]
-    public async Task AuthorizeAsync_WhenTheStoredRequestChangesBeforeItIsConsumed_ReturnsAccessDenied()
+    [Theory]
+    [InlineData(StrongLevel, true)]
+    [InlineData(WeakLevel, false)]
+    public async Task AuthorizeAsync_JudgesTheLevelAgainstAnEssentialAcr(string authenticatedLevel, bool redeemed)
     {
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -1352,34 +1344,83 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
         var tokenRequest = new TokenRequest { AuthenticationRequestId = AuthReqId };
 
-        var asRead = new BackChannelAuthenticationRequest(
+        var authRequest = RequestRequiringStrongLevel(authenticatedLevel);
+
+        _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(authRequest);
+
+        var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
+
+        if (redeemed)
+        {
+            Assert.True(result.TryGetSuccess(out var grant));
+            Assert.Equal(authenticatedLevel, grant.AuthSession.AuthContextClassRef);
+        }
+        else
+        {
+            Assert.True(result.TryGetFailure(out var error));
+            Assert.Equal(ErrorCodes.AccessDenied, error.Error);
+            _storage.Verify(s => s.TryRemoveAsync(It.IsAny<string>()), Times.Never);
+        }
+    }
+
+    /// <summary>
+    /// The level recorded on the stored request is the one judged, when the grant beside it no longer
+    /// carries the requirement.
+    /// </summary>
+    /// <remarks>
+    /// A host expressing partial consent replaces the grant's context, and one built with a constructor
+    /// carries no <c>claims</c>. Refused before the request is consumed, as every refusal here is.
+    /// </remarks>
+    [Fact]
+    public async Task AuthorizeAsync_WhenTheGrantNoLongerCarriesTheRequirement_JudgesTheRecordedLevel()
+    {
+        var clientInfo = new ClientInfo(ClientId)
+        {
+            BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll,
+        };
+        var tokenRequest = new TokenRequest { AuthenticationRequestId = AuthReqId };
+
+        var authRequest = new BackChannelAuthenticationRequest(
             new AuthorizedGrant(
-                new AuthSession(UserId, "session_123", _currentTime, "backchannel"),
+                new AuthSession(UserId, "session_123", _currentTime, "backchannel") { AuthContextClassRef = WeakLevel },
                 new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
-            DateTimeOffset.UtcNow.AddMinutes(5))
+            TimeProvider.System.GetUtcNow().AddMinutes(5))
         {
             Status = BackChannelAuthenticationStatus.Authenticated,
-            RequestedSubjects = [UserId],
+            RequiredAuthContextClassRefs = [StrongLevel],
         };
 
-        var asConsumed = new BackChannelAuthenticationRequest(
-            new AuthorizedGrant(
-                new AuthSession("somebody-else", "session_456", _currentTime, "backchannel"),
-                new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
-            DateTimeOffset.UtcNow.AddMinutes(5))
-        {
-            Status = BackChannelAuthenticationStatus.Authenticated,
-            RequestedSubjects = [UserId],
-        };
-
-        _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(asRead);
-        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(asConsumed);
+        _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
 
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AccessDenied, error.Error);
+        _storage.Verify(s => s.TryRemoveAsync(It.IsAny<string>()), Times.Never);
     }
+
+    private const string StrongLevel = "urn:example:acr:strong";
+    private const string WeakLevel = "urn:example:acr:weak";
+
+    private BackChannelAuthenticationRequest RequestRequiringStrongLevel(string authenticatedLevel) =>
+        new(
+            new AuthorizedGrant(
+                new AuthSession(UserId, "session_123", _currentTime, "backchannel")
+                {
+                    AuthContextClassRef = authenticatedLevel,
+                },
+                new AuthorizationContext(ClientId, [Scopes.OpenId], new RequestedClaims
+                {
+                    IdToken = new()
+                    {
+                        [IanaClaimTypes.Acr] = new RequestedClaimDetails { Essential = true, Values = [StrongLevel] },
+                    },
+                })),
+            TimeProvider.System.GetUtcNow().AddMinutes(5))
+        {
+            Status = BackChannelAuthenticationStatus.Authenticated,
+        };
 
     /// <summary>
     /// A long-polling wake-up is judged like any other redemption.
@@ -1406,7 +1447,7 @@ public class BackChannelAuthenticationGrantHandlerTests
             }
         });
 
-        var handler = new BackChannelAuthenticationGrantHandler(
+        var handler = new SpendingGrantHandler(new BackChannelAuthenticationGrantHandler(
             NullLogger<BackChannelAuthenticationGrantHandler>.Instance,
             storage.Object,
             StubAuthorizationDetailsPolicy.Accepting,
@@ -1414,7 +1455,7 @@ public class BackChannelAuthenticationGrantHandlerTests
             options,
             CreateMockServiceProvider(storage.Object),
             PublicSubjects(),
-            statusNotifier.Object);
+            statusNotifier.Object));
 
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -1444,12 +1485,8 @@ public class BackChannelAuthenticationGrantHandlerTests
 
         storage.SetupSequence(s => s.TryGetAsync(AuthReqId))
             .ReturnsAsync(pending)
+            .ReturnsAsync(pending)
             .ReturnsAsync(authenticatedAsSomebodyElse);
-
-        storage
-            .Setup(s => s.UpdateAsync(
-                It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>()))
-            .Returns(Task.CompletedTask);
 
         statusNotifier
             .Setup(n => n.WaitForStatusChangeAsync(
@@ -1463,5 +1500,26 @@ public class BackChannelAuthenticationGrantHandlerTests
 
         // Refused before the request is consumed, so a client that polls again is told the same thing.
         storage.Verify(s => s.TryRemoveAsync(It.IsAny<string>()), Times.Never);
+    }
+
+    // CIBA Core 1.0 section 10.1: the client MUST be authenticated at the token endpoint, so the "none" method
+    // is refused before the lookup.
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Poll)]
+    [InlineData(BackchannelTokenDeliveryModes.Ping)]
+    public async Task AuthorizeAsync_WithAPublicClient_ReturnsUnauthorizedClientBeforeTheLookup(string deliveryMode)
+    {
+        var tokenRequest = new TokenRequest { AuthenticationRequestId = AuthReqId };
+        var clientInfo = new ClientInfo(ClientId)
+        {
+            BackChannelTokenDeliveryMode = deliveryMode,
+            TokenEndpointAuthMethod = ClientAuthenticationMethods.None,
+        };
+
+        var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
+        _storage.Verify(s => s.TryGetAsync(It.IsAny<string>()), Times.Never);
     }
 }

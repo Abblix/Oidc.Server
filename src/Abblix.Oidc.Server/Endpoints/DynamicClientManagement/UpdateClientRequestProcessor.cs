@@ -7,12 +7,15 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.RandomGenerators;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement;
 
@@ -20,13 +23,30 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement;
 /// Processes requests to update existing client configurations per RFC 7592 Section 2.2.
 /// Updates client metadata while preserving credentials and system-managed fields.
 /// </summary>
+[method: ActivatorUtilitiesConstructor]
 public class UpdateClientRequestProcessor(
     IClientInfoManager clientInfoManager,
     IRegistrationAccessTokenService registrationAccessTokenService,
     IRegistrationAccessTokenStore registrationAccessTokenStore,
     ITokenIdGenerator tokenIdGenerator,
-    TimeProvider clock) : IUpdateClientRequestProcessor
+    TimeProvider clock,
+    IOptionsMonitor<OidcOptions>? options) : IUpdateClientRequestProcessor
 {
+    /// <summary>
+    /// Creates a processor giving an updated client the offline access a server gives new clients by default.
+    /// </summary>
+    public UpdateClientRequestProcessor(
+        IClientInfoManager clientInfoManager,
+        IRegistrationAccessTokenService registrationAccessTokenService,
+        IRegistrationAccessTokenStore registrationAccessTokenStore,
+        ITokenIdGenerator tokenIdGenerator,
+        TimeProvider clock)
+        : this(
+            clientInfoManager, registrationAccessTokenService, registrationAccessTokenStore, tokenIdGenerator, clock,
+            options: null)
+    {
+    }
+
     /// <summary>
     /// Processes a valid update client request, updating client metadata and returning updated configuration.
     /// </summary>
@@ -43,6 +63,7 @@ public class UpdateClientRequestProcessor(
     {
         var model = request.RegistrationRequest;
         var existingClient = request.ClientInfo;
+        var hostSettings = HostSettingsKept(existingClient, model);
 
         // Create updated client info, preserving immutable fields
         var updatedClient = new ClientInfo(existingClient.ClientId)
@@ -61,7 +82,8 @@ public class UpdateClientRequestProcessor(
             Jwks = model.Jwks,
             JwksUri = model.JwksUri,
             PkceRequired = model.PkceRequired,
-            OfflineAccessAllowed = model.OfflineAccessAllowed,
+            OfflineAccessAllowed = model.StatedOfflineAccessAllowed ??
+                (options?.CurrentValue.NewClientOptions ?? new NewClientOptions()).OfflineAccessAllowed,
             // RFC 9449 section 5.2: dpop_bound_access_tokens - when omitted, defaults to false.
             RequireDPoP = model.DpopBoundAccessTokens ?? false,
             // RFC 9126 section 6 / RFC 9101 section 10.5 / RFC 8705 section 3.4: per-client FAPI-grade enforcement
@@ -81,6 +103,7 @@ public class UpdateClientRequestProcessor(
             InitiateLoginUri = model.InitiateLoginUri,
             SubjectType = model.SubjectType,
             SectorIdentifier = existingClient.SectorIdentifier, // Preserve existing sector identifier
+            SectorIdentifierUri = model.SectorIdentifierUri,
             PostLogoutRedirectUris = model.PostLogoutRedirectUris,
             BackChannelTokenDeliveryMode = model.BackChannelTokenDeliveryMode,
             BackChannelClientNotificationEndpoint = model.BackChannelClientNotificationEndpoint,
@@ -114,9 +137,10 @@ public class UpdateClientRequestProcessor(
             SoftwareVersion = model.SoftwareVersion,
 
             // RFC 7592 section 2.2 replaces the client metadata; what the host set on the client and no registration
-            // metadata carries stays as it was, the security profile the client is held to among it
+            // metadata carries stays as it was, the security profile included, save what HostSettingsKept changes
+            Trust = existingClient.Trust,
             SecurityProfile = existingClient.SecurityProfile,
-            PlainPkceAllowed = existingClient.PlainPkceAllowed,
+            PlainPkceAllowed = hostSettings.PlainPkceAllowed,
             AuthorizationCodeExpiresIn = existingClient.AuthorizationCodeExpiresIn,
             AccessTokenExpiresIn = existingClient.AccessTokenExpiresIn,
             RefreshToken = existingClient.RefreshToken,
@@ -126,8 +150,9 @@ public class UpdateClientRequestProcessor(
             ForceUserClaimsInIdentityToken = existingClient.ForceUserClaimsInIdentityToken,
             ForceAuthorizationDetailsInIdentityToken = existingClient.ForceAuthorizationDetailsInIdentityToken,
             ResourceLocations = existingClient.ResourceLocations,
-            AllowCrossClientSubjectTokenExchange = existingClient.AllowCrossClientSubjectTokenExchange,
+            AllowCrossClientSubjectTokenExchange = hostSettings.AllowCrossClientSubjectTokenExchange,
             AllowCrossClientIntrospection = existingClient.AllowCrossClientIntrospection,
+            ClientAssertionAudiences = existingClient.ClientAssertionAudiences,
             ParseLoginHintTokenAsJwt = existingClient.ParseLoginHintTokenAsJwt,
             ExpiresAfter = existingClient.ExpiresAfter,
         };
@@ -187,16 +212,12 @@ public class UpdateClientRequestProcessor(
             };
         }
 
-        // Update client in storage
-        await clientInfoManager.UpdateClientAsync(updatedClient);
-
         // RFC 7592 section 5: rotate the registration access token on update. Recording a fresh jti
         // invalidates every token issued before this update, limiting the exposure window of a
         // leaked token to the period between rotations.
         var registrationAccessTokenId = tokenIdGenerator.GenerateTokenId();
-        await registrationAccessTokenStore.SetTokenIdAsync(updatedClient.ClientId, registrationAccessTokenId);
 
-        // Generate response with new registration_access_token, embedding the freshly rotated jti.
+        // Issued before anything is stored, so a failed issue leaves the client's current token working.
         var issuedAt = clock.GetUtcNow();
         var registrationAccessToken = await registrationAccessTokenService.IssueTokenAsync(
             updatedClient.ClientId,
@@ -204,48 +225,15 @@ public class UpdateClientRequestProcessor(
             null,
             registrationAccessTokenId);
 
-        return new ReadClientSuccessfulResponse
+        await clientInfoManager.UpdateClientAsync(updatedClient);
+        await registrationAccessTokenStore.SetTokenIdAsync(updatedClient.ClientId, registrationAccessTokenId);
+
+        return new ReadClientSuccessfulResponse(RegisteredClientMetadata.Of(updatedClient))
         {
             ClientId = updatedClient.ClientId,
             ClientSecret = null, // Client secrets are stored as hashes and cannot be retrieved
             ClientSecretExpiresAt = GetClientSecretExpiresAt(updatedClient),
             RegistrationAccessToken = registrationAccessToken,
-            TokenEndpointAuthMethod = updatedClient.TokenEndpointAuthMethod,
-            ApplicationType = updatedClient.ApplicationType,
-            RedirectUris = updatedClient.RedirectUris,
-            // RFC 7592 section 3: echo the post-update registered state so the client can verify the
-            // full replacement took effect (grant/response types and scope included).
-            GrantTypes = updatedClient.EffectiveGrantTypes,
-            ResponseTypes = updatedClient.EffectiveResponseTypes,
-            Scope = updatedClient.AllowedScopes,
-            RequirePushedAuthorizationRequests = updatedClient.RequirePushedAuthorizationRequests,
-            RequireSignedRequestObject = updatedClient.RequireSignedRequestObject,
-            TlsClientCertificateBoundAccessTokens = updatedClient.TlsClientCertificateBoundAccessTokens,
-            ClientName = updatedClient.ClientName,
-            LogoUri = updatedClient.LogoUri,
-            SubjectType = updatedClient.SubjectType,
-            SectorIdentifierUri = Uri.TryCreate(updatedClient.SectorIdentifier, UriKind.Absolute, out var uri) ? uri : null,
-            JwksUri = updatedClient.JwksUri,
-            UserInfoEncryptedResponseAlg = updatedClient.UserInfoEncryptedResponseAlgorithm,
-            UserInfoEncryptedResponseEnc = updatedClient.UserInfoEncryptedResponseEncryption,
-            Contacts = updatedClient.Contacts,
-            RequestUris = updatedClient.RequestUris,
-            InitiateLoginUri = updatedClient.InitiateLoginUri,
-            // tls_client_auth metadata (if configured)
-            TlsClientAuthSubjectDn = updatedClient.TlsClientAuth?.SubjectDn,
-            TlsClientAuthSanDns = updatedClient.TlsClientAuth?.SanDns,
-            TlsClientAuthSanUri = updatedClient.TlsClientAuth?.SanUris,
-            TlsClientAuthSanIp = updatedClient.TlsClientAuth?.SanIps,
-            TlsClientAuthSanEmail = updatedClient.TlsClientAuth?.SanEmails,
-            // RFC 9449 section 5.2: echo dpop_bound_access_tokens so the client can confirm the
-            // current binding state.
-            DpopBoundAccessTokens = updatedClient.RequireDPoP,
-            // RFC 9396 section 10: echo authorization_details_types so the client confirms its allowlist.
-            AuthorizationDetailsTypes = updatedClient.AuthorizationDetailsTypes,
-            // Non-standard extension: echo token_exchange_subject_token_types.
-            TokenExchangeSubjectTokenTypes = updatedClient.TokenExchangeAllowedSubjectTokenTypes,
-            // Non-standard extension: echo token_exchange_audiences.
-            TokenExchangeAudiences = updatedClient.TokenExchangeAllowedAudiences,
         };
     }
 
@@ -268,5 +256,24 @@ public class UpdateClientRequestProcessor(
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// What the host set on <paramref name="existing"/>, as the client keeps it through <paramref name="update"/>: one
+    /// that becomes public holds <see cref="ClientInfo.PlainPkceAllowed"/> and
+    /// <see cref="ClientInfo.AllowCrossClientSubjectTokenExchange"/> as a newly registered client does, since the host
+    /// set them on a client that authenticates.
+    /// </summary>
+    private static ClientInfo HostSettingsKept(ClientInfo existing, ClientRegistrationRequest update)
+    {
+        if (!existing.BecomesPublicWith(update.TokenEndpointAuthMethod))
+            return existing;
+
+        var newlyRegistered = new ClientInfo(existing.ClientId);
+        return existing with
+        {
+            PlainPkceAllowed = newlyRegistered.PlainPkceAllowed,
+            AllowCrossClientSubjectTokenExchange = newlyRegistered.AllowCrossClientSubjectTokenExchange,
+        };
     }
 }

@@ -32,7 +32,7 @@ public class RegistrationAccessTokenValidatorTests
 
     private static RegistrationAccessTokenValidator CreateValidator(JsonWebToken token)
     {
-        var jwtValidator = new Mock<IAuthServiceJwtValidator>(MockBehavior.Strict);
+        var jwtValidator = HostJwtValidator.Create();
         jwtValidator
             .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(token);
@@ -54,6 +54,22 @@ public class RegistrationAccessTokenValidatorTests
         }),
     };
 
+    // RFC 7515 section 4.1.9: the short and the long form of a media type name one type.
+    [Theory]
+    [InlineData(JwtTypes.RegistrationAccessToken, true)]
+    [InlineData("application/" + JwtTypes.RegistrationAccessToken, true)]
+    [InlineData(JsonWebTokenTypes.AccessToken, false)]
+    [InlineData(null, false)]
+    public async Task OnlyARegistrationAccessToken_IsAccepted(string? type, bool accepted)
+    {
+        var token = CreateToken("jti-current");
+        token.Header.Type = type;
+
+        var error = await CreateValidator(token).ValidateAsync(Bearer, ClientId, "jti-current");
+
+        Assert.Equal(accepted, error is null);
+    }
+
     private static AuthenticationHeaderValue Bearer => new(TokenTypes.Bearer, "the.jwt.token");
 
     [Fact]
@@ -62,6 +78,21 @@ public class RegistrationAccessTokenValidatorTests
         var validator = CreateValidator(CreateToken("jti-current"));
 
         var error = await validator.ValidateAsync(Bearer, ClientId, "jti-current");
+
+        Assert.Null(error);
+    }
+
+    /// <summary>
+    /// RFC 9110 section 11.1 identifies the scheme by a case-insensitive token, so the scheme in another case
+    /// carries the same token.
+    /// </summary>
+    [Fact]
+    public async Task MatchingJti_UnderTheSchemeInAnotherCase_IsAccepted()
+    {
+        var validator = CreateValidator(CreateToken("jti-current"));
+        var header = new AuthenticationHeaderValue(TokenTypes.Bearer.ToLowerInvariant(), "the.jwt.token");
+
+        var error = await validator.ValidateAsync(header, ClientId, "jti-current");
 
         Assert.Null(error);
     }

@@ -14,6 +14,7 @@ using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Moq;
@@ -41,14 +42,15 @@ public class ClientJwtValidatorTests
     private readonly Mock<IClientInfoProvider> _clientInfoProvider;
     private readonly Mock<IClientKeysProvider> _clientKeysProvider;
     private readonly Mock<IAuthServiceKeysProvider> _serviceKeysProvider;
+    private readonly Mock<IRequestInfoProvider> _requestInfoProvider;
+    private readonly Mock<IIssuerProvider> _issuerProvider;
     private readonly JsonWebKey _serverDecryptionKey;
     private readonly ClientJwtValidator _validator;
 
     public ClientJwtValidatorTests()
     {
-        var logger = new Mock<ILogger<ClientJwtValidator>>();
-        var requestInfoProvider = new Mock<IRequestInfoProvider>(MockBehavior.Strict);
-        var issuerProvider = new Mock<IIssuerProvider>(MockBehavior.Strict);
+        _requestInfoProvider = new Mock<IRequestInfoProvider>(MockBehavior.Strict);
+        _issuerProvider = new Mock<IIssuerProvider>(MockBehavior.Strict);
         _tokenValidator = new Mock<IJsonWebTokenValidator>(MockBehavior.Strict);
         _clientInfoProvider = new Mock<IClientInfoProvider>(MockBehavior.Strict);
         _clientKeysProvider = new Mock<IClientKeysProvider>(MockBehavior.Strict);
@@ -59,20 +61,48 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetEncryptionKeys(true))
             .Returns(new[] { _serverDecryptionKey }.ToAsyncEnumerable());
 
-        requestInfoProvider.Setup(p => p.RequestUri).Returns(RequestUri);
-        issuerProvider.Setup(p => p.GetIssuer()).Returns(Issuer);
+        _requestInfoProvider.Setup(p => p.RequestUri).Returns(RequestUri);
+        _issuerProvider.Setup(p => p.GetIssuer()).Returns(Issuer);
 
-        _validator = new ClientJwtValidator(
-            logger.Object,
-            requestInfoProvider.Object,
-            _tokenValidator.Object,
-            _clientInfoProvider.Object,
-            _clientKeysProvider.Object,
-            issuerProvider.Object,
-            _serviceKeysProvider.Object,
-            Options.Create(new OidcOptions()),
-            TimeProvider.System);
+        _validator = CreateValidator(Mock.Of<ILogger<ClientJwtValidator>>());
     }
+
+    /// <summary>
+    /// The keys read again on an unfamiliar kid (OpenID Connect Core 1.0 section 10.1.1) are the client's own, asked
+    /// for past the copy held, while the keys first returned come from the copy.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_ReadsTheClientsKeysAgainOnlyForTheRefetch()
+    {
+        var clientInfo = CreateClientInfo(ValidClientId);
+        _tokenValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .Returns(async (string _, ValidationParameters p) =>
+            {
+                await p.ResolveIssuerSigningKeys!(ValidClientId).ToArrayAsync();
+                await p.RefetchIssuerSigningKeys!(ValidClientId).ToArrayAsync();
+                return CreateValidToken();
+            });
+        _clientInfoProvider.Setup(p => p.TryFindClientAsync(ValidClientId)).ReturnsAsync(clientInfo);
+        _clientKeysProvider.Setup(p => p.GetSigningKeys(clientInfo)).Returns(AsyncEnumerable.Empty<JsonWebKey>());
+        _clientKeysProvider.Setup(p => p.GetSigningKeys(clientInfo, true)).Returns(AsyncEnumerable.Empty<JsonWebKey>());
+
+        await _validator.ValidateAsync(ValidJwt);
+
+        _clientKeysProvider.Verify(p => p.GetSigningKeys(clientInfo), Times.Once);
+        _clientKeysProvider.Verify(p => p.GetSigningKeys(clientInfo, true), Times.Once);
+    }
+
+    private ClientJwtValidator CreateValidator(ILogger<ClientJwtValidator> logger) => new(
+        logger,
+        _requestInfoProvider.Object,
+        _tokenValidator.Object,
+        _clientInfoProvider.Object,
+        _clientKeysProvider.Object,
+        _issuerProvider.Object,
+        _serviceKeysProvider.Object,
+        Options.Create(new OidcOptions()),
+        TimeProvider.System);
 
     #region Audience Validation Tests
 
@@ -327,6 +357,138 @@ public class ClientJwtValidatorTests
         // Verify issuer validation callback
         var issuerValidationResult = await capturedParams!.ValidateIssuer!(ValidClientId);
         Assert.True(issuerValidationResult);
+    }
+
+    /// <summary>
+    /// OpenID Connect Core 1.0 section 6.1 asks a request object for iss only "If signed", so an unsecured token
+    /// naming neither its issuer nor a client_id speaks for the client the request names; a signed one does not.
+    /// </summary>
+    [Theory]
+    [InlineData(SigningAlgorithms.None, true)]
+    [InlineData(SigningAlgorithms.RS256, false)]
+    public async Task ValidateAsync_ATokenNamingNoClient_SpeaksForTheNamedClientOnlyUnsecured(
+        string algorithm,
+        bool served)
+    {
+        var token = CreateValidToken();
+        token.Header.Algorithm = algorithm;
+        token.Payload.Issuer = null;
+        var namedClient = CreateClientInfo(ValidClientId);
+        _tokenValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(token);
+        _clientInfoProvider.Setup(p => p.TryFindClientAsync(ValidClientId)).ReturnsAsync(namedClient);
+
+        var result = await ((IClientJwtValidator)_validator).ValidateAsync(ValidClientId, ValidJwt, ValidationOptions.Default);
+
+        Assert.Equal(served, result.TryGetSuccess(out var valid));
+        if (served)
+            Assert.Same(namedClient, valid!.Client);
+        else
+            _clientInfoProvider.Verify(p => p.TryFindClientAsync(It.IsAny<string>()), Times.Never);
+    }
+
+    /// <summary>
+    /// An unsecured token whose client_id claim names a client the server does not know names a client, just not the
+    /// one the request names, so it is not attributed to that one.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_AnUnsecuredTokenNamingAnUnknownClient_IsNotAttributedToTheNamedClient()
+    {
+        const string unknownClientId = "ghost";
+        var token = CreateValidToken();
+        token.Header.Algorithm = SigningAlgorithms.None;
+        token.Payload.Issuer = null;
+        token.Payload.ClientId = unknownClientId;
+        _tokenValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(token);
+        _clientInfoProvider.Setup(p => p.TryFindClientAsync(unknownClientId)).ReturnsAsync((ClientInfo?)null);
+
+        var result = await ((IClientJwtValidator)_validator).ValidateAsync(ValidClientId, ValidJwt, ValidationOptions.Default);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(JwtError.InvalidToken, error.Error);
+    }
+
+    /// <summary>
+    /// An unsecured token naming an issuer names whom it speaks for, so it is not attributed to the client the request
+    /// names, also where the options leave the issuer unchecked.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_AnUnsecuredTokenNamingItsIssuer_IsNotAttributedToTheNamedClient()
+    {
+        var token = CreateValidToken();
+        token.Header.Algorithm = SigningAlgorithms.None;
+        token.Payload.Issuer = "another";
+        _tokenValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(token);
+        _clientInfoProvider
+            .Setup(p => p.TryFindClientAsync(ValidClientId))
+            .ReturnsAsync(CreateClientInfo(ValidClientId));
+
+        var result = await ((IClientJwtValidator)_validator).ValidateAsync(
+            ValidClientId, ValidJwt, ValidationOptions.ValidateLifetime);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(JwtError.InvalidToken, error.Error);
+    }
+
+    /// <summary>
+    /// A host's validator, inheriting the library's or its own with the first overload alone, is the one called,
+    /// whether or not the caller names the client.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateAsync_OfAHostsValidator_IsTheOneCalled(bool inheriting)
+    {
+        IClientJwtValidator validator = inheriting
+            ? new InheritingHostValidator(
+                Mock.Of<ILogger<ClientJwtValidator>>(),
+                _requestInfoProvider.Object,
+                _tokenValidator.Object,
+                _clientInfoProvider.Object,
+                _clientKeysProvider.Object,
+                _issuerProvider.Object,
+                _serviceKeysProvider.Object,
+                Options.Create(new OidcOptions()),
+                TimeProvider.System)
+            : new HostValidator();
+
+        var result = await validator.ValidateAsync(ValidClientId, ValidJwt, ValidationOptions.Default);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(HostValidator.Refusal, error);
+    }
+
+    private sealed class HostValidator : IClientJwtValidator
+    {
+        public static readonly JwtValidationError Refusal = new(JwtError.InvalidToken, "Refused by the host");
+
+        public Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAsync(
+            string jwt, ValidationOptions options = ValidationOptions.Default)
+            => Task.FromResult<Result<ValidJsonWebToken, JwtValidationError>>(Refusal);
+    }
+
+    private sealed class InheritingHostValidator(
+        ILogger<ClientJwtValidator> logger,
+        IRequestInfoProvider requestInfoProvider,
+        IJsonWebTokenValidator tokenValidator,
+        IClientInfoProvider clientInfoProvider,
+        IClientKeysProvider clientJwksProvider,
+        IIssuerProvider issuerProvider,
+        IAuthServiceKeysProvider serviceKeysProvider,
+        IOptions<OidcOptions> oidcOptions,
+        TimeProvider timeProvider)
+        : ClientJwtValidator(
+            logger, requestInfoProvider, tokenValidator, clientInfoProvider, clientJwksProvider, issuerProvider,
+            serviceKeysProvider, oidcOptions, timeProvider), IClientJwtValidator
+    {
+        public new Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAsync(
+            string jwt, ValidationOptions options = ValidationOptions.Default)
+            => Task.FromResult<Result<ValidJsonWebToken, JwtValidationError>>(HostValidator.Refusal);
     }
 
     /// <summary>
@@ -917,6 +1079,25 @@ public class ClientJwtValidatorTests
     }
 
     #endregion
+
+    /// <summary>
+    /// The refusal of a token quotes what its sender wrote, its algorithm among it, so the record of it stays on one
+    /// line.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_OfAnInvalidToken_RecordsTheRefusalOnOneLine()
+    {
+        using var log = new RecordingLoggerFactory();
+        _tokenValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidAlgorithm, "The algorithm is sent\r\nnext"));
+
+        await CreateValidator(log.CreateLogger<ClientJwtValidator>()).ValidateAsync(ValidJwt);
+
+        var record = Assert.Single(log.Entries);
+        Assert.Contains("sent", record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(record.Message, char.IsControl);
+    }
 
     #region Helper Methods
 

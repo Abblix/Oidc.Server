@@ -9,7 +9,6 @@
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Oidc.Server.Features.UriValidation;
 using Abblix.Oidc.Server.Model;
@@ -69,14 +68,16 @@ public partial class RequestUriFetcher(
                 ErrorCodes.InvalidRequestUri, "The request URI must be an https URI");
         }
 
+        // RFC 9101 section 5: client_id is REQUIRED beside request_uri, so its absence is a malformed request
         var clientId = request.ClientId;
         if (clientId is null)
         {
             return AuthorizationErrorFactory.ValidationError(
-                ErrorCodes.UnauthorizedClient, "The client id is required");
+                ErrorCodes.InvalidRequest,
+                $"The {Parameters.ClientId} parameter is required beside a request object");
         }
 
-        var clientInfo = await clientInfoProvider.TryFindClientAsync(clientId).WithLicenseCheck();
+        var clientInfo = await clientInfoProvider.TryFindClientAsync(clientId);
         if (clientInfo == null)
         {
             LogClientNotFound(clientId);
@@ -95,8 +96,9 @@ public partial class RequestUriFetcher(
         var contentResult = await secureHttpFetcher.FetchAsync<string>(requestUri);
 
         return contentResult.Match<Result<AuthorizationRequest, AuthorizationRequestValidationError>>(
-            // The object replaces the reference: a request stored for a login page with both would be refused
-            requestObject => request with { RedirectUri = null, Request = requestObject, RequestUri = null },
+            // The object replaces the reference, or a stored request would carry both, which is refused. A file may end in
+            // a newline that is not part of the token.
+            requestObject => request with { RedirectUri = null, Request = requestObject.Trim(), RequestUri = null },
             contentError => AuthorizationErrorFactory.InvalidRequestUri(contentError.ErrorDescription));
     }
 }

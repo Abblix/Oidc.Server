@@ -24,8 +24,32 @@ public record AuthorizedGrant(AuthSession AuthSession, AuthorizationContext Cont
 {
     /// <summary>
     /// Tokens already issued from this grant. Tracked for the authorization-code reuse defense:
-    /// if the same code is presented twice, every previously issued token is revoked by JTI, and the refresh token
-    /// grant, recorded here by its identifier, with every refresh token renewed under it.
+    /// if the same code is presented twice, every previously issued token is revoked by JTI.
     /// </summary>
     public TokenInfo[]? IssuedTokens { get; init; }
+
+    /// <summary>
+    /// What this grant is redeemed with only once - the device code or the backchannel authentication request it was
+    /// read from - spent once the request is answered with tokens, or <c>null</c> where the grant has nothing of the
+    /// kind, or spends it otherwise. A handler that wraps another passes it on by returning the grant it was handed, or
+    /// a copy made with <c>with</c>.
+    /// </summary>
+    internal ISingleUseRedemption? Redemption { get; init; }
+
+    /// <summary>
+    /// The refresh token family whose authority this grant exercises, so the access token minted from it joins that
+    /// family and a revoked family refuses it (RFC 9700 section 4.14.2). Set by a token exchange from its subject token,
+    /// while a <see cref="RefreshTokenAuthorizedGrant"/> states it in the token it carries and does not repeat it here.
+    /// On a stored authorization code grant it is written back with <see cref="IssuedTokens"/> after the first
+    /// redemption, naming the family that redemption founded, so a reuse of the code revokes the family (RFC 6749
+    /// section 4.1.2). <c>null</c> where the grant exercises no such authority.
+    /// </summary>
+    public string? GrantId { get; init; }
+
+    /// <summary>
+    /// The latest moment an access token issued from this grant may expire, or <c>null</c> when only the client's
+    /// access token lifetime bounds it. Set by a token exchange, so the exchanged token expires no later than the
+    /// token it came from: an exchange never extends the authority it hands on.
+    /// </summary>
+    public DateTimeOffset? ExpiresNoLaterThan { get; init; }
 }

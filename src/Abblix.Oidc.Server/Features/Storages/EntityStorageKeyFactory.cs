@@ -14,6 +14,10 @@ namespace Abblix.Oidc.Server.Features.Storages;
 /// Centralized factory for generating entity storage keys with consistent formatting.
 /// Provides standardized key generation for all OIDC storage entities.
 /// </summary>
+/// <remarks>
+/// A key built from a value that is itself a credential - an authorization code, a CIBA request identifier, a device
+/// code, a user code - carries a digest of it rather than the value.
+/// </remarks>
 public class EntityStorageKeyFactory : IEntityStorageKeyFactory
 {
     /// <summary>
@@ -53,13 +57,17 @@ public class EntityStorageKeyFactory : IEntityStorageKeyFactory
     public string AuthorizationRequestKey(Uri requestUri)
         => $"Abblix.Oidc.Server:PAR:{requestUri.OriginalString}";
 
+    /// <inheritdoc />
+    public string ConsumedRequestUriKey(Uri requestUri)
+        => $"Abblix.Oidc.Server:ConsumedPAR:{requestUri.OriginalString}";
+
     /// <summary>
     /// Generates a storage key for an authorized grant by authorization code.
     /// </summary>
     /// <param name="authorizationCode">The OAuth 2.0 authorization code.</param>
     /// <returns>A formatted storage key for the authorization grant.</returns>
     public string AuthorizedGrantKey(string authorizationCode)
-        => $"Abblix.Oidc.Server:Grant:{authorizationCode}";
+        => $"Abblix.Oidc.Server:Grant:{CredentialDigest.Of(authorizationCode)}";
 
     /// <summary>
     /// Generates a storage key for a backchannel authentication request by request ID.
@@ -67,7 +75,7 @@ public class EntityStorageKeyFactory : IEntityStorageKeyFactory
     /// <param name="requestId">The CIBA authentication request identifier.</param>
     /// <returns>A formatted storage key for the backchannel authentication request.</returns>
     public string BackChannelAuthenticationRequestKey(string requestId)
-        => $"Abblix.Oidc.Server:CIBA:{requestId}";
+        => $"Abblix.Oidc.Server:CIBA:{CredentialDigest.Of(requestId)}";
 
     /// <summary>
     /// Generates a storage key for a device authorization request by device code.
@@ -75,7 +83,15 @@ public class EntityStorageKeyFactory : IEntityStorageKeyFactory
     /// <param name="deviceCode">The device code identifier.</param>
     /// <returns>A formatted storage key for the device authorization request.</returns>
     public string DeviceAuthorizationRequestKey(string deviceCode)
-        => $"Abblix.Oidc.Server:Device:{deviceCode}";
+        => $"Abblix.Oidc.Server:Device:{CredentialDigest.Of(deviceCode)}";
+
+    /// <inheritdoc />
+    public string BackChannelAuthenticationNextPollKey(string requestId)
+        => $"Abblix.Oidc.Server:NextPoll:CIBA:{CredentialDigest.Of(requestId)}";
+
+    /// <inheritdoc />
+    public string DeviceAuthorizationNextPollKey(string deviceCode)
+        => $"Abblix.Oidc.Server:NextPoll:Device:{CredentialDigest.Of(deviceCode)}";
 
     /// <summary>
     /// Generates a storage key for mapping a user code to its device code.
@@ -83,7 +99,7 @@ public class EntityStorageKeyFactory : IEntityStorageKeyFactory
     /// <param name="userCode">The user-friendly verification code.</param>
     /// <returns>A formatted storage key for the user code mapping.</returns>
     public string DeviceAuthorizationUserCodeKey(string userCode)
-        => $"Abblix.Oidc.Server:UserCode:{userCode}";
+        => $"Abblix.Oidc.Server:UserCode:{CredentialDigest.Of(userCode)}";
 
     /// <summary>
     /// Generates a storage key for rate limiting user code verification attempts.
@@ -91,7 +107,7 @@ public class EntityStorageKeyFactory : IEntityStorageKeyFactory
     /// <param name="userCode">The user code being verified.</param>
     /// <returns>A formatted storage key for the user code rate limit state.</returns>
     public string UserCodeRateLimitKey(string userCode)
-        => $"Abblix.Oidc.Server:RateLimit:UserCode:{userCode}";
+        => $"Abblix.Oidc.Server:RateLimit:UserCode:{CredentialDigest.Of(userCode)}";
 
     /// <summary>
     /// Generates a storage key for rate limiting by IP address or client identifier.

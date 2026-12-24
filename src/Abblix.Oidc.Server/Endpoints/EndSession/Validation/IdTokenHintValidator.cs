@@ -9,7 +9,6 @@
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Utils;
 
@@ -60,9 +59,7 @@ public class IdTokenHintValidator(
                 // The client named in the audience has to exist, or the hint identifies a session belonging to
                 // nobody. The shared validator used to establish this while resolving the audience; it now
                 // accepts only the issuer, so the ID token's own rule is enforced here.
-                var audienceClient = await clientInfoProvider
-                    .TryFindClientAsync(context.ClientId)
-                    .WithLicenseCheck();
+                var audienceClient = await clientInfoProvider.TryFindClientAsync(context.ClientId);
 
                 if (audienceClient == null)
                 {

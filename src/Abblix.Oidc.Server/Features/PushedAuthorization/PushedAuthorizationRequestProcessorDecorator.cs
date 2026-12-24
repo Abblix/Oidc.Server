@@ -6,46 +6,104 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Features.Storages;
+using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Features.PushedAuthorization;
 
 /// <summary>
-/// Enforces single-use of a pushed authorization <c>request_uri</c> (RFC 9126 §7.3) by decorating the
+/// Enforces single-use of a pushed authorization <c>request_uri</c> (RFC 9126 section 7.3) by decorating the
 /// authorization request processor. Once processing yields a terminal success - an authorization code or
 /// token has been minted - the <c>request_uri</c> is removed from storage so it cannot be replayed within
 /// its remaining time-to-live. Interactive continuations (login, consent, account selection) leave it in
-/// place so the user agent can re-enter the authorization endpoint with the same <c>request_uri</c>.
+/// place so the user agent can re-enter the authorization endpoint with the same <c>request_uri</c>. Once the server
+/// has stamped the request for a page (<c>AuthorizationRequest.Prompted</c>) - every login or account-creation page
+/// the session selection sends it to, and an account selection or consent page the request asks for - each
+/// <c>request_uri</c> it comes back with is consumed on its first return, from that page and from every page after
+/// it, consent pages included. A success also ends the flow,
+/// under the <c>request_uri</c> it began with, for as long as a page stored then can be
+/// presented, so the other pages of the flow are refused, and a page whose flow another page ended first is answered
+/// with an error.
 /// </summary>
 /// <param name="inner">The authorization request processor being decorated.</param>
 /// <param name="authorizationRequestStorage">The storage backing pushed authorization requests, from which
-/// the consumed <c>request_uri</c> is removed on a terminal success.</param>
+/// the consumed <c>request_uri</c> is removed.</param>
+/// <param name="consumedRequestUris">Records the flows that ended, so the other pages of one are refused. Nothing is
+/// recorded when not given.</param>
+/// <param name="options">How long a page of a flow can be presented, the default when not given.</param>
+/// <param name="timeProvider">Dates the end of a flow, the system clock when not given.</param>
 public class PushedAuthorizationRequestProcessorDecorator(
     IAuthorizationRequestProcessor inner,
-    IAuthorizationRequestStorage authorizationRequestStorage) : IAuthorizationRequestProcessor
+    IAuthorizationRequestStorage authorizationRequestStorage,
+    IConsumedRequestUriRegistry? consumedRequestUris = null,
+    IOptions<OidcOptions>? options = null,
+    TimeProvider? timeProvider = null) : IAuthorizationRequestProcessor
 {
     /// <summary>
-    /// Delegates to the wrapped processor and, when the outcome is a successful authentication originating
-    /// from a pushed request, consumes the originating <c>request_uri</c> to enforce single use.
+    /// Delegates to the wrapped processor and consumes the <c>request_uri</c> values the request is done with: on a
+    /// successful authentication the one it came by and the one it was first fetched under, and on any answer the
+    /// one it came back with from a page the server stamped the request for (<c>AuthorizationRequest.Prompted</c>).
     /// </summary>
     /// <param name="request">The validated authorization request to process.</param>
-    /// <returns>The inner processor's <see cref="AuthorizationResponse"/>, unchanged.</returns>
+    /// <returns>The inner processor's <see cref="AuthorizationResponse"/>, or an error when it issued a code or token
+    /// for a flow another page had already ended.</returns>
     public async Task<AuthorizationResponse> ProcessAsync(ValidAuthorizationRequest request)
     {
-        var response = await inner.ProcessAsync(request);
+        var response = await EndFlowAsync(request, await inner.ProcessAsync(request));
 
-        // Consume the request_uri only on a terminal success: PushedRequestFetcher carries the URN forward
-        // onto the resolved request (surfaced as ValidAuthorizationRequest.RequestUri) and deliberately does
-        // not consume on fetch, so multi-step UI re-reads the same URN until a code or token is issued here.
-        if (response is SuccessfullyAuthenticated &&
+        // The URN is not consumed on fetch, so UI steps can re-read it. A request back from a stamped page spends it:
+        // the next page gets its own, and this one would let a browser skip signing in.
+        if ((response is SuccessfullyAuthenticated || request.Model.Prompted is { Count: > 0 }) &&
             request.RequestUri is { } requestUri &&
             requestUri.OriginalString.StartsWith(RequestUrn.Prefix))
         {
             await authorizationRequestStorage.TryGetAsync(requestUri, shouldRemove: true);
         }
 
+        // The originally pushed URN is spent once a code or token is issued; other pages it led to carry it too and are
+        // refused by the ended flow's record.
+        if (response is SuccessfullyAuthenticated &&
+            request.Model.OriginRequestUri is { } originRequestUri &&
+            originRequestUri != request.RequestUri)
+        {
+            await authorizationRequestStorage.TryGetAsync(originRequestUri, shouldRemove: true);
+        }
+
         return response;
+    }
+
+    /// <summary>
+    /// Ends the flow <paramref name="request"/> belongs to when <paramref name="response"/> issued a code or token,
+    /// answering with an error instead when the flow had ended already.
+    /// </summary>
+    /// <remarks>
+    /// The flow ends with the first code or token, so of two of its pages reaching one together only the first is
+    /// answered with what was issued. What the other was issued before this, a code and in a hybrid flow its
+    /// tokens, never leaves the server.
+    /// </remarks>
+    private async Task<AuthorizationResponse> EndFlowAsync(
+        ValidAuthorizationRequest request,
+        AuthorizationResponse response)
+    {
+        if (response is not SuccessfullyAuthenticated ||
+            request.Model.OriginRequestUri is not { } flowRequestUri ||
+            consumedRequestUris is null ||
+            await consumedRequestUris.TryConsumeAsync(
+                flowRequestUri,
+                (timeProvider ?? TimeProvider.System).GetUtcNow() +
+                (options?.Value ?? new OidcOptions()).LoginSessionExpiresIn))
+        {
+            return response;
+        }
+
+        return new AuthorizationError(
+            request.Model,
+            ErrorCodes.InvalidRequestUri,
+            $"The request by {flowRequestUri} has already been used",
+            request.ResponseMode,
+            request.Model.RedirectUri);
     }
 }

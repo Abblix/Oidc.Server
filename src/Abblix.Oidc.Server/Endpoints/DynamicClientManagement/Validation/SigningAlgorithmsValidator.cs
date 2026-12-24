@@ -8,6 +8,7 @@
 
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.Endpoints.Configuration;
 using Abblix.Oidc.Server.Endpoints.Configuration.Interfaces;
 using static Abblix.Oidc.Server.Model.ClientRegistrationRequest;
 
@@ -21,8 +22,8 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 /// matching set the server advertises in discovery: <c>request_object_signing_alg</c> may be
 /// <c>none</c>, but <c>token_endpoint_auth_signing_alg</c> excludes <c>none</c> and
 /// <c>backchannel_authentication_request_signing_alg</c> excludes both <c>none</c> and the symmetric
-/// HS* algorithms. The same provider feeds the discovery document, so DCR accepts exactly what the
-/// server advertises.
+/// HS* algorithms. The same provider feeds the discovery document, so DCR accepts only what the
+/// server advertises, and <c>token_endpoint_auth_signing_alg</c> never beside a method signing with another kind of key.
 /// </summary>
 /// <param name="jwtAlgorithms">Source of the per-parameter supported signing algorithm sets.</param>
 public class SigningAlgorithmsValidator(IJwtAlgorithmsProvider jwtAlgorithms) : SyncClientRegistrationContextValidator
@@ -52,14 +53,33 @@ public class SigningAlgorithmsValidator(IJwtAlgorithmsProvider jwtAlgorithms) : 
                 backChannelAlg, StringComparer.Ordinal))
             return NotSupported(Parameters.BackChannelAuthenticationRequestSigningAlg);
 
-        if (request.TokenEndpointAuthSigningAlg is { } tokenEndpointAlg &&
-            !jwtAlgorithms.TokenEndpointAuthSigningAlgValuesSupported.Contains(
-                tokenEndpointAlg, StringComparer.Ordinal))
-            return NotSupported(Parameters.TokenEndpointAuthSigningAlg);
+        if (request.TokenEndpointAuthSigningAlg is { } tokenEndpointAlg)
+        {
+            if (!jwtAlgorithms.TokenEndpointAuthSigningAlgValuesSupported.Contains(
+                    tokenEndpointAlg, StringComparer.Ordinal))
+                return NotSupported(Parameters.TokenEndpointAuthSigningAlg);
+
+            if (!MaySign(request.TokenEndpointAuthMethod, tokenEndpointAlg))
+            {
+                return ErrorFactory.InvalidClientMetadata(
+                    $"A client using '{request.TokenEndpointAuthMethod}' authentication does not sign with {tokenEndpointAlg}");
+            }
+        }
 
         return null;
     }
 
+    /// <summary>
+    /// Whether a client authenticating by <paramref name="method"/> signs with <paramref name="algorithm"/> (OpenID
+    /// Connect Core 1.0 section 9). A method signing no assertion reads no algorithm, so any may stand by it.
+    /// </summary>
+    private static bool MaySign(string method, string algorithm) => method switch
+    {
+        ClientAuthenticationMethods.ClientSecretJwt => JwtAlgorithmsProvider.HmacAlgorithms.Contains(algorithm),
+        ClientAuthenticationMethods.PrivateKeyJwt => !JwtAlgorithmsProvider.HmacAlgorithms.Contains(algorithm),
+        _ => true,
+    };
+
     private static OidcError NotSupported(string description)
-        => new(ErrorCodes.InvalidRequest, $"The signing algorithm for {description} is not supported");
+        => ErrorFactory.InvalidClientMetadata($"The signing algorithm for {description} is not supported");
 }

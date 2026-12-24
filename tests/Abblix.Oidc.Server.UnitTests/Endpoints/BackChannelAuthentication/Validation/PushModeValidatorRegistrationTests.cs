@@ -26,7 +26,7 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication.Valid
 /// Pins that <see cref="PushModeValidator"/> participates in the CIBA backchannel
 /// authentication validation pipeline that <c>AddOidcServices</c> wires up. Without the
 /// registration the validator is dead code and push-mode requests are never checked for
-/// the mandatory notification endpoint at request time. The pipeline is resolved through
+/// the mandatory notification token and endpoint at request time. The pipeline is resolved through
 /// DI and the composed validator set is inspected directly, so the test reflects the real
 /// pipeline a host runs (the individual validators are captured inside the composite by
 /// <c>Compose()</c>, not left as service descriptors). <see cref="PingModeValidator"/> is
@@ -45,6 +45,19 @@ public class PushModeValidatorRegistrationTests
 
         Assert.Contains(validators, v => v is PingModeValidator);
         Assert.Contains(validators, v => v is PushModeValidator);
+    }
+
+    /// <summary>
+    /// The essential acr reader runs in the backchannel pipeline, so a malformed requirement is refused on
+    /// arrival and the host is handed the levels it has to meet.
+    /// </summary>
+    [Fact]
+    public void AddOidcServices_WiresTheRequiredAcrReaderIntoTheBackChannelPipeline()
+    {
+        var validators = ExtractComposedValidators(
+            BuildProvider().GetRequiredService<IBackChannelAuthenticationContextValidator>());
+
+        Assert.Contains(validators, v => v is RequiredAuthContextClassRefValidator);
     }
 
     private static IBackChannelAuthenticationContextValidator[] ExtractComposedValidators(

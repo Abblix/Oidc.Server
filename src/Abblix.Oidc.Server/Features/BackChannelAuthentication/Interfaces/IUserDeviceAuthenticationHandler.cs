@@ -39,6 +39,8 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 ///     private readonly IAuthenticationCompletionHandler _completion;
 ///     private readonly ISessionIdGenerator _sessionIdGenerator;
 ///     private readonly IMyPushNotificationService _pushService;
+///     private readonly IMyUserCodes _userCodes;
+///     private readonly IMyRequestIds _requestIds;
 ///     private readonly IBackChannelLongPollingService? _longPolling;
 ///
 ///     public async Task&lt;Result&lt;AuthSession, OidcError&gt;&gt; InitiateAuthenticationAsync(
@@ -48,27 +50,51 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 ///         var userIdentifier = ExtractUserIdentifier(request);
 ///         var bindingMessage = request.Model.BindingMessage;
 ///
-///         // Send push notification to user's device
-///         await _pushService.SendAuthRequestAsync(userIdentifier, bindingMessage);
+///         // Only this handler can tell a right user_code from a wrong one. Without one, none was required.
+///         if (request.Model.UserCode is { } userCode &amp;&amp;
+///             !await _userCodes.IsCodeOfAsync(userIdentifier, userCode))
+///         {
+///             return new OidcError(ErrorCodes.AccessDenied, "The user code is not valid");
+///         }
 ///
-///         // Return pending - authentication completes asynchronously
-///         // User will approve/deny on their device
-///         return new OidcError(ErrorCodes.AuthorizationPending, "Waiting for user approval");
+///         // The levels an essential acr requires, or null when it requires none. The device interaction
+///         // has to reach one of them: completion refuses an authentication at any other level.
+///         var requiredLevels = request.RequiredAuthContextClassRefs;
+///
+///         // Send push notification to user's device.
+///         // The auth_req_id does not exist yet, so the device answers with the session id (see MyRequestStorage).
+///         var sessionId = _sessionIdGenerator.GenerateSessionId();
+///         await _pushService.SendAuthRequestAsync(
+///             sessionId, userIdentifier, bindingMessage, requiredLevels);
+///
+///         // Name the end user being reached. The request is stored as pending, and the end user approves or
+///         // denies it later on their device. An error returned here refuses the request, and nothing is stored.
+///         return new AuthSession(
+///             userIdentifier,
+///             SessionId: sessionId,
+///             AuthenticationTime: DateTimeOffset.UtcNow,
+///             IdentityProvider: "local");
 ///     }
 ///
 ///     // Called when user approves on their device
-///     public async Task OnUserApprovedAsync(string authReqId, string userId)
+///     public async Task OnUserApprovedAsync(string sessionId, string userId, string authenticatedLevel)
 ///     {
+///         var authReqId = await _requestIds.FindAsync(sessionId);
+///         if (authReqId == null) return;
+///
 ///         // Retrieve the stored authentication request
 ///         var storedRequest = await _storage.TryGetAsync(authReqId);
 ///         if (storedRequest == null) return;
 ///
-///         // Create authenticated session
+///         // Create authenticated session, carrying the level the device interaction actually reached
 ///         var authSession = new AuthSession(
 ///             userId,
 ///             SessionId: _sessionIdGenerator.GenerateSessionId(),
 ///             AuthenticationTime: DateTimeOffset.UtcNow,
-///             IdentityProvider: "local");
+///             IdentityProvider: "local")
+///         {
+///             AuthContextClassRef = authenticatedLevel,
+///         };
 ///
 ///         // Carry the end user's answer on the grant. AuthorizedGrant is a positional member of the
 ///         // record, so it is init-only and a `with` expression is how it is replaced; the copy carries
@@ -91,8 +117,11 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 ///     }
 ///
 ///     // Called when user denies on their device
-///     public async Task OnUserDeniedAsync(string authReqId)
+///     public async Task OnUserDeniedAsync(string sessionId)
 ///     {
+///         var authReqId = await _requestIds.FindAsync(sessionId);
+///         if (authReqId == null) return;
+///
 ///         var storedRequest = await _storage.TryGetAsync(authReqId);
 ///         if (storedRequest == null) return;
 ///
@@ -106,6 +135,23 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 ///         if (_longPolling != null)
 ///             await _longPolling.NotifyStatusChangeAsync(authReqId, storedRequest.Status);
 ///     }
+/// }
+///
+/// // The auth_req_id is made when the request is stored, after InitiateAuthenticationAsync has returned. This
+/// // wrapper is where the host learns it. Registered after the library:
+/// // services.Decorate&lt;IBackChannelRequestStorage, MyRequestStorage&gt;();
+/// public class MyRequestStorage(IBackChannelRequestStorage inner, IMyRequestIds requestIds)
+///     : IBackChannelRequestStorage
+/// {
+///     public async Task&lt;string&gt; StoreAsync(
+///         BackChannelAuthenticationRequest request, TimeSpan expiresIn)
+///     {
+///         var authReqId = await inner.StoreAsync(request, expiresIn);
+///         await requestIds.SaveAsync(request.AuthorizedGrant.AuthSession.SessionId, authReqId, expiresIn);
+///         return authReqId;
+///     }
+///
+///     // The other members call the inner storage
 /// }
 /// </code>
 ///
@@ -130,7 +176,7 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 ///     <strong>Push Mode:</strong> Generates tokens via <see cref="ITokenRequestProcessor"/> and delivers
 ///     them directly via <see cref="INotificationDeliveryService"/> to the client's
 ///     <c>client_notification_endpoint</c>. This is the only mode where the tokens exist before the
-///     client asks for them, and the request is removed once they are delivered, because a push client
+///     client asks for them, and the request is removed before they are minted, because a push client
 ///     never comes to the token endpoint. CIBA Core 1.0 does not require that removal - it says nothing
 ///     about what the OP keeps - so it is this library's choice.
 ///   </item>
@@ -187,7 +233,9 @@ public interface IUserDeviceAuthenticationHandler
     /// <param name="request">The validated backchannel authentication request containing user and client information
     /// required to initiate the authentication process.</param>
     /// <returns>
-    /// A <see cref="Task"/> representing the asynchronous operation to initiate the authentication process.
+    /// The session naming the end user being reached, on which the request is stored as pending, or the error the
+    /// request is refused with, in which case nothing is stored. A session of an end user other than the one an
+    /// <c>id_token_hint</c> or a requested <c>sub</c> names is refused too.
     /// </returns>
     Task<Result<AuthSession, OidcError>> InitiateAuthenticationAsync(ValidBackChannelAuthenticationRequest request);
 }

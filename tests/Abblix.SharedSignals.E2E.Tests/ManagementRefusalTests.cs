@@ -7,11 +7,18 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.Mime;
+using System.Text;
+using System.Text.Json;
 using Abblix.Jwt;
 using Abblix.SecurityEvents.Infrastructure;
+using Abblix.SecurityEvents.Subjects;
 using Abblix.SharedSignals.Infrastructure;
 using Abblix.SharedSignals.MinimalApi;
+using Abblix.SharedSignals.Model;
+using Abblix.SharedSignals.Model.Delivery;
 using Abblix.SharedSignals.Transmitter;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -222,7 +229,140 @@ public sealed class ManagementRefusalTests
         Assert.Empty(empty.Headers.WwwAuthenticate);
     }
 
-    private static async Task<WebApplication> StartAsync(Func<HttpContext, string?>? receiverId = null)
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("PATCH")]
+    [InlineData("PUT")]
+    public async Task ADeliveryRepeatingItsMethod_IsRefused(string method)
+    {
+        await using var host = await StartAsync(_ => "receiver-1");
+        var client = host.GetTestClient();
+        var streamId = await CreateStreamAsync(client);
+
+        Assert.Equal(HttpStatusCode.BadRequest, await SendAsync(
+            client,
+            method,
+            "/ssf/stream",
+            $$"""{"stream_id":"{{streamId}}","delivery":{"method":"{{PollDeliveryMethod.MethodUri}}","method":"{{PollDeliveryMethod.MethodUri}}"}, "events_requested":[]}"""));
+    }
+
+    // A text no Unicode string can hold, and a number whose exponent the JSON comparison cannot read
+    [Theory]
+    [InlineData("""{"id":"\ud800"}""")]
+    [InlineData("""{"id":1e2147483648}""")]
+    public async Task ASubjectThatCannotBeCompared_IsRefused_AndTheStreamTakesOthers(string workload)
+    {
+        await using var host = await StartAsync(_ => "receiver-1");
+        var client = host.GetTestClient();
+        var streamId = await CreateStreamAsync(client);
+
+        Assert.Equal(HttpStatusCode.BadRequest, await SendSubjectAsync("/ssf/subjects:add", workload));
+        Assert.Equal(HttpStatusCode.BadRequest, await SendSubjectAsync("/ssf/subjects:remove", workload));
+
+        const string repeatingAMember = """{"id":"a","id":"b"}""";
+        Assert.Equal(HttpStatusCode.OK, await SendSubjectAsync("/ssf/subjects:add", repeatingAMember));
+        Assert.Equal(HttpStatusCode.NoContent, await SendSubjectAsync("/ssf/subjects:remove", repeatingAMember));
+
+        Task<HttpStatusCode> SendSubjectAsync(string route, string value) => SendAsync(
+            client,
+            HttpMethods.Post,
+            route,
+            $$$"""{"stream_id":"{{{streamId}}}","subject":{"workload":{{{value}}},"format":"complex"}}""");
+    }
+
+    [Theory]
+    [InlineData("/ssf/subjects:add")]
+    [InlineData("/ssf/subjects:remove")]
+    public async Task ANullSubject_IsRefused(string route)
+    {
+        await using var host = await StartAsync(_ => "receiver-1");
+        var client = host.GetTestClient();
+        var streamId = await CreateStreamAsync(client);
+
+        Assert.Equal(HttpStatusCode.BadRequest, await SendAsync(
+            client, HttpMethods.Post, route, $$"""{"stream_id":"{{streamId}}","subject":null}"""));
+    }
+
+    [Fact]
+    public async Task ASubjectNamingAMemberInBytesThatAreNotUtf8_LeavesTheOtherSubjectsMatching()
+    {
+        await using var host = await StartAsync(_ => "receiver-1");
+        var client = host.GetTestClient();
+        var streamId = await CreateStreamAsync(client);
+
+        foreach (var workload in new[] { "{\"\u00FF\":1}", "{\"id\":1}" })
+        {
+            Assert.Equal(HttpStatusCode.OK, await SendAsync(
+                client,
+                HttpMethods.Post,
+                "/ssf/subjects:add",
+                $$$"""{"stream_id":"{{{streamId}}}","subject":{"workload":{{{workload}}},"format":"complex"}}"""));
+        }
+
+        var dispatcher = host.Services.GetRequiredService<EventDispatcher>();
+        var descriptor = new SecurityEventDescriptor
+        {
+            EventType = SomeEvent,
+            Subject = new ComplexSubject
+            {
+                AdditionalMembers = new Dictionary<string, JsonElement> { ["workload"] = JsonElement.Parse("""{"id":1}""") },
+            },
+        };
+        Assert.Equal(1, await dispatcher.DispatchAsync(descriptor, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ARemovalOfAComplexSubjectNamingNoMember_IsRefused_AndTheStreamKeepsItsEvents()
+    {
+        await using var host = await StartAsync(_ => "receiver-1", StreamSubjectsMode.All);
+        var client = host.GetTestClient();
+        var streamId = await CreateStreamAsync(client);
+
+        var answer = await SendAsync(
+            client,
+            HttpMethods.Post,
+            "/ssf/subjects:remove",
+            $$$"""{"stream_id":"{{{streamId}}}","subject":{"format":"complex"}}""");
+
+        var dispatcher = host.Services.GetRequiredService<EventDispatcher>();
+        var descriptor = new SecurityEventDescriptor
+        {
+            EventType = SomeEvent,
+            Subject = new ComplexSubject { User = new OpaqueSubject("user-1") },
+        };
+        Assert.Equal(1, await dispatcher.DispatchAsync(descriptor, TestContext.Current.CancellationToken));
+        Assert.Equal(HttpStatusCode.BadRequest, answer);
+    }
+
+    private static async Task<string> CreateStreamAsync(HttpClient client)
+    {
+        using var response = await client.PostAsJsonAsync(
+            "/ssf/stream",
+            new CreateStreamRequest { EventsRequested = [SomeEvent], Delivery = new PollDeliveryMethod() },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<StreamConfiguration>(TestContext.Current.CancellationToken);
+        return created!.StreamId;
+    }
+
+    private static async Task<HttpStatusCode> SendAsync(HttpClient client, string method, string route, string json)
+    {
+        // Latin-1 writes a character as the one byte it numbers, so a body may hold bytes that are not UTF-8
+        using var request = new HttpRequestMessage(new HttpMethod(method), route)
+        {
+            Content = new ByteArrayContent(Encoding.Latin1.GetBytes(json))
+            {
+                Headers = { ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json) },
+            },
+        };
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        return response.StatusCode;
+    }
+
+    private static async Task<WebApplication> StartAsync(
+        Func<HttpContext, string?>? receiverId = null,
+        StreamSubjectsMode defaultSubjectsMode = StreamSubjectsMode.None)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -236,6 +376,7 @@ public sealed class ManagementRefusalTests
         {
             Issuer = Issuer,
             EventsSupported = [SomeEvent],
+            DefaultSubjectsMode = defaultSubjectsMode,
             JwksUri = new Uri($"{Issuer}/jwks"),
         });
 

@@ -8,7 +8,6 @@
 
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
@@ -33,12 +32,12 @@ public partial class ClientIdValidator(
         if (!clientId.HasValue())
             return null;
 
-        var clientInfo = await clientInfoProvider.TryFindClientAsync(clientId).WithLicenseCheck();
+        var clientInfo = await clientInfoProvider.TryFindClientAsync(clientId);
         switch (context.Operation)
         {
-            // For UPDATE: client MUST exist, and the later steps and the update itself work on this copy of it
+            // For UPDATE: client MUST exist. A validator of the host that judges the metadata alone hands none over
             case DynamicClientOperation.Update when clientInfo is not null:
-                context.StoredClient = clientInfo;
+                context.StoredClient ??= clientInfo;
                 break;
 
             // For new registration: client must NOT exist

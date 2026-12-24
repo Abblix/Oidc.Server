@@ -41,6 +41,7 @@ public class UpdateClientMemberCoverageTests
     [
         nameof(ClientInfo.ClientId),
         nameof(ClientInfo.ClientSecrets),
+        nameof(ClientInfo.Trust),
         nameof(ClientInfo.SectorIdentifier),
         nameof(ClientInfo.SecurityProfile),
         nameof(ClientInfo.PlainPkceAllowed),
@@ -57,6 +58,7 @@ public class UpdateClientMemberCoverageTests
         nameof(ClientInfo.ResourceLocations),
         nameof(ClientInfo.AllowCrossClientSubjectTokenExchange),
         nameof(ClientInfo.AllowCrossClientIntrospection),
+        nameof(ClientInfo.ClientAssertionAudiences),
         nameof(ClientInfo.ParseLoginHintTokenAsJwt),
         nameof(ClientInfo.ExpiresAfter),
         $"{nameof(ClientInfo.BackChannelLogout)}.{nameof(BackChannelLogoutOptions.LogoutTokenExpiresIn)}",
@@ -113,7 +115,7 @@ public class UpdateClientMemberCoverageTests
 
         var updated = await UpdateAsync(stored, new ClientRegistrationRequest());
 
-        // The request's own default for offline access equals the stored value, so nothing tells the two apart
+        // The offline access the option gives equals the stored value, so nothing tells the two apart
         var kept = Leaves(typeof(ClientInfo), [])
             .Where(path => Read(updated, path) is { } value && StructurallyEqual(Read(stored, path), value))
             .Select(path => string.Join(".", path.Select(property => property.Name)))

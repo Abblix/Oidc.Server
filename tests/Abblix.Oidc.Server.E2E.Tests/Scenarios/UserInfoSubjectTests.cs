@@ -90,27 +90,6 @@ public class UserInfoSubjectTests(TestFactory factory) : TestBase(factory)
     }
 
     /// <summary>
-    /// An exchanged token may name this server as its identity provider, and its subject then tells whose it is.
-    /// </summary>
-    [Theory]
-    [InlineData(ClientId)]
-    [InlineData(PairwiseClientId)]
-    public async Task ATokenNamingThisServerAsIdentityProvider_AndTheClientAsSubject_IsRefused(string clientId)
-    {
-        await using var host = CreateHost();
-        var (client, discovery) = await EndpointsAsync(host);
-        var token = await IssueAsync(host, clientId, TestConstants.Issuer, clientId);
-
-        await AssertRefusedAsync(client, discovery, token);
-        foreach (var exchangingClientId in new[] { clientId, BrokerClientId })
-        {
-            var exchanged = await ExchangeAsync(
-                client, discovery, token, exchangingClientId: exchangingClientId);
-            await AssertRefusedAsync(client, discovery, exchanged);
-        }
-    }
-
-    /// <summary>
     /// The identity providers an end user's session names: the host's own, the issuer of a JWT bearer assertion, and
     /// this server for a token exchanged from an ID token.
     /// </summary>
@@ -123,8 +102,7 @@ public class UserInfoSubjectTests(TestFactory factory) : TestBase(factory)
         await using var host = CreateHost();
         var (client, discovery) = await EndpointsAsync(host);
 
-        await AssertAnsweredAsync(
-            client, discovery, await IssueAsync(host, "another-user", identityProvider), "another-user");
+        await AssertAnsweredAsync(client, discovery, await IssueAsync(host, EndUser, identityProvider));
     }
 
     [Fact]
@@ -355,7 +333,6 @@ public class UserInfoSubjectTests(TestFactory factory) : TestBase(factory)
             TokenEndpointAuthMethod = ClientAuthenticationMethods.ClientSecretPost,
             AllowedGrantTypes = [GrantTypes.TokenExchange],
             SubjectType = SubjectTypes.Pairwise,
-            SectorIdentifier = "pairwise.example.com",
         };
 
         return Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>

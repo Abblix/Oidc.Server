@@ -9,6 +9,7 @@
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
+using Abblix.Oidc.Server.Features.RequestObject;
 
 namespace Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.Validation;
 
@@ -33,28 +34,21 @@ public class ClientValidator(IClientAuthenticator clientAuthenticator) : IBackCh
     public async Task<OidcError?> ValidateAsync(
         BackChannelAuthenticationValidationContext context)
     {
-        var clientInfo = await clientAuthenticator.TryAuthenticateClientAsync(context.ClientRequest);
-        if (clientInfo == null)
+        // The handler has authenticated the client already, and a client assertion can be presented only once
+        if (context.ClientRequest.AuthenticatedClient is not { } clientInfo)
         {
-            return new OidcError(
-                ErrorCodes.UnauthorizedClient, "The client is not authorized");
+            var authenticated = await BackChannelAuthenticationHandler.AuthenticateAsync(
+                clientAuthenticator, context.ClientRequest);
+            if (authenticated.TryGetFailure(out var refusal))
+                return refusal;
+
+            clientInfo = authenticated.GetSuccess();
         }
 
-        // CIBA Core 1.0 section 7.1: "The Client MUST authenticate to the Backchannel Authentication Endpoint",
-        // which a client registered with the method "none" does not.
-        if (!clientInfo.EffectiveGrantTypes.Contains(GrantTypes.Ciba) ||
-            clientInfo is { ClientType: ClientType.Public })
+        if (context.Request.RequestObjectIssuer is { } issuer &&
+            RequestObjectFetcher.IssuedByAnotherClient(clientInfo, issuer) is { } mismatch)
         {
-            return new OidcError(
-                ErrorCodes.UnauthorizedClient, "The Client is not authorized to use this authentication flow");
-        }
-
-        if (string.IsNullOrEmpty(clientInfo.BackChannelTokenDeliveryMode))
-        {
-            return new OidcError(
-                ErrorCodes.InvalidClient,
-                "The client is not properly configured for backchannel authentication. " +
-                "A token delivery mode (poll, ping, or push) must be specified.");
+            return new OidcError(ErrorCodes.InvalidRequest, mismatch.ErrorDescription);
         }
 
         context.ClientInfo = clientInfo;

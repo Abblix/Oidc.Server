@@ -9,7 +9,6 @@
 using CryptographicOperations = System.Security.Cryptography.CryptographicOperations;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Hashing;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
@@ -44,7 +43,7 @@ public abstract partial class ClientSecretAuthenticator(
 			return null;
 		}
 
-		var client = await clientInfoProvider.TryFindClientAsync(clientId).WithLicenseCheck();
+		var client = await clientInfoProvider.TryFindClientAsync(clientId);
 		if (client == null)
 		{
 			LogClientNotFound(clientId);

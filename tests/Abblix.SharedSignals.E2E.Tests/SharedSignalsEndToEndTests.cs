@@ -8,6 +8,7 @@
 
 using System.Net;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Abblix.Jwt;
 using Abblix.SecurityEvents.Abstractions;
 using Abblix.SecurityEvents.Delivery;
@@ -24,6 +25,7 @@ using Abblix.SharedSignals.Receiver;
 using Abblix.SharedSignals.Receiver.SecurityEvent;
 using Abblix.SharedSignals.Transmitter;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -43,6 +45,7 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
     private const string TransmitterIssuer = "https://tr.example.com";
     private const string ReceiverId = "receiver-e2e";
     private const string PushEndpoint = "https://receiver.example.com/events";
+    private const string ReceiverHeader = "X-Receiver";
     private const string MembershipChanged = "https://tenant.example.com/events/membership-changed";
 
     private readonly JsonWebKey _key =
@@ -213,6 +216,75 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASubjectRepeatingANestedMember_IsAddedMatchedAndRemovedLikeAnyOther()
+    {
+        // JSON allows a member to be repeated, and a Complex Subject may carry members this package does not read
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var management = await DiscoverAndCreatePushStreamAsync(cancellationToken);
+        var streamId = management.Created.StreamId;
+        var client = management.Client;
+        var dispatcher = _transmitter.Services.GetRequiredService<EventDispatcher>();
+        var subject = WorkloadSubject("""{"key":1,"key":2}""");
+
+        Assert.True(await client.AddSubjectAsync(
+            new AddSubjectRequest { StreamId = streamId, Subject = subject }, cancellationToken));
+        Assert.True(await client.AddSubjectAsync(
+            new AddSubjectRequest { StreamId = streamId, Subject = subject }, cancellationToken));
+
+        Assert.Equal(1, await ReachedAsync(subject));
+        Assert.Equal(0, await ReachedAsync(WorkloadSubject("""{"key":2}""")));
+
+        Assert.True(await client.RemoveSubjectAsync(
+            new RemoveSubjectRequest { StreamId = streamId, Subject = subject }, cancellationToken));
+        Assert.Equal(0, await ReachedAsync(subject));
+
+        async Task<int> ReachedAsync(SubjectIdentifier eventSubject)
+            => await dispatcher.DispatchAsync(
+                new SecurityEventDescriptor { EventType = MembershipChanged, Subject = eventSubject },
+                cancellationToken);
+    }
+
+    // The JSON comparison cannot read a number whose exponent does not fit an int
+    [Fact]
+    public async Task AStreamWhoseSubjectCannotBeMatched_CostsTheOtherStreamsNothing()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var transmitter = await StartTransmitterAsync(http => http.Request.Headers[ReceiverHeader]);
+        await CreateStreamAsync("receiver-a", WorkloadSubject("5"));
+        var streamId = await CreateStreamAsync("receiver-b", new ComplexSubject { User = Jdoe() });
+
+        var reached = await transmitter.Services.GetRequiredService<EventDispatcher>().DispatchAsync(
+            new SecurityEventDescriptor { EventType = MembershipChanged, Subject = WorkloadSubject("1e2147483648") },
+            cancellationToken);
+
+        Assert.Equal(1, reached);
+        Assert.Single(await transmitter.Services.GetRequiredService<IEventOutbox>()
+            .PendingAsync("receiver-b", streamId, null, cancellationToken));
+
+        async Task<string> CreateStreamAsync(string receiverId, SubjectIdentifier subject)
+        {
+            var http = transmitter.GetTestClient();
+            http.DefaultRequestHeaders.Add(ReceiverHeader, receiverId);
+            var metadata = await new TransmitterConfigurationClient(http)
+                .GetAsync(new Uri(TransmitterIssuer), cancellationToken);
+            var client = new StreamManagementClient(http, metadata);
+            var created = await client.CreateAsync(
+                new CreateStreamRequest { EventsRequested = [MembershipChanged], Delivery = new PollDeliveryMethod() },
+                cancellationToken);
+            Assert.NotNull(created);
+            Assert.True(await client.AddSubjectAsync(
+                new AddSubjectRequest { StreamId = created.StreamId, Subject = subject }, cancellationToken));
+            return created.StreamId;
+        }
+    }
+
+    private static ComplexSubject WorkloadSubject(string workload) => new()
+    {
+        User = Jdoe(),
+        AdditionalMembers = new Dictionary<string, JsonElement> { ["workload"] = JsonElement.Parse(workload) },
+    };
+
+    [Fact]
     public async Task GatewayFrontedTransmitter_SuppressesWellKnown_AndServesTheDocumentOnItsOwnRoute()
     {
         // The deployment behind a rewriting proxy: the canonical well-known address is answered
@@ -314,7 +386,7 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
         return await sender.SendPendingAsync(stream!, cancellationToken);
     }
 
-    private async Task<WebApplication> StartTransmitterAsync()
+    private async Task<WebApplication> StartTransmitterAsync(Func<HttpContext, string?>? receiverId = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -331,11 +403,11 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
             AllowedReceiverAddresses = [new Uri(PushEndpoint)],
         });
 
-        // The test host's stand-in for authentication: every request is the one receiver. A
+        // The test host's stand-in for authentication: every request is the one receiver, unless a test says who. A
         // real deployment authenticates and attaches authorization to the returned group.
         builder.Services.AddSingleton(new SharedSignalsEndpointOptions
         {
-            ReceiverIdSelector = _ => ReceiverId,
+            ReceiverIdSelector = receiverId ?? (_ => ReceiverId),
         });
 
         var app = builder.Build();

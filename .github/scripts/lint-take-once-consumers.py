@@ -58,7 +58,7 @@ DECLARING = "src/Abblix.Utils/DistributedCacheExtensions.cs"
 #: file does not name finds nothing, which is why WRAPPED is a list rather than a paragraph of prose.
 KNOWN = {
     "src/Abblix.Oidc.Server/Endpoints/Token/Grants/BackChannelAuthenticationGrantHandler.cs",
-    "src/Abblix.Oidc.Server/Endpoints/Token/Grants/DeviceCodeGrantHandler.cs",
+    "src/Abblix.Oidc.Server/Endpoints/Token/Grants/DeviceCodeRedemption.cs",
     "src/Abblix.Oidc.Server/Features/BackChannelAuthentication/AuthenticationNotifiers/AuthenticationCompletionHandler.cs",
     "src/Abblix.Oidc.Server/Features/BackChannelAuthentication/AuthenticationNotifiers/PushModeCompletionHandler.cs",
     "src/Abblix.Oidc.Server/Features/BackChannelAuthentication/BackChannelRequestStorage.cs",

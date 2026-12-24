@@ -91,9 +91,8 @@ public class BackChannelRequestStorage(
 	/// <para>
 	/// That is the whole of what the hold buys, and it is narrower than "no write is lost". Only the read
 	/// and the removal are inside it: <see cref="UpdateAsync"/> is a plain set on this key and takes no
-	/// gate, so a write from the CIBA grant handler's next-poll bump can still land after the in-gate read
-	/// and be destroyed by the removal without ever being seen - which that handler's own remarks already
-	/// treat as an ordinary race. Closing THAT needs the writers to take the gate too, not a wider claim
+	/// gate, so a write can still land after the in-gate read and be destroyed by the removal without ever
+	/// being seen. Closing THAT needs the writers to take the gate too, not a wider claim
 	/// here.
 	/// </para>
 	/// </summary>

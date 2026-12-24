@@ -64,11 +64,16 @@ dotnet add package Abblix.OIDC.Server.MVC
 
 ```csharp
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Features.Consents;
 using Abblix.Oidc.Server.Mvc;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllersWithViews();
+
+// Grants every client everything it asks for, which suits only clients of your own;
+// to ask the end user for consent, register your own IUserConsentsProvider instead
+builder.Services.AddConsentGrantedForEveryClient();
 
 // Turn your ASP.NET Core app into an OpenID Connect provider
 builder.Services.AddOidcServices(options =>
@@ -79,6 +84,8 @@ builder.Services.AddOidcServices(options =>
 ```
 
 That registers the full set of certified OpenID Connect endpoints. Point `LoginUri` at your login page and plug in your user store. The [Getting Started Guide](https://docs.abblix.com/docs/getting-started-guide) walks through a complete, runnable solution.
+
+Without `AddConsentGrantedForEveryClient()` and without an `IUserConsentsProvider` of your own, the server still grants every client everything it asks for, and logs a warning at startup. With or without that call, no end user is asked for consent, not even by `prompt=consent`.
 
 ## ✨ What's New
 

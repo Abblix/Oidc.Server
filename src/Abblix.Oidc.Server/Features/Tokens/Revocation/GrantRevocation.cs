@@ -7,55 +7,69 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Jwt;
-using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Storages;
 
 namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 
 /// <summary>
-/// Revokes the grant a refresh token was issued under, so every refresh token issued under it is refused.
+/// Revokes the grant a refresh token was issued under, so every refresh token issued under it, and every access token
+/// carrying it, is refused.
 /// </summary>
 /// <remarks>
-/// The mark lasts until the last moment any refresh token of the grant could still be valid, not until the expiry of
-/// the token that revoked it: a token issued later under the same grant expires later, and would be accepted again
-/// once a shorter mark was forgotten. Every refresh token of a grant carries the grant's first issuance as its issue
-/// time, and none outlives that by more than its client's absolute refresh token lifetime. The presented token's own
-/// expiry is the floor, for a client whose lifetimes were shortened since.
+/// The mark lasts until the last moment any token of the grant could still be valid, not until the expiry of the
+/// token that revoked it: a refresh token issued later under the same grant expires later, and would be accepted
+/// again once a shorter mark was forgotten. Every refresh token of a grant carries the grant's first issuance as its
+/// issue time, and none outlives that by more than its client's absolute refresh token lifetime; an access token
+/// issued from the last of them lives one access token lifetime longer. A client whose lifetimes were shortened after
+/// tokens were issued can leave a token outliving the mark; the presented token's own expiry is the floor.
 /// </remarks>
-internal static class GrantRevocation
+/// <param name="tokenRegistry">Records the grant as revoked.</param>
+public sealed class GrantRevocation(ITokenRegistry tokenRegistry)
 {
-	/// <summary>
-	/// Revokes the grant <paramref name="refreshToken"/> was issued under; a token naming no grant revokes nothing.
-	/// </summary>
-	/// <param name="tokenRegistry">Records the grant as revoked.</param>
-	/// <param name="refreshToken">The payload of a refresh token of the grant.</param>
-	/// <param name="client">The client the token was issued to, whose lifetimes bound the grant's tokens, or null
-	/// where it is not known.</param>
-	public static async Task RevokeGrantAsync(
-		this ITokenRegistry tokenRegistry,
-		JsonWebTokenPayload refreshToken,
-		ClientInfo? client)
-	{
-		if (GrantOf(refreshToken, client) is var (grantId, expiresAt))
-			await tokenRegistry.SetStatusAsync(grantId, JsonWebTokenStatus.Revoked, expiresAt);
-	}
+    /// <summary>
+    /// Revokes the grant <paramref name="refreshToken"/> was issued under; a token naming no grant revokes nothing.
+    /// </summary>
+    /// <param name="refreshToken">The payload of a refresh token of the grant.</param>
+    /// <param name="client">The client the token was issued to, whose lifetimes bound the grant's tokens, or null
+    /// where it cannot be found.</param>
+    public Task RevokeAsync(JsonWebTokenPayload refreshToken, ClientInfo? client)
+    {
+        if (refreshToken is not { GrantId: { } grantId, ExpiresAt: { } expiresAt })
+            return Task.CompletedTask;
 
-	/// <summary>
-	/// The grant <paramref name="refreshToken"/> was issued under, recorded as a token is: what the registry revokes it
-	/// by, and the last moment any refresh token of it could still be valid. Null for a token naming no grant.
-	/// </summary>
-	/// <param name="refreshToken">The payload of a refresh token of the grant.</param>
-	/// <param name="client">The client the token was issued to, or null where it is not known.</param>
-	public static TokenInfo? GrantOf(JsonWebTokenPayload refreshToken, ClientInfo? client)
-	{
-		if (refreshToken is not { GrantId: { } grantId, ExpiresAt: { } expiresAt })
-			return null;
+        return RevokeUntilAsync(grantId, LastValidMoment(refreshToken, client), expiresAt);
+    }
 
-		return client is not null &&
-		       refreshToken.IssuedAt + client.RefreshToken.AbsoluteExpiresIn is { } lastValidMoment &&
-		       lastValidMoment > expiresAt
-			? new TokenInfo(grantId, lastValidMoment)
-			: new TokenInfo(grantId, expiresAt);
-	}
+    /// <summary>
+    /// Revokes the grant <paramref name="grantId"/> of <paramref name="client"/>, first issued no later than
+    /// <paramref name="issuedNoLaterThan"/>, when no refresh token of it is at hand.
+    /// </summary>
+    /// <param name="grantId">The grant to revoke.</param>
+    /// <param name="client">The client the grant was issued to, whose lifetimes bound its tokens.</param>
+    /// <param name="issuedNoLaterThan">A moment no earlier than the grant's first issuance.</param>
+    /// <param name="expiresAt">The latest expiry among the known tokens of the grant, the floor of the mark.</param>
+    public Task RevokeAsync(
+        string grantId,
+        ClientInfo client,
+        DateTimeOffset issuedNoLaterThan,
+        DateTimeOffset expiresAt)
+        => RevokeUntilAsync(grantId, LastValidMoment(client, issuedNoLaterThan), expiresAt);
+
+    private Task RevokeUntilAsync(string grantId, DateTimeOffset? ceiling, DateTimeOffset floor)
+        => tokenRegistry.SetStatusAsync(
+            grantId,
+            JsonWebTokenStatus.Revoked,
+            ceiling is { } value && value > floor ? value : floor);
+
+    /// <summary>
+    /// The last moment any token of the grant, refresh or access, could still be valid, or null when the grant's
+    /// first issuance or its client is not known, in which case the presented token's own expiry is the best known
+    /// bound.
+    /// </summary>
+    private static DateTimeOffset? LastValidMoment(JsonWebTokenPayload refreshToken, ClientInfo? client)
+        => refreshToken.IssuedAt is { } issuedAt && client is not null ? LastValidMoment(client, issuedAt) : null;
+
+    private static DateTimeOffset LastValidMoment(ClientInfo client, DateTimeOffset issuedAt)
+        => issuedAt + client.RefreshToken.AbsoluteExpiresIn + client.AccessTokenExpiresIn;
 }

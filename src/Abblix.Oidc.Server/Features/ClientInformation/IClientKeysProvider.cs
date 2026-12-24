@@ -44,4 +44,17 @@ public interface IClientKeysProvider
     /// of incoming signed data, ensuring it was not tampered with and was indeed issued by the claiming client.
     /// </remarks>
     IAsyncEnumerable<JsonWebKey> GetSigningKeys(ClientInfo clientInfo);
+
+    /// <summary>
+    /// Retrieves the client's signing keys as <see cref="GetSigningKeys(ClientInfo)"/> does and, when asked to
+    /// refetch, reads the keys the client publishes at its JWKS URI again past the copy held.
+    /// </summary>
+    /// <param name="clientInfo">The client's information, used to identify the correct set of signing keys.</param>
+    /// <param name="refetch">Whether to read the published keys again, as OpenID Connect Core 1.0 section 10.1.1 has a
+    /// verifier do on an unfamiliar kid.</param>
+    /// <returns>An asynchronous stream (<see cref="IAsyncEnumerable{T}"/>) of <see cref="JsonWebKey"/>, providing access to each key.</returns>
+    /// <remarks>
+    /// A provider that does not implement this overload answers as <see cref="GetSigningKeys(ClientInfo)"/> does.
+    /// </remarks>
+    IAsyncEnumerable<JsonWebKey> GetSigningKeys(ClientInfo clientInfo, bool refetch) => GetSigningKeys(clientInfo);
 }

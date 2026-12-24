@@ -32,7 +32,7 @@ namespace Abblix.Oidc.Server.Mvc.UnitTests.Binders;
 public class ModelBinderRefusalTests
 {
     /// <summary>
-    /// The locale binder handles the parameter as a single culture, an array, or a list - three separate
+    /// The locale binder handles a value as a single culture, an array, or a list - three separate
     /// conversions, each reached by the model type the endpoint declares.
     /// </summary>
     [Fact]
@@ -51,6 +51,54 @@ public class ModelBinderRefusalTests
         var list = await ModelBinderRunner.BindAsync(binder, typeof(List<CultureInfo>), "en-US", "fr-FR");
         Assert.True(list.IsModelSet);
         Assert.Equal(["en-US", "fr-FR"], Assert.IsType<List<CultureInfo>>(list.Model).Select(c => c.Name));
+    }
+
+    // .NET builds a nameless culture from some tags and does not know others; neither names a language.
+    [Theory]
+    [InlineData("und")]
+    [InlineData("en und")]
+    [InlineData("!")]
+    [InlineData("en\t")]
+    [InlineData("\t")]
+    public async Task The_language_tags_binder_records_a_failure_for_a_tag_naming_no_language(string value)
+    {
+        var outcome = await ModelBinderRunner.BindAsync(new LanguageTagsBinder(), typeof(CultureInfo[]), value);
+
+        Assert.False(outcome.IsModelSet);
+        Assert.False(outcome.ModelState.IsValid);
+    }
+
+    [Fact]
+    public async Task The_language_tags_binder_binds_spaces_alone_as_an_empty_list()
+    {
+        var outcome = await ModelBinderRunner.BindAsync(new LanguageTagsBinder(), typeof(CultureInfo[]), "   ");
+
+        Assert.True(outcome.IsModelSet);
+        Assert.Empty(Assert.IsType<CultureInfo[]>(outcome.Model));
+    }
+
+    // An empty value names the invariant culture.
+    [Theory]
+    [InlineData("")]
+    [InlineData("und")]
+    [InlineData("fr-FR")]
+    public async Task The_locale_binder_binds_a_single_culture_as_dotnet_names_it(string value)
+    {
+        var outcome = await ModelBinderRunner.BindAsync(new CultureInfoBinder(), typeof(CultureInfo), value);
+
+        Assert.Equal(0, outcome.ModelState.ErrorCount);
+        Assert.Equal(new CultureInfo(value), Assert.IsType<CultureInfo>(outcome.Model));
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("9223372036854775807")]
+    public async Task The_seconds_binder_records_a_failure_for_a_count_no_duration_holds(string value)
+    {
+        var outcome = await ModelBinderRunner.BindAsync(new SecondsToTimeSpanModelBinder(), typeof(TimeSpan), value);
+
+        Assert.False(outcome.IsModelSet);
+        Assert.False(outcome.ModelState.IsValid);
     }
 
     /// <summary>

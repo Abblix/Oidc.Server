@@ -53,6 +53,55 @@ public class UpdateClientRequestProcessorTests
         return (processor, clientInfoManager, tokenService, tokenStore, idGenerator);
     }
 
+    // The trust a client was registered with is no registration metadata, so an update keeps it.
+    [Theory]
+    [InlineData(ClientTrust.Trusted)]
+    [InlineData(ClientTrust.Untrusted)]
+    public async Task AnUpdate_KeepsTheTrustTheClientWasRegisteredWith(ClientTrust trust)
+    {
+        ClientInfo? saved = null;
+        var (processor, _, _, _, idGenerator) = CreateProcessor(c => saved = c);
+        idGenerator.Setup(g => g.GenerateTokenId()).Returns("new-jti");
+        var model = new ClientRegistrationRequest { RedirectUris = [new Uri("https://client.example.com/cb")] };
+        var request = new ValidUpdateClientRequest(
+            new UpdateClientRequest(new ClientRequest(), model), new ClientInfo("client-1") { Trust = trust }, model);
+
+        await processor.ProcessAsync(request);
+
+        Assert.Equal(trust, saved!.Trust);
+    }
+
+    // The host gave these to a client that authenticates, and a public one is known by nothing but its identifier.
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.None, false)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.PrivateKeyJwt, true)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.None, true)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.PrivateKeyJwt, true)]
+    public async Task AnUpdate_TakesWhatTheHostAllowedOnlyFromAClientBecomingPublic(
+        string storedMethod, string updatedMethod, bool kept)
+    {
+        ClientInfo? saved = null;
+        var (processor, _, _, _, idGenerator) = CreateProcessor(c => saved = c);
+        idGenerator.Setup(g => g.GenerateTokenId()).Returns("new-jti");
+        var stored = new ClientInfo("client-1")
+        {
+            TokenEndpointAuthMethod = storedMethod,
+            PlainPkceAllowed = true,
+            AllowCrossClientSubjectTokenExchange = true,
+        };
+        var model = new ClientRegistrationRequest
+        {
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+            TokenEndpointAuthMethod = updatedMethod,
+        };
+
+        await processor.ProcessAsync(new ValidUpdateClientRequest(
+            new UpdateClientRequest(new ClientRequest(), model), stored, model));
+
+        Assert.Equal(kept, saved!.PlainPkceAllowed);
+        Assert.Equal(kept, saved.AllowCrossClientSubjectTokenExchange);
+    }
+
     /// <summary>
     /// RFC 7592 section 2.2 replaces the client metadata; what the host set and no metadata carries, the security
     /// profile among it, stays with the client.
@@ -206,6 +255,32 @@ public class UpdateClientRequestProcessorTests
         tokenService.Verify(
             s => s.IssueTokenAsync("client-1", It.IsAny<DateTimeOffset>(), It.IsAny<TimeSpan?>(), "rotated-jti"),
             Times.Once);
+    }
+
+    /// <summary>
+    /// A token that cannot be issued must not rotate away the one the client holds.
+    /// </summary>
+    [Fact]
+    public async Task Update_WhoseTokenCannotBeIssued_LeavesTheRegistrationAsItWas()
+    {
+        var (processor, manager, tokenService, tokenStore, idGenerator) = CreateProcessor(_ => { });
+        idGenerator.Setup(g => g.GenerateTokenId()).Returns("rotated-jti");
+        tokenService
+            .Setup(s => s.IssueTokenAsync(
+                It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<TimeSpan?>(), It.IsAny<string>()))
+            .ThrowsAsync(new InvalidOperationException("no signing key"));
+
+        var model = new ClientRegistrationRequest
+        {
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+        };
+        var request = new ValidUpdateClientRequest(
+            new UpdateClientRequest(new ClientRequest(), model), new ClientInfo("client-1"), model);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => processor.ProcessAsync(request));
+
+        manager.Verify(m => m.UpdateClientAsync(It.IsAny<ClientInfo>()), Times.Never);
+        tokenStore.Verify(s => s.SetTokenIdAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     /// <summary>

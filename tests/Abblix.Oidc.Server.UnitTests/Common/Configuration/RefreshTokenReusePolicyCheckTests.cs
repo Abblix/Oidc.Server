@@ -56,6 +56,21 @@ public class RefreshTokenReusePolicyCheckTests
     }
 
     [Fact]
+    public void TheWarning_IsLoggedAgain_WhenTheSettingComesBack()
+    {
+        var log = new RecordingLoggerFactory();
+        var check = new RefreshTokenReusePolicyCheck(new Logger<RefreshTokenReusePolicyCheck>(log));
+        var reusing = ReusingClient("spa", ClientAuthenticationMethods.None);
+        var rotating = reusing with { RefreshToken = new RefreshTokenOptions { AllowReuse = false } };
+
+        check.Validate(null, new OidcOptions { Clients = [reusing] });
+        check.Validate(null, new OidcOptions { Clients = [rotating] });
+        check.Validate(null, new OidcOptions { Clients = [reusing] });
+
+        Assert.Equal(2, log.Entries.Count);
+    }
+
+    [Fact]
     public void TheCheck_IsRegisteredWithTheClients()
         => Assert.Contains(
             new ServiceCollection().AddClientInformation(),

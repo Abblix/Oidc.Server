@@ -51,7 +51,8 @@ public class RequestObjectFetchAdapterTests
     private void SetupFetcher(AuthorizationRequest merged) =>
         _requestObjectFetcher
             .Setup(f => f.FetchAsync(
-                It.IsAny<AuthorizationRequest>(), RequestJwt, It.IsAny<Func<ClientInfo, string?>?>()))
+                It.IsAny<ClientInfo?>(), It.IsAny<AuthorizationRequest>(), RequestJwt,
+                It.IsAny<Func<ClientInfo, string?>?>()))
             .ReturnsAsync(merged);
 
     [Fact]
@@ -95,6 +96,23 @@ public class RequestObjectFetchAdapterTests
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
+    }
+
+    /// <summary>
+    /// The result names the object that was validated, whether the merged request lost it (RFC 9101 section 6.3) or
+    /// names another one.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("other.payload.signature")]
+    public async Task FetchAsync_TheMergedRequest_KeepsTheValidatedObject(string? merged)
+    {
+        SetupFetcher(CreateRequest() with { Request = merged });
+
+        var result = await _adapter.FetchAsync(CreateRequest());
+
+        Assert.True(result.TryGetSuccess(out var fetched));
+        Assert.Equal(RequestJwt, fetched.Request);
     }
 
     /// <summary>
@@ -145,5 +163,47 @@ public class RequestObjectFetchAdapterTests
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
+    }
+
+    /// <summary>
+    /// RFC 9101 section 5 makes client_id REQUIRED beside the object, hence invalid_request before the object is read.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task FetchAsync_ARequestObjectWithoutAnOuterClientId_IsRefusedUnread(string? clientId)
+    {
+        var result = await _adapter.FetchAsync(CreateRequest(clientId: clientId));
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        _requestObjectFetcher.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// The object is read for the client the request names, found first; an unknown one is refused and nothing is read.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FetchAsync_FindsTheNamedClientBeforeTheObjectIsRead(bool registered)
+    {
+        var client = registered ? new ClientInfo(ClientId) : null;
+        var clients = new Mock<IClientInfoProvider>();
+        clients.Setup(c => c.TryFindClientAsync(ClientId)).ReturnsAsync(client);
+        if (registered)
+        {
+            _requestObjectFetcher
+                .Setup(f => f.FetchAsync(
+                    client, It.IsAny<AuthorizationRequest>(), RequestJwt, It.IsAny<Func<ClientInfo, string?>?>()))
+                .ReturnsAsync(CreateRequest());
+        }
+
+        var result = await new RequestObjectFetchAdapter(_requestObjectFetcher.Object, clients.Object)
+            .FetchAsync(CreateRequest());
+
+        Assert.Equal(registered, result.TryGetSuccess(out _));
+        if (result.TryGetFailure(out var error))
+            Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
     }
 }

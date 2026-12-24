@@ -291,6 +291,154 @@ public class DistributedCacheExtensionsTests
 	}
 
 	[Fact]
+	public async Task TrySetIfAbsentAsync_FreeKey_WritesTheValueAndSaysSo()
+	{
+		var cache = CreateCache();
+		var key = "claimed-" + Guid.NewGuid().ToString("N");
+		var value = Encoding.UTF8.GetBytes("mine");
+
+		var wrote = await cache.TrySetIfAbsentAsync(
+			key, value, new (), TestContext.Current.CancellationToken);
+
+		Assert.True(wrote);
+		Assert.Equal(value, await cache.GetAsync(key, TestContext.Current.CancellationToken));
+	}
+
+	[Fact]
+	public async Task TrySetIfAbsentAsync_TakenKey_KeepsTheFirstValue()
+	{
+		var cache = CreateCache();
+		var key = "claimed-" + Guid.NewGuid().ToString("N");
+		var first = Encoding.UTF8.GetBytes("first");
+
+		await cache.TrySetIfAbsentAsync(key, first, new (), TestContext.Current.CancellationToken);
+
+		var wrote = await cache.TrySetIfAbsentAsync(
+			key, Encoding.UTF8.GetBytes("second"), new (), TestContext.Current.CancellationToken);
+
+		// The stored value is read too: a claim that overwrote would also report false.
+		Assert.False(wrote);
+		Assert.Equal(first, await cache.GetAsync(key, TestContext.Current.CancellationToken));
+	}
+
+	[Fact]
+	public async Task TrySetIfAbsentAsync_ManyCallersAtOnce_ExactlyOneIsToldItWrote()
+	{
+		var cache = CreateCache();
+		var key = "claimed-" + Guid.NewGuid().ToString("N");
+
+		var claims = await Task.WhenAll(
+			Enumerable.Range(0, 16).Select(i => Task.Run(
+				() => cache.TrySetIfAbsentAsync(
+					key,
+					Encoding.UTF8.GetBytes("caller-" + i),
+					new (),
+					TestContext.Current.CancellationToken),
+				TestContext.Current.CancellationToken)));
+
+		Assert.Equal(1, claims.Count(wrote => wrote));
+	}
+
+	[Fact]
+	public async Task TryReplaceAsync_KeyHoldingTheExpectedBytes_IsReplaced()
+	{
+		var cache = new RecordsWrites();
+		await cache.SetAsync("cutoff", Encoding.UTF8.GetBytes("earlier"), new (), TestContext.Current.CancellationToken);
+		var options = new DistributedCacheEntryOptions { AbsoluteExpiration = DateTimeOffset.UnixEpoch.AddYears(60) };
+
+		var replaced = await cache.TryReplaceAsync(
+			"cutoff",
+			current => Encoding.UTF8.GetString(current) == "earlier",
+			Encoding.UTF8.GetBytes("later"),
+			options,
+			TestContext.Current.CancellationToken);
+
+		Assert.True(replaced);
+		Assert.Equal("later", Encoding.UTF8.GetString(cache.Value.NotNull(nameof(cache.Value))));
+		Assert.Same(options, cache.Options);
+	}
+
+	[Fact]
+	public async Task TryReplaceAsync_KeyHoldingOtherBytes_IsLeftAsItIs()
+	{
+		var cache = CreateCache();
+		var key = "cutoff-" + Guid.NewGuid().ToString("N");
+		await cache.SetAsync(key, Encoding.UTF8.GetBytes("written since"), new (), TestContext.Current.CancellationToken);
+
+		var replaced = await cache.TryReplaceAsync(
+			key,
+			current => Encoding.UTF8.GetString(current) == "read before",
+			Encoding.UTF8.GetBytes("decided on the old read"),
+			new (),
+			TestContext.Current.CancellationToken);
+
+		Assert.False(replaced);
+		Assert.Equal("written since", Encoding.UTF8.GetString(
+			(await cache.GetAsync(key, TestContext.Current.CancellationToken)).NotNull(key)));
+	}
+
+	[Fact]
+	public async Task TryReplaceAsync_EmptyKey_WritesNothingAndSaysSo()
+	{
+		var cache = CreateCache();
+		var key = "cutoff-" + Guid.NewGuid().ToString("N");
+
+		var replaced = await cache.TryReplaceAsync(
+			key,
+			_ => true,
+			Encoding.UTF8.GetBytes("later"),
+			new (),
+			TestContext.Current.CancellationToken);
+
+		Assert.False(replaced);
+		Assert.Null(await cache.GetAsync(key, TestContext.Current.CancellationToken));
+	}
+
+	private sealed class RecordsWrites : IDistributedCache
+	{
+		public byte[]? Value { get; private set; }
+		public DistributedCacheEntryOptions? Options { get; private set; }
+
+		public byte[]? Get(string key) => Value;
+		public Task<byte[]?> GetAsync(string key, CancellationToken token = default) => Task.FromResult(Value);
+
+		public void Set(string key, byte[] value, DistributedCacheEntryOptions options)
+			=> (Value, Options) = (value, options);
+
+		public Task SetAsync(
+			string key, byte[] value, DistributedCacheEntryOptions options, CancellationToken token = default)
+		{
+			Set(key, value, options);
+			return Task.CompletedTask;
+		}
+
+		public void Refresh(string key) => throw new NotSupportedException();
+		public Task RefreshAsync(string key, CancellationToken token = default) => throw new NotSupportedException();
+		public void Remove(string key) => throw new NotSupportedException();
+		public Task RemoveAsync(string key, CancellationToken token = default) => throw new NotSupportedException();
+	}
+
+	[Fact]
+	public async Task TrySetIfAbsentAsync_NullCache_ThrowsArgumentNullException()
+	{
+		IDistributedCache? cache = null;
+
+		await Assert.ThrowsAsync<ArgumentNullException>(async () =>
+			await cache!.TrySetIfAbsentAsync(
+				"key", [1], new (), TestContext.Current.CancellationToken));
+	}
+
+	[Fact]
+	public async Task TrySetIfAbsentAsync_NullKey_ThrowsArgumentNullException()
+	{
+		var cache = CreateCache();
+
+		await Assert.ThrowsAsync<ArgumentNullException>(async () =>
+			await cache.TrySetIfAbsentAsync(
+				null!, [1], new (), TestContext.Current.CancellationToken));
+	}
+
+	[Fact]
 	public async Task TryAddAsync_NewKey_MarksAndReturnsTrue()
 	{
 		var cache = CreateCache();

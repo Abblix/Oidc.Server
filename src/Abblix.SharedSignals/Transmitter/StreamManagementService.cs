@@ -346,18 +346,9 @@ public sealed class StreamManagementService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // A Complex Subject "MUST contain at least one Simple Subject Member" (SSF 1.0 Section 3.3),
-        // and here that rule is not a formality: matching asks whether every member the stream
-        // named agrees with the event's, so a subject that named none agrees with every event.
-        // Added to a stream whose mode is None - the conservative default, chosen so that a
-        // misconfigured stream leaks nothing - one such request turns it into a subscription to
-        // everything. The shape is refused where it arrives, since nothing downstream can tell it
-        // from a deliberate partial match.
-        if (request.Subject is ComplexSubject { HasMembers: false })
+        if (RefusalOfSubject(request.Subject) is { } refusal)
         {
-            return ManagementResult<object>.BadRequest(
-                "A complex subject carries at least one member (SSF 1.0 Section 3.3); one with none "
-                + "would match every event on the stream.");
+            return refusal;
         }
 
         var subject = new StreamSubject(request.Subject, request.Verified ?? true);
@@ -405,6 +396,11 @@ public sealed class StreamManagementService(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (RefusalOfSubject(request.Subject) is { } refusal)
+        {
+            return refusal;
+        }
 
         var (written, missing) = await MutateAsync(
             receiverId,
@@ -806,6 +802,34 @@ public sealed class StreamManagementService(
         => ManagementResult<TBody>.Conflict(
             $"The stream '{streamId}' is being changed by someone else; nothing was written. Read "
             + "it again and repeat the call.");
+
+    /// <summary>
+    /// The refusal of a subject that is absent, that names no member, or that, once stored, could fail later changes
+    /// to the stream's subjects; null for one the stream can keep.
+    /// </summary>
+    /// <param name="subject">The subject a receiver asked to add or remove.</param>
+    private static ManagementResult<object>? RefusalOfSubject(SubjectIdentifier? subject)
+    {
+        if (subject is null)
+        {
+            return ManagementResult<object>.BadRequest(
+                "A request to add or remove a subject names one (SSF 1.0 Section 8.1.3).");
+        }
+
+        // An empty complex subject matches every other one, so one addition would subscribe a None-mode stream to all
+        // events with such a subject, and one removal would take them all from an All-mode stream.
+        if (subject is ComplexSubject { HasMembers: false })
+        {
+            return ManagementResult<object>.BadRequest(
+                "A complex subject carries at least one member (SSF 1.0 Section 3.3); one with none "
+                + "would match every other complex subject.");
+        }
+
+        return SubjectMatcher.CanCompare(subject)
+            ? null
+            : ManagementResult<object>.BadRequest(
+                "A member of the subject holds text that is not valid Unicode or a number out of range.");
+    }
 
     private static ManagementResult<TBody> NoSuchStream<TBody>(string streamId)
         => ManagementResult<TBody>.NotFound(

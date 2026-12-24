@@ -47,7 +47,7 @@ public partial class BackChannelAuthenticationTests
 
     [Theory]
     [InlineData(ClientSecurityProfile.None, BackchannelTokenDeliveryModes.Push, HttpStatusCode.OK)]
-    [InlineData(ClientSecurityProfile.Fapi2, BackchannelTokenDeliveryModes.Push, HttpStatusCode.BadRequest)]
+    [InlineData(ClientSecurityProfile.Fapi2, BackchannelTokenDeliveryModes.Push, HttpStatusCode.Unauthorized)]
     [InlineData(ClientSecurityProfile.Fapi2, BackchannelTokenDeliveryModes.Ping, HttpStatusCode.OK)]
     public async Task A_stored_client_starts_the_flow_in_a_mode_its_profile_admits(
         ClientSecurityProfile profile, string deliveryMode, HttpStatusCode expected)
@@ -81,7 +81,11 @@ public partial class BackChannelAuthenticationTests
         await clients.UpdateClientAsync(registered with { SecurityProfile = profileAtCompletion });
         await CompleteWithSessionAsync(host, authRequestId, ClockOf(host).GetUtcNow());
 
-        Assert.Equal(delivered ? 1 : 0, deliveries.Received.Count);
+        var payload = Assert.Single(deliveries.Received).Payload;
+        if (delivered)
+            Assert.NotNull(payload[ResponseParameters.AccessToken]);
+        else
+            AssertRefused(payload, authRequestId, ErrorCodes.TransactionFailed);
         await AssertTheRequestIsGoneAsync(host, authRequestId);
     }
 
@@ -118,7 +122,11 @@ public partial class BackChannelAuthenticationTests
 
         await CompleteWithSessionAsync(host, authRequestId, now);
 
-        Assert.Equal(delivered ? 1 : 0, deliveries.Received.Count);
+        var payload = Assert.Single(deliveries.Received).Payload;
+        if (delivered)
+            Assert.NotNull(payload[ResponseParameters.AccessToken]);
+        else
+            AssertRefused(payload, authRequestId, ErrorCodes.TransactionFailed);
         await AssertTheRequestIsGoneAsync(host, authRequestId);
     }
 

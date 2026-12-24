@@ -16,6 +16,16 @@ namespace Abblix.Oidc.Server.Features.Consents;
 /// and managing user consent decisions related to authorization requests. It ensures that the application adheres
 /// to user preferences and legal requirements concerning data access and processing.
 /// </summary>
+/// <remarks>
+/// What the provider grants must stay within what the request asked for, and the two halves of that are kept in
+/// different places. The server refuses on its own a granted scope, resource or <c>authorization_details</c>
+/// type the request did not carry. Whether a granted entry stays within the requested ones of its type - an
+/// amount no higher, the same account - only the type's <c>IAuthorizationDetailValidator</c> can tell, and the
+/// server asks it with the requested entries in hand; a type registered without that comparison applies only
+/// the rules it applies to a request, so a provider that copies a consent form's answer back must compare it
+/// itself or register a validator that does. A provider that gives no <c>authorization_details</c> list grants
+/// the requested entries as it leaves them, and entries it edited in place are held to the request the same way.
+/// </remarks>
 public interface IUserConsentsProvider
 {
     /// <summary>

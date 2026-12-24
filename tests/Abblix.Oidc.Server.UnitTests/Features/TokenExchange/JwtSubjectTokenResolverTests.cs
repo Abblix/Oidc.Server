@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.TokenExchange;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Microsoft.Extensions.Time.Testing;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Moq;
 using Xunit;
 
@@ -28,6 +29,9 @@ namespace Abblix.Oidc.Server.UnitTests.Features.TokenExchange;
 public class JwtSubjectTokenResolverTests
 {
     private const string TokenWire = "header.payload.signature";
+    private const string SessionId = "session-1";
+
+    private static readonly ClientInfo Requester = new("requester");
 
     // RFC 8693 subject tokens are not minted for this AS, so the resolver must validate them with
     // the audience constraint dropped and the expiry required. Strict mocks assert
@@ -35,7 +39,7 @@ public class JwtSubjectTokenResolverTests
     private const ValidationOptions SubjectTokenValidation =
         (ValidationOptions.Default & ~ValidationOptions.RequireValidAudience) | ValidationOptions.RequireExpirationTime;
 
-    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = new(MockBehavior.Strict);
+    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = HostJwtValidator.Create();
     private readonly Mock<IClientInfoProvider> _clientInfoProvider = new(MockBehavior.Strict);
     private readonly FakeTimeProvider _timeProvider = new();
     private readonly JwtSubjectTokenResolver _resolver;
@@ -43,11 +47,10 @@ public class JwtSubjectTokenResolverTests
     public JwtSubjectTokenResolverTests()
     {
         // These tests cover public/plain subject tokens, whose client either is unnamed or is not pairwise, so the
-        // resolver never opens 'sub'. Returning no client from the lookup drives that pass-through path (a converter
-        // with no pairwise settings would pass through anyway), keeping these tests decoupled from licensing.
+        // resolver never opens 'sub'.
         _clientInfoProvider
-            .Setup(p => p.TryFindClientAsync(It.IsAny<string>()))
-            .ReturnsAsync((ClientInfo?)null);
+            .Setup(p => p.TryFindClientAsync("client-A"))
+            .ReturnsAsync(new ClientInfo("client-A"));
 
         _resolver = new JwtSubjectTokenResolver(
             _jwtValidator.Object, new SubjectTypeConverter(), _clientInfoProvider.Object);
@@ -92,6 +95,53 @@ public class JwtSubjectTokenResolverTests
         Assert.NotSame(jwt.Payload.Json[IanaClaimTypes.AuthorizationDetails], ctx.AuthorizationDetails);
     }
 
+    [Theory]
+    [InlineData("the-family")]
+    [InlineData(null)]
+    public async Task WhatTheTokenTellsOfItsGrantAndSignIn_ReachesTheContext(string? grantId)
+    {
+        var jwt = NewJwt(subject: "user-1", issuer: null);
+        var signedInAt = _timeProvider.GetUtcNow().AddHours(-2);
+        jwt.Payload.GrantId = grantId;
+        jwt.Payload.AuthenticationTime = signedInAt;
+        jwt.Payload.AuthContextClassRef = "urn:example:acr";
+        jwt.Payload.AuthenticationMethodReferences = ["pwd", "otp"];
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation))
+            .ReturnsAsync(jwt);
+
+        var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.True(result.TryGetSuccess(out var ctx));
+        Assert.Equal(grantId, ctx.GrantId);
+        Assert.Equal(jwt.Payload.ExpiresAt, ctx.ExpiresAt);
+        Assert.Equal(SessionId, ctx.SessionId);
+        Assert.Equal(signedInAt, ctx.AuthenticationTime);
+        Assert.Equal("urn:example:acr", ctx.AuthContextClassRef);
+        Assert.Equal(["pwd", "otp"], ctx.AuthenticationMethodReferences!);
+    }
+
+    [Fact]
+    public async Task ATokenStatingNoAuthenticationTime_IsRefused()
+    {
+        var jwt = NewJwt(subject: "user-1", issuer: null);
+        jwt.Payload.AuthenticationTime = null;
+
+        await AssertRefusedAsync(jwt);
+    }
+
+    private async Task AssertRefusedAsync(JsonWebToken jwt)
+    {
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation))
+            .ReturnsAsync(jwt);
+
+        var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+    }
+
     [Fact]
     public async Task JwtValidationFailure_Rejected()
     {
@@ -104,6 +154,47 @@ public class JwtSubjectTokenResolverTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
         Assert.Contains("invalid", error.ErrorDescription, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static TheoryData<string, TokenTypePolicy> TypesUnderEachUri => new()
+    {
+        { TokenExchangeTokenTypes.AccessToken, TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken) },
+        { TokenExchangeTokenTypes.IdToken, JwtTypes.IdTokens },
+        {
+            TokenExchangeTokenTypes.Jwt,
+            TokenTypePolicy.OrUntyped(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.Jwt)
+        },
+        {
+            "urn:example:token-type:partner",
+            TokenTypePolicy.OrUntyped(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.Jwt)
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(TypesUnderEachUri))]
+    public async Task ATokenOfAnotherType_IsRejected(string tokenType, TokenTypePolicy accepted)
+    {
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, TokenTypesArg.Is(accepted), SubjectTokenValidation))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidTokenType, "another type"));
+
+        var result = await _resolver.ResolveAsync(Requester, TokenWire, tokenType, CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        _jwtValidator.Verify(
+            v => v.ValidateAsync(TokenWire, TokenTypesArg.Is(accepted), SubjectTokenValidation), Times.Once);
+    }
+
+    [Fact]
+    public async Task AUriThisResolverDoesNotServe_IsRefused()
+    {
+        var result = await _resolver.ResolveAsync(
+            Requester, TokenWire, TokenExchangeTokenTypes.RefreshToken, CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        _jwtValidator.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -189,13 +280,56 @@ public class JwtSubjectTokenResolverTests
         Assert.Null(ctx.OriginalClientId);
     }
 
+    // Only that client's sector opens a pairwise identifier
+    [Fact]
+    public async Task ATokenNamingAClientNoLongerKnown_IsRefused()
+    {
+        var jwt = NewJwt(subject: "pseudonym-of-client-gone", issuer: null);
+        jwt.Payload.ClientId = "client-gone";
+        _clientInfoProvider.Setup(p => p.TryFindClientAsync("client-gone")).ReturnsAsync((ClientInfo?)null);
+        _jwtValidator.Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation)).ReturnsAsync(jwt);
+
+        var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+    }
+
+    /// <summary>
+    /// Every token this server issues for a session names it, the ID token of a client that does not use the session
+    /// at logout excepted. A token naming none could not be refused by a revocation of its session, so it is not
+    /// exchanged.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task ATokenNamingNoSession_IsRefused(string? sessionId)
+    {
+        var jwt = NewJwt(subject: "user-1", issuer: null, audiences: ["client-A"]);
+        jwt.Payload.SessionId = sessionId;
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation))
+            .ReturnsAsync(jwt);
+
+        var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+    }
+
     private JsonWebToken NewJwt(string? subject, string? issuer, string[]? audiences = null)
     {
         var now = _timeProvider.GetUtcNow();
         var jwt = new JsonWebToken
         {
             Header = { Algorithm = SigningAlgorithms.RS256 },
-            Payload = { IssuedAt = now, ExpiresAt = now.AddHours(1) },
+            Payload =
+            {
+                IssuedAt = now,
+                ExpiresAt = now.AddHours(1),
+                SessionId = SessionId,
+                AuthenticationTime = now,
+            },
         };
         if (issuer is not null) jwt.Payload.Issuer = issuer;
         if (subject is not null) jwt.Payload.Subject = subject;
@@ -204,17 +338,17 @@ public class JwtSubjectTokenResolverTests
     }
 
     /// <summary>
-    /// The resolver reads access tokens, ID tokens and other JWTs, and reports an untyped one as the generic JWT.
+    /// The resolver reads access tokens and ID tokens, and reports an untyped one as the generic JWT.
     /// </summary>
     [Theory]
     [InlineData(null, JsonWebTokenTypes.Jwt)]
     [InlineData(JsonWebTokenTypes.Jwt, JsonWebTokenTypes.Jwt)]
     [InlineData(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.AccessToken)]
-    [InlineData("custom+jwt", "custom+jwt")]
+    [InlineData("custom+jwt", null)]
     [InlineData(JwtTypes.RefreshToken, null)]
     [InlineData(JwtTypes.RegistrationAccessToken, null)]
     [InlineData(JwtTypes.InitialAccessToken, null)]
-    [InlineData("id_token+jwt", "id_token+jwt")]
+    [InlineData("id_token+jwt", null)]
     [InlineData("refresh+jwt", null)]
     [InlineData("registration+jwt", null)]
     [InlineData("initial_access+jwt", null)]

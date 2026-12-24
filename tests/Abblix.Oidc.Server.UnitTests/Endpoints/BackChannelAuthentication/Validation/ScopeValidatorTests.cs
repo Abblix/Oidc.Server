@@ -37,7 +37,8 @@ public class ScopeValidatorTests
     private BackChannelAuthenticationValidationContext CreateContext(
         string[]? scopes = null,
         bool offlineAccessAllowed = false,
-        ResourceDefinition[]? resources = null)
+        ResourceDefinition[]? resources = null,
+        string[]? allowedGrantTypes = null)
     {
         var request = new BackChannelAuthenticationRequest
         {
@@ -50,7 +51,8 @@ public class ScopeValidatorTests
         {
             ClientInfo = new ClientInfo("test-client")
             {
-                OfflineAccessAllowed = offlineAccessAllowed
+                OfflineAccessAllowed = offlineAccessAllowed,
+                AllowedGrantTypes = allowedGrantTypes ?? [GrantTypes.Ciba, GrantTypes.RefreshToken],
             },
             Resources = resources!
         };
@@ -329,6 +331,35 @@ public class ScopeValidatorTests
         // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidScope, result.Error);
+    }
+
+    // offline_access is ignored for a client that may not receive the refresh token it asks for, by refresh or
+    // token exchange grant, so the end user is not asked for it and the grant does not carry it.
+    [Theory]
+    [InlineData(new[] { GrantTypes.Ciba }, true, false)]
+    [InlineData(new[] { GrantTypes.Ciba }, false, false)]
+    [InlineData(new[] { GrantTypes.Ciba, GrantTypes.RefreshToken }, true, true)]
+    [InlineData(new[] { GrantTypes.Ciba, GrantTypes.TokenExchange }, true, true)]
+    public async Task OfflineAccess_IsReceivedOnlyByAClientThatMayReceiveARefreshToken(
+        string[] allowedGrantTypes, bool offlineAccessAllowed, bool received)
+    {
+        _scopeManager
+            .Setup(sm => sm.TryGet(It.IsAny<string>(), out It.Ref<ScopeDefinition?>.IsAny))
+            .Returns(new TryGetCallback((string s, out ScopeDefinition? def) =>
+            {
+                def = new ScopeDefinition(s, Array.Empty<string>());
+                return true;
+            }));
+        var context = CreateContext(
+            scopes: [TestConstants.DefaultScope, Scopes.OfflineAccess],
+            offlineAccessAllowed: offlineAccessAllowed,
+            allowedGrantTypes: allowedGrantTypes);
+
+        var result = await _validator.ValidateAsync(context);
+
+        Assert.Null(result);
+        Assert.Equal(received, Array.Exists(context.Scope, scope => scope.Scope == Scopes.OfflineAccess));
+        Assert.Contains(context.Scope, scope => scope.Scope == TestConstants.DefaultScope);
     }
 
     /// <summary>

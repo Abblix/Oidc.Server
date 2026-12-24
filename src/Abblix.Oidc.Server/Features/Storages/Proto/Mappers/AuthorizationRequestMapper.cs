@@ -45,6 +45,9 @@ internal static class AuthorizationRequestMapper
         if (source.AuthorizationDetails is { Count: > 0 } authorizationDetails)
             proto.AuthorizationDetailsJson = authorizationDetails.ToJsonString();
 
+        foreach (var (prompt, sentAt) in source.Prompted ?? new Dictionary<string, DateTimeOffset>())
+            proto.Prompted.Add(prompt, sentAt.ToTimestamp());
+
         return proto;
     }
 
@@ -54,7 +57,7 @@ internal static class AuthorizationRequestMapper
     private static void CopyOptionalScalars(Model.AuthorizationRequest source, AuthorizationRequest proto)
     {
         if (source.ClientId != null) proto.ClientId = source.ClientId;
-        if (source.RedirectUri != null) proto.RedirectUri = source.RedirectUri.ToString();
+        if (source.RedirectUri != null) proto.RedirectUri = source.RedirectUri.OriginalString;
         if (source.State != null) proto.State = source.State;
         if (source.ResponseMode != null) proto.ResponseMode = source.ResponseMode;
         if (source.Nonce != null) proto.Nonce = source.Nonce;
@@ -65,8 +68,9 @@ internal static class AuthorizationRequestMapper
         if (source.CodeChallenge != null) proto.CodeChallenge = source.CodeChallenge;
         if (source.CodeChallengeMethod != null) proto.CodeChallengeMethod = source.CodeChallengeMethod;
         if (source.Request != null) proto.Request = source.Request;
-        if (source.RequestUri != null) proto.RequestUri = source.RequestUri.ToString();
+        if (source.RequestUri != null) proto.RequestUri = source.RequestUri.OriginalString;
         if (source.ProofKeyThumbprint != null) proto.ProofKeyThumbprint = source.ProofKeyThumbprint;
+        if (source.OriginRequestUri != null) proto.OriginRequestUri = source.OriginRequestUri.OriginalString;
     }
 
     /// <summary>
@@ -101,6 +105,10 @@ internal static class AuthorizationRequestMapper
             AuthorizationDetails = source.HasAuthorizationDetailsJson
                 ? JsonNode.Parse(source.AuthorizationDetailsJson) as JsonArray
                 : null,
+            Prompted = source.Prompted.Count > 0
+                ? source.Prompted.ToDictionary(entry => entry.Key, entry => entry.Value.ToDateTimeOffset())
+                : null,
+            OriginRequestUri = ProtoMapper.GetUri(source.OriginRequestUri, source.HasOriginRequestUri),
         };
     }
 }

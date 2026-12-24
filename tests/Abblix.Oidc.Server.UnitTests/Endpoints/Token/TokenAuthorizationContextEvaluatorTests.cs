@@ -9,6 +9,7 @@
 using System;
 using System.Buffers.Text;
 using System.Globalization;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Abblix.Oidc.Server.Common;
@@ -46,7 +47,8 @@ public class TokenAuthorizationContextEvaluatorTests
         // to the original certificate - the binding must not be wiped to null.
         var request = CreateRefreshRequest(
             boundThumbprint: OriginalThumbprint,
-            clientCertificate: null);
+            clientCertificate: null,
+            authMethod: ClientAuthenticationMethods.None);
 
         var result = Evaluator.EvaluateAuthorizationContext(request);
 
@@ -61,11 +63,32 @@ public class TokenAuthorizationContextEvaluatorTests
         using var rotatedCertificate = CreateCertificate();
         var request = CreateRefreshRequest(
             boundThumbprint: OriginalThumbprint,
-            clientCertificate: rotatedCertificate);
+            clientCertificate: rotatedCertificate,
+            authMethod: ClientAuthenticationMethods.None);
 
         var result = Evaluator.EvaluateAuthorizationContext(request);
 
         Assert.Equal(OriginalThumbprint, result.CertificateSha256Thumbprint);
+    }
+
+    // RFC 8705 section 7.1: a refresh token of a client using mutual TLS is bound by way of the client ID, while a
+    // token exchange carries the binding of the token exchanged.
+    [Theory]
+    [InlineData(GrantTypes.TokenExchange, true)]
+    [InlineData(GrantTypes.RefreshToken, false)]
+    public void BoundGrantOfAMutualTlsClient_KeepsItsCertificateOnlyInATokenExchange(string grantType, bool kept)
+    {
+        using var certificate = CreateCertificate();
+        var request = CreateRefreshRequest(
+            boundThumbprint: OriginalThumbprint,
+            clientCertificate: certificate,
+            grantType: grantType);
+
+        var result = Evaluator.EvaluateAuthorizationContext(request);
+
+        Assert.Equal(
+            kept ? OriginalThumbprint : Base64Url.EncodeToString(SHA256.HashData(certificate.RawData)),
+            result.CertificateSha256Thumbprint);
     }
 
     [Fact]
@@ -125,6 +148,32 @@ public class TokenAuthorizationContextEvaluatorTests
         var result = Evaluator.EvaluateAuthorizationContext(request);
 
         Assert.Equal([a], result.Resources!);
+    }
+
+    /// <summary>
+    /// The scopes the request was accepted with narrow the grant's, whatever the client named beside them; a request
+    /// accepted with none keeps them all.
+    /// </summary>
+    [Theory]
+    [InlineData("openid orders.read", "openid orders.read")]
+    [InlineData("orders.read", "orders.read")]
+    [InlineData("", "openid profile orders.read")]
+    public void AcceptedScope_NarrowsTheGrantByName(string accepted, string expected)
+    {
+        var fixedTime = DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture);
+        var grant = new AuthorizedGrant(
+            new AuthSession("user-123", "session-456", fixedTime, "local"),
+            new AuthorizationContext("test-client", ["openid", "profile", "orders.read"], null));
+        var request = new ValidTokenRequest(
+            new TokenRequest { GrantType = GrantTypes.RefreshToken, Scope = ["openid", "profile", "orders.read"] },
+            grant,
+            new ClientInfo("test-client"),
+            [.. accepted.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(scope => new ScopeDefinition(scope))],
+            []);
+
+        var result = Evaluator.EvaluateAuthorizationContext(request);
+
+        Assert.Equal(expected.Split(' '), result.Scope);
     }
 
     private static ValidTokenRequest CreateResourceRequest(Uri[]? grantResources, Uri[] requestedResources)
@@ -194,7 +243,8 @@ public class TokenAuthorizationContextEvaluatorTests
         string? boundThumbprint,
         X509Certificate2? clientCertificate,
         string authMethod = ClientAuthenticationMethods.TlsClientAuth,
-        bool certificateBoundAccessTokens = false)
+        bool certificateBoundAccessTokens = false,
+        string grantType = GrantTypes.RefreshToken)
     {
         var fixedTime = DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture);
         var session = new AuthSession("user-123", "session-456", fixedTime, "local");
@@ -210,7 +260,7 @@ public class TokenAuthorizationContextEvaluatorTests
         };
 
         return new ValidTokenRequest(
-            new TokenRequest(),
+            new TokenRequest { GrantType = grantType },
             grant,
             clientInfo,
             [],

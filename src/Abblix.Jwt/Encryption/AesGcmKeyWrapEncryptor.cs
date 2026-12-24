@@ -45,6 +45,11 @@ internal sealed class AesGcmKeyWrapEncryptor(string algorithm) : IKeyManagementA
 		_ => throw new ArgumentException($"Unsupported AES-GCM Key Wrap algorithm: {algorithm}", nameof(algorithm))
 	};
 
+	/// <inheritdoc />
+	/// <remarks>RFC 7518 section 4.7: the key is of exactly the size the algorithm names. A key whose bytes a custodian
+	/// holds carries none here, and the custodian carries the algorithm out with them.</remarks>
+	public bool Accepts(OctetJsonWebKey key) => key.KeyValue is not { } keyValue || keyValue.Length == _keySize;
+
 	// Per RFC 7518 Section 4.7.1.1: IV is 96 bits (12 bytes)
 	private const int IvSize = 12;
 

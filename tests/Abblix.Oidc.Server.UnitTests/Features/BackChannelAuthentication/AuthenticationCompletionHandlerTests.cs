@@ -7,13 +7,17 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
+using RequestedClaimDetails = Abblix.Oidc.Server.Model.RequestedClaimDetails;
+using RequestedClaims = Abblix.Oidc.Server.Model.RequestedClaims;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication;
@@ -22,12 +26,18 @@ using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
+using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Xunit;
+using BackChannelAuthenticationRequest = Abblix.Oidc.Server.Features.BackChannelAuthentication.BackChannelAuthenticationRequest;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 
@@ -35,9 +45,10 @@ namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 /// Unit tests for <see cref="AuthenticationCompletionHandler"/> verifying the coordination
 /// between storage updates and ping mode notifications in CIBA flows.
 /// </summary>
-public class AuthenticationCompletionHandlerTests
+public partial class AuthenticationCompletionHandlerTests
 {
     private const string AuthReqId = "auth_req_abc123";
+    private const string EncodedAccessToken = "access_token_jwt";
     private const string ClientId = "ciba_client_123";
     private const string UserId = "user_456";
     private const string NotificationToken = "bearer_token_xyz";
@@ -78,7 +89,7 @@ public class AuthenticationCompletionHandlerTests
             new AuthorizedGrant(
                 new AuthSession(UserId, "stored_session", DateTimeOffset.UnixEpoch, "test"),
                 new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
-            DateTimeOffset.UnixEpoch.AddHours(1))
+            StillPendingUntil)
         {
             Status = present,
         };
@@ -86,18 +97,37 @@ public class AuthenticationCompletionHandlerTests
         _storage.Setup(s => s.TryGetAsync(It.IsAny<string>())).ReturnsAsync(stored);
     }
 
+    private static readonly DateTimeOffset ApprovedAt = new(2024, 1, 15, 11, 30, 0, TimeSpan.Zero);
+
+    // Later than both clocks the handlers here read: ApprovedAt and the system one.
+    private static DateTimeOffset StillPendingUntil => TimeProvider.System.GetUtcNow().AddHours(1);
+
     private PollModeCompletionHandler CreatePollModeHandler() =>
-        new(Mock.Of<ILogger<PollModeCompletionHandler>>(), _storage.Object, PublicSubjects(), null);
+        new(Mock.Of<ILogger<PollModeCompletionHandler>>(), _storage.Object, PublicSubjects(), null,
+            clock: new FakeTimeProvider(ApprovedAt));
 
     private PingModeCompletionHandler CreatePingModeHandler() =>
         new(Mock.Of<ILogger<PingModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
-            _notificationService.Object);
+            _notificationService.Object, clock: new FakeTimeProvider(ApprovedAt));
 
     private PushModeCompletionHandler CreatePushModeHandler(
-        StubAuthorizationDetailsPolicy? policy = null) =>
-        new(Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
+        StubAuthorizationDetailsPolicy? policy = null,
+        ILogger<PushModeCompletionHandler>? logger = null,
+        IRevocationCutoffChecker? cutoffs = null,
+        ClientSecurityProfile defaultProfile = ClientSecurityProfile.None) =>
+        new(logger ?? Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
             _notificationService.Object, _tokenRequestProcessor.Object,
-            policy ?? StubAuthorizationDetailsPolicy.Accepting);
+            policy ?? StubAuthorizationDetailsPolicy.Accepting,
+            cutoffs ?? Cutoffs(sessionRefused: false),
+            Options.Create(new OidcOptions { DefaultSecurityProfile = defaultProfile }),
+            clock: new FakeTimeProvider(ApprovedAt));
+
+    private static IRevocationCutoffChecker Cutoffs(bool sessionRefused)
+    {
+        var cutoffs = new Mock<IRevocationCutoffChecker>(MockBehavior.Strict);
+        cutoffs.Setup(c => c.IsSessionRefusedAsync(It.IsAny<AuthSession>())).ReturnsAsync(sessionRefused);
+        return cutoffs.Object;
+    }
 
     /// <summary>
     /// A converter for a public client, where what the client sees is the session's own subject.
@@ -131,6 +161,7 @@ public class AuthenticationCompletionHandlerTests
             ClientNotificationEndpoint = _notificationEndpoint,
             ClientNotificationToken = NotificationToken,
         };
+        StoredRecordIs(request);
 
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -319,6 +350,7 @@ public class AuthenticationCompletionHandlerTests
             ClientNotificationEndpoint = _notificationEndpoint,
             ClientNotificationToken = NotificationToken,
         };
+        StoredRecordIs(request);
 
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -342,6 +374,34 @@ public class AuthenticationCompletionHandlerTests
             Times.Once);
     }
 
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushMode_WithoutAToken_RecordsTheEndpointOnOneLine()
+    {
+        var authSession = new AuthSession(UserId, "session_123", DateTimeOffset.UtcNow, "backchannel");
+        var context = new AuthorizationContext(ClientId, [Scopes.OpenId], null);
+        var request = new BackChannelAuthenticationRequest(new AuthorizedGrant(authSession, context), DateTimeOffset.UtcNow.AddMinutes(5))
+        {
+            Status = BackChannelAuthenticationStatus.Pending,
+            ClientNotificationEndpoint = new Uri($"{_notificationEndpoint}?\r\nsecond line"),
+        };
+        StoredRecordIs(request);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        var loggers = new RecordingLoggerFactory();
+
+        await CreatePushModeHandler(logger: loggers.CreateLogger<PushModeCompletionHandler>())
+            .CompleteAuthenticationAsync(
+                AuthReqId,
+                request,
+                new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push },
+                _expiresIn);
+
+        var record = Assert.Single(
+            loggers.Entries,
+            entry => entry.EventId.Id == LogEvents.Device.AuthenticationCompletionHandler.MissingNotificationConfig);
+        Assert.Contains("second line", record.Message);
+        Assert.DoesNotContain(record.Message, char.IsControl);
+    }
+
     /// <summary>
     /// Verifies that in push mode, tokens are generated, delivered to the client,
     /// and the request is removed from storage.
@@ -358,6 +418,7 @@ public class AuthenticationCompletionHandlerTests
             ClientNotificationEndpoint = _notificationEndpoint,
             ClientNotificationToken = NotificationToken,
         };
+        StoredRecordIs(request);
 
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -366,10 +427,10 @@ public class AuthenticationCompletionHandlerTests
 
         var jwt = new Jwt.JsonWebToken();
         var tokenIssued = new TokenIssued(
-            new EncodedJsonWebToken(jwt, "access_token_jwt"),
+            new EncodedJsonWebToken(jwt, EncodedAccessToken),
             TokenTypes.Bearer,
             TimeSpan.FromHours(1),
-            new Uri("urn:ietf:params:oauth:token-type:access_token"));
+            TokenTypeIdentifiers.AccessToken);
 
         _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
             .ReturnsAsync(Result<TokenIssued, OidcError>.Success(tokenIssued));
@@ -381,10 +442,8 @@ public class AuthenticationCompletionHandlerTests
                 BackchannelTokenDeliveryModes.Push))
             .ReturnsAsync(true);
 
-        _storage.Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn)).Returns(Task.CompletedTask);
-
         _storage.Setup(s => s.TryRemoveAsync(AuthReqId))
-            .ReturnsAsync((BackChannelAuthenticationRequest?)null);
+            .ReturnsAsync(request);
 
         var handler = CreatePushModeHandler();
 
@@ -397,56 +456,23 @@ public class AuthenticationCompletionHandlerTests
             s => s.SendAsync(_notificationEndpoint, NotificationToken, It.IsAny<IBackChannelNotificationRequest>(), BackchannelTokenDeliveryModes.Push),
             Times.Once);
 
-        // Written before the mint and removed after the delivery. The write is a round trip this path
-        // does not need, and it is what the failing path depends on - the two cannot be told apart until
-        // the delivery has already been attempted.
-        _storage.Verify(s => s.UpdateAsync(AuthReqId, request, _expiresIn), Times.Once);
         _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
     }
 
-    /// <summary>
-    /// Verifies that when push delivery fails, the record is left in storage rather than removed - and
-    /// that what is left reads Authenticated, so a LATER completion of the same request is refused - the
-    /// guard reads the STORED status, not the caller's copy.
-    /// </summary>
-    /// <remarks>
-    /// It is the whole record, written the way poll and ping write theirs: the storage serializes the
-    /// object it is handed, so the grant the host completed with goes down with the status. What stops a
-    /// second completion is not anything the record omits - it is the base handler reading this status
-    /// back out of storage and refusing everything that is not Pending.
-    ///
-    /// Nor does keeping it save any tokens: the ones just minted are dropped with the lambda that made
-    /// them, and nothing retries. It is kept so a host can see the request existed.
-    /// </remarks>
+    // Nothing retries a failed push delivery; the first completion took the request, which refuses a second one.
     [Fact]
-    public async Task CompleteAuthenticationAsync_PushMode_DeliveryFails_RetainsRequest()
+    public async Task CompleteAuthenticationAsync_PushMode_DeliveryFails_LeavesNothingToCompleteAgain()
     {
-        // Arrange
-        var fixedTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        var authSession = new AuthSession(UserId, "session_123", fixedTime, "backchannel");
-        var context = new AuthorizationContext(ClientId, [Scopes.OpenId], null);
-        var request = new BackChannelAuthenticationRequest(new AuthorizedGrant(authSession, context), fixedTime.AddMinutes(5))
-        {
-            Status = BackChannelAuthenticationStatus.Pending,
-            ClientNotificationEndpoint = _notificationEndpoint,
-            ClientNotificationToken = NotificationToken,
-        };
-
-        var clientInfo = new ClientInfo(ClientId)
-        {
-            BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push,
-        };
-
-        var jwt = new Jwt.JsonWebToken();
-        var tokenIssued = new TokenIssued(
-            new EncodedJsonWebToken(jwt, "access_token_jwt"),
-            TokenTypes.Bearer,
-            TimeSpan.FromHours(1),
-            new Uri("urn:ietf:params:oauth:token-type:access_token"));
+        var request = CreateRequest(UserId, null);
+        request.ClientNotificationEndpoint = _notificationEndpoint;
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
 
         _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
-            .ReturnsAsync(Result<TokenIssued, OidcError>.Success(tokenIssued));
-
+            .ReturnsAsync((Result<TokenIssued, OidcError>)new TokenIssued(
+                new EncodedJsonWebToken(new Jwt.JsonWebToken(), EncodedAccessToken),
+                TokenTypes.Bearer,
+                TimeSpan.FromHours(1),
+                TokenTypeIdentifiers.AccessToken));
         _notificationService.Setup(s => s.SendAsync(
                 _notificationEndpoint,
                 NotificationToken,
@@ -454,51 +480,32 @@ public class AuthenticationCompletionHandlerTests
                 BackchannelTokenDeliveryModes.Push))
             .ReturnsAsync(false);
 
-        // What the store was HANDED, read at the moment of the call. Moq matches the argument by
-        // reference, so reading request.Status afterwards reports where the field ended up rather than
-        // what was persisted. The mutation this capture catches is hoisting the BASE handler's status
-        // assignment past HandleDeliveryAsync, which turns this row red on statusAtWrite - measured.
-        // Moving push's own write later cannot produce a Pending record at all: the assignment has
-        // already run by the time the base handler calls into delivery.
-        BackChannelAuthenticationStatus? statusAtWrite = null;
-        _storage.Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn))
-            .Callback(() => statusAtWrite = request.Status)
-            .Returns(Task.CompletedTask);
-
         var handler = CreatePushModeHandler();
+        await handler.CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn);
 
-        // Act
-        await handler.CompleteAuthenticationAsync(AuthReqId, request, clientInfo, _expiresIn);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(
+            s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>()),
+            Times.Never);
 
-        // Assert
-        _notificationService.Verify(
-            s => s.SendAsync(_notificationEndpoint, NotificationToken, It.IsAny<IBackChannelNotificationRequest>(), BackchannelTokenDeliveryModes.Push),
-            Times.Once);
-        _storage.Verify(s => s.TryRemoveAsync(It.IsAny<string>()), Times.Never);
-
-        // The record survives, and it survives Authenticated. Both halves matter: the first is what lets
-        // a host see the request existed, the second is what stops the same host completing it again.
-        _storage.Verify(s => s.UpdateAsync(AuthReqId, request, _expiresIn), Times.Once);
-        Assert.Equal(BackChannelAuthenticationStatus.Authenticated, statusAtWrite);
+        StoredRecordReads(null);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => handler.CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn));
     }
 
-    /// <summary>
-    /// Verifies that when token generation fails in push mode, the request is REMOVED and no delivery is
-    /// attempted. Not marked denied: a push client never polls, so a status it will never read is an
-    /// orphan waiting out its expiry.
-    /// </summary>
+    // Removed, not denied: a push client never polls, so a status it cannot read would sit until expiry.
     [Fact]
-    public async Task CompleteAuthenticationAsync_PushMode_TokenGenerationFails_RemovesRequest()
+    public async Task CompleteAuthenticationAsync_PushMode_TokenGenerationFails_RemovesRequestAndSendsTransactionFailed()
     {
-        // Arrange
-        var authSession = new AuthSession(UserId, "session_123", DateTimeOffset.UtcNow, "backchannel");
+        var authSession = new AuthSession(UserId, "session_123", TimeProvider.System.GetUtcNow(), "backchannel");
         var context = new AuthorizationContext(ClientId, [Scopes.OpenId], null);
-        var request = new BackChannelAuthenticationRequest(new AuthorizedGrant(authSession, context), DateTimeOffset.UtcNow.AddMinutes(5))
+        var request = new BackChannelAuthenticationRequest(new AuthorizedGrant(authSession, context), TimeProvider.System.GetUtcNow().AddMinutes(5))
         {
             Status = BackChannelAuthenticationStatus.Pending,
             ClientNotificationEndpoint = _notificationEndpoint,
             ClientNotificationToken = NotificationToken,
         };
+        StoredRecordIs(request);
 
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -508,25 +515,101 @@ public class AuthenticationCompletionHandlerTests
         var error = new OidcError(ErrorCodes.InvalidRequest, "Token generation failed");
 
         _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
-            .ReturnsAsync(Result<TokenIssued, OidcError>.Failure(error));
+            .ReturnsAsync((Result<TokenIssued, OidcError>)(error));
 
         _storage.Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn)).Returns(Task.CompletedTask);
 
-        _storage.Setup(s => s.TryRemoveAsync(AuthReqId))
-            .ReturnsAsync((BackChannelAuthenticationRequest?)null);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        NotificationsAreAccepted();
 
         var handler = CreatePushModeHandler();
 
-        // Act
         await handler.CompleteAuthenticationAsync(AuthReqId, request, clientInfo, _expiresIn);
 
-        // Assert
         _tokenRequestProcessor.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Once);
-        _notificationService.Verify(
-            s => s.SendAsync(It.IsAny<Uri>(), It.IsAny<string>(), It.IsAny<IBackChannelNotificationRequest>(), It.IsAny<string>()),
-            Times.Never);
+        VerifyPushErrorSent(ErrorCodes.TransactionFailed);
         _storage.Verify(
             s => s.TryRemoveAsync(AuthReqId),
+            Times.Once);
+    }
+
+    // A refusal by the client's formatter is already logged at its level; any other failure is logged nowhere else.
+    [Theory]
+    [InlineData(ClientJwtRefusalCause.NoSigningKey, LogLevel.Information)]
+    [InlineData(ClientJwtRefusalCause.NoClientEncryptionKey, LogLevel.Information)]
+    [InlineData(null, LogLevel.Error)]
+    public async Task CompleteAuthenticationAsync_PushMode_TokensNotIssued_AreRecordedWithTheRequest(
+        ClientJwtRefusalCause? cause, LogLevel expected)
+    {
+        var authSession = new AuthSession(UserId, "session_123", DateTimeOffset.UtcNow, "backchannel");
+        var context = new AuthorizationContext(ClientId, [Scopes.OpenId], null);
+        var request = new BackChannelAuthenticationRequest(new AuthorizedGrant(authSession, context), DateTimeOffset.UtcNow.AddMinutes(5))
+        {
+            Status = BackChannelAuthenticationStatus.Pending,
+            ClientNotificationEndpoint = _notificationEndpoint,
+            ClientNotificationToken = NotificationToken,
+        };
+        var clientInfo = new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push };
+        var error = cause is { } named
+            ? new ClientJwtRefusal(named, "cannot be signed")
+            : new OidcError(ErrorCodes.InvalidRequest, "Token generation failed");
+        _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
+            .ReturnsAsync(Result<TokenIssued, OidcError>.Failure(error));
+        StoredRecordIs(request);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        NotificationsAreAccepted();
+        var loggers = new RecordingLoggerFactory();
+
+        await CreatePushModeHandler(logger: loggers.CreateLogger<PushModeCompletionHandler>())
+            .CompleteAuthenticationAsync(AuthReqId, request, clientInfo, _expiresIn);
+
+        var entry = Assert.Single(
+            loggers.Entries,
+            entry => entry.EventId.Id == LogEvents.Device.PushModeCompletionHandler.TokenGenerationFailed);
+        Assert.Equal(expected, entry.Level);
+    }
+
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushMode_WhenIssuingTokensThrows_SendsTransactionFailedAndRethrows()
+    {
+        var authSession = new AuthSession(UserId, "session_123", TimeProvider.System.GetUtcNow(), "backchannel");
+        var context = new AuthorizationContext(ClientId, [Scopes.OpenId], null);
+        var request = new BackChannelAuthenticationRequest(new AuthorizedGrant(authSession, context), TimeProvider.System.GetUtcNow().AddMinutes(5))
+        {
+            Status = BackChannelAuthenticationStatus.Pending,
+            ClientNotificationEndpoint = _notificationEndpoint,
+            ClientNotificationToken = NotificationToken,
+        };
+        StoredRecordIs(request);
+
+        var clientInfo = new ClientInfo(ClientId)
+        {
+            BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push,
+        };
+
+        var fault = new InvalidOperationException("The signing key is unavailable");
+        _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>())).ThrowsAsync(fault);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        NotificationsAreAccepted();
+
+        var logger = new Mock<ILogger<PushModeCompletionHandler>>();
+        // [LoggerMessage] gates each call on IsEnabled, which a loose mock answers false
+        logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => CreatePushModeHandler(logger: logger.Object)
+            .CompleteAuthenticationAsync(AuthReqId, request, clientInfo, _expiresIn));
+
+        Assert.Same(fault, thrown);
+        _tokenRequestProcessor.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Once);
+        VerifyPushErrorSent(ErrorCodes.TransactionFailed);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        logger.Verify(
+            l => l.Log(
+                LogLevel.Error,
+                It.Is<EventId>(id => id.Id == LogEvents.Device.PushModeCompletionHandler.TokenIssuanceFaulted),
+                It.IsAny<It.IsAnyType>(),
+                fault,
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
     }
 
@@ -564,7 +647,7 @@ public class AuthenticationCompletionHandlerTests
 
         await CreatePushModeHandler().CompleteAuthenticationAsync(AuthReqId, request, clientInfo, _expiresIn);
 
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
 
         // The half that separates this from ping, and the reason the override exists.
         _storage.Verify(
@@ -607,7 +690,7 @@ public class AuthenticationCompletionHandlerTests
 
         await CreatePushModeHandler().CompleteAuthenticationAsync(AuthReqId, request, clientInfo, _expiresIn);
 
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
         _storage.Verify(
             s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>()),
             Times.Never);
@@ -785,18 +868,28 @@ public class AuthenticationCompletionHandlerTests
             Times.Once);
     }
 
-    /// <summary>
-    /// A push-mode refusal removes the request instead of denying it.
-    /// </summary>
-    /// <remarks>
-    /// A push client never polls - the token endpoint refuses it outright - so a denied request it can never
-    /// read would sit in storage until it expired. The same handler already removes one when token
-    /// generation fails, for the same reason.
-    /// </remarks>
+    // Delivery would succeed, so only the refusal keeps the tokens back. Without an endpoint the delivery path
+    // removes the request too, and the row would pass without the subject check.
     [Fact]
     public async Task CompleteAuthenticationAsync_PushMode_WhenAuthenticatedUserIsNotTheOneRequested_RemovesTheRequest()
     {
         var request = CreateRequest("somebody-else", requested: UserId);
+        request.ClientNotificationEndpoint = _notificationEndpoint;
+
+        _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
+            .ReturnsAsync((Result<TokenIssued, OidcError>)new TokenIssued(
+                new EncodedJsonWebToken(new Jwt.JsonWebToken(), EncodedAccessToken),
+                TokenTypes.Bearer,
+                TimeSpan.FromHours(1),
+                TokenTypeIdentifiers.AccessToken));
+        _notificationService
+            .Setup(s => s.SendAsync(
+                It.IsAny<Uri>(),
+                It.IsAny<string>(),
+                It.IsAny<IBackChannelNotificationRequest>(),
+                It.IsAny<string>()))
+            .ReturnsAsync(true);
+        _storage.Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn)).Returns(Task.CompletedTask);
         _storage
             .Setup(s => s.TryRemoveAsync(AuthReqId))
             .ReturnsAsync(request);
@@ -804,30 +897,192 @@ public class AuthenticationCompletionHandlerTests
         await CreatePushModeHandler().CompleteAuthenticationAsync(
             AuthReqId, request, PushClient(), _expiresIn);
 
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
-        _notificationService.Verify(
-            n => n.SendAsync(
-                It.IsAny<Uri>(),
-                It.IsAny<string>(),
-                It.IsAny<IBackChannelNotificationRequest>(),
-                It.IsAny<string>()),
-            Times.Never);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
+        _tokenRequestProcessor.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Never);
+        VerifyPushErrorSent(ErrorCodes.AccessDenied);
+    }
+
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushHandlerOverridingHowARequestIsPutAway_IsAsked()
+    {
+        var request = CreateRequest("somebody-else", requested: UserId);
+        request.ClientNotificationEndpoint = _notificationEndpoint;
+        NotificationsAreAccepted();
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+
+        var handler = new RecordingPushModeHandler(
+            Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
+            _notificationService.Object, _tokenRequestProcessor.Object, StubAuthorizationDetailsPolicy.Accepting);
+        await handler.CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn);
+
+        Assert.Equal([AuthReqId], handler.PutAway);
+        VerifyPushErrorSent(ErrorCodes.AccessDenied);
+    }
+
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushHandlerOverridingHowARequestIsPutAway_IsAskedWithoutAnEndpoint()
+    {
+        var request = CreateRequest(UserId, requested: null);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+
+        var handler = new RecordingPushModeHandler(
+            Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
+            _notificationService.Object, _tokenRequestProcessor.Object, StubAuthorizationDetailsPolicy.Accepting);
+        await handler.CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn);
+
+        Assert.Equal([AuthReqId], handler.PutAway);
+        _notificationService.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(LaterRefusal.AuthorizationDetails, ErrorCodes.AccessDenied)]
+    [InlineData(LaterRefusal.Revocation, ErrorCodes.AccessDenied)]
+    [InlineData(LaterRefusal.SecurityProfile, ErrorCodes.TransactionFailed)]
+    [InlineData(LaterRefusal.MovedEndpoint, ErrorCodes.TransactionFailed)]
+    public async Task CompleteAuthenticationAsync_PushHandlerOverridingHowARequestIsPutAway_IsAskedForARefusalAfterTheTake(
+        LaterRefusal reason, string error)
+    {
+        var request = CreateRequestWithAuthorizationDetails(
+            requestedTypes: ["payment_initiation"],
+            grantedTypes: ["payment_initiation"],
+            deliverable: true);
+        NotificationsAreAccepted();
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+
+        var client = PushClient();
+        if (reason == LaterRefusal.SecurityProfile)
+            client.SecurityProfile = ClientSecurityProfile.Fapi2;
+        if (reason == LaterRefusal.MovedEndpoint)
+        {
+            client.BackChannelClientNotificationEndpoint = new Uri("https://app.b.example/notify");
+            client.SubjectType = SubjectTypes.Pairwise;
+            client.SectorIdentifier = "app.b.example";
+        }
+
+        var handler = new RecordingPushModeHandler(
+            Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
+            _notificationService.Object, _tokenRequestProcessor.Object,
+            reason == LaterRefusal.AuthorizationDetails
+                ? StubAuthorizationDetailsPolicy.Refusing("over the ceiling")
+                : StubAuthorizationDetailsPolicy.Accepting,
+            Cutoffs(sessionRefused: reason == LaterRefusal.Revocation))
+        {
+            Refusing = () => Assert.Empty(_notificationService.Invocations),
+        };
+        await handler.CompleteAuthenticationAsync(AuthReqId, request, client, _expiresIn);
+
+        Assert.Equal([AuthReqId], handler.PutAway);
+        VerifyPushErrorSent(error);
+        _tokenRequestProcessor.VerifyNoOtherCalls();
     }
 
     /// <summary>
-    /// A ping-mode refusal denies and keeps the request, as poll does, rather than removing it.
+    /// The request is taken when a host's own step runs, so the client is told of the refusal though the step fails.
     /// </summary>
-    /// <remarks>
-    /// Ping inherits the base refusal by not overriding it, so nothing but this pins the choice. It is the
-    /// right one: the token endpoint lets a ping client reach it, so a request left denied answers a client
-    /// that polls anyway with <c>access_denied</c>, where removing it would answer <c>expired_token</c> and
-    /// send that client looking for a timeout it did not have. The notification itself is not sent either
-    /// way, because delivery never runs on the refusal path.
-    /// </remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompleteAuthenticationAsync_PushHandlerWhoseOwnStepThrows_SendsTheErrorAndRethrows(bool anotherEndUser)
+    {
+        var request = anotherEndUser
+            ? CreateRequest("somebody-else", requested: UserId)
+            : CreateRequestWithAuthorizationDetails(
+                requestedTypes: ["payment_initiation"], grantedTypes: ["payment_initiation"], deliverable: true);
+        request.ClientNotificationEndpoint = _notificationEndpoint;
+        NotificationsAreAccepted();
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+
+        var fault = new InvalidOperationException("the audit store is unavailable");
+        var handler = new RecordingPushModeHandler(
+            Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
+            _notificationService.Object, _tokenRequestProcessor.Object,
+            StubAuthorizationDetailsPolicy.Refusing("over the ceiling"))
+        {
+            Refusing = () => throw fault,
+        };
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => handler.CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn));
+
+        Assert.Same(fault, thrown);
+        VerifyPushErrorSent(ErrorCodes.AccessDenied);
+    }
+
+    public enum LaterRefusal
+    {
+        AuthorizationDetails,
+        Revocation,
+        SecurityProfile,
+        MovedEndpoint,
+    }
+
+    private sealed class RecordingPushModeHandler(
+        ILogger<PushModeCompletionHandler> logger,
+        IBackChannelRequestStorage storage,
+        ISubjectTypeConverter subjectTypeConverter,
+        INotificationDeliveryService notificationService,
+        ITokenRequestProcessor tokenRequestProcessor,
+        IAuthorizationDetailsPolicy authorizationDetailsPolicy,
+        IRevocationCutoffChecker? cutoffs = null)
+        : PushModeCompletionHandler(
+            logger, storage, subjectTypeConverter, notificationService, tokenRequestProcessor,
+            authorizationDetailsPolicy, cutoffs)
+    {
+        public List<string> PutAway { get; } = [];
+
+        public Action? Refusing { get; init; }
+
+        protected override Task RefuseAsync(
+            string authenticationRequestId, BackChannelAuthenticationRequest request, TimeSpan expiresIn)
+        {
+            PutAway.Add(authenticationRequestId);
+            Refusing?.Invoke();
+            return base.RefuseAsync(authenticationRequestId, request, expiresIn);
+        }
+    }
+
+    // A ping client may poll anyway, so the request is kept denied (access_denied, not expired_token) and pinged:
+    // CIBA Core 1.0 section 10.2 sends the ping after a failed authentication too.
     [Fact]
     public async Task CompleteAuthenticationAsync_PingMode_WhenAuthenticatedUserIsNotTheOneRequested_Denies()
     {
         var request = CreateRequest("somebody-else", requested: UserId);
+        request.ClientNotificationEndpoint = _notificationEndpoint;
+        var order = new List<string>();
+        _notificationService
+            .Setup(s => s.SendAsync(
+                It.IsAny<Uri>(),
+                It.IsAny<string>(),
+                It.IsAny<IBackChannelNotificationRequest>(),
+                It.IsAny<string>()))
+            .Callback(() => order.Add("pinged"))
+            .ReturnsAsync(true);
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn))
+            .Callback(() => order.Add("denied"))
+            .Returns(Task.CompletedTask);
+
+        await CreatePingModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, request, PingClient(), _expiresIn);
+
+        Assert.Equal(BackChannelAuthenticationStatus.Denied, request.Status);
+        Assert.Equal(["denied", "pinged"], order);
+        _storage.Verify(s => s.TryRemoveAsync(It.IsAny<string>()), Times.Never);
+        _notificationService.Verify(
+            n => n.SendAsync(
+                _notificationEndpoint,
+                NotificationToken,
+                It.Is<IBackChannelNotificationRequest>(
+                    payload => payload is BackChannelPingNotificationRequest && payload.AuthenticationRequestId == AuthReqId),
+                BackchannelTokenDeliveryModes.Ping),
+            Times.Once);
+    }
+
+    // Nowhere to send the ping: the denial is still there for a poll to read.
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PingMode_RefusedWithoutAnEndpoint_IsDeniedAndNotPinged()
+    {
+        var request = CreateRequest("somebody-else", requested: UserId);
+        request.ClientNotificationEndpoint = null;
         _storage
             .Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn))
             .Returns(Task.CompletedTask);
@@ -836,15 +1091,7 @@ public class AuthenticationCompletionHandlerTests
             AuthReqId, request, PingClient(), _expiresIn);
 
         Assert.Equal(BackChannelAuthenticationStatus.Denied, request.Status);
-        _storage.Verify(s => s.UpdateAsync(AuthReqId, request, _expiresIn), Times.Once);
-        _storage.Verify(s => s.TryRemoveAsync(It.IsAny<string>()), Times.Never);
-        _notificationService.Verify(
-            n => n.SendAsync(
-                It.IsAny<Uri>(),
-                It.IsAny<string>(),
-                It.IsAny<IBackChannelNotificationRequest>(),
-                It.IsAny<string>()),
-            Times.Never);
+        _notificationService.VerifyNoOtherCalls();
     }
 
     /// <summary>
@@ -867,6 +1114,344 @@ public class AuthenticationCompletionHandlerTests
 
         Assert.Equal(BackChannelAuthenticationStatus.Authenticated, request.Status);
     }
+
+    /// <summary>
+    /// An end user who authenticated at a level the request's essential <c>acr</c> does not accept is
+    /// refused, and one who authenticated at an accepted level completes.
+    /// </summary>
+    /// <remarks>
+    /// OpenID Connect Core 1.0 Section 5.5.1.1 treats an essential <c>acr</c> that cannot be met as a
+    /// failed authentication attempt. The level exists only once the host completes with the session the
+    /// end user produced, so this is the first moment it can be judged. The accepted row is the control:
+    /// both rows differ only in the session's level.
+    /// </remarks>
+    [Theory]
+    [InlineData(StrongLevel, BackChannelAuthenticationStatus.Authenticated)]
+    [InlineData(WeakLevel, BackChannelAuthenticationStatus.Denied)]
+    [InlineData(null, BackChannelAuthenticationStatus.Denied)]
+    public async Task CompleteAuthenticationAsync_JudgesTheLevelAgainstAnEssentialAcr(
+        string? authenticatedLevel,
+        BackChannelAuthenticationStatus expected)
+    {
+        var request = CreateRequestRequiring(StrongLevel, authenticatedLevel);
+        StoredRecordIs(request);
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn))
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, request, PollClient(), _expiresIn);
+
+        Assert.Equal(expected, request.Status);
+    }
+
+    /// <summary>
+    /// A host that answers with a record of its own - the grant's context built afresh and nothing else
+    /// carried over - does not erase the level the request required.
+    /// </summary>
+    /// <remarks>
+    /// The contract tells a host to replace the context when the end user approved part of the request, and
+    /// a context built with a constructor carries no <c>claims</c> at all. The requirement is read from the
+    /// STORED record, so what the host hands back cannot move it.
+    /// </remarks>
+    [Fact]
+    public async Task CompleteAuthenticationAsync_WhenTheHostRebuildsTheRecord_StillJudgesTheRequiredLevel()
+    {
+        var stored = CreateRequestRequiring(StrongLevel, null);
+        stored.RequiredAuthContextClassRefs = [StrongLevel];
+        StoredRecordIs(stored);
+
+        var answered = stored with
+        {
+            AuthorizedGrant = new AuthorizedGrant(
+                new AuthSession(UserId, "session_1", DateTimeOffset.UnixEpoch, "test") { AuthContextClassRef = WeakLevel },
+                new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
+            RequiredAuthContextClassRefs = null,
+        };
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, answered, _expiresIn))
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PollClient(), _expiresIn);
+
+        Assert.Equal(BackChannelAuthenticationStatus.Denied, answered.Status);
+    }
+
+    /// <summary>
+    /// The levels recorded when the request arrived decide, when the stored grant no longer carries the
+    /// requirement in its <c>claims</c>.
+    /// </summary>
+    [Fact]
+    public async Task CompleteAuthenticationAsync_JudgesTheRecordedLevelWhenTheGrantCarriesNone()
+    {
+        var request = new BackChannelAuthenticationRequest(
+            new AuthorizedGrant(
+                new AuthSession(UserId, "session_1", DateTimeOffset.UnixEpoch, "test") { AuthContextClassRef = WeakLevel },
+                new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
+            StillPendingUntil)
+        {
+            ClientNotificationToken = NotificationToken,
+            RequiredAuthContextClassRefs = [StrongLevel],
+        };
+        StoredRecordIs(request);
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn))
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, request, PollClient(), _expiresIn);
+
+        Assert.Equal(BackChannelAuthenticationStatus.Denied, request.Status);
+    }
+
+    /// <summary>
+    /// What the request recorded when it arrived - whom it named, the authorization_details it asked for and
+    /// the levels it required - is taken from the stored record, both to judge the answer and onto the record
+    /// completion writes back, whatever the host's copy carries.
+    /// </summary>
+    /// <remarks>
+    /// A host answers with a record of its own, and one it builds with a constructor carries none of the
+    /// three. Judged against that copy, every check would pass for want of anything to compare; written back
+    /// as it is, the record the token endpoint later reads would have lost them too, and the check made there
+    /// for a host writing storage directly would compare against nothing.
+    /// </remarks>
+    [Fact]
+    public async Task CompleteAuthenticationAsync_WritesBackWhatTheStoredRequestRecorded()
+    {
+        var stored = StoredRequestRecordingEverything();
+        StoredRecordIs(stored);
+
+        var answered = HostCopyCarryingNothing(stored, UserId, StrongLevel);
+        BackChannelAuthenticationRequest? written = null;
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, It.IsAny<BackChannelAuthenticationRequest>(), _expiresIn))
+            .Callback((string _, BackChannelAuthenticationRequest record, TimeSpan _) => written = record)
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PollClient(), _expiresIn);
+
+        Assert.NotNull(written);
+        Assert.Equal(BackChannelAuthenticationStatus.Authenticated, written.Status);
+        Assert.Equal(stored.RequestedSubjects, written.RequestedSubjects);
+        Assert.Equal(stored.RequiredAuthContextClassRefs, written.RequiredAuthContextClassRefs);
+        Assert.Equal(stored.RequestedAuthorizationDetails!.ToJsonString(), written.RequestedAuthorizationDetails!.ToJsonString());
+    }
+
+    /// <summary>
+    /// Each of the three is judged from the stored record when the host's copy carries none of them: an
+    /// answer from somebody else, at another level, or carrying authorization_details nobody asked for.
+    /// </summary>
+    [Theory]
+    [InlineData("somebody-else", StrongLevel, false)]
+    [InlineData(UserId, WeakLevel, false)]
+    [InlineData(UserId, StrongLevel, true)]
+    public async Task CompleteAuthenticationAsync_JudgesWhatTheStoredRequestRecorded(
+        string answeredBy, string level, bool widened)
+    {
+        var stored = StoredRequestRecordingEverything();
+        StoredRecordIs(stored);
+
+        var answered = HostCopyCarryingNothing(stored, answeredBy, level);
+        if (widened)
+        {
+            answered = answered with
+            {
+                AuthorizedGrant = answered.AuthorizedGrant with
+                {
+                    Context = answered.AuthorizedGrant.Context with { AuthorizationDetails = Details(["account_information"]) },
+                },
+            };
+        }
+
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, answered, _expiresIn))
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PollClient(), _expiresIn);
+
+        Assert.Equal(BackChannelAuthenticationStatus.Denied, answered.Status);
+    }
+
+    /// <summary>
+    /// A request stored before the levels were recorded has them read from its grant at completion, and
+    /// the record written back carries them, so the token endpoint no longer depends on the grant the host
+    /// handed in.
+    /// </summary>
+    [Fact]
+    public async Task CompleteAuthenticationAsync_RecordsTheLevelsOfARequestStoredWithoutThem()
+    {
+        var stored = CreateRequestRequiring(StrongLevel, null);
+        StoredRecordIs(stored);
+
+        var answered = HostCopyCarryingNothing(stored, UserId, StrongLevel);
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, answered, _expiresIn))
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PollClient(), _expiresIn);
+
+        Assert.Equal(BackChannelAuthenticationStatus.Authenticated, answered.Status);
+        Assert.Equal([StrongLevel], Assert.IsType<string[]>(answered.RequiredAuthContextClassRefs));
+    }
+
+    /// <summary>
+    /// A ping is sent to the endpoint, with the token, the stored request recorded - not to whatever the
+    /// host's copy carries, including nothing at all.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("https://elsewhere.example.com/notify", "another-token")]
+    public async Task CompleteAuthenticationAsync_PingsWhereTheStoredRequestSaid(string? hostEndpoint, string? hostToken)
+    {
+        var stored = CreateRequestRequiring(StrongLevel, null);
+        stored.ClientNotificationEndpoint = _notificationEndpoint;
+        StoredRecordIs(stored);
+
+        var answered = HostCopyCarryingNothing(stored, UserId, StrongLevel);
+        answered.ClientNotificationEndpoint = hostEndpoint is null ? null : new Uri(hostEndpoint);
+        answered.ClientNotificationToken = hostToken;
+
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, answered, _expiresIn))
+            .Returns(Task.CompletedTask);
+        _notificationService
+            .Setup(s => s.SendAsync(
+                It.IsAny<Uri>(),
+                It.IsAny<string>(),
+                It.IsAny<IBackChannelNotificationRequest>(),
+                It.IsAny<string>()))
+            .ReturnsAsync(true);
+
+        await CreatePingModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PingClient(), _expiresIn);
+
+        Assert.Equal(BackChannelAuthenticationStatus.Authenticated, answered.Status);
+        _notificationService.Verify(
+            s => s.SendAsync(
+                _notificationEndpoint,
+                NotificationToken,
+                It.IsAny<IBackChannelNotificationRequest>(),
+                BackchannelTokenDeliveryModes.Ping),
+            Times.Once);
+    }
+
+    /// <summary>
+    /// A grant the host wrote for another client than the one the request came from is refused: tokens are
+    /// minted for the client named on the grant, and that has to be the one that asked. The denial written
+    /// back is the stored record's, so the client that asked reads access_denied when it polls.
+    /// </summary>
+    [Fact]
+    public async Task CompleteAuthenticationAsync_WhenTheGrantNamesAnotherClient_Denies()
+    {
+        var stored = CreateRequestRequiring(StrongLevel, null);
+        StoredRecordIs(stored);
+
+        var answered = stored with
+        {
+            AuthorizedGrant = new AuthorizedGrant(
+                new AuthSession(UserId, "session_1", DateTimeOffset.UnixEpoch, "test") { AuthContextClassRef = StrongLevel },
+                stored.AuthorizedGrant.Context with { ClientId = "another-client" }),
+        };
+        BackChannelAuthenticationRequest? written = null;
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, It.IsAny<BackChannelAuthenticationRequest>(), _expiresIn))
+            .Callback((string _, BackChannelAuthenticationRequest record, TimeSpan _) => written = record)
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PollClient(), _expiresIn);
+
+        Assert.NotNull(written);
+        Assert.Equal(BackChannelAuthenticationStatus.Denied, written.Status);
+        Assert.Equal(ClientId, written.AuthorizedGrant.Context.ClientId);
+    }
+
+    private static BackChannelAuthenticationRequest StoredRequestRecordingEverything()
+    {
+        var stored = CreateRequestRequiring(StrongLevel, null);
+        stored.RequestedSubjects = [UserId];
+        stored.RequestedAuthorizationDetails = Details(["payment_initiation"]);
+        stored.RequiredAuthContextClassRefs = [StrongLevel];
+        return stored;
+    }
+
+    /// <summary>
+    /// The record a host builds for itself: a fresh context, and nothing the request recorded carried over.
+    /// </summary>
+    private static BackChannelAuthenticationRequest HostCopyCarryingNothing(
+        BackChannelAuthenticationRequest stored, string answeredBy, string level) =>
+        new(
+            new AuthorizedGrant(
+                new AuthSession(answeredBy, "session_1", DateTimeOffset.UnixEpoch, "test") { AuthContextClassRef = level },
+                new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
+            stored.ExpiresAt)
+        {
+            ClientNotificationToken = NotificationToken,
+        };
+
+    private void StoredRecordIs(BackChannelAuthenticationRequest stored)
+        => _storage.Setup(s => s.TryGetAsync(It.IsAny<string>())).ReturnsAsync(stored);
+
+    // Minting and delivery would both succeed, so only the refusal can keep the tokens from the client.
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushMode_WhenTheEssentialAcrIsUnmet_RemovesTheRequest()
+    {
+        var request = CreateRequestRequiring(StrongLevel, WeakLevel);
+        request.ClientNotificationEndpoint = _notificationEndpoint;
+        StoredRecordIs(request);
+
+        _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
+            .ReturnsAsync((Result<TokenIssued, OidcError>)new TokenIssued(
+                new EncodedJsonWebToken(new Jwt.JsonWebToken(), EncodedAccessToken),
+                TokenTypes.Bearer,
+                TimeSpan.FromHours(1),
+                TokenTypeIdentifiers.AccessToken));
+        _notificationService.Setup(s => s.SendAsync(
+                _notificationEndpoint,
+                NotificationToken,
+                It.IsAny<IBackChannelNotificationRequest>(),
+                BackchannelTokenDeliveryModes.Push))
+            .ReturnsAsync(true);
+        _storage.Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn)).Returns(Task.CompletedTask);
+        _storage
+            .Setup(s => s.TryRemoveAsync(AuthReqId))
+            .ReturnsAsync(request);
+
+        await CreatePushModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, request, PushClient(), _expiresIn);
+
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
+        _tokenRequestProcessor.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Never);
+        VerifyPushErrorSent(ErrorCodes.AccessDenied);
+    }
+
+    private const string StrongLevel = "urn:example:acr:strong";
+    private const string WeakLevel = "urn:example:acr:weak";
+
+    private static BackChannelAuthenticationRequest CreateRequestRequiring(string required, string? authenticated) =>
+        new(
+            new AuthorizedGrant(
+                new AuthSession(UserId, "session_1", DateTimeOffset.UnixEpoch, "test")
+                {
+                    AuthContextClassRef = authenticated,
+                },
+                new AuthorizationContext(ClientId, [Scopes.OpenId], EssentialAcr(required))),
+            StillPendingUntil)
+        {
+            ClientNotificationToken = NotificationToken,
+        };
+
+    private static RequestedClaims EssentialAcr(string level) => new()
+    {
+        IdToken = new()
+        {
+            [IanaClaimTypes.Acr] = new RequestedClaimDetails { Essential = true, Values = [level] },
+        },
+    };
 
     private static ClientInfo PollClient() => new(ClientId)
     {
@@ -895,10 +1480,81 @@ public class AuthenticationCompletionHandlerTests
         await CreatePushModeHandler().CompleteAuthenticationAsync(
             AuthReqId, request, PushClient(), _expiresIn);
 
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
         _storage.Verify(
             s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushMode_WhenNotConfiguredAndAlreadyTaken_Refuses()
+    {
+        var request = CreateRequest(UserId, requested: null);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync((BackChannelAuthenticationRequest?)null);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreatePushModeHandler().CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn));
+
+        _notificationService.VerifyNoOtherCalls();
+    }
+
+    private void NotificationsAreAccepted()
+        => _notificationService
+            .Setup(s => s.SendAsync(
+                It.IsAny<Uri>(),
+                It.IsAny<string>(),
+                It.IsAny<IBackChannelNotificationRequest>(),
+                It.IsAny<string>()))
+            .ReturnsAsync(true);
+
+    // The push error payload of CIBA Core 1.0 section 12; the description is prose and is not compared.
+    private void VerifyPushErrorSent(string error)
+    {
+        _notificationService.Verify(
+            n => n.SendAsync(
+                _notificationEndpoint,
+                NotificationToken,
+                It.Is<IBackChannelNotificationRequest>(payload =>
+                    payload is BackChannelPushErrorNotificationRequest
+                    && payload.AuthenticationRequestId == AuthReqId
+                    && ((BackChannelPushErrorNotificationRequest)payload).Error == error),
+                BackchannelTokenDeliveryModes.Push),
+            Times.Once);
+        _notificationService.Verify(
+            n => n.SendAsync(
+                It.IsAny<Uri>(),
+                It.IsAny<string>(),
+                It.Is<IBackChannelNotificationRequest>(payload => payload is BackChannelPushNotificationRequest),
+                It.IsAny<string>()),
+            Times.Never);
+    }
+
+    // The identifier a push delivery carries is sealed for the client held at completion, so the request is completed
+    // only for a client holding the notification endpoint it was taken for
+    [Theory]
+    [InlineData("https://client.example.com/ciba/notify", true)]
+    [InlineData("https://app.b.example/notify", false)]
+    public async Task CompleteAuthenticationAsync_PushMode_ForAPairwiseClient_IssuesTokensOnlyWhileItHoldsTheEndpointTheRequestWasTakenFor(
+        string clientEndpoint, bool issues)
+    {
+        var request = CreateRequest(UserId, requested: null);
+        request.ClientNotificationEndpoint = _notificationEndpoint;
+        var client = PushClient();
+        client.BackChannelClientNotificationEndpoint = new Uri(clientEndpoint);
+        client.SubjectType = SubjectTypes.Pairwise;
+        client.SectorIdentifier = new Uri(clientEndpoint).Host;
+        _tokenRequestProcessor
+            .Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
+            .ReturnsAsync((Result<TokenIssued, OidcError>)new OidcError(ErrorCodes.InvalidRequest, "stop here"));
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        NotificationsAreAccepted();
+
+        await CreatePushModeHandler().CompleteAuthenticationAsync(AuthReqId, request, client, _expiresIn);
+
+        _tokenRequestProcessor.Verify(
+            p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), issues ? Times.Once() : Times.Never());
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), issues ? Times.Once() : Times.AtLeastOnce());
+        VerifyPushErrorSent(ErrorCodes.TransactionFailed);
     }
 
     private static ClientInfo PingClient() => new(ClientId)
@@ -913,34 +1569,48 @@ public class AuthenticationCompletionHandlerTests
         BackChannelClientNotificationEndpoint = new Uri("https://client.example.com/ciba/notify"),
     };
 
-    private static BackChannelAuthenticationRequest CreateRequest(string authenticated, string? requested) =>
-        new(
+    /// <summary>
+    /// A request naming <paramref name="requested"/> and answered by <paramref name="authenticated"/>, stored
+    /// as the pending record it answers: the SAME instance, which is what a host answering with a copy of the
+    /// stored request amounts to for every field completion reads. What a host's copy that differs from the
+    /// stored record does is driven by the tests building the two apart; a test needing another stored
+    /// record arranges its own afterwards.
+    /// </summary>
+    private BackChannelAuthenticationRequest CreateRequest(string authenticated, string? requested)
+    {
+        var request = new BackChannelAuthenticationRequest(
             new AuthorizedGrant(
                 new AuthSession(authenticated, "session_1", DateTimeOffset.UnixEpoch, "test"),
                 new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
-            DateTimeOffset.UnixEpoch.AddHours(1))
+            StillPendingUntil)
         {
             RequestedSubjects = requested is null ? null : [requested],
             ClientNotificationToken = NotificationToken,
         };
 
+        StoredRecordIs(request);
+        return request;
+    }
+
     /// <summary>
     /// A request whose client asked for <paramref name="requestedTypes"/> and whose host completed it with
     /// <paramref name="grantedTypes"/> on the grant, which is how a device interaction expresses what the
-    /// end user actually approved.
+    /// end user actually approved. Stored as the pending record it answers, as <see cref="CreateRequest"/>
+    /// is.
     /// </summary>
-    private static BackChannelAuthenticationRequest CreateRequestWithAuthorizationDetails(
+    private BackChannelAuthenticationRequest CreateRequestWithAuthorizationDetails(
         string[] requestedTypes,
         string[] grantedTypes,
         bool deliverable = false)
-        => new(
+    {
+        var request = new BackChannelAuthenticationRequest(
             new AuthorizedGrant(
                 new AuthSession(UserId, "session_1", DateTimeOffset.UnixEpoch, "test"),
                 new AuthorizationContext(ClientId, [Scopes.OpenId], null)
                 {
                     AuthorizationDetails = Details(grantedTypes),
                 }),
-            DateTimeOffset.UnixEpoch.AddHours(1))
+            StillPendingUntil)
         {
             ClientNotificationToken = NotificationToken,
             RequestedAuthorizationDetails = Details(requestedTypes),
@@ -952,6 +1622,10 @@ public class AuthenticationCompletionHandlerTests
                 ? new Uri("https://client.example.com/ciba/notify")
                 : null,
         };
+
+        StoredRecordIs(request);
+        return request;
+    }
 
     private static JsonArray Details(string[] types)
     {
@@ -1063,25 +1737,8 @@ public class AuthenticationCompletionHandlerTests
         Assert.Equal(BackChannelAuthenticationStatus.Denied, request.Status);
     }
 
-    /// <summary>
-    /// A push client is not delivered a grant whose CONTENT the per-type validator refuses.
-    /// </summary>
-    /// <remarks>
-    /// The type comparison above cannot see this: the type was asked for, so a raised amount inside the
-    /// entry passes every check the flow can make on its own. Push is the mode where that matters,
-    /// because its tokens are minted at completion and posted to the client's notification endpoint, so
-    /// it never reaches the token endpoint where the same question is asked at redemption.
-    ///
-    /// The fixture is DELIVERABLE on purpose. Push reads its endpoint off the request rather than off
-    /// the client, and a request without one is refused on the notification configuration before the
-    /// gate is reached - which satisfies every assertion below for a reason that is not the gate.
-    ///
-    /// Asserted through the token processor never being called, not through the status: for push a
-    /// refusal removes the request, so a status assertion would hold over a handler that minted the
-    /// tokens first and then declined to deliver them, having already spent the grant.
-    /// </remarks>
     [Fact]
-    public async Task CompleteAuthenticationAsync_PushMode_WhenTheValidatorRefusesTheGrant_DeliversNothing()
+    public async Task CompleteAuthenticationAsync_PushMode_WhenTheValidatorAcceptsTheGrant_IssuesTheTokens()
     {
         var request = CreateRequestWithAuthorizationDetails(
             requestedTypes: ["payment_initiation"],
@@ -1089,6 +1746,36 @@ public class AuthenticationCompletionHandlerTests
             deliverable: true);
 
         _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        NotificationsAreAccepted();
+        _tokenRequestProcessor
+            .Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
+            .ReturnsAsync((Result<TokenIssued, OidcError>)new TokenIssued(
+                new EncodedJsonWebToken(new Jwt.JsonWebToken(), EncodedAccessToken),
+                TokenTypes.Bearer,
+                TimeSpan.FromHours(1),
+                TokenTypeIdentifiers.AccessToken));
+
+        var policy = StubAuthorizationDetailsPolicy.Accepting;
+
+        await CreatePushModeHandler(policy).CompleteAuthenticationAsync(
+            AuthReqId, request, PushClient(), _expiresIn);
+
+        Assert.Equal(1, policy.GrantedCalls);
+        _tokenRequestProcessor.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Once);
+    }
+
+    // Push mints at completion and never reaches the token endpoint, so a value raised inside an asked type
+    // is caught only here.
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushMode_WhenTheValidatorRefusesTheGrant_SendsTheErrorAndNoTokens()
+    {
+        var request = CreateRequestWithAuthorizationDetails(
+            requestedTypes: ["payment_initiation"],
+            grantedTypes: ["payment_initiation"],
+            deliverable: true);
+
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        NotificationsAreAccepted();
 
         var policy = StubAuthorizationDetailsPolicy.Refusing("instructedAmount exceeds the ceiling");
 
@@ -1096,24 +1783,38 @@ public class AuthenticationCompletionHandlerTests
             AuthReqId, request, PushClient(), _expiresIn);
 
         Assert.Equal(1, policy.GrantedCalls);
+        Assert.NotNull(policy.LastRequested);
+        Assert.Same(request.RequestedAuthorizationDetails, policy.LastRequested);
         _tokenRequestProcessor.VerifyNoOtherCalls();
+        // The validator's own words are for the operator: the client is sent the fixed description, and
+        // nothing of "instructedAmount exceeds the ceiling".
+        VerifyPushErrorSent(ErrorCodes.AccessDenied);
         _notificationService.VerifyNoOtherCalls();
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
     }
 
-    /// <summary>
-    /// A validator that answers by EDITING the entry refuses the grant, and does not edit the grant.
-    /// </summary>
-    /// <remarks>
-    /// A normalising validator says what it wants by changing what it was handed, which is how the
-    /// narrowing fixtures in this repository are written. At completion the end user has already
-    /// approved this grant out of band, so an edit here would change what was approved where nobody is
-    /// watching - the question is asked on a copy and the answer read as yes or no.
-    ///
-    /// Driven with a validator that actually normalises rather than one that only accepts, so the
-    /// assertion on the untouched grant is about the copy rather than about a stub that would have
-    /// changed nothing either way.
-    /// </remarks>
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushMode_WhenTheValidatorThrows_SendsTransactionFailedAndRethrows()
+    {
+        var request = CreateRequestWithAuthorizationDetails(
+            requestedTypes: ["payment_initiation"],
+            grantedTypes: ["payment_initiation"],
+            deliverable: true);
+
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        NotificationsAreAccepted();
+
+        var policy = StubAuthorizationDetailsPolicy.Throwing("the entry lost its amount");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreatePushModeHandler(policy)
+            .CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn));
+
+        _tokenRequestProcessor.VerifyNoOtherCalls();
+        VerifyPushErrorSent(ErrorCodes.TransactionFailed);
+        _notificationService.VerifyNoOtherCalls();
+    }
+
+    // The end user already approved this grant, so a normalising validator works on a copy and its edit refuses.
     [Fact]
     public async Task CompleteAuthenticationAsync_PushMode_WhenTheValidatorNormalises_RefusesAndLeavesTheGrant()
     {
@@ -1126,6 +1827,7 @@ public class AuthenticationCompletionHandlerTests
         var before = granted.ToJsonString();
 
         _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        NotificationsAreAccepted();
 
         var policy = StubAuthorizationDetailsPolicy.Capping("instructedAmount", "100");
 
@@ -1297,84 +1999,46 @@ public class AuthenticationCompletionHandlerTests
         _tokenRequestProcessor.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// A push completion persists the status transition BEFORE it mints, so a delivery that then fails
-    /// leaves a record no second completion can use.
-    /// </summary>
-    /// <remarks>
-    /// This is the write that makes "completed once" a stored fact for the one mode that stored nothing,
-    /// and the order is what this row asserts. The property is that no token set exists over a record
-    /// still reading Pending: writing first makes it hold whatever runs afterwards, while any placement
-    /// after the mint leaves a fault or a crash in between able to strand tokens over a completable
-    /// record.
-    /// <para>
-    /// Not "otherwise it would never run on the failure path" - measured, a write inside the
-    /// delivery-failed branch runs there and leaves the failing-delivery row green. What this row covers
-    /// is the SPAN between the mint and the write, which no other row is about; moving the write into
-    /// that branch kills this row and the delivered-tokens row with it, so the mutation is not this
-    /// row's alone even though the span is.
-    /// </para>
-    /// <para>
-    /// The whole record goes down, grant included - the storage serializes what it is handed. The row
-    /// asserts the ORDER rather than the contents, because the contents are pinned where they matter, by
-    /// the failing-delivery row's capture of what the store was handed.
-    /// </para>
-    /// </remarks>
-    [Fact]
-    public async Task CompleteAuthenticationAsync_PushMode_PersistsTheTransitionBeforeMinting()
+    // The take is the claim that decides between racing callers; the losing row drives that race without a clock.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompleteAuthenticationAsync_PushMode_TakesTheRequestBeforeMinting(bool won)
     {
         var request = CreateRequest(UserId, null);
         request.ClientNotificationEndpoint = _notificationEndpoint;
 
         var order = new List<string>();
-
-        // The status AT THE MOMENT of the write, not afterwards. Moq matches the argument by reference
-        // and the row holds that same reference, so every assertion made after the call reads whatever
-        // the object ended up as - which is Authenticated whether the assignment ran before the delivery
-        // or after it. Without this capture THIS row goes green under the hoist while push hands the
-        // store a record still reading Pending - the defect this change exists to close, written back
-        // verbatim. The SUITE does not go green under it: measured, hoisting the assignment kills three
-        // rows, and one of them is the ping denial row, which holds no capture at all - Moq re-evaluates
-        // its predicate matcher at Verify time against the same reference the hoist has since flipped.
-        // A red ping row under that mutation is the mutation, not a defect in ping.
-        BackChannelAuthenticationStatus? statusAtWrite = null;
-
         _storage
-            .Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn))
-            .Callback(() =>
-            {
-                order.Add("persisted");
-                statusAtWrite = request.Status;
-            })
-            .Returns(Task.CompletedTask);
+            .Setup(s => s.TryRemoveAsync(AuthReqId))
+            .Callback(() => order.Add("taken"))
+            .ReturnsAsync(won ? request : null);
 
         _tokenRequestProcessor
             .Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
             .Callback(() => order.Add("minted"))
-            .ReturnsAsync(Result<TokenIssued, OidcError>.Success(
+            .ReturnsAsync((Result<TokenIssued, OidcError>)(
                 new TokenIssued(
-                    new EncodedJsonWebToken(new Jwt.JsonWebToken(), "access_token_jwt"),
+                    new EncodedJsonWebToken(new Jwt.JsonWebToken(), EncodedAccessToken),
                     TokenTypes.Bearer,
                     TimeSpan.FromHours(1),
-                    new Uri("urn:ietf:params:oauth:token-type:access_token"))));
+                    TokenTypeIdentifiers.AccessToken)));
 
         _notificationService
             .Setup(s => s.SendAsync(
                 _notificationEndpoint, NotificationToken, It.IsAny<IBackChannelNotificationRequest>(),
                 BackchannelTokenDeliveryModes.Push))
             .Callback(() => order.Add("delivered"))
-            .ReturnsAsync(false);
+            .ReturnsAsync(true);
 
-        var handler = CreatePushModeHandler();
+        var completion = CreatePushModeHandler().CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn);
 
-        await handler.CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn);
+        // The loser is refused rather than told it answered: its host must not believe tokens went out.
+        if (won)
+            await completion;
+        else
+            await Assert.ThrowsAsync<InvalidOperationException>(() => completion);
 
-        Assert.Equal(["persisted", "minted", "delivered"], order);
-
-        // What was WRITTEN, which is the property every sentence about this change rests on. Asserting
-        // request.Status here instead would pass on a record persisted as Pending.
-        Assert.Equal(BackChannelAuthenticationStatus.Authenticated, statusAtWrite);
-
-        _storage.Verify(s => s.TryRemoveAsync(It.IsAny<string>()), Times.Never);
+        Assert.Equal(won ? ["taken", "minted", "delivered"] : ["taken"], order);
     }
 }

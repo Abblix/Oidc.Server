@@ -19,6 +19,7 @@ using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Xunit;
 
@@ -59,6 +60,27 @@ public class GrantedRevalidationTests
         """;
 
     /// <summary>
+    /// What the client asked for: the worked example itself, so a granted entry equal to it is within it.
+    /// </summary>
+    private static JsonArray RequestedAsInTheExample() => JsonNode.Parse(WorkedExample)!.AsArray();
+
+    /// <summary>
+    /// The out-of-band flows hand the validators what the client asked for, so a type can hold a stored
+    /// grant to it when the grant is spent.
+    /// </summary>
+    [Fact]
+    public async Task TheValidatorsAreHandedTheRequestedEntries()
+    {
+        var policy = PolicyWith<RequiringTheRequestValidator>();
+
+        Assert.Null(await policy.RefuseAsync(
+            GrantWith(WorkedExample), RequestedAsInTheExample(), new ClientInfo(ClientId),
+            TestContext.Current.CancellationToken));
+        Assert.NotNull(await policy.RefuseAsync(
+            GrantWith(WorkedExample), null, new ClientInfo(ClientId), TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
     /// A validator that changes nothing is not read as changing something.
     /// </summary>
     /// <remarks>
@@ -72,7 +94,8 @@ public class GrantedRevalidationTests
         var policy = PolicyWith<PassThroughValidator>();
 
         Assert.Null(await policy.RefuseAsync(
-            GrantWith(WorkedExample), new ClientInfo(ClientId), TestContext.Current.CancellationToken));
+            GrantWith(WorkedExample), RequestedAsInTheExample(), new ClientInfo(ClientId),
+            TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -89,7 +112,8 @@ public class GrantedRevalidationTests
         var policy = PolicyWith<ReorderingValidator>();
 
         Assert.Null(await policy.RefuseAsync(
-            GrantWith(WorkedExample), new ClientInfo(ClientId), TestContext.Current.CancellationToken));
+            GrantWith(WorkedExample), RequestedAsInTheExample(), new ClientInfo(ClientId),
+            TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -106,10 +130,31 @@ public class GrantedRevalidationTests
         var policy = PolicyWith<CappingValidator>();
 
         var refusal = await policy.RefuseAsync(
-            GrantWith(WorkedExample), new ClientInfo(ClientId), TestContext.Current.CancellationToken);
+            GrantWith(WorkedExample), RequestedAsInTheExample(), new ClientInfo(ClientId),
+            TestContext.Current.CancellationToken);
 
         Assert.NotNull(refusal);
         Assert.Equal(ErrorCodes.InvalidAuthorizationDetails, refusal!.Value.Error.Error);
+    }
+
+    /// <summary>
+    /// A stored entry that repeats a member inside a nested object, which JSON allows, is compared like any other:
+    /// unchanged it stands, and rewritten it is a refusal.
+    /// </summary>
+    [Fact]
+    public async Task AnEntryRepeatingANestedMember_IsComparedLikeAnyOther()
+    {
+        const string wire =
+            """[{"type":"payment_initiation","instructedAmount":{"amount":"123.50"},"extra":{"key":1,"key":2}}]""";
+        var requested = JsonNode.Parse(wire)!.AsArray();
+
+        Assert.Null(await PolicyWith<PassThroughValidator>().RefuseAsync(
+            GrantWith(wire), requested, new ClientInfo(ClientId), TestContext.Current.CancellationToken));
+
+        Assert.NotNull(await PolicyWith<CappingValidator>().RefuseAsync(
+            GrantWith(wire), requested, new ClientInfo(ClientId), TestContext.Current.CancellationToken));
+        Assert.NotNull(await PolicyWith<CollapsingValidator>().RefuseAsync(
+            GrantWith(wire), requested, new ClientInfo(ClientId), TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -127,7 +172,8 @@ public class GrantedRevalidationTests
         IAuthorizationDetailsPolicy policy = new InPlaceEditingPolicy();
 
         var refusal = await policy.RefuseAsync(
-            GrantWith(WorkedExample), new ClientInfo(ClientId), TestContext.Current.CancellationToken);
+            GrantWith(WorkedExample), RequestedAsInTheExample(), new ClientInfo(ClientId),
+            TestContext.Current.CancellationToken);
 
         Assert.NotNull(refusal);
         Assert.Equal(ErrorCodes.InvalidAuthorizationDetails, refusal!.Value.Error.Error);
@@ -159,6 +205,26 @@ public class GrantedRevalidationTests
             => Task.FromResult<Result<AuthorizationDetail, OidcError>>(detail);
     }
 
+    /// <summary>Accepts a granted entry only when the request carried an entry of its type.</summary>
+    private sealed class RequiringTheRequestValidator : IAuthorizationDetailValidator
+    {
+        public string Type => PaymentType;
+
+        public Task<Result<AuthorizationDetail, OidcError>> ValidateAsync(
+            AuthorizationDetail detail, ClientInfo client, CancellationToken token)
+            => Task.FromResult<Result<AuthorizationDetail, OidcError>>(detail);
+
+        public Task<Result<AuthorizationDetail, OidcError>> ValidateGrantedAsync(
+            AuthorizationDetail detail,
+            IReadOnlyList<AuthorizationDetail> requested,
+            ClientInfo client,
+            CancellationToken token)
+            => Task.FromResult<Result<AuthorizationDetail, OidcError>>(
+                requested.Count > 0
+                    ? detail
+                    : new OidcError(ErrorCodes.InvalidAuthorizationDetails, "nothing was requested"));
+    }
+
     /// <summary>Returns an entry carrying the same members, sorted by name.</summary>
     private sealed class ReorderingValidator : IAuthorizationDetailValidator
     {
@@ -188,6 +254,20 @@ public class GrantedRevalidationTests
             capped["instructedAmount"]!["amount"] = "100.00";
 
             return Task.FromResult<Result<AuthorizationDetail, OidcError>>(new AuthorizationDetail(capped));
+        }
+    }
+
+    private sealed class CollapsingValidator : IAuthorizationDetailValidator
+    {
+        public string Type => PaymentType;
+
+        public Task<Result<AuthorizationDetail, OidcError>> ValidateAsync(
+            AuthorizationDetail detail, ClientInfo client, CancellationToken token)
+        {
+            var collapsed = (JsonObject)detail.Json.DeepClone();
+            collapsed["extra"] = new JsonObject { ["key"] = 2 };
+
+            return Task.FromResult<Result<AuthorizationDetail, OidcError>>(new AuthorizationDetail(collapsed));
         }
     }
 

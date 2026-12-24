@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Text.Json.Nodes;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Endpoints.Token.Grants;
 
@@ -21,7 +22,8 @@ namespace Abblix.Oidc.Server.Features.TokenExchange;
 /// <see cref="UserAuthentication.AuthSession"/>.
 /// </summary>
 /// <param name="Subject">The end-user identifier the subject_token represents (RFC 7519 <c>sub</c>
-/// claim or its opaque-token equivalent). Required.</param>
+/// claim or its opaque-token equivalent), the real one: a pairwise pseudonym is opened by the resolver, since the
+/// issued token seals it for the client receiving it. Required.</param>
 /// <param name="Issuer">The party that issued the subject_token, used as the
 /// <c>IdentityProvider</c> on the synthesised <c>AuthSession</c> when <see cref="IdentityProvider"/>
 /// is <c>null</c>. <c>null</c> when the resolver cannot determine it (e.g. opaque tokens without an
@@ -39,11 +41,11 @@ public sealed record SubjectTokenContext(
     string[]? Scope,
     JsonArray? AuthorizationDetails)
 {
-    /// <summary>RFC 8693 §4.1 <c>act</c> claim attached to the subject_token, captured as
-    /// a raw <see cref="JsonObject"/>. When the exchange adds a new actor on top of a subject_token
-    /// that already had its own act chain, the grant handler nests this value under the new actor's
-    /// <c>act</c> member so the full delegation chain is preserved. <c>null</c> when the
-    /// subject_token was not itself a delegation token.</summary>
+    /// <summary>RFC 8693 section 4.1 <c>act</c> claim attached to the subject_token, every <c>sub</c> in the
+    /// chain the real identifier of its actor: a resolver opens pairwise pseudonyms as it opens
+    /// <see cref="Subject"/>, since the issued token seals them for the client receiving it. The exchanged
+    /// token keeps this chain, nested under the new actor's <c>act</c> member when the request supplies an
+    /// actor_token. <c>null</c> when the subject_token was not itself a delegation token.</summary>
     public JsonObject? Act { get; init; }
 
     /// <summary>
@@ -63,9 +65,23 @@ public sealed record SubjectTokenContext(
     public string? OriginalClientId { get; init; }
 
     /// <summary>
+    /// The refresh token family the subject_token carries, so the exchanged token joins it and a revoked family
+    /// refuses the exchanged token too (RFC 9700 section 4.14.2). The authority the exchange hands out comes from
+    /// the subject_token, so it must not outlive the grant that token came from. <c>null</c> when the
+    /// subject_token carries no family.
+    /// </summary>
+    public string? GrantId { get; init; }
+
+    /// <summary>
+    /// When the subject_token expires, so a token exchanged from it does not outlive it: an exchange hands on the
+    /// authority of the subject_token and never extends it. <c>null</c> when the subject_token states no expiry.
+    /// </summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
+
+    /// <summary>
     /// For JWT-formatted subject_tokens, the value of the JWS <c>typ</c> header (e.g. <c>at+jwt</c>,
-    /// <c>id+jwt</c>, <c>rt+jwt</c>). The grant handler uses this to detect cross-type confusion --
-    /// a JWT minted as an id_token presented under <c>subject_token_type=access_token</c> is
+    /// <c>id+jwt</c>, <c>rt+jwt</c>), by which a resolver not told the URI the token was presented under has cross-type
+    /// confusion detected -- a JWT minted as an id_token presented under <c>subject_token_type=access_token</c> is
     /// rejected even though both pass signature validation. A resolver reports a JWT without the header as
     /// <see cref="Abblix.Jwt.JsonWebTokenTypes.Jwt"/>. <c>null</c> means the subject_token is not a JWT, and no
     /// type is checked.
@@ -84,4 +100,57 @@ public sealed record SubjectTokenContext(
     /// certificate.
     /// </summary>
     public string? CertificateSha256Thumbprint { get; init; }
+
+    /// <summary>
+    /// The session the subject_token belongs to. The exchanged token joins it, so revoking that session refuses every
+    /// token derived from it, however many exchanges stand between them. The library's own resolvers refuse a token
+    /// naming no session rather than resolving it; <c>null</c> from a host's resolver gives the exchanged token a session
+    /// of its own.
+    /// </summary>
+    public string? SessionId { get; init; }
+
+    /// <summary>
+    /// When the end user signed in to the session the subject_token belongs to. The exchanged token carries it rather
+    /// than the moment of the exchange, which authenticated nobody and stands in only for a host's resolver leaving it
+    /// <c>null</c>.
+    /// </summary>
+    public DateTimeOffset? AuthenticationTime { get; init; }
+
+    /// <summary>
+    /// The authentication context class that sign-in satisfied, carried into the exchanged token. <c>null</c> when the
+    /// subject_token states none.
+    /// </summary>
+    public string? AuthContextClassRef { get; init; }
+
+    /// <summary>
+    /// The authentication methods that sign-in used, carried into the exchanged token. <c>null</c> when the
+    /// subject_token states none.
+    /// </summary>
+    public ICollection<string>? AuthenticationMethodReferences { get; init; }
+
+    /// <summary>
+    /// The <c>act</c> claim of a token exchanged from this subject_token, with <paramref name="actor"/> acting where an
+    /// actor_token was presented.
+    /// </summary>
+    /// <remarks>
+    /// Delegation act chain (RFC 8693 section 4.1): when an actor_token was supplied, the new actor's act object names
+    /// the actor's subject; any prior act chain inherited from the subject_token becomes the new actor's nested
+    /// act.act, preserving the full delegation path. Without an actor_token the subject_token's own chain is kept as it
+    /// is: a delegated token exchanged again still acts for somebody else, and only a subject_token carrying no act
+    /// yields a token without one.
+    /// </remarks>
+    /// <param name="actor">The resolved actor_token, or null where none was presented.</param>
+    public JsonObject? ActorChainWith(SubjectTokenContext? actor)
+    {
+        if (actor is null)
+            return (JsonObject?)Act?.DeepClone();
+
+        var actorClaim = new JsonObject { [IanaClaimTypes.Sub] = actor.Subject };
+        if (Act is not null)
+        {
+            actorClaim[IanaClaimTypes.Act] = Act.DeepClone();
+        }
+
+        return actorClaim;
+    }
 }

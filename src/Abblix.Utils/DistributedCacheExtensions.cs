@@ -170,6 +170,105 @@ public static class DistributedCacheExtensions
 	}
 
 	/// <summary>
+	/// Writes a value only when the key carries none, and reports whether this caller is the one that
+	/// wrote it.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The read and the write happen under one hold of the same per-key gate
+	/// <see cref="TryGetAndRemoveAsync"/> takes, so within this process exactly one of several callers
+	/// racing for one key is told it wrote. That is the whole of what this gives: a second process sees
+	/// neither the gate nor the hold, so two nodes can both be told they wrote.
+	/// </para>
+	/// <para>
+	/// A deployment that needs the answer to hold across nodes supplies its own
+	/// <c>IEntityStorage</c> and uses the primitive its store already has - <c>SET key value NX</c> in
+	/// Redis, an insert whose unique-key violation picks the loser in a relational store. The interface
+	/// is registered so that a host's own registration wins.
+	/// </para>
+	/// <para>
+	/// A writer that takes no gate - any plain <c>SetAsync</c> on the same key - is outside this
+	/// entirely and can land between the read and the write, after which both it and this caller
+	/// believe they wrote. Nothing here closes that, and nothing needs to: a key used for claiming is
+	/// claimed by this method alone.
+	/// </para>
+	/// </remarks>
+	/// <param name="cache">The distributed cache instance.</param>
+	/// <param name="key">The key to claim.</param>
+	/// <param name="value">The value to write when the key is free.</param>
+	/// <param name="options">Expiration policy for the entry, when one is written.</param>
+	/// <param name="cancellationToken">Optional cancellation token to cancel the operation.</param>
+	/// <returns>
+	/// True when the key held nothing and this caller wrote the value; false when a value was already
+	/// there. False says nothing about WHO put it there, or whether it is still there afterwards.
+	/// </returns>
+	public static Task<bool> TrySetIfAbsentAsync(
+		this IDistributedCache cache,
+		string key,
+		byte[] value,
+		DistributedCacheEntryOptions options,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(cache);
+		ArgumentNullException.ThrowIfNull(key);
+		ArgumentNullException.ThrowIfNull(value);
+
+		return UnderGateAsync(key, cancellationToken, async () =>
+		{
+			if (await cache.GetAsync(key, cancellationToken) != null)
+				return false;
+
+			await cache.SetAsync(key, value, options, cancellationToken);
+			return true;
+		});
+	}
+
+	/// <summary>
+	/// Writes a value at a key only when what the key holds is still what the caller read, as
+	/// <paramref name="isExpected"/> judges it.
+	/// </summary>
+	/// <remarks>
+	/// The judgement is the caller's rather than a comparison of bytes, because a value read and written again by a
+	/// serializer need not come back as the bytes some other writer stored for it, and a comparison of bytes would
+	/// then never match. The read, the judgement and the write happen under one hold of the per-key gate
+	/// <see cref="TrySetIfAbsentAsync"/> takes, so within this process exactly one of several callers that read
+	/// the same value is told it replaced it. A second process sees neither the gate nor the hold, and neither
+	/// does a plain <c>SetAsync</c>; a deployment spread over several nodes supplies its own <c>IEntityStorage</c>
+	/// that uses its store's own comparison, such as a transaction watching the key in Redis.
+	/// </remarks>
+	/// <param name="cache">The distributed cache instance.</param>
+	/// <param name="key">The key whose value is replaced.</param>
+	/// <param name="isExpected">Whether the bytes the key holds are what the caller read.</param>
+	/// <param name="value">The bytes to write in their place.</param>
+	/// <param name="options">Expiration policy for the entry, when one is written.</param>
+	/// <param name="cancellationToken">Optional cancellation token to cancel the operation.</param>
+	/// <returns>True when the key held what the caller read and this caller replaced it; false when it held
+	/// nothing or something else, in which case nothing is written.</returns>
+	public static Task<bool> TryReplaceAsync(
+		this IDistributedCache cache,
+		string key,
+		Func<byte[], bool> isExpected,
+		byte[] value,
+		DistributedCacheEntryOptions options,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(cache);
+		ArgumentNullException.ThrowIfNull(key);
+		ArgumentNullException.ThrowIfNull(isExpected);
+		ArgumentNullException.ThrowIfNull(value);
+
+		return UnderGateAsync(key, cancellationToken, async () =>
+		{
+			var current = await cache.GetAsync(key, cancellationToken);
+			if (current == null || !isExpected(current))
+				return false;
+
+			await cache.SetAsync(key, value, options, cancellationToken);
+			return true;
+		});
+	}
+
+	/// <summary>
 	/// Atomically attempts to remove a value from the distributed cache.
 	/// Uses a lock-based protocol to ensure atomic removal semantics, preventing race conditions
 	/// where multiple threads attempt to remove the same key concurrently.
@@ -294,14 +393,10 @@ public static class DistributedCacheExtensions
 	/// the earlier bytes - or turns a live value into a refusal with nobody told.
 	/// </para>
 	/// <para>
-	/// Both entry points are exposed to that, so both have live examples here, and in both the other actor
-	/// is another POLL rather than a user. The back-channel request is written on completion and again by
-	/// a poll bumping its next-poll instant, on the key <see cref="TryGetAndRemoveAsync"/> redeems. The
-	/// device authorization request is written the same way, by a poll's next-poll bump, and REMOVED
-	/// outside the gate on the key <see cref="TryRemoveAsync"/> redeems - by a second poll taking the
-	/// EXPIRED arm, which is where the removal half of the sentence above gets its site. That arm is
-	/// evaluated before the authorized one, so a poll arriving after the lifetime ran out removes the
-	/// record ungated while another poll holds it.
+	/// The device authorization request is a live example: it is REMOVED outside the gate on the key
+	/// <see cref="TryRemoveAsync"/> redeems, by a second poll taking the EXPIRED arm. That arm is evaluated
+	/// before the authorized one, so a poll arriving after the lifetime ran out removes the record ungated
+	/// while another poll holds it.
 	/// </para>
 	/// <para>
 	/// The denied arm removes it too, and it is not named here because it needs a race the expired arm

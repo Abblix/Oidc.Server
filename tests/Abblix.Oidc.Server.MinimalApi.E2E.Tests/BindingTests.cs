@@ -74,7 +74,7 @@ public sealed class BindingTests(TestFactory factory) : IClassFixture<TestFactor
     }
 
     [Fact]
-    public async Task Userinfo_binds_access_token_from_query_and_from_bearer_header()
+    public async Task Userinfo_ignores_an_access_token_in_the_query_and_binds_the_bearer_header()
     {
         var client = CreateClient();
         var discovery = await client.FetchDiscoveryAsync();
@@ -83,11 +83,14 @@ public sealed class BindingTests(TestFactory factory) : IClassFixture<TestFactor
             [ResponseParameters.AccessToken]!.GetValue<string>();
         var userInfoEndpoint = OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.UserInfoEndpoint);
 
-        // OIDC Core 5.3.1: the access token may be presented as the access_token request parameter. This is the
-        // query branch of the generated UserInfoRequest.BindAsync (SupportsGet -> RequestValues(query, form)).
-        var viaQuery = await OidcFlows.GetJsonAsync(
-            client, OidcFlows.BuildQuery(userInfoEndpoint, new Dictionary<string, string> { [UserInfoRequest.Parameters.AccessToken] = accessToken }));
-        Assert.False(string.IsNullOrEmpty(viaQuery[IanaClaimTypes.Sub]?.GetValue<string>()));
+        // draft-ietf-oauth-v2-1-17 section 5.1 has resource servers ignore a token in the URI query, so one
+        // sent there twice is neither a second method (RFC 6750 section 3.1) nor a repeated parameter.
+        using var viaQueryAndHeader = new HttpRequestMessage(
+            HttpMethod.Get,
+            new Uri($"{userInfoEndpoint}?{UserInfoRequest.Parameters.AccessToken}=a&{UserInfoRequest.Parameters.AccessToken}=b"));
+        viaQueryAndHeader.Headers.Authorization = new AuthenticationHeaderValue(TokenTypes.Bearer, accessToken);
+        var viaQuery = await client.SendAsync(viaQueryAndHeader, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, viaQuery.StatusCode);
 
         // OIDC Core 5.3.1 RECOMMENDED form: the access token in the Authorization: Bearer header.
         using var request = new HttpRequestMessage(HttpMethod.Get, userInfoEndpoint);
@@ -96,7 +99,7 @@ public sealed class BindingTests(TestFactory factory) : IClassFixture<TestFactor
         headerResponse.EnsureSuccessStatusCode();
         var viaHeader = JsonNode.Parse(
             await headerResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
-        Assert.Equal(viaQuery[IanaClaimTypes.Sub]!.GetValue<string>(), viaHeader[IanaClaimTypes.Sub]!.GetValue<string>());
+        Assert.False(string.IsNullOrEmpty(viaHeader[IanaClaimTypes.Sub]?.GetValue<string>()));
     }
 
     [Fact]
@@ -125,6 +128,30 @@ public sealed class BindingTests(TestFactory factory) : IClassFixture<TestFactor
         Assert.True(response.StatusCode is HttpStatusCode.Redirect or HttpStatusCode.Found or HttpStatusCode.SeeOther,
             $"/endsession returned {(int)response.StatusCode}, expected a redirect to the post-logout URI");
         Assert.StartsWith(MinimalApiTestConstants.PostLogoutRedirectUri, response.Headers.Location!.ToString());
+    }
+
+    /// <summary>
+    /// The session-management cookie tells clients that someone is signed in, so a logout still to be confirmed
+    /// keeps it.
+    /// </summary>
+    [Theory]
+    [InlineData(false, HttpStatusCode.BadRequest)]
+    [InlineData(true, HttpStatusCode.NoContent)]
+    public async Task Endsession_deletes_the_session_cookie_only_where_the_session_ended(
+        bool confirmed, HttpStatusCode expected)
+    {
+        var client = CreateClient();
+        var discovery = await client.FetchDiscoveryAsync();
+        var query = new Dictionary<string, string>();
+        if (confirmed)
+            query[EndSessionRequest.Parameters.Confirmed] = bool.TrueString;
+
+        var response = await client.GetAsync(
+            OidcFlows.BuildQuery(OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.EndSessionEndpoint), query),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(confirmed, response.Headers.Contains("Set-Cookie"));
     }
 
     [Fact]

@@ -60,5 +60,15 @@ public record ValidBackChannelAuthenticationRequest(
 			context.Resources,
 			context.AuthorizationDetails)
 	{
+		RequiredAuthContextClassRefs = context.RequiredAuthContextClassRefs;
 	}
+
+	/// <summary>
+	/// The authentication levels this request requires of the ID token, or null when it requires none.
+	/// </summary>
+	/// <remarks>
+	/// For the host starting the authentication, which chooses how the end user authenticates. An authentication
+	/// completed at any other level is refused.
+	/// </remarks>
+	public string[]? RequiredAuthContextClassRefs { get; init; }
 }

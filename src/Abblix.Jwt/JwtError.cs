@@ -49,6 +49,7 @@ public enum JwtError
 
 	/// <summary>
 	/// The <c>typ</c> header parameter is missing or does not match the caller's
+	/// <see cref="ValidationParameters.TokenTypes"/> or
 	/// <see cref="ValidationParameters.ExpectedTokenTypes"/> (RFC 8725 §3.11
 	/// token-type confusion guard).
 	/// </summary>

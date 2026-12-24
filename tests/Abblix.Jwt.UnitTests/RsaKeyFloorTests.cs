@@ -8,6 +8,7 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Abblix.Jwt.Encryption;
 using Abblix.Jwt.Signing;
@@ -197,6 +198,19 @@ public class RsaKeyFloorTests
         Assert.Contains(key.KeyId!, warning.Message);
     }
 
+    /// <summary>The key identifier the record names stays on its line.</summary>
+    [Fact]
+    public async Task ValidateAsync_ACandidateKeyBelowTheFloor_IsNamedOnOneLine()
+    {
+        var log = new CapturingLogger();
+        var (token, key) = SignedWithAnRsaKeyOf(1024, "retired\r\nkey");
+
+        await SignerWith(log).ValidateAsync(
+            token.Split('.'), HeaderOf(token), Keys(key), TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(Assert.Single(log.Entries).Message, char.IsControl);
+    }
+
     /// <summary>
     /// The control. Without it a reporter that named every failed verification as undersized would pass
     /// the row above, and every ordinary bad signature would arrive carrying a key-size explanation.
@@ -227,13 +241,13 @@ public class RsaKeyFloorTests
     /// an undersized key on the signing side - correctly, and it is the token minted BEFORE such a key
     /// was retired that this is about.
     /// </remarks>
-    private static (string Token, RsaJsonWebKey Key) SignedWithAnRsaKeyOf(int bits)
+    private static (string Token, RsaJsonWebKey Key) SignedWithAnRsaKeyOf(int bits, string? keyId = null)
     {
         using var rsa = RSA.Create(bits);
         var parameters = rsa.ExportParameters(false);
         var key = new RsaJsonWebKey
         {
-            KeyId = $"retired-{bits}",
+            KeyId = keyId ?? $"retired-{bits}",
             Usage = PublicKeyUsages.Signature,
             Algorithm = SigningAlgorithms.RS256,
             Modulus = parameters.Modulus,
@@ -241,7 +255,7 @@ public class RsaKeyFloorTests
         };
 
         var header = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(
-            $$"""{"alg":"RS256","typ":"JWT","kid":"{{key.KeyId}}"}"""));
+            $$"""{"alg":"RS256","typ":"JWT","kid":{{JsonSerializer.Serialize(key.KeyId)}}}"""));
         var payload = Base64Url.EncodeToString(Encoding.UTF8.GetBytes("""{"sub":"someone"}"""));
         var signature = rsa.SignData(
             Encoding.UTF8.GetBytes($"{header}.{payload}"), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

@@ -9,10 +9,22 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
+using Abblix.DependencyInjection;
+using Abblix.Jwt;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
+using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
+using Abblix.Utils;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
 
@@ -82,26 +94,160 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, rt3));
     }
 
+    [Fact]
+    public Task Revoking_the_family_also_refuses_its_access_tokens()
+        => RevokingTheFamilyRefusesItsAccessTokensAsync(CreateClient());
+
     /// <summary>
-    /// An access token issued at a refresh belongs to the grant it was refreshed from, so it is refused once the
-    /// family is revoked.
+    /// A host's own service wrapping the library's through the members it knows issues tokens of the same family.
     /// </summary>
     [Fact]
-    public async Task Revoking_the_family_refuses_the_access_token_issued_at_a_refresh()
+    public async Task Revoking_the_family_also_refuses_the_access_tokens_of_a_hosts_own_service()
+    {
+        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(
+            services => services.Decorate<IAccessTokenService, WrappingAccessTokenService>()));
+
+        await RevokingTheFamilyRefusesItsAccessTokensAsync(host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        }));
+    }
+
+    /// <summary>
+    /// A renewal refused for want of a key to encrypt the ID token to leaves the presented token usable, a host's own
+    /// service spending it while it issues the next one included.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_renewal_whose_id_token_is_refused_is_served_when_repeated(bool hostsOwnService)
+    {
+        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            if (hostsOwnService)
+                services.Decorate<IRefreshTokenService, WrappingRefreshTokenService>();
+        }));
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
+        var discovery = await FetchDiscoveryAsync(client);
+        var initial = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var refreshToken = initial[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
+        var clientInfo = await host.Services.GetRequiredService<IClientInfoProvider>()
+            .TryFindClientAsync(TestConstants.ConfidentialClientId);
+        Assert.NotNull(clientInfo);
+
+        clientInfo.IdentityTokenEncryptedResponseAlgorithm = EncryptionAlgorithms.KeyManagement.RsaOaep256;
+        var refused = await RefreshAsync(client, discovery, refreshToken);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal(
+            ErrorCodes.UnauthorizedClient,
+            (await ReadJsonAsync(refused))[ResponseParameters.Error]!.GetValue<string>());
+
+        clientInfo.IdentityTokenEncryptedResponseAlgorithm = null;
+        await RotateAsync(client, discovery, refreshToken);
+    }
+
+    private static async Task RevokingTheFamilyRefusesItsAccessTokensAsync(HttpClient client)
+    {
+        var discovery = await FetchDiscoveryAsync(client);
+
+        // The first access token is issued together with rt1, the second one at the rotation that replaces it,
+        // so between them they cover both ways the token endpoint issues an access token of this grant.
+        var initial = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var rt1 = initial[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
+        var rotated = await ReadJsonAsync(await RefreshAsync(client, discovery, rt1));
+        string[] accessTokens =
+        [
+            initial[ResponseParameters.AccessToken]!.GetValue<string>(),
+            rotated[ResponseParameters.AccessToken]!.GetValue<string>(),
+        ];
+
+        // An ID token goes to the client, which has no use for the family.
+        Assert.All(
+            [initial, rotated],
+            response => Assert.DoesNotContain(
+                JwtClaimTypes.GrantId, DecodeJwtPayload(response[ResponseParameters.IdToken]!.GetValue<string>())));
+
+        foreach (var accessToken in accessTokens)
+            Assert.Equal(HttpStatusCode.OK, await UserInfoStatusAsync(client, discovery, accessToken));
+
+        await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, rt1));
+
+        foreach (var accessToken in accessTokens)
+            Assert.Equal(HttpStatusCode.Unauthorized, await UserInfoStatusAsync(client, discovery, accessToken));
+    }
+
+    // RFC 7009 section 2.1: revoking a refresh token revokes its grant, its access tokens included.
+    [Fact]
+    public async Task Revoking_a_refresh_token_refuses_the_access_tokens_of_its_grant()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var initial = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var refreshToken = initial[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
+        var accessToken = initial[ResponseParameters.AccessToken]!.GetValue<string>();
+        Assert.Equal(HttpStatusCode.OK, await UserInfoStatusAsync(client, discovery, accessToken));
+
+        using var revoked = await FormPostHelpers.PostFormAsync(client, discovery.RevocationEndpoint!, new Dictionary<string, string>
+        {
+            [RevocationRequest.Parameters.Token] = refreshToken,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
+
+        Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await UserInfoStatusAsync(client, discovery, accessToken));
+    }
+
+    // An exchanged token is authority derived from the grant, so revoking the family must refuse it as well.
+    [Fact]
+    public async Task Revoking_the_family_also_refuses_a_token_exchanged_from_it()
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
         var initial = await ObtainConfidentialOfflineTokensAsync(client, discovery);
-        var rt1 = initial[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
-        var rotated = await ReadJsonAsync(await RefreshAsync(client, discovery, rt1));
-        var accessToken = rotated[ResponseParameters.AccessToken]!.GetValue<string>();
+        var subjectToken = initial[ResponseParameters.AccessToken]!.GetValue<string>();
+        await ReadJsonAsync(await RefreshAsync(
+            client, discovery, initial[TokenRequest.Parameters.RefreshToken]!.GetValue<string>()));
+        var exchanged = await ExchangeAsConfidentialClientAsync(
+            client, discovery, subjectToken, TokenExchangeTokenTypes.AccessToken);
+        var delegated = exchanged[ResponseParameters.AccessToken]!.GetValue<string>();
 
-        Assert.Equal(HttpStatusCode.OK, await UserInfoStatusAsync(client, discovery, accessToken));
+        var family = DecodeJwtPayload(subjectToken)[JwtClaimTypes.GrantId]!.GetValue<string>();
+        Assert.Equal(family, DecodeJwtPayload(delegated)[JwtClaimTypes.GrantId]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.OK, await UserInfoStatusAsync(client, discovery, delegated));
 
-        await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, rt1));
+        await AssertInvalidGrantAsync(await RefreshAsync(
+            client, discovery, initial[TokenRequest.Parameters.RefreshToken]!.GetValue<string>()));
 
-        Assert.Equal(HttpStatusCode.Unauthorized, await UserInfoStatusAsync(client, discovery, accessToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, await UserInfoStatusAsync(client, discovery, delegated));
+    }
+
+    private sealed class WrappingAccessTokenService(IAccessTokenService inner) : IAccessTokenService
+    {
+        public Task<EncodedJsonWebToken> CreateAccessTokenAsync(
+            AuthSession authSession, AuthorizationContext authContext, ClientInfo clientInfo)
+            => inner.CreateAccessTokenAsync(authSession, authContext, clientInfo);
+
+        public Task<Result<AuthorizedGrant, OidcError>> AuthenticateByAccessTokenAsync(
+            JsonWebToken accessToken, ClientInfo clientInfo)
+            => inner.AuthenticateByAccessTokenAsync(accessToken, clientInfo);
+    }
+
+    private sealed class WrappingRefreshTokenService(IRefreshTokenService inner) : IRefreshTokenService
+    {
+        public Task<EncodedJsonWebToken?> CreateRefreshTokenAsync(
+            AuthSession authSession, AuthorizationContext authContext, ClientInfo clientInfo, JsonWebToken? refreshToken)
+            => inner.CreateRefreshTokenAsync(authSession, authContext, clientInfo, refreshToken);
+
+        public Task<Result<AuthorizedGrant, OidcError>> AuthorizeByRefreshTokenAsync(
+            JsonWebToken refreshToken, ClientInfo clientInfo)
+            => inner.AuthorizeByRefreshTokenAsync(refreshToken, clientInfo);
     }
 
     private static async Task<HttpStatusCode> UserInfoStatusAsync(

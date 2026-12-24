@@ -9,6 +9,7 @@
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 
 namespace Abblix.Oidc.Server.Endpoints.DeviceAuthorization.Validation;
 
@@ -24,8 +25,10 @@ public class ClientValidator(IClientAuthenticator clientAuthenticator) : IDevice
         var clientInfo = await clientAuthenticator.TryAuthenticateClientAsync(context.ClientRequest);
         if (clientInfo == null)
         {
+            // RFC 8628 section 3.2 answers an error the way the token endpoint does, and RFC 6749 section 5.2 names
+            // a failed client authentication invalid_client.
             return new OidcError(
-                ErrorCodes.UnauthorizedClient,
+                ErrorCodes.InvalidClient,
                 "The client is not authorized");
         }
 
@@ -34,6 +37,14 @@ public class ClientValidator(IClientAuthenticator clientAuthenticator) : IDevice
             return new OidcError(
                 ErrorCodes.UnauthorizedClient,
                 "The client is not authorized to use the device authorization grant");
+        }
+
+        // Before any code is issued to a user who would approve it
+        if (!PairwiseSectors.Admits(clientInfo, GrantTypes.DeviceAuthorization))
+        {
+            return new OidcError(
+                ErrorCodes.UnauthorizedClient,
+                "The client is not authorized to use the device authorization grant, as its sector is not proven for it");
         }
 
         context.ClientInfo = clientInfo;

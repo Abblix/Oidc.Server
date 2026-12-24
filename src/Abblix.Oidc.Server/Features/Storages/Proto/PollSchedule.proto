@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+option csharp_namespace = "Abblix.Oidc.Server.Features.Storages.Proto";
+
+import "google/protobuf/timestamp.proto";
+
+// The pace the client polling one request is held to, stored apart from the request itself.
+message PollSchedule {
+  // The instant before which this request's client may not ask again.
+  google.protobuf.Timestamp next_poll_at = 1;
+}

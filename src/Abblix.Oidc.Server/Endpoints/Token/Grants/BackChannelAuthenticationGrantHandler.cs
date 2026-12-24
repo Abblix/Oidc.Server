@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
+using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
@@ -45,6 +46,9 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// Seals the authenticated session's subject the way the requesting client sees it, so it can be compared
 /// against the end user the original request named.
 /// </param>
+/// <param name="pollSchedule">Holds the instant before which this request's client is told to slow down. A derived
+/// handler that passes none sets its clients no pace.</param>
+/// <param name="keyFactory">Names the key that instant lives under, and is passed together with it.</param>
 public partial class BackChannelAuthenticationGrantHandler(
     ILogger<BackChannelAuthenticationGrantHandler> logger,
     IBackChannelRequestStorage storage,
@@ -53,7 +57,9 @@ public partial class BackChannelAuthenticationGrantHandler(
     IOptions<OidcOptions> options,
     IServiceProvider serviceProvider,
     ISubjectTypeConverter subjectTypeConverter,
-    IBackChannelLongPollingService? statusNotifier = null) : IAuthorizationGrantHandler
+    IBackChannelLongPollingService? statusNotifier = null,
+    IPollScheduleStore? pollSchedule = null,
+    IEntityStorageKeyFactory? keyFactory = null) : IAuthorizationGrantHandler
 {
     /// <summary>
     /// Whether this grant belongs to the end user the request named, or the request named nobody.
@@ -78,11 +84,8 @@ public partial class BackChannelAuthenticationGrantHandler(
     /// decoupled flow the end user authenticates out of band, so what the request named is compared against
     /// whoever the host reported by the time a grant is asked for.
     /// <para>
-    /// Judged twice, on two different objects, because one comparison cannot do both jobs. Before the
-    /// request is consumed, so an ordinary mismatch spends nothing - redeeming removes the stored entry.
-    /// And again on the grant the processor returned, because the processor consumes the stored request
-    /// itself, and between the earlier read and that removal a host - writing to that same storage through
-    /// the public seam - can replace what is stored. Judging only the earlier copy would approve one grant and hand over another.
+    /// Judged on the grant as read, which is the one the tokens are issued from, so an ordinary mismatch spends
+    /// nothing.
     /// </para>
     /// </remarks>
     private async Task<Result<AuthorizedGrant, OidcError>> RedeemAsync(
@@ -101,41 +104,41 @@ public partial class BackChannelAuthenticationGrantHandler(
         if (WidensTheRequest(request, request.AuthorizedGrant))
             return NotWhatTheRequestAskedFor();
 
-        var result = await processor.ProcessAuthenticatedRequestAsync(authenticationRequestId, request);
-        if (result.TryGetFailure(out var error))
-            return error;
+        // A host writing Authenticated straight into storage bypasses the completion check, so the essential acr level
+        // is checked again here (OpenID Connect Core 1.0 section 5.5.1.1).
+        if (!AuthenticationLevels.Accept(
+                request.RequiredAuthContextClassRefs,
+                request.AuthorizedGrant.Context.RequestedClaims,
+                request.AuthorizedGrant.AuthSession.AuthContextClassRef))
+            return NotTheRequiredAuthenticationLevel();
 
-        var grant = result.GetSuccess();
-
-        // Judged again, on what was actually consumed. The processor removes the stored entry and returns
-        // the grant it found there, so between the check above and that removal a host - writing to that
-        // same storage through the public seam - can replace what is stored, which is the ordinary shape
-        // of a retried or corrected completion rather than an attack. Approving one grant and handing over
-        // another is the whole failure this comparison exists to prevent.
-        if (!NamesTheRequestedEndUser(request.RequestedSubjects, grant, clientInfo))
-            return NotTheRequestedEndUser();
-
-        // And the same for what the grant authorises. The completion path judges this too, but a host can
-        // complete with a narrowed grant and then store a wider one before the client polls - the same
-        // window the subject comparison above exists for, and the same answer.
-        if (WidensTheRequest(request, grant))
-            return NotWhatTheRequestAskedFor();
+        var grant = request.AuthorizedGrant;
 
         // And what the type comparison structurally cannot see: an entry of a type the request DID ask
-        // for, carrying content it did not. RFC 9396 §6.1 leaves that to the type's own validator, so this
+        // for, carrying content it did not. RFC 9396 section 6.1 leaves that to the type's own validator, so this
         // asks it - on a copy, because the question must not rewrite its own subject.
-        if (await authorizationDetailsPolicy.RefuseAsync(grant, clientInfo, cancellationToken)
-            is not { } refusal)
-            return grant;
+        if (await authorizationDetailsPolicy.RefuseAsync(
+                grant, request.RequestedAuthorizationDetails, clientInfo, cancellationToken) is { } refusal)
+        {
+            // The reason goes to the log and a fixed string to the client: a granted-phase rejection's text is
+            // written for whoever runs the host, not for the client.
+            LogGrantedAuthorizationDetailsRefused(clientInfo.ClientId, refusal.Reason);
+            return refusal.Error;
+        }
 
-        // The reason goes to the log and a fixed string to the client: a granted-phase rejection names
-        // a host-side defect, and its text is written for whoever has to fix it.
-        LogGrantedAuthorizationDetailsRefused(clientInfo.ClientId, refusal.Reason);
-        return refusal.Error;
+        // The request is consumed once tokens are issued, so a refusal its client can correct - a resource outside
+        // the grant - leaves it for the corrected token request
+        return grant with
+        {
+            Redemption = new BackChannelRequestRedemption(processor, authenticationRequestId, request, grant),
+        };
     }
 
     private static OidcError NotTheRequestedEndUser()
         => new(ErrorCodes.AccessDenied, "The authenticated end user is not the one the request named");
+
+    private static OidcError NotTheRequiredAuthenticationLevel()
+        => new(ErrorCodes.AccessDenied, "The end user authenticated at a level the request does not accept");
 
     private static OidcError NotWhatTheRequestAskedFor()
         => new(ErrorCodes.AccessDenied,
@@ -183,14 +186,15 @@ public partial class BackChannelAuthenticationGrantHandler(
     /// <remarks>
     /// <para><strong>Behavior by Authentication Status:</strong></para>
     /// <list type="bullet">
-    ///   <item><term>Authenticated:</term> Returns authorized grant and removes from storage (poll mode only);
+    ///   <item><term>Authenticated:</term> Returns authorized grant, which is spent once tokens are issued for it;
     ///   once the request's expiry has come, returns expired_token and removes it instead</item>
     ///   <item><term>Pending (short-polling):</term> Immediately returns authorization_pending error</item>
     ///   <item><term>Pending (long-polling):</term> Waits for status change notification up to configured timeout,
     ///   then re-checks storage to return grant or appropriate error</item>
     ///   <item><term>Denied:</term> Returns access_denied error</item>
     ///   <item><term>Expired/Not Found:</term> Returns expired_token error</item>
-    ///   <item><term>Rate Limited:</term> Returns slow_down error if polled before NextPollAt</item>
+    ///   <item><term>Rate Limited:</term> Returns slow_down when asked before the instant the last poll set, or the
+    ///   request itself before any poll</item>
     /// </list>
     /// <para>
     /// Long-polling reduces latency (0-1s vs 0-5s) and server load (1-4 req/min vs 12 req/min) by holding the
@@ -243,11 +247,6 @@ public partial class BackChannelAuthenticationGrantHandler(
                 => await RedeemUnlessExpiredAsync(
                     request.AuthenticationRequestId, authenticated, clientInfo, processor, cancellationToken),
 
-            // If the request is still pending and not yet time to poll again
-            { Status: BackChannelAuthenticationStatus.Pending, NextPollAt: { } nextPollAt }
-                when timeProvider.GetUtcNow() < nextPollAt
-                => new OidcError(ErrorCodes.SlowDown, "The token endpoint was polled before the minimum interval elapsed; reduce the polling rate."),
-
             // If the user has not yet been authenticated and the request is still pending,
             // either wait for status change (long-polling) or return immediately (short-polling)
             { Status: BackChannelAuthenticationStatus.Pending } pendingRequest
@@ -265,19 +264,11 @@ public partial class BackChannelAuthenticationGrantHandler(
 
     /// <summary>
     /// Handles pending authentication requests with optional long-polling support.
-    /// Updates NextPollAt to enforce rate limiting on subsequent polls, then attempts long-polling if enabled,
+    /// Notes when the client may ask again, then attempts long-polling if enabled,
     /// otherwise returns authorization_pending immediately.
     /// </summary>
-    /// <remarks>
-    /// Note: There is a benign race condition between TryGetAsync (line 106) and UpdateAsync where concurrent
-    /// poll requests could overwrite each other's NextPollAt updates. This is acceptable because:
-    /// 1. The rate limiting check (line 136) happens BEFORE this method is called
-    /// 2. Any concurrent update will set NextPollAt to approximately the same time (now + interval)
-    /// 3. The worst case is slightly inconsistent polling intervals, not security vulnerability
-    /// 4. Proper fix would require compare-and-swap or optimistic locking at storage layer
-    /// </remarks>
     /// <param name="authenticationRequestId">The authentication request identifier.</param>
-    /// <param name="authenticationRequest">The pending authentication request to update.</param>
+    /// <param name="authenticationRequest">The pending authentication request.</param>
     /// <param name="clientInfo">Client information for determining token delivery mode.</param>
     /// <param name="cancellationToken">Abandons the wait when the caller stops waiting.</param>
     /// <returns>Either an authorized grant if authentication completed during long-polling, or authorization_pending error.</returns>
@@ -288,7 +279,8 @@ public partial class BackChannelAuthenticationGrantHandler(
         CancellationToken cancellationToken)
     {
         // Calculate remaining time before expiration
-        var expiresIn = authenticationRequest.ExpiresAt - timeProvider.GetUtcNow();
+        var now = timeProvider.GetUtcNow();
+        var expiresIn = authenticationRequest.ExpiresAt - now;
         if (expiresIn <= TimeSpan.Zero)
         {
             // Request has expired, remove it
@@ -296,14 +288,39 @@ public partial class BackChannelAuthenticationGrantHandler(
             return new OidcError(ErrorCodes.ExpiredToken, "The authentication request has expired");
         }
 
-        // Update NextPollAt to enforce rate limiting for the next poll
-        // This prevents clients from spamming polls after the initial interval expires
-        var pollingInterval = options.Value.BackChannelAuthentication.PollingInterval;
-        authenticationRequest.NextPollAt = timeProvider.GetUtcNow() + pollingInterval;
+        // Before the first poll is noted, the instant the request itself names decides
+        var pollKey = keyFactory?.BackChannelAuthenticationNextPollKey(authenticationRequestId);
+        var nextPollAt = pollSchedule != null && pollKey != null
+            ? await pollSchedule.TryGetNextPollAtAsync(pollKey) ?? authenticationRequest.NextPollAt
+            : authenticationRequest.NextPollAt;
 
-        // Update the request in storage with new NextPollAt
-        // Note: This update is not atomic with the read above, see method remarks
-        await storage.UpdateAsync(authenticationRequestId, authenticationRequest, expiresIn);
+        var askedEarly = nextPollAt is { } earliest && now < earliest;
+
+        // Read again so the answer is current; nothing on this path writes the request, so a poll overwrites nothing.
+        if (await storage.TryGetAsync(authenticationRequestId) is
+            { Status: not BackChannelAuthenticationStatus.Pending } advanced)
+        {
+            return await ProcessUpdatedRequest(advanced, authenticationRequestId, clientInfo, cancellationToken);
+        }
+
+        // Asking early pushes the instant further out, so ignoring the interval earns no fresh one; the request's
+        // expiry bounds it.
+        if (pollSchedule != null && pollKey != null)
+        {
+            var pollingInterval = options.Value.BackChannelAuthentication.PollingInterval;
+            var pushedTo = (askedEarly ? nextPollAt!.Value : now) + pollingInterval;
+            await pollSchedule.SetNextPollAtAsync(
+                pollKey,
+                pushedTo < authenticationRequest.ExpiresAt ? pushedTo : authenticationRequest.ExpiresAt,
+                expiresIn);
+        }
+
+        if (askedEarly)
+        {
+            return new OidcError(
+                ErrorCodes.SlowDown,
+                "The token endpoint was polled before the minimum interval elapsed; reduce the polling rate.");
+        }
 
         if (options.Value.BackChannelAuthentication.UseLongPolling && statusNotifier != null)
         {
@@ -452,18 +469,24 @@ public partial class BackChannelAuthenticationGrantHandler(
     /// "none" is not. The delivery mode then decides whether its tokens are fetched here at all.
     /// </remarks>
     private static OidcError? TokenEndpointRefusal(ClientInfo clientInfo, IBackChannelGrantProcessor processor)
-        => clientInfo is { ClientType: ClientType.Public }
-            ? new OidcError(
-                ErrorCodes.UnauthorizedClient, "The Client is not authorized to use this authentication flow")
-            : processor.ValidateTokenEndpointAccess();
+    {
+        if (ConfidentialGrantTypes.Refuses(clientInfo.TokenEndpointAuthMethod, GrantTypes.Ciba))
+        {
+            return new OidcError(
+                ErrorCodes.UnauthorizedClient, "The Client is not authorized to use this authentication flow");
+        }
+
+        return processor.ValidateTokenEndpointAccess();
+    }
 
     /// <summary>
-    /// The refusal for a client whose backchannel token delivery mode is missing or unsupported, worded as
-    /// its sibling on the backchannel authentication endpoint words it.
+    /// The refusal for a client whose backchannel token delivery mode is missing or unsupported, coded and worded
+    /// as its sibling on the backchannel authentication endpoint: the client has authenticated, so this is
+    /// unauthorized_client, and invalid_client would be a 401 challenging credentials that worked.
     /// </summary>
     private static OidcError NotConfiguredForDelivery()
         => new(
-            ErrorCodes.InvalidClient,
+            ErrorCodes.UnauthorizedClient,
             "The client is not properly configured for backchannel authentication. " +
             "A token delivery mode (poll, ping, or push) must be specified.");
 }

@@ -37,6 +37,32 @@ public interface IAccessTokenService
 		ClientInfo clientInfo);
 
 	/// <summary>
+	/// Asynchronously creates a new access token as the overload without <paramref name="grantId"/> does, as a member of
+	/// a refresh token family.
+	/// </summary>
+	/// <remarks>
+	/// The default states the family as an additional claim of the session it passes to the overload without one, so an
+	/// implementation writing those claims writes it too. It leaves the lifetime to that overload.
+	/// </remarks>
+	/// <param name="authSession">The authentication session containing user and session details.</param>
+	/// <param name="authContext">The authorization context containing details about the granted permissions and scopes.</param>
+	/// <param name="clientInfo">Information about the client for whom the token is being created.</param>
+	/// <param name="grantId">The refresh token family this access token belongs to, or <c>null</c> when the grant
+	/// has none. Written into the token so that revoking the family refuses the access tokens minted from it as
+	/// well as its refresh tokens.</param>
+	/// <param name="expiresNoLaterThan">The latest moment the token may expire, or <c>null</c> when only the client's
+	/// access token lifetime bounds it.</param>
+	/// <returns>A task that represents the asynchronous create operation.
+	/// The task result contains the newly created <see cref="JsonWebToken"/>.</returns>
+	Task<EncodedJsonWebToken> CreateAccessTokenAsync(
+		AuthSession authSession,
+		AuthorizationContext authContext,
+		ClientInfo clientInfo,
+		string? grantId,
+		DateTimeOffset? expiresNoLaterThan)
+		=> CreateAccessTokenAsync(authSession.WithGrantId(grantId), authContext, clientInfo);
+
+	/// <summary>
 	/// Asynchronously authenticates a user based on a provided access token.
 	/// </summary>
 	/// <param name="accessToken">The access token to authenticate.</param>

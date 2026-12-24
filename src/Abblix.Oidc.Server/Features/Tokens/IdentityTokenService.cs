@@ -13,6 +13,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Licensing;
+using Abblix.Oidc.Server.Features.LogoutNotification;
 using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Features.UserInfo;
@@ -35,8 +36,8 @@ namespace Abblix.Oidc.Server.Features.Tokens;
 /// the security requirements for transmission.</param>
 /// <param name="userClaimsProvider">Retrieves user-specific claims to be embedded in the identity token,
 /// based on the authentication session and client's requested scopes and claims.</param>
-/// <param name="options">Supplies the default content-encryption algorithm used when the client registered a
-/// key-management algorithm but no <c>id_token_encrypted_response_enc</c>.</param>
+/// <param name="options">Not read: the specification names the content encryption algorithm of a client that
+/// registered none.</param>
 internal class IdentityTokenService(
 	IIssuerProvider issuerProvider,
 	TimeProvider clock,
@@ -89,7 +90,7 @@ internal class IdentityTokenService(
 			// as described in Section 5.3.2, when a response_type value is used that results in an Access Token being issued.
 			// However, when no Access Token is issued (which is the case for the response_type value id_token),
 			// the resulting Claims are returned in the ID Token.
-			scope = scope.Except([Scopes.Profile, Scopes.Email, Scopes.Address]).ToArray();
+			scope = scope.Except([Scopes.Profile, Scopes.Email, Scopes.Address, Scopes.Phone]).ToArray();
 		}
 
 		var userInfo = await userClaimsProvider.GetUserClaimsAsync(
@@ -117,9 +118,9 @@ internal class IdentityTokenService(
 				IssuedAt = issuedAt,
 				NotBefore = issuedAt,
 				ExpiresAt = issuedAt + clientInfo.IdentityTokenExpiresIn,
-				Issuer = LicenseChecker.CheckIssuer(issuerProvider.GetIssuer()),
+				Issuer = LicenseChecker.CheckLicense(issuerProvider.GetIssuer(), authContext.ClientId),
 
-				SessionId = authSession.SessionId,
+				SessionId = SessionIdDisclosure.InIdentityToken(clientInfo) ? authSession.SessionId : null,
 				AuthenticationTime = authSession.AuthenticationTime,
 				AuthContextClassRef = authSession.AuthContextClassRef,
 				AuthenticationMethodReferences = authSession.AuthenticationMethodReferences,

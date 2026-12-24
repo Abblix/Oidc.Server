@@ -32,6 +32,13 @@ public record OidcOptions
 	/// It is recommended to use a URL controlled by the entity operating the OIDC server, and it should be
 	/// consistent across different environments to maintain trust with client applications.
 	/// </summary>
+	/// <remarks>
+	/// When unset, the issuer is the address each request arrived at, so every address the server is reachable under
+	/// becomes an issuer of its own. Under a license that limits their number, as the free one does, they are counted in
+	/// the order they are first used, and one beyond the limit is refused. A server with one issuer sets it here, and a
+	/// server with several registers a singleton <see cref="Features.Issuer.IIssuerProvider"/> of its own, which names the
+	/// issuer of each request.
+	/// </remarks>
 	public string? Issuer { get; set; }
 
 	/// <summary>
@@ -44,7 +51,10 @@ public record OidcOptions
 
 	/// <summary>
 	/// The URL to a user interface or service that allows users to select an account during the authentication process.
-	/// This is useful in scenarios where users have multiple accounts and need to choose which one to use for signing in.
+	/// This is useful in scenarios where users have multiple accounts and need to choose which one to use for signing in,
+	/// or when a client asks for the choice with <c>prompt=select_account</c>.
+	/// When not set, <see cref="LoginUri"/> is used instead, which suits a host that keeps one session per browser and
+	/// whose login page signs the user in again even when a session exists.
 	/// </summary>
 	public Uri? AccountSelectionUri { get; set; }
 
@@ -87,6 +97,17 @@ public record OidcOptions
 	/// registration need no extra configuration.
 	/// </summary>
 	public Uri? RegistrationUri { get; set; }
+
+	/// <summary>
+	/// A base64 secret of at least 32 bytes that keys the fingerprints standing for credentials - a device code, a
+	/// user code, a CIBA request id - in log records. Set the same value on every node so the records of one flow match
+	/// across nodes and restarts; left unset, each process draws its own key and records match within it only.
+	/// </summary>
+	/// <remarks>
+	/// It protects what the log would otherwise give away, so keep it out of the log's reach: anybody holding it can
+	/// try every user code against a fingerprint.
+	/// </remarks>
+	public string? FingerprintKey { get; set; }
 
 	/// <summary>
 	/// The name of the parameter used by the OIDC server to pass the authorization request identifier. This parameter
@@ -140,7 +161,7 @@ public record OidcOptions
 	/// Configuration options for registering new clients dynamically in the OIDC server. These options define default
 	/// values and constraints for new client registrations, facilitating dynamic and secure client onboarding processes.
 	/// </summary>
-	public NewClientOptions NewClientOptions { get; init; } = new();
+	public NewClientOptions NewClientOptions { get; set; } = new();
 
 	/// <summary>
 	/// The collection of JSON Web Keys (JWK) used for encrypting tokens or sensitive information sent to the clients.
@@ -165,7 +186,10 @@ public record OidcOptions
 	public TimeSpan KeyRolloverPropagation { get; set; } = TimeSpan.FromHours(1);
 
 	/// <summary>
-	/// The default content encryption algorithm used for encrypting JWT tokens.
+	/// The default content encryption algorithm used for encrypting the JWTs the server issues for itself, such as access
+	/// and refresh tokens (<see cref="ServiceTokens"/>). A JWT for a client that registered its
+	/// <c>*_encrypted_response_alg</c> without the matching <c>*_encrypted_response_enc</c> is encrypted with
+	/// A128CBC-HS256, the value the specifications name, whatever this setting is.
 	/// Per RFC 7518 Section 5, specifies how the JWT payload is encrypted using the Content Encryption Key (CEK).
 	/// Common values: A256CBC-HS512, A128CBC-HS256, A256GCM, A128GCM.
 	/// Defaults to A256CBC-HS512 for maximum security.
@@ -173,19 +197,12 @@ public record OidcOptions
 	public string DefaultContentEncryptionAlgorithm { get; set; } = EncryptionAlgorithms.ContentEncryption.Aes256CbcHmacSha512;
 
 	/// <summary>
-	/// The content encryption algorithm used for an encrypted authorization response (JARM) when the client
-	/// registered <c>authorization_encrypted_response_alg</c> but omitted
-	/// <c>authorization_encrypted_response_enc</c>.
+	/// Not read any more, and kept so that a configuration that sets it still binds. An authorization response (JARM) for
+	/// a client that registered <c>authorization_encrypted_response_alg</c> without
+	/// <c>authorization_encrypted_response_enc</c> is encrypted with A128CBC-HS256: JWT Secured Authorization Response
+	/// Mode section 3, "if authorization_encrypted_response_alg is specified, the default for this value is
+	/// A128CBC-HS256".
 	/// </summary>
-	/// <remarks>
-	/// Separate from <see cref="DefaultContentEncryptionAlgorithm"/> because the specification names a
-	/// different value for this one response: JWT Secured Authorization Response Mode section 3 says that
-	/// "if authorization_encrypted_response_alg is specified, the default for this value is A128CBC-HS256".
-	/// A client registering only the key-management algorithm expects that, so the server has to encrypt
-	/// with it or produce a response the client cannot read.
-	/// It is a setting rather than a constant so a deployment whose clients all understand a stronger
-	/// algorithm can raise the floor, the same way the general default can be raised.
-	/// </remarks>
 	public string DefaultAuthorizationResponseEncryptionAlgorithm { get; set; }
 		= EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256;
 
@@ -527,6 +544,17 @@ public record OidcOptions
 	/// </para>
 	/// </remarks>
 	public bool RevokeSessionTokensOnLogout { get; set; }
+
+	/// <summary>
+	/// Whether the end user's answer to the logout confirmation is taken only from a <c>POST</c>.
+	/// </summary>
+	/// <remarks>
+	/// Off, so <c>confirmed=true</c> ends the session whichever method carries it, a link or a redirect included.
+	/// On, a <c>GET</c> carrying it does not count as the answer, so the host's confirmation page has to submit
+	/// a form. Where the authentication cookie is <c>SameSite=Lax</c> or <c>Strict</c>, that form can
+	/// then only be one of the host's own site.
+	/// </remarks>
+	public bool RequirePostForLogoutConfirmation { get; set; }
 
 	/// <summary>
 	/// Configuration options for JWT Bearer grant type (RFC 7523).

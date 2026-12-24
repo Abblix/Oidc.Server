@@ -33,8 +33,7 @@ public record ClientRegistrationValidationContext(ClientRegistrationRequest Requ
 	public DynamicClientOperation Operation { get; set; } = DynamicClientOperation.Register;
 
 	/// <summary>
-	/// The stored client an update replaces, set before the steps run or by <see cref="ClientIdValidator"/>, and the
-	/// copy the update is then built from; never set for a new registration.
+	/// The registration an update is authenticated for and replaces; null for a new registration.
 	/// </summary>
 	public ClientInfo? StoredClient { get; set; }
 

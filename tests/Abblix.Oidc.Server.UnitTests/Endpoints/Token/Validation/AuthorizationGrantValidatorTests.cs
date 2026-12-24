@@ -290,8 +290,34 @@ public class AuthorizationGrantValidatorTests
     }
 
     /// <summary>
-    /// Verifies redirect URI case-sensitive comparison.
-    /// Per RFC 3986, URIs are generally case-sensitive (except scheme and host).
+    /// A grant kept for a client that authenticates itself does not reach its handler for a public one.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.None, GrantTypes.ClientCredentials, true)]
+    [InlineData(ClientAuthenticationMethods.None, GrantTypes.Password, true)]
+    [InlineData(ClientAuthenticationMethods.None, GrantTypes.JwtBearer, true)]
+    [InlineData(ClientAuthenticationMethods.None, GrantTypes.RefreshToken, false)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, GrantTypes.ClientCredentials, false)]
+    [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, GrantTypes.JwtBearer, false)]
+    public async Task ValidateAsync_KeepsConfidentialGrantsFromAPublicClient(
+        string authenticationMethod, string grantType, bool refused)
+    {
+        var context = CreateContext(grantType);
+        context.ClientInfo.TokenEndpointAuthMethod = authenticationMethod;
+        _grantHandler
+            .Setup(h => h.AuthorizeAsync(It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateAuthorizedGrant());
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(refused ? ErrorCodes.UnauthorizedClient : null, error?.Error);
+        _grantHandler.Verify(
+            h => h.AuthorizeAsync(It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(refused ? 0 : 1));
+    }
+
+    /// <summary>
+    /// Verifies that the case of the path takes part in the comparison of redirect URIs.
     /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldUseExactRedirectUriComparison()
@@ -312,5 +338,147 @@ public class AuthorizationGrantValidatorTests
         // Assert - Path is case-sensitive
         Assert.NotNull(error);
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+    }
+
+    // RFC 6749 section 3.2 has the server "ignore unrecognized request parameters", and section 4.1.3 defines this one
+    // for an authorization code
+    [Theory]
+    [InlineData(GrantTypes.TokenExchange)]
+    [InlineData(GrantTypes.RefreshToken)]
+    [InlineData(GrantTypes.ClientCredentials)]
+    [InlineData(GrantTypes.Password)]
+    [InlineData(GrantTypes.JwtBearer)]
+    [InlineData(GrantTypes.DeviceAuthorization)]
+    [InlineData(GrantTypes.Ciba)]
+    [InlineData(HostsGrantType)]
+    public async Task ARedirectUriForAGrantWithoutOne_IsIgnored(string grantType)
+    {
+        var context = CreateContext(grantType, redirectUri: new Uri("https://client.example.com/callback"));
+        var authorizedGrant = CreateAuthorizedGrant(redirectUri: null);
+        SetupGrant(authorizedGrant);
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Null(error);
+        Assert.Same(authorizedGrant, context.AuthorizedGrant);
+    }
+
+    // The grant decides, so a host's own grant type redeeming a code is held to the URI too
+    [Theory]
+    [InlineData(GrantTypes.AuthorizationCode, "https://client.example.com/another")]
+    [InlineData(GrantTypes.AuthorizationCode, "https://CLIENT.example.com/callback")]
+    [InlineData(GrantTypes.AuthorizationCode, "https://client.example.com:443/callback")]
+    [InlineData(GrantTypes.AuthorizationCode, "https://user@client.example.com/callback")]
+    [InlineData(GrantTypes.AuthorizationCode, "https://client.example.com/callback#part")]
+    [InlineData(GrantTypes.AuthorizationCode, null)]
+    [InlineData("Authorization_Code", "https://client.example.com/another")]
+    [InlineData(HostsGrantType, "https://client.example.com/another")]
+    public async Task AGrantWithARedirectUri_IsRedeemedOnlyWithIt(string grantType, string? sent)
+    {
+        var context = CreateContext(grantType, redirectUri: sent is null ? null : new Uri(sent));
+        SetupGrant(CreateAuthorizedGrant(new Uri("https://client.example.com/callback")));
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorCodes.InvalidGrant, error?.Error);
+    }
+
+    [Fact]
+    public async Task ACodeWithoutARedirectUri_IsRefusedOne()
+    {
+        var context = CreateContext(redirectUri: new Uri("https://client.example.com/callback"));
+        SetupGrant(CreateAuthorizedGrant(redirectUri: null));
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorCodes.InvalidGrant, error?.Error);
+    }
+
+    private const string HostsGrantType = "urn:example:params:oauth:grant-type:hosts-own";
+
+    private void SetupGrant(AuthorizedGrant grant) => _grantHandler
+        .Setup(h => h.AuthorizeAsync(It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync((Result<AuthorizedGrant, OidcError>)grant);
+
+    // A pairwise client is given an end user's identifier only through a URI or a key within its sector, so a grant that
+    // names one and has neither is closed to it before the grant handler consumes anything
+    [Theory]
+    [InlineData(GrantTypes.Ciba)]
+    [InlineData(GrantTypes.TokenExchange)]
+    [InlineData(GrantTypes.Password)]
+    [InlineData(GrantTypes.JwtBearer)]
+    public async Task APairwiseClientWhoseSectorIsNotProvenForTheGrant_IsRefusedBeforeTheGrantHandler(string grantType)
+    {
+        var context = CreateContext(grantType);
+        context.ClientInfo = context.ClientInfo with
+        {
+            SubjectType = SubjectTypes.Pairwise,
+            SectorIdentifier = "client.example.com",
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+            TokenEndpointAuthMethod = ClientAuthenticationMethods.ClientSecretPost,
+        };
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error?.Error);
+        _grantHandler.Verify(
+            h => h.AuthorizeAsync(
+                It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Theory]
+    [InlineData(GrantTypes.AuthorizationCode, ClientAuthenticationMethods.ClientSecretPost)]
+    [InlineData(GrantTypes.RefreshToken, ClientAuthenticationMethods.ClientSecretPost)]
+    [InlineData(GrantTypes.ClientCredentials, ClientAuthenticationMethods.ClientSecretPost)]
+    [InlineData(GrantTypes.TokenExchange, ClientAuthenticationMethods.PrivateKeyJwt)]
+    public async Task APairwiseClientWithItsSectorProvenForTheGrant_ReachesTheGrantHandler(
+        string grantType, string method)
+    {
+        var context = CreateContext(grantType);
+        context.ClientInfo = context.ClientInfo with
+        {
+            SubjectType = SubjectTypes.Pairwise,
+            SectorIdentifier = "client.example.com",
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+            TokenEndpointAuthMethod = method,
+            JwksUri = new Uri("https://client.example.com/keys"),
+        };
+        _grantHandler
+            .Setup(h => h.AuthorizeAsync(It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Result<AuthorizedGrant, OidcError>)CreateAuthorizedGrant());
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.NotEqual(ErrorCodes.UnauthorizedClient, error?.Error);
+    }
+
+    // The identifier a code names is sealed for the client at redemption, so the code is redeemed only when it was delivered
+    // to a redirect URI the client holds
+    [Theory]
+    [InlineData(SubjectTypes.Pairwise, "https://client.example.com/cb", null)]
+    [InlineData(SubjectTypes.Pairwise, "https://own.example.org/cb", ErrorCodes.InvalidGrant)]
+    [InlineData(SubjectTypes.Pairwise, "https://CLIENT.example.com/cb", ErrorCodes.InvalidGrant)]
+    [InlineData(SubjectTypes.Public, "https://own.example.org/cb", null)]
+    public async Task ACodeDeliveredToAURI_IsRedeemedByAPairwiseClientOnlyWhileItHoldsIt(
+        string subjectType, string deliveredTo, string? refusal)
+    {
+        var context = CreateContext(redirectUri: new Uri(deliveredTo));
+        context.ClientInfo = context.ClientInfo with
+        {
+            SubjectType = subjectType,
+            SectorIdentifier = "client.example.com",
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+            TokenEndpointAuthMethod = ClientAuthenticationMethods.ClientSecretPost,
+        };
+        _grantHandler
+            .Setup(h => h.AuthorizeAsync(It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Result<AuthorizedGrant, OidcError>)CreateAuthorizedGrant(new Uri(deliveredTo)));
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(refusal, error?.Error);
+        if (refusal is null)
+            Assert.Equal(new Uri(deliveredTo), context.AuthorizedGrant.Context.RedirectUri);
     }
 }

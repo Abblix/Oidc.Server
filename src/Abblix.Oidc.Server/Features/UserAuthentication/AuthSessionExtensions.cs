@@ -9,6 +9,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Features.UserAuthentication;
@@ -25,8 +26,9 @@ public static class AuthSessionExtensions
     /// They are excluded when reading a token back into a session and never written from additional claims.
     /// </summary>
     /// <remarks>
-    /// The grant identifier of a refresh token is deliberately absent: read back with the session, it reaches the access
-    /// token issued at the refresh, which is refused once its grant is revoked.
+    /// The grant identifier is deliberately absent: read back with the session of a presented refresh token, it reaches
+    /// the access token issued at the refresh by a caller naming no family, and the token is refused once its grant is
+    /// revoked.
     /// </remarks>
     private static readonly HashSet<string> StandardClaims = new(StringComparer.Ordinal)
     {
@@ -46,6 +48,8 @@ public static class AuthSessionExtensions
         JwtClaimTypes.JwtId,
         JwtClaimTypes.Scope,
         JwtClaimTypes.ClientId,
+        RefreshTokenResources.ClaimType,
+        RefreshTokenResources.AudiencesClaimType,
         JwtClaimTypes.Nonce,
         JwtClaimTypes.RequestedClaims,
         IanaClaimTypes.Cnf,
@@ -93,6 +97,22 @@ public static class AuthSessionExtensions
                 payload[claimType] = Clone(jsonValue);
             }
         }
+    }
+
+    /// <summary>
+    /// The session stating <paramref name="grantId"/> among its additional claims, or the session itself without one.
+    /// </summary>
+    internal static AuthSession WithGrantId(this AuthSession authSession, string? grantId)
+    {
+        if (grantId is null)
+            return authSession;
+
+        var additionalClaims = authSession.AdditionalClaims is { } claims
+            ? (JsonObject)claims.DeepClone()
+            : new JsonObject();
+
+        additionalClaims[JwtClaimTypes.GrantId] = grantId;
+        return authSession with { AdditionalClaims = additionalClaims };
     }
 
     /// <summary>

@@ -93,7 +93,7 @@ internal class JsonWebTokenValidator(
         => ParseJws(jwtParts)
             .BindAsync(token => ValidateSignatureAsync(token, jwtParts, parameters))
             .BindAsync(token => ValidateCriticalHeadersAsync(token, parameters))
-            .Bind(token => ValidateTokenType(token, parameters))
+            .Bind(token => JwtTypeValidator.Validate(token, parameters))
             .BindAsync(token => ValidateIssuerAsync(token, parameters))
             .BindAsync(token => ValidateAudienceAsync(token, parameters))
             .Bind(token => ValidateLifetime(token, parameters));
@@ -327,9 +327,28 @@ internal class JsonWebTokenValidator(
                 "No signing-key resolver configured: this validation path expected to look up signing keys by 'iss' but the host did not provide ResolveIssuerSigningKeys.");
         }
 
-        var error = await signer.ValidateAsync(jwtParts, token.Header, resolveIssuerSigningKeys(issuer));
+        var signingKeys = await resolveIssuerSigningKeys(issuer).ToArrayAsync();
+        if (parameters.RefetchIssuerSigningKeys is { } refetch && NamesAnUnfamiliarKey(token.Header, signingKeys))
+        {
+            signingKeys = await refetch(issuer).ToArrayAsync();
+        }
+
+        var error = await signer.ValidateAsync(jwtParts, token.Header, signingKeys.ToAsyncEnumerable());
         return error is null ? token : error;
     }
+
+    /// <summary>
+    /// Whether the header names a key by its <c>kid</c> that none of <paramref name="signingKeys"/> carries, the
+    /// signal OpenID Connect Core 1.0 section 10.1.1 gives a verifier to read the signer's keys again.
+    /// </summary>
+    /// <remarks>
+    /// A header naming no key gives no such signal: a key set rotated under it reads the same as a signature that
+    /// does not match, and reading the keys again on every such failure would let any caller make this server fetch
+    /// the signer's set at will.
+    /// </remarks>
+    private static bool NamesAnUnfamiliarKey(JsonWebTokenHeader header, JsonWebKey[] signingKeys)
+        => header.KeyId is { Length: > 0 } keyId &&
+           !signingKeys.Any(key => string.Equals(key.KeyId, keyId, StringComparison.Ordinal));
 
     /// <summary>
     /// Validates the JWS 'crit' header parameter (RFC 7515 section 4.1.11). Runs the spec-required
@@ -423,60 +442,6 @@ internal class JsonWebTokenValidator(
         // DecryptAsync is byte-oriented; the inner JWS is UTF-8 text, so decode it before re-validating.
         return await result.BindAsync(innerJwtBytes => ValidateAsync(Encoding.UTF8.GetString(innerJwtBytes), parameters));
     }
-
-    /// <summary>
-    /// Pins the JWT's <c>typ</c> header (RFC 7515 section 4.1.9) to the set the caller expects, per
-    /// the RFC 8725 section 3.11 token-type confusion guidance. When
-    /// <see cref="ValidationParameters.ExpectedTokenTypes"/> is null or empty the check is
-    /// skipped (backward-compatible default for callers that have not opted in).
-    /// </summary>
-    /// <remarks>
-    /// Matching is case-insensitive, and the <c>application/</c> prefix is stripped from the
-    /// expectation as well as from the token, so either form may be written on either side.
-    /// A <c>typ</c> is a media type: RFC 7515 section 4.1.9 says "Per RFC 2045, all media type values,
-    /// subtype values, and parameter names are case insensitive", and RFC 2045 section 5.1 puts it
-    /// flatly - "Matching of media type and subtype is ALWAYS case-insensitive". The same
-    /// section 4.1.9 requires a recipient to treat a value without a '/' as if <c>application/</c>
-    /// were prepended, which makes the short and long forms one name rather than two.
-    /// Note that RFC 7515 section 5.3 does NOT apply here despite defining the library's general
-    /// string-comparison rules: it ends by exempting exactly this parameter, "Only the 'typ'
-    /// and 'cty' member values defined in this specification do not use these comparison
-    /// rules". This code cited section 5.3 for the opposite conclusion until 2026-07-20.
-    /// Folding costs no separation between the classes actually pinned here (<c>dpop+jwt</c>,
-    /// <c>at+jwt</c>, <c>logout+jwt</c>, <c>id_token</c>): they differ in their letters, not
-    /// their casing. The one place RFC 2045 keeps case significant is the value of a
-    /// <c>;parameter=</c> tail, which no <c>typ</c> in these specifications carries; should one
-    /// ever appear, this whole-string fold would be more permissive than the RFC on that tail.
-    /// The comparison deliberately does not use <see cref="IReadOnlySet{T}.Contains"/>: the set
-    /// arrives from the caller with a comparer of their choosing, which would quietly hand a
-    /// security decision to host configuration this validator can neither see nor vouch for.
-    /// </remarks>
-    private static Result<JsonWebToken, JwtValidationError> ValidateTokenType(
-        JsonWebToken token, ValidationParameters parameters)
-    {
-        if (parameters is not { ExpectedTokenTypes: { Count: > 0 } expected})
-            return token;
-
-        var typ = token.Header.Type;
-        if (typ is null)
-        {
-            return new JwtValidationError(
-                JwtError.InvalidTokenType,
-                $"JWT 'typ' header is missing - expected one of: {string.Join(", ", expected)}");
-        }
-
-        var matched = expected.Any(expectedTyp => JwtTypeName.Matches(typ, expectedTyp));
-
-        if (!matched)
-        {
-            return new JwtValidationError(
-                JwtError.InvalidTokenType,
-                $"JWT 'typ' header '{typ}' does not match expected token type(s): {string.Join(", ", expected)}");
-        }
-
-        return token;
-    }
-
 
     /// <summary>
     /// Validates the issuer claim according to validation parameters.

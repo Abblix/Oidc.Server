@@ -81,6 +81,25 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         Assert.Null(body[ResponseParameters.AccessToken]);
     }
 
+    /// <summary>
+    /// CIBA Core 1.0 section 11: a client polling again before the interval is over is told to slow down.
+    /// </summary>
+    [Fact]
+    public async Task A_second_poll_before_the_interval_is_told_to_slow_down()
+    {
+        await using var host = CreateCibaHost();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var ciba = await RegisterCibaClientAsync(client, discovery);
+        var authRequestId = await InitiateAsync(client, discovery, ciba);
+
+        var first = await ReadJsonAsync(await RedeemAsync(client, discovery, ciba, authRequestId));
+        Assert.Equal(ErrorCodes.AuthorizationPending, first[ResponseParameters.Error]!.GetValue<string>());
+
+        var second = await ReadJsonAsync(await RedeemAsync(client, discovery, ciba, authRequestId));
+        Assert.Equal(ErrorCodes.SlowDown, second[ResponseParameters.Error]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task An_auth_req_id_cannot_be_redeemed_by_a_different_client()
     {
@@ -152,7 +171,10 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
 
         var body = await ReadJsonAsync(response);
         Assert.False(response.IsSuccessStatusCode, $"an unauthenticated request must not be accepted: {body}");
-        Assert.Equal(ErrorCodes.UnauthorizedClient, body[ResponseParameters.Error]!.GetValue<string>());
+
+        // CIBA Core 1.0 section 13 lists invalid_client, "Client authentication failed", under HTTP 401.
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(ErrorCodes.InvalidClient, body[ResponseParameters.Error]!.GetValue<string>());
         Assert.Null(body[CibaResponse.AuthenticationRequestId]);
     }
 
@@ -282,16 +304,10 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     }
 
     [Fact]
-    public async Task A_push_grant_the_per_type_validator_refuses_delivers_nothing()
+    public async Task A_push_grant_the_per_type_validator_refuses_delivers_an_error_and_no_tokens()
     {
-        // The per-type gate for push exists because a push client is never judged at the token endpoint,
-        // where the other two modes are. A gate that refuses and delivers anyway, or that lets a grant the
-        // validator rejected through, is invisible to a unit test whose fixture could not be delivered to
-        // in the first place. Here a token either arrives or it does not.
-        //
-        // The narrowing is one a host got WRONG rather than a malicious one: the entry keeps the type it
-        // asked for and loses the amount, which is the shape the type comparison structurally cannot see
-        // and the reason the per-type validator is asked at all.
+        // A push client is never judged at the token endpoint, so the per-type gate runs here. The grant keeps
+        // the requested type and raises the amount, which only the per-type validator can see.
         var deliveries = new NotificationRecorder();
         await using var host = CreateCibaHost(deliveries);
         var client = CreateClientFor(host);
@@ -300,25 +316,104 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
 
         var authRequestId = await InitiateAsync(client, discovery, ciba, RequestedDetails, NotificationToken);
 
-        // What the request ASKED for has to be on it. With nothing requested, the type comparison one
-        // step earlier refuses first, removes the request and delivers nothing - the identical observable
-        // state, reached without the per-type validator ever being asked, and this rules that out.
-        //
-        // It rules out only that. The same comparison also refuses a granted type absent from a non-empty
-        // baseline, and no assertion here separates the two refusals: they differ in the log line and in
-        // nothing a client can see. The narrowing below keeps the type it asked for, so the comparison
-        // has no reason to fire - but that is an argument, not a measurement.
+        // With nothing requested, the type comparison one step earlier refuses first and the client
+        // sees the same error without the per-type validator being asked.
         await AssertTheRequestCarriesWhatWasAskedFor(host, authRequestId);
 
-        await CompleteAsync(host, authRequestId, DetailWithoutAmount);
+        await CompleteAsync(host, authRequestId, DetailWithAHigherAmount);
 
-        Assert.Empty(deliveries.Received);
+        AssertRefused(Assert.Single(deliveries.Received).Payload, authRequestId);
 
         // And the request does not sit there afterwards. A push client never polls, so a refused request
         // left in storage is an orphan nobody reads until it expires.
         using var scope = host.Services.CreateScope();
         var storage = scope.ServiceProvider.GetRequiredService<IBackChannelRequestStorage>();
         Assert.Null(await storage.TryGetAsync(authRequestId));
+    }
+
+    [Fact]
+    public async Task A_push_grant_no_end_user_could_produce_tells_the_client_the_transaction_failed()
+    {
+        // An entry without its amount is a fault in the host's code, which the validator throws. The request
+        // is already taken, so the client is told the transaction failed and the host gets the exception.
+        var deliveries = new NotificationRecorder();
+        await using var host = CreateCibaHost(deliveries);
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var ciba = await RegisterPushCibaClientAsync(client, discovery);
+
+        var authRequestId = await InitiateAsync(client, discovery, ciba, RequestedDetails, NotificationToken);
+        await AssertTheRequestCarriesWhatWasAskedFor(host, authRequestId);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CompleteAsync(host, authRequestId, DetailWithoutAmount));
+
+        AssertRefused(Assert.Single(deliveries.Received).Payload, authRequestId, ErrorCodes.TransactionFailed);
+    }
+
+    /// <summary>
+    /// A grant raising the amount the client asked for is refused where a poll or ping client redeems it, and one
+    /// the end user lowered is issued as lowered.
+    /// </summary>
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Poll)]
+    [InlineData(BackchannelTokenDeliveryModes.Ping)]
+    public async Task A_redeemed_grant_stays_within_the_requested_amount(string deliveryMode)
+    {
+        await using var host = CreateCibaHost(new NotificationRecorder());
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var ciba = await RegisterCibaClientWithDetailsAsync(client, discovery, deliveryMode);
+        var notificationToken = deliveryMode == BackchannelTokenDeliveryModes.Ping ? NotificationToken : null;
+
+        var raised = await InitiateAsync(client, discovery, ciba, RequestedDetails, notificationToken);
+        await CompleteAsync(host, raised, DetailWithAHigherAmount);
+        var refused = await ReadJsonAsync(await RedeemAsync(client, discovery, ciba, raised));
+
+        Assert.Equal(ErrorCodes.InvalidAuthorizationDetails, refused[ResponseParameters.Error]?.GetValue<string>());
+        Assert.Null(refused[ResponseParameters.AccessToken]);
+
+        var lowered = await InitiateAsync(client, discovery, ciba, RequestedDetails, notificationToken);
+        await CompleteAsync(host, lowered, DetailWithALowerAmount);
+        var issued = await ReadJsonAsync(await RedeemAsync(client, discovery, ciba, lowered));
+
+        Assert.Equal(
+            DetailWithALowerAmount,
+            ReadAuthorizationDetails(issued[ResponseParameters.AccessToken]!.GetValue<string>()).ToJsonString());
+    }
+
+    /// <summary>
+    /// A granted entry that repeats a member inside a nested object, which JSON allows, is issued as the client sent
+    /// it, however the client receives its tokens.
+    /// </summary>
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Poll)]
+    [InlineData(BackchannelTokenDeliveryModes.Ping)]
+    [InlineData(BackchannelTokenDeliveryModes.Push)]
+    public async Task A_granted_entry_repeating_a_nested_member_is_issued_as_the_client_sent_it(string deliveryMode)
+    {
+        var deliveries = new NotificationRecorder();
+        await using var host = CreateCibaHost(deliveries);
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var ciba = await RegisterCibaClientWithDetailsAsync(client, discovery, deliveryMode);
+
+        var authRequestId = await InitiateAsync(
+            client,
+            discovery,
+            ciba,
+            DetailRepeatingANestedMember,
+            deliveryMode == BackchannelTokenDeliveryModes.Poll ? null : NotificationToken);
+        await CompleteAsync(host, authRequestId, DetailRepeatingANestedMember);
+
+        var issued = deliveryMode == BackchannelTokenDeliveryModes.Push
+            ? Assert.Single(deliveries.Received).Payload
+            : await ReadJsonAsync(await RedeemAsync(client, discovery, ciba, authRequestId));
+
+        Assert.Null(issued[ResponseParameters.Error]);
+        Assert.Equal(
+            DetailRepeatingANestedMember,
+            ReadAuthorizationDetails(issued[ResponseParameters.AccessToken]!.GetValue<string>()).ToJsonString());
     }
 
     /// <summary>The identifier the client passes to name the end-user to be contacted.</summary>
@@ -344,11 +439,27 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         """[{"type":"payment_initiation","actions":["status"],"instructedAmount":{"currency":"EUR","amount":"10.00"}}]""";
 
     /// <summary>
-    /// A narrowing of <see cref="RequestedDetails"/> that keeps the type and drops the amount, which is what
-    /// <c>PaymentInitiationValidator</c> refuses.
+    /// <see cref="RequestedDetails"/> without its amount, which <c>PaymentInitiationValidator</c> throws for.
     /// </summary>
     private const string DetailWithoutAmount =
         """[{"type":"payment_initiation","actions":["initiate"]}]""";
+
+    /// <summary>
+    /// <see cref="RequestedDetails"/> with the amount raised, which <c>PaymentInitiationValidator</c> refuses as
+    /// wider than what was requested.
+    /// </summary>
+    private const string DetailWithAHigherAmount =
+        """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"900.00"}}]""";
+
+    /// <summary><see cref="RequestedDetails"/> with the amount lowered, as the end user may approve it.</summary>
+    private const string DetailWithALowerAmount =
+        """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"100.00"}}]""";
+
+    /// <summary>
+    /// <see cref="RequestedDetails"/> with an object that carries one of its members twice.
+    /// </summary>
+    private const string DetailRepeatingANestedMember =
+        """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"},"remittance":{"reference":"A","reference":"B"}}]""";
 
     private sealed record CibaClient(string ClientId, string ClientSecret);
 
@@ -433,13 +544,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
 
     private static async Task<HttpResponseMessage> RedeemAsync(
         HttpClient client, DiscoveryDocument discovery, CibaClient ciba, string authRequestId) =>
-        await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.Ciba,
-            [TokenRequest.Parameters.AuthenticationRequestId] = authRequestId,
-            [ClientRequest.Parameters.ClientId] = ciba.ClientId,
-            [ClientRequest.Parameters.ClientSecret] = ciba.ClientSecret,
-        });
+        await RedeemAsync(client, discovery, ciba, authRequestId, []);
 
     /// <summary>
     /// Builds an isolated host that can actually issue an auth_req_id, by supplying the device interaction
@@ -496,20 +601,31 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     /// Registers a CIBA client in PUSH mode, with the notification endpoint the recorder captures POSTs
     /// to and the authorization-detail type the host has a validator for.
     /// </summary>
-    private static async Task<CibaClient> RegisterPushCibaClientAsync(
-        HttpClient client, DiscoveryDocument discovery)
+    private static Task<CibaClient> RegisterPushCibaClientAsync(HttpClient client, DiscoveryDocument discovery)
+        => RegisterCibaClientWithDetailsAsync(client, discovery, BackchannelTokenDeliveryModes.Push);
+
+    /// <summary>
+    /// Registers a CIBA client of the delivery mode given that may ask for the authorization-detail type the host
+    /// has a validator for. A poll client is never notified, so it names no notification endpoint.
+    /// </summary>
+    private static async Task<CibaClient> RegisterCibaClientWithDetailsAsync(
+        HttpClient client, DiscoveryDocument discovery, string deliveryMode)
     {
-        var registered = await RegisterClientAsync(client, discovery, new JsonObject
+        var metadata = new JsonObject
         {
-            [RegistrationMembers.ClientName] = $"ciba-push-{Guid.NewGuid():N}",
+            [RegistrationMembers.ClientName] = $"ciba-{deliveryMode}-{Guid.NewGuid():N}",
             [RegistrationMembers.ResponseTypes] = new JsonArray(),
             [RegistrationMembers.GrantTypes] = new JsonArray(GrantTypes.Ciba),
             [RegistrationMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost,
-            [RegistrationMembers.BackChannelTokenDeliveryMode] = BackchannelTokenDeliveryModes.Push,
-            [RegistrationMembers.BackChannelClientNotificationEndpoint] = NotificationEndpoint.AbsoluteUri,
+            [RegistrationMembers.BackChannelTokenDeliveryMode] = deliveryMode,
             [RegistrationMembers.AuthorizationDetailsTypes] =
                 new JsonArray(TestConstants.PaymentInitiationType),
-        });
+        };
+
+        if (deliveryMode != BackchannelTokenDeliveryModes.Poll)
+            metadata[RegistrationMembers.BackChannelClientNotificationEndpoint] = NotificationEndpoint.AbsoluteUri;
+
+        var registered = await RegisterClientAsync(client, discovery, metadata);
 
         return new CibaClient(
             registered[RegistrationResponse.ClientId]!.GetValue<string>(),

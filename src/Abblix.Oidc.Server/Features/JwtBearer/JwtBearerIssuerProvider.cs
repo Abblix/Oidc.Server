@@ -71,17 +71,7 @@ public partial class JwtBearerIssuerProvider(
 			return null;
 		}
 
-		return oidcOptions.CurrentValue.JwtBearer.TrustedIssuers.FirstOrDefault(ti =>
-		{
-			if (!Uri.TryCreate(ti.Issuer, UriKind.Absolute, out var trustedUri))
-				return false;
-
-			// RFC 3986: scheme and host are case-insensitive, path is case-sensitive
-			return string.Equals(issuerUri.Scheme, trustedUri.Scheme, StringComparison.OrdinalIgnoreCase) &&
-			       string.Equals(issuerUri.Host, trustedUri.Host, StringComparison.OrdinalIgnoreCase) &&
-			       issuerUri.Port == trustedUri.Port &&
-			       issuerUri.AbsolutePath == trustedUri.AbsolutePath;
-		});
+		return oidcOptions.CurrentValue.JwtBearer.TrustedIssuers.FirstOrDefault(ti => ti.Names(issuerUri));
 	}
 
 	/// <summary>
@@ -101,7 +91,11 @@ public partial class JwtBearerIssuerProvider(
 	/// - Filters keys to return only those suitable for signature verification
 	/// - Logs warnings if JWKS fetching fails
 	/// </remarks>
-	public async IAsyncEnumerable<JsonWebKey> GetSigningKeysAsync(string issuer)
+	public IAsyncEnumerable<JsonWebKey> GetSigningKeysAsync(string issuer)
+		=> GetSigningKeysAsync(issuer, refetch: false);
+
+	/// <inheritdoc />
+	public async IAsyncEnumerable<JsonWebKey> GetSigningKeysAsync(string issuer, bool refetch)
 	{
 		var trustedIssuer = FindTrustedIssuer(issuer);
 
@@ -111,7 +105,7 @@ public partial class JwtBearerIssuerProvider(
 			yield break;
 		}
 
-		var keys = secureFetcher.FetchKeysAsync(trustedIssuer.JwksUri, logger, issuer, KeySetOwners.Issuer);
+		var keys = secureFetcher.FetchKeysAsync(trustedIssuer.JwksUri, logger, issuer, KeySetOwners.Issuer, refetch);
 		await foreach (var key in keys.Where(k => k.Usage is null or PublicKeyUsages.Signature))
 		{
 			yield return key;

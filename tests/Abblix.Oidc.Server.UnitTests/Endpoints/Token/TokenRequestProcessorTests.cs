@@ -7,13 +7,18 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Collections.Generic;
 using System.Text.Json.Nodes;
+using System.Net.Http;
 using System.Threading.Tasks;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.RandomGenerators;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
@@ -33,19 +38,36 @@ public class TokenRequestProcessorTests
     private readonly Mock<IRefreshTokenService> _refreshTokenService;
     private readonly Mock<IIdentityTokenService> _identityTokenService;
     private readonly Mock<ITokenAuthorizationContextEvaluator> _contextEvaluator;
+    private readonly Mock<IGrantIdGenerator> _grantIdGenerator;
     private readonly TokenRequestProcessor _processor;
+
+    private const string NewGrantId = "grant_new";
+    private const string ExistingGrantId = "grant_existing";
+    private static readonly string[] CodeAndRefreshGrants = [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken];
 
     public TokenRequestProcessorTests()
     {
+        // A host's own service, which implements only the member told neither the family nor the latest expiry
         _accessTokenService = new Mock<IAccessTokenService>(MockBehavior.Strict);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(
+                It.IsAny<AuthSession>(),
+                It.IsAny<AuthorizationContext>(),
+                It.IsAny<ClientInfo>(),
+                It.IsAny<string?>(),
+                It.IsAny<DateTimeOffset?>()))
+            .CallBase();
         _refreshTokenService = new Mock<IRefreshTokenService>(MockBehavior.Strict);
         _identityTokenService = new Mock<IIdentityTokenService>(MockBehavior.Strict);
         _contextEvaluator = new Mock<ITokenAuthorizationContextEvaluator>(MockBehavior.Strict);
+        _grantIdGenerator = new Mock<IGrantIdGenerator>(MockBehavior.Strict);
+        _grantIdGenerator.Setup(g => g.GenerateGrantId()).Returns(NewGrantId);
         _processor = new TokenRequestProcessor(
             _accessTokenService.Object,
             _refreshTokenService.Object,
             _identityTokenService.Object,
-            _contextEvaluator.Object);
+            _contextEvaluator.Object,
+            _grantIdGenerator.Object);
     }
 
     private static TokenRequest CreateTokenRequest() => new()
@@ -64,6 +86,12 @@ public class TokenRequestProcessorTests
         CreateAuthSession(),
         new AuthorizationContext(TestConstants.DefaultClientId, scopes, null));
 
+    private static ClientInfo RefreshingClient() => new(TestConstants.DefaultClientId)
+    {
+        OfflineAccessAllowed = true,
+        AllowedGrantTypes = CodeAndRefreshGrants,
+    };
+
     private static ValidTokenRequest CreateValidTokenRequest(string[] scopes)
     {
         var tokenRequest = CreateTokenRequest();
@@ -71,7 +99,7 @@ public class TokenRequestProcessorTests
         return new ValidTokenRequest(
             tokenRequest,
             authorizedGrant,
-            new ClientInfo(TestConstants.DefaultClientId) { OfflineAccessAllowed = true },
+            RefreshingClient(),
             [],
             []);
     }
@@ -108,7 +136,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         // Act
@@ -121,8 +149,70 @@ public class TokenRequestProcessorTests
             s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo),
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()),
             Times.Once);
+    }
+
+    [Theory]
+    [InlineData(0, GrantTypes.TokenExchange, ErrorCodes.InvalidRequest)]
+    [InlineData(-60, GrantTypes.TokenExchange, ErrorCodes.InvalidRequest)]
+    [InlineData(0, GrantTypes.RefreshToken, ErrorCodes.InvalidGrant)]
+    [InlineData(-60, GrantTypes.AuthorizationCode, ErrorCodes.InvalidGrant)]
+    public async Task ProcessAsync_TokenMintedAlreadyExpired_RefusesTheGrant(
+        int lifetimeSeconds, string grantType, string expectedError)
+    {
+        var request = CreateValidTokenRequest([]);
+        request = request with { Model = request.Model with { GrantType = grantType } };
+        ExpectAccessToken(request, DateTimeOffset.UtcNow, TimeSpan.FromSeconds(lifetimeSeconds));
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(expectedError, error.Error);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ReportsTheLifetimeTheTokenCarries()
+    {
+        var request = CreateValidTokenRequest([]);
+        ExpectAccessToken(request, DateTimeOffset.UtcNow, TimeSpan.FromSeconds(90));
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetSuccess(out var issued));
+        Assert.Equal(TimeSpan.FromSeconds(90), issued.ExpiresIn);
+    }
+
+    // The family travels in the session's own claims to a service that is not told it.
+    [Theory]
+    [InlineData("the-family")]
+    [InlineData(null)]
+    public async Task ProcessAsync_AHostsOwnService_WritesTheFamilyFromTheSession(string? grantId)
+    {
+        var request = CreateValidTokenRequest([]);
+        request = request with { AuthorizedGrant = request.AuthorizedGrant with { GrantId = grantId } };
+        AuthSession? written = null;
+        ExpectAccessToken(request, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1), session => written = session);
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetSuccess(out _));
+        Assert.Equal(grantId, written!.AdditionalClaims?[JwtClaimTypes.GrantId]?.GetValue<string>());
+    }
+
+    private void ExpectAccessToken(
+        ValidTokenRequest request, DateTimeOffset issuedAt, TimeSpan lifetime, Action<AuthSession>? written = null)
+    {
+        var authContext = new AuthorizationContext(TestConstants.DefaultClientId, [], null);
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(authContext);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(It.IsAny<AuthSession>(), authContext, request.ClientInfo))
+            .Callback<AuthSession, AuthorizationContext, ClientInfo>((session, _, _) => written?.Invoke(session))
+            .ReturnsAsync(new EncodedJsonWebToken(
+                new Jwt.JsonWebToken { Payload = { IssuedAt = issuedAt, ExpiresAt = issuedAt + lifetime } },
+                "access_token_jwt"));
     }
 
     /// <summary>
@@ -147,7 +237,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         _identityTokenService
@@ -199,7 +289,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         _refreshTokenService
@@ -207,7 +297,7 @@ public class TokenRequestProcessorTests
                 It.IsAny<AuthSession>(),
                 It.IsAny<AuthorizationContext>(),
                 request.ClientInfo,
-                null))
+                null, It.IsAny<string>()))
             .ReturnsAsync(refreshToken);
 
         // Act
@@ -221,7 +311,7 @@ public class TokenRequestProcessorTests
                 It.IsAny<AuthSession>(),
                 It.IsAny<AuthorizationContext>(),
                 request.ClientInfo,
-                null),
+                null, It.IsAny<string>()),
             Times.Once);
     }
 
@@ -260,7 +350,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         _refreshTokenService
@@ -268,7 +358,7 @@ public class TokenRequestProcessorTests
                 It.IsAny<AuthSession>(),
                 It.IsAny<AuthorizationContext>(),
                 request.ClientInfo,
-                null))
+                null, It.IsAny<string>()))
             .ReturnsAsync(refreshToken);
 
         PushDeliveryBindings? captured = null;
@@ -328,7 +418,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         _refreshTokenService
@@ -336,7 +426,7 @@ public class TokenRequestProcessorTests
                 It.IsAny<AuthSession>(),
                 It.IsAny<AuthorizationContext>(),
                 request.ClientInfo,
-                null))
+                null, It.IsAny<string>()))
             .ReturnsAsync(refreshToken);
 
         var captured = new PushDeliveryBindings("not-set", null);
@@ -384,7 +474,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         _refreshTokenService
@@ -392,7 +482,7 @@ public class TokenRequestProcessorTests
                 It.IsAny<AuthSession>(),
                 It.IsAny<AuthorizationContext>(),
                 request.ClientInfo,
-                null))
+                null, It.IsAny<string>()))
             .ReturnsAsync(refreshToken);
 
         _identityTokenService
@@ -436,7 +526,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         // Act
@@ -469,7 +559,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         // Act
@@ -501,7 +591,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         // Act
@@ -532,7 +622,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         // Act
@@ -563,7 +653,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         // Act
@@ -595,7 +685,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 request.AuthorizedGrant.AuthSession,
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         // Act
@@ -606,7 +696,7 @@ public class TokenRequestProcessorTests
             s => s.CreateAccessTokenAsync(
                 request.AuthorizedGrant.AuthSession,
                 authContext,
-                request.ClientInfo),
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()),
             Times.Once);
     }
 
@@ -616,22 +706,27 @@ public class TokenRequestProcessorTests
     [Fact]
     public async Task ProcessAsync_RotatingTokenThatIsNotRenewed_ReturnsInvalidGrant()
     {
-        var presented = new Jwt.JsonWebToken();
+        var presented = new Jwt.JsonWebToken { Payload = { GrantId = ExistingGrantId } };
         var authContext = new AuthorizationContext(TestConstants.DefaultClientId, [Scopes.OfflineAccess], null);
         var request = new ValidTokenRequest(
             CreateTokenRequest(),
             new RefreshTokenAuthorizedGrant(CreateAuthSession(), authContext, presented),
-            new ClientInfo(TestConstants.DefaultClientId) { OfflineAccessAllowed = true },
+            new ClientInfo(TestConstants.DefaultClientId)
+            {
+                OfflineAccessAllowed = true,
+                AllowedGrantTypes = [GrantTypes.RefreshToken],
+            },
             [],
             []);
         _contextEvaluator.Setup(e => e.EvaluateAuthorizationContext(request)).Returns(authContext);
         _accessTokenService
-            .Setup(s => s.CreateAccessTokenAsync(It.IsAny<AuthSession>(), authContext, request.ClientInfo))
+            .Setup(s => s.CreateAccessTokenAsync(
+                It.IsAny<AuthSession>(), authContext, request.ClientInfo, ExistingGrantId, null))
             .ReturnsAsync(CreateAccessToken());
         _refreshTokenService.Setup(s => s.Rotates(presented, request.ClientInfo)).Returns(true);
         _refreshTokenService
             .Setup(s => s.CreateRefreshTokenAsync(
-                It.IsAny<AuthSession>(), It.IsAny<AuthorizationContext>(), request.ClientInfo, presented))
+                It.IsAny<AuthSession>(), It.IsAny<AuthorizationContext>(), request.ClientInfo, presented, ExistingGrantId))
             .ReturnsAsync((EncodedJsonWebToken?)null);
 
         var result = await _processor.ProcessAsync(request);
@@ -661,7 +756,7 @@ public class TokenRequestProcessorTests
         var request = new ValidTokenRequest(
             tokenRequest,
             refreshTokenGrant,
-            new ClientInfo(TestConstants.DefaultClientId) { OfflineAccessAllowed = true },
+            RefreshingClient(),
             [],
             []);
 
@@ -676,7 +771,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 authSession,
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         _refreshTokenService
@@ -684,8 +779,12 @@ public class TokenRequestProcessorTests
                 authSession,
                 authContext,
                 request.ClientInfo,
-                existingRefreshToken))
+                existingRefreshToken, It.IsAny<string>()))
             .ReturnsAsync(newRefreshToken);
+
+        _refreshTokenService
+            .Setup(s => s.TrySpendAsync(existingRefreshToken, request.ClientInfo))
+            .ReturnsAsync(true);
 
         // Act
         var result = await _processor.ProcessAsync(request);
@@ -698,7 +797,7 @@ public class TokenRequestProcessorTests
                 authSession,
                 authContext,
                 request.ClientInfo,
-                existingRefreshToken),
+                existingRefreshToken, It.IsAny<string>()),
             Times.Once);
     }
 
@@ -724,7 +823,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         _identityTokenService
@@ -778,7 +877,7 @@ public class TokenRequestProcessorTests
             .Setup(e => e.EvaluateAuthorizationContext(request))
             .Returns(authContext);
         _accessTokenService
-            .Setup(s => s.CreateAccessTokenAsync(It.IsAny<AuthSession>(), authContext, request.ClientInfo))
+            .Setup(s => s.CreateAccessTokenAsync(It.IsAny<AuthSession>(), authContext, request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         // Act
@@ -817,6 +916,7 @@ public class TokenRequestProcessorTests
         var clientInfo = new ClientInfo(TestConstants.DefaultClientId)
         {
             OfflineAccessAllowed = true,
+            AllowedGrantTypes = CodeAndRefreshGrants,
             TokenEndpointAuthMethod = tokenEndpointAuthMethod,
         };
         var request = new ValidTokenRequest(tokenRequest, authorizedGrant, clientInfo, [], []);
@@ -829,7 +929,7 @@ public class TokenRequestProcessorTests
             .Setup(e => e.EvaluateAuthorizationContext(request))
             .Returns(evaluatedContext);
         _accessTokenService
-            .Setup(s => s.CreateAccessTokenAsync(It.IsAny<AuthSession>(), evaluatedContext, clientInfo))
+            .Setup(s => s.CreateAccessTokenAsync(It.IsAny<AuthSession>(), evaluatedContext, clientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         AuthorizationContext? capturedRefreshContext = null;
@@ -838,9 +938,9 @@ public class TokenRequestProcessorTests
                 It.IsAny<AuthSession>(),
                 It.IsAny<AuthorizationContext>(),
                 clientInfo,
-                It.IsAny<Jwt.JsonWebToken?>()))
-            .Callback<AuthSession, AuthorizationContext, ClientInfo, Jwt.JsonWebToken?>(
-                (_, ctx, _, _) => capturedRefreshContext = ctx)
+                It.IsAny<Jwt.JsonWebToken?>(), It.IsAny<string>()))
+            .Callback<AuthSession, AuthorizationContext, ClientInfo, Jwt.JsonWebToken?, string>(
+                (_, ctx, _, _, _) => capturedRefreshContext = ctx)
             .ReturnsAsync(refreshToken);
 
         // Act
@@ -867,7 +967,7 @@ public class TokenRequestProcessorTests
         var request = new ValidTokenRequest(
             tokenRequest,
             authorizedGrant,
-            new ClientInfo(TestConstants.DefaultClientId) { OfflineAccessAllowed = true },
+            RefreshingClient(),
             [],
             []);
         var accessToken = CreateAccessToken();
@@ -880,7 +980,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(accessToken);
 
         var result = await _processor.ProcessAsync(request);
@@ -916,7 +1016,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 emptyScopeContext,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(CreateAccessToken());
 
         var result = await _processor.ProcessAsync(request);
@@ -960,7 +1060,7 @@ public class TokenRequestProcessorTests
             .Setup(s => s.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 evaluated,
-                request.ClientInfo))
+                request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(CreateAccessToken());
 
         var result = await _processor.ProcessAsync(request);
@@ -1010,7 +1110,9 @@ public class TokenRequestProcessorTests
             .Setup(svc => svc.CreateAccessTokenAsync(
                 It.IsAny<AuthSession>(),
                 authContext,
-                request.ClientInfo))
+                request.ClientInfo,
+                null,
+                null))
             .ReturnsAsync(accessToken);
 
         var result = await _processor.ProcessAsync(request);
@@ -1024,5 +1126,313 @@ public class TokenRequestProcessorTests
 
         // Copied rather than shared, so nothing downstream can edit the claim inside the issued token.
         Assert.NotSame(issued, tokenIssued.AuthorizationDetails);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_RotatingATokenWithoutAFamily_StartsOne()
+    {
+        var legacyRefreshToken = new Jwt.JsonWebToken();
+        var authSession = CreateAuthSession();
+        var authContext = new AuthorizationContext(TestConstants.DefaultClientId, [Scopes.OfflineAccess], null);
+        var request = new ValidTokenRequest(
+            new TokenRequest { GrantType = GrantTypes.RefreshToken },
+            new RefreshTokenAuthorizedGrant(authSession, authContext, legacyRefreshToken),
+            RefreshingClient(),
+            [],
+            []);
+        var newRefreshToken = CreateRefreshToken();
+
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(authContext);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(authSession, authContext, request.ClientInfo, NewGrantId, null))
+            .ReturnsAsync(CreateAccessToken());
+        _refreshTokenService
+            .Setup(s => s.TrySpendAsync(legacyRefreshToken, request.ClientInfo))
+            .ReturnsAsync(true);
+
+        _refreshTokenService
+            .Setup(s => s.CreateRefreshTokenAsync(
+                authSession, authContext, request.ClientInfo, legacyRefreshToken, NewGrantId))
+            .ReturnsAsync(newRefreshToken);
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetSuccess(out var tokenIssued));
+        Assert.Same(newRefreshToken, tokenIssued.RefreshToken);
+        _grantIdGenerator.Verify(g => g.GenerateGrantId(), Times.Once);
+    }
+
+    // The access token still came from the presented one, so it stays in that token's family and dies with it.
+    [Fact]
+    public async Task ProcessAsync_RefreshWithoutOfflineAccess_KeepsTheAccessTokenInThePresentedFamily()
+    {
+        var existingRefreshToken = new Jwt.JsonWebToken { Payload = { GrantId = ExistingGrantId } };
+        var authSession = CreateAuthSession();
+        var narrowedContext = new AuthorizationContext(TestConstants.DefaultClientId, [Scopes.OpenId], null);
+        var request = new ValidTokenRequest(
+            new TokenRequest { GrantType = GrantTypes.RefreshToken },
+            new RefreshTokenAuthorizedGrant(
+                authSession,
+                new AuthorizationContext(TestConstants.DefaultClientId, [Scopes.OpenId, Scopes.OfflineAccess], null),
+                existingRefreshToken),
+            RefreshingClient(),
+            [],
+            []);
+        var accessToken = CreateAccessToken();
+
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(narrowedContext);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(authSession, narrowedContext, request.ClientInfo, ExistingGrantId, null))
+            .ReturnsAsync(accessToken);
+        _identityTokenService
+            .Setup(s => s.CreateIdentityTokenAsync(authSession, narrowedContext, request.ClientInfo, false, null, accessToken.EncodedJwt, null))
+            .ReturnsAsync(CreateIdToken());
+        _refreshTokenService
+            .Setup(s => s.Rotates(existingRefreshToken, request.ClientInfo))
+            .Returns(false);
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetSuccess(out var tokenIssued));
+        Assert.Same(accessToken, tokenIssued.AccessToken);
+        Assert.Null(tokenIssued.RefreshToken);
+        _refreshTokenService.Verify(s => s.Rotates(existingRefreshToken, request.ClientInfo), Times.Once);
+        _refreshTokenService.VerifyNoOtherCalls();
+        _grantIdGenerator.Verify(g => g.GenerateGrantId(), Times.Never);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_WhenThePresentedTokenWasAlreadySpent_HandsNothingOver()
+    {
+        var scopes = new[] { Scopes.OfflineAccess };
+        var existingRefreshToken = new Jwt.JsonWebToken { Payload = { GrantId = ExistingGrantId } };
+        var authSession = CreateAuthSession();
+        var authContext = new AuthorizationContext(TestConstants.DefaultClientId, scopes, null);
+        var request = new ValidTokenRequest(
+            CreateTokenRequest(),
+            new RefreshTokenAuthorizedGrant(authSession, authContext, existingRefreshToken),
+            RefreshingClient(),
+            [],
+            []);
+
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(authContext);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(authSession, authContext, request.ClientInfo, ExistingGrantId, null))
+            .ReturnsAsync(CreateAccessToken());
+        _refreshTokenService
+            .Setup(s => s.CreateRefreshTokenAsync(
+                authSession, authContext, request.ClientInfo, existingRefreshToken, ExistingGrantId))
+            .ReturnsAsync(CreateRefreshToken());
+        _refreshTokenService
+            .Setup(s => s.TrySpendAsync(existingRefreshToken, request.ClientInfo))
+            .ReturnsAsync(false);
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+    }
+
+    // The presented token is spent only after every token is issued, so a failure leaves it for a retry.
+    [Fact]
+    public async Task ProcessAsync_WhenTheIdentityTokenCannotBeIssued_SpendsNothing()
+    {
+        var scopes = new[] { Scopes.OpenId, Scopes.OfflineAccess };
+        var existingRefreshToken = new Jwt.JsonWebToken { Payload = { GrantId = ExistingGrantId } };
+        var authSession = CreateAuthSession();
+        var authContext = new AuthorizationContext(TestConstants.DefaultClientId, scopes, null);
+        var request = new ValidTokenRequest(
+            CreateTokenRequest(),
+            new RefreshTokenAuthorizedGrant(authSession, authContext, existingRefreshToken),
+            RefreshingClient(),
+            [],
+            []);
+        var accessToken = CreateAccessToken();
+
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(authContext);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(authSession, authContext, request.ClientInfo, ExistingGrantId, null))
+            .ReturnsAsync(accessToken);
+        _refreshTokenService
+            .Setup(s => s.CreateRefreshTokenAsync(
+                authSession, authContext, request.ClientInfo, existingRefreshToken, ExistingGrantId))
+            .ReturnsAsync(CreateRefreshToken());
+        _identityTokenService
+            .Setup(s => s.CreateIdentityTokenAsync(It.IsAny<AuthSession>(), authContext, request.ClientInfo, false, null, accessToken.EncodedJwt, null))
+            .ThrowsAsync(new HttpRequestException("The client key set could not be fetched."));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => _processor.ProcessAsync(request));
+
+        _refreshTokenService.Verify(
+            s => s.TrySpendAsync(It.IsAny<Jwt.JsonWebToken>(), It.IsAny<ClientInfo>()), Times.Never);
+    }
+
+    // The presented token stays unspent, so a response handing out nothing leaves the client a usable one. The refresh
+    // token service is not called at all, as one without TrySpendAsync spends while it issues.
+    [Fact]
+    public async Task ProcessAsync_WhenTheIdentityTokenIsRefused_SpendsNothing()
+    {
+        var scopes = new[] { Scopes.OpenId, Scopes.OfflineAccess };
+        var existingRefreshToken = new Jwt.JsonWebToken { Payload = { GrantId = ExistingGrantId } };
+        var authSession = CreateAuthSession();
+        var authContext = new AuthorizationContext(TestConstants.DefaultClientId, scopes, null);
+        var request = new ValidTokenRequest(
+            CreateTokenRequest(),
+            new RefreshTokenAuthorizedGrant(authSession, authContext, existingRefreshToken),
+            RefreshingClient(),
+            [],
+            []);
+        var accessToken = CreateAccessToken();
+
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(authContext);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(authSession, authContext, request.ClientInfo, ExistingGrantId, null))
+            .ReturnsAsync(accessToken);
+        _identityTokenService
+            .Setup(s => s.CreateIdentityTokenAsync(It.IsAny<AuthSession>(), authContext, request.ClientInfo, false, null, accessToken.EncodedJwt, null))
+            .ThrowsAsync(new ClientJwtRefusedException(
+                new ClientJwtRefusal(ClientJwtRefusalCause.NoClientEncryptionKey, "no key to encrypt to")));
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
+        _refreshTokenService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ProcessAsync_Renewal_IssuesOneIdentityTokenBeforeTheRefreshToken()
+    {
+        var scopes = new[] { Scopes.OpenId, Scopes.OfflineAccess };
+        var existingRefreshToken = new Jwt.JsonWebToken { Payload = { GrantId = ExistingGrantId } };
+        var authContext = new AuthorizationContext(TestConstants.DefaultClientId, scopes, null);
+        var request = new ValidTokenRequest(
+            CreateTokenRequest(),
+            new RefreshTokenAuthorizedGrant(CreateAuthSession(), authContext, existingRefreshToken),
+            RefreshingClient(),
+            [],
+            []);
+        var issued = new List<string>();
+
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(authContext);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(
+                It.IsAny<AuthSession>(), authContext, request.ClientInfo, ExistingGrantId, null))
+            .ReturnsAsync(CreateAccessToken());
+        _identityTokenService
+            .Setup(s => s.CreateIdentityTokenAsync(
+                It.IsAny<AuthSession>(), authContext, request.ClientInfo, false, null, It.IsAny<string>(), null))
+            .Callback(() => issued.Add("id_token"))
+            .ReturnsAsync(CreateIdToken());
+        _refreshTokenService
+            .Setup(s => s.CreateRefreshTokenAsync(
+                It.IsAny<AuthSession>(), authContext, request.ClientInfo, existingRefreshToken, ExistingGrantId))
+            .Callback(() => issued.Add("refresh_token"))
+            .ReturnsAsync(CreateRefreshToken());
+        _refreshTokenService
+            .Setup(s => s.TrySpendAsync(existingRefreshToken, request.ClientInfo))
+            .ReturnsAsync(true);
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetSuccess(out _));
+        Assert.Equal(["id_token", "refresh_token"], issued);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_WhenNoRefreshTokenIsIssued_SpendsNothing()
+    {
+        var scopes = new[] { Scopes.OfflineAccess };
+        var existingRefreshToken = new Jwt.JsonWebToken { Payload = { GrantId = ExistingGrantId } };
+        var authSession = CreateAuthSession();
+        var authContext = new AuthorizationContext(TestConstants.DefaultClientId, scopes, null);
+        var request = new ValidTokenRequest(
+            CreateTokenRequest(),
+            new RefreshTokenAuthorizedGrant(authSession, authContext, existingRefreshToken),
+            RefreshingClient(),
+            [],
+            []);
+
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(authContext);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(authSession, authContext, request.ClientInfo, ExistingGrantId, null))
+            .ReturnsAsync(CreateAccessToken());
+        _refreshTokenService
+            .Setup(s => s.CreateRefreshTokenAsync(
+                authSession, authContext, request.ClientInfo, existingRefreshToken, ExistingGrantId))
+            .ReturnsAsync((EncodedJsonWebToken?)null);
+        _refreshTokenService.Setup(s => s.Rotates(existingRefreshToken, request.ClientInfo)).Returns(false);
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetSuccess(out var issued));
+        Assert.Null(issued.RefreshToken);
+        _refreshTokenService.Verify(
+            s => s.TrySpendAsync(It.IsAny<Jwt.JsonWebToken>(), It.IsAny<ClientInfo>()), Times.Never);
+    }
+
+    // RFC 6749 section 5.2: an authorization whose only scope the client may not have is a refused scope, not a token
+    // with none.
+    [Theory]
+    [InlineData(GrantTypes.AuthorizationCode)]
+    [InlineData(GrantTypes.DeviceAuthorization)]
+    [InlineData(GrantTypes.Ciba)]
+    public async Task ProcessAsync_AuthorizedScopeLeftEmpty_ReturnsInvalidScope(string grantType)
+    {
+        var request = new ValidTokenRequest(
+            new TokenRequest { GrantType = grantType },
+            CreateAuthorizedGrant([Scopes.OfflineAccess]),
+            new ClientInfo(TestConstants.DefaultClientId) { AllowedGrantTypes = CodeAndRefreshGrants },
+            [],
+            []);
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(request.AuthorizedGrant.Context);
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidScope, error.Error);
+    }
+
+    // A refresh token no grant of the client redeems is not issued, and the access token claims no offline access.
+    [Fact]
+    public async Task ProcessAsync_OfflineAccessForAClientThatRedeemsNoRefreshToken_IsIgnored()
+    {
+        var request = new ValidTokenRequest(
+            CreateTokenRequest(),
+            CreateAuthorizedGrant([TestConstants.EmailScope, Scopes.OfflineAccess]),
+            new ClientInfo(TestConstants.DefaultClientId) { OfflineAccessAllowed = true },
+            [],
+            []);
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(request.AuthorizedGrant.Context);
+        AuthorizationContext? issuedFor = null;
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(
+                It.IsAny<AuthSession>(), It.IsAny<AuthorizationContext>(), request.ClientInfo, null, null))
+            .Callback<AuthSession, AuthorizationContext, ClientInfo, string?, DateTimeOffset?>((_, context, _, _, _) => issuedFor = context)
+            .ReturnsAsync(CreateAccessToken());
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetSuccess(out var tokenIssued));
+        Assert.Null(tokenIssued.RefreshToken);
+        Assert.Equal([TestConstants.EmailScope], issuedFor!.Scope);
     }
 }
