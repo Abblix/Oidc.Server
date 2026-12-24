@@ -42,7 +42,7 @@ public static class WwwAuthenticate
     /// <param name="error">The error code, from whatever vocabulary the scheme defines.</param>
     /// <param name="errorDescription">Human-readable detail, omitted when null or empty.</param>
     public static string Challenge(string scheme, string? realm, string error, string? errorDescription)
-        => Challenge(scheme, ("realm", realm), ("error", error), ("error_description", errorDescription));
+        => Challenge(scheme, ("realm", realm), ("error", error), (ErrorDescriptionAttribute, errorDescription));
 
     /// <summary>
     /// A challenge carrying whatever parameters the scheme defines, in the order given.
@@ -67,7 +67,7 @@ public static class WwwAuthenticate
         var first = true;
 
         foreach (var (name, value) in parameters)
-            Append(name, value);
+            Append(name, WithinTheAttributeSet(name, value));
 
         return builder.ToString();
 
@@ -132,4 +132,20 @@ public static class WwwAuthenticate
             first = false;
         }
     }
+
+    /// <summary>The attribute explaining the error to a developer (RFC 6750 Section 3).</summary>
+    private const string ErrorDescriptionAttribute = "error_description";
+
+    /// <summary>
+    /// <paramref name="value"/> held to the narrower character set RFC 6750 Section 3 gives <c>error_description</c>,
+    /// which the quoted-string grammar above would otherwise let through.
+    /// </summary>
+    /// <remarks>
+    /// RFC 6750 Section 3: "Values for the "error" and "error_description" attributes (specified in Appendixes A.7
+    /// and A.8 of [RFC6749]) MUST NOT include characters outside the set %x20-21 / %x23-5B / %x5D-7E." A description
+    /// is prose for a developer and often quotes what a client sent, so a character outside the set is replaced, as
+    /// <see cref="OAuthErrorDescription"/> replaces it in a response body.
+    /// </remarks>
+    private static string? WithinTheAttributeSet(string name, string? value)
+        => name == ErrorDescriptionAttribute && value is not null ? OAuthErrorDescription.Sanitize(value) : value;
 }

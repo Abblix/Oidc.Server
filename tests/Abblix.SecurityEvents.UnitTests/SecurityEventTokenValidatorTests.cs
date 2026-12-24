@@ -186,6 +186,20 @@ public class SecurityEventTokenValidatorTests
         Assert.Equal(SecurityEventTokenErrorCode.MalformedToken, error.Code);
     }
 
+    // RFC 7519 section 7.2 has a recipient refuse a header or claims set that is not completely valid JSON, and lets it
+    // refuse a repeated name (section 4).
+    [Theory]
+    [InlineData("""{"alg":"RS256","typ":"\ud800"}""", "{}")]
+    [InlineData("""{"alg":"RS256","alg":"RS256"}""", "{}")]
+    [InlineData("""{"alg":"RS256","typ":"secevent+jwt"}""", """{"iss":"\ud800"}""")]
+    [InlineData("""{"alg":"RS256","typ":"secevent+jwt"}""", """{"iss":"a","iss":"a"}""")]
+    public async Task APartThatCannotBeRead_IsMalformed(string header, string claims)
+    {
+        var error = await ValidateExpectingError(
+            $"{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(header))}.{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims))}.AA");
+        Assert.Equal(SecurityEventTokenErrorCode.MalformedToken, error.Code);
+    }
+
     [Fact]
     public async Task WrongTyp_IsTokenConfusion()
     {

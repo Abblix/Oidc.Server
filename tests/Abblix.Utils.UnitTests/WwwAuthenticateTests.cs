@@ -123,8 +123,26 @@ public class WwwAuthenticateTests
     [InlineData("keeps \u0080 the first obs-text", "keeps \u0080 the first obs-text")]
     public void Challenge_EmitsOnlyWhatTheGrammarAdmits(string value, string expected)
     {
-        var header = WwwAuthenticate.Challenge("DPoP", ("error_description", value));
+        var header = WwwAuthenticate.Challenge("DPoP", ("realm", value));
 
-        Assert.Equal($"DPoP error_description=\"{expected}\"", header);
+        Assert.Equal($"DPoP realm=\"{expected}\"", header);
+    }
+
+    // RFC 6750 Section 3: error_description "MUST NOT include characters outside the set %x20-21 / %x23-5B /
+    // %x5D-7E", narrower than the quoted-string a realm may be.
+    [Theory]
+    [InlineData("quote \" inside", "quote ? inside")]
+    [InlineData("back \\ slash", "back ? slash")]
+    [InlineData("tab\there", "tab?here")]
+    [InlineData("non-ASCII \u00e9", "non-ASCII ?")]
+    [InlineData("first obs-text \u0080", "first obs-text ?")]
+    [InlineData("del\u007f", "del?")]
+    [InlineData("unit\u001fseparator", "unit?separator")]
+    [InlineData("bang ! hash # bracket [ close ] tilde ~", "bang ! hash # bracket [ close ] tilde ~")]
+    public void Challenge_ErrorDescription_KeepsToTheRfc6750Set(string value, string expected)
+    {
+        var header = WwwAuthenticate.Challenge("Bearer", ("error", "invalid_token"), ("error_description", value));
+
+        Assert.Equal($"Bearer error=\"invalid_token\", error_description=\"{expected}\"", header);
     }
 }

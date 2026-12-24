@@ -150,6 +150,36 @@ public class UriBuilderTests
         Assert.Contains("#section=top", result.ToString());
     }
 
+    // RFC 3987 section 3.1 maps an address to a URI, and one that is a URI already keeps its text.
+    [Theory]
+    [InlineData("https://client.example.com", "https://client.example.com")]
+    [InlineData("https://client.example.com/a b\u00e9?q=\u00e9#\u00e9", "https://client.example.com/a%20b%C3%A9?q=%C3%A9#%C3%A9")]
+    [InlineData("https://client.example.com/a b", "https://client.example.com/a%20b")]
+    [InlineData("https://b\u00fccher.example", "https://xn--bcher-kva.example/")]
+    [InlineData("https://[::1]:5/\u00e9", "https://[::1]:5/%C3%A9")]
+    [InlineData("com.example.app:/cb\u00e9", "com.example.app:/cb%C3%A9")]
+    [InlineData("https://-\u00fc-.example/\u00e9", "https://-%C3%BC-.example/%C3%A9")]
+    [InlineData("https://\u0378.example/cb", "https://%CD%B8.example/cb")]
+    [InlineData("https://a\uFF05b.example/cb", "https://a%EF%BC%85b.example/cb")]
+    [InlineData("https://a\u00A8b.example/cb", "https://a%C2%A8b.example/cb")]
+    public void AnAddress_IsGivenInAscii(string address, string expected)
+        => Assert.Equal(expected, new Uri(address).ToAsciiString());
+
+    // An HTTP header carries ASCII only, and the string form is what is written there.
+    [Theory]
+    [InlineData("https://client.example.com/a%20%C3%A9", "https://client.example.com/a%20%C3%A9?param=%c3%a9")]
+    [InlineData("https://client.example.com/\u00e9", "https://client.example.com/%C3%A9?param=%c3%a9")]
+    [InlineData("https://b\u00fccher.example:8443/cb", "https://xn--bcher-kva.example:8443/cb?param=%c3%a9")]
+    [InlineData("com.example.app://b\u00fccher/cb", "com.example.app://xn--bcher-kva/cb?param=%c3%a9")]
+    [InlineData("/a%20b", "/a%20b?param=%c3%a9")]
+    public void AsAString_TheAddressStaysPercentEncoded(string address, string expected)
+    {
+        string result = new UriBuilder(address) { Query = { [ParamName] = "\u00e9" } };
+
+        // RFC 3986 section 2.1: the hexadecimal digits of an encoded octet are case-insensitive
+        Assert.Equal(expected, result, ignoreCase: true);
+    }
+
     /// <summary>
     /// Verifies that fragments are correctly appended to absolute URIs along with query parameters.
     /// </summary>

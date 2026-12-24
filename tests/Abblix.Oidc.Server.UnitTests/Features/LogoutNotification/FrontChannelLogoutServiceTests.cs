@@ -127,6 +127,29 @@ public class FrontChannelLogoutServiceTests
         Assert.Contains("https://app2.example.com", response.FrameSources);
     }
 
+    // An address with no authority has no origin to allow, and the other clients keep theirs
+    [Theory]
+    [InlineData("com.example.app:/logout")]
+    [InlineData("urn:example:logout")]
+    public void GetFrontChannelLogoutResponse_AnAddressWithoutAnAuthority_AddsNoFrameSource(string address)
+    {
+        var response = _service.GetFrontChannelLogoutResponse(
+            null, [new Uri(address), new Uri("https://app1.example.com/logout")]);
+
+        Assert.Equal(["https://app1.example.com"], response.FrameSources);
+    }
+
+    // An HTTP header carries ASCII only, and the frame sources are written into Content-Security-Policy
+    [Theory]
+    [InlineData("https://b\u00fccher.example:8443/logout", "https://xn--bcher-kva.example:8443")]
+    [InlineData("https://\u0378.example/logout", "https://%CD%B8.example")]
+    public void GetFrontChannelLogoutResponse_FrameSourceOfAUnicodeHost_IsInItsAsciiForm(string address, string source)
+    {
+        var response = _service.GetFrontChannelLogoutResponse(null, [new Uri(address)]);
+
+        Assert.Equal([source], response.FrameSources);
+    }
+
     /// <summary>
     /// Verifies that duplicate origins are deduplicated in FrameSources.
     /// </summary>

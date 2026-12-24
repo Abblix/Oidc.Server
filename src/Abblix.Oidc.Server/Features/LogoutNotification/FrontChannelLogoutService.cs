@@ -64,6 +64,8 @@ public class FrontChannelLogoutService : IFrontChannelLogoutService
 
         var frameSources = frontChannelLogoutUris
             .Select(u => u.GetLeftPart(UriPartial.Authority))
+            .Where(origin => origin.Length > 0)
+            .Select(origin => new Uri(origin).ToAsciiString().TrimEnd('/'))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
