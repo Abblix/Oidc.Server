@@ -23,7 +23,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.BackChannelAuthentication.Validation;
 
-// Without the registration push-mode requests go unchecked for the notification endpoint.
+// Without the registration push-mode requests go unchecked for the notification token and endpoint.
 // PingModeValidator is asserted too, telling a missing validator apart from a broken inspection.
 public class PushModeValidatorRegistrationTests
 {
