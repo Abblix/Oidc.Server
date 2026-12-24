@@ -43,7 +43,8 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// </para>
 /// <para>
 /// Supports both RFC 8693 section 4.1 modes: impersonation (no <c>actor_token</c>; the issued token's
-/// <c>sub</c> equals the subject_token's subject, no <c>act</c> claim) and delegation
+/// <c>sub</c> equals the subject_token's subject, and its <c>act</c> claim is the one the subject_token
+/// already carries, if any) and delegation
 /// (<c>actor_token</c> provided; the issued token's <c>sub</c> still equals the subject's
 /// subject, and the <c>act</c> claim names the actor. When the subject_token itself already
 /// carries an <c>act</c> chain, the new actor is layered on top -- the previous chain becomes
