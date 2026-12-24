@@ -138,6 +138,26 @@ public class GrantedRevalidationTests
     }
 
     /// <summary>
+    /// A stored entry that repeats a member inside a nested object, which JSON allows, is compared like any other:
+    /// unchanged it stands, and rewritten it is a refusal.
+    /// </summary>
+    [Fact]
+    public async Task AnEntryRepeatingANestedMember_IsComparedLikeAnyOther()
+    {
+        const string wire =
+            """[{"type":"payment_initiation","instructedAmount":{"amount":"123.50"},"extra":{"key":1,"key":2}}]""";
+        var requested = JsonNode.Parse(wire)!.AsArray();
+
+        Assert.Null(await PolicyWith<PassThroughValidator>().RefuseAsync(
+            GrantWith(wire), requested, new ClientInfo(ClientId), TestContext.Current.CancellationToken));
+
+        Assert.NotNull(await PolicyWith<CappingValidator>().RefuseAsync(
+            GrantWith(wire), requested, new ClientInfo(ClientId), TestContext.Current.CancellationToken));
+        Assert.NotNull(await PolicyWith<CollapsingValidator>().RefuseAsync(
+            GrantWith(wire), requested, new ClientInfo(ClientId), TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
     /// A dispatch that edits in place and answers "nothing to change" is a refusal too.
     /// </summary>
     /// <remarks>
@@ -234,6 +254,20 @@ public class GrantedRevalidationTests
             capped["instructedAmount"]!["amount"] = "100.00";
 
             return Task.FromResult<Result<AuthorizationDetail, OidcError>>(new AuthorizationDetail(capped));
+        }
+    }
+
+    private sealed class CollapsingValidator : IAuthorizationDetailValidator
+    {
+        public string Type => PaymentType;
+
+        public Task<Result<AuthorizationDetail, OidcError>> ValidateAsync(
+            AuthorizationDetail detail, ClientInfo client, CancellationToken token)
+        {
+            var collapsed = (JsonObject)detail.Json.DeepClone();
+            collapsed["extra"] = new JsonObject { ["key"] = 2 };
+
+            return Task.FromResult<Result<AuthorizationDetail, OidcError>>(new AuthorizationDetail(collapsed));
         }
     }
 
