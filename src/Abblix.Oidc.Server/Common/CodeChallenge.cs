@@ -7,19 +7,47 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Buffers;
+using System.Buffers.Text;
+using System.Security.Cryptography;
+using System.Text;
+using Abblix.Oidc.Server.Common.Constants;
 
 namespace Abblix.Oidc.Server.Common;
 
 /// <summary>
-/// The PKCE code challenge (RFC 7636) a client sends with its authorization request.
+/// The PKCE code challenge (RFC 7636): what a client sends with its authorization request and an authorization
+/// server recomputes from the verifier presented at the token endpoint.
 /// </summary>
 internal static class CodeChallenge
 {
     /// <summary>
-    /// Whether <paramref name="value"/> has the syntax of RFC 7636 section 4.2: "code-challenge = 43*128unreserved",
-    /// where "unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"".
+    /// Calculates the code challenge from a code verifier and a method (RFC 7636 section 4.2).
+    /// PKCE involves transforming the code verifier into a code challenge, which the authorization server verifies when
+    /// exchanging the authorization code for a token. This method ensures that the correct transformation is applied.
+    /// It supports both 'plain' and 'S256' methods, with 'S256' being the recommended approach for stronger security.
     /// </summary>
-    /// <param name="value">A code challenge as sent.</param>
+    /// <param name="method">The PKCE challenge method, either 'plain', 'S256' or 'S512'.</param>
+    /// <param name="codeVerifier">The code verifier submitted by the client during the token request.</param>
+    /// <returns>The transformed code challenge based on the specified method.</returns>
+    public static string Calculate(string method, string codeVerifier) => method switch
+    {
+        CodeChallengeMethods.S256 => Base64Url.EncodeToString(
+            SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier))),
+
+        CodeChallengeMethods.S512 => Base64Url.EncodeToString(
+            SHA512.HashData(Encoding.ASCII.GetBytes(codeVerifier))),
+
+        CodeChallengeMethods.Plain => codeVerifier,
+
+        _ => throw new ArgumentOutOfRangeException(nameof(method), $"Unknown code challenge method: {method}"),
+    };
+
+    /// <summary>
+    /// Whether <paramref name="value"/> has the syntax both a code verifier and a code challenge share: OAuth 2.1
+    /// (draft-ietf-oauth-v2-1-17) section 4.1.1 and RFC 7636 sections 4.1 and 4.2, "code-verifier = 43*128unreserved"
+    /// and "code-challenge = 43*128unreserved", where "unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"".
+    /// </summary>
+    /// <param name="value">A code verifier or a code challenge as sent.</param>
     public static bool IsWellFormed(string value)
         => value.Length is >= MinLength and <= MaxLength && !value.AsSpan().ContainsAnyExcept(Unreserved);
 
