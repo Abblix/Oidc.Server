@@ -37,6 +37,8 @@ public interface IRequestObjectFetcher
     /// This method is responsible for decoding and validating the JWT contained in the request. If the JWT is valid,
     /// the payload is bound to the request model.
     /// If the JWT is invalid or not present, an appropriate error result is returned.
+    /// The client the object was issued by is not compared with any other: a caller knowing which client the request is
+    /// for passes it to the other overload.
     /// </remarks>
     Task<Result<T, OidcError>> FetchAsync<T>(
         T request,

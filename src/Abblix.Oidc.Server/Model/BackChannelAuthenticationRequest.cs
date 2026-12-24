@@ -107,8 +107,8 @@ public record BackChannelAuthenticationRequest
     public string? Request { get; init; }
 
     /// <summary>
-    /// The client that authenticated, which <see cref="Request"/> has to be issued by. Null in a request a host built
-    /// itself.
+    /// The client that authenticated, which <see cref="Request"/> has to be issued by. Null where the endpoint did not
+    /// authenticate the client before reading the object, or where a host built the request itself.
     /// </summary>
     internal ClientInfo? AuthenticatedClient { get; init; }
 
