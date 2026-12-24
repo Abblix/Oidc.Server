@@ -6,8 +6,6 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using System.Security.Cryptography;
-using System.Text;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
@@ -15,8 +13,6 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
-
-using System.Buffers.Text;
 
 namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 
@@ -83,67 +79,62 @@ public class AuthorizationCodeGrantHandler(
                 "Code was issued for another client");
         }
 
-        if (grant.Context.CodeChallenge != null)
+        if (PkceRefusal(grant.Context, request) is { } refusal)
         {
-            // Checks if PKCE is required but the code challenge method is missing from the request.
-            if (string.IsNullOrEmpty(grant.Context.CodeChallengeMethod))
-            {
-                return new OidcError(ErrorCodes.InvalidGrant, "Code challenge method is required");
-            }
-
-            // Checks if PKCE is required but the code verifier is missing from the request.
-            if (string.IsNullOrEmpty(request.CodeVerifier))
-            {
-                return new OidcError(ErrorCodes.InvalidGrant, "Code verifier is required");
-            }
-
-            // Validates the code verifier against the stored code challenge using the appropriate method.
-            // base64url challenges (S256/S512) and the plain verifier are case-sensitive per RFC 7636 §4.6,
-            // so the comparison is ordinal - case folding would widen the accepted set and weaken the plain method.
-            if (!string.Equals(
-                    grant.Context.CodeChallenge,
-                    CalculateChallenge(grant.Context.CodeChallengeMethod, request.CodeVerifier),
-                    StringComparison.Ordinal))
-            {
-                return new OidcError(ErrorCodes.InvalidGrant, "Code verifier is not valid");
-            }
-        }
-        else if (!string.IsNullOrEmpty(request.CodeVerifier))
-        {
-            // RFC 9700 (OAuth 2.0 Security BCP) §2.1.1: a code_verifier presented for an authorization code that was
-            // issued without a code_challenge signals a PKCE downgrade / code-injection attempt. Reject it rather
-            // than silently ignore the verifier and issue tokens.
-            return new OidcError(
-                ErrorCodes.InvalidGrant,
-                "Code verifier was not expected for this authorization code");
+            return refusal;
         }
 
         return grant;
     }
 
     /// <summary>
-    /// Calculates the code challenge from the provided code verifier and method.
-    /// PKCE involves transforming the code verifier into a code challenge, which the authorization server verifies when
-    /// exchanging the authorization code for a token. This method ensures that the correct transformation is applied.
-    /// It supports both 'plain' and 'S256' methods, with 'S256' being the recommended approach for stronger security.
+    /// The refusal the code_verifier of <paramref name="request"/> earns for a code issued under
+    /// <paramref name="context"/>, or null where it redeems the code.
     /// </summary>
-    /// <param name="method">The PKCE challenge method, either 'plain', 'S256' or 'S512'.</param>
-    /// <param name="codeVerifier">The code verifier submitted by the client during the token request.</param>
-    /// <returns>The transformed code challenge based on the specified method.</returns>
-    private static string CalculateChallenge(string method, string codeVerifier) => method switch
+    private static OidcError? PkceRefusal(AuthorizationContext context, TokenRequest request)
     {
-        // Encodes the code verifier using SHA256 and URL-safe base64 encoding for 'S256' method.
-        CodeChallengeMethods.S256 => Base64Url.EncodeToString(
-            SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier))),
+        if (context.CodeChallenge == null && string.IsNullOrEmpty(request.CodeVerifier))
+        {
+            return null;
+        }
 
-        // Encodes the code verifier using SHA512 and URL-safe base64 encoding for 'S512' method.
-        CodeChallengeMethods.S512 => Base64Url.EncodeToString(
-            SHA512.HashData(Encoding.ASCII.GetBytes(codeVerifier))),
+        if (context.CodeChallenge == null)
+        {
+            // draft-ietf-oauth-v2-1-17 sections 4.1.3 and 3.2.4, RFC 9700 section 2.1.1: a code_verifier with no
+            // code_challenge is a downgrade or injection attempt, refused as invalid_request.
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                "Code verifier was not expected for this authorization code");
+        }
 
-        // Returns the code verifier as-is for the 'plain' method.
-        CodeChallengeMethods.Plain => codeVerifier,
+        if (string.IsNullOrEmpty(context.CodeChallengeMethod))
+        {
+            return new OidcError(ErrorCodes.InvalidGrant, "Code challenge method is required");
+        }
 
-        // Throws an exception if an unsupported method is encountered.
-        _ => throw new ArgumentOutOfRangeException(nameof(method), $"Unknown code challenge method: {method}"),
-    };
+        // A missing verifier is invalid_grant, as FAPI 2.0 certification requires, though OAuth 2.1 section 3.2.4
+        // would say invalid_request.
+        if (string.IsNullOrEmpty(request.CodeVerifier))
+        {
+            return new OidcError(ErrorCodes.InvalidGrant, "Code verifier is required");
+        }
+
+        // OAuth 2.1 section 4.1.1: "code-verifier = 43*128unreserved". One of another syntax is a request that "is
+        // otherwise malformed", which section 3.2.4 names invalid_request, rather than a verifier found not to match
+        if (!CodeChallenge.IsWellFormed(request.CodeVerifier))
+        {
+            return new OidcError(ErrorCodes.InvalidRequest, "Code verifier is malformed");
+        }
+
+        // RFC 7636 section 4.6: challenges and the plain verifier are case-sensitive, so the comparison is ordinal.
+        if (!string.Equals(
+                context.CodeChallenge,
+                CodeChallenge.Calculate(context.CodeChallengeMethod, request.CodeVerifier),
+                StringComparison.Ordinal))
+        {
+            return new OidcError(ErrorCodes.InvalidGrant, "Code verifier is not valid");
+        }
+
+        return null;
+    }
 }

@@ -82,7 +82,7 @@ public class AuthorizationCodeGrantHandlerTests
 	/// </summary>
 	[Theory]
 	[InlineData(CodeChallengeMethods.S256, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")]
-	[InlineData(CodeChallengeMethods.Plain, "qwerty", "qwerty")]
+	[InlineData(CodeChallengeMethods.Plain, PlainVerifier, PlainVerifier)]
 	public async Task PkceSuccessfulChallengeTest(string codeChallengeMethod, string codeChallenge, string codeVerifier)
 	{
 		var result = await PkceTest(codeChallengeMethod, codeChallenge, codeVerifier);
@@ -98,13 +98,12 @@ public class AuthorizationCodeGrantHandlerTests
 	/// This prevents authorization code interception attacks per RFC 7636.
 	/// </summary>
 	[Theory]
-	[InlineData(CodeChallengeMethods.S256, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "abc")]
-	[InlineData(CodeChallengeMethods.S256, "qwerty", null)]
-	[InlineData(CodeChallengeMethods.Plain, "qwerty", "asdfgh")]
-	[InlineData(CodeChallengeMethods.Plain, "qwerty", null)]
-	// RFC 7636 §4.6: the plain verifier is compared byte-for-byte, so a case flip must fail. This case
-	// would have passed under the previous case-insensitive comparison - it locks the ordinal comparison in.
-	[InlineData(CodeChallengeMethods.Plain, "qwerty", "QWERTY")]
+	[InlineData(CodeChallengeMethods.S256, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", PlainVerifier)]
+	[InlineData(CodeChallengeMethods.S256, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", null)]
+	[InlineData(CodeChallengeMethods.Plain, PlainVerifier, "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")]
+	[InlineData(CodeChallengeMethods.Plain, PlainVerifier, null)]
+	// RFC 7636 section 4.6: the plain verifier is compared byte for byte, so a case flip must fail.
+	[InlineData(CodeChallengeMethods.Plain, PlainVerifier, "QWERTYUIOPASDFGHJKLZXCVBNMqwertyuiopasdfghj")]
 	public async Task PkceFailureChallengeTest(string codeChallengeMethod, string codeChallenge, string? codeVerifier)
 	{
 		var result = await PkceTest(codeChallengeMethod, codeChallenge, codeVerifier);
@@ -114,16 +113,13 @@ public class AuthorizationCodeGrantHandlerTests
 		Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
 	}
 
-	/// <summary>
-	/// RFC 9700 (OAuth 2.0 Security BCP) §2.1.1: presenting a code_verifier for an authorization code that
-	/// was issued without a code_challenge signals a PKCE downgrade / code-injection attempt. The verifier
-	/// must be rejected (invalid_grant) rather than silently ignored while tokens are issued.
-	/// </summary>
+	// OAuth 2.1 (draft-ietf-oauth-v2-1-17) sections 4.1.3 and 3.2.4: a code_verifier with no code_challenge sent
+	// is invalid_request; RFC 9700 section 2.1.1 reads it as a PKCE downgrade.
 	[Fact]
-	public async Task AuthorizeAsync_CodeVerifierWithoutCodeChallenge_ReturnsInvalidGrant()
+	public async Task AuthorizeAsync_CodeVerifierWithoutCodeChallenge_ReturnsInvalidRequest()
 	{
 		var clientInfo = new ClientInfo("client1");
-		var tokenRequest = new TokenRequest { Code = "abc", CodeVerifier = "unexpected-verifier" };
+		var tokenRequest = new TokenRequest { Code = "abc", CodeVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk" };
 
 		_authCodeService
 			.Setup(s => s.AuthorizeByCodeAsync(tokenRequest.Code))
@@ -135,7 +131,22 @@ public class AuthorizationCodeGrantHandlerTests
 		var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
 
 		Assert.True(result.TryGetFailure(out var error));
-		Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+		Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+	}
+
+	// OAuth 2.1 section 4.1.1: "code-verifier = 43*128unreserved". Outside it the request is malformed
+	// (section 3.2.4); RFC 7636 section 4.6 keeps invalid_grant for a well-formed mismatch.
+	[Theory]
+	[InlineData("abc")]
+	[InlineData("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjX")]
+	[InlineData("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk=")]
+	[InlineData("dBjftJeZ4CVP+mB92K27uhbUJU1p1r/wW1gFWFOEjXk")]
+	public async Task AMalformedCodeVerifier_ReturnsInvalidRequest(string codeVerifier)
+	{
+		var result = await PkceTest(CodeChallengeMethods.S256, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", codeVerifier);
+
+		Assert.True(result.TryGetFailure(out var error));
+		Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
 	}
 
 	/// <summary>
@@ -159,6 +170,19 @@ public class AuthorizationCodeGrantHandlerTests
 
 		Assert.True(result.TryGetSuccess(out var grant));
 		Assert.NotNull(grant);
+	}
+
+	// A plain verifier, and so a plain challenge, of the syntax OAuth 2.1 section 4.1.1 gives both.
+	private const string PlainVerifier = "qwertyuiopasdfghjklzxcvbnmQWERTYUIOPASDFGHJ";
+
+	// The syntax is asked before the values are compared, so a match does not redeem the code.
+	[Fact]
+	public async Task AMalformedCodeVerifierMatchingItsChallenge_ReturnsInvalidRequest()
+	{
+		var result = await PkceTest(CodeChallengeMethods.Plain, "qwerty", "qwerty");
+
+		Assert.True(result.TryGetFailure(out var error));
+		Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
 	}
 
 	private async Task<Result<AuthorizedGrant, OidcError>> PkceTest(string codeChallengeMethod, string codeChallenge, string? codeVerifier)

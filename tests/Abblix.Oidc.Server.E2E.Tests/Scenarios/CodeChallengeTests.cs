@@ -6,6 +6,8 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
@@ -19,6 +21,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.Parameters;
+using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
@@ -115,6 +118,57 @@ public class CodeChallengeTests(TestFactory factory) : RequestObjectTestBase(fac
         Assert.NotNull(tokens["access_token"]);
     }
 
+    // OAuth 2.1 (draft-ietf-oauth-v2-1-17) section 4.1.1: "code-verifier = 43*128unreserved". RFC 7636 section 4.6
+    // keeps invalid_grant for a well-formed verifier that does not match.
+    [Theory]
+    [InlineData("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjX", ErrorCodes.InvalidRequest)]
+    [InlineData("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk=", ErrorCodes.InvalidRequest)]
+    [InlineData("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", ErrorCodes.InvalidGrant)]
+    public async Task A_verifier_is_held_to_its_syntax_before_it_is_compared(string verifier, string expectedError)
+    {
+        await using var host = CreateHost();
+        var client = CreateClientOf(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var (_, challenge) = GeneratePkcePair();
+        var code = await AuthorizeAndExtractCodeAsync(client, discovery, CodeFlowParameters(PlainClientId, challenge));
+
+        Assert.Equal(expectedError, await RefusedExchangeAsync(client, discovery, code, verifier));
+    }
+
+    // OAuth 2.1 section 4.1.3: the code_verifier is for a request that sent a code_challenge.
+    [Fact]
+    public async Task A_verifier_for_a_code_issued_without_a_challenge_is_an_invalid_request()
+    {
+        await using var host = CreateHost();
+        var client = CreateClientOf(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var (verifier, challenge) = GeneratePkcePair();
+        var parameters = CodeFlowParameters(PlainClientId, challenge);
+        parameters.Remove(AuthorizationRequest.Parameters.CodeChallenge);
+        parameters.Remove(AuthorizationRequest.Parameters.CodeChallengeMethod);
+        var code = await AuthorizeAndExtractCodeAsync(client, discovery, parameters);
+
+        Assert.Equal(ErrorCodes.InvalidRequest, await RefusedExchangeAsync(client, discovery, code, verifier));
+    }
+
+    private static async Task<string?> RefusedExchangeAsync(
+        HttpClient client, DiscoveryDocument discovery, string code, string verifier)
+    {
+        using var response = await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint,
+        [
+            new(TokenRequest.Parameters.GrantType, GrantTypes.AuthorizationCode),
+            new(TokenRequest.Parameters.Code, code),
+            new(TokenRequest.Parameters.RedirectUri, TestConstants.RedirectUri),
+            new(TokenRequest.Parameters.CodeVerifier, verifier),
+            new(ClientRequest.Parameters.ClientId, PlainClientId),
+            new(ClientRequest.Parameters.ClientSecret, TestConstants.ConfidentialClientSecret),
+        ]);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonObject>(TestContext.Current.CancellationToken);
+        return body?[ResponseParameters.Error]?.GetValue<string>();
+    }
+
     private static Task<JsonObject> ExchangeAsync(
         HttpClient client,
         DiscoveryDocument discovery,
@@ -152,6 +206,7 @@ public class CodeChallengeTests(TestFactory factory) : RequestObjectTestBase(fac
                         RedirectUris = template.RedirectUris,
                         AllowedGrantTypes = [GrantTypes.AuthorizationCode],
                         PlainPkceAllowed = true,
+                        PkceRequired = false,
                     },
                 ];
             })));
