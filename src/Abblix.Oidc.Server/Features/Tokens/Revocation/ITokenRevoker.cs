@@ -31,8 +31,8 @@ namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 /// </para>
 /// <para>
 /// A cutoff only moves forward. A call naming an earlier moment than one already recorded for the same end
-/// user, session or client changes nothing, whenever it arrives, so a retry of an older revocation cannot let
-/// the tokens issued since that moment be used again.
+/// user, session or client does not move it back, whenever it arrives, so a retry of an older revocation cannot
+/// let the tokens issued since that moment be used again, though the record may be kept longer.
 /// </para>
 /// <para>
 /// It records each cutoff under the tenant passed first; a caller outside a request passes the definition the tenant

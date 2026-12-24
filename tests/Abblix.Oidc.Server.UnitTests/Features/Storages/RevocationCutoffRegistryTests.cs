@@ -179,6 +179,28 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(Earlier, await CutoffAsync());
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task A_repeated_revocation_keeps_a_record_without_an_expiry_as_long_as_it_asks(int hoursEarlier)
+    {
+        var retention = TimeSpan.FromDays(30);
+        await _storage.SetAsync(
+            Key,
+            new StoredCutoff { Cutoff = Timestamp.FromDateTimeOffset(Earlier) },
+            new StorageOptions { AbsoluteExpiration = Earlier + retention },
+            Ct);
+
+        var repeatedExpiry = Earlier.AddDays(10) + retention;
+        _time.SetUtcNow(Earlier.AddDays(10));
+        await Registry().SetCutoffAsync(
+            SingleIssuer.Tenant, RevocationScope.Subject, Principal, Earlier.AddHours(-hoursEarlier), repeatedExpiry, Ct);
+
+        _time.SetUtcNow(repeatedExpiry.AddMinutes(-1));
+
+        Assert.Equal(Earlier, await CutoffAsync());
+    }
+
     [Fact]
     public async Task A_record_without_an_expiry_holding_a_future_cutoff_outlives_an_earlier_revocation()
     {
@@ -193,7 +215,7 @@ public class RevocationCutoffRegistryTests
         var shorterExpiry = Earlier.AddDays(31);
         await Registry().SetCutoffAsync(SingleIssuer.Tenant, RevocationScope.Subject, Principal, Earlier, shorterExpiry, Ct);
 
-        _time.SetUtcNow(shorterExpiry.AddDays(1));
+        _time.SetUtcNow(ownExpiry.AddMinutes(-1));
 
         Assert.Equal(future, await CutoffAsync());
     }
