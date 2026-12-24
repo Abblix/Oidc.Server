@@ -162,11 +162,9 @@ public partial class DPoPTokenEndpointValidator(
     /// <summary>
     /// Whether the access token about to be issued will be certificate-bound (RFC 8705 section 3), and
     /// therefore sender-constrained via mutual TLS rather than DPoP: a certificate is presented by a client
-    /// whose tokens <see cref="CertificateBoundAccessTokens"/> binds. The binding decision in
-    /// TokenAuthorizationContextEvaluator also keeps a grant already bound to a certificate bound, and the two part
-    /// for a grant bound to a client not bound as above: one whose registration changed since, and one issued while
-    /// authenticating with mutual TLS bound a token by itself. The profile is then held to the registration as it
-    /// stands, so refreshing such a grant without a proof is refused.
+    /// whose tokens <see cref="CertificateBoundAccessTokens"/> binds. The certificate a grant is already bound to
+    /// (<see cref="CertificateBoundAccessTokens.IsHeldToGrantCertificate"/>) does not count here: the profile is held
+    /// to the registration as it stands, so redeeming such a grant without a proof is refused.
     /// </summary>
     private static bool WillIssueCertificateBoundToken(
         TokenValidationContext context, SecurityProfileRequirements profile)
