@@ -885,6 +885,19 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
     }
 
     [Fact]
+    public async Task A_client_whose_offline_access_is_not_stated_reads_and_keeps_none()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var registered = await RegisterClientAsync(client, discovery, NewClientMetadata("no-offline-access"));
+        await RewriteStoredAsync(registered, stored => stored with { OfflineAccessAllowed = null });
+
+        var read = await SendBackWhatIsReadAsync(client, registered);
+
+        Assert.False(read[RequestMembers.OfflineAccessAllowed]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task A_registration_whose_token_is_not_recorded_leaves_the_client_id_free()
     {
         var tokenIds = new RefusingOnceTokenStore();
@@ -937,6 +950,17 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
             _tokenIds.TryRemove(clientId, out _);
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>
+    /// Changes the stored client, as a host does in its own client store.
+    /// </summary>
+    private async Task RewriteStoredAsync(JsonObject registered, Func<ClientInfo, ClientInfo> rewrite)
+    {
+        var stored = await Factory.Services.GetRequiredService<IClientInfoProvider>().TryFindClientAsync(
+            registered[ResponseMembers.ClientId]!.GetValue<string>());
+        Assert.NotNull(stored);
+        await Factory.Services.GetRequiredService<IClientInfoManager>().UpdateClientAsync(rewrite(stored));
     }
 
     /// <summary>

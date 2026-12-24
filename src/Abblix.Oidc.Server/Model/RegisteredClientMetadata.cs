@@ -409,7 +409,7 @@ public record RegisteredClientMetadata
         RequirePushedAuthorizationRequests = client.RequirePushedAuthorizationRequests,
         RequireSignedRequestObject = client.RequireSignedRequestObject,
         PkceRequired = client.PkceRequired ?? true,
-        OfflineAccessAllowed = client.OfflineAccessAllowed,
+        OfflineAccessAllowed = client.OfflineAccessAllowed ?? false,
         AuthorizationDetailsTypes = client.AuthorizationDetailsTypes,
         TokenExchangeSubjectTokenTypes = client.TokenExchangeAllowedSubjectTokenTypes,
         TokenExchangeAudiences = client.TokenExchangeAllowedAudiences,
