@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.Features.Tokens.Validation;
@@ -16,7 +17,7 @@ partial class ClientJwtValidator
         EventId = LogEvents.Tokens.ClientJwtValidator.ValidationFailed,
         Level = LogLevel.Warning,
         Message = "Client JWT validation failed. Error: {ErrorType}, Description: {Description}")]
-    private partial void LogValidationFailed(string ErrorType, string Description);
+    private partial void LogValidationFailed(string ErrorType, Sanitized Description);
 
     [LoggerMessage(
         EventId = LogEvents.Tokens.ClientJwtValidator.ClientIdMismatch,

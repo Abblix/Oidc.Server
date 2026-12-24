@@ -121,7 +121,7 @@ public partial class RevocationRequestValidator(
 	/// </summary>
 	private ValidRevocationRequest Refused(RevocationRequest revocationRequest, JwtValidationError error)
 	{
-		LogTokenValidationFailed(error);
+		LogTokenValidationFailed(Sanitized.Value(error));
 		return ValidRevocationRequest.InvalidToken(revocationRequest);
 	}
 }

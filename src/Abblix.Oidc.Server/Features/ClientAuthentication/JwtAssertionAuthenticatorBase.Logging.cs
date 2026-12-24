@@ -6,7 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using Abblix.Jwt;
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.Features.ClientAuthentication;
@@ -28,8 +28,8 @@ partial class JwtAssertionAuthenticatorBase
     [LoggerMessage(
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.JwtValidationError,
         Level = LogLevel.Warning,
-        Message = "JWT validation error: {@Error}")]
-    private partial void LogJwtValidationError(JwtValidationError Error);
+        Message = "JWT validation error: {Error}")]
+    private partial void LogJwtValidationError(Sanitized Error);
 
     [LoggerMessage(
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.AuthMethodNotAllowed,

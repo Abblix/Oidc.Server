@@ -109,7 +109,7 @@ public partial class IntrospectionRequestValidator(
 		ClientInfo clientInfo,
 		JwtValidationError error)
 	{
-		LogInvalidJwt(error);
+		LogInvalidJwt(Sanitized.Value(error));
 		return ValidIntrospectionRequest.InvalidToken(introspectionRequest, clientInfo);
 	}
 }

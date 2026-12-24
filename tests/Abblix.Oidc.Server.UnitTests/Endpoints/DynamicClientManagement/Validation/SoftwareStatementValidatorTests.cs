@@ -17,6 +17,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -87,6 +88,38 @@ public class SoftwareStatementValidatorTests
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidSoftwareStatement, result.Error);
         Assert.Contains("No trusted issuers", result.ErrorDescription);
+    }
+
+    /// <summary>
+    /// The refusal of a token quotes what its sender wrote, its algorithm among it, so the record of it stays on one
+    /// line.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_WithInvalidJwt_RecordsTheRefusalOnOneLine()
+    {
+        _oidcOptions.SoftwareStatement.TrustedIssuers =
+        [
+            new TrustedIssuer
+            {
+                Issuer = "https://trusted-issuer.example.com",
+                JwksUri = new Uri("https://trusted-issuer.example.com/.well-known/jwks.json"),
+            },
+        ];
+        using var log = new RecordingLoggerFactory();
+        var validator = new SoftwareStatementValidator(
+            log.CreateLogger<SoftwareStatementValidator>(),
+            _jwtValidator.Object,
+            Mock.Of<IOptionsMonitor<OidcOptions>>(monitor => monitor.CurrentValue == _oidcOptions),
+            _secureFetcher.Object);
+        _jwtValidator
+            .Setup(v => v.ValidateAsync("eyJ.invalid.jwt", It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidAlgorithm, "The algorithm is sent\r\nnext"));
+
+        await validator.ValidateAsync(CreateContext("eyJ.invalid.jwt"));
+
+        var record = Assert.Single(log.Entries);
+        Assert.Contains("sent", record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(record.Message, char.IsControl);
     }
 
     [Fact]

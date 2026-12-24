@@ -164,6 +164,30 @@ public class RevocationRequestValidatorTests
     }
 
     /// <summary>
+    /// The refusal of a token quotes what its sender wrote, its algorithm among it, so the record of it stays on one
+    /// line.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_WithInvalidJwt_RecordsTheRefusalOnOneLine()
+    {
+        using var log = new RecordingLoggerFactory();
+        var validator = new RevocationRequestValidator(
+            log.CreateLogger<RevocationRequestValidator>(), _clientAuthenticator.Object, _jwtValidator.Object);
+        _clientAuthenticator
+            .Setup(a => a.TryAuthenticateClientAsync(It.IsAny<ClientRequest>()))
+            .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId));
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidAlgorithm, "The algorithm is sent\r\nnext"));
+
+        await validator.ValidateAsync(CreateRevocationRequest(), CreateClientRequest());
+
+        var record = Assert.Single(log.Entries);
+        Assert.Contains("sent", record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(record.Message, char.IsControl);
+    }
+
+    /// <summary>
     /// Verifies JWT validation error handling.
     /// Per RFC 7009 section 2.2, invalid tokens should return success with null token.
     /// Invalid tokens do not cause error response since purpose is already achieved.
