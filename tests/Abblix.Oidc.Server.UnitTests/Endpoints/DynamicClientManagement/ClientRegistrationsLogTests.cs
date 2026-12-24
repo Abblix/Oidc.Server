@@ -31,7 +31,9 @@ public sealed class ClientRegistrationsLogTests
     private const string ClientId = "client-1";
     private const string Secret = "the-client-secret";
     private const string RegistrationAccessToken = "the-registration-access-token";
-    private static readonly Uri Resource = new("https://api.example.com");
+
+    // A list the host grants admits this spelling of its resource, since two addresses are equal whatever their fragments
+    private static readonly Uri Resource = new("https://api.example.com#\r\nsecond line");
 
     private readonly RecordingLoggerFactory _logs = new();
 
@@ -64,7 +66,8 @@ public sealed class ClientRegistrationsLogTests
             [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken],
             Assert.IsType<Sanitized[]>(record.Value("GrantTypes")).Select(value => value.ToString()));
         Assert.Equal([Scopes.OpenId], Assert.IsType<Sanitized[]>(record.Value("Scope")).Select(value => value.ToString()));
-        Assert.Equal([Resource], Assert.IsType<Uri[]>(record.Value("Resources")));
+        Assert.Contains("second line", Assert.Single(Assert.IsType<Sanitized[]>(record.Value("Resources"))).ToString());
+        Assert.DoesNotContain(record.Message, char.IsControl);
     }
 
     private RegisterClientRequestProcessor Registering(bool kept)

@@ -21,9 +21,9 @@ namespace Abblix.Oidc.Server.Endpoints.Token;
 /// <summary>
 /// Default <see cref="ITokenAuthorizationContextEvaluator"/>: narrows the originally granted scope and
 /// resource sets to the intersection with what the token request asks for (RFC 6749 section 6 / RFC 8707 section 2.2),
-/// and, for a client registered for certificate-bound access tokens or held to a profile issuing no other, derives the
-/// RFC 8705 section 3 <c>cnf.x5t#S256</c> thumbprint of the certificate presented over mutual TLS to bind the issued
-/// tokens.
+/// save the scope of a device code or a backchannel request, whose redemption defines none; and, for a client
+/// registered for certificate-bound access tokens or held to a profile issuing no other, derives the RFC 8705
+/// section 3 <c>cnf.x5t#S256</c> thumbprint of the certificate presented over mutual TLS to bind the issued tokens.
 /// </summary>
 public class TokenAuthorizationContextEvaluator : ITokenAuthorizationContextEvaluator
 {

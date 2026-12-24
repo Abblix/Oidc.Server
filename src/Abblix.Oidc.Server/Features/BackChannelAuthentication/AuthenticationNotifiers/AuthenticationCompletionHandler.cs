@@ -364,7 +364,7 @@ public abstract partial class AuthenticationCompletionHandler(
             deliveryMode,
             clientId,
             FingerprintOf(authenticationRequestId),
-            endpoint?.ToString() ?? "null",
+            endpoint,
             hasToken);
 
         return false;

@@ -23,7 +23,7 @@ partial class SecureHttpFetcher
         EventId = LogEvents.HttpFetch.SecureHttpFetcher.UnexpectedContentType,
         Level = LogLevel.Warning,
         Message = "Response from {Uri} has unexpected Content-Type: {ContentType}, expected application/json")]
-    private partial void LogUnexpectedContentType(Sanitized Uri, string ContentType);
+    private partial void LogUnexpectedContentType(Sanitized Uri, Sanitized ContentType);
 
     [LoggerMessage(
         EventId = LogEvents.HttpFetch.SecureHttpFetcher.Timeout,

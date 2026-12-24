@@ -105,7 +105,7 @@ internal sealed partial class ClientIdMetadataDocumentClients(
             client.ClientId,
             Sanitized.Values(client.EffectiveGrantTypes),
             Sanitized.Values(client.AllowedScopes),
-            client.AllowedResources);
+            Sanitized.Values(client.AllowedResources));
 
         return client;
     }

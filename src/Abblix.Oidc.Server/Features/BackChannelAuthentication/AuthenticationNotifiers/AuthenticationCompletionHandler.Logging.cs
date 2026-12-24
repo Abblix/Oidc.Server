@@ -17,7 +17,7 @@ partial class AuthenticationCompletionHandler
         EventId = LogEvents.Device.AuthenticationCompletionHandler.MissingNotificationConfig,
         Level = LogLevel.Error,
         Message = "{ModeName} client missing notification endpoint or token. ClientId: {ClientId}, auth_req_id: {AuthReqId}, Endpoint: {Endpoint}, Token: {HasToken}")]
-    private partial void LogMissingNotificationConfig(string ModeName, string ClientId, Fingerprint AuthReqId, string Endpoint, bool HasToken);
+    private partial void LogMissingNotificationConfig(string ModeName, string ClientId, Fingerprint AuthReqId, Sanitized Endpoint, bool HasToken);
 
     [LoggerMessage(
         EventId = LogEvents.Device.AuthenticationCompletionHandler.AuthenticatedUserNotTheOneRequested,

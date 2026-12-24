@@ -1098,6 +1098,17 @@ public class SecurityProfileTests
     }
 
     [Fact]
+    public void AJwksUriTheProfileRefuses_IsNamedOnOneLine()
+    {
+        var violation = Assert.Single(SecurityProfileConsistency.FindJwksUriViolations(
+            new Uri("http://client.example.com/jwks?\r\nsecond line"),
+            SecurityProfileRequirements.Resolve(ClientSecurityProfile.Fapi1Advanced)));
+
+        Assert.Contains("second line", violation);
+        Assert.DoesNotContain(violation, char.IsControl);
+    }
+
+    [Fact]
     public void RelativeUris_AreNamedAsNotHttps()
     {
         var requirements = SecurityProfileRequirements.Resolve(ClientSecurityProfile.Fapi1Advanced);

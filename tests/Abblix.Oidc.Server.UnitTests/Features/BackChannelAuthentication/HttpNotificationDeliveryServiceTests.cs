@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -14,6 +15,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication;
 using Abblix.Oidc.Server.Model;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Moq.Protected;
@@ -70,6 +72,33 @@ public class HttpNotificationDeliveryServiceTests
         var content = await capturedRequest.Content!.ReadAsStringAsync(TestContext.Current.CancellationToken);
         var deserializedPayload = JsonSerializer.Deserialize<JsonElement>(content);
         Assert.Equal(AuthReqId, deserializedPayload.GetProperty("auth_req_id").GetString());
+    }
+
+    [Fact]
+    public async Task NotifyAsync_RecordsTheRegisteredAddressOnOneLine()
+    {
+        var mockHandler = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+        mockHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ThrowsAsync(new HttpRequestException("not reached"));
+        _httpClientFactory.Setup(f => f.CreateClient(BackChannelNotificationTransport.HttpClientName))
+            .Returns(new HttpClient(mockHandler.Object));
+        var loggers = new RecordingLoggerFactory();
+        var service = new HttpNotificationDeliveryService(
+            loggers.CreateLogger<HttpNotificationDeliveryService>(), _httpClientFactory.Object);
+
+        await service.SendAsync(
+            new Uri("https://client.example.com/ciba/notify?\r\nsecond line"),
+            ClientNotificationToken,
+            new BackChannelPingNotificationRequest { AuthenticationRequestId = AuthReqId },
+            "ping");
+
+        var records = loggers.Entries.Where(entry => entry.Message.Contains("second line", StringComparison.Ordinal));
+        Assert.Equal(2, records.Count());
+        Assert.All(records, entry => Assert.DoesNotContain(entry.Message, char.IsControl));
     }
 
     [Fact]
