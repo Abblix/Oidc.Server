@@ -83,11 +83,6 @@ public abstract partial class AuthenticationCompletionHandler(
         // whether the refusal fires would be the choice of the caller it exists to constrain. The
         // stored record is the one thing this seam owns.
         //
-        // Push is what makes a second completion reachable at all. Poll and ping persist Authenticated
-        // before they deliver, so a repeat already found a spent record; push stored nothing until
-        // PushModeCompletionHandler was given the same write, and until then a failed delivery left a
-        // record that still read Pending and still carried what the CLIENT asked for.
-        //
         // Stated as what must be TRUE rather than as the ways it can fail. A record that is gone is not
         // a lesser case of one that is spent: a poll can have redeemed and removed it, and completing on
         // top of that mints against a record nobody can check and writes it back into existence.
@@ -100,15 +95,7 @@ public abstract partial class AuthenticationCompletionHandler(
         var stored = await storage.TryGetAsync(authenticationRequestId);
         if (stored is not { Status: BackChannelAuthenticationStatus.Pending })
         {
-            LogNotPendingOnCompletion(authenticationRequestId, stored?.Status.ToString());
-
-            throw new InvalidOperationException(
-                "The authentication request cannot be completed: the stored record "
-                + (stored is null
-                    ? "is not there"
-                    : $"reads {stored.Status} rather than {BackChannelAuthenticationStatus.Pending}")
-                + ". Only a pending request can be answered. Recovering from a failed delivery means "
-                + "asking the end user again rather than completing the same request twice.");
+            throw NotPending(authenticationRequestId, stored);
         }
 
         // The expiry the client was told is the stored record's, whatever the host's own copy names.
@@ -165,6 +152,28 @@ public abstract partial class AuthenticationCompletionHandler(
         request.Status = BackChannelAuthenticationStatus.Authenticated;
 
         await HandleDeliveryAsync(authenticationRequestId, request, clientInfo, expiresIn);
+    }
+
+    /// <summary>
+    /// Logs, and returns to be thrown, the refusal of a completion that found the request already taken, by another
+    /// caller or because the store let the claim expire.
+    /// </summary>
+    /// <param name="authenticationRequestId">The request that could not be taken.</param>
+    protected InvalidOperationException ClaimLost(string authenticationRequestId)
+        => NotPending(authenticationRequestId, null);
+
+    private InvalidOperationException NotPending(
+        string authenticationRequestId, BackChannelAuthenticationRequest? stored)
+    {
+        LogNotPendingOnCompletion(authenticationRequestId, stored?.Status.ToString());
+
+        return new InvalidOperationException(
+            "The authentication request cannot be completed: the stored record "
+            + (stored is null
+                ? "is not there"
+                : $"reads {stored.Status} rather than {BackChannelAuthenticationStatus.Pending}")
+            + ". Only a pending request can be answered. Recovering from a failed delivery means "
+            + "asking the end user again rather than completing the same request twice.");
     }
 
     /// <summary>
@@ -305,9 +314,8 @@ public abstract partial class AuthenticationCompletionHandler(
     /// gone, which is what its own timeout already handles.
     /// </para>
     /// <para>
-    /// Whether anybody IS waiting is not this method's question either. Push goes through it and wakes
-    /// nobody, because nothing hands push a notifier: its constructor has no such parameter, so no
-    /// container configuration can supply one. A deployment that registered no notifier skips the call.
+    /// Whether anybody IS waiting is not this method's question either. Push never writes through it: it takes the
+    /// request instead. A deployment that registered no notifier skips the call.
     /// </para>
     /// </remarks>
     /// <param name="authenticationRequestId">The authentication request identifier.</param>

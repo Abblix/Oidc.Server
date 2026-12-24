@@ -381,10 +381,8 @@ public class AuthenticationCompletionHandlerTests
                 BackchannelTokenDeliveryModes.Push))
             .ReturnsAsync(true);
 
-        _storage.Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn)).Returns(Task.CompletedTask);
-
         _storage.Setup(s => s.TryRemoveAsync(AuthReqId))
-            .ReturnsAsync((BackChannelAuthenticationRequest?)null);
+            .ReturnsAsync(request);
 
         var handler = CreatePushModeHandler();
 
@@ -397,89 +395,7 @@ public class AuthenticationCompletionHandlerTests
             s => s.SendAsync(_notificationEndpoint, NotificationToken, It.IsAny<IBackChannelNotificationRequest>(), BackchannelTokenDeliveryModes.Push),
             Times.Once);
 
-        // Written before the mint and removed after the delivery. The write is a round trip this path
-        // does not need, and it is what the failing path depends on - the two cannot be told apart until
-        // the delivery has already been attempted.
-        _storage.Verify(s => s.UpdateAsync(AuthReqId, request, _expiresIn), Times.Once);
         _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
-    }
-
-    /// <summary>
-    /// Verifies that when push delivery fails, the record is left in storage rather than removed - and
-    /// that what is left reads Authenticated, so a LATER completion of the same request is refused - the
-    /// guard reads the STORED status, not the caller's copy.
-    /// </summary>
-    /// <remarks>
-    /// It is the whole record, written the way poll and ping write theirs: the storage serializes the
-    /// object it is handed, so the grant the host completed with goes down with the status. What stops a
-    /// second completion is not anything the record omits - it is the base handler reading this status
-    /// back out of storage and refusing everything that is not Pending.
-    ///
-    /// Nor does keeping it save any tokens: the ones just minted are dropped with the lambda that made
-    /// them, and nothing retries. It is kept so a host can see the request existed.
-    /// </remarks>
-    [Fact]
-    public async Task CompleteAuthenticationAsync_PushMode_DeliveryFails_RetainsRequest()
-    {
-        // Arrange
-        var fixedTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        var authSession = new AuthSession(UserId, "session_123", fixedTime, "backchannel");
-        var context = new AuthorizationContext(ClientId, [Scopes.OpenId], null);
-        var request = new BackChannelAuthenticationRequest(new AuthorizedGrant(authSession, context), fixedTime.AddMinutes(5))
-        {
-            Status = BackChannelAuthenticationStatus.Pending,
-            ClientNotificationEndpoint = _notificationEndpoint,
-            ClientNotificationToken = NotificationToken,
-        };
-
-        var clientInfo = new ClientInfo(ClientId)
-        {
-            BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push,
-        };
-
-        var jwt = new Jwt.JsonWebToken();
-        var tokenIssued = new TokenIssued(
-            new EncodedJsonWebToken(jwt, "access_token_jwt"),
-            TokenTypes.Bearer,
-            TimeSpan.FromHours(1),
-            new Uri("urn:ietf:params:oauth:token-type:access_token"));
-
-        _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
-            .ReturnsAsync(Result<TokenIssued, OidcError>.Success(tokenIssued));
-
-        _notificationService.Setup(s => s.SendAsync(
-                _notificationEndpoint,
-                NotificationToken,
-                It.IsAny<IBackChannelNotificationRequest>(),
-                BackchannelTokenDeliveryModes.Push))
-            .ReturnsAsync(false);
-
-        // What the store was HANDED, read at the moment of the call. Moq matches the argument by
-        // reference, so reading request.Status afterwards reports where the field ended up rather than
-        // what was persisted. The mutation this capture catches is hoisting the BASE handler's status
-        // assignment past HandleDeliveryAsync, which turns this row red on statusAtWrite - measured.
-        // Moving push's own write later cannot produce a Pending record at all: the assignment has
-        // already run by the time the base handler calls into delivery.
-        BackChannelAuthenticationStatus? statusAtWrite = null;
-        _storage.Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn))
-            .Callback(() => statusAtWrite = request.Status)
-            .Returns(Task.CompletedTask);
-
-        var handler = CreatePushModeHandler();
-
-        // Act
-        await handler.CompleteAuthenticationAsync(AuthReqId, request, clientInfo, _expiresIn);
-
-        // Assert
-        _notificationService.Verify(
-            s => s.SendAsync(_notificationEndpoint, NotificationToken, It.IsAny<IBackChannelNotificationRequest>(), BackchannelTokenDeliveryModes.Push),
-            Times.Once);
-        _storage.Verify(s => s.TryRemoveAsync(It.IsAny<string>()), Times.Never);
-
-        // The record survives, and it survives Authenticated. Both halves matter: the first is what lets
-        // a host see the request existed, the second is what stops the same host completing it again.
-        _storage.Verify(s => s.UpdateAsync(AuthReqId, request, _expiresIn), Times.Once);
-        Assert.Equal(BackChannelAuthenticationStatus.Authenticated, statusAtWrite);
     }
 
     /// <summary>
@@ -510,10 +426,8 @@ public class AuthenticationCompletionHandlerTests
         _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
             .ReturnsAsync(Result<TokenIssued, OidcError>.Failure(error));
 
-        _storage.Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn)).Returns(Task.CompletedTask);
-
         _storage.Setup(s => s.TryRemoveAsync(AuthReqId))
-            .ReturnsAsync((BackChannelAuthenticationRequest?)null);
+            .ReturnsAsync(request);
 
         var handler = CreatePushModeHandler();
 
@@ -1298,55 +1212,20 @@ public class AuthenticationCompletionHandlerTests
     }
 
     /// <summary>
-    /// A push completion persists the status transition BEFORE it mints, so a delivery that then fails
-    /// leaves a record no second completion can use.
+    /// A push completion takes the request before it mints and leaves nothing behind, a failed delivery included.
     /// </summary>
-    /// <remarks>
-    /// This is the write that makes "completed once" a stored fact for the one mode that stored nothing,
-    /// and the order is what this row asserts. The property is that no token set exists over a record
-    /// still reading Pending: writing first makes it hold whatever runs afterwards, while any placement
-    /// after the mint leaves a fault or a crash in between able to strand tokens over a completable
-    /// record.
-    /// <para>
-    /// Not "otherwise it would never run on the failure path" - measured, a write inside the
-    /// delivery-failed branch runs there and leaves the failing-delivery row green. What this row covers
-    /// is the SPAN between the mint and the write, which no other row is about; moving the write into
-    /// that branch kills this row and the delivered-tokens row with it, so the mutation is not this
-    /// row's alone even though the span is.
-    /// </para>
-    /// <para>
-    /// The whole record goes down, grant included - the storage serializes what it is handed. The row
-    /// asserts the ORDER rather than the contents, because the contents are pinned where they matter, by
-    /// the failing-delivery row's capture of what the store was handed.
-    /// </para>
-    /// </remarks>
     [Fact]
-    public async Task CompleteAuthenticationAsync_PushMode_PersistsTheTransitionBeforeMinting()
+    public async Task CompleteAuthenticationAsync_PushMode_TakesTheRequestBeforeMinting()
     {
         var request = CreateRequest(UserId, null);
         request.ClientNotificationEndpoint = _notificationEndpoint;
 
         var order = new List<string>();
 
-        // The status AT THE MOMENT of the write, not afterwards. Moq matches the argument by reference
-        // and the row holds that same reference, so every assertion made after the call reads whatever
-        // the object ended up as - which is Authenticated whether the assignment ran before the delivery
-        // or after it. Without this capture THIS row goes green under the hoist while push hands the
-        // store a record still reading Pending - the defect this change exists to close, written back
-        // verbatim. The SUITE does not go green under it: measured, hoisting the assignment kills three
-        // rows, and one of them is the ping denial row, which holds no capture at all - Moq re-evaluates
-        // its predicate matcher at Verify time against the same reference the hoist has since flipped.
-        // A red ping row under that mutation is the mutation, not a defect in ping.
-        BackChannelAuthenticationStatus? statusAtWrite = null;
-
         _storage
-            .Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn))
-            .Callback(() =>
-            {
-                order.Add("persisted");
-                statusAtWrite = request.Status;
-            })
-            .Returns(Task.CompletedTask);
+            .Setup(s => s.TryRemoveAsync(AuthReqId))
+            .Callback(() => order.Add("taken"))
+            .ReturnsAsync(request);
 
         _tokenRequestProcessor
             .Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
@@ -1365,16 +1244,12 @@ public class AuthenticationCompletionHandlerTests
             .Callback(() => order.Add("delivered"))
             .ReturnsAsync(false);
 
-        var handler = CreatePushModeHandler();
+        await CreatePushModeHandler()
+            .CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn);
 
-        await handler.CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn);
-
-        Assert.Equal(["persisted", "minted", "delivered"], order);
-
-        // What was WRITTEN, which is the property every sentence about this change rests on. Asserting
-        // request.Status here instead would pass on a record persisted as Pending.
-        Assert.Equal(BackChannelAuthenticationStatus.Authenticated, statusAtWrite);
-
-        _storage.Verify(s => s.TryRemoveAsync(It.IsAny<string>()), Times.Never);
+        Assert.Equal(["taken", "minted", "delivered"], order);
+        _storage.Verify(
+            s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>()),
+            Times.Never);
     }
 }
