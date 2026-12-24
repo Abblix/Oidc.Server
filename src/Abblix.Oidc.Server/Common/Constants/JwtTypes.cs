@@ -151,12 +151,6 @@ public static class JwtTypes
 		RefreshToken,
 		RegistrationAccessToken,
 		InitialAccessToken,
-
-		// The names versions before 2.4 wrote for the same three kinds. Their "id_token+jwt" stays out, since an
-		// ID token of theirs is still accepted as an id_token_hint.
-		"refresh+jwt",
-		"registration+jwt",
-		"initial_access+jwt",
 	];
 
 	/// <summary>

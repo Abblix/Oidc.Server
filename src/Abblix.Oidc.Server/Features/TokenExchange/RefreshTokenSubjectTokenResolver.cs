@@ -41,22 +41,26 @@ public sealed class RefreshTokenSubjectTokenResolver(
 {
     private readonly IAuthServiceJwtReader _jwtReader = WholeTokenReader.Of(jwtValidator);
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Resolves a refresh token whose presenter the caller judges by
+    /// <see cref="SubjectTokenContext.OriginalClientId"/>, after what is recorded about the token was read.
+    /// </summary>
+    /// <param name="subjectToken">The raw refresh token as it arrived on the wire.</param>
+    /// <param name="cancellationToken">A token to cancel the asynchronous operation.</param>
     public Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
         string subjectToken,
         CancellationToken cancellationToken)
-        => ResolveAsync(subjectToken, presenter: null, cancellationToken);
+        => ResolveAsync(subjectToken, presenter: null);
 
-    /// <summary>
-    /// Resolves a refresh token <paramref name="presenter"/> presents, refusing one it may not exchange.
-    /// </summary>
-    /// <param name="subjectToken">The raw refresh token as it arrived on the wire.</param>
-    /// <param name="presenter">The client asking for the exchange, or null when the caller did not say.</param>
-    /// <param name="cancellationToken">A token to cancel the asynchronous operation.</param>
-    internal async Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
+    /// <inheritdoc/>
+    public Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
+        ClientInfo client,
         string subjectToken,
-        ClientInfo? presenter,
+        string tokenType,
         CancellationToken cancellationToken)
+        => ResolveAsync(subjectToken, client);
+
+    private async Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(string subjectToken, ClientInfo? presenter)
     {
         var validation = await ReadAsync(subjectToken, presenter);
         if (!validation.TryGetSuccess(out var jwt))
@@ -70,7 +74,7 @@ public sealed class RefreshTokenSubjectTokenResolver(
             : await clientInfoProvider.TryFindClientAsync(originalClientId);
         if (originalClient is null)
         {
-            return new OidcError(ErrorCodes.InvalidRequest, "The subject_token's client is not known.");
+            return new OidcError(ErrorCodes.InvalidRequest, "The token's client is not known.");
         }
 
         // A refresh token exists only for offline access, so withdrawing the permission of its client ends it here too.
@@ -78,7 +82,7 @@ public sealed class RefreshTokenSubjectTokenResolver(
         {
             return new OidcError(
                 ErrorCodes.InvalidRequest,
-                "The subject_token's client is not allowed offline access.");
+                "The token's client is not allowed offline access.");
         }
 
         // RFC 9700 section 2.2.2: a token that must rotate cannot be exchanged, as no refresh token is issued; RFC
@@ -87,7 +91,7 @@ public sealed class RefreshTokenSubjectTokenResolver(
         {
             return new OidcError(
                 ErrorCodes.InvalidRequest,
-                "The subject_token is a public client's refresh token bound to no DPoP key, which is not exchanged.");
+                "The token is a public client's refresh token bound to no DPoP key, which is not exchanged.");
         }
 
         var grantLookup = await refreshTokenService.AuthorizeByRefreshTokenAsync(jwt, originalClient);
@@ -95,7 +99,7 @@ public sealed class RefreshTokenSubjectTokenResolver(
         {
             return new OidcError(
                 ErrorCodes.InvalidRequest,
-                "The subject_token does not refer to a known grant.");
+                "The token does not refer to a known grant.");
         }
 
         // DeepClone detaches AuthorizationDetails / Actor from the recovered grant's storage
@@ -138,12 +142,8 @@ public sealed class RefreshTokenSubjectTokenResolver(
 
         // The cross-client guard runs before the records are read, or reading would let another client revoke the grant
         // of a superseded token.
-        if (presenter is { AllowCrossClientSubjectTokenExchange: false } && !token.BelongsTo(presenter.ClientId))
-        {
-            return new OidcError(
-                ErrorCodes.InvalidRequest,
-                "subject_token was issued to a different client than the one presenting it.");
-        }
+        if (presenter is not null && TokenOrigin.Check(token.OwnerOf(), presenter) is { } refusal)
+            return refusal;
 
         var recorded = await _jwtReader.ReadRecordsAsync(token, ServiceTokenValidation.AnyAudience);
         return recorded.TryGetSuccess(out var valid) ? valid : InvalidToken;
@@ -153,5 +153,5 @@ public sealed class RefreshTokenSubjectTokenResolver(
     /// The answer to a token that is not a refresh token this server issued and still honors.
     /// </summary>
     private static OidcError InvalidToken
-        => new(ErrorCodes.InvalidRequest, "The subject_token is invalid or has expired.");
+        => new(ErrorCodes.InvalidRequest, "The token is invalid or has expired.");
 }

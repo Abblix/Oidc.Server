@@ -48,27 +48,59 @@ public sealed class JwtSubjectTokenResolver(
     private const ValidationOptions SubjectTokenValidation =
         ServiceTokenValidation.AnyAudience | ValidationOptions.RequireExpirationTime;
 
-    /// <inheritdoc/>
-    public async Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
+    /// <summary>
+    /// The token types a subject token presented under <paramref name="tokenType"/> may carry, so a token issued
+    /// for one purpose is not exchanged as another.
+    /// </summary>
+    /// <remarks>
+    /// An access token is typed <c>at+jwt</c> (RFC 9068 section 2.1); an ID token carries what
+    /// <see cref="JwtTypes.IdTokens"/> allows. The generic JWT type accepts either of those, and so does a type of the
+    /// host's own this resolver is registered under.
+    /// </remarks>
+    private static TokenTypePolicy? TokenTypesOf(string tokenType) => tokenType switch
+    {
+        TokenExchangeTokenTypes.AccessToken => TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken),
+        TokenExchangeTokenTypes.IdToken => JwtTypes.IdTokens,
+        TokenExchangeTokenTypes.RefreshToken => null,
+        _ => TokenTypePolicy.OrUntyped(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.Jwt),
+    };
+
+    /// <summary>
+    /// Resolves a token presented as the generic JWT.
+    /// </summary>
+    /// <param name="subjectToken">The raw token as it arrived on the wire.</param>
+    /// <param name="cancellationToken">A token to cancel the asynchronous operation.</param>
+    public Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
         string subjectToken,
         CancellationToken cancellationToken)
-    {
-        var validation = await jwtValidator.ValidateAsync(
-            subjectToken,
-            TokenTypePolicy.OrUntyped(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.Jwt),
-            SubjectTokenValidation);
+        => ResolveAsync(subjectToken, TokenExchangeTokenTypes.Jwt);
 
-        if (!validation.TryGetSuccess(out var jwt))
+    /// <inheritdoc/>
+    public Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
+        ClientInfo client,
+        string subjectToken,
+        string tokenType,
+        CancellationToken cancellationToken)
+        => ResolveAsync(subjectToken, tokenType);
+
+    private async Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(string subjectToken, string tokenType)
+    {
+        if (TokenTypesOf(tokenType) is not { } accepted)
         {
             return new OidcError(
-                ErrorCodes.InvalidRequest,
-                "The subject_token is invalid or has expired.");
+                ErrorCodes.InvalidRequest, $"The token type '{tokenType}' is not a JWT this server reads.");
+        }
+
+        var validation = await jwtValidator.ValidateAsync(subjectToken, accepted, SubjectTokenValidation);
+        if (!validation.TryGetSuccess(out var jwt))
+        {
+            return new OidcError(ErrorCodes.InvalidRequest, "The token is invalid or has expired.");
         }
 
         var subject = jwt.Payload.Subject;
         if (string.IsNullOrWhiteSpace(subject))
         {
-            return new OidcError(ErrorCodes.InvalidRequest, "subject_token is missing the required 'sub' claim.");
+            return new OidcError(ErrorCodes.InvalidRequest, "The token is missing the required 'sub' claim.");
         }
 
         // The client the subject_token belongs to: used both to open a pairwise 'sub' back to the real subject and as
@@ -89,7 +121,7 @@ public sealed class JwtSubjectTokenResolver(
             var recovered = subjectTypeConverter.ConvertBack(subject, originalClient);
             if (recovered is null)
                 return new OidcError(
-                    ErrorCodes.InvalidRequest, "The subject_token's subject could not be resolved.");
+                    ErrorCodes.InvalidRequest, "The token's subject could not be resolved.");
 
             subject = recovered;
         }

@@ -58,7 +58,8 @@ public class RefreshTokenSubjectTokenResolverTests
     {
         var resolver = CreateReadingResolver(NewRefreshJwt(), out var reader);
 
-        var result = await resolver.ResolveAsync(TokenWire, new ClientInfo("requester"), CancellationToken.None);
+        var result = await resolver.ResolveAsync(
+            new ClientInfo("requester"), TokenWire, TokenExchangeTokenTypes.RefreshToken, CancellationToken.None);
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
@@ -75,7 +76,8 @@ public class RefreshTokenSubjectTokenResolverTests
             .Setup(v => v.ReadRecordsAsync(jwt, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(new JwtValidationError(JwtError.TokenAlreadyUsed, "Token was already used"));
 
-        var result = await resolver.ResolveAsync(TokenWire, new ClientInfo(OriginalClientId), CancellationToken.None);
+        var result = await resolver.ResolveAsync(
+            new ClientInfo(OriginalClientId), TokenWire, TokenExchangeTokenTypes.RefreshToken, CancellationToken.None);
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
@@ -142,8 +144,9 @@ public class RefreshTokenSubjectTokenResolverTests
                 new AuthorizationContext(OriginalClientId, ["openid"], null)));
 
         var result = await _resolver.ResolveAsync(
-            TokenWire,
             new ClientInfo(presenter) { AllowCrossClientSubjectTokenExchange = crossClient },
+            TokenWire,
+            TokenExchangeTokenTypes.RefreshToken,
             CancellationToken.None);
 
         Assert.Equal(resolved, result.TryGetSuccess(out _));

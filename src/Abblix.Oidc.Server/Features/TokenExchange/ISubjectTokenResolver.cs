@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Features.TokenExchange;
@@ -44,4 +45,29 @@ public interface ISubjectTokenResolver
     Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
         string subjectToken,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Resolves <paramref name="subjectToken"/> for the client requesting the exchange, under the token type it was
+    /// presented as.
+    /// </summary>
+    /// <remarks>
+    /// Unless an implementation provides it, the token is resolved by the member above, and the type it reports in
+    /// <see cref="SubjectTokenContext.JwtTokenType"/> is matched against <paramref name="tokenType"/>.
+    /// </remarks>
+    /// <param name="client">The client requesting the exchange.</param>
+    /// <param name="subjectToken">The exact <c>subject_token</c> string from the wire.</param>
+    /// <param name="tokenType">The token type URI the token was presented under (RFC 8693 section 3), which
+    /// decides the token types the resolver accepts, since one resolver may serve several URIs.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The resolved subject context on success; an OIDC error describing the
+    /// rejection reason on failure.</returns>
+    async Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
+        ClientInfo client,
+        string subjectToken,
+        string tokenType,
+        CancellationToken cancellationToken)
+    {
+        var result = await ResolveAsync(subjectToken, cancellationToken);
+        return result.Bind(context => ReportedTokenType.Judge(context, tokenType));
+    }
 }

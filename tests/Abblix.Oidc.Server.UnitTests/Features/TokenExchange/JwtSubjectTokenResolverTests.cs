@@ -30,6 +30,8 @@ public class JwtSubjectTokenResolverTests
 {
     private const string TokenWire = "header.payload.signature";
 
+    private static readonly ClientInfo Requester = new("requester");
+
     // RFC 8693 subject tokens are not minted for this AS, so the resolver must validate them with
     // the audience constraint dropped and the expiry required. Strict mocks assert
     // this exact option set -- a regression that re-enables audience validation fails to match.
@@ -105,6 +107,47 @@ public class JwtSubjectTokenResolverTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
         Assert.Contains("invalid", error.ErrorDescription, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static TheoryData<string, TokenTypePolicy> TypesUnderEachUri => new()
+    {
+        { TokenExchangeTokenTypes.AccessToken, TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken) },
+        { TokenExchangeTokenTypes.IdToken, JwtTypes.IdTokens },
+        {
+            TokenExchangeTokenTypes.Jwt,
+            TokenTypePolicy.OrUntyped(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.Jwt)
+        },
+        {
+            "urn:example:token-type:partner",
+            TokenTypePolicy.OrUntyped(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.Jwt)
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(TypesUnderEachUri))]
+    public async Task ATokenOfAnotherType_IsRejected(string tokenType, TokenTypePolicy accepted)
+    {
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, TokenTypesArg.Is(accepted), SubjectTokenValidation))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidTokenType, "another type"));
+
+        var result = await _resolver.ResolveAsync(Requester, TokenWire, tokenType, CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        _jwtValidator.Verify(
+            v => v.ValidateAsync(TokenWire, TokenTypesArg.Is(accepted), SubjectTokenValidation), Times.Once);
+    }
+
+    [Fact]
+    public async Task AUriThisResolverDoesNotServe_IsRefused()
+    {
+        var result = await _resolver.ResolveAsync(
+            Requester, TokenWire, TokenExchangeTokenTypes.RefreshToken, CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        _jwtValidator.VerifyNoOtherCalls();
     }
 
     [Fact]
