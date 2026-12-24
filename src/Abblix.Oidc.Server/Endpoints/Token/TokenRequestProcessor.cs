@@ -136,6 +136,16 @@ public class TokenRequestProcessor(
 		if (issuesRefreshToken)
 			await AddRefreshTokenAsync(response, request, grantedContext, presentedRefreshToken, grantId);
 
+		// A host's own service may answer a rotating token another request has renewed with no token, and a token that
+		// rotates is served once
+		if (issuesRefreshToken &&
+		    response.RefreshToken is null &&
+		    presentedRefreshToken is not null &&
+		    refreshTokenService.Rotates(presentedRefreshToken, clientInfo))
+		{
+			return new OidcError(ErrorCodes.InvalidGrant, "The refresh token can no longer be renewed");
+		}
+
 		// A completion of a CIBA request in push mode mints the ID token in a request the client's key set was not
 		// judged in, so a refusal of that key set is answered here rather than thrown, before anything is spent
 		if (mayIssueDerivedTokens &&
