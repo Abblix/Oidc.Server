@@ -50,8 +50,7 @@ public class TokenEndpointAuthMethodValidator(
                   "to validate a client certificate against"
                 : null;
 
-            return new OidcError(
-                ErrorCodes.InvalidRequest,
+            return ErrorFactory.InvalidClientMetadata(
                 $"The specified token endpoint authentication method '{request.TokenEndpointAuthMethod}' is not supported{reason}");
         }
 
