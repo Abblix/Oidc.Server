@@ -74,7 +74,8 @@ public class ResponseModeStateTests(TestFactory factory) : TestBase(factory)
             // As HTML has a browser read it: a quoted attribute ends at the next quote, and a character reference
             // stands for its character
             var page = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-            return name => Regex.Match(page, $"name=\"{name}\" value=\"([^\"]*)\"") is { Success: true } input
+            return name => Regex.Match(page, $"name=\"{name}\" value=\"([^\"]*)\"", RegexOptions.None, TimeSpan.FromSeconds(1))
+                is { Success: true } input
                 ? HttpUtility.HtmlDecode(input.Groups[1].Value)
                 : null;
         }
