@@ -152,6 +152,51 @@ public class UserIdentityValidatorTests
     }
 
     /// <summary>
+    /// A login_hint_token signed by the client but typed as another kind of token this server names is refused,
+    /// since CIBA Core 1.0 leaves its format to the deployment and the type is judged after validation
+    /// (RFC 8725 section 3.11).
+    /// </summary>
+    [Theory]
+    [InlineData(JsonWebTokenTypes.AccessToken)]
+    [InlineData(JsonWebTokenTypes.ClientAuthentication)]
+    public async Task ValidateAsync_LoginHintTokenOfAnotherKind_ShouldReturnInvalidRequest(string tokenType)
+    {
+        var context = ContextOfLoginHintToken(tokenType);
+
+        var result = await _validator.ValidateAsync(context);
+
+        Assert.NotNull(result);
+        Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
+        Assert.Null(context.LoginHintToken);
+    }
+
+    /// <summary>
+    /// A login_hint_token with no type, the generic one or a type this server does not name is accepted.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(JsonWebTokenTypes.Jwt)]
+    [InlineData("login-hint+jwt")]
+    public async Task ValidateAsync_LoginHintTokenOfNoKnownKind_ShouldReturnNull(string? tokenType)
+    {
+        var context = ContextOfLoginHintToken(tokenType);
+
+        Assert.Null(await _validator.ValidateAsync(context));
+        Assert.NotNull(context.LoginHintToken);
+    }
+
+    private BackChannelAuthenticationValidationContext ContextOfLoginHintToken(string? tokenType)
+    {
+        var token = new JsonWebToken { Header = { Type = tokenType } };
+
+        _clientJwtValidator
+            .Setup(v => v.ValidateAsync("jwt-token", It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("test-client")));
+
+        return CreateContext(loginHintToken: "jwt-token", parseLoginHintTokenAsJwt: true);
+    }
+
+    /// <summary>
     /// Verifies error when login_hint_token is issued for different client.
     /// JWT must be issued for the requesting client.
     /// </summary>

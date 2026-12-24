@@ -202,6 +202,59 @@ public class SoftwareStatementValidatorTests
         Assert.Null(result);
     }
 
+    /// <summary>
+    /// A signed JWT of another kind this server names, such as an access token of a trusted issuer, is refused as a
+    /// software statement rather than read as one (RFC 8725 section 3.11).
+    /// </summary>
+    [Theory]
+    [InlineData(JsonWebTokenTypes.AccessToken)]
+    [InlineData(JwtTypes.RegistrationAccessToken)]
+    public async Task ValidateAsync_WithATokenOfAnotherKind_ShouldReturnError(string tokenType)
+    {
+        var result = await ValidateStatementOfType(tokenType);
+
+        Assert.NotNull(result);
+        Assert.Equal(ErrorCodes.InvalidSoftwareStatement, result.Error);
+    }
+
+    /// <summary>
+    /// A software statement with no type, the generic one or a type this server does not name is accepted.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(JsonWebTokenTypes.Jwt)]
+    [InlineData("software-statement+jwt")]
+    public async Task ValidateAsync_WithATokenOfNoKnownKind_ShouldReturnNull(string? tokenType)
+        => Assert.Null(await ValidateStatementOfType(tokenType));
+
+    private Task<OidcError?> ValidateStatementOfType(string? tokenType)
+    {
+        _oidcOptions.SoftwareStatement.TrustedIssuers =
+        [
+            new TrustedIssuer
+            {
+                Issuer = "https://trusted-issuer.example.com",
+                JwksUri = new Uri("https://trusted-issuer.example.com/.well-known/jwks.json"),
+            },
+        ];
+        _oidcOptions.SoftwareStatement.ApprovedSoftwareIds = [];
+
+        var token = new JsonWebToken
+        {
+            Header = { Type = tokenType },
+            Payload = new JsonWebTokenPayload(new JsonObject
+            {
+                ["software_id"] = "any-software",
+            }),
+        };
+
+        _jwtValidator
+            .Setup(v => v.ValidateAsync("eyJ.valid.jwt", It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(token);
+
+        return _validator.ValidateAsync(CreateContext("eyJ.valid.jwt"));
+    }
+
     [Fact]
     public async Task ValidateAsync_WithApprovedSoftwareId_ShouldReturnNull()
     {
