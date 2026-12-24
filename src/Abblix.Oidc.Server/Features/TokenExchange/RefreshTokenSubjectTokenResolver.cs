@@ -141,6 +141,10 @@ public sealed class RefreshTokenSubjectTokenResolver(
             AuthenticationMethodReferences = grant.AuthSession.AuthenticationMethodReferences?.ToList(),
 
             JwtTokenType = jwt.Header.Type,
+
+            // What the token states takes their place; a host's own service may keep a binding with the grant alone
+            ProofKeyThumbprint = grant.Context.ProofKeyThumbprint,
+            CertificateSha256Thumbprint = grant.Context.CertificateSha256Thumbprint,
         }.BoundAs(jwt.Payload);
     }
 

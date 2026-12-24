@@ -144,6 +144,45 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Equal(["pwd", "otp"], ctx.AuthenticationMethodReferences!);
     }
 
+    // A host's own service may state either member of a binding in the token alone or in the grant alone
+    [Theory]
+    [InlineData(null, null, "the-key", "the-certificate")]
+    [InlineData("the-key", null, null, "the-certificate")]
+    [InlineData(null, "the-certificate", "the-key", null)]
+    [InlineData("the-key", "the-certificate", null, null)]
+    public async Task ABindingTheTokenOrTheGrantStates_IsKept(
+        string? keyOfToken, string? certificateOfToken, string? keyOfGrant, string? certificateOfGrant)
+    {
+        var jwt = NewRefreshJwt();
+        if (keyOfToken is not null || certificateOfToken is not null)
+        {
+            jwt.Payload.Confirmation = new JsonWebTokenConfirmation
+            {
+                JwkThumbprint = keyOfToken,
+                CertificateSha256Thumbprint = certificateOfToken,
+            };
+        }
+
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
+            .ReturnsAsync(jwt);
+        _refreshTokenService
+            .Setup(s => s.AuthorizeByRefreshTokenAsync(jwt, It.IsAny<ClientInfo>()))
+            .ReturnsAsync(new AuthorizedGrant(
+                new AuthSession("user-9", "session-1", _timeProvider.GetUtcNow(), "self"),
+                new AuthorizationContext("client-1", ["openid"], null)
+                {
+                    ProofKeyThumbprint = keyOfGrant,
+                    CertificateSha256Thumbprint = certificateOfGrant,
+                }));
+
+        var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.True(result.TryGetSuccess(out var context));
+        Assert.Equal("the-key", context.ProofKeyThumbprint);
+        Assert.Equal("the-certificate", context.CertificateSha256Thumbprint);
+    }
+
     // The refresh grant refuses such a token, so exchanging it must not be the way around
     [Theory]
     [InlineData(false)]

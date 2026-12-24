@@ -38,9 +38,9 @@ public record AuthorizedGrant(AuthSession AuthSession, AuthorizationContext Cont
 
     /// <summary>
     /// The refresh token family whose authority this grant exercises, so the access token minted from it joins that
-    /// family and a revoked family refuses it (RFC 9700 section 4.14.2). Set by a token exchange from its subject token;
-    /// a <see cref="RefreshTokenAuthorizedGrant"/> states it in the token it carries instead, so it does not repeat it
-    /// here. On a stored authorization code grant it is written back with <see cref="IssuedTokens"/> after the first
+    /// family and a revoked family refuses it (RFC 9700 section 4.14.2). Set by a token exchange from its subject token,
+    /// while a <see cref="RefreshTokenAuthorizedGrant"/> states it in the token it carries and does not repeat it here.
+    /// On a stored authorization code grant it is written back with <see cref="IssuedTokens"/> after the first
     /// redemption, naming the family that redemption founded, so a reuse of the code revokes the family (RFC 6749
     /// section 4.1.2). <c>null</c> where the grant exercises no such authority.
     /// </summary>

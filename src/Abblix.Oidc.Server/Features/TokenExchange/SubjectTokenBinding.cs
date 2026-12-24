@@ -85,8 +85,9 @@ internal static class SubjectTokenBinding
         => token.Confirmation is { } confirmation
             ? context with
             {
-                ProofKeyThumbprint = confirmation.JwkThumbprint,
-                CertificateSha256Thumbprint = confirmation.CertificateSha256Thumbprint,
+                ProofKeyThumbprint = confirmation.JwkThumbprint ?? context.ProofKeyThumbprint,
+                CertificateSha256Thumbprint =
+                    confirmation.CertificateSha256Thumbprint ?? context.CertificateSha256Thumbprint,
             }
             : context;
 }
