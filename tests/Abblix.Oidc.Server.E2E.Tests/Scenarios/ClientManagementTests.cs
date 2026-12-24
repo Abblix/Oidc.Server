@@ -78,6 +78,8 @@ public partial class ClientManagementTests(TestFactory factory) : TestBase(facto
     // Which resources a client reaches is the server's policy, not the client's choice.
     [Theory]
     [InlineData(RequestMembers.AllowedResources, TestConstants.OtherApiResource)]
+    [InlineData(RequestMembers.AllowedResources, TestConstants.ApiResource + "#part")]
+    [InlineData(RequestMembers.AllowedResources, "https://someone@api.example.com/orders")]
     [InlineData(RequestMembers.TokenExchangeAudiences, "https://elsewhere.example.com")]
     public async Task A_registration_reaching_beyond_what_the_host_grants_is_refused(string member, string value)
     {

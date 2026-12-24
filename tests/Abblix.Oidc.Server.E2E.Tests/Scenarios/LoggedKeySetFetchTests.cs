@@ -39,6 +39,7 @@ public class LoggedKeySetFetchTests(TestFactory factory) : TestBase(factory)
     private const string Issuer = "https://idp.example.com";
     private const string JwksUri = $"{Issuer}/jwks";
     private const string SecondLine = "second line";
+    private const string TwoLineIssuer = $"{Issuer}?\r\n{SecondLine}";
 
     [Theory]
     [InlineData(true)]
@@ -56,7 +57,7 @@ public class LoggedKeySetFetchTests(TestFactory factory) : TestBase(factory)
             [
                 new(TokenRequest.Parameters.GrantType, GrantTypes.JwtBearer),
                 new(TokenRequest.Parameters.Assertion, AssertionOf(
-                    $"{Issuer}?\r\n{SecondLine}", "e2e-subject", discovery.TokenEndpoint.OriginalString)),
+                    TwoLineIssuer, "e2e-subject", discovery.TokenEndpoint.OriginalString)),
                 new(ClientRequest.Parameters.ClientId, BearerClientId),
                 new(ClientRequest.Parameters.ClientSecret, TestConstants.ConfidentialClientSecret),
             ]);
@@ -150,7 +151,7 @@ public class LoggedKeySetFetchTests(TestFactory factory) : TestBase(factory)
                 .AddFilter<RecordingLoggerProvider>(nameof(Abblix), LogLevel.Trace));
             services.PostConfigure<OidcOptions>(options => options.JwtBearer = new JwtBearerOptions
             {
-                TrustedIssuers = [new TrustedIssuer { Issuer = Issuer, JwksUri = new Uri(JwksUri) }],
+                TrustedIssuers = [new TrustedIssuer { Issuer = TwoLineIssuer, JwksUri = new Uri(JwksUri) }],
             });
             services.PostConfigure<TestTenantSettings>(tenant => tenant.Clients = [.. tenant.Clients, BearerClient()]);
         }));

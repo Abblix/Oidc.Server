@@ -6,8 +6,6 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using Abblix.Oidc.Server.Features.MultiTenancy;
-
 namespace Abblix.Oidc.Server.Common.Configuration;
 
 /// <summary>
@@ -24,11 +22,12 @@ public record TrustedIssuer
     public required string Issuer { get; init; }
 
     /// <summary>
-    /// Whether <paramref name="issuer"/> names this issuer, compared as <see cref="TenantIssuers.Same"/> compares
-    /// two issuers.
+    /// Whether <paramref name="issuer"/> names this issuer: the whole URI compared, query, fragment and user info
+    /// included, with scheme and host read without regard to case (RFC 3986 section 6.2.2.1).
     /// </summary>
     internal bool Names(Uri issuer)
-        => Uri.TryCreate(Issuer, UriKind.Absolute, out var trusted) && TenantIssuers.Same(issuer, trusted);
+        => Uri.TryCreate(Issuer, UriKind.Absolute, out var trusted) &&
+           string.Equals(issuer.AbsoluteUri, trusted.AbsoluteUri, StringComparison.Ordinal);
 
     /// <summary>
     /// The URL to the JSON Web Key Set (JWKS) endpoint for this issuer.
