@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Features.ClientInformation;
 
@@ -41,53 +42,84 @@ public sealed record ClientJwtEncryption(
 	public bool UnsignedIsClaimsSet { get; init; }
 
 	/// <summary>
+	/// The content encryption algorithm a client JWT is encrypted with when the client registered its
+	/// <c>*_encrypted_response_alg</c> without the matching <c>*_encrypted_response_enc</c>.
+	/// </summary>
+	/// <remarks>
+	/// Every specification names the same value and none lets the server choose another: OpenID Connect Dynamic Client
+	/// Registration 1.0 section 2, "If id_token_encrypted_response_alg is specified, the default
+	/// id_token_encrypted_response_enc value is A128CBC-HS256", and likewise for userinfo; RFC 9701 section 6 for
+	/// introspection, "The default, if omitted, is A128CBC-HS256"; JWT Secured Authorization Response Mode section 3,
+	/// "if authorization_encrypted_response_alg is specified, the default for this value is A128CBC-HS256". The
+	/// registration response carries no enc the client omitted, so the client expects this value and no other.
+	/// </remarks>
+	internal const string DefaultContentEncryption = EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256;
+
+	/// <summary>
 	/// Policy for a signed/encrypted UserInfo response (OIDC Core section 5.3.2): encrypts when the client registered
 	/// <c>userinfo_encrypted_response_alg</c>, using its <c>userinfo_encrypted_response_*</c> metadata.
 	/// </summary>
-	public static ClientJwtEncryption ForUserInfo(ClientInfo clientInfo, OidcOptions options) => new(
+	public static ClientJwtEncryption ForUserInfo(ClientInfo clientInfo) => new(
 		clientInfo.UserInfoEncryptedResponseAlgorithm,
 		clientInfo.UserInfoEncryptedResponseEncryption,
-		options.DefaultContentEncryptionAlgorithm,
+		DefaultContentEncryption,
 		RequireRegisteredAlgorithm: true)
 	{
 		UnsignedIsClaimsSet = true,
 	};
 
+	/// <inheritdoc cref="ForUserInfo(ClientInfo)"/>
+	/// <param name="clientInfo">The client the JWT is addressed to.</param>
+	/// <param name="options">Not read: the specifications name the content encryption algorithm of a client that
+	/// registered none.</param>
+	public static ClientJwtEncryption ForUserInfo(ClientInfo clientInfo, OidcOptions options) => ForUserInfo(clientInfo);
+
 	/// <summary>
 	/// Policy for an ID token or logout token: encrypts when the client registered
 	/// <c>id_token_encrypted_response_alg</c>, using its <c>id_token_encrypted_response_*</c> metadata.
 	/// </summary>
-	public static ClientJwtEncryption ForIdentityToken(ClientInfo clientInfo, OidcOptions options) => new(
+	public static ClientJwtEncryption ForIdentityToken(ClientInfo clientInfo) => new(
 		clientInfo.IdentityTokenEncryptedResponseAlgorithm,
 		clientInfo.IdentityTokenEncryptedResponseEncryption,
-		options.DefaultContentEncryptionAlgorithm,
+		DefaultContentEncryption,
 		RequireRegisteredAlgorithm: true);
+
+	/// <inheritdoc cref="ForIdentityToken(ClientInfo)"/>
+	/// <param name="clientInfo">The client the JWT is addressed to.</param>
+	/// <param name="options">Not read: the specifications name the content encryption algorithm of a client that
+	/// registered none.</param>
+	public static ClientJwtEncryption ForIdentityToken(ClientInfo clientInfo, OidcOptions options) => ForIdentityToken(clientInfo);
 
 	/// <summary>
 	/// Policy for a signed/encrypted token introspection response (RFC 9701): encrypts when the client registered
 	/// <c>introspection_encrypted_response_alg</c>, using its <c>introspection_encrypted_response_*</c> metadata.
 	/// </summary>
-	public static ClientJwtEncryption ForIntrospection(ClientInfo clientInfo, OidcOptions options) => new(
+	public static ClientJwtEncryption ForIntrospection(ClientInfo clientInfo) => new(
 		clientInfo.IntrospectionEncryptedResponseAlgorithm,
 		clientInfo.IntrospectionEncryptedResponseEncryption,
-		options.DefaultContentEncryptionAlgorithm,
+		DefaultContentEncryption,
 		RequireRegisteredAlgorithm: true);
+
+	/// <inheritdoc cref="ForIntrospection(ClientInfo)"/>
+	/// <param name="clientInfo">The client the JWT is addressed to.</param>
+	/// <param name="options">Not read: the specifications name the content encryption algorithm of a client that
+	/// registered none.</param>
+	public static ClientJwtEncryption ForIntrospection(ClientInfo clientInfo, OidcOptions options) => ForIntrospection(clientInfo);
 
 	/// <summary>
 	/// Policy for a JARM authorization response JWT: encrypts only when the client registered
-	/// <c>authorization_encrypted_response_alg</c> (JARM §2.2 / §3 opt-in), falling back to
-	/// <see cref="OidcOptions.DefaultAuthorizationResponseEncryptionAlgorithm"/> when
-	/// <c>authorization_encrypted_response_enc</c> is omitted.
+	/// <c>authorization_encrypted_response_alg</c> (JARM section 2.2 / section 3 opt-in), using its
+	/// <c>authorization_encrypted_response_*</c> metadata.
 	/// </summary>
-	/// <remarks>
-	/// The fallback comes from its own setting rather than
-	/// <see cref="OidcOptions.DefaultContentEncryptionAlgorithm"/>, because JARM section 3 names a different
-	/// value for this response than the one the other client-addressed JWTs default to, and a client that
-	/// registered only the key-management algorithm is entitled to the one the specification named.
-	/// </remarks>
-	public static ClientJwtEncryption ForJarm(ClientInfo clientInfo, OidcOptions options) => new(
+	public static ClientJwtEncryption ForJarm(ClientInfo clientInfo) => new(
 		clientInfo.AuthorizationEncryptedResponseAlgorithm,
 		clientInfo.AuthorizationEncryptedResponseEncryption,
-		options.DefaultAuthorizationResponseEncryptionAlgorithm,
+		DefaultContentEncryption,
 		RequireRegisteredAlgorithm: true);
+
+	/// <inheritdoc cref="ForJarm(ClientInfo)"/>
+	/// <param name="clientInfo">The client the JWT is addressed to.</param>
+	/// <param name="options">Not read: the specifications name the content encryption algorithm of a client that
+	/// registered none.</param>
+	public static ClientJwtEncryption ForJarm(ClientInfo clientInfo, OidcOptions options) => ForJarm(clientInfo);
 }

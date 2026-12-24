@@ -544,10 +544,9 @@ public record ClientInfo(string ClientId)
 
     /// <summary>
     /// RFC 9701 (<c>introspection_signed_response_alg</c>): the JWS algorithm used to sign introspection responses
-    /// returned to this client as a JWT. <see cref="SigningAlgorithms.None"/> (the default) means the client receives
-    /// a plain JSON introspection response, unless it registered an
-    /// <see cref="IntrospectionEncryptedResponseAlgorithm"/>: its JWT is then signed with RS256. Any other value opts
-    /// the client into a signed JWT response.
+    /// returned to this client as a JWT, which the client asks for with
+    /// <c>Accept: application/token-introspection+jwt</c>. <see cref="SigningAlgorithms.None"/> (the default) means the
+    /// client registered none, and its JWT is signed with RS256.
     /// </summary>
     public string IntrospectionSignedResponseAlgorithm { get; set; } = SigningAlgorithms.None;
 

@@ -6,12 +6,14 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using System.Text;
+using System.Diagnostics.CodeAnalysis;
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Features.Tokens.Formatters;
@@ -24,18 +26,19 @@ namespace Abblix.Oidc.Server.Features.Tokens.Formatters;
 /// <param name="clientKeysProvider">Provider for client encryption keys.</param>
 /// <param name="serviceKeysProvider">Provider for service signing keys.</param>
 /// <param name="options">OIDC configuration options.</param>
-/// <param name="encryptor">Encrypts a response the client registered as encrypted and not signed. Without it such a
-/// response is an unsigned JWT inside the encrypted one.</param>
-/// <param name="timeProvider">Supplies the time a client secret's expiry is judged against, the system clock without
-/// it.</param>
-public class ClientJwtFormatter(
+/// <param name="encryptionKeyResolver">Chooses the key the JWT is encrypted to under the algorithm the client registered.
+/// Without it only a published key declaring that algorithm or none is encrypted to.</param>
+/// <param name="logger">Logs each JWT refused, at the level of its cause.</param>
+public partial class ClientJwtFormatter(
     IJsonWebTokenCreator jwtCreator,
     IClientKeysProvider clientKeysProvider,
     IAuthServiceKeysProvider serviceKeysProvider,
     IOptions<OidcOptions> options,
-    IJsonWebTokenEncryptor? encryptor = null,
-    TimeProvider? timeProvider = null) : IClientJwtFormatter
+    ClientEncryptionKeyResolver? encryptionKeyResolver = null,
+    ILogger<ClientJwtFormatter>? logger = null) : IClientJwtFormatter
 {
+    private readonly ILogger _logger = logger ?? NullLogger<ClientJwtFormatter>.Instance;
+
     /// <summary>
     /// Asynchronously formats a JWT for a specific client, inferring the encryption metadata from the token's
     /// header <c>typ</c> (id_token/logout_token vs. UserInfo).
@@ -72,55 +75,40 @@ public class ClientJwtFormatter(
     /// <param name="encryption">The encryption policy: which registered client metadata governs encryption, the
     /// content-encryption default, and whether encryption requires a registered key-management algorithm.</param>
     /// <returns>A task that returns a JWT string formatted and ready for use by the client.</returns>
-    /// <exception cref="ClientEncryptionKeyNotFoundException">The client registered a key management algorithm and has
-    /// no key for it.</exception>
+    /// <exception cref="ClientJwtRefusedException">The client registered an encryption algorithm and has no key it can
+    /// encrypt to, or no signing key of the server performs the algorithm of the JWT.</exception>
     public async Task<string> FormatAsync(JsonWebToken token, ClientInfo clientInfo, ClientJwtEncryption encryption)
     {
-        var signingCredentials = await serviceKeysProvider.GetSigningKeys(true)
-            .FirstByAlgorithmAsync(token.Header.Algorithm);
-
-        // OpenID Connect Dynamic Client Registration 1.0 section 2 and JARM section 3: no encryption where the client
-        // registered no key management algorithm
-        if (encryption is { RequireRegisteredAlgorithm: true, KeyManagementAlgorithm: null })
-            return await jwtCreator.IssueAsync(token, signingCredentials);
-
+        var signingCredentials = await SigningKeyAsync(clientInfo, token.Header.Algorithm);
         var contentEncryptionAlgorithm = encryption.ContentEncryptionAlgorithm
             ?? encryption.DefaultContentEncryptionAlgorithm;
 
-        var encryptionKeys = clientKeysProvider.GetEncryptionKeys(clientInfo);
-        JsonWebKey? encryptingCredentials;
-        string keyEncryptionAlgorithm;
-        if (encryption.KeyManagementAlgorithm is { } registered)
+        if (encryption.KeyManagementAlgorithm is not { } keyEncryptionAlgorithm)
         {
-            encryptingCredentials =
-                await encryptionKeys.FirstOrDefaultAsync(
-                    key => ClientEncryptionKey.Fits(key, registered, contentEncryptionAlgorithm))
-                ?? ClientEncryptionKey.FromSecret(
-                    clientInfo,
-                    registered,
-                    contentEncryptionAlgorithm,
-                    (timeProvider ?? TimeProvider.System).GetUtcNow())
-                ?? throw new ClientEncryptionKeyNotFoundException(clientInfo.ClientId, registered);
-            keyEncryptionAlgorithm = registered;
-        }
-        else
-        {
-            encryptingCredentials = await encryptionKeys.FirstOrDefaultAsync();
-            keyEncryptionAlgorithm =
-                encryptingCredentials?.Algorithm ?? EncryptionAlgorithms.KeyManagement.RsaOaep256;
+            // OpenID Connect Dynamic Client Registration 1.0 section 2, JARM section 3: omitted means no encryption
+            if (encryption.RequireRegisteredAlgorithm)
+                return await jwtCreator.IssueAsync(token, signingCredentials);
+
+            var publishedKey = await clientKeysProvider.GetEncryptionKeys(clientInfo).FirstOrDefaultAsync();
+            return await jwtCreator.IssueAsync(
+                token,
+                signingCredentials,
+                publishedKey,
+                publishedKey?.Algorithm ?? EncryptionAlgorithms.KeyManagement.RsaOaep256,
+                contentEncryptionAlgorithm);
         }
 
-        if (signingCredentials is null &&
-            encryptingCredentials is not null &&
-            encryption.UnsignedIsClaimsSet &&
-            encryptor is not null)
+        // Never sent in the clear: a client that registered an algorithm expects what is issued to it encrypted
+        var encryptingCredentials =
+            await EncryptionKeyAsync(clientInfo, keyEncryptionAlgorithm, contentEncryptionAlgorithm)
+            ?? throw Refused(clientInfo, new ClientJwtRefusal(
+                ClientJwtRefusalCause.NoClientEncryptionKey,
+                $"The client {clientInfo.ClientId} has no key its registered {keyEncryptionAlgorithm} can encrypt to"));
+
+        if (signingCredentials is null && encryption.UnsignedIsClaimsSet)
         {
-            return await encryptor.EncryptAsync(
-                Encoding.UTF8.GetBytes(token.Payload.Json.ToJsonString()),
-                encryptingCredentials,
-                token.Header.Type,
-                keyEncryptionAlgorithm,
-                contentEncryptionAlgorithm);
+            return await jwtCreator.EncryptClaimsAsync(
+                token, encryptingCredentials, keyEncryptionAlgorithm, contentEncryptionAlgorithm);
         }
 
         return await jwtCreator.IssueAsync(
@@ -130,4 +118,48 @@ public class ClientJwtFormatter(
             keyEncryptionAlgorithm,
             contentEncryptionAlgorithm);
     }
+
+    private async Task<JsonWebKey?> EncryptionKeyAsync(
+        ClientInfo clientInfo, string keyEncryptionAlgorithm, string contentEncryptionAlgorithm)
+    {
+        if (encryptionKeyResolver is not null)
+        {
+            return await encryptionKeyResolver.ResolveAsync(
+                clientInfo, keyEncryptionAlgorithm, contentEncryptionAlgorithm);
+        }
+
+        return await clientKeysProvider.GetEncryptionKeys(clientInfo)
+            .FirstOrDefaultAsync(key => (key.Algorithm ?? keyEncryptionAlgorithm) == keyEncryptionAlgorithm);
+    }
+
+    /// <summary>
+    /// The first signing key of the server that performs <paramref name="algorithm"/>, or null for an unsigned token.
+    /// A JWT is neither signed with another algorithm than the one the client registered nor sent unsigned in its
+    /// place, so where no key performs it the JWT is refused.
+    /// </summary>
+    private async Task<JsonWebKey?> SigningKeyAsync(ClientInfo clientInfo, string? algorithm)
+    {
+        if (IsUnsigned(algorithm))
+            return null;
+
+        return await serviceKeysProvider.GetSigningKeys(true).FirstOrDefaultAsync(key => key.CanPerform(algorithm))
+               ?? throw Refused(clientInfo, new ClientJwtRefusal(
+                   ClientJwtRefusalCause.NoSigningKey,
+                   $"The client {clientInfo.ClientId} is registered for {algorithm} signatures, which no signing key of " +
+                   "the server produces"));
+    }
+
+    /// <summary>
+    /// Logs <paramref name="refusal"/> at the level of its cause and returns the exception that carries it. Every JWT
+    /// issued to a client is refused here, so the callers that record the refusal with their own context do not log its
+    /// cause again.
+    /// </summary>
+    private ClientJwtRefusedException Refused(ClientInfo clientInfo, ClientJwtRefusal refusal)
+    {
+        LogJwtNotIssued(refusal.LogLevel, clientInfo.ClientId, refusal.Cause, refusal.ErrorDescription);
+        return new ClientJwtRefusedException(refusal);
+    }
+
+    private static bool IsUnsigned([NotNullWhen(false)] string? algorithm)
+        => algorithm is null or SigningAlgorithms.None;
 }

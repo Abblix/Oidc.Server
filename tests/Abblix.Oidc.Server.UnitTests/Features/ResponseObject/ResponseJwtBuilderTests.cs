@@ -176,17 +176,10 @@ public class ResponseJwtBuilderTests
     }
 
     /// <summary>
-    /// The JARM fallback is a setting, so a deployment whose clients all understand a stronger algorithm can
-    /// raise it.
+    /// The specification names the default of a client that registered none, so the setting does not change it.
     /// </summary>
-    /// <remarks>
-    /// The case above pins the value the specification names, which a client registering only
-    /// <c>authorization_encrypted_response_alg</c> is entitled to. This one pins that the value is reachable
-    /// at all: without it the setting could be read from nowhere and every test would still pass, because the
-    /// default it happens to carry is the same constant the code used to hold.
-    /// </remarks>
     [Fact]
-    public async Task BuildAsync_WithEncryptionAlgorithmButNoEnc_HonoursTheConfiguredFallback()
+    public async Task BuildAsync_WithEncryptionAlgorithmButNoEnc_LeavesTheConfiguredFallbackUnread()
     {
         var capture = CaptureIssue();
         _clientKeys
@@ -210,7 +203,7 @@ public class ResponseJwtBuilderTests
 
         await builder.BuildAsync(ClientId, [("code", "auth-code")]);
 
-        Assert.Equal(EncryptionAlgorithms.ContentEncryption.Aes256Gcm, capture.ContentAlgorithm);
+        Assert.Equal(EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256, capture.ContentAlgorithm);
     }
 
     /// <summary>
@@ -232,7 +225,7 @@ public class ResponseJwtBuilderTests
         // Registered key-management algorithm differs from the key's own declared algorithm.
         _client.AuthorizationEncryptedResponseAlgorithm = EncryptionAlgorithms.KeyManagement.RsaOaep;
 
-        await Assert.ThrowsAsync<ClientEncryptionKeyNotFoundException>(
+        await Assert.ThrowsAsync<ClientJwtRefusedException>(
             () => _builder.BuildAsync(ClientId, [("code", "auth-code")]));
     }
 

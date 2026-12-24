@@ -254,11 +254,9 @@ public class TokenRequestProcessor(
 				response.AccessToken.EncodedJwt,
 				pushBindings);
 		}
-		catch (ClientEncryptionKeyNotFoundException exception)
+		catch (ClientJwtRefusedException refused)
 		{
-			// Not invalid_client (RFC 6749 section 5.2): the client is who it says, and the ID token it asked to have
-			// encrypted cannot be issued to it
-			return new OidcError(ErrorCodes.UnauthorizedClient, exception.Message);
+			return refused.Refusal;
 		}
 
 		return null;

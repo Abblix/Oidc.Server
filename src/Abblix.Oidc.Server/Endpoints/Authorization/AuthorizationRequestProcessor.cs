@@ -15,6 +15,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Consents;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
@@ -234,7 +235,21 @@ public class AuthorizationRequestProcessor(
 			if (!request.Model.ResponseType.HasFlag(processor.ResponseType))
 				continue;
 
-			await processor.BuildResponseAsync(request, authorizedGrant, result);
+			try
+			{
+				await processor.BuildResponseAsync(request, authorizedGrant, result);
+			}
+			catch (ClientJwtRefusedException refused)
+			{
+				// RFC 6749 section 4.1.2.1 knows no invalid_client; an ID token the client cannot be issued is
+				// unauthorized_client
+				return new AuthorizationError(
+					model,
+					ErrorCodes.UnauthorizedClient,
+					refused.Refusal.ErrorDescription,
+					request.ResponseMode,
+					model.RedirectUri);
+			}
 		}
 
 		// Return the final authorization result containing codes and tokens as needed.

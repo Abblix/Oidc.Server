@@ -70,11 +70,37 @@ public class UserInfoResponseFormatter(
             return new JsonResult(found.User);
         }
 
-        var jwt = await clientJwtFormatter.FormatUserInfoAsync(
-            found.ClientInfo, found.User, found.Issuer, clock.GetUtcNow(), options.Value);
+        var token = new JsonWebToken
+        {
+            Header = { Algorithm = found.ClientInfo.UserInfoSignedResponseAlgorithm },
+            Payload = new JsonWebTokenPayload(found.User)
+            {
+                Issuer = found.Issuer,
+                IssuedAt = clock.GetUtcNow(),
+                Audiences = [found.ClientInfo.ClientId],
+            }
+        };
 
-        return jwt.Match<ActionResult>(
-            onSuccess: content => new ContentResult { ContentType = MediaTypes.Jwt, Content = content },
-            onFailure: FormatError);
+        // A UserInfo response is encrypted with the client's userinfo_encrypted_response_* metadata.
+        string jwt;
+        try
+        {
+            jwt = await clientJwtFormatter.FormatAsync(
+                token,
+                found.ClientInfo,
+                ClientJwtEncryption.ForUserInfo(found.ClientInfo, options.Value));
+        }
+        catch (ClientJwtRefusedException refused)
+        {
+            // RFC 6750 section 3.1 invalid_token: a response in the clear, or signed with another algorithm, would ignore
+            // what the client registered
+            return FormatError(new OidcError(ErrorCodes.InvalidToken, refused.Refusal.ErrorDescription));
+        }
+
+        return new ContentResult
+        {
+            ContentType = MediaTypes.Jwt,
+            Content = jwt,
+        };
     }
 }

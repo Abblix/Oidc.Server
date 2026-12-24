@@ -30,5 +30,7 @@ public interface IResponseJwtBuilder
     /// <param name="parameters">The authorization response parameters (the same set the plaintext response modes
     /// would place on the wire), as name-value pairs.</param>
     /// <returns>A task that returns the encoded response JWT.</returns>
+    /// <exception cref="Tokens.Formatters.ClientJwtRefusedException">The JWT cannot be issued to this client: see
+    /// <see cref="Tokens.Formatters.ClientJwtRefusedException.Refusal"/>.</exception>
     Task<string> BuildAsync(string? clientId, IReadOnlyList<(string name, string? value)> parameters);
 }

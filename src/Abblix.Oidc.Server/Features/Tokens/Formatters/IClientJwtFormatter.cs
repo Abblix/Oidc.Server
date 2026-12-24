@@ -39,7 +39,7 @@ public interface IClientJwtFormatter
     /// <param name="clientInfo">The client information.</param>
     /// <param name="encryption">The encryption policy governing whether and how the JWT is encrypted.</param>
     /// <returns>The formatted JWT string.</returns>
-    /// <exception cref="ClientEncryptionKeyNotFoundException">The client registered a key management algorithm and has
-    /// no key for it.</exception>
+    /// <exception cref="ClientJwtRefusedException">The client registered an encryption algorithm and has no key it can
+    /// encrypt to, or no signing key of the server performs the algorithm of the JWT.</exception>
     Task<string> FormatAsync(JsonWebToken token, ClientInfo clientInfo, ClientJwtEncryption encryption);
 }

@@ -9,6 +9,8 @@
 using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.Mime;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -44,6 +46,9 @@ public class RegisteredEncryptionTests(TestFactory factory) : TestBase(factory)
 {
     private const string ClientId = "e2e-encryption";
     private const string Secret = TestConstants.ConfidentialClientSecret;
+
+    // The test host signs with an RSA key alone
+    private const string UnavailableAlgorithm = SigningAlgorithms.ES256;
 
     private static readonly RsaJsonWebKey RsaKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Encryption) with
     {
@@ -248,7 +253,7 @@ public class RegisteredEncryptionTests(TestFactory factory) : TestBase(factory)
     }
 
     [Fact]
-    public async Task Introspection_IsPlainJson_WhereTheClientRegisteredNoAlgorithm()
+    public async Task Introspection_IsSignedWithTheDefault_WhereTheClientRegisteredNoAlgorithm()
     {
         await using var host = CreateHost(client => client.Jwks = Published(RsaKey));
         var (http, discovery) = await EndpointsAsync(host);
@@ -256,18 +261,139 @@ public class RegisteredEncryptionTests(TestFactory factory) : TestBase(factory)
         using var response = await IntrospectionJwtAsync(http, discovery);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.True(JsonNode.Parse(await BodyAsync(response))!["active"]!.GetValue<bool>());
+        Assert.Equal(MediaTypes.TokenIntrospectionJwt, response.Content.Headers.ContentType?.MediaType);
+        var signed = await BodyAsync(response);
+        var header = JsonNode.Parse(Base64Url.DecodeFromChars(signed.Split('.')[0]))!;
+        Assert.Equal(SigningAlgorithms.RS256, header[JwtClaimTypes.Algorithm]!.GetValue<string>());
+        Assert.True(DecodeJwtPayload(signed)[IanaClaimTypes.TokenIntrospection]!["active"]!.GetValue<bool>());
+    }
+
+    /// <summary>
+    /// RFC 9110 section 15.5.7: a JWT no key of the server signs is a representation it cannot produce, so the caller
+    /// gets the JSON document where it accepts one.
+    /// </summary>
+    [Theory]
+    [InlineData(false, HttpStatusCode.NotAcceptable)]
+    [InlineData(true, HttpStatusCode.OK)]
+    public async Task Introspection_NoServerKeySigns_IsJsonOrNotAcceptable(bool jsonAccepted, HttpStatusCode expected)
+    {
+        await using var host = CreateHost(client => client.IntrospectionSignedResponseAlgorithm = UnavailableAlgorithm);
+        var (http, discovery) = await EndpointsAsync(host);
+
+        using var response = await IntrospectionJwtAsync(http, discovery, jsonAccepted);
+
+        Assert.Equal(expected, response.StatusCode);
+        var body = JsonNode.Parse(await BodyAsync(response))!;
+        if (jsonAccepted)
+            Assert.True(body["active"]!.GetValue<bool>());
+        else
+            Assert.NotNull(body[ResponseParameters.Error]);
+    }
+
+    [Fact]
+    public async Task TokensAndUserInfoNoServerKeySigns_AreRefused()
+    {
+        await using var host = CreateHost(
+            client => client.IdentityTokenSignedResponseAlgorithm = UnavailableAlgorithm);
+        var (http, discovery) = await EndpointsAsync(host);
+        await AssertRefusedAsync(ErrorCodes.UnauthorizedClient, await PasswordAsync(http, discovery));
+
+        await using var userInfoHost = CreateHost(
+            client => client.UserInfoSignedResponseAlgorithm = UnavailableAlgorithm);
+        (http, discovery) = await EndpointsAsync(userInfoHost);
+        using var response = await UserInfoAsync(http, discovery);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Contains(
+            response.Headers.WwwAuthenticate, challenge => challenge.Parameter!.Contains(ErrorCodes.InvalidToken));
+    }
+
+    /// <summary>
+    /// OpenID Connect Dynamic Client Registration 1.0 section 2: where <c>id_token_encrypted_response_enc</c> is
+    /// omitted, "the default ... is A128CBC-HS256", whatever the server's own default.
+    /// </summary>
+    [Fact]
+    public async Task ContentEncryptionTheClientDidNotRegister_IsTheSpecificationsDefault()
+    {
+        await using var host = CreateHost(client =>
+        {
+            client.IdentityTokenEncryptedResponseAlgorithm = KeyManagement.RsaOaep;
+            client.Jwks = Published(RsaKey);
+        });
+        var (http, discovery) = await EndpointsAsync(host);
+
+        var header = HeaderOf(IdTokenOf(await ReadTokensAsync(await PasswordAsync(http, discovery))));
+
+        Assert.Equal(ContentEncryption.Aes128CbcHmacSha256, header["enc"]!.GetValue<string>());
+    }
+
+    /// <summary>
+    /// A client that cannot be sent the response JWT is told so at its redirect URI, in the plain mode the requested
+    /// one delivers through (RFC 6749 section 4.1.2.1).
+    /// </summary>
+    [Fact]
+    public async Task AuthorizationResponseJwt_IsRefusedAtTheRedirectUri()
+    {
+        const string redirectUri = "https://client.example.com/callback";
+        await using var host = CreateHost(client =>
+        {
+            client.AuthorizationEncryptedResponseAlgorithm = KeyManagement.RsaOaep;
+            client.AllowedGrantTypes = [GrantTypes.AuthorizationCode];
+            client.RedirectUris = [new Uri(redirectUri)];
+        });
+        var (http, discovery) = await EndpointsAsync(host);
+
+        var error = await AuthorizeAndExtractErrorAsync(http, discovery, new()
+        {
+            [AuthorizationRequest.Parameters.ClientId] = ClientId,
+            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
+            [AuthorizationRequest.Parameters.ResponseMode] = ResponseModes.QueryJwt,
+            [AuthorizationRequest.Parameters.RedirectUri] = redirectUri,
+            [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
+            [AuthorizationRequest.Parameters.State] = "state",
+            [AuthorizationRequest.Parameters.CodeChallenge] = GeneratePkcePair().Challenge,
+            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
+        });
+
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error);
+    }
+
+    /// <summary>
+    /// OpenID Connect Core 1.0 section 10.2: a registration naming an algorithm the client will have no key for.
+    /// </summary>
+    [Theory]
+    [InlineData(KeyManagement.RsaOaep, ClientAuthenticationMethods.ClientSecretBasic, null)]
+    [InlineData(KeyManagement.Aes256KW, ClientAuthenticationMethods.ClientSecretBasic, null)]
+    [InlineData(null, ClientAuthenticationMethods.ClientSecretBasic, ContentEncryption.Aes256CbcHmacSha512)]
+    public async Task RegistrationTheClientCouldNotBeEncryptedToUnder_IsRefused(
+        string? algorithm, string authenticationMethod, string? contentEncryption)
+    {
+        var http = CreateClient();
+        var discovery = await FetchDiscoveryAsync(http);
+
+        using var response = await http.PostAsJsonAsync(discovery.RegistrationEndpoint, new JsonObject
+        {
+            [ClientRegistrationRequest.Parameters.RedirectUris] = new JsonArray("https://client.example.com/callback"),
+            [ClientRegistrationRequest.Parameters.TokenEndpointAuthMethod] = authenticationMethod,
+            [ClientRegistrationRequest.Parameters.IdTokenEncryptedResponseAlg] = algorithm,
+            [ClientRegistrationRequest.Parameters.IdTokenEncryptedResponseEnc] = contentEncryption,
+        }, TestContext.Current.CancellationToken);
+
+        await AssertRefusedAsync(ErrorCodes.InvalidClientMetadata, response);
     }
 
     /// <summary>
     /// The answer to the client asking for the introspection of its own token as a JWT.
     /// </summary>
-    private static async Task<HttpResponseMessage> IntrospectionJwtAsync(HttpClient http, DiscoveryDocument discovery)
+    private static async Task<HttpResponseMessage> IntrospectionJwtAsync(
+        HttpClient http, DiscoveryDocument discovery, bool jsonAccepted = false)
     {
         var tokens = await ReadTokensAsync(await PasswordAsync(http, discovery));
 
         using var request = new HttpRequestMessage(HttpMethod.Post, discovery.IntrospectionEndpoint);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypes.TokenIntrospectionJwt));
+        if (jsonAccepted)
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypeNames.Application.Json));
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             [ClientRequest.Parameters.ClientId] = ClientId,

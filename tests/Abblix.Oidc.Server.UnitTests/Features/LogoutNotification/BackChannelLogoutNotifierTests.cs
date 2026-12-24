@@ -13,6 +13,8 @@ using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.LogoutNotification;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
@@ -34,6 +36,32 @@ public class BackChannelLogoutNotifierTests
         _logoutTokenService = new Mock<ILogoutTokenService>(MockBehavior.Strict);
         _logoutTokenSender = new Mock<ILogoutTokenSender>(MockBehavior.Strict);
         _notifier = new BackChannelLogoutNotifier(_logoutTokenService.Object, _logoutTokenSender.Object);
+    }
+
+    // The token is not sent in the clear and the logout does not fail. Information whatever the cause: the formatter
+    // that refused has already logged the cause at its own level.
+    [Theory]
+    [InlineData(ClientJwtRefusalCause.NoSigningKey)]
+    [InlineData(ClientJwtRefusalCause.NoClientEncryptionKey)]
+    public async Task NotifyClientAsync_ALogoutTokenTheClientCannotBeSent_IsRecordedAndNotSent(ClientJwtRefusalCause cause)
+    {
+        var clientInfo = CreateClientInfoWithBackChannelLogout();
+        var logoutContext = CreateLogoutContext();
+        _logoutTokenService
+            .Setup(s => s.CreateLogoutTokenAsync(clientInfo, logoutContext))
+            .ThrowsAsync(new ClientJwtRefusedException(new ClientJwtRefusal(cause, "cannot be issued")));
+        var loggers = new RecordingLoggerFactory();
+        var notifier = new BackChannelLogoutNotifier(
+            _logoutTokenService.Object, _logoutTokenSender.Object, loggers.CreateLogger<BackChannelLogoutNotifier>());
+
+        await notifier.NotifyClientAsync(clientInfo, logoutContext);
+
+        _logoutTokenSender.Verify(
+            s => s.SendBackChannelLogoutAsync(It.IsAny<ClientInfo>(), It.IsAny<EncodedJsonWebToken>()), Times.Never);
+        var entry = Assert.Single(
+            loggers.Entries,
+            entry => entry.EventId.Id == LogEvents.LogoutNotification.BackChannelLogoutNotifier.LogoutTokenNotIssued);
+        Assert.Equal(LogLevel.Information, entry.Level);
     }
 
     private static ClientInfo CreateClientInfo(BackChannelLogoutOptions? backChannelLogout)
