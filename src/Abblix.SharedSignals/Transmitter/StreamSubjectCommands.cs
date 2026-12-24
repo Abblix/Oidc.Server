@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Text.Json;
 using Abblix.SecurityEvents.Subjects;
 
 namespace Abblix.SharedSignals.Transmitter;
@@ -23,6 +24,42 @@ internal static class StreamSubjectCommands
     /// </summary>
     /// <param name="subject">The subject a receiver asked to add.</param>
     public static bool NamesNothing(SubjectIdentifier subject) => subject is ComplexSubject { HasMembers: false };
+
+    /// <summary>
+    /// The refusal of a subject that is absent or that, once stored, would fail every later change to the stream's
+    /// subjects; null for one the stream can keep.
+    /// </summary>
+    /// <param name="subject">The subject a receiver asked to add or remove.</param>
+    public static ManagementResult<object>? RefusalOf(SubjectIdentifier? subject)
+    {
+        if (subject is null)
+        {
+            return ManagementResult<object>.BadRequest(
+                "A request to add or remove a subject names one (SSF 1.0 Section 8.1.3).");
+        }
+
+        return CanCompare(subject)
+            ? null
+            : ManagementResult<object>.BadRequest(
+                "A member of the subject holds text that is not valid Unicode or a number out of range.");
+    }
+
+    /// <summary>
+    /// Whether a subject can be compared at all. A member kept as raw JSON may hold an escaped half of a surrogate
+    /// pair or a number whose exponent does not fit an <see cref="int"/>, and a comparison that reads it throws.
+    /// </summary>
+    /// <param name="subject">The subject a receiver asked to add or remove.</param>
+    private static bool CanCompare(SubjectIdentifier subject)
+    {
+        try
+        {
+            return SubjectMatcher.Identical(subject, subject);
+        }
+        catch (Exception exception) when (exception is JsonException or ArgumentOutOfRangeException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// Adds a subject, replacing an identical one already added.

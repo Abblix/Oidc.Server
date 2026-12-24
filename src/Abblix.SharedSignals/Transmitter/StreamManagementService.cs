@@ -359,6 +359,11 @@ public sealed class StreamManagementService(
                 + "would match every event on the stream.");
         }
 
+        if (StreamSubjectCommands.RefusalOf(request.Subject) is { } refusal)
+        {
+            return refusal;
+        }
+
         var (written, missing) = await MutateAsync(
             receiverId,
             request.StreamId,
@@ -387,6 +392,11 @@ public sealed class StreamManagementService(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (StreamSubjectCommands.RefusalOf(request.Subject) is { } refusal)
+        {
+            return refusal;
+        }
 
         var (written, missing) = await MutateAsync(
             receiverId,
