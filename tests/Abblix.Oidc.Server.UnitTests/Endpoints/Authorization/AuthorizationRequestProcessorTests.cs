@@ -93,7 +93,7 @@ public class AuthorizationRequestProcessorTests
         ]);
     }
 
-    // The builders run in the order given, which is the order of a host's registrations.
+    // The builders are registered in the order given.
     private AuthorizationRequestProcessor ProcessorWith(IAuthorizationResponseBuilder[] responseBuilders)
         => new(
             _authSessionService.Object,
