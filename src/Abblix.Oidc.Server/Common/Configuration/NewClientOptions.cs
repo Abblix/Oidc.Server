@@ -156,7 +156,8 @@ public record NewClientOptions
     /// new registrations and any value an RFC 7592 update raises, and an update omitting the member takes it, since an
     /// update builds the client anew. A client already stored keeps what it was given, and an update restating that
     /// value keeps it, so lowering this setting takes nothing from a client registered before: the host changes such
-    /// clients in its client store.
+    /// clients in its client store. An update that makes a client that authenticates public is the exception: a value
+    /// it states is held to this setting, as at registration.
     /// A value the enumeration does not define is refused at startup.
     /// </remarks>
     public OfflineAccess OfflineAccess { get; init; } = OfflineAccess.ConsentRequired;

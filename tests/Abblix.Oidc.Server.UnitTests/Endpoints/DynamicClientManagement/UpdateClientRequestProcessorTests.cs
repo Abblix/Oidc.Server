@@ -199,6 +199,39 @@ public class UpdateClientRequestProcessorTests
         Assert.Equal(expected, saved!.OfflineAccess);
     }
 
+    // The host gave these to a client that authenticates, and a public one is known by nothing but its identifier.
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.None, false)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.PrivateKeyJwt, true)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.None, true)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.PrivateKeyJwt, true)]
+    public async Task AnUpdate_TakesWhatTheHostAllowedOnlyFromAClientBecomingPublic(
+        string storedMethod, string updatedMethod, bool kept)
+    {
+        ClientInfo? saved = null;
+        var (processor, _, _, idGenerator) = CreateProcessor(c => saved = c.ClientInfo);
+        idGenerator.Setup(g => g.GenerateTokenId()).Returns("new-jti");
+        var stored = new ClientInfo("client-1")
+        {
+            TokenEndpointAuthMethod = storedMethod,
+            PlainPkceAllowed = true,
+            CrossClientSubjectTokenExchange = CrossClientSubjectTokenExchange.Any,
+        };
+        var model = new ClientRegistrationRequest
+        {
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+            TokenEndpointAuthMethod = updatedMethod,
+        };
+
+        await processor.ProcessAsync(SingleIssuer.Tenant, new ValidUpdateClientRequest(
+            new UpdateClientRequest(new ClientRequest(), model), new RegisteredClient(stored, "jti-current"), model));
+
+        Assert.Equal(kept, saved!.PlainPkceAllowed);
+        Assert.Equal(
+            kept ? CrossClientSubjectTokenExchange.Any : CrossClientSubjectTokenExchange.Refused,
+            saved.CrossClientSubjectTokenExchange);
+    }
+
     // RFC 7592 section 2.2 replaces the client metadata, and these are not metadata. Token lifetimes went to the
     // client at registration, so ones changed since leave it as it is.
     [Fact]

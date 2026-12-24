@@ -61,12 +61,12 @@ public class UpdateClientRequestProcessor(
         var existingClient = request.Client.ClientInfo;
         var newClientOptions = options.CurrentValue.NewClientOptions;
 
-        // RFC 7592 section 2.2 replaces metadata, not credentials: secrets, the sector identifier and host-set
-        // settings (the security profile included) are kept.
+        // RFC 7592 section 2.2 replaces metadata, not credentials: secrets, the sector identifier and what
+        // HostSettingsKept returns are kept.
         var updatedClient = new ClientInfoBuilder(existingClient.ClientId, request.RegistrationRequest)
             .WithSectorIdentifier(existingClient.SectorIdentifier)
             .WithSoftwareStatement(existingClient.SoftwareStatement)
-            .WithHostSettingsOf(existingClient)
+            .WithHostSettingsOf(HostSettingsKept(existingClient, request.RegistrationRequest))
             .WithDefaultScope(newClientOptions.Scope)
             .WithDefaultAllowedResources(newClientOptions.AllowedResources)
             .WithDefaultTokenExchangeAudiences(newClientOptions.TokenExchangeAudiences)
@@ -106,6 +106,25 @@ public class UpdateClientRequestProcessor(
             ClientSecret = IssuedClientSecret.Of(tenant, updatedClient, clientSecretEncryptor),
             ClientSecretExpiresAt = IssuedClientSecret.ExpiresAt(updatedClient),
             RegistrationAccessToken = registrationAccessToken,
+        };
+    }
+
+    /// <summary>
+    /// What the host set on <paramref name="existing"/>, as the client keeps it through <paramref name="update"/>: one
+    /// that becomes public holds <see cref="ClientInfo.PlainPkceAllowed"/> and
+    /// <see cref="ClientInfo.CrossClientSubjectTokenExchange"/> as a newly registered client does, since the host set
+    /// them on a client that authenticates.
+    /// </summary>
+    private static ClientInfo HostSettingsKept(ClientInfo existing, ClientRegistrationRequest update)
+    {
+        if (!existing.BecomesPublicWith(update.TokenEndpointAuthMethod))
+            return existing;
+
+        var newlyRegistered = new ClientInfo(existing.ClientId);
+        return existing with
+        {
+            PlainPkceAllowed = newlyRegistered.PlainPkceAllowed,
+            CrossClientSubjectTokenExchange = newlyRegistered.CrossClientSubjectTokenExchange,
         };
     }
 }

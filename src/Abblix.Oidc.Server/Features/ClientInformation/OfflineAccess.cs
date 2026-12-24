@@ -45,7 +45,7 @@ public enum OfflineAccess
     /// The client receives offline access without asking for consent with <c>prompt=consent</c>. It is host-side
     /// configuration only: a client registering itself receives it only where the host grants it to new clients
     /// (<see cref="Common.Configuration.NewClientOptions.OfflineAccess"/>), or keeps it on an RFC 7592 update once the
-    /// host has given it.
+    /// host has given it, unless that update makes a client that authenticates public.
     /// </summary>
     [JsonStringEnumMemberName("allowed")]
     Allowed,

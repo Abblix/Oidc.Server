@@ -90,6 +90,32 @@ public class OfflineAccessValidatorTests
         Assert.Equal(error, result?.Error);
     }
 
+    // The host allowed it to a client that authenticates, so one that no longer does asks as a new client asks
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.None, OfflineAccess.ConsentRequired, ErrorCodes.InvalidClientMetadata)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.None, OfflineAccess.Allowed, null)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.PrivateKeyJwt, OfflineAccess.ConsentRequired, null)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.None, OfflineAccess.ConsentRequired, null)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.PrivateKeyJwt, OfflineAccess.ConsentRequired, null)]
+    public async Task AnUpdate_KeepsAllowedUnlessItMakesTheClientPublic(
+        string storedMethod, string method, OfflineAccess granted, string? error)
+    {
+        var settings = new OidcOptions { NewClientOptions = new NewClientOptions { OfflineAccess = granted } };
+        var validator = new OfflineAccessValidator(
+            Mock.Of<IOptionsMonitor<OidcOptions>>(monitor => monitor.CurrentValue == settings));
+        var context = Context(OfflineAccess.Allowed, DynamicClientOperation.Update);
+        context.Request = context.Request with { TokenEndpointAuthMethod = method };
+        context.StoredClient = new ClientInfo(ClientId)
+        {
+            TokenEndpointAuthMethod = storedMethod,
+            OfflineAccess = OfflineAccess.Allowed,
+        };
+
+        var result = await validator.ValidateAsync(SingleIssuer.Tenant, context);
+
+        Assert.Equal(error, result?.Error);
+    }
+
     // A host may register the validator by its type, which must still give it the server's settings
     [Theory]
     [InlineData(true, null)]

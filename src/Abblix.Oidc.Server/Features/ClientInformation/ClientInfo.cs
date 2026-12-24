@@ -82,6 +82,20 @@ public record ClientInfo(string ClientId)
     };
 
     /// <summary>
+    /// Whether an update to <paramref name="tokenEndpointAuthMethod"/> makes this client, which authenticates now,
+    /// public.
+    /// </summary>
+    /// <param name="tokenEndpointAuthMethod">The token endpoint authentication method the update states.</param>
+    internal bool BecomesPublicWith(string tokenEndpointAuthMethod)
+        => (ClientType, ClientTypeOf(tokenEndpointAuthMethod)) switch
+        {
+            (ClientType.Confidential, ClientType.Public) => true,
+            (ClientType.Public, ClientType.Public) or (_, ClientType.Confidential) => false,
+            var clientTypes => throw new InvalidOperationException(
+                $"Unexpected {nameof(ClientType)}: {clientTypes}"),
+        };
+
+    /// <summary>
     /// A collection of secrets associated with the client, used for authenticating the client to the authorization server.
     /// Multiple secrets can be provided for added security.
     /// </summary>
@@ -147,6 +161,7 @@ public record ClientInfo(string ClientId)
     /// <summary>
     /// Indicates if the client is allowed to use the "plain" method for PKCE.
     /// It is recommended to use stronger methods like "S256" for enhanced security.
+    /// An update that makes the client public (RFC 7592) sets it back to the default.
     /// </summary>
     public bool PlainPkceAllowed { get; set; } = false;
 
@@ -472,7 +487,7 @@ public record ClientInfo(string ClientId)
     /// <see cref="ClientInformation.CrossClientSubjectTokenExchange.AddressedToClient"/> for a resource server
     /// delegating upstream with the tokens presented to it;
     /// <see cref="ClientInformation.CrossClientSubjectTokenExchange.Any"/> for a broker trusted with tokens issued
-    /// to others.
+    /// to others. An update that makes the client public (RFC 7592) sets it back to the default.
     /// </summary>
     public CrossClientSubjectTokenExchange CrossClientSubjectTokenExchange { get; set; }
 
@@ -602,8 +617,7 @@ public record ClientInfo(string ClientId)
     /// <see cref="MultiTenancy.TenantDefinition.DefaultSecurityProfile"/> alone.
     ///
     /// Set by the host, never through dynamic client registration. An update of a dynamically registered client
-    /// (RFC 7592) keeps it, as it keeps every other member the registration metadata cannot carry, and is judged
-    /// under it.
+    /// (RFC 7592) keeps it and is judged under it.
     /// </summary>
     public ClientSecurityProfile? SecurityProfile { get; set; }
 
