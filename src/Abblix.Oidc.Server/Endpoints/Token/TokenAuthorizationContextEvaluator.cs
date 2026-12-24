@@ -40,9 +40,11 @@ public class TokenAuthorizationContextEvaluator : ITokenAuthorizationContextEval
             authContext.Resources,
             from definition in request.Resources select definition.Resource);
 
-        // RFC 8705 section 4: an existing certificate binding is kept, never dropped or rebound on refresh. A new one is
-        // made at first issuance, else the token is unbound (section 3.4).
-        var thumbprint = authContext.CertificateSha256Thumbprint;
+        // RFC 8705 section 4: the binding the request was held to is kept, never dropped or rebound. Without one, the
+        // certificate presented now binds the token, else the token is unbound (section 3.4).
+        var thumbprint = CertificateBoundAccessTokens.IsHeldToGrantCertificate(request.ClientInfo, request.Model.GrantType)
+            ? authContext.CertificateSha256Thumbprint
+            : null;
         if (thumbprint == null &&
             request.ClientCertificate != null &&
             CertificateBoundAccessTokens.AreIssuedTo(

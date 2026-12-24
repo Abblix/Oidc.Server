@@ -318,22 +318,27 @@ public class TokenRequestProcessor(
 		string? grantId)
 	{
 		var clientInfo = request.ClientInfo;
-		var refreshContext = request.AuthorizedGrant.Context with
+		var grantContext = request.AuthorizedGrant.Context;
+		var refreshContext = clientInfo.ClientType switch
 		{
-			// RFC 9449 section 5 confidential-vs-public split:
-			ProofKeyThumbprint = clientInfo.ClientType switch
+			// A confidential client's refresh token is bound by its authentication, so a refresh may use another key (RFC
+			// 9449 section 5) or another certificate, which RFC 8705 section 4 binds for a public client alone.
+			ClientType.Confidential => grantContext with
 			{
-				// Confidential clients are already sender-constrained by authentication, so no jkt is persisted and a refresh
-				// may rotate keys (RFC 9449 section 5).
-				ClientType.Confidential => null,
-
-				// Public clients have only DPoP, so the live proof's key binds (RFC 9449 section 5), or a non-PAR flow would
-				// accept any key on refresh. Null without a proof.
-				ClientType.Public => authContext.ProofKeyThumbprint,
-
-				_ => throw new ArgumentOutOfRangeException(
-					nameof(request), clientInfo.ClientType, "A client type without a refresh-token binding rule."),
+				ProofKeyThumbprint = null,
+				CertificateSha256Thumbprint = null,
 			},
+
+			// A public client's refresh token is bound as its access token is: to the live proof's key (RFC 9449
+			// section 5) and the certificate (RFC 8705 section 4), each null if absent.
+			ClientType.Public => grantContext with
+			{
+				ProofKeyThumbprint = authContext.ProofKeyThumbprint,
+				CertificateSha256Thumbprint = authContext.CertificateSha256Thumbprint,
+			},
+
+			_ => throw new ArgumentOutOfRangeException(
+				nameof(request), clientInfo.ClientType, "A client type without a refresh-token binding rule."),
 		};
 
 		response.RefreshToken = await refreshTokenService.CreateRefreshTokenAsync(

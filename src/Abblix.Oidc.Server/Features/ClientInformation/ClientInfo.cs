@@ -576,7 +576,8 @@ public record ClientInfo(string ClientId)
     /// <summary>
     /// RFC 8705 section 3.4 client metadata (<c>tls_client_certificate_bound_access_tokens</c>): when
     /// <c>true</c>, access tokens issued to this client are certificate-bound whenever the token
-    /// request arrives over mutual TLS, independently of the client authentication method. A client
+    /// request arrives over mutual TLS, independently of the client authentication method. A public client's
+    /// refresh token is then bound to the same certificate, which every refresh presents (section 4). A client
     /// authenticating with mutual TLS without it gets no certificate binding, unless its security profile
     /// issues certificate-bound tokens only.
     /// </summary>
