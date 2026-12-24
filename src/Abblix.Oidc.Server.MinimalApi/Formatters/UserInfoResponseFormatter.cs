@@ -25,7 +25,8 @@ namespace Abblix.Oidc.Server.MinimalApi.Formatters;
 
 /// <summary>
 /// Formats UserInfo results as <see cref="IResult"/>: the plain claims JSON, or, when the client registered a
-/// <c>userinfo_signed_response_alg</c>, a signed (and optionally encrypted) JWT carrying the same claims (OpenID
+/// <c>userinfo_signed_response_alg</c> or a <c>userinfo_encrypted_response_alg</c>, a signed, encrypted, or signed and
+/// encrypted JWT carrying the same claims (OpenID
 /// Connect Core 5.3.2). On failure it returns the RFC 6750 / RFC 9449 §7.1 challenge response that advertises both the
 /// DPoP and Bearer schemes.
 /// </summary>
@@ -41,16 +42,20 @@ public class UserInfoResponseFormatter(
         Result<UserInfoFoundResponse, OidcError> response)
         => response.MatchAsync(
             onSuccess: FormatSuccessAsync,
-            onFailure: error => Task.FromResult(
-                error.Format(
-                    StatusCodes.Status401Unauthorized,
-                    issuerProvider.GetIssuer(),
-                    DPoPAlgorithms.Allowed,
-                    advertiseBearer: true)));
+            onFailure: error => Task.FromResult(FormatError(error)));
+
+    private IResult FormatError(OidcError error)
+        => error.Format(
+            StatusCodes.Status401Unauthorized,
+            issuerProvider.GetIssuer(),
+            DPoPAlgorithms.Allowed,
+            advertiseBearer: true);
 
     private async Task<IResult> FormatSuccessAsync(UserInfoFoundResponse found)
     {
-        if (found.ClientInfo.UserInfoSignedResponseAlgorithm == SigningAlgorithms.None)
+        // OpenID Connect Core 1.0 section 5.3.2: "The response MAY be encrypted without also being signed"
+        if (found.ClientInfo is
+            { UserInfoSignedResponseAlgorithm: SigningAlgorithms.None, UserInfoEncryptedResponseAlgorithm: null })
             return Results.Json(found.User);
 
         var token = new JsonWebToken
@@ -65,10 +70,20 @@ public class UserInfoResponseFormatter(
         };
 
         // A UserInfo response is encrypted with the client's userinfo_encrypted_response_* metadata.
-        var jwt = await clientJwtFormatter.FormatAsync(
-            token,
-            found.ClientInfo,
-            ClientJwtEncryption.ForUserInfo(found.ClientInfo, options.Value));
+        string jwt;
+        try
+        {
+            jwt = await clientJwtFormatter.FormatAsync(
+                token,
+                found.ClientInfo,
+                ClientJwtEncryption.ForUserInfo(found.ClientInfo, options.Value));
+        }
+        catch (ClientJwtRefusedException refused)
+        {
+            // RFC 6750 section 3.1 invalid_token: a response in the clear, or signed with another algorithm, would ignore
+            // what the client registered
+            return FormatError(new OidcError(ErrorCodes.InvalidToken, refused.Refusal.ErrorDescription));
+        }
 
         return Results.Content(jwt, MediaTypes.Jwt);
     }

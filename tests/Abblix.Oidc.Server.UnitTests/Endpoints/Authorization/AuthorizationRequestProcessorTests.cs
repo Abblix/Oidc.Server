@@ -29,6 +29,7 @@ using Abblix.Oidc.Server.Features.ImplicitFlow;
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
@@ -904,6 +905,32 @@ public class AuthorizationRequestProcessorTests
         Assert.Null(success.Code);
         Assert.Null(success.AccessToken);
         Assert.Same(expectedIdToken, success.IdToken);
+    }
+
+    /// <summary>
+    /// RFC 6749 section 4.2.2.1: a client that cannot be issued the ID token it asks for is answered at its redirect
+    /// URI, in the mode it asked for.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_AnIdTokenTheClientCannotBeIssued_IsUnauthorizedClient()
+    {
+        var request = CreateRequest(responseType: [ResponseTypes.IdToken]);
+        var session = CreateAuthSession();
+        _authSessionService.Setup(s => s.GetAvailableAuthSessions()).Returns(new[] { session }.ToAsyncEnumerable());
+        _authSessionService.Setup(s => s.SignInAsync(session)).Returns(Task.CompletedTask);
+        _consentsProvider.Setup(p => p.GetUserConsentsAsync(request, session)).ReturnsAsync(CreateConsents());
+        _identityTokenService
+            .Setup(s => s.CreateIdentityTokenAsync(
+                session, It.IsAny<AuthorizationContext>(), request.ClientInfo, true, null, null))
+            .ThrowsAsync(new ClientJwtRefusedException(
+                new ClientJwtRefusal(ClientJwtRefusalCause.NoClientEncryptionKey, "no key to encrypt to")));
+
+        var error = Assert.IsType<AuthorizationError>(await _processor.ProcessAsync(request));
+
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
+        Assert.Equal("no key to encrypt to", error.ErrorDescription);
+        Assert.Equal(request.ResponseMode, error.ResponseMode);
+        Assert.Equal(TestConstants.DefaultRedirectUri, error.RedirectUri);
     }
 
     /// <summary>

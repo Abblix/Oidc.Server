@@ -879,4 +879,38 @@ internal static class LogEvents
             public const int GrantedAuthorizationDetailsRefused = Base;
         }
     }
+
+    /// <summary>
+    /// Range 10300-10399: <c>Features/LogoutNotification</c> - telling the clients of a session when it ends.
+    /// </summary>
+    public static class LogoutNotification
+    {
+        /// <summary>
+        /// <c>Features/LogoutNotification/BackChannelLogoutNotifier.cs</c> - a notification not sent
+        /// (sub-range 10320-10339).
+        /// </summary>
+        public static class BackChannelLogoutNotifier
+        {
+            private const int Base = 10320;
+
+            public const int LogoutTokenNotIssued = Base;
+        }
+    }
+
+    /// <summary>
+    /// Range 11100-11199: issuing the JWTs addressed to a client.
+    /// </summary>
+    public static class TokenIssuance
+    {
+        /// <summary>
+        /// <c>Features/Tokens/Formatters/ClientJwtFormatter.cs</c> - a JWT not issued to a client, signed or encrypted
+        /// for it (sub-range 11110-11119).
+        /// </summary>
+        public static class ClientJwtFormatter
+        {
+            private const int Base = 11110;
+
+            public const int JwtNotIssued = Base;
+        }
+    }
 }

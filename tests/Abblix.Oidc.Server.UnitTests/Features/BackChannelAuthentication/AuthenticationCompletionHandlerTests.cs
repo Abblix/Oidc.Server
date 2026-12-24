@@ -25,6 +25,7 @@ using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
@@ -97,8 +98,8 @@ public class AuthenticationCompletionHandlerTests
             _notificationService.Object);
 
     private PushModeCompletionHandler CreatePushModeHandler(
-        StubAuthorizationDetailsPolicy? policy = null) =>
-        new(Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
+        StubAuthorizationDetailsPolicy? policy = null, ILogger<PushModeCompletionHandler>? logger = null) =>
+        new(logger ?? Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
             _notificationService.Object, _tokenRequestProcessor.Object,
             policy ?? StubAuthorizationDetailsPolicy.Accepting);
 
@@ -449,6 +450,41 @@ public class AuthenticationCompletionHandlerTests
         _storage.Verify(
             s => s.TryRemoveAsync(AuthReqId),
             Times.Once);
+    }
+
+    // A refusal by the client's formatter is already logged at its level; any other failure is logged nowhere else.
+    [Theory]
+    [InlineData(ClientJwtRefusalCause.NoSigningKey, LogLevel.Information)]
+    [InlineData(ClientJwtRefusalCause.NoClientEncryptionKey, LogLevel.Information)]
+    [InlineData(null, LogLevel.Error)]
+    public async Task CompleteAuthenticationAsync_PushMode_TokensNotIssued_AreRecordedWithTheRequest(
+        ClientJwtRefusalCause? cause, LogLevel expected)
+    {
+        var authSession = new AuthSession(UserId, "session_123", DateTimeOffset.UtcNow, "backchannel");
+        var context = new AuthorizationContext(ClientId, [Scopes.OpenId], null);
+        var request = new BackChannelAuthenticationRequest(new AuthorizedGrant(authSession, context), DateTimeOffset.UtcNow.AddMinutes(5))
+        {
+            Status = BackChannelAuthenticationStatus.Pending,
+            ClientNotificationEndpoint = _notificationEndpoint,
+            ClientNotificationToken = NotificationToken,
+        };
+        var clientInfo = new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push };
+        var error = cause is { } named
+            ? new ClientJwtRefusal(named, "cannot be signed")
+            : new OidcError(ErrorCodes.InvalidRequest, "Token generation failed");
+        _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
+            .ReturnsAsync(Result<TokenIssued, OidcError>.Failure(error));
+        StoredRecordIs(request);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        var loggers = new RecordingLoggerFactory();
+
+        await CreatePushModeHandler(logger: loggers.CreateLogger<PushModeCompletionHandler>())
+            .CompleteAuthenticationAsync(AuthReqId, request, clientInfo, _expiresIn);
+
+        var entry = Assert.Single(
+            loggers.Entries,
+            entry => entry.EventId.Id == LogEvents.Device.PushModeCompletionHandler.TokenGenerationFailed);
+        Assert.Equal(expected, entry.Level);
     }
 
     /// <summary>

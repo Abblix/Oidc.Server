@@ -25,8 +25,42 @@ namespace Abblix.Jwt;
 /// so it is deliberately not advertised. The enumeration order (RSA, EC, octet) is the order these
 /// algorithms appear in the discovery document, which consumers read verbatim.
 /// </remarks>
-internal sealed class EncryptionAlgorithmsProvider(IServiceProvider serviceProvider)
+public sealed class EncryptionAlgorithmsProvider(IServiceProvider serviceProvider)
 {
+    /// <summary>
+    /// Whether <paramref name="key"/> may encrypt a JWE with the key management algorithm
+    /// <paramref name="keyManagementAlgorithm"/>: it declares that algorithm or none, an algorithm of that name is
+    /// registered for the key's type, and that algorithm accepts the key's material.
+    /// </summary>
+    /// <remarks>
+    /// RFC 8725 section 3.1: "each key MUST be used with exactly one algorithm, and this MUST be checked when the
+    /// cryptographic operation is performed", so a key declaring another algorithm is refused; RFC 7517 section 4.4
+    /// makes <c>alg</c> optional, so a key declaring none is judged by its type and material.
+    /// </remarks>
+    /// <param name="key">The key asked about.</param>
+    /// <param name="keyManagementAlgorithm">The JWE <c>alg</c> it would be used with.</param>
+    public bool CanEncrypt(JsonWebKey key, string keyManagementAlgorithm)
+        => (key.Algorithm ?? keyManagementAlgorithm) == keyManagementAlgorithm && key switch
+        {
+            RsaJsonWebKey rsaKey => Accepts(rsaKey, keyManagementAlgorithm),
+            EllipticCurveJsonWebKey ellipticCurveKey => Accepts(ellipticCurveKey, keyManagementAlgorithm),
+            OctetJsonWebKey octetKey => Accepts(octetKey, keyManagementAlgorithm),
+            _ => false,
+        };
+
+    /// <summary>
+    /// Whether an algorithm of that name is registered for keys of type <typeparamref name="TJsonWebKey"/>, whatever
+    /// any one key's material: a symmetric algorithm is one registered for octet keys.
+    /// </summary>
+    /// <param name="keyManagementAlgorithm">The JWE <c>alg</c> asked about.</param>
+    /// <typeparam name="TJsonWebKey">The key type asked about.</typeparam>
+    internal bool IsRegisteredFor<TJsonWebKey>(string keyManagementAlgorithm) where TJsonWebKey : JsonWebKey
+        => serviceProvider.GetKeyedService<IKeyManagementAlgorithm<TJsonWebKey>>(keyManagementAlgorithm) is not null;
+
+    private bool Accepts<TJsonWebKey>(TJsonWebKey key, string keyManagementAlgorithm) where TJsonWebKey : JsonWebKey
+        => serviceProvider.GetKeyedService<IKeyManagementAlgorithm<TJsonWebKey>>(keyManagementAlgorithm) is { } algorithm &&
+           algorithm.Accepts(key);
+
     /// <summary>
     /// Gets the supported JWE key-management algorithms (the <c>alg</c> values, e.g. "RSA-OAEP-256").
     /// </summary>

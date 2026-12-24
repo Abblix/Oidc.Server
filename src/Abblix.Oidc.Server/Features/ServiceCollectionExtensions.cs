@@ -452,8 +452,10 @@ public static class ServiceCollectionExtensions
         // than relied upon from elsewhere: this method is public and a host may call it on a
         // collection that has nothing else of ours in it.
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ClientEncryptionKeyResolver>();
         services.TryAddSingleton<IClientJwtFormatter, ClientJwtFormatter>();
         services.TryAddSingleton<IResponseJwtBuilder, ResponseJwtBuilder>();
+        services.TryAddSingleton<IIntrospectionResponseJwtBuilder, IntrospectionResponseJwtBuilder>();
         return services;
     }
 

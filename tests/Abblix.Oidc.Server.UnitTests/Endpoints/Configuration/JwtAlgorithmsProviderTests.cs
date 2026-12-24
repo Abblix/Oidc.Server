@@ -12,6 +12,7 @@ using Abblix.Jwt;
 using Abblix.Oidc.Server.Endpoints.Configuration;
 using Abblix.Oidc.Server.Features.DPoP;
 
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Moq;
 
 using Xunit;
@@ -29,7 +30,7 @@ public class JwtAlgorithmsProviderTests
     private readonly Mock<IJsonWebTokenCreator> _creator = new(MockBehavior.Strict);
     private readonly Mock<IJsonWebTokenValidator> _validator = new(MockBehavior.Strict);
 
-    private JwtAlgorithmsProvider CreateProvider() => new(_creator.Object, _validator.Object);
+    private JwtAlgorithmsProvider CreateProvider() => new(_creator.Object, _validator.Object, TestEncryptionAlgorithms.Every);
 
     [Fact]
     public void DpopSigningAlgorithmsSupported_ValidatorReturnsNothingInWhitelist_ReturnsEmpty()
@@ -99,6 +100,28 @@ public class JwtAlgorithmsProviderTests
         Assert.Equal(contentEncryption, result);
     }
 
+    // OpenID Connect Core 1.0 section 10.2 derives a key from the client secret only for AES key wrapping and dir,
+    // so a password-based algorithm serves no client.
+    [Fact]
+    public void ClientAddressedEncryptionAlgValues_LeaveOutAlgorithmsNoClientKeyServes()
+    {
+        string[] keyManagement =
+        [
+            EncryptionAlgorithms.KeyManagement.RsaOaep256,
+            EncryptionAlgorithms.KeyManagement.Aes128KW,
+            EncryptionAlgorithms.KeyManagement.Aes256Gcmkw,
+            EncryptionAlgorithms.KeyManagement.Dir,
+            EncryptionAlgorithms.KeyManagement.Pbes2HmacSha256Aes128KW,
+            EncryptionAlgorithms.KeyManagement.Pbes2HmacSha384Aes192KW,
+            EncryptionAlgorithms.KeyManagement.Pbes2HmacSha512Aes256KW,
+        ];
+        string[] served = keyManagement[..4];
+        _creator.Setup(c => c.EncryptedResponseAlgorithmsSupported).Returns(keyManagement);
+
+        Assert.Equal(served, CreateProvider().AuthorizationEncryptionAlgValuesSupported.ToArray());
+        Assert.Equal(served, CreateProvider().IntrospectionEncryptionAlgValuesSupported.ToArray());
+    }
+
     [Fact]
     public void AuthorizationSigningAlgValuesSupported_ForwardsCreatorSignedResponseAlgorithms()
     {
@@ -135,10 +158,10 @@ public class JwtAlgorithmsProviderTests
     }
 
     [Fact]
-    public void AuthorizationEncryptionAlgValuesSupported_ForwardsValidatorKeyManagementAlgorithms()
+    public void AuthorizationEncryptionAlgValuesSupported_ForwardsCreatorKeyManagementAlgorithms()
     {
         string[] keyManagement = [EncryptionAlgorithms.KeyManagement.RsaOaep256];
-        _validator.Setup(v => v.EncryptionAlgorithmsSupported).Returns(keyManagement);
+        _creator.Setup(c => c.EncryptedResponseAlgorithmsSupported).Returns(keyManagement);
 
         var result = CreateProvider().AuthorizationEncryptionAlgValuesSupported.ToArray();
 
