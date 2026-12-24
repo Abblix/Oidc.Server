@@ -6,6 +6,7 @@
 // http://www.apache.org/licenses/LICENSE-2.0
 
 using System.Buffers.Text;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -30,7 +31,7 @@ public sealed class LogoutTokenValuesTests
     private const string Route = "/backchannel-logout";
     private const string Issuer = "https://op.example.com";
     private const string Audience = "client-1";
-    private const string LogoutEvent = "http://schemas.openid.net/event/backchannel-logout";
+    private const string LogoutEvent = LogoutTokenClaims.BackChannelLogoutEvent;
 
     private readonly RsaJsonWebKey _key =
         JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256);
@@ -61,6 +62,8 @@ public sealed class LogoutTokenValuesTests
         }
     }
 
+    [SuppressMessage("Security", "S5542:Encryption algorithms should be used with secure mode and padding scheme",
+        Justification = "A signature, not encryption: RS256 is RSASSA-PKCS1-v1_5 by RFC 7518 Section 3.3.")]
     private string Token(string claim, string value)
     {
         var claims = new JsonObject
