@@ -88,6 +88,6 @@ public class RequirePushedAuthorizationRequestsTests(TestFactory factory) : Test
         Assert.Equal(HttpStatusCode.BadRequest, plainResponse.StatusCode);
         var responseText = await plainResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         var body = JsonNode.Parse(responseText)!.AsObject();
-        Assert.Equal(ErrorCodes.InvalidRequestObject, body[ResponseParameters.Error]!.GetValue<string>());
+        Assert.Equal(ErrorCodes.InvalidRequest, body[ResponseParameters.Error]!.GetValue<string>());
     }
 }
