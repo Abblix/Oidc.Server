@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
@@ -220,6 +221,32 @@ public class IntrospectionRequestValidatorTests
         Assert.Null(validRequest.Token);
         _clientAuthenticator.Verify(a => a.TryAuthenticateClientAsync(It.IsAny<ClientRequest>()), Times.Once);
         _jwtValidator.Verify(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()), Times.Once);
+    }
+
+    /// <summary>
+    /// A token of another client is an ordinary answer, and only a token that is not valid is reported to the operator.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task ValidateAsync_ReportsOnlyATokenThatIsNotValid(bool valid, int reported)
+    {
+        Result<JsonWebToken, JwtValidationError> verdict = valid
+            ? CreateValidJsonWebToken("different_client")
+            : new JwtValidationError(JwtError.InvalidToken, "expired");
+        _clientAuthenticator
+            .Setup(a => a.TryAuthenticateClientAsync(It.IsAny<ClientRequest>()))
+            .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId));
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(verdict);
+        using var log = new RecordingLoggerFactory();
+        var validator = new IntrospectionRequestValidator(
+            log.CreateLogger<IntrospectionRequestValidator>(), _clientAuthenticator.Object, _jwtValidator.Object);
+
+        await validator.ValidateAsync(CreateIntrospectionRequest(), CreateClientRequest());
+
+        Assert.Equal(reported, log.Entries.Count);
     }
 
     /// <summary>

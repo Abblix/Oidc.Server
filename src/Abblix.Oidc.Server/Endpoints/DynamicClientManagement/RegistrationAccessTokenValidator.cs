@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Net.Http.Headers;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
@@ -37,18 +38,19 @@ public class RegistrationAccessTokenValidator(IAuthServiceJwtValidator jwtValida
 
         // The audience is required and checked: it names this server, which is what reads the token. Which
         // registration the token is about is a separate question, and the subject answers it - see below.
-        var result = await jwtValidator.ValidateAsync(header.Parameter);
+        var result = await jwtValidator.ValidateAsync(
+            header.Parameter,
+            ValidationOptions.Default,
+            token => token.Header.Type == JwtTypes.RegistrationAccessToken
+                ? null
+                : new JwtValidationError(JwtError.InvalidTokenType, $"Invalid token type: {token.Header.Type}"));
 
         if (result.TryGetFailure(out var error))
             return error.ErrorDescription;
 
         var token = result.GetSuccess();
 
-        var tokenType = token.Header.Type;
         var subject = token.Payload.Subject;
-
-        if (tokenType != JwtTypes.RegistrationAccessToken)
-            return $"Invalid token type: {tokenType}";
 
         // RFC 7592 Section 1.2: the token "is associated with a particular registered client". The subject
         // carries that association, so a token cannot manage a registration other than the one it names.

@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Text.Json.Nodes;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
@@ -26,12 +27,8 @@ namespace Abblix.Oidc.Server.Features.TokenExchange;
 /// and <c>authorization_details</c> become the exchanged token's starting point.
 /// </summary>
 /// <remarks>
-/// Unlike <see cref="JwtSubjectTokenResolver"/>, this implementation also touches refresh-token
-/// storage -- the wire-level string by itself is not enough to recover the issued scope and AD,
-/// since the JWT's payload carries only the identifying minimum (jti, exp, sub). The lookup
-/// service additionally enforces single-use / rotation semantics in environments that opt in
-/// to refresh-token rotation, so a token already redeemed will reject here exactly as it would
-/// in the refresh_token grant.
+/// The grant is rebuilt from the token's own claims. A token already spent or revoked is refused here exactly as in
+/// the refresh_token grant.
 /// </remarks>
 /// <param name="jwtValidator">Validates the refresh-token JWT's signature and lifetime.</param>
 /// <param name="refreshTokenService">Resolves the JWT to the original authorised grant.</param>
@@ -43,23 +40,31 @@ public sealed class RefreshTokenSubjectTokenResolver(
     IClientInfoProvider clientInfoProvider) : ISubjectTokenResolver
 {
     /// <inheritdoc/>
-    public async Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
+    public Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
         string subjectToken,
         CancellationToken cancellationToken)
+        => ResolveAsync(subjectToken, presenter: null, cancellationToken);
+
+    /// <summary>
+    /// Resolves a refresh token <paramref name="presenter"/> presents, refusing one it may not exchange.
+    /// </summary>
+    /// <param name="subjectToken">The raw refresh token as it arrived on the wire.</param>
+    /// <param name="presenter">The client asking for the exchange, or null when the caller did not say.</param>
+    /// <param name="cancellationToken">A token to cancel the asynchronous operation.</param>
+    internal async Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
+        string subjectToken,
+        ClientInfo? presenter,
+        CancellationToken cancellationToken)
     {
-        var validation = await jwtValidator.ValidateAsync(subjectToken);
+        JwtValidationError? refusal = null;
+        var validation = await jwtValidator.ValidateAsync(
+            subjectToken, ValidationOptions.Default, token => refusal = RefusalOf(token, presenter));
+
         if (!validation.TryGetSuccess(out var jwt))
         {
             return new OidcError(
                 ErrorCodes.InvalidRequest,
-                "The subject_token is invalid or has expired.");
-        }
-
-        if (jwt.Header.Type != JwtTypes.RefreshToken)
-        {
-            return new OidcError(
-                ErrorCodes.InvalidRequest,
-                $"subject_token has unexpected typ header '{jwt.Header.Type}' for token type refresh_token.");
+                refusal?.ErrorDescription ?? "The subject_token is invalid or has expired.");
         }
 
         // The refresh token was issued to its original client (not necessarily the requesting one); the real
@@ -112,9 +117,8 @@ public sealed class RefreshTokenSubjectTokenResolver(
             Act = act,
             IdentityProvider = grant.AuthSession.IdentityProvider,
 
-            // Origin tracking from the recovered grant -- the refresh_token's storage record
-            // names the client it was issued to. Mismatch with the requesting client triggers
-            // the handler's cross-client guard.
+            // Origin tracking from the recovered grant -- the refresh_token names the client it was
+            // issued to. Mismatch with the requesting client triggers the handler's cross-client guard.
             OriginalClientId = grant.Context.ClientId,
             ProofKeyThumbprint = grant.Context.ProofKeyThumbprint,
             CertificateSha256Thumbprint = grant.Context.CertificateSha256Thumbprint,
@@ -123,5 +127,23 @@ public sealed class RefreshTokenSubjectTokenResolver(
             // the typ-confusion check at the handler uniform across resolvers.
             JwtTokenType = jwt.Header.Type,
         };
+    }
+
+    /// <summary>
+    /// The reason <paramref name="presenter"/> cannot exchange <paramref name="token"/>, if any.
+    /// </summary>
+    private static JwtValidationError? RefusalOf(JsonWebToken token, ClientInfo? presenter)
+    {
+        if (token.Header.Type != JwtTypes.RefreshToken)
+        {
+            return new JwtValidationError(
+                JwtError.InvalidTokenType,
+                $"subject_token has unexpected typ header '{token.Header.Type}' for token type refresh_token.");
+        }
+
+        return presenter is { AllowCrossClientSubjectTokenExchange: false } && token.NamesAnotherClient(presenter)
+            ? new JwtValidationError(
+                JwtError.InvalidToken, "subject_token was issued to a different client than the one presenting it.")
+            : null;
     }
 }

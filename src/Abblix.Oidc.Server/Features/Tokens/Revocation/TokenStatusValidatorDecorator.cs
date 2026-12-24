@@ -8,7 +8,9 @@
 
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Storages;
+using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -29,12 +31,15 @@ namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 /// <param name="innerValidator">The inner validator for initial token validation.</param>
 /// <param name="clientInfoProvider">Finds the client of a replayed refresh token, whose lifetimes say how long its
 /// grant stays revoked; without it the grant is revoked until the replayed token expires.</param>
+/// <param name="issuerProvider">Names this server, whose tokens alone can revoke a grant; without it every token
+/// accepted by the inner validator can.</param>
 [method: ActivatorUtilitiesConstructor]
 public class TokenStatusValidatorDecorator(
 	ITokenRegistry tokenRegistry,
 	IRevocationCutoffChecker cutoffChecker,
 	IJsonWebTokenValidator innerValidator,
-	IClientInfoProvider? clientInfoProvider) : IJsonWebTokenValidator
+	IClientInfoProvider? clientInfoProvider,
+	IIssuerProvider? issuerProvider) : IJsonWebTokenValidator
 {
 	/// <summary>
 	/// Creates a validator that revokes the grant of a replayed refresh token until that token expires.
@@ -46,7 +51,7 @@ public class TokenStatusValidatorDecorator(
 		ITokenRegistry tokenRegistry,
 		IRevocationCutoffChecker cutoffChecker,
 		IJsonWebTokenValidator innerValidator)
-		: this(tokenRegistry, cutoffChecker, innerValidator, clientInfoProvider: null)
+		: this(tokenRegistry, cutoffChecker, innerValidator, clientInfoProvider: null, issuerProvider: null)
 	{
 	}
 
@@ -88,6 +93,9 @@ public class TokenStatusValidatorDecorator(
 		if (!result.TryGetSuccess(out var token))
 			return result;
 
+		if (parameters is ReaderValidationParameters { Refuse: { } refuse } && refuse(token) is { } refusal)
+			return refusal;
+
 		// Checked before the per-token arms below, and outside them: a cutoff is a fact about the principal
 		// rather than about one token, so it must also refuse a token that carries no identifier of its
 		// own. Those arms are all guarded by jti, which RFC 7519 Section 4.1.7 makes OPTIONAL. Access
@@ -105,10 +113,8 @@ public class TokenStatusValidatorDecorator(
 
 		if (token.Payload.JwtId is { } jwtId)
 		{
-			// Refresh tokens carry a grant id (Payload.GrantId); other token types leave it null, so the family
-			// logic below is inert for them. A revoked grant is a kill switch that outlives any single token:
-			// once one member's replay trips it, every member of the family - including the currently active
-			// one - is rejected here on its next use (RFC 9700 §4.14.2).
+			// A revoked grant outlives any single token: once one member's replay revokes it, every token carrying
+			// its id, the currently active one included, is refused on its next use (RFC 9700, section 4.14.2)
 			var grantId = token.Payload.GrantId;
 
 			if (grantId is not null && await tokenRegistry.GetStatusAsync(grantId) == JsonWebTokenStatus.Revoked)
@@ -119,7 +125,8 @@ public class TokenStatusValidatorDecorator(
 				case JsonWebTokenStatus.Used:
 					// Replay of a superseded (rotated) token. We cannot tell an attacker from a lagging client,
 					// so revoke the whole grant family; the active token dies with it on its next use.
-					await tokenRegistry.RevokeGrantAsync(token.Payload, await TokenClientAsync(token.Payload));
+					if (IssuedHere(token, parameters))
+						await tokenRegistry.RevokeGrantAsync(token.Payload, await TokenClientAsync(token.Payload));
 
 					return new JwtValidationError(JwtError.TokenAlreadyUsed, "Token was already used");
 
@@ -138,6 +145,14 @@ public class TokenStatusValidatorDecorator(
 
 		return result;
 	}
+
+	/// <summary>
+	/// Whether this server issued the token: its issuer is this server, and the caller had that claim validated.
+	/// </summary>
+	private bool IssuedHere(JsonWebToken token, ValidationParameters parameters)
+		=> issuerProvider is null ||
+		   parameters.Options.HasFlag(ValidationOptions.ValidateIssuer) &&
+		   token.Payload.Issuer == issuerProvider.GetIssuer();
 
 	/// <summary>
 	/// The client the token was issued to, or null where it names none or none is found.

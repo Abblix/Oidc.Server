@@ -17,6 +17,7 @@ using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
+using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -105,6 +106,52 @@ public class TokenStatusValidatorDecoratorTests
     }
 
     /// <summary>
+    /// A token its reader does not take is refused with nothing recorded about it read or written: the strict
+    /// registry has no setup.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_TokenItsReaderRefuses_LeavesTheRecordsAlone()
+    {
+        SetupInnerReturns(RefreshToken(GrantId));
+        var refusal = new JwtValidationError(JwtError.InvalidToken, "not taken here");
+
+        var result = await _decorator.ValidateAsync(
+            "opaque.rt.jwt", new ReaderValidationParameters { Refuse = _ => refusal });
+
+        Assert.Same(refusal, result.GetFailure());
+        _cutoffs.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// Only a token this server issued revokes a grant. One naming another issuer, or whose issuer nobody validated,
+    /// is refused and leaves the grant it names alone.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientId, true)]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    public async Task ValidateAsync_ReusedTokenOfAnotherIssuer_LeavesTheFamilyAlone(
+        string? otherIssuer, bool issuerValidated)
+    {
+        var token = RefreshToken(GrantId);
+        token.Payload.Issuer = issuerValidated ? otherIssuer : Issuer;
+        SetupInnerReturns(token);
+        _registry.Setup(r => r.GetStatusAsync(GrantId)).ReturnsAsync(JsonWebTokenStatus.Unknown);
+        _registry.Setup(r => r.GetStatusAsync(ActiveJwtId)).ReturnsAsync(JsonWebTokenStatus.Used);
+        var decorator = new TokenStatusValidatorDecorator(
+            _registry.Object, CutoffChecker(TimeSpan.Zero), _inner.Object, _clients.Object, _issuers.Object);
+
+        var result = await decorator.ValidateAsync("opaque.jwt", new ValidationParameters
+        {
+            Options = issuerValidated
+                ? ValidationOptions.Default
+                : ValidationOptions.Default & ~ValidationOptions.ValidateIssuer,
+        });
+
+        Assert.Equal(JwtError.TokenAlreadyUsed, result.GetFailure().Error);
+    }
+
+    /// <summary>
     /// The family stays revoked until its last token can expire, which its first issuance and the client's absolute
     /// lifetime decide, and never less than until the replayed token expires.
     /// </summary>
@@ -130,7 +177,7 @@ public class TokenStatusValidatorDecoratorTests
             .Setup(r => r.SetStatusAsync(GrantId, JsonWebTokenStatus.Revoked, revokedUntil))
             .Returns(Task.CompletedTask);
         var decorator = new TokenStatusValidatorDecorator(
-            _registry.Object, CutoffChecker(TimeSpan.Zero), _inner.Object, _clients.Object);
+            _registry.Object, CutoffChecker(TimeSpan.Zero), _inner.Object, _clients.Object, _issuers.Object);
 
         await decorator.ValidateAsync("opaque.rt.jwt", new ValidationParameters());
 

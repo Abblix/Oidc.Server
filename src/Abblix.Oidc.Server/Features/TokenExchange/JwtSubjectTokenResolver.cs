@@ -58,17 +58,21 @@ public sealed class JwtSubjectTokenResolver(
         string subjectToken,
         CancellationToken cancellationToken)
     {
-        var validation = await jwtValidator.ValidateAsync(subjectToken, SubjectTokenValidation);
-        if (!validation.TryGetSuccess(out var jwt))
-        {
-            return new OidcError(ErrorCodes.InvalidRequest, "The subject_token is invalid or has expired.");
-        }
+        JwtValidationError? refusal = null;
+        var validation = await jwtValidator.ValidateAsync(
+            subjectToken,
+            SubjectTokenValidation,
+            token => refusal = JwtTypes.IsPermitted(token.Header.Type, JsonWebTokenTypes.AccessToken)
+                ? null
+                : new JwtValidationError(
+                    JwtError.InvalidTokenType,
+                    $"subject_token has typ '{token.Header.Type}', which is not a kind of token this type exchanges."));
 
-        if (!JwtTypes.IsPermitted(jwt.Header.Type, JsonWebTokenTypes.AccessToken))
+        if (!validation.TryGetSuccess(out var jwt))
         {
             return new OidcError(
                 ErrorCodes.InvalidRequest,
-                $"subject_token has typ '{jwt.Header.Type}', which is not a kind of token this type exchanges.");
+                refusal?.ErrorDescription ?? "The subject_token is invalid or has expired.");
         }
 
         var subject = jwt.Payload.Subject;
