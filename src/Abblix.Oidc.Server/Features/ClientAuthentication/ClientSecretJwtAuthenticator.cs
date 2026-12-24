@@ -153,7 +153,7 @@ public partial class ClientSecretJwtAuthenticator(
         var result = materialized.Contains(requestUri) || materialized.Any(IsIssuer);
         if (!result)
         {
-            LogAudienceValidationFailed(materialized, requestUri);
+            LogAudienceValidationFailed(Sanitized.Values(materialized), requestUri);
         }
 
         return Task.FromResult(result);

@@ -374,6 +374,34 @@ public partial class AuthenticationCompletionHandlerTests
             Times.Once);
     }
 
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushMode_WithoutAToken_RecordsTheEndpointOnOneLine()
+    {
+        var authSession = new AuthSession(UserId, "session_123", DateTimeOffset.UtcNow, "backchannel");
+        var context = new AuthorizationContext(ClientId, [Scopes.OpenId], null);
+        var request = new BackChannelAuthenticationRequest(new AuthorizedGrant(authSession, context), DateTimeOffset.UtcNow.AddMinutes(5))
+        {
+            Status = BackChannelAuthenticationStatus.Pending,
+            ClientNotificationEndpoint = new Uri($"{_notificationEndpoint}?\r\nsecond line"),
+        };
+        StoredRecordIs(request);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        var loggers = new RecordingLoggerFactory();
+
+        await CreatePushModeHandler(logger: loggers.CreateLogger<PushModeCompletionHandler>())
+            .CompleteAuthenticationAsync(
+                AuthReqId,
+                request,
+                new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push },
+                _expiresIn);
+
+        var record = Assert.Single(
+            loggers.Entries,
+            entry => entry.EventId.Id == LogEvents.Device.AuthenticationCompletionHandler.MissingNotificationConfig);
+        Assert.Contains("second line", record.Message);
+        Assert.DoesNotContain(record.Message, char.IsControl);
+    }
+
     /// <summary>
     /// Verifies that in push mode, tokens are generated, delivered to the client,
     /// and the request is removed from storage.

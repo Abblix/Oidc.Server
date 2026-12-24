@@ -52,5 +52,5 @@ partial class DeviceGrantRedeemer
         Level = LogLevel.Warning,
         Message = "Client {ClientId} presented a device code whose stored grant the per-type validators " +
                   "will not issue, so the redemption is refused and no token was issued: {Reason}")]
-    private partial void LogGrantedAuthorizationDetailsRefused(string ClientId, string Reason);
+    private partial void LogGrantedAuthorizationDetailsRefused(string ClientId, Sanitized Reason);
 }

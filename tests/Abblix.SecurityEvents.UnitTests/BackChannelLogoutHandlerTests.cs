@@ -276,6 +276,20 @@ public class BackChannelLogoutHandlerTests
         Assert.DoesNotContain(warning, char.IsControl);
     }
 
+    /// <summary>What a caller sends is recorded cut short, whatever its length.</summary>
+    [Fact]
+    public async Task ARefusalQuotingTheCaller_IsRecordedCutShort()
+    {
+        var logger = new RecordingLogger();
+        var handler = new BackChannelLogoutHandler(logger, new StubValidator(), new RecordingSink());
+        var contentType = "text/plain " + new string('x', 5000);
+
+        await handler.HandleAsync(contentType, $"logout_token={Token}", TestContext.Current.CancellationToken);
+
+        var (_, warning) = Assert.Single(logger.Warnings);
+        Assert.True(warning.Length < 512, $"the line grew to {warning.Length} characters");
+    }
+
     /// <summary>Success is silent at EVERY level, so the refusals stay findable among ordinary traffic.</summary>
     /// <remarks>
     /// Asserting the absence of a warning would leave the handler free to write a line per accepted

@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Net;
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.Features.BackChannelAuthentication;
@@ -17,7 +18,7 @@ partial class HttpNotificationDeliveryService
         EventId = LogEvents.Device.HttpNotificationDeliveryService.SendingNotification,
         Level = LogLevel.Information,
         Message = "Sending CIBA {Mode} notification to {Endpoint}")]
-    private partial void LogSendingNotification(string Mode, Uri Endpoint);
+    private partial void LogSendingNotification(string Mode, Sanitized Endpoint);
 
     [LoggerMessage(
         EventId = LogEvents.Device.HttpNotificationDeliveryService.NotificationSucceeded,
@@ -35,5 +36,5 @@ partial class HttpNotificationDeliveryService
         EventId = LogEvents.Device.HttpNotificationDeliveryService.NotificationError,
         Level = LogLevel.Error,
         Message = "Error sending CIBA {Mode} notification to {Endpoint}")]
-    private partial void LogNotificationError(Exception ex, string Mode, Uri Endpoint);
+    private partial void LogNotificationError(Exception ex, string Mode, Sanitized Endpoint);
 }

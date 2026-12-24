@@ -17,6 +17,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Model;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Abblix.Tests.Shared;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -199,6 +200,42 @@ public class TlsMetadataClientAuthenticatorTests
 
         // Assert
         Assert.Null(result);
+    }
+
+    /// <summary>
+    /// Once the client is found, a record names it as it is registered rather than as the request spelled it.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task TryAuthenticateClientAsync_ShouldRecordTheRegisteredClientId(bool hasMetadata, bool chained)
+    {
+        const string subjectDn = "CN=client.example.com";
+        using var loggers = new RecordingLoggerFactory();
+        var authenticator = new TlsMetadataClientAuthenticator(
+            new Logger<TlsMetadataClientAuthenticator>(loggers),
+            _clientInfoProviderMock.Object,
+            Options.Create(new OidcOptions
+            {
+                TlsClientAuthCertificateAuthorities = chained ? [Authority.RootEncoded] : [],
+            }));
+
+        _clientInfoProviderMock
+            .Setup(x => x.TryFindClientAsync("TEST-CLIENT"))
+            .ReturnsAsync(new ClientInfo("test-client")
+            {
+                TokenEndpointAuthMethod = ClientAuthenticationMethods.TlsClientAuth,
+                TlsClientAuth = hasMetadata ? new TlsClientAuthOptions { SubjectDn = subjectDn } : null,
+            });
+
+        await authenticator.TryAuthenticateClientAsync(new ClientRequest
+        {
+            ClientId = "TEST-CLIENT",
+            ClientCertificate = CreateCertificate(subjectDn),
+        });
+
+        Assert.Contains("test-client", Assert.Single(loggers.Entries).Message, StringComparison.Ordinal);
     }
 
     /// <summary>

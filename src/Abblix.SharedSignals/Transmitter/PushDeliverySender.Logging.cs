@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace Abblix.SharedSignals.Transmitter;
@@ -35,7 +36,7 @@ public sealed partial class PushDeliverySender
         Message = "The receiver refused {RefusedCount} SET(s) on stream {StreamId} and they are out of the "
             + "queue: {ErrorCode} - {ErrorDescription}")]
     private partial void LogSetsRefused(
-        string StreamId, int RefusedCount, string ErrorCode, string ErrorDescription);
+        string StreamId, int RefusedCount, Sanitized ErrorCode, string ErrorDescription);
 
     /// <summary>
     /// The receiver objected to this transmitter rather than to the SET, so the queue is held.

@@ -6,7 +6,6 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -120,14 +119,17 @@ public class CredentialConfidentialityTests(TestFactory factory) : TestBase(fact
         => host.Services.GetRequiredService<CredentialFingerprints>().Of(credential).ToString();
 
     private void AssertLogged(Type component, string fingerprint)
-        => Assert.Contains(_log.Records, record => record.StartsWith(component.FullName!, StringComparison.Ordinal) &&
-                                                   record.Contains(fingerprint, StringComparison.Ordinal));
+        => Assert.Contains(
+            _log.Records,
+            record => record.Category.StartsWith(component.FullName!, StringComparison.Ordinal) &&
+                      record.Text.Contains(fingerprint, StringComparison.Ordinal));
 
     private void AssertNotLogged(string[] credentials)
     {
         Assert.NotEmpty(_log.Records);
         Assert.All(credentials, credential => Assert.DoesNotContain(
-            _log.Records, record => record.Contains(credential, StringComparison.OrdinalIgnoreCase)));
+            _log.Records,
+            record => $"{record.Text} {record.Exception}".Contains(credential, StringComparison.OrdinalIgnoreCase)));
     }
 
     private void AssertNotNamed(string[] credentials)
@@ -287,30 +289,6 @@ public class CredentialConfidentialityTests(TestFactory factory) : TestBase(fact
             services.Replace(ServiceDescriptor.Singleton<IDistributedCache>(_cache));
             services.PostConfigure<OidcOptions>(options => options.Clients = [.. options.Clients, client]);
         }));
-    }
-
-    private sealed class RecordingLoggerProvider : ILoggerProvider
-    {
-        public ConcurrentQueue<string> Records { get; } = [];
-
-        public ILogger CreateLogger(string categoryName) => new Recorder(categoryName, Records);
-
-        public void Dispose()
-        {
-            // The records outlive the host they were written by.
-        }
-
-        private sealed class Recorder(string category, ConcurrentQueue<string> records) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(
-                LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-                Func<TState, Exception?, string> formatter)
-                => records.Enqueue($"{category}: {formatter(state, exception)} {exception}");
-        }
     }
 
     private sealed class ReachableUserDeviceHandler : IUserDeviceAuthenticationHandler
