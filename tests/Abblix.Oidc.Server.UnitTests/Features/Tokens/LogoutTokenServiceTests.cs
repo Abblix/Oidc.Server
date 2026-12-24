@@ -708,4 +708,27 @@ public class LogoutTokenServiceTests
     }
 
     #endregion
+
+    [Fact]
+    public async Task CreateLogoutTokenAsync_RecordsTheTokenByIdAndClient()
+    {
+        var loggers = new RecordingLoggerFactory();
+        var service = new LogoutTokenService(
+            loggers.CreateLogger<LogoutTokenService>(),
+            new FakeTimeProvider(_currentTime),
+            _subjectTypeConverter.Object,
+            _jwtFormatter.Object,
+            _tokenIdGenerator.Object,
+            Options.Create(new OidcOptions()));
+        var clientInfo = CreateClientInfo();
+        var logoutContext = CreateLogoutContext();
+        SetupMocks(clientInfo, logoutContext, _ => { });
+
+        await service.CreateLogoutTokenAsync(clientInfo, logoutContext);
+
+        var record = Assert.Single(loggers.Entries);
+        Assert.Equal(
+            $"The logout token unique-jwt-id-1 was prepared for {clientInfo.ClientId}", record.Message);
+        Assert.DoesNotContain(SessionId, record.Message);
+    }
 }

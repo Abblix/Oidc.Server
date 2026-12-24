@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
@@ -38,6 +39,8 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// endpoint asks for a poll or ping client. A derived handler that passes none does not get this check.</param>
 /// <param name="options">Carries the deployment's security profile. A derived handler that passes none is held to
 /// the client's own profile alone.</param>
+/// <param name="fingerprints">Names a CIBA request id in a record by its fingerprint. Without it the fingerprints of
+/// this component match only one another.</param>
 public partial class PushModeCompletionHandler(
     ILogger<PushModeCompletionHandler> logger,
     IBackChannelRequestStorage storage,
@@ -46,8 +49,9 @@ public partial class PushModeCompletionHandler(
     ITokenRequestProcessor tokenRequestProcessor,
     IAuthorizationDetailsPolicy authorizationDetailsPolicy,
     IRevocationCutoffChecker? cutoffChecker = null,
-    IOptions<OidcOptions>? options = null)
-    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter)
+    IOptions<OidcOptions>? options = null,
+    CredentialFingerprints? fingerprints = null)
+    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, fingerprints: fingerprints)
 {
     private readonly ILogger<AuthenticationCompletionHandler> _logger = logger;
 
@@ -99,7 +103,7 @@ public partial class PushModeCompletionHandler(
         if (SecurityProfileConsistency.FindTokenDeliveryViolations(
                 BackchannelTokenDeliveryModes.Push, requirements).Count > 0)
         {
-            LogDeliveryRefusedByProfile(authenticationRequestId, clientInfo.ClientId);
+            LogDeliveryRefusedByProfile(FingerprintOf(authenticationRequestId), clientInfo.ClientId);
             await RefuseAsync(authenticationRequestId, request, expiresIn);
             return;
         }
@@ -107,7 +111,7 @@ public partial class PushModeCompletionHandler(
         // The tokens of a pairwise client go only to the notification endpoint it holds now
         if (!PairwiseSectors.AdmitsPushDeliveredTo(clientInfo, request.ClientNotificationEndpoint))
         {
-            LogEndpointNotTheOneRequested(authenticationRequestId, clientInfo.ClientId);
+            LogEndpointNotTheOneRequested(FingerprintOf(authenticationRequestId), clientInfo.ClientId);
             await RefuseAsync(authenticationRequestId, request, expiresIn);
             return;
         }
@@ -117,7 +121,7 @@ public partial class PushModeCompletionHandler(
         if (cutoffChecker != null &&
             await cutoffChecker.IsSessionRefusedAsync(request.AuthorizedGrant.AuthSession))
         {
-            LogGrantRevoked(authenticationRequestId, clientInfo.ClientId);
+            LogGrantRevoked(FingerprintOf(authenticationRequestId), clientInfo.ClientId);
             await RefuseAsync(authenticationRequestId, request, expiresIn);
             return;
         }
@@ -141,7 +145,7 @@ public partial class PushModeCompletionHandler(
                 request.AuthorizedGrant, clientInfo, CancellationToken.None) is { } refusal)
         {
             LogGrantedAuthorizationDetailsRefused(
-                authenticationRequestId, clientInfo.ClientId, refusal.Reason);
+                FingerprintOf(authenticationRequestId), clientInfo.ClientId, refusal.Reason);
 
             await RefuseAsync(authenticationRequestId, request, expiresIn);
             return;
@@ -152,7 +156,7 @@ public partial class PushModeCompletionHandler(
         if (await TakeRequestAsync(authenticationRequestId) is null)
             throw ClaimLost(authenticationRequestId);
 
-        LogGeneratingTokens(authenticationRequestId);
+        LogGeneratingTokens(FingerprintOf(authenticationRequestId));
 
         var tokenRequest = new TokenRequest
         {
@@ -195,9 +199,9 @@ public partial class PushModeCompletionHandler(
 
                 // The tokens of a failed delivery are dropped with this lambda and nothing retries them
                 if (delivered)
-                    LogTokensDelivered(authenticationRequestId);
+                    LogTokensDelivered(FingerprintOf(authenticationRequestId));
                 else
-                    LogPushDeliveryFailed(authenticationRequestId);
+                    LogPushDeliveryFailed(FingerprintOf(authenticationRequestId));
 
                 return null;
             },
@@ -206,7 +210,7 @@ public partial class PushModeCompletionHandler(
                 // The formatter that refused the JWT has already logged the cause at its own level
                 LogTokenGenerationFailed(
                     error is ClientJwtRefusal ? LogLevel.Information : LogLevel.Error,
-                    authenticationRequestId,
+                    FingerprintOf(authenticationRequestId),
                     error.Error);
                 return Task.FromResult<object?>(null);
             });

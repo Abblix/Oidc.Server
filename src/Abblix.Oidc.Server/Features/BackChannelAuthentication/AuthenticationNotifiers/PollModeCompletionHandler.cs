@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.ClientInformation;
@@ -26,12 +27,15 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// register none, NOT because long-polling is off: the default registration is unconditional, so this is
 /// normally present even where the setting is disabled - the waiting is what the setting decides, and a
 /// notification nobody waits for is a no-op.</param>
+/// <param name="fingerprints">Names a CIBA request id in a record by its fingerprint. Without it the fingerprints of
+/// this component match only one another.</param>
 public partial class PollModeCompletionHandler(
     ILogger<PollModeCompletionHandler> logger,
     IBackChannelRequestStorage storage,
     ISubjectTypeConverter subjectTypeConverter,
-    IBackChannelLongPollingService? statusNotifier)
-    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier)
+    IBackChannelLongPollingService? statusNotifier,
+    CredentialFingerprints? fingerprints = null)
+    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier, fingerprints)
 {
     /// <summary>
     /// Handles poll mode token delivery by storing the authenticated request in storage.
@@ -50,6 +54,6 @@ public partial class PollModeCompletionHandler(
     {
         await StoreAsync(authenticationRequestId, request, expiresIn);
 
-        LogTokensStored(authenticationRequestId);
+        LogTokensStored(FingerprintOf(authenticationRequestId));
     }
 }

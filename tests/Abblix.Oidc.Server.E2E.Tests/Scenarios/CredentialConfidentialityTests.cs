@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -19,6 +20,7 @@ using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication;
+using Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNotifiers;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.DeviceAuthorization;
@@ -31,6 +33,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Xunit;
 using CibaParameters = Abblix.Oidc.Server.Model.BackChannelAuthenticationRequest.Parameters;
 using CibaResponse = Abblix.Oidc.Server.Model.BackChannelAuthenticationSuccess.Parameters;
@@ -40,7 +43,7 @@ using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 /// <summary>
-/// A flow driven to its tokens names nothing in the store after a credential it handed out.
+/// A flow driven to its tokens names nothing in the store after a credential it handed out, and writes none to the log.
 /// </summary>
 public class CredentialConfidentialityTests(TestFactory factory) : TestBase(factory)
 {
@@ -48,6 +51,7 @@ public class CredentialConfidentialityTests(TestFactory factory) : TestBase(fact
     private const string ClientId = "e2e-confidentiality";
 
     private readonly KeyRecordingCache _cache = new();
+    private readonly RecordingLoggerProvider _log = new();
 
     [Fact]
     public async Task The_authorization_code_flow_keeps_its_code_out_of_key_names()
@@ -68,6 +72,62 @@ public class CredentialConfidentialityTests(TestFactory factory) : TestBase(fact
     {
         await using var host = CreateHost();
         AssertNotNamed(await RedeemAuthenticationRequestAsync(host));
+    }
+
+    [Fact]
+    public async Task The_authorization_code_flow_keeps_its_code_out_of_the_log()
+    {
+        await using var host = CreateHost();
+        AssertNotLogged(await RedeemAuthorizationCodeAsync(host));
+    }
+
+    [Fact]
+    public async Task The_device_flow_keeps_its_codes_out_of_the_log()
+    {
+        await using var host = CreateHost();
+        AssertNotLogged(await RedeemDeviceCodeAsync(host));
+    }
+
+    [Fact]
+    public async Task The_backchannel_flow_keeps_its_request_identifier_out_of_the_log()
+    {
+        await using var host = CreateHost();
+        AssertNotLogged(await RedeemAuthenticationRequestAsync(host));
+    }
+
+    // The registered source holds the key of the deployment, so it alone lets the records of one flow be matched
+    [Fact]
+    public async Task The_backchannel_flow_names_its_request_alike_in_every_component()
+    {
+        await using var host = CreateHost();
+        var credentials = await RedeemAuthenticationRequestAsync(host);
+
+        var requestId = Fingerprint(host, credentials[0]);
+        AssertLogged(typeof(PollModeCompletionHandler), requestId);
+        AssertLogged(typeof(InMemoryLongPollingService), requestId);
+    }
+
+    [Fact]
+    public async Task The_device_flow_names_its_user_code_by_the_registered_fingerprint()
+    {
+        await using var host = CreateHost();
+        var credentials = await RedeemDeviceCodeAsync(host);
+
+        AssertLogged(typeof(UserCodeRateLimiter), Fingerprint(host, credentials[1]));
+    }
+
+    private static string Fingerprint(WebApplicationFactory<Program> host, string credential)
+        => host.Services.GetRequiredService<CredentialFingerprints>().Of(credential).ToString();
+
+    private void AssertLogged(Type component, string fingerprint)
+        => Assert.Contains(_log.Records, record => record.StartsWith(component.FullName!, StringComparison.Ordinal) &&
+                                                   record.Contains(fingerprint, StringComparison.Ordinal));
+
+    private void AssertNotLogged(string[] credentials)
+    {
+        Assert.NotEmpty(_log.Records);
+        Assert.All(credentials, credential => Assert.DoesNotContain(
+            _log.Records, record => record.Contains(credential, StringComparison.OrdinalIgnoreCase)));
     }
 
     private void AssertNotNamed(string[] credentials)
@@ -219,11 +279,38 @@ public class CredentialConfidentialityTests(TestFactory factory) : TestBase(fact
 
         return Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
+            services.AddLogging(logging => logging
+                .AddProvider(_log)
+                .AddFilter<RecordingLoggerProvider>("Abblix", LogLevel.Trace));
             services.Replace(ServiceDescriptor
                 .Scoped<IUserDeviceAuthenticationHandler, ReachableUserDeviceHandler>());
             services.Replace(ServiceDescriptor.Singleton<IDistributedCache>(_cache));
             services.PostConfigure<OidcOptions>(options => options.Clients = [.. options.Clients, client]);
         }));
+    }
+
+    private sealed class RecordingLoggerProvider : ILoggerProvider
+    {
+        public ConcurrentQueue<string> Records { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => new Recorder(categoryName, Records);
+
+        public void Dispose()
+        {
+            // The records outlive the host they were written by.
+        }
+
+        private sealed class Recorder(string category, ConcurrentQueue<string> records) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
+                => records.Enqueue($"{category}: {formatter(state, exception)} {exception}");
+        }
     }
 
     private sealed class ReachableUserDeviceHandler : IUserDeviceAuthenticationHandler

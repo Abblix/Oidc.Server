@@ -65,7 +65,7 @@ public class EntityStorageKeyFactoryTests
     }
 
     /// <summary>
-    /// A key built from a credential holds the digest of it, under a name every node and later version builds alike.
+    /// A key built from a credential holds the digest of it, under a name every node builds alike.
     /// </summary>
     [Theory]
     [InlineData(nameof(IEntityStorageKeyFactory.AuthorizedGrantKey), "Grant:" + CredentialDigest)]

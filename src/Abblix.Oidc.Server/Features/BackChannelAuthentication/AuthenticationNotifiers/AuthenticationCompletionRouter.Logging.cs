@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNotifiers;
@@ -16,5 +17,5 @@ partial class AuthenticationCompletionRouter
         EventId = LogEvents.Device.AuthenticationCompletionRouter.ClientNotFound,
         Level = LogLevel.Error,
         Message = "Client not found for auth_req_id: {AuthReqId}, ClientId: {ClientId}")]
-    private partial void LogClientNotFound(string AuthReqId, string ClientId);
+    private partial void LogClientNotFound(Fingerprint AuthReqId, string ClientId);
 }

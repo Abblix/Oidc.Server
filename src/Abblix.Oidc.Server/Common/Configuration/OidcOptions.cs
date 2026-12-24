@@ -99,6 +99,17 @@ public record OidcOptions
 	public Uri? RegistrationUri { get; set; }
 
 	/// <summary>
+	/// A base64 secret of at least 32 bytes that keys the fingerprints standing for credentials - a device code, a
+	/// user code, a CIBA request id - in log records. Set the same value on every node so the records of one flow match
+	/// across nodes and restarts; left unset, each process draws its own key and records match within it only.
+	/// </summary>
+	/// <remarks>
+	/// It protects what the log would otherwise give away, so keep it out of the log's reach: anybody holding it can
+	/// try every user code against a fingerprint.
+	/// </remarks>
+	public string? FingerprintKey { get; set; }
+
+	/// <summary>
 	/// The name of the parameter used by the OIDC server to pass the authorization request identifier. This parameter
 	/// name is used in URLs and requests to reference specific authorization requests, especially in advanced features
 	/// like Pushed Authorization Requests (PAR). Customizing this parameter name can help align with specific client
