@@ -228,6 +228,29 @@ public sealed class ManagementRefusalTests
         Assert.Equal(1, (await dispatcher.DispatchAsync(descriptor, TestContext.Current.CancellationToken)).Reached);
     }
 
+    [Fact]
+    public async Task ARemovalOfAComplexSubjectNamingNoMember_IsRefused_AndTheStreamKeepsItsEvents()
+    {
+        await using var host = await StartAsync(_ => "receiver-1", StreamSubjectsMode.All);
+        var client = host.GetTestClient();
+        var streamId = await CreateStreamAsync(client);
+
+        var answer = await SendAsync(
+            client,
+            HttpMethods.Post,
+            "/ssf/subjects:remove",
+            $$$"""{"stream_id":"{{{streamId}}}","subject":{"format":"complex"}}""");
+
+        var dispatcher = host.Services.GetRequiredService<EventDispatcher>();
+        var descriptor = new SecurityEventDescriptor
+        {
+            EventType = SomeEvent,
+            Subject = new ComplexSubject { User = new OpaqueSubject("user-1") },
+        };
+        Assert.Equal(1, (await dispatcher.DispatchAsync(descriptor, TestContext.Current.CancellationToken)).Reached);
+        Assert.Equal(HttpStatusCode.BadRequest, answer);
+    }
+
     private static async Task<string> CreateStreamAsync(HttpClient client)
     {
         using var response = await client.PostAsJsonAsync(
@@ -254,7 +277,9 @@ public sealed class ManagementRefusalTests
         return response.StatusCode;
     }
 
-    private static async Task<WebApplication> StartAsync(Func<HttpContext, string?>? receiverId = null)
+    private static async Task<WebApplication> StartAsync(
+        Func<HttpContext, string?>? receiverId = null,
+        StreamSubjectsMode defaultSubjectsMode = StreamSubjectsMode.None)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -268,6 +293,7 @@ public sealed class ManagementRefusalTests
         {
             Issuer = Issuer,
             EventsSupported = [SomeEvent],
+            DefaultSubjectsMode = defaultSubjectsMode,
             JwksUri = new Uri($"{Issuer}/jwks"),
         });
 
