@@ -97,10 +97,21 @@ public class IntrospectionResponseFormatter(
             },
         };
 
-        var jwt = await clientJwtFormatter.FormatAsync(
-            token,
-            clientInfo,
-            ClientJwtEncryption.ForIntrospection(clientInfo, options.Value));
+        string jwt;
+        try
+        {
+            jwt = await clientJwtFormatter.FormatAsync(
+                token,
+                clientInfo,
+                ClientJwtEncryption.ForIntrospection(clientInfo, options.Value));
+        }
+        catch (ClientEncryptionKeyNotFoundException exception)
+        {
+            // Not invalid_client (RFC 6749 section 5.2): the client is who it says, and the response it asked to have
+            // encrypted cannot be sent to it
+            return new OidcError(ErrorCodes.UnauthorizedClient, exception.Message)
+                .Format(StatusCodes.Status400BadRequest, issuerProvider.GetIssuer());
+        }
 
         return new ContentResult
         {

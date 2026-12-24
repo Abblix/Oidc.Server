@@ -14,8 +14,8 @@ namespace Abblix.Oidc.Server.Features.Tokens.Formatters;
 /// <summary>
 /// Serializes a JWT addressed to a specific client (ID Token, Logout Token, etc.) into compact
 /// form: signed as a JWS (RFC 7515) with the server's signing key chosen by the JWT's header
-/// algorithm, then optionally wrapped in a JWE (RFC 7516) encrypted to the client's registered
-/// public key per the client's <c>id_token_encrypted_response_alg</c>/<c>_enc</c> metadata.
+/// algorithm, then wrapped in a JWE (RFC 7516) when the client registered a key management algorithm
+/// for it, such as <c>id_token_encrypted_response_alg</c>, under that algorithm.
 /// </summary>
 public interface IClientJwtFormatter
 {
@@ -32,12 +32,14 @@ public interface IClientJwtFormatter
 
     /// <summary>
     /// Formats a JWT for a client, signing it with the authentication service's key chosen by the token's header
-    /// algorithm and - per the supplied <paramref name="encryption"/> policy - optionally encrypting it to the
-    /// client's registered public key.
+    /// algorithm and - per the supplied <paramref name="encryption"/> policy - optionally encrypting it to a
+    /// key of the client.
     /// </summary>
     /// <param name="token">The JWT token to format.</param>
     /// <param name="clientInfo">The client information.</param>
     /// <param name="encryption">The encryption policy governing whether and how the JWT is encrypted.</param>
     /// <returns>The formatted JWT string.</returns>
+    /// <exception cref="ClientEncryptionKeyNotFoundException">The client registered a key management algorithm and has
+    /// no key for it.</exception>
     Task<string> FormatAsync(JsonWebToken token, ClientInfo clientInfo, ClientJwtEncryption encryption);
 }

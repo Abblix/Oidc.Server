@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Text;
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
@@ -23,11 +24,17 @@ namespace Abblix.Oidc.Server.Features.Tokens.Formatters;
 /// <param name="clientKeysProvider">Provider for client encryption keys.</param>
 /// <param name="serviceKeysProvider">Provider for service signing keys.</param>
 /// <param name="options">OIDC configuration options.</param>
+/// <param name="encryptor">Encrypts a response the client registered as encrypted and not signed. Without it such a
+/// response is an unsigned JWT inside the encrypted one.</param>
+/// <param name="timeProvider">Supplies the time a client secret's expiry is judged against, the system clock without
+/// it.</param>
 public class ClientJwtFormatter(
     IJsonWebTokenCreator jwtCreator,
     IClientKeysProvider clientKeysProvider,
     IAuthServiceKeysProvider serviceKeysProvider,
-    IOptions<OidcOptions> options) : IClientJwtFormatter
+    IOptions<OidcOptions> options,
+    IJsonWebTokenEncryptor? encryptor = null,
+    TimeProvider? timeProvider = null) : IClientJwtFormatter
 {
     /// <summary>
     /// Asynchronously formats a JWT for a specific client, inferring the encryption metadata from the token's
@@ -58,32 +65,63 @@ public class ClientJwtFormatter(
     /// <summary>
     /// Asynchronously formats a JWT for a specific client, signing it with the authentication service's key chosen by
     /// the token's header algorithm and - per the supplied <paramref name="encryption"/> policy - optionally
-    /// encrypting it to the client's registered public key.
+    /// encrypting it to a key of the client.
     /// </summary>
     /// <param name="token">The JSON Web Token (JWT) to be formatted for the client.</param>
     /// <param name="clientInfo">Information about the client to which the JWT is issued.</param>
     /// <param name="encryption">The encryption policy: which registered client metadata governs encryption, the
     /// content-encryption default, and whether encryption requires a registered key-management algorithm.</param>
     /// <returns>A task that returns a JWT string formatted and ready for use by the client.</returns>
+    /// <exception cref="ClientEncryptionKeyNotFoundException">The client registered a key management algorithm and has
+    /// no key for it.</exception>
     public async Task<string> FormatAsync(JsonWebToken token, ClientInfo clientInfo, ClientJwtEncryption encryption)
     {
         var signingCredentials = await serviceKeysProvider.GetSigningKeys(true)
             .FirstByAlgorithmAsync(token.Header.Algorithm);
 
-        // JARM §2.2 / §3 opt-in: when the policy requires a registered key-management algorithm and the client has
-        // not registered one, the response is signed only - the client's encryption keys are not even resolved.
+        // OpenID Connect Dynamic Client Registration 1.0 section 2 and JARM section 3: no encryption where the client
+        // registered no key management algorithm
         if (encryption is { RequireRegisteredAlgorithm: true, KeyManagementAlgorithm: null })
             return await jwtCreator.IssueAsync(token, signingCredentials);
 
-        var encryptingCredentials = await clientKeysProvider.GetEncryptionKeys(clientInfo)
-            .FirstOrDefaultAsync();
-
-        var keyEncryptionAlgorithm = encryptingCredentials?.Algorithm
-            ?? encryption.KeyManagementAlgorithm
-            ?? EncryptionAlgorithms.KeyManagement.RsaOaep256;
-
         var contentEncryptionAlgorithm = encryption.ContentEncryptionAlgorithm
             ?? encryption.DefaultContentEncryptionAlgorithm;
+
+        var encryptionKeys = clientKeysProvider.GetEncryptionKeys(clientInfo);
+        JsonWebKey? encryptingCredentials;
+        string keyEncryptionAlgorithm;
+        if (encryption.KeyManagementAlgorithm is { } registered)
+        {
+            encryptingCredentials =
+                await encryptionKeys.FirstOrDefaultAsync(
+                    key => ClientEncryptionKey.Fits(key, registered, contentEncryptionAlgorithm))
+                ?? ClientEncryptionKey.FromSecret(
+                    clientInfo,
+                    registered,
+                    contentEncryptionAlgorithm,
+                    (timeProvider ?? TimeProvider.System).GetUtcNow())
+                ?? throw new ClientEncryptionKeyNotFoundException(clientInfo.ClientId, registered);
+            keyEncryptionAlgorithm = registered;
+        }
+        else
+        {
+            encryptingCredentials = await encryptionKeys.FirstOrDefaultAsync();
+            keyEncryptionAlgorithm =
+                encryptingCredentials?.Algorithm ?? EncryptionAlgorithms.KeyManagement.RsaOaep256;
+        }
+
+        if (signingCredentials is null &&
+            encryptingCredentials is not null &&
+            encryption.UnsignedIsClaimsSet &&
+            encryptor is not null)
+        {
+            return await encryptor.EncryptAsync(
+                Encoding.UTF8.GetBytes(token.Payload.Json.ToJsonString()),
+                encryptingCredentials,
+                token.Header.Type,
+                keyEncryptionAlgorithm,
+                contentEncryptionAlgorithm);
+        }
 
         return await jwtCreator.IssueAsync(
             token,

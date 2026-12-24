@@ -214,16 +214,12 @@ public class ResponseJwtBuilderTests
     }
 
     /// <summary>
-    /// Characterizes the unified key-management algorithm selection shared by all client-addressed JWTs: when the
-    /// client's encryption key declares its own <c>alg</c>, that algorithm is used in preference to the registered
-    /// <c>authorization_encrypted_response_alg</c>. This is the long-standing UserInfo/ID-token rule, now applied to
-    /// JARM as well; it is observable only when a client's JWK declares an <c>alg</c> different from the registered
-    /// value (a contradictory configuration).
+    /// The response is encrypted under the registered <c>authorization_encrypted_response_alg</c> or not issued: a key
+    /// declaring another <c>alg</c> does not replace it.
     /// </summary>
     [Fact]
-    public async Task BuildAsync_WhenClientKeyDeclaresAlgorithm_PrefersKeyDeclaredAlgorithm()
+    public async Task BuildAsync_WhenTheOnlyClientKeyDeclaresAnotherAlgorithm_IsRefused()
     {
-        var capture = CaptureIssue();
         var keyWithOwnAlgorithm = new RsaJsonWebKey
         {
             KeyId = "client-enc",
@@ -236,9 +232,8 @@ public class ResponseJwtBuilderTests
         // Registered key-management algorithm differs from the key's own declared algorithm.
         _client.AuthorizationEncryptedResponseAlgorithm = EncryptionAlgorithms.KeyManagement.RsaOaep;
 
-        await _builder.BuildAsync(ClientId, [("code", "auth-code")]);
-
-        Assert.Equal(EncryptionAlgorithms.KeyManagement.RsaOaep256, capture.KeyAlgorithm);
+        await Assert.ThrowsAsync<ClientEncryptionKeyNotFoundException>(
+            () => _builder.BuildAsync(ClientId, [("code", "auth-code")]));
     }
 
     [Fact]

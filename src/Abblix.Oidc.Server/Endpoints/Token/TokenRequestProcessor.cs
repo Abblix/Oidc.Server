@@ -15,6 +15,7 @@ using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 
 
 namespace Abblix.Oidc.Server.Endpoints.Token;
@@ -144,8 +145,8 @@ public class TokenRequestProcessor(
 
 		// Renewing spends the presented token, so that comes once every other token of the response is issued, and a
 		// request that failed to issue one is served when repeated
-		if (presentedRefreshToken is not null)
-			await AddIdentityTokenAsync();
+		if (presentedRefreshToken is not null && await AddIdentityTokenAsync() is { } refusedRenewal)
+			return refusedRenewal;
 
 		if (issuesRefreshToken)
 		{
@@ -187,15 +188,15 @@ public class TokenRequestProcessor(
 			}
 		}
 
-		if (presentedRefreshToken is null)
-			await AddIdentityTokenAsync();
+		if (presentedRefreshToken is null && await AddIdentityTokenAsync() is { } refusal)
+			return refusal;
 
 		return response;
 
-		async Task AddIdentityTokenAsync()
+		async Task<OidcError?> AddIdentityTokenAsync()
 		{
 			if (!mayIssueDerivedTokens || !authContext.Scope.HasFlag(Scopes.OpenId))
-				return;
+				return null;
 
 			// The bindings exist only when the caller says it IS the push path. The mode could be read
 			// off clientInfo instead, and is not, so that this method does not have to know CIBA's
@@ -208,14 +209,25 @@ public class TokenRequestProcessor(
 				? new PushDeliveryBindings(authenticationRequestId, response.RefreshToken?.EncodedJwt)
 				: null;
 
-			response.IdToken = await identityTokenService.CreateIdentityTokenAsync(
-				request.AuthorizedGrant.AuthSession,
-				authContext,
-				clientInfo,
-				false,
-				null,
-				accessToken.EncodedJwt,
-				pushBindings);
+			try
+			{
+				response.IdToken = await identityTokenService.CreateIdentityTokenAsync(
+					request.AuthorizedGrant.AuthSession,
+					authContext,
+					clientInfo,
+					false,
+					null,
+					accessToken.EncodedJwt,
+					pushBindings);
+			}
+			catch (ClientEncryptionKeyNotFoundException exception)
+			{
+				// Not invalid_client (RFC 6749 section 5.2): the client is who it says, and the ID token it asked to have
+				// encrypted cannot be issued to it
+				return new OidcError(ErrorCodes.UnauthorizedClient, exception.Message);
+			}
+
+			return null;
 		}
 	}
 

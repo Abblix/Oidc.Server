@@ -101,14 +101,14 @@ public class ClientJwtFormatterTests
     }
 
     /// <summary>
-    /// Verifies that FormatAsync uses client encryption key when available.
-    /// Per RFC 7516, JWE encrypts a token for confidentiality when the client has published a key.
+    /// Verifies that FormatAsync uses the client's encryption key when the client registered its algorithm.
     /// Client keys are retrieved from IClientKeysProvider based on ClientInfo.
     /// </summary>
     [Fact]
     public async Task FormatAsync_WithClientEncryptionKey_ShouldEncryptToken()
     {
         // Arrange
+        _clientInfo.IdentityTokenEncryptedResponseAlgorithm = EncryptionAlgorithms.KeyManagement.RsaOaep;
         var token = new JsonWebToken
         {
             Header = { Algorithm = SigningAlgorithms.RS256, Type = JsonWebTokenTypes.LogoutToken },
@@ -208,13 +208,14 @@ public class ClientJwtFormatterTests
 
     /// <summary>
     /// The whole flow for a token this overload recognises: signed with the service key the header's algorithm
-    /// selects, then encrypted to the client's published key. Its neighbours each check one collaborator; this
+    /// selects, then encrypted to the client's published key under its registered algorithm. Its neighbours each check one collaborator; this
     /// one requires all three to have been asked, exactly once.
     /// </summary>
     [Fact]
     public async Task FormatAsync_ForLogoutToken_ShouldProduceSignedAndEncryptedJwt()
     {
         // Arrange
+        _clientInfo.IdentityTokenEncryptedResponseAlgorithm = EncryptionAlgorithms.KeyManagement.RsaOaep;
         var token = new JsonWebToken
         {
             Header = { Algorithm = SigningAlgorithms.RS256, Type = JsonWebTokenTypes.LogoutToken },

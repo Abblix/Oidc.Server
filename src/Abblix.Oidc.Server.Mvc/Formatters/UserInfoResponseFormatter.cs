@@ -51,17 +51,21 @@ public class UserInfoResponseFormatter(
     {
         return await response.MatchAsync(
             onSuccess: FormatSuccessAsync,
-            onFailure: error => Task.FromResult(
-                error.Format(
-                    StatusCodes.Status401Unauthorized,
-                    issuerProvider.GetIssuer(),
-                    DPoPAlgorithms.Allowed,
-                    advertiseBearer: true)));
+            onFailure: error => Task.FromResult(FormatError(error)));
     }
+
+    private ActionResult FormatError(OidcError error)
+        => error.Format(
+            StatusCodes.Status401Unauthorized,
+            issuerProvider.GetIssuer(),
+            DPoPAlgorithms.Allowed,
+            advertiseBearer: true);
 
     private async Task<ActionResult> FormatSuccessAsync(UserInfoFoundResponse found)
     {
-        if (found.ClientInfo.UserInfoSignedResponseAlgorithm == SigningAlgorithms.None)
+        // OpenID Connect Core 1.0 section 5.3.2: "The response MAY be encrypted without also being signed"
+        if (found.ClientInfo is
+            { UserInfoSignedResponseAlgorithm: SigningAlgorithms.None, UserInfoEncryptedResponseAlgorithm: null })
         {
             return new JsonResult(found.User);
         }
@@ -78,10 +82,18 @@ public class UserInfoResponseFormatter(
         };
 
         // A UserInfo response is encrypted with the client's userinfo_encrypted_response_* metadata.
-        var jwt = await clientJwtFormatter.FormatAsync(
-            token,
-            found.ClientInfo,
-            ClientJwtEncryption.ForUserInfo(found.ClientInfo, options.Value));
+        string jwt;
+        try
+        {
+            jwt = await clientJwtFormatter.FormatAsync(
+                token,
+                found.ClientInfo,
+                ClientJwtEncryption.ForUserInfo(found.ClientInfo, options.Value));
+        }
+        catch (ClientEncryptionKeyNotFoundException exception)
+        {
+            return FormatError(new OidcError(ErrorCodes.InvalidToken, exception.Message));
+        }
 
         return new ContentResult
         {
