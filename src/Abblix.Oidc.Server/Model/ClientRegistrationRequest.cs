@@ -21,6 +21,13 @@ namespace Abblix.Oidc.Server.Model;
 /// </summary>
 /// <remarks>
 /// See the OpenID Connect Registration specification at https://openid.net/specs/openid-connect-registration-1_0.html.
+/// <para>
+/// <see cref="ResponseTypes"/>, <see cref="GrantTypes"/>, <see cref="ApplicationType"/>,
+/// <see cref="TokenEndpointAuthMethod"/> and <see cref="PostLogoutRedirectUris"/> read their default back for an
+/// explicit JSON <c>null</c> too, which the deserializer assigns whatever the annotation says. At registration RFC 7591
+/// section 2 lets the server "reject any requested client metadata values by replacing requested values with suitable
+/// defaults"; at update RFC 7592 section 2.2 treats an omitted field as a null one.
+/// </para>
 /// </remarks>
 public record ClientRegistrationRequest
 {
@@ -62,7 +69,7 @@ public record ClientRegistrationRequest
     /// </remarks>
     [JsonPropertyName(Parameters.ResponseTypes)]
     [JsonConverter(typeof(ArrayConverter<string[], SpaceSeparatedValuesConverter>))]
-    public string[][] ResponseTypes { get; init; } = [[Common.Constants.ResponseTypes.Code]];
+    public string[][] ResponseTypes { get => field ??= [[Common.Constants.ResponseTypes.Code]]; init; }
 
     /// <summary>
     /// The <c>grant_types</c> the client will request at the token endpoint per RFC 7591 §2,
@@ -74,7 +81,7 @@ public record ClientRegistrationRequest
     /// union the server actually supports and advertises in its discovery document.
     /// </remarks>
     [JsonPropertyName(Parameters.GrantTypes)]
-    public string[] GrantTypes { get; init; } = [Common.Constants.GrantTypes.AuthorizationCode];
+    public string[] GrantTypes { get => field ??= [Common.Constants.GrantTypes.AuthorizationCode]; init; }
 
     /// <summary>
     /// The <c>application_type</c> declared at registration (OIDC Dynamic Client Registration §2),
@@ -82,7 +89,7 @@ public record ClientRegistrationRequest
     /// </summary>
     [JsonPropertyName(Parameters.ApplicationType)]
     [AllowedValues(ApplicationTypes.Web, ApplicationTypes.Native)]
-    public string ApplicationType { get; init; } = ApplicationTypes.Web;
+    public string ApplicationType { get => field ?? ApplicationTypes.Web; init; }
 
     /// <summary>
     /// The <c>contacts</c> array (RFC 7591 §2): email addresses of people responsible for this client,
@@ -592,7 +599,7 @@ public record ClientRegistrationRequest
     /// </summary>
     [JsonPropertyName(Parameters.PostLogoutRedirectUris)]
     [ElementsRequired]
-    public Uri[] PostLogoutRedirectUris { get; init; } = [];
+    public Uri[] PostLogoutRedirectUris { get => field ??= []; init; }
 
     /// <summary>
     /// The backchannel token delivery mode to be used by this client. This determines how tokens are delivered
