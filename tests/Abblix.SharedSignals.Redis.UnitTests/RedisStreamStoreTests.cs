@@ -376,6 +376,59 @@ public sealed class RedisStreamStoreTests(GarnetFixture garnet) : IClassFixture<
     }
 
     /// <summary>
+    /// A registration whose complex subjects carry the computed member an earlier build wrote names the same
+    /// subjects as one without it: the member is neither kept as an additional one nor written back.
+    /// </summary>
+    [Fact]
+    public async Task AStreamStoredWithTheComputedMember_ReadsBackWithTheSameSubjects()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = NewStore();
+        var streamId = Guid.NewGuid().ToString("N");
+        var field = $"{Uri.EscapeDataString(_receiver)}|{Uri.EscapeDataString(streamId)}";
+        var added = new ComplexSubject { User = new OpaqueSubject("user-1") };
+        var removed = new ComplexSubject { Device = new OpaqueSubject("device-1") };
+        var database = garnet.Connection.GetDatabase();
+        await database.HashSetAsync(HashKey, field, WithTheComputedMember(NewState(streamId) with
+        {
+            AddedSubjects = [new StreamSubject(added, true)],
+            RemovedSubjects = [removed],
+        }));
+
+        try
+        {
+            var read = await store.FindAsync(_receiver, streamId, ct);
+            Assert.NotNull(read);
+
+            var readAdded = Assert.IsType<ComplexSubject>(Assert.Single(read.AddedSubjects).Subject);
+            var readRemoved = Assert.IsType<ComplexSubject>(Assert.Single(read.RemovedSubjects));
+            Assert.Null(readAdded.AdditionalMembers);
+            Assert.Null(readRemoved.AdditionalMembers);
+            Assert.True(SubjectMatcher.Identical(added, readAdded));
+            Assert.True(SubjectMatcher.Identical(removed, readRemoved));
+            Assert.True(SubjectMatcher.Matches(readAdded, added));
+
+            Assert.True(await store.UpdateAsync(read, ct));
+            Assert.DoesNotContain(
+                nameof(ComplexSubject.HasMembers),
+                (await database.HashGetAsync(HashKey, field)).ToString(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            await store.DeleteAsync(_receiver, streamId, ct);
+        }
+    }
+
+    private static string WithTheComputedMember(StreamState state)
+    {
+        var document = JsonNode.Parse(WithoutVersion(state))!;
+        document["added_subjects"]![0]![nameof(StreamSubject.Subject)]![nameof(ComplexSubject.HasMembers)] = true;
+        document["removed_subjects"]![0]![nameof(ComplexSubject.HasMembers)] = true;
+        return document.ToJsonString();
+    }
+
+    /// <summary>
     /// The stored shape does not follow C# names. Both halves matter and both fail silently: an enum
     /// written as its ordinal turns reordering a vocabulary into a reinterpretation of every stored
     /// registration - a stream covering everyone comes back covering nobody - and a member written
