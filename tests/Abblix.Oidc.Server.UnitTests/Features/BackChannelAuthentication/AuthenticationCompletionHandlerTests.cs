@@ -891,6 +891,21 @@ public partial class AuthenticationCompletionHandlerTests
         VerifyPushErrorSent(ErrorCodes.AccessDenied);
     }
 
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushHandlerOverridingHowARequestIsPutAway_IsAskedWithoutAnEndpoint()
+    {
+        var request = CreateRequest(UserId, requested: null);
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+
+        var handler = new RecordingPushModeHandler(
+            Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
+            _notificationService.Object, _tokenRequestProcessor.Object, StubAuthorizationDetailsPolicy.Accepting);
+        await handler.CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn);
+
+        Assert.Equal([AuthReqId], handler.PutAway);
+        _notificationService.VerifyNoOtherCalls();
+    }
+
     private sealed class RecordingPushModeHandler(
         ILogger<PushModeCompletionHandler> logger,
         IBackChannelRequestStorage storage,

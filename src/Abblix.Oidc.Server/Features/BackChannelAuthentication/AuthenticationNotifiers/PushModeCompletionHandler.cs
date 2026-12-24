@@ -91,6 +91,10 @@ public partial class PushModeCompletionHandler(
     /// <summary>
     /// Takes the request and tells the client nothing.
     /// </summary>
+    /// <remarks>
+    /// The client is sent the error once this returns, so an override returns only when this call put the request away
+    /// and throws when somebody else had taken it, as the base does.
+    /// </remarks>
     protected override async Task RefuseAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,
