@@ -20,14 +20,14 @@ internal static class StreamSubjectCommands
 {
     /// <summary>
     /// Whether a subject is a Complex Subject naming no member, which SSF 1.0 Section 3.3 forbids and
-    /// which, added to a stream, would match every event on it.
+    /// which matches every other Complex Subject.
     /// </summary>
-    /// <param name="subject">The subject a receiver asked to add.</param>
-    public static bool NamesNothing(SubjectIdentifier subject) => subject is ComplexSubject { HasMembers: false };
+    /// <param name="subject">The subject a receiver asked to add or remove.</param>
+    private static bool NamesNothing(SubjectIdentifier subject) => subject is ComplexSubject { HasMembers: false };
 
     /// <summary>
-    /// The refusal of a subject that is absent or that, once stored, would fail every later change to the stream's
-    /// subjects; null for one the stream can keep.
+    /// The refusal of a subject that is absent, that names no member, or that, once stored, could fail later changes
+    /// to the stream's subjects; null for one the stream can keep.
     /// </summary>
     /// <param name="subject">The subject a receiver asked to add or remove.</param>
     public static ManagementResult<object>? RefusalOf(SubjectIdentifier? subject)
@@ -36,6 +36,15 @@ internal static class StreamSubjectCommands
         {
             return ManagementResult<object>.BadRequest(
                 "A request to add or remove a subject names one (SSF 1.0 Section 8.1.3).");
+        }
+
+        // An empty complex subject matches every other one, so one addition would subscribe a None-mode stream to all
+        // events with such a subject, and one removal would take them all from an All-mode stream.
+        if (NamesNothing(subject))
+        {
+            return ManagementResult<object>.BadRequest(
+                "A complex subject carries at least one member (SSF 1.0 Section 3.3); one with none "
+                + "would match every other complex subject.");
         }
 
         return CanCompare(subject)
