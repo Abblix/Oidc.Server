@@ -31,6 +31,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
 {
     private const string Alice = "e2e-alice";
     private const string Loa1 = "urn:example:loa1";
+    private const string Loa2 = "urn:example:loa2";
     private const string Loa3 = "urn:example:loa3";
     private const string LoginPath = "/login";
 
@@ -176,19 +177,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         var request = await RequestAsync(
             client, discovery, RequiringValue(Loa3), false, throughRequestUri: false, challenge);
 
-        var code = await AuthorizeAndExtractCodeAsync(client, discovery, request);
-        var tokens = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
-            [TokenRequest.Parameters.Code] = code,
-            [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [TokenRequest.Parameters.CodeVerifier] = verifier,
-            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
-        });
-
-        var idToken = tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>();
-        Assert.Equal(Loa3, DecodeJwtPayload(idToken)[IanaClaimTypes.Acr]!.GetValue<string>());
+        await AssertTokenStatesLevelAsync(client, discovery, request, verifier, Loa3);
     }
 
     // Section 5.5.1: a single value requires a level as much as a one-member values does.
@@ -271,6 +260,64 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         var request = await RequestAsync(
             client, discovery, RequiringLevels(Loa1, Loa3), false, throughRequestUri, challenge);
 
+        await AssertTokenStatesLevelAsync(client, discovery, request, verifier, Loa3);
+    }
+
+    // OpenID Connect Dynamic Client Registration 1.0 section 2: an essential acr overrides
+    // default_acr_values.
+    [Theory]
+    [InlineData(Loa1, true)]
+    [InlineData(Loa1, false)]
+    [InlineData(Loa3, false)]
+    public async Task A_level_the_session_holds_completes_whatever_the_client_registered_as_default(
+        string defaultLevel, bool throughRequestUri)
+    {
+        await using var host = CreateHost(out var sessions, defaultLevel);
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        sessions.SignedInAtLevel((Alice, Loa3));
+
+        var code = await AuthorizeAndExtractCodeAsync(
+            client, discovery, await RequestAsync(client, discovery, RequiringLevels(Loa3), false, throughRequestUri));
+
+        Assert.NotEmpty(code);
+    }
+
+    [Fact]
+    public async Task A_level_no_session_holds_is_unmet_whatever_the_client_registered_as_default()
+    {
+        await using var host = CreateHost(out var sessions, Loa2);
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        sessions.SignedInAtLevel((Alice, Loa1));
+
+        var error = await AuthorizeAndExtractErrorAsync(
+            client, discovery, await RequestAsync(client, discovery, RequiringLevels(Loa3), false, false));
+
+        Assert.Equal(ErrorCodes.UnmetAuthenticationRequirements, error);
+    }
+
+    // acr_values are the request's own, so they judge the sessions beside the essential acr.
+    [Fact]
+    public async Task A_level_the_session_holds_does_not_excuse_acr_values_naming_another()
+    {
+        await using var host = CreateHost(out var sessions);
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        sessions.SignedInAtLevel((Alice, Loa3));
+
+        var request = await RequestAsync(client, discovery, RequiringLevels(Loa3), false, throughRequestUri: false);
+        request[AuthorizationRequest.Parameters.AcrValues] = Loa1;
+
+        Assert.Equal(ErrorCodes.LoginRequired, await AuthorizeAndExtractErrorAsync(client, discovery, request));
+    }
+
+    private static async Task AssertTokenStatesLevelAsync(
+        HttpClient client, DiscoveryDocument discovery, Dictionary<string, string> request, string verifier, string level)
+    {
         var code = await AuthorizeAndExtractCodeAsync(client, discovery, request);
         var tokens = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
         {
@@ -283,7 +330,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         });
 
         var idToken = tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>();
-        Assert.Equal(Loa3, DecodeJwtPayload(idToken)[IanaClaimTypes.Acr]!.GetValue<string>());
+        Assert.Equal(level, DecodeJwtPayload(idToken)[IanaClaimTypes.Acr]!.GetValue<string>());
     }
 
     private static string RequiringLevels(params string[] levels) =>
@@ -370,14 +417,20 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
                ?? throw new InvalidOperationException("/authorize redirected without a Location header");
     }
 
-    private WebApplicationFactory<Program> CreateHost(out MutableAuthSessionService sessions)
+    private WebApplicationFactory<Program> CreateHost(
+        out MutableAuthSessionService sessions, string? defaultLevel = null)
     {
         var stub = new MutableAuthSessionService(TimeProvider.System);
         sessions = stub;
 
         return Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
-                services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(stub))));
+            {
+                services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(stub));
+                if (defaultLevel is not null)
+                    services.PostConfigure<TestTenantSettings>(tenant => tenant.Clients =
+                        [.. tenant.Clients.Select(client => client with { DefaultAcrValues = [defaultLevel] })]);
+            }));
     }
 
     private static HttpClient CreateClientFor(WebApplicationFactory<Program> host)
