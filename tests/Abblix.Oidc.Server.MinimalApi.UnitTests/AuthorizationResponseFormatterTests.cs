@@ -79,6 +79,18 @@ public class AuthorizationResponseFormatterTests
     }
 
     [Fact]
+    public async Task WithoutAnAccountSelectionPage_TheChoiceGoesToTheIssuersSignInPage()
+    {
+        var formatter = Formatter(PagesOf(IssuerPages, accountSelection: false));
+
+        var sent = await HttpResultRunner.RunAsync(
+            await formatter.FormatResponseAsync(Request, new AccountSelectionRequired(Request, [])));
+
+        Assert.Equal(StatusCodes.Status303SeeOther, sent.StatusCode);
+        Assert.StartsWith(IssuerPages + "login?", sent.Headers.Location.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task TheSessionManagementCookie_IsAskedForAsTheSessionIsKept()
     {
         var persistence = SessionPersistence.Until(DateTimeOffset.FromUnixTimeSeconds(1_900_000_000));
@@ -115,11 +127,11 @@ public class AuthorizationResponseFormatterTests
             new HttpContextAccessor());
     }
 
-    private static TenantDefinition PagesOf(string baseAddress, bool registration = true) => new()
+    private static TenantDefinition PagesOf(string baseAddress, bool registration = true, bool accountSelection = true) => new()
     {
         Id = "main",
         Issuer = new Uri("https://auth.example.com"),
-        AccountSelectionUri = new Uri(baseAddress + "account-selection"),
+        AccountSelectionUri = accountSelection ? new Uri(baseAddress + "account-selection") : null,
         ConsentUri = new Uri(baseAddress + "consent"),
         InteractionUri = new Uri(baseAddress + "interaction"),
         LoginUri = new Uri(baseAddress + "login"),
