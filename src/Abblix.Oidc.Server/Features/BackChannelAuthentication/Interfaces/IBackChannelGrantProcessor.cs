@@ -32,6 +32,10 @@ public interface IBackChannelGrantProcessor
     /// Validates whether the client is allowed to retrieve tokens via the token endpoint for this delivery mode,
     /// and performs any mode-specific post-retrieval actions (e.g., removing from storage).
     /// </summary>
+    /// <remarks>
+    /// Called once tokens have been issued from <paramref name="request"/> and before they are handed over. The grant
+    /// returned is the one stored, unchanged: a different one refuses the token request.
+    /// </remarks>
     /// <param name="authenticationRequestId">The authentication request identifier.</param>
     /// <param name="request">The authenticated CIBA request from storage.</param>
     /// <returns>

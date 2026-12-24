@@ -64,6 +64,20 @@ public record ClientInfo(string ClientId)
     };
 
     /// <summary>
+    /// Whether an update to <paramref name="tokenEndpointAuthMethod"/> makes this client, which authenticates now,
+    /// public.
+    /// </summary>
+    /// <param name="tokenEndpointAuthMethod">The token endpoint authentication method the update states.</param>
+    internal bool BecomesPublicWith(string tokenEndpointAuthMethod)
+        => (ClientType, ClientTypeOf(tokenEndpointAuthMethod)) switch
+        {
+            (ClientType.Confidential, ClientType.Public) => true,
+            (ClientType.Public, ClientType.Public) or (_, ClientType.Confidential) => false,
+            var clientTypes => throw new InvalidOperationException(
+                $"Unexpected {nameof(ClientType)}: {clientTypes}"),
+        };
+
+    /// <summary>
     /// A collection of secrets associated with the client, used for authenticating the client to the authorization server.
     /// Multiple secrets can be provided for added security.
     /// </summary>
@@ -90,6 +104,7 @@ public record ClientInfo(string ClientId)
     /// <summary>
     /// Indicates if the client is allowed to use the "plain" method for PKCE.
     /// It is recommended to use stronger methods like "S256" for enhanced security.
+    /// An update that makes the client public (RFC 7592) sets it back to the default.
     /// </summary>
     public bool PlainPkceAllowed { get; set; } = false;
 
@@ -323,6 +338,7 @@ public record ClientInfo(string ClientId)
     /// to <c>true</c> to opt out of the default check. The opt-out also covers a subject_token whose
     /// origin cannot be determined at all, which is otherwise refused: a client trusted to present
     /// tokens issued to others is equally trusted to present one whose issuer cannot be read.
+    /// An update that makes the client public (RFC 7592) sets it back to the default.
     /// </summary>
     public bool AllowCrossClientSubjectTokenExchange { get; set; } = false;
 

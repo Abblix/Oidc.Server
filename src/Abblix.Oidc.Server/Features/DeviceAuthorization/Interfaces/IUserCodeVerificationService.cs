@@ -32,9 +32,11 @@ public interface IUserCodeVerificationService
     /// <param name="userCode">The user-entered verification code.</param>
     /// <param name="authorizedGrant">The authorized grant containing the user's authentication session and
     /// context. Its <c>authorization_details</c> are what the device is granted: the library adds none, and
-    /// refuses an approval carrying a type the request never asked for. Its scopes and resources are a
-    /// starting point rather than the final word - the token endpoint narrows them against the token
-    /// request (RFC 8707 section 2.2) and adds the certificate and proof-key confirmations.</param>
+    /// refuses an approval carrying a type the request never asked for. Its scopes are what the device is
+    /// granted: a token request redeeming a device code defines no scope (RFC 8628 section 3.4), so one it names
+    /// is ignored. Its resources are a starting point rather than the final word - the token endpoint narrows them
+    /// against the token request (RFC 8707 section 2.2), refusing one that names a resource not among them, and
+    /// adds the certificate and proof-key confirmations.</param>
     /// <returns>
     /// True when this call is the one that recorded the approval. False otherwise, and otherwise is
     /// wider than a bad code: the stored record is re-read and must still be pending, so a denial or

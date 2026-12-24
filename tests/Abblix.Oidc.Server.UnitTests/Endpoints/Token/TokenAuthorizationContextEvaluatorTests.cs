@@ -9,6 +9,7 @@
 using System;
 using System.Buffers.Text;
 using System.Globalization;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Abblix.Oidc.Server.Common;
@@ -147,6 +148,32 @@ public class TokenAuthorizationContextEvaluatorTests
         var result = Evaluator.EvaluateAuthorizationContext(request);
 
         Assert.Equal([a], result.Resources!);
+    }
+
+    /// <summary>
+    /// The scopes the request was accepted with narrow the grant's, whatever the client named beside them; a request
+    /// accepted with none keeps them all.
+    /// </summary>
+    [Theory]
+    [InlineData("openid orders.read", "openid orders.read")]
+    [InlineData("orders.read", "orders.read")]
+    [InlineData("", "openid profile orders.read")]
+    public void AcceptedScope_NarrowsTheGrantByName(string accepted, string expected)
+    {
+        var fixedTime = DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture);
+        var grant = new AuthorizedGrant(
+            new AuthSession("user-123", "session-456", fixedTime, "local"),
+            new AuthorizationContext("test-client", ["openid", "profile", "orders.read"], null));
+        var request = new ValidTokenRequest(
+            new TokenRequest { GrantType = GrantTypes.RefreshToken, Scope = ["openid", "profile", "orders.read"] },
+            grant,
+            new ClientInfo("test-client"),
+            [.. accepted.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(scope => new ScopeDefinition(scope))],
+            []);
+
+        var result = Evaluator.EvaluateAuthorizationContext(request);
+
+        Assert.Equal(expected.Split(' '), result.Scope);
     }
 
     private static ValidTokenRequest CreateResourceRequest(Uri[]? grantResources, Uri[] requestedResources)

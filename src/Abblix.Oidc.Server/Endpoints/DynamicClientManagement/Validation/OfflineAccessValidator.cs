@@ -20,7 +20,8 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 /// </summary>
 /// <remarks>
 /// A client the host already gave more than it grants new clients keeps it through an update stating it, as RFC 7592
-/// section 2.2 has a client send back the metadata it was returned, while one it did not cannot raise itself.
+/// section 2.2 has a client send back the metadata it was returned, while one it did not cannot raise itself. An
+/// update that makes such a client public is judged as a registration is.
 /// </remarks>
 /// <param name="options">The server's settings, whose <see cref="NewClientOptions.OfflineAccessAllowed"/> is the offline
 /// access the host grants new clients, read at each request.</param>
@@ -28,7 +29,8 @@ public class OfflineAccessValidator(IOptionsMonitor<OidcOptions> options) : ICli
 {
     /// <summary>
     /// Returns an <c>invalid_client_metadata</c> error when the client asks for offline access the host does not grant
-    /// new clients and has not given it; <c>null</c> otherwise, a request stating none included.
+    /// new clients and the client may not keep as one that already has it; <c>null</c> otherwise, a request stating
+    /// none included.
     /// </summary>
     public Task<OidcError?> ValidateAsync(ClientRegistrationValidationContext context)
         => Task.FromResult(Validate(context));
@@ -46,7 +48,8 @@ public class OfflineAccessValidator(IOptionsMonitor<OidcOptions> options) : ICli
     }
 
     /// <summary>
-    /// Whether the request updates a client the host has already given offline access.
+    /// Whether the request updates a client the host has already given offline access, and leaves it one that
+    /// authenticates if it does now.
     /// </summary>
     private static bool AlreadyHas(ClientRegistrationValidationContext context)
     {
@@ -58,7 +61,8 @@ public class OfflineAccessValidator(IOptionsMonitor<OidcOptions> options) : ICli
             case DynamicClientOperation.Update:
                 var stored = context.StoredClient ?? throw new InvalidOperationException(
                     $"An update is judged without the {nameof(context.StoredClient)} it replaces");
-                return stored.OfflineAccessAllowed == true;
+                return stored.OfflineAccessAllowed == true &&
+                       !stored.BecomesPublicWith(context.Request.TokenEndpointAuthMethod);
 
             default:
                 throw new InvalidOperationException($"Unsupported dynamic client operation: {context.Operation}");

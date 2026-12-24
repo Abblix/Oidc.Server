@@ -166,6 +166,21 @@ public class RequestObjectFetchAdapterTests
     }
 
     /// <summary>
+    /// RFC 9101 section 5 makes client_id REQUIRED beside the object, hence invalid_request before the object is read.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task FetchAsync_ARequestObjectWithoutAnOuterClientId_IsRefusedUnread(string? clientId)
+    {
+        var result = await _adapter.FetchAsync(CreateRequest(clientId: clientId));
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        _requestObjectFetcher.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
     /// The object is read for the client the request names, found first; an unknown one is refused and nothing is read.
     /// </summary>
     [Theory]

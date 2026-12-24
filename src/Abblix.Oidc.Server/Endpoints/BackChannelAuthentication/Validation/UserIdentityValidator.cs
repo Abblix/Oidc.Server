@@ -72,6 +72,15 @@ public class UserIdentityValidator(
 
             if (loginHintTokenResult.TryGetSuccess(out var validJwt))
             {
+                // CIBA Core 1.0 section 7.1 leaves the login_hint_token format to the deployment, so the type is
+                // judged by refusing the other kinds this server names (RFC 8725 section 3.11)
+                if (!JwtTypes.IsPermitted(validJwt.Token.Header.Type))
+                {
+                    return new OidcError(
+                        ErrorCodes.InvalidRequest,
+                        $"A token of type '{validJwt.Token.Header.Type}' cannot be used as a login_hint_token.");
+                }
+
                 // The token was issued for another client
                 if (validJwt.Client.ClientId != context.ClientInfo.ClientId)
                 {

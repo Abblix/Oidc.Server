@@ -38,7 +38,7 @@ public class LoggedRequestValueTests
     [InlineData("SoftwareStatementValidator", "LogIssuerNotTrusted", "Issuer")]
     [InlineData("SubjectTypeValidator", "LogSectorIdentifierMissingUris", "MissingUris")]
     [InlineData("BackChannelAuthenticationGrantHandler", "LogGrantedAuthorizationDetailsRefused", "Reason")]
-    [InlineData("DeviceCodeGrantHandler", "LogGrantedAuthorizationDetailsRefused", "Reason")]
+    [InlineData("DeviceGrantRedeemer", "LogGrantedAuthorizationDetailsRefused", "Reason")]
     [InlineData("PushModeCompletionHandler", "LogGrantedAuthorizationDetailsRefused", "Reason")]
     [InlineData("DPoPUserInfoValidator", "LogSchemeBindingMismatch", "presentedScheme")]
     [InlineData("ClientSecretJwtAuthenticator", "LogAudienceValidationFailed", "Audiences")]

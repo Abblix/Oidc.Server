@@ -45,7 +45,9 @@ public record NewClientOptions
     /// A client may ask for less, never for more. It governs new registrations and any value an RFC 7592 update
     /// raises, and an update omitting the member takes it, since an update builds the client anew. A client already
     /// stored keeps what it was given, and an update restating that value keeps it, so turning this setting off takes
-    /// nothing from a client registered before: the host changes such clients in its client store.
+    /// nothing from a client registered before: the host changes such clients in its client store. An update that makes
+    /// a client that authenticates public is the exception: a value it states is held to this setting, as at
+    /// registration.
     /// </remarks>
     public bool OfflineAccessAllowed { get; set; } = true;
 

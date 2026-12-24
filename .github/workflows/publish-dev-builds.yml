@@ -60,15 +60,12 @@ jobs:
   pack-and-publish:
     name: Pack and publish dev build
     runs-on: ubuntu-latest
-    # Sized from the worst observation plus 20%, rounded up. Completed runs took 269s and 284s
-    # (build ~105s, test ~130s, the rest under 30s together), and two more were cut off at 306s and
-    # 316s, which are lower bounds on what they would have taken - so 316s is the figure to size
-    # from, not the fastest run. The earlier ceiling of 5 minutes was set from a measurement with no
-    # headroom, and the job silently outgrew it, leaving the feed without those commits' packages.
+    # Sized from the worst observation plus 20%, rounded up, with a minute for the suite to grow. Completed
+    # runs took from 271s to 411s, and one was cut off at 428s while it pushed the packages.
     # Worth knowing when it happens again: a job timeout is reported as "cancelled" with the same
     # wording as a manual stop, so the only thing identifying it is the duration landing exactly on
     # the ceiling.
-    timeout-minutes: 7
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
@@ -113,7 +110,8 @@ jobs:
         # tested, and no other workflow tests develop itself.
         run: dotnet test --no-build -c Release --verbosity normal
 
-        timeout-minutes: 5
+        # Above the 3-minute step baseline: the whole suite runs here, and has taken up to 254s
+        timeout-minutes: 7
       - name: Pack
         # The earlier Build step left everything up to date, so pack's build is an incremental no-op.
         # GeneratePackageOnBuild=false stops the on-build pack double-running.

@@ -29,6 +29,14 @@ public record AuthorizedGrant(AuthSession AuthSession, AuthorizationContext Cont
     public TokenInfo[]? IssuedTokens { get; init; }
 
     /// <summary>
+    /// What this grant is redeemed with only once - the device code or the backchannel authentication request it was
+    /// read from - spent once the request is answered with tokens, or <c>null</c> where the grant has nothing of the
+    /// kind, or spends it otherwise. A handler that wraps another passes it on by returning the grant it was handed, or
+    /// a copy made with <c>with</c>.
+    /// </summary>
+    internal ISingleUseRedemption? Redemption { get; init; }
+
+    /// <summary>
     /// The refresh token family founded from this grant, or <c>null</c> where none was. On a stored authorization code
     /// grant it is written back with <see cref="IssuedTokens"/> after the first redemption, so a reuse of the code
     /// revokes the family (RFC 6749 section 4.1.2).

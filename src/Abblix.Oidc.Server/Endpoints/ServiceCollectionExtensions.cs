@@ -154,9 +154,7 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable([
             ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, PushedRequestFetcher>(),
             ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, RequestUriFetcher>(),
-            ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, Authorization.RequestFetching.RequestObjectFetchAdapter>(),
-            // After the request object is read: only then is the client known when the object alone names it.
-            ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, PushedRequestRequirementFetcher>()
+            ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, Authorization.RequestFetching.RequestObjectFetchAdapter>()
         ]);
 
         // Compose the individual fetchers into a composite fetcher
@@ -259,6 +257,7 @@ public static class ServiceCollectionExtensions
          services.TryAddSingleton<GrantRevocation>();
          services.TryAddScoped<ITokenRequestProcessor, TokenRequestProcessor>();
          services.Decorate<ITokenRequestProcessor, AuthorizationCodeReusePreventingDecorator>();
+         services.Decorate<ITokenRequestProcessor, SingleUseRedemptionDecorator>();
 
          return services;
     }
@@ -276,17 +275,26 @@ public static class ServiceCollectionExtensions
         // Order is load-bearing:
         // - ClientValidator must precede DPoPTokenEndpointValidator because the latter reads
         //   ClientInfo.RequireDPoP to decide whether DPoP is mandatory or opportunistic.
-        // - ClientValidator must also precede ScopeValidator: ScopeValidator enforces the client's
-        //   registered scope set and therefore reads ClientInfo, which ClientValidator populates.
+        // - ClientValidator must also precede the scope validators: they enforce the client's registered scope
+        //   set and therefore read ClientInfo, which ClientValidator populates.
         // - AuthorizationGrantValidator must precede RevokedSessionValidator, which reads the AuthSession
-        //   the former resolves. It also has to stay in validation rather than move into the processor:
-        //   the authorization code is spent by a decorator around the processor, so a refusal there would
-        //   burn a code the request never earned.
+        //   the former resolves.
+        // - ScopeValidator judges a grant the request itself authorizes before AuthorizationGrantValidator builds it,
+        //   so a refusal spends nothing its handler consumes, a JWT bearer assertion's jti included.
+        // - GrantNarrowingValidator and GrantedScopeValidator read the grant the token is built from, so they follow
+        //   AuthorizationGrantValidator. GrantNarrowingValidator comes first, so a resource outside the grant is
+        //   refused as not granted before a scope only that resource declares is judged unavailable.
+        // - Nothing here spends an authorization code, a device code or a backchannel authentication request: they
+        //   are spent by the decorators around the processor once it has issued tokens
+        //   (AuthorizationCodeReusePreventingDecorator, SingleUseRedemptionDecorator), so a refusal of any validator
+        //   here, or of the processor, leaves them for the corrected request.
         services.TryAddEnumerable([
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.ResourceValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.ClientValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.ScopeValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, AuthorizationGrantValidator>(),
+            ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.GrantNarrowingValidator>(),
+            ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.GrantedScopeValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.RevokedSessionValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, DPoPTokenEndpointValidator>()
         ]);
@@ -768,8 +776,8 @@ public static class ServiceCollectionExtensions
 
     /// <summary>
     /// Configures and registers a composite of device authorization context validators into the
-    /// service collection. Validators run in sequence to verify the client, the requested scopes,
-    /// and the requested resources before a device authorization request (RFC 8628) is accepted.
+    /// service collection. Validators run in sequence to verify the client, the requested resources,
+    /// and the requested scopes before a device authorization request (RFC 8628) is accepted.
     /// </summary>
     /// <param name="services">The service collection to which the device authorization context validators will be added.</param>
     /// <returns>The modified service collection with the registered device authorization context validators.</returns>
@@ -777,8 +785,9 @@ public static class ServiceCollectionExtensions
     {
         services.TryAddEnumerable([
             ServiceDescriptor.Singleton<IDeviceAuthorizationContextValidator, DeviceAuthorization.Validation.ClientValidator>(),
-            ServiceDescriptor.Singleton<IDeviceAuthorizationContextValidator, DeviceAuthorization.Validation.ScopeValidator>(),
+            // The resources go first: a scope only a resource declares is judged against the resources requested
             ServiceDescriptor.Singleton<IDeviceAuthorizationContextValidator, DeviceAuthorization.Validation.ResourceValidator>(),
+            ServiceDescriptor.Singleton<IDeviceAuthorizationContextValidator, DeviceAuthorization.Validation.ScopeValidator>(),
             // RFC 9396 §3 authorization_details on device authorization requests.
             ServiceDescriptor.Singleton<IDeviceAuthorizationContextValidator, DeviceAuthorizationDetailsValidator>(),
         ]);

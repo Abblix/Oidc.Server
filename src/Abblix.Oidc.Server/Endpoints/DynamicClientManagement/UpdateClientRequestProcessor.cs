@@ -63,6 +63,7 @@ public class UpdateClientRequestProcessor(
     {
         var model = request.RegistrationRequest;
         var existingClient = request.ClientInfo;
+        var hostSettings = HostSettingsKept(existingClient, model);
 
         // Create updated client info, preserving immutable fields
         var updatedClient = new ClientInfo(existingClient.ClientId)
@@ -136,10 +137,10 @@ public class UpdateClientRequestProcessor(
             SoftwareVersion = model.SoftwareVersion,
 
             // RFC 7592 section 2.2 replaces the client metadata; what the host set on the client and no registration
-            // metadata carries stays as it was, the security profile the client is held to among it
+            // metadata carries stays as it was, the security profile included, save what HostSettingsKept changes
             Trust = existingClient.Trust,
             SecurityProfile = existingClient.SecurityProfile,
-            PlainPkceAllowed = existingClient.PlainPkceAllowed,
+            PlainPkceAllowed = hostSettings.PlainPkceAllowed,
             AuthorizationCodeExpiresIn = existingClient.AuthorizationCodeExpiresIn,
             AccessTokenExpiresIn = existingClient.AccessTokenExpiresIn,
             RefreshToken = existingClient.RefreshToken,
@@ -149,7 +150,7 @@ public class UpdateClientRequestProcessor(
             ForceUserClaimsInIdentityToken = existingClient.ForceUserClaimsInIdentityToken,
             ForceAuthorizationDetailsInIdentityToken = existingClient.ForceAuthorizationDetailsInIdentityToken,
             ResourceLocations = existingClient.ResourceLocations,
-            AllowCrossClientSubjectTokenExchange = existingClient.AllowCrossClientSubjectTokenExchange,
+            AllowCrossClientSubjectTokenExchange = hostSettings.AllowCrossClientSubjectTokenExchange,
             AllowCrossClientIntrospection = existingClient.AllowCrossClientIntrospection,
             ClientAssertionAudiences = existingClient.ClientAssertionAudiences,
             ParseLoginHintTokenAsJwt = existingClient.ParseLoginHintTokenAsJwt,
@@ -255,5 +256,24 @@ public class UpdateClientRequestProcessor(
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// What the host set on <paramref name="existing"/>, as the client keeps it through <paramref name="update"/>: one
+    /// that becomes public holds <see cref="ClientInfo.PlainPkceAllowed"/> and
+    /// <see cref="ClientInfo.AllowCrossClientSubjectTokenExchange"/> as a newly registered client does, since the host
+    /// set them on a client that authenticates.
+    /// </summary>
+    private static ClientInfo HostSettingsKept(ClientInfo existing, ClientRegistrationRequest update)
+    {
+        if (!existing.BecomesPublicWith(update.TokenEndpointAuthMethod))
+            return existing;
+
+        var newlyRegistered = new ClientInfo(existing.ClientId);
+        return existing with
+        {
+            PlainPkceAllowed = newlyRegistered.PlainPkceAllowed,
+            AllowCrossClientSubjectTokenExchange = newlyRegistered.AllowCrossClientSubjectTokenExchange,
+        };
     }
 }

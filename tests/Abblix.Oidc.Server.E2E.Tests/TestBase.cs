@@ -11,6 +11,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.Model;
@@ -202,6 +203,51 @@ public abstract class TestBase(TestFactory factory)
     /// </summary>
     protected static Task<JsonObject> ObtainResourceGrantTokensAsync(HttpClient client, DiscoveryDocument discovery)
         => ObtainConfidentialOfflineTokensAsync(client, discovery, resource: TestConstants.ApiResource);
+
+    /// <summary>
+    /// The token request parameters naming <paramref name="scope"/>, and the test resource too when
+    /// <paramref name="namesResource"/>.
+    /// </summary>
+    protected static KeyValuePair<string, string>[] ScopeNaming(string[] scope, bool namesResource) =>
+    [
+        new(TokenRequest.Parameters.Scope, string.Join(' ', scope)),
+        .. namesResource
+            ? [new KeyValuePair<string, string>(TokenRequest.Parameters.Resource, TestConstants.ApiResource)]
+            : Array.Empty<KeyValuePair<string, string>>(),
+    ];
+
+    /// <summary>Asserts that a token request was answered with tokens, and returns the response.</summary>
+    protected static async Task<JsonObject> AssertAnsweredAsync(HttpResponseMessage response)
+    {
+        var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var body = JsonNode.Parse(raw)!.AsObject();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"expected 200, got {(int)response.StatusCode}: {body}");
+        return body;
+    }
+
+    /// <summary>
+    /// Asserts that a token response states <paramref name="expected"/> as its scope and that its access token carries
+    /// exactly that scope, in any order.
+    /// </summary>
+    protected static void AssertIssuedScope(string[] expected, JsonObject tokens)
+    {
+        var stated = tokens[TokenRequest.Parameters.Scope]?.GetValue<string>().Split(' ') ?? [];
+        var payload = DecodeJwtPayload(tokens[ResponseParameters.AccessToken]!.GetValue<string>());
+        var carried = payload[IanaClaimTypes.Scope]?.GetValue<string>().Split(' ') ?? [];
+
+        Assert.Equal(expected.Order(StringComparer.Ordinal), stated.Order(StringComparer.Ordinal));
+        Assert.Equal(expected.Order(StringComparer.Ordinal), carried.Order(StringComparer.Ordinal));
+    }
+
+    // RFC 7519 section 4.1.3: aud is serialized as a single string when there is one value, or an array
+    // when there are several. Normalize both shapes to a flat list for assertion.
+    protected static string[] ExtractAudiences(JsonObject payload) =>
+        payload[JwtClaimTypes.Audience] switch
+        {
+            JsonArray array => array.Select(node => node!.GetValue<string>()).ToArray(),
+            JsonValue value => [value.GetValue<string>()],
+            _ => [],
+        };
 
     protected static JsonObject DecodeJwtPayload(string jwt)
     {

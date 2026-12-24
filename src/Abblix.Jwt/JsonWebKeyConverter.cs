@@ -120,8 +120,8 @@ public class JsonWebKeyConverter : JsonConverter<JsonWebKey>
     {
         var serializerOptions = CreateOptionsForDerivedType(options);
 
-        // Serialize the concrete type, which will include the KeyType property
-        var element = JsonSerializer.SerializeToElement(value, value.GetType(), serializerOptions);
-        element.WriteTo(writer);
+        // Serialize the concrete type, which will include the KeyType property. Straight into the caller's writer, as
+        // a JsonElement would re-escape every string on the way out, the plus signs in the base64 of 'x5c' included.
+        JsonSerializer.Serialize(writer, value, value.GetType(), serializerOptions);
     }
 }

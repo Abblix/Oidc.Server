@@ -27,10 +27,13 @@ namespace Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
 /// The storage system used to retrieve pushed authorization request objects.</param>
 /// <param name="clientInfoProvider">
 /// Resolves the requesting client's registration to enforce the per-client PAR requirement.</param>
+/// <param name="consumedRequestUris">The flows that ended, whose remaining pages are refused. None are when not
+/// given.</param>
 public class PushedRequestFetcher(
     IOptionsSnapshot<OidcOptions> options,
     IAuthorizationRequestStorage authorizationRequestStorage,
-    IClientInfoProvider clientInfoProvider) : IAuthorizationRequestFetcher
+    IClientInfoProvider clientInfoProvider,
+    IConsumedRequestUriRegistry? consumedRequestUris = null) : IAuthorizationRequestFetcher
 {
     /// <summary>
     /// Asynchronously retrieves the pushed authorization request object associated with the specified URN.
@@ -55,9 +58,18 @@ public class PushedRequestFetcher(
         if (request is { RequestUri: { } requestUrn } &&
             requestUrn.OriginalString.StartsWith(RequestUrn.Prefix))
         {
-            // Not consumed here, or a refresh mid-flow would fail. The decorator consumes this URN, and no other of the same
-            // flow, once it is answered with a code or token or the request comes back stamped for a page.
+            // Not consumed here (RFC 9126 section 7.3 one-time use), or a refresh or back button mid-flow would fail: the
+            // cache TTL and the single-use decorator enforce it.
             var requestObject = await authorizationRequestStorage.TryGetAsync(requestUrn, shouldRemove: false);
+
+            // A page of a flow that already ended with a code, as a refresh of the page made
+            if (consumedRequestUris is not null &&
+                requestObject?.OriginRequestUri is { } originRequestUri &&
+                await consumedRequestUris.IsConsumedAsync(originRequestUri))
+            {
+                return ErrorFactory.InvalidRequestUri($"The request by {requestUrn} has already been used");
+            }
+
             return requestObject switch
             {
                 null => ErrorFactory.InvalidRequestUri($"Can't find a request by {requestUrn}"),
@@ -69,8 +81,13 @@ public class PushedRequestFetcher(
 
                 // Carry the URN forward on a dedicated, non-wire field - not RequestUri, whose https
                 // validation a urn: value would fail in the next fetcher - so the validator can surface it
-                // on ValidAuthorizationRequest and the single-use decorator can consume it.
-                _ => requestObject with { PushedRequestUri = requestUrn },
+                // on ValidAuthorizationRequest and the single-use decorator can consume it. The first one is kept
+                // across stored pages, so it is consumed with the code too.
+                _ => requestObject with
+                {
+                    PushedRequestUri = requestUrn,
+                    OriginRequestUri = requestObject.OriginRequestUri ?? requestUrn,
+                },
             };
         }
 
@@ -82,41 +99,40 @@ public class PushedRequestFetcher(
             return ErrorFactory.InvalidRequest("The Pushed Authorization Request (PAR) is required");
         }
 
-        if (await WhyRefusedAsync(request, clientInfoProvider, options.Value) is { } refusal)
-            return refusal;
+        if (await ClientRequiresPushedRequestsAsync(request.ClientId))
+        {
+            return ErrorFactory.InvalidRequest(
+                "The client is required to use Pushed Authorization Requests (PAR)");
+        }
 
         // If no URN is provided and PAR is not required, return the original request
         return request;
     }
 
     /// <summary>
-    /// The refusal of a request that was not pushed although the client it names has to push, or null.
+    /// Whether the client is required to start its authorization flows by a pushed request.
     /// </summary>
     /// <remarks>
     /// RFC 9126 section 6: the per-client require_pushed_authorization_requests metadata makes PAR the
     /// only way for this client to start an authorization flow, independent of the server-wide
     /// flag. A code-only/high-assurance profile (FAPI 2.0) imposes the same requirement on the
     /// client even when neither the server-wide flag nor the per-client metadata is set - the
-    /// profile tightens and the granular toggle cannot weaken it. Enforced by fetchers (not in the shared
-    /// context-validator pipeline) because they participate only in the authorization
+    /// profile tightens and the granular toggle cannot weaken it. Enforced here (not in the shared
+    /// context-validator pipeline) because this fetcher participates only in the authorization
     /// endpoint's chain - the PAR endpoint itself runs a different fetcher set and must not trip
     /// over the requirement it is there to satisfy.
     /// </remarks>
-    internal static async Task<AuthorizationRequestValidationError?> WhyRefusedAsync(
-        AuthorizationRequest request,
-        IClientInfoProvider clientInfoProvider,
-        OidcOptions options)
+    private async Task<bool> ClientRequiresPushedRequestsAsync(string? clientId)
     {
-        if (request.ClientId is { } clientId &&
-            await clientInfoProvider.TryFindClientAsync(clientId) is { } clientInfo &&
-            (clientInfo.RequirePushedAuthorizationRequests ||
-             SecurityProfileRequirements.For(clientInfo, options.DefaultSecurityProfile)
-                 .RequirePushedAuthorizationRequests))
-        {
-            return ErrorFactory.InvalidRequest(
-                "The client is required to use Pushed Authorization Requests (PAR)");
-        }
+        if (clientId is null)
+            return false;
 
-        return null;
+        var clientInfo = await clientInfoProvider.TryFindClientAsync(clientId);
+        if (clientInfo is null)
+            return false;
+
+        return clientInfo.RequirePushedAuthorizationRequests ||
+               SecurityProfileRequirements.For(clientInfo, options.Value.DefaultSecurityProfile)
+                   .RequirePushedAuthorizationRequests;
     }
 }

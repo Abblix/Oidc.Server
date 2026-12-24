@@ -169,8 +169,8 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
     }
 
     /// <summary>
-    /// A refresh token of a grant for a named resource carries that resource as its audience, and redeeming it
-    /// issues an access token for the same resource, as RFC 8707 section 2.2 shows a refresh token being used.
+    /// Redeeming a refresh token of a grant for a named resource issues an access token for the same resource, as
+    /// RFC 8707 section 2.2 shows a refresh token being used.
     /// </summary>
     [Fact]
     public async Task A_refresh_token_of_a_grant_for_a_resource_is_redeemed()
@@ -437,14 +437,4 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
             AllowAutoRedirect = false,
             BaseAddress = TestServerAddress.BaseAddress,
         });
-
-    // RFC 7519 §4.1.3: aud is serialized as a single string when there is one value, or an array
-    // when there are several. Normalize both shapes to a flat list for assertion.
-    private static string[] ExtractAudiences(JsonObject payload) =>
-        payload[JwtClaimTypes.Audience] switch
-        {
-            JsonArray array => array.Select(node => node!.GetValue<string>()).ToArray(),
-            JsonValue value => [value.GetValue<string>()],
-            _ => [],
-        };
 }

@@ -68,11 +68,13 @@ public partial class RequestUriFetcher(
                 ErrorCodes.InvalidRequestUri, "The request URI must be an https URI");
         }
 
+        // RFC 9101 section 5: client_id is REQUIRED beside request_uri, so its absence is a malformed request
         var clientId = request.ClientId;
         if (clientId is null)
         {
             return AuthorizationErrorFactory.ValidationError(
-                ErrorCodes.UnauthorizedClient, "The client id is required");
+                ErrorCodes.InvalidRequest,
+                $"The {Parameters.ClientId} parameter is required beside a request object");
         }
 
         var clientInfo = await clientInfoProvider.TryFindClientAsync(clientId);

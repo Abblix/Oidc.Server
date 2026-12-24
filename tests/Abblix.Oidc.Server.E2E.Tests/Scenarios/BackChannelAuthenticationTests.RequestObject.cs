@@ -41,7 +41,8 @@ public partial class BackChannelAuthenticationTests
         await using var host = CreateCibaHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
-        var ciba = await RegisterCibaClientAsync(client, discovery);
+        var ciba = await RegisterSigningCibaClientAsync(client, discovery);
+        var issuer = byAnotherClient ? await RegisterSigningCibaClientAsync(client, discovery) : ciba;
 
         using var response = await FormPostHelpers.PostFormAsync(
             client,
@@ -50,10 +51,7 @@ public partial class BackChannelAuthenticationTests
             {
                 [CibaParameters.Scope] = Scopes.OpenId,
                 [CibaParameters.LoginHint] = LoginHint,
-                [CibaParameters.Request] = UnsignedRequestObject.Of(new JsonObject
-                {
-                    [JwtClaimTypes.Issuer] = byAnotherClient ? TestConstants.ConfidentialClientId : ciba.ClientId,
-                }),
+                [CibaParameters.Request] = await SignedRequestAsync(host, discovery, issuer),
                 [ClientRequest.Parameters.ClientId] = ciba.ClientId,
                 [ClientRequest.Parameters.ClientSecret] = ciba.ClientSecret,
             });
@@ -128,7 +126,8 @@ public partial class BackChannelAuthenticationTests
         }));
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
-        var registered = await RegisterCibaClientAsync(client, discovery);
+        var registered = await RegisterSigningCibaClientAsync(client, discovery);
+        var issuer = byAnotherClient ? await RegisterSigningCibaClientAsync(client, discovery) : registered;
 
         using var response = await FormPostHelpers.PostFormAsync(
             client,
@@ -137,10 +136,7 @@ public partial class BackChannelAuthenticationTests
             {
                 [CibaParameters.Scope] = Scopes.OpenId,
                 [CibaParameters.LoginHint] = LoginHint,
-                [CibaParameters.Request] = UnsignedRequestObject.Of(new JsonObject
-                {
-                    [JwtClaimTypes.Issuer] = byAnotherClient ? TestConstants.ConfidentialClientId : registered.ClientId,
-                }),
+                [CibaParameters.Request] = await SignedRequestAsync(host, discovery, issuer),
                 [ClientRequest.Parameters.ClientId] = registered.ClientId,
                 [ClientRequest.Parameters.ClientSecret] = registered.ClientSecret,
             });
@@ -201,13 +197,10 @@ public partial class BackChannelAuthenticationTests
         await using var host = CreateCibaHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
-        var ciba = await RegisterCibaClientAsync(client, discovery);
+        var ciba = await RegisterSigningCibaClientAsync(client, discovery);
 
-        var withNull = await AnswerToAsync(CibaParameters.Request, UnsignedRequestObject.Of(new JsonObject
-        {
-            [JwtClaimTypes.Issuer] = ciba.ClientId,
-            [CibaParameters.Scope] = null,
-        }));
+        var withNull = await AnswerToAsync(CibaParameters.Request, await SignedRequestAsync(
+            host, discovery, ciba, token => token.Payload.Json[CibaParameters.Scope] = null));
         var withNone = await AnswerToAsync(null, null);
 
         Assert.Equal(withNone, withNull);
