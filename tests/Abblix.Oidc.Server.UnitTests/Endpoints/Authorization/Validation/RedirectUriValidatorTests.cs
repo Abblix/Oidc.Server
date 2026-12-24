@@ -237,29 +237,24 @@ public class RedirectUriValidatorTests
         Assert.Equal(redirectUri, context.ValidRedirectUri);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts URIs with different fragments.
-    /// Per RFC 6749 Section 3.1.2, fragment component is NOT included in redirect_uri.
-    /// Fragments are client-side only and not sent to server, so they're ignored in validation.
-    /// </summary>
-    [Fact]
-    public async Task ValidateAsync_WithDifferentFragment_ShouldSucceed()
+    // RFC 6749 section 3.1.2: "The endpoint URI MUST NOT include a fragment component."
+    // A fragment the registered URI lacks is refused, and so is user information it lacks.
+    [Theory]
+    [InlineData("https://client.example.com/callback", "https://client.example.com/callback#section2")]
+    [InlineData("https://client.example.com/callback#section1", "https://client.example.com/callback#section2")]
+    [InlineData("https://client.example.com/callback", "https://user@client.example.com/callback")]
+    public async Task ValidateAsync_WithFragmentOrUserInfo_ShouldReturnError(string registered, string requested)
     {
-        // Arrange
-        var registeredUri = new Uri("https://client.example.com/callback#section1");
-        var redirectUri = new Uri("https://client.example.com/callback#section2");
-        var context = CreateContext(redirectUri, registeredUri);
+        var context = CreateContext(new Uri(requested), new Uri(registered));
 
-        // Act
         var result = await _validator.ValidateAsync(context);
 
-        // Assert
-        Assert.Null(result);
+        Assert.NotNull(result);
+        Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
     }
 
     /// <summary>
     /// Verifies that ValidateAsync enforces case-sensitive URI comparison.
-    /// Per RFC 3986, URI scheme and host are case-insensitive, but path is case-sensitive.
     /// Tests that path differences in casing are rejected.
     /// </summary>
     [Fact]
@@ -278,24 +273,47 @@ public class RedirectUriValidatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
     }
 
-    /// <summary>
-    /// Verifies that ValidateAsync accepts URIs with same host different casing.
-    /// Per RFC 3986 Section 3.2.2, host names are case-insensitive.
-    /// Tests validator correctly handles host case-insensitivity.
-    /// </summary>
-    [Fact]
-    public async Task ValidateAsync_WithDifferentHostCasing_ShouldSucceed()
+    // RFC 9700 section 4.1.3 requires "Simple String Comparison" (RFC 3986 section 6.2.1), so a spelling that
+    // normalizes to the registered URI is not it.
+    [Theory]
+    [InlineData("https://client.example.com/callback", "https://CLIENT.EXAMPLE.COM/callback")]
+    [InlineData("https://client.example.com/callback", "HTTPS://client.example.com/callback")]
+    [InlineData("https://client.example.com/callback", "https://client.example.com:443/callback")]
+    [InlineData("https://client.example.com:443/callback", "https://client.example.com/callback")]
+    [InlineData("https://client.example.com/~user", "https://client.example.com/%7Euser")]
+    [InlineData("https://client.example.com/callback", "https://client.example.com/a/../callback")]
+    [InlineData("http://[::1]:61023/oauth2redirect", "http://[0:0:0:0:0:0:0:1]:61023/oauth2redirect")]
+    public async Task ValidateAsync_ASpellingNormalizedToTheRegisteredUri_ShouldReturnError(
+        string registered, string requested)
     {
-        // Arrange
-        var registeredUri = new Uri("https://client.example.com/callback");
-        var redirectUri = new Uri("https://CLIENT.EXAMPLE.COM/callback");
-        var context = CreateContext(redirectUri, registeredUri);
+        var context = CreateContext(new Uri(requested), new Uri(registered));
 
-        // Act
         var result = await _validator.ValidateAsync(context);
 
-        // Assert
-        Assert.Null(result);
+        Assert.Equal(ErrorCodes.InvalidRequest, result?.Error);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ASpellingNormalizedToOneOfSeveralRegisteredUris_ShouldReturnError()
+    {
+        var context = CreateContext(
+            new Uri(RegisteredUri2.Replace("https://", "HTTPS://")), new Uri(RegisteredUri), new Uri(RegisteredUri2));
+
+        var result = await _validator.ValidateAsync(context);
+
+        Assert.Equal(ErrorCodes.InvalidRequest, result?.Error);
+    }
+
+    // RFC 6749 section 3.1.2: "The redirection endpoint URI MUST be an absolute URI"
+    [Fact]
+    public async Task ValidateAsync_ARelativeUri_ShouldReturnError()
+    {
+        var relative = new Uri("/callback", UriKind.Relative);
+        var context = CreateContext(relative, relative);
+
+        var result = await _validator.ValidateAsync(context);
+
+        Assert.Equal(ErrorCodes.InvalidRequest, result?.Error);
     }
 
     /// <summary>

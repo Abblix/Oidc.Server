@@ -61,4 +61,22 @@ public static class UriValidatorFactory
 				from validUri in validUris
 				select new ExactMatchUriValidator(validUri, ignoreQueryAndFragment)),
 		};
+
+	/// <summary>
+	/// Creates the validator for the redirect URI of an authorization request, which must match a registered one as
+	/// written (RFC 9700 section 4.1.3).
+	/// </summary>
+	/// <param name="redirectUris">The client's registered redirect URIs.</param>
+	/// <returns>
+	/// An <see cref="IUriValidator"/> for a single registered URI, or a <see cref="CompositeUriValidator"/> accepting
+	/// a URI any of them accepts.
+	/// </returns>
+	public static IUriValidator CreateForRedirectUris(params Uri[] redirectUris)
+		=> redirectUris.Length switch
+		{
+			1 => ForRedirectUri(redirectUris[0]),
+			_ => new CompositeUriValidator(redirectUris.Select(ForRedirectUri)),
+		};
+
+	private static IUriValidator ForRedirectUri(Uri redirectUri) => new RegisteredRedirectUriValidator(redirectUri);
 }

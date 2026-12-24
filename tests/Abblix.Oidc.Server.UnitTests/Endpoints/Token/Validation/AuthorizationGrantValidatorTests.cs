@@ -317,8 +317,7 @@ public class AuthorizationGrantValidatorTests
     }
 
     /// <summary>
-    /// Verifies redirect URI case-sensitive comparison.
-    /// Per RFC 3986, URIs are generally case-sensitive (except scheme and host).
+    /// Verifies that the case of the path takes part in the comparison of redirect URIs.
     /// </summary>
     [Fact]
     public async Task ValidateAsync_ShouldUseExactRedirectUriComparison()
@@ -367,6 +366,10 @@ public class AuthorizationGrantValidatorTests
     // The grant decides, so a host's own grant type redeeming a code is held to the URI too
     [Theory]
     [InlineData(GrantTypes.AuthorizationCode, "https://client.example.com/another")]
+    [InlineData(GrantTypes.AuthorizationCode, "https://CLIENT.example.com/callback")]
+    [InlineData(GrantTypes.AuthorizationCode, "https://client.example.com:443/callback")]
+    [InlineData(GrantTypes.AuthorizationCode, "https://user@client.example.com/callback")]
+    [InlineData(GrantTypes.AuthorizationCode, "https://client.example.com/callback#part")]
     [InlineData(GrantTypes.AuthorizationCode, null)]
     [InlineData("Authorization_Code", "https://client.example.com/another")]
     [InlineData(HostsGrantType, "https://client.example.com/another")]
@@ -455,6 +458,7 @@ public class AuthorizationGrantValidatorTests
     [Theory]
     [InlineData(SubjectTypes.Pairwise, "https://client.example.com/cb", null)]
     [InlineData(SubjectTypes.Pairwise, "https://own.example.org/cb", ErrorCodes.InvalidGrant)]
+    [InlineData(SubjectTypes.Pairwise, "https://CLIENT.example.com/cb", ErrorCodes.InvalidGrant)]
     [InlineData(SubjectTypes.Public, "https://own.example.org/cb", null)]
     public async Task ACodeDeliveredToAURI_IsRedeemedByAPairwiseClientOnlyWhileItHoldsIt(
         string subjectType, string deliveredTo, string? refusal)
