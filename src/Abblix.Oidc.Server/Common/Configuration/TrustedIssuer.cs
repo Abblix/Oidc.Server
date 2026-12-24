@@ -22,6 +22,14 @@ public record TrustedIssuer
     public required string Issuer { get; init; }
 
     /// <summary>
+    /// Whether <paramref name="issuer"/> names this issuer: the whole URI compared, query, fragment and user info
+    /// included, with scheme and host read without regard to case (RFC 3986 section 6.2.2.1).
+    /// </summary>
+    internal bool Names(Uri issuer)
+        => Uri.TryCreate(Issuer, UriKind.Absolute, out var trusted) &&
+           string.Equals(issuer.AbsoluteUri, trusted.AbsoluteUri, StringComparison.Ordinal);
+
+    /// <summary>
     /// The URL to the JSON Web Key Set (JWKS) endpoint for this issuer.
     /// Used to retrieve public keys for verifying JWT assertion signatures.
     /// </summary>

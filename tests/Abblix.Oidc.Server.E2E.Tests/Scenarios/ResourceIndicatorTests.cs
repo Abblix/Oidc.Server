@@ -56,6 +56,28 @@ public class ResourceIndicatorTests(TestFactory factory) : TestBase(factory)
         Assert.DoesNotContain(TestConstants.ClientCredentialsClientId, audiences);
     }
 
+    // RFC 8707 section 2 names a resource by its URI, and the audience of the token repeats that URI, user info included.
+    [Theory]
+    [InlineData("https://someone@api.example.com/orders")]
+    [InlineData("https://@api.example.com/orders")]
+    public async Task ClientCredentials_with_a_resource_written_with_user_info_is_refused(string resource)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+
+        using var response = await FormPostHelpers.PostFormAsync(
+            client, discovery.TokenEndpoint, new Dictionary<string, string>
+            {
+                [TokenRequest.Parameters.GrantType] = GrantTypes.ClientCredentials,
+                [ClientRequest.Parameters.ClientId] = TestConstants.ClientCredentialsClientId,
+                [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+                [TokenRequest.Parameters.Resource] = resource,
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(ErrorCodes.InvalidTarget, await ErrorResponseReader.ErrorCodeOf(response));
+    }
+
     [Fact]
     public async Task ClientCredentials_without_resource_falls_back_to_issuer_audience()
     {

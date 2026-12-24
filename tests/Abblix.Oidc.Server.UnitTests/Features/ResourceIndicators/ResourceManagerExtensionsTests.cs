@@ -12,6 +12,7 @@ using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ResourceIndicators;
 using Microsoft.Extensions.Options;
+using Moq;
 using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ResourceIndicators;
@@ -107,6 +108,38 @@ public class ResourceManagerExtensionsTests
         Assert.Null(definitions);
         Assert.NotNull(error);
         Assert.Equal("The requested resource must not contain fragment part", error);
+    }
+
+    [Theory]
+    [InlineData("https://someone@api.example.com", "https://someone@api.example.com", true)]
+    [InlineData("https://someone@api.example.com", "https://api.example.com", false)]
+    [InlineData("https://api.example.com", "https://someone@api.example.com", false)]
+    [InlineData("https://api.example.com", "https://@api.example.com", false)]
+    [InlineData("https://api.example.com", "HTTPS://API.example.com:443/", true)]
+    public void Validate_ComparesTheResourceWithItsUserInfo(string registered, string requested, bool expected)
+    {
+        var manager = new ResourceManager(
+            Options.Create(new OidcOptions { Resources = [new ResourceDefinition(new Uri(registered))] }));
+
+        var accepted = manager.Validate([new Uri(requested)], [], out _, out _);
+
+        Assert.Equal(expected, accepted);
+    }
+
+    // A host's own registry may answer several URIs with one definition
+    [Theory]
+    [InlineData("https://api.example.com/orders/42", true)]
+    [InlineData("https://someone@api.example.com/orders/42", false)]
+    public void Validate_TakesTheDefinitionAHostsRegistryAnswersWith(string requested, bool expected)
+    {
+        var definition = new ResourceDefinition(new Uri("https://api.example.com/orders"));
+        var registry = new Mock<IResourceManager>();
+        registry.Setup(manager => manager.TryGet(It.IsAny<Uri>(), out definition)).Returns(true);
+
+        var accepted = registry.Object.Validate([new Uri(requested)], [], out var definitions, out _);
+
+        Assert.Equal(expected, accepted);
+        Assert.Equal(expected ? definition.Resource : null, definitions?.Single().Resource);
     }
 
     /// <summary>
