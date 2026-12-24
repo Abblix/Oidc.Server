@@ -102,6 +102,13 @@ public static class ErrorCodes
 	public const string AccountSelectionRequired = "account_selection_required";
 
 	/// <summary>
+	/// The authentication the request required could not be performed. Defined by "OpenID Connect Core Error Code
+	/// unmet_authentication_requirements 1.0" for an essential <c>acr</c> (OpenID Connect Core 1.0 section 5.5.1.1)
+	/// the server cannot meet, and returned from the authorization endpoint.
+	/// </summary>
+	public const string UnmetAuthenticationRequirements = "unmet_authentication_requirements";
+
+	/// <summary>
 	/// The Authorization Server requires End-User consent. This error MAY be returned when the prompt parameter value in the Authentication Request is none,
 	/// but the Authentication Request cannot be completed without displaying a user interface for End-User consent.
 	/// </summary>

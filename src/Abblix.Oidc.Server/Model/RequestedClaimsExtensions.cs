@@ -9,12 +9,14 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common;
 using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Model;
 
 /// <summary>
-/// Reading the end users a <c>claims</c> request will accept for <c>sub</c>.
+/// Reading what a <c>claims</c> request will accept: the end users for <c>sub</c>, and the authentication levels
+/// for <c>acr</c>.
 /// </summary>
 public static class RequestedClaimsExtensions
 {
@@ -50,9 +52,55 @@ public static class RequestedClaimsExtensions
             details is null)
             return (string[]?)null;
 
+        return AcceptedValues(details, MalformedSubject);
+    }
+
+    /// <summary>
+    /// The authentication levels this request requires of the ID token: an empty array when it requires none, or a
+    /// failure when its qualifiers name a level nobody can hold.
+    /// </summary>
+    /// <remarks>
+    /// OpenID Connect Core 1.0 Section 5.5.1.1 applies to an <c>acr</c> that is essential, asked of the ID token, and
+    /// carries a <c>value</c> or <c>values</c>: the server "MUST return an acr Claim Value that matches one of the
+    /// requested values" or treat the outcome "as a failed authentication attempt". A voluntary <c>acr</c>, and an
+    /// essential one naming no values, require nothing.
+    /// </remarks>
+    public static Result<string[], string> RequiredAuthContextClassRefs(this RequestedClaims? claims)
+    {
+        if (claims?.IdToken is not { } requested ||
+            !requested.TryGetValue(IanaClaimTypes.Acr, out var details) ||
+            details is not { Essential: true })
+            return Array.Empty<string>();
+
+        var accepted = AcceptedValues(details, MalformedAcr);
+        if (accepted.TryGetFailure(out var reason))
+            return reason;
+
+        return accepted.GetSuccess() switch
+        {
+            null => Array.Empty<string>(),
+            [] => NoAcceptableAcr,
+            { } levels => levels,
+        };
+    }
+
+    /// <summary>
+    /// Whether an authentication at <paramref name="level"/> meets the <c>acr</c> this request requires of the ID
+    /// token. Qualifiers no authentication could satisfy are met by none.
+    /// </summary>
+    public static bool AcceptsAuthenticationLevel(this RequestedClaims? claims, string? level)
+        => claims.RequiredAuthContextClassRefs().TryGetSuccess(out var levels) &&
+           AuthenticationLevels.Accept(levels, level);
+
+    /// <summary>
+    /// The values the two qualifiers of a requested claim accept together: <c>null</c> when it carries neither, and an
+    /// empty array when nothing satisfies both.
+    /// </summary>
+    private static Result<string[]?, string> AcceptedValues(RequestedClaimDetails details, string malformed)
+    {
         string? value = null;
-        if (details.Value is not null && !TryReadSubject(details.Value, out value))
-            return MalformedSubject;
+        if (details.Value is not null && !TryReadQualifier(details.Value, out value))
+            return malformed;
 
         string[]? values = null;
         if (details.Values is { } requestedValues)
@@ -60,10 +108,10 @@ public static class RequestedClaimsExtensions
             values = new string[requestedValues.Length];
             for (var i = 0; i < requestedValues.Length; i++)
             {
-                if (!TryReadSubject(requestedValues[i], out var subject))
-                    return MalformedSubject;
+                if (!TryReadQualifier(requestedValues[i], out var text))
+                    return malformed;
 
-                values[i] = subject;
+                values[i] = text;
             }
         }
 
@@ -76,10 +124,15 @@ public static class RequestedClaimsExtensions
         };
     }
 
+    private const string MalformedAcr = "The acr claim was requested with a value that is not a string";
+
+    private const string NoAcceptableAcr =
+        "The acr claim was requested with qualifiers no authentication can satisfy";
+
     private const string MalformedSubject = "The sub claim was requested with a value that is not a string";
 
     /// <summary>
-    /// Reads a requested <c>sub</c> value, failing when the qualifier is not a string.
+    /// Reads one qualifier of a requested claim, failing when it is not a string.
     /// </summary>
     /// <remarks>
     /// Two shapes arrive here because the same property carries both. A request read off the wire holds a
@@ -95,7 +148,7 @@ public static class RequestedClaimsExtensions
     /// outright instead of refusing as though nobody were logged in.
     /// </para>
     /// </remarks>
-    private static bool TryReadSubject(object? requested, [NotNullWhen(true)] out string? subject)
+    private static bool TryReadQualifier(object? requested, [NotNullWhen(true)] out string? subject)
     {
         switch (requested)
         {

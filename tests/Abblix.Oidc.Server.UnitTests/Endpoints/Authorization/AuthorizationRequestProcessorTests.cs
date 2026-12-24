@@ -107,7 +107,8 @@ public class AuthorizationRequestProcessorTests
         JsonArray? authorizationDetails = null,
         TimeSpan? defaultMaxAge = null,
         string[]? defaultAcrValues = null,
-        string? idTokenHintSubject = null)
+        string? idTokenHintSubject = null,
+        string[]? requiredLevels = null)
     {
         var authRequest = new AuthorizationRequest
         {
@@ -136,6 +137,7 @@ public class AuthorizationRequestProcessorTests
             Resources = [],
             AuthorizationDetails = authorizationDetails,
             IdTokenHintSubject = idTokenHintSubject,
+            RequiredAuthContextClassRefs = requiredLevels,
         };
 
         return new ValidAuthorizationRequest(context);
@@ -406,6 +408,57 @@ public class AuthorizationRequestProcessorTests
         // Assert - the session's ACR does not match the default, so it is filtered, leaving none.
         var error = Assert.IsType<AuthorizationError>(result);
         Assert.Equal(ErrorCodes.LoginRequired, error.Error);
+    }
+
+    /// <summary>
+    /// A request for an individual acr overrides the client's default_acr_values (OpenID Connect Dynamic Client
+    /// Registration 1.0 section 2), so the level it requires is the only one a session is judged by.
+    /// </summary>
+    [Theory]
+    [InlineData("low", new[] { "high" }, null)]
+    [InlineData("high", new[] { "low" }, ErrorCodes.UnmetAuthenticationRequirements)]
+    [InlineData(null, new[] { "low", "high" }, null)]
+    public async Task ProcessAsync_WithARequiredLevel_JudgesTheSessionsByIt(
+        string? defaultLevel, string[] sessionLevels, string? expectedError)
+    {
+        var request = CreateRequest(
+            prompt: Prompts.None,
+            defaultAcrValues: defaultLevel is null ? null : [defaultLevel],
+            requiredLevels: ["high"]);
+        var sessions = sessionLevels.Select(level => CreateAuthSession($"session-{level}", acr: level)).ToArray();
+
+        _authSessionService.Setup(s => s.GetAvailableAuthSessions()).Returns(sessions.ToAsyncEnumerable());
+        _authSessionService.Setup(s => s.SignInAsync(It.IsAny<AuthSession>())).Returns(Task.CompletedTask);
+        _consentsProvider
+            .Setup(p => p.GetUserConsentsAsync(request, It.IsAny<AuthSession>()))
+            .ReturnsAsync(CreateConsents());
+        _authorizationCodeService
+            .Setup(s => s.GenerateAuthorizationCodeAsync(It.IsAny<AuthorizedGrant>(), It.IsAny<TimeSpan>()))
+            .ReturnsAsync("code");
+
+        var result = await _processor.ProcessAsync(request);
+
+        if (expectedError is null)
+            Assert.Equal("session-high", Assert.IsType<SuccessfullyAuthenticated>(result).SessionId);
+        else
+            Assert.Equal(expectedError, Assert.IsType<AuthorizationError>(result).Error);
+    }
+
+    /// <summary>
+    /// Signing in again is what answers a request whose session was revoked, whatever level it was at.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_WithARequiredLevelAndARevokedSession_ReturnsLoginRequired()
+    {
+        var request = CreateRequest(prompt: Prompts.None, requiredLevels: ["high"]);
+        _authSessionService
+            .Setup(s => s.GetAvailableAuthSessions())
+            .Returns(new[] { CreateAuthSession(acr: "low") }.ToAsyncEnumerable());
+        _cutoffChecker.Setup(c => c.IsSessionRefusedAsync(It.IsAny<AuthSession>())).ReturnsAsync(true);
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.Equal(ErrorCodes.LoginRequired, Assert.IsType<AuthorizationError>(result).Error);
     }
 
     /// <summary>

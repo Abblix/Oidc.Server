@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Features.UserInfo;
+using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.Options;
 
@@ -75,6 +76,11 @@ internal class IdentityTokenService(
 		string? accessToken,
 		PushDeliveryBindings? pushBindings = null)
 	{
+		// OpenID Connect Core 1.0 section 5.5.1.1: whatever produced the grant, the token never states a level the
+		// request declared unacceptable.
+		if (!authContext.RequestedClaims.AcceptsAuthenticationLevel(authSession.AuthContextClassRef))
+			return null;
+
 		var scope = authContext.Scope;
 		if (!includeUserClaims && !clientInfo.ForceUserClaimsInIdentityToken)
 		{

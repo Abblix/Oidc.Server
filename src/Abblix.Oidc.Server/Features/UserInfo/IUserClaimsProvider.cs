@@ -36,8 +36,8 @@ public interface IUserClaimsProvider
     /// <param name="clientInfo">Information about the client application making the request, which may influence
     /// the processing and filtering of claims based on client-specific settings or requirements.</param>
     /// <returns>A task that resolves to a <see cref="JsonObject"/> encapsulating the user claims in a structured JSON
-    /// format suitable for further processing, or null if the necessary claims cannot be retrieved or are not
-    /// applicable based on the session details.</returns>
+    /// format suitable for further processing, or null when the host knows no such user. A claim the host does not hold
+    /// is left out of the object: answering null for it would cost the response its ID token.</returns>
     Task<JsonObject?> GetUserClaimsAsync(
         AuthSession authSession,
         ICollection<string> scope,

@@ -104,4 +104,9 @@ public record AuthorizationValidationContext(AuthorizationRequest Request)
 	/// </para>
 	/// </remarks>
 	public string[]? RequestedSubjects { get; set; }
+
+	/// <summary>
+	/// The authentication levels this request requires of the ID token, or <c>null</c> when it requires none.
+	/// </summary>
+	public string[]? RequiredAuthContextClassRefs { get; set; }
 }

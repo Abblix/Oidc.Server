@@ -197,6 +197,8 @@ public static class ServiceCollectionExtensions
             // specification names for it, and it inherits the placement reasoning above for the same reason.
             ServiceDescriptor.Singleton<IAuthorizationContextValidator,
                 Authorization.Validation.RequestedSubjectValidator>(),
+            ServiceDescriptor.Singleton<IAuthorizationContextValidator,
+                Authorization.Validation.RequiredAuthContextClassRefValidator>(),
             ServiceDescriptor.Singleton<IAuthorizationContextValidator, NonceValidator>(),
             ServiceDescriptor.Singleton<IAuthorizationContextValidator, Authorization.Validation.ResourceValidator>(),
             ServiceDescriptor.Singleton<IAuthorizationContextValidator, Authorization.Validation.ScopeValidator>(),

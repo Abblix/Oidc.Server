@@ -17,8 +17,9 @@ namespace Abblix.Oidc.Server.Model;
 public record RequestedClaimDetails
 {
     /// <summary>
-    /// Indicates whether the claim is essential for the authorization process.
-    /// If true, the claim is essential and should be provided by the user for successful authorization.
+    /// Whether the client declared this claim essential. OpenID Connect Core 1.0 Section 5.5.1 forbids answering with an
+    /// error when a claim is not returned, essential or voluntary alike, unless the description of that claim says
+    /// otherwise, as Section 5.5.1.1 does for <c>acr</c>.
     /// </summary>
     [JsonPropertyName("essential")]
     public bool? Essential { get; init; }

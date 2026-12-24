@@ -56,7 +56,7 @@ public class AuthorizationRequestProcessor(
 		var model = request.Model;
 
 		// Retrieves any available user authentication sessions, filtered by the request’s parameters.
-		var authSessions = await GetAvailableAuthSessionsAsync(request);
+		var (authSessions, authenticationLevelUnmet) = await GetAvailableAuthSessionsAsync(request);
 
 		AuthSession authSession;
 		switch (authSessions.Count, model.Prompt)
@@ -67,6 +67,15 @@ public class AuthorizationRequestProcessor(
 			// value falls through to the generic branches and the registration intent is lost.
 			case (_, Prompts.Create):
 				return new RegistrationRequired(model);
+
+			// Signing in again at the same level would not answer this request, so it is not told login_required.
+			case (0, Prompts.None) when authenticationLevelUnmet:
+				return new AuthorizationError(
+					model,
+					ErrorCodes.UnmetAuthenticationRequirements,
+					"The authentication the request requires could not be performed.",
+					request.ResponseMode,
+					model.RedirectUri);
 
 			// If no sessions exist and the prompt forbids user interaction,
 			// respond that login is required without allowing user interaction.
@@ -239,8 +248,10 @@ public class AuthorizationRequestProcessor(
 	/// <param name="request">The validated request: its model supplies max age and ACR values, its client
 	/// the default_max_age and default_acr_values fallbacks, and it carries the end user an
 	/// <c>id_token_hint</c> named.</param>
-	/// <returns>A list of valid authentication sessions that match the request's criteria.</returns>
-	private ValueTask<List<AuthSession>> GetAvailableAuthSessionsAsync(ValidAuthorizationRequest request)
+	/// <returns>The sessions matching the request's criteria, and whether the authentication level the request
+	/// requires is what left none of them.</returns>
+	private async ValueTask<(List<AuthSession> Sessions, bool AuthenticationLevelUnmet)>
+		GetAvailableAuthSessionsAsync(ValidAuthorizationRequest request)
 	{
 		var model = request.Model;
 		var clientInfo = request.ClientInfo;
@@ -257,15 +268,14 @@ public class AuthorizationRequestProcessor(
 			authSessions = authSessions.Where(session => minAuthenticationTime < session.AuthenticationTime);
 		}
 
-		// Filter by required ACR values. When the request omits acr_values, fall back to the client's
-		// registered default_acr_values (OIDC Core §2).
-		var acrValues = model.AcrValues is { Length: > 0 } requestedAcrValues
-			? requestedAcrValues
-			: clientInfo.DefaultAcrValues;
+		// The client's default_acr_values yield to acr_values and to an essential acr naming levels (OpenID Connect
+		// Dynamic Client Registration 1.0 section 2). A voluntary acr leaves them in force.
+		var defaultAcrValues = request.RequiredAuthContextClassRefs is null ? clientInfo.DefaultAcrValues : null;
+		var acrValues = model.AcrValues is { Length: > 0 } requestedAcrValues ? requestedAcrValues : defaultAcrValues;
 		if (acrValues is { Length: > 0 })
 		{
 			authSessions = authSessions.Where(
-				session => session.AuthContextClassRef.HasValue() && acrValues.Contains(session.AuthContextClassRef));
+				session => AuthenticationLevels.Accept(acrValues, session.AuthContextClassRef));
 		}
 
 		// OpenID Connect Core 1.0 Sections 3.1.2.1 and 3.1.2.2: when a request names an end user, a
@@ -299,7 +309,17 @@ public class AuthorizationRequestProcessor(
 		// other one, where a grant authorized earlier is redeemed after the revocation. Read after the
 		// cheap filters above, so a session already ruled out by max_age, acr or the hint costs no store
 		// lookup.
-		return KeepUnrevokedAsync(authSessions);
+		var candidates = await KeepUnrevokedAsync(authSessions);
+
+		// Last, so a session dropped by max_age or by a revocation is not reported as an unmet level: signing in
+		// again answers those.
+		if (request.RequiredAuthContextClassRefs is not { Length: > 0 } requiredLevels)
+			return (candidates, false);
+
+		var atRequiredLevel = candidates.FindAll(
+			session => AuthenticationLevels.Accept(requiredLevels, session.AuthContextClassRef));
+
+		return (atRequiredLevel, candidates.Count > 0 && atRequiredLevel.Count == 0);
 	}
 
 	/// <summary>
