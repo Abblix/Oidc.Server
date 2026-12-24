@@ -44,7 +44,7 @@ public class PushedRequestRequirementTests(TestFactory factory) : RequestObjectT
             response.StatusCode == HttpStatusCode.BadRequest,
             $"answered {(int)response.StatusCode}, Location {response.Headers.Location}: {raw}");
         Assert.Equal(
-            ErrorCodes.InvalidRequestObject, JsonNode.Parse(raw)![ResponseParameters.Error]!.GetValue<string>());
+            ErrorCodes.InvalidRequest, JsonNode.Parse(raw)![ResponseParameters.Error]!.GetValue<string>());
     }
 
     [Fact]

@@ -916,6 +916,51 @@ public class RequestObjectFetcherTests
     }
 
     /// <summary>
+    /// A member is refused only where the request forbids it, whatever its value, and before the object is bound. An
+    /// authorization request forbids request and request_uri, and any other request forbids none.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task FetchAsync_WithAForbiddenMember_IsAnInvalidRequestObjectOnlyWhereTheRequestForbidsIt(
+        bool forbidden,
+        bool withValue)
+    {
+        var payload = new JsonObject
+        {
+            [RequestParameters.RequestUri] = withValue ? "https://client.example.com/request.jwt" : null,
+        };
+        var token = new JsonWebToken
+        {
+            Header = new JsonWebTokenHeader(new JsonObject()),
+            Payload = new JsonWebTokenPayload(payload),
+        };
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo(TestConstants.DefaultClientId)));
+
+        if (forbidden)
+        {
+            // The binder is strict and unset, so the member must be refused before any binding
+            var request = new Server.Model.AuthorizationRequest();
+            var result = await CreateFetcher().FetchAsync(request, "header.payload.signature");
+
+            Assert.True(result.TryGetFailure(out var error));
+            Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
+        }
+        else
+        {
+            var request = new JarTestRequest();
+            _jsonObjectBinder.Setup(b => b.BindModelAsync(payload, request)).ReturnsAsync(request);
+
+            var result = await CreateFetcher().FetchAsync(request, "header.payload.signature");
+
+            Assert.True(result.TryGetSuccess(out _));
+        }
+    }
+
+    /// <summary>
     /// An object issued by a client other than the one the request names is refused.
     /// A request naming no client has nothing to compare.
     /// </summary>
