@@ -38,19 +38,19 @@ public sealed class StreamDeliveryMethodJsonConverter : JsonConverter<StreamDeli
             throw new JsonException("A delivery object must be a JSON object (SSF 1.0 Section 6.1).");
         }
 
-        var method = document[StreamDeliveryMethod.ParameterNames.Method] switch
-        {
-            null => throw new JsonException(
-                $"A delivery object carries no '{StreamDeliveryMethod.ParameterNames.Method}' member "
-                + "(SSF 1.0 Section 6.1)."),
-            JsonValue value when value.TryGetValue<string>(out var name) => name,
-            _ => throw new JsonException(
-                $"The '{StreamDeliveryMethod.ParameterNames.Method}' member of a delivery object must "
-                + "be a string (SSF 1.0 Section 6.1)."),
-        };
-
         try
         {
+            var method = document[StreamDeliveryMethod.ParameterNames.Method] switch
+            {
+                null => throw new JsonException(
+                    $"A delivery object carries no '{StreamDeliveryMethod.ParameterNames.Method}' member "
+                    + "(SSF 1.0 Section 6.1)."),
+                JsonValue value when value.TryGetValue<string>(out var name) => name,
+                _ => throw new JsonException(
+                    $"The '{StreamDeliveryMethod.ParameterNames.Method}' member of a delivery object must "
+                    + "be a string (SSF 1.0 Section 6.1)."),
+            };
+
             return method switch
             {
                 PushDeliveryMethod.MethodUri => document.Deserialize<PushDeliveryMethod>(options),
@@ -60,7 +60,8 @@ public sealed class StreamDeliveryMethodJsonConverter : JsonConverter<StreamDeli
         }
         catch (ArgumentException exception)
         {
-            // The subtype constructors enforce the member rules; a JsonException keeps a bad document a 400, not a 500.
+            // The subtype constructors enforce the member rules, and reading a member refuses one that is repeated;
+            // a JsonException keeps a bad document a 400, not a 500.
             throw new JsonException(exception.Message, exception);
         }
     }

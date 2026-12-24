@@ -359,6 +359,11 @@ public sealed class StreamManagementService(
                 + "would match every event on the stream.");
         }
 
+        if (!StreamSubjectCommands.CanCompare(request.Subject))
+        {
+            return UncomparableSubject();
+        }
+
         var (written, missing) = await MutateAsync(
             receiverId,
             request.StreamId,
@@ -387,6 +392,11 @@ public sealed class StreamManagementService(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (!StreamSubjectCommands.CanCompare(request.Subject))
+        {
+            return UncomparableSubject();
+        }
 
         var (written, missing) = await MutateAsync(
             receiverId,
@@ -637,6 +647,13 @@ public sealed class StreamManagementService(
         => ManagementResult<TBody>.Conflict(
             $"The stream '{streamId}' is being changed by someone else; nothing was written. Read "
             + "it again and repeat the call.");
+
+    /// <summary>
+    /// The refusal of a subject that, once stored, would fail every later change to the stream's subjects.
+    /// </summary>
+    private static ManagementResult<object> UncomparableSubject()
+        => ManagementResult<object>.BadRequest(
+            "A member of the subject holds text that is not valid Unicode or a number out of range.");
 
     private static ManagementResult<TBody> NoSuchStream<TBody>(string streamId)
         => ManagementResult<TBody>.NotFound(

@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Text.Json;
 using Abblix.SecurityEvents.Subjects;
 
 namespace Abblix.SharedSignals.Transmitter;
@@ -23,6 +24,23 @@ internal static class StreamSubjectCommands
     /// </summary>
     /// <param name="subject">The subject a receiver asked to add.</param>
     public static bool NamesNothing(SubjectIdentifier subject) => subject is ComplexSubject { HasMembers: false };
+
+    /// <summary>
+    /// Whether a subject can be compared at all. A member kept as raw JSON may hold text that is not valid Unicode or
+    /// a number whose exponent does not fit an <see cref="int"/>, and every comparison that reads it throws.
+    /// </summary>
+    /// <param name="subject">The subject a receiver asked to add or remove.</param>
+    public static bool CanCompare(SubjectIdentifier subject)
+    {
+        try
+        {
+            return SubjectMatcher.Identical(subject, subject);
+        }
+        catch (Exception exception) when (exception is JsonException or ArgumentOutOfRangeException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// Adds a subject, replacing an identical one already added.
