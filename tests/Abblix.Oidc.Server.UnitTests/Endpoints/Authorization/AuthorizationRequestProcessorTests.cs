@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -84,19 +85,24 @@ public class AuthorizationRequestProcessorTests
         // A real ConsentConstraintEnforcer (not a mock) so the anti-escalation backstop is
         // exercised end-to-end through the processor - granted scopes/resources that exceed the
         // request must throw before the grant is built.
-        _processor = new AuthorizationRequestProcessor(
+        _processor = ProcessorWith(
+        [
+            new AuthorizationCodeBuilder(_authorizationCodeService.Object, Mock.Of<IAuthorizationValueReuseDetector>()),
+            new TokenResponseBuilder(_accessTokenService.Object),
+            new IdTokenResponseBuilder(_identityTokenService.Object),
+        ]);
+    }
+
+    // The builders run in the order given, which is the order of a host's registrations.
+    private AuthorizationRequestProcessor ProcessorWith(IAuthorizationResponseBuilder[] responseBuilders)
+        => new(
             _authSessionService.Object,
             _consentsProvider.Object,
             _cutoffChecker.Object,
             new SubjectTypeConverter(),
             _timeProvider,
-            [
-                new AuthorizationCodeBuilder(_authorizationCodeService.Object, Mock.Of<IAuthorizationValueReuseDetector>()),
-                new TokenResponseBuilder(_accessTokenService.Object),
-                new IdTokenResponseBuilder(_identityTokenService.Object),
-            ],
+            responseBuilders,
             new ConsentConstraintEnforcer(_authorizationDetailsPolicy.Object));
-    }
 
     private static ValidAuthorizationRequest CreateRequest(
         string[]? responseType = null,
@@ -1287,6 +1293,96 @@ public class AuthorizationRequestProcessorTests
         Assert.Null(success.Code);
         Assert.Same(expectedToken, success.AccessToken);
         Assert.Equal(TokenTypes.Bearer, success.TokenType);
+        Assert.Same(expectedIdToken, success.IdToken);
+    }
+
+    /// <summary>
+    /// The ID token is built after everything it hashes (OpenID Connect Core 1.0 sections 3.3.2.11 and 3.2.2.10)
+    /// whatever order the builders are registered in, and the others, a host's own among them, keep that order.
+    /// </summary>
+    [Theory]
+    [InlineData("host id_token token code", "host token code id_token")]
+    [InlineData("token id_token code host", "token code host id_token")]
+    [InlineData("code host token id_token", "code host token id_token")]
+    public async Task TheIdToken_IsBuiltLast_AndTheOthersInRegistrationOrder(string order, string expected)
+    {
+        var registered = order.Split(' ');
+        var built = new List<string>();
+        var request = CreateRequest(responseType: registered);
+        var session = CreateAuthSession();
+        _authSessionService
+            .Setup(s => s.GetAvailableAuthSessions())
+            .Returns(new[] { session }.ToAsyncEnumerable());
+        _authSessionService.Setup(s => s.SignInAsync(It.IsAny<AuthSession>())).Returns(Task.CompletedTask);
+        _consentsProvider
+            .Setup(p => p.GetUserConsentsAsync(request, session))
+            .ReturnsAsync(CreateConsents());
+        var processor = ProcessorWith(Array.ConvertAll(registered, responseType => Recording(responseType, built)));
+
+        await processor.ProcessAsync(request);
+
+        Assert.Equal(expected.Split(' '), built);
+    }
+
+    private static IAuthorizationResponseBuilder Recording(string responseType, List<string> built)
+    {
+        var builder = new Mock<IAuthorizationResponseBuilder>();
+        builder.Setup(b => b.ResponseType).Returns(responseType);
+        builder
+            .Setup(b => b.BuildResponseAsync(
+                It.IsAny<ValidAuthorizationRequest>(), It.IsAny<AuthorizedGrant>(), It.IsAny<SuccessfullyAuthenticated>()))
+            .Callback(() => built.Add(responseType))
+            .Returns(Task.CompletedTask);
+        return builder.Object;
+    }
+
+    // OpenID Connect Core 1.0 sections 3.3.2.11 and 3.2.2.10: the ID token hashes the code and token
+    // issued beside it, so it is built after them whatever order the builders are registered in.
+    [Fact]
+    public async Task ProcessAsync_HybridResponse_HashesTheCodeAndTokenWhateverTheBuildersOrder()
+    {
+        var processor = ProcessorWith(
+        [
+            new IdTokenResponseBuilder(_identityTokenService.Object),
+            new TokenResponseBuilder(_accessTokenService.Object),
+            new AuthorizationCodeBuilder(_authorizationCodeService.Object, Mock.Of<IAuthorizationValueReuseDetector>()),
+        ]);
+
+        var request = CreateRequest(responseType: [ResponseTypes.Code, ResponseTypes.IdToken, ResponseTypes.Token]);
+        var session = CreateAuthSession();
+        const string expectedCode = "auth_code_for_c_hash";
+        var expectedToken = new EncodedJsonWebToken(new JsonWebToken(), "access_token_for_at_hash");
+        var expectedIdToken = new EncodedJsonWebToken(new JsonWebToken(), "id_token_jwt");
+
+        _authSessionService
+            .Setup(s => s.GetAvailableAuthSessions())
+            .Returns(new[] { session }.ToAsyncEnumerable());
+
+        _authSessionService
+            .Setup(s => s.SignInAsync(session))
+            .Returns(Task.CompletedTask);
+
+        _consentsProvider
+            .Setup(p => p.GetUserConsentsAsync(request, session))
+            .ReturnsAsync(CreateConsents());
+
+        _authorizationCodeService
+            .Setup(s => s.GenerateAuthorizationCodeAsync(
+                It.IsAny<AuthorizedGrant>(), request.ClientInfo.AuthorizationCodeExpiresIn))
+            .ReturnsAsync(expectedCode);
+
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(session, It.IsAny<AuthorizationContext>(), request.ClientInfo))
+            .ReturnsAsync(expectedToken);
+
+        _identityTokenService
+            .Setup(s => s.CreateIdentityTokenAsync(
+                session, It.IsAny<AuthorizationContext>(), request.ClientInfo, false, expectedCode, expectedToken.EncodedJwt))
+            .ReturnsAsync(expectedIdToken);
+
+        var result = await processor.ProcessAsync(request);
+
+        var success = Assert.IsType<SuccessfullyAuthenticated>(result);
         Assert.Same(expectedIdToken, success.IdToken);
     }
 
