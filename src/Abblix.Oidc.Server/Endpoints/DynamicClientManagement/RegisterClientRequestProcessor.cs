@@ -78,18 +78,19 @@ public class RegisterClientRequestProcessor(
             ? ClientTrust.Untrusted
             : ClientTrust.Trusted;
 
-        await clientInfoManager.AddClientAsync(clientInfo);
-
         // Record the jti of the issued registration access token so the management endpoint can
-        // bind the token to this client (RFC 7592 §5).
+        // bind the token to this client (RFC 7592 section 5).
         var registrationAccessTokenId = tokenIdGenerator.GenerateTokenId();
-        await registrationAccessTokenStore.SetTokenIdAsync(credentials.ClientId, registrationAccessTokenId);
 
+        // Issued before storing, as issuing stores nothing: a failed issue leaves no client that no token can manage.
         var registrationAccessToken = await registrationAccessTokenService.IssueTokenAsync(
             credentials.ClientId,
             issuedAt,
             clientInfo.ExpiresAfter,
             registrationAccessTokenId);
+
+        await clientInfoManager.AddClientAsync(clientInfo);
+        await registrationAccessTokenStore.SetTokenIdAsync(credentials.ClientId, registrationAccessTokenId);
 
         var response = new ClientRegistrationSuccessResponse(
             credentials.ClientId,

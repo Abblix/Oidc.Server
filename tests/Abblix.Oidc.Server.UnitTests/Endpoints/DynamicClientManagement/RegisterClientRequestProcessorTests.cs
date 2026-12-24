@@ -57,6 +57,38 @@ public class RegisterClientRequestProcessorTests
         Assert.Equal(expected, stored.Trust);
     }
 
+    /// <summary>
+    /// A client is stored only with a token that can manage it.
+    /// </summary>
+    [Fact]
+    public async Task ATokenThatCannotBeIssued_LeavesNoClientStored()
+    {
+        var clients = new Mock<IClientInfoManager>();
+        var tokenIds = new Mock<IRegistrationAccessTokenStore>();
+        var tokens = new Mock<IRegistrationAccessTokenService>();
+        tokens
+            .Setup(s => s.IssueTokenAsync(
+                It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<TimeSpan?>(), It.IsAny<string>()))
+            .ThrowsAsync(new InvalidOperationException("no signing key"));
+        var processor = new RegisterClientRequestProcessor(
+            Mock.Of<IClientCredentialFactory>(factory =>
+                factory.Create(It.IsAny<string>(), It.IsAny<string?>()) ==
+                new ClientCredentials("client-1", null, null, null)),
+            clients.Object,
+            TimeProvider.System,
+            Mock.Of<ITokenIdGenerator>(generator => generator.GenerateTokenId() == "jti-1"),
+            tokens.Object,
+            tokenIds.Object);
+        var request = new ValidClientRegistrationRequest(
+            new ClientRegistrationRequest { RedirectUris = [new Uri("https://client.example.com/cb")] },
+            SectorIdentifier: null);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => processor.ProcessAsync(request));
+
+        clients.VerifyNoOtherCalls();
+        tokenIds.VerifyNoOtherCalls();
+    }
+
     private static async Task<ClientInfo> RegisterAsync(OidcOptions settings)
     {
         var credentials = new Mock<IClientCredentialFactory>(MockBehavior.Strict);
