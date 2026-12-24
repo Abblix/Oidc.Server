@@ -11,10 +11,20 @@ using Abblix.Utils;
 namespace Abblix.Jwt;
 
 /// <summary>
-/// The rule a key and a key set hold their member names to.
+/// How often a JSON object names a member, and the rule a key and a key set hold their member names to.
 /// </summary>
 internal static class JsonMemberNames
 {
+    /// <summary>
+    /// The first name an object gives to more than one of its members, or null when each name is given once.
+    /// </summary>
+    /// <param name="value">The object, whose nested objects are not looked into.</param>
+    public static string? FirstRepeated(JsonElement value)
+        => value.EnumerateObject()
+            .Select(member => member.Name)
+            .FindDuplicates(StringComparer.Ordinal)
+            .FirstOrDefault();
+
     /// <summary>
     /// Refuses an object that names one of its members more than once.
     /// </summary>
@@ -29,12 +39,7 @@ internal static class JsonMemberNames
     /// <exception cref="JsonException">The object names a member more than once.</exception>
     public static void RefuseRepeated(JsonElement value, string subject)
     {
-        var repeated = value.EnumerateObject()
-            .Select(member => member.Name)
-            .FindDuplicates(StringComparer.Ordinal)
-            .FirstOrDefault();
-
-        if (repeated is not null)
+        if (FirstRepeated(value) is { } repeated)
             throw new JsonException($"The {subject} names its member '{repeated}' more than once");
     }
 }

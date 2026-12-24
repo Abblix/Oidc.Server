@@ -211,9 +211,10 @@ internal sealed class AuthSessionSelector(
 		TimeSpan maxAge,
 		IEnumerable<AuthSession> authSessions)
 	{
-		var minAuthenticationTime = clock.GetUtcNow() - maxAge;
+		// The elapsed time is compared, since a max_age may reach further back than the calendar does
+		var now = clock.GetUtcNow();
 		return authSessions.Where(
-			session => minAuthenticationTime < session.AuthenticationTime || AuthenticatedForThisRequest(model, session));
+			session => now - session.AuthenticationTime < maxAge || AuthenticatedForThisRequest(model, session));
 	}
 
 	/// <summary>

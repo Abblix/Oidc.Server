@@ -53,6 +53,21 @@ public class OidcErrorTests
     }
 
     [Fact]
+    public void AnAuthorizationErrorsDescriptionSetByWithKeepsOnlyTheAllowedCharacters()
+    {
+        var error = new AuthorizationError(
+            new AuthorizationRequest(), ErrorCodes.InvalidRequest, string.Empty, ResponseModes.Query, null)
+            with { ErrorDescription = Quoted };
+
+        Assert.Equal(Allowed, error.ErrorDescription);
+    }
+
+    // Host code compiled without nullable annotations may have none to give
+    [Fact]
+    public void AnAbsentDescriptionStaysAbsent()
+        => Assert.Null(new OidcError(ErrorCodes.InvalidRequest, null!).ErrorDescription);
+
+    [Fact]
     public void EveryAllowedCharacterIsKept()
     {
         var allowed = new string([.. Enumerable.Range(0x20, 0x7F - 0x20)

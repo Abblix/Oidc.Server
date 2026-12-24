@@ -7,6 +7,7 @@
 
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Abblix.Utils;
 
 namespace Abblix.Jwt;
 
@@ -29,7 +30,7 @@ internal static class JsonWebKeyDocument
 
         // A member the key types do not read is never decoded, so its text is checked here: octets that are not
         // UTF-8, and a string escaping half of a surrogate pair, which no reader of the key decoded before
-        if (!JoseJson.IsUnicodeText(JsonMarshal.GetRawUtf8Value(root)))
+        if (!JsonText.IsUnicode(JsonMarshal.GetRawUtf8Value(root)))
             throw new JsonException("The key holds a member that is not Unicode text");
 
         JsonMemberNames.RefuseRepeated(root, "key");
