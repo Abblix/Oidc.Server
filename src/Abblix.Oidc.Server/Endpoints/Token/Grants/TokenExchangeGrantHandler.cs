@@ -38,7 +38,7 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// <see cref="Result{TSuccess,TFailure}"/>, mirroring <see cref="JwtBearerGrantHandler"/>: each
 /// step returns either an enriched <see cref="ValidationContext"/> or an <see cref="OidcError"/>;
 /// the chain short-circuits at the first failure. Subject-token resolution sits in the middle
-/// of the chain, so post-resolve guards (cross-client origin, typ-confusion, forwarded AD
+/// of the chain, so post-resolve guards (cross-client origin, forwarded AD
 /// allowlist) read the resolved <see cref="SubjectTokenContext"/> directly from the context.
 /// </para>
 /// <para>
@@ -76,10 +76,10 @@ public class TokenExchangeGrantHandler(
             .Bind(ValidateActorTokenType)
             .Bind(ValidateRequestedTokenType)
             .BindAsync(ResolveSubjectTokenAsync)
-            .Bind(ValidateSubjectTokenOriginAndType)
+            .Bind(ValidateSubjectTokenOrigin)
             .Bind(ValidateForwardedAuthorizationDetails)
             .BindAsync(ResolveActorTokenAsync)
-            .Bind(ValidateActorTokenOriginAndType)
+            .Bind(ValidateActorTokenOrigin)
             .Bind(ValidateKeyBinding)
             .Bind(ValidateAudiences)
             .MapSuccessAsync(ctx => Task.FromResult(BuildAuthorizedGrant(ctx)));
@@ -231,23 +231,21 @@ public class TokenExchangeGrantHandler(
         var subjectToken = ctx.Request.SubjectToken.NotNull(TokenRequest.Parameters.SubjectToken);
         var result = await ResolveTokenAsync(
             ctx.Request.SubjectTokenType, subjectToken, ctx.ClientInfo, CancellationToken.None);
-        return result.MapSuccess(subject => ctx with { Subject = subject });
+        return result.Match<Result<ValidationContext, OidcError>>(
+            subject => ctx with { Subject = subject },
+            failure => failure with { ErrorDescription = $"subject_token: {failure.ErrorDescription}" });
     }
 
     /// <summary>
-    /// S1 + S3 (PR #135 review): the subject_token must have been issued to the requesting client
-    /// (confused-deputy guard; opt-out via <see cref="ClientInfo.AllowCrossClientSubjectTokenExchange"/>
-    /// for broker scenarios), and -- for JWT-based URIs -- the JWT typ header must match the URI
-    /// it was presented under (cross-type confusion guard, e.g. id+jwt as access_token).
+    /// Refuses a subject_token issued to another client, unless the client is allowed to present one, as
+    /// <see cref="TokenOrigin"/> decides.
     /// </summary>
-    private static Result<ValidationContext, OidcError> ValidateSubjectTokenOriginAndType(ValidationContext ctx)
+    private static Result<ValidationContext, OidcError> ValidateSubjectTokenOrigin(ValidationContext ctx)
     {
-        if (CheckTokenOriginAndType(
-                ctx.Subject.NotNull(nameof(ctx.Subject)),
-                ctx.Request.SubjectTokenType,
-                ctx.ClientInfo) is { } error)
+        var subject = ctx.Subject.NotNull(nameof(ctx.Subject));
+        if (TokenOrigin.Check(subject.OriginalClientId, ctx.ClientInfo) is { } error)
         {
-            return error;
+            return new OidcError(ErrorCodes.InvalidRequest, $"subject_token: {error.ErrorDescription}");
         }
 
         return ctx;
@@ -311,16 +309,15 @@ public class TokenExchangeGrantHandler(
     }
 
     /// <summary>
-    /// Applies the same origin + typ-header guards to the actor_token (when present) that
-    /// <see cref="ValidateSubjectTokenOriginAndType"/> applies to the subject_token. No-op when
-    /// the request had no actor.
+    /// Applies the guard of <see cref="ValidateSubjectTokenOrigin"/> to the actor_token. No-op when the request had no
+    /// actor.
     /// </summary>
-    private static Result<ValidationContext, OidcError> ValidateActorTokenOriginAndType(ValidationContext ctx)
+    private static Result<ValidationContext, OidcError> ValidateActorTokenOrigin(ValidationContext ctx)
     {
         if (ctx.Actor is not { } actor)
             return ctx;
 
-        return CheckTokenOriginAndType(actor, ctx.Request.ActorTokenType, ctx.ClientInfo) is { } error
+        return TokenOrigin.Check(actor.OriginalClientId, ctx.ClientInfo) is { } error
             ? new OidcError(ErrorCodes.InvalidRequest, $"actor_token: {error.ErrorDescription}")
             : ctx;
     }
@@ -389,86 +386,21 @@ public class TokenExchangeGrantHandler(
         return ctx;
     }
 
-    /// <summary>
-    /// Shared origin + typ-header guards applied identically to subject and actor tokens.
-    /// </summary>
-    private static OidcError? CheckTokenOriginAndType(
-        SubjectTokenContext token,
-        string? requestedTypeUri,
-        ClientInfo clientInfo)
-    {
-        // The confused-deputy check needs an origin to compare against, and an absent one is the case
-        // it cannot decide: a token whose issuing client is undeterminable may or may not belong to the
-        // presenting client, and the guard exists precisely because the difference matters. Refusing is
-        // the only reading that keeps the check meaningful - skipping on absence would let a subject_token
-        // shaped to hide its origin pass the guard that a token naming another client fails.
-        // AllowCrossClientSubjectTokenExchange remains the single opt-out: a client trusted to present
-        // tokens it was not issued is equally trusted to present one whose issuer cannot be read.
-        if (!clientInfo.AllowCrossClientSubjectTokenExchange)
-        {
-            if (token.OriginalClientId is not { Length: > 0 } originalClient)
-            {
-                return new OidcError(
-                    ErrorCodes.InvalidRequest,
-                    "The client the subject_token was issued to could not be determined.");
-            }
-
-            if (!string.Equals(originalClient, clientInfo.ClientId, StringComparison.Ordinal))
-            {
-                return new OidcError(
-                    ErrorCodes.InvalidRequest,
-                    "subject_token was issued to a different client than the one presenting it.");
-            }
-        }
-
-        // typ header expected per URI (JWT-based subject types only):
-        //   access_token  -> at+jwt
-        //   refresh_token -> the refresh class this server issues
-        //   id_token      -> none, or one naming no other kind of token
-        //   jwt           -> what its resolver accepts (generic JWT URI)
-        // Resolvers for non-JWT formats leave JwtTokenType null; this check is a no-op for them.
-        var expectedTyp = requestedTypeUri switch
-        {
-            TokenExchangeTokenTypes.AccessToken => JsonWebTokenTypes.AccessToken,
-            TokenExchangeTokenTypes.RefreshToken => JwtTypes.RefreshToken,
-            _ => null,
-        };
-        if (expectedTyp is not null &&
-            token.JwtTokenType is { Length: > 0 } actualTyp &&
-            !string.Equals(actualTyp, expectedTyp, StringComparison.Ordinal))
-        {
-            return new OidcError(
-                ErrorCodes.InvalidRequest,
-                $"subject_token has typ '{actualTyp}' but was presented under '{requestedTypeUri}' (expected typ '{expectedTyp}').");
-        }
-
-        if (requestedTypeUri == TokenExchangeTokenTypes.IdToken && !JwtTypes.IsPermitted(token.JwtTokenType))
-        {
-            return new OidcError(
-                ErrorCodes.InvalidRequest,
-                $"subject_token has typ '{token.JwtTokenType}' but was presented under '{requestedTypeUri}'.");
-        }
-
-        return null;
-    }
-
     private async Task<Result<SubjectTokenContext, OidcError>> ResolveTokenAsync(
         string? tokenType,
         string tokenValue,
         ClientInfo clientInfo,
         CancellationToken cancellationToken)
     {
-        var resolver = serviceProvider.GetKeyedService<ISubjectTokenResolver>(tokenType);
-        if (resolver is null)
+        if (tokenType is null ||
+            serviceProvider.GetKeyedService<ISubjectTokenResolver>(tokenType) is not { } resolver)
         {
             return new OidcError(
                 ErrorCodes.InvalidRequest,
                 $"token_type '{tokenType}' is not supported.");
         }
 
-        return resolver is RefreshTokenSubjectTokenResolver refreshTokens
-            ? await refreshTokens.ResolveAsync(tokenValue, clientInfo, cancellationToken)
-            : await resolver.ResolveAsync(tokenValue, cancellationToken);
+        return await resolver.ResolveAsync(clientInfo, tokenValue, tokenType, cancellationToken);
     }
 
     private AuthorizedGrant BuildAuthorizedGrant(ValidationContext ctx)

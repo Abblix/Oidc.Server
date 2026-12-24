@@ -38,7 +38,7 @@ public class UserIdentityValidatorTests
 
     public UserIdentityValidatorTests()
     {
-        _idTokenValidator = new Mock<IAuthServiceJwtValidator>(MockBehavior.Strict);
+        _idTokenValidator = HostJwtValidator.Create();
         _clientJwtValidator = new Mock<IClientJwtValidator>(MockBehavior.Strict);
         _validator = new UserIdentityValidator(
             new IdTokenHintParser(_idTokenValidator.Object), _clientJwtValidator.Object);
@@ -355,7 +355,6 @@ public class UserIdentityValidatorTests
         // Assert
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
-        Assert.Equal("The id token hint is not an ID Token", result.ErrorDescription);
     }
 
     /// <summary>

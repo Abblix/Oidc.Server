@@ -17,6 +17,7 @@ using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
 
@@ -37,7 +38,7 @@ public class RevocationRequestValidatorTests
     {
         _logger = new Mock<ILogger<RevocationRequestValidator>>();
         _clientAuthenticator = new Mock<IClientAuthenticator>(MockBehavior.Strict);
-        _jwtValidator = new Mock<IAuthServiceJwtValidator>(MockBehavior.Strict);
+        _jwtValidator = HostJwtValidator.Create();
         _validator = new RevocationRequestValidator(
             _logger.Object,
             _clientAuthenticator.Object,
@@ -160,6 +161,30 @@ public class RevocationRequestValidatorTests
         // Assert
         Assert.True(result.TryGetSuccess(out var validRequest));
         Assert.Equal(token, validRequest.Token);
+    }
+
+    /// <summary>
+    /// The refusal of a token quotes what its sender wrote, its algorithm among it, so the record of it stays on one
+    /// line.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_WithInvalidJwt_RecordsTheRefusalOnOneLine()
+    {
+        using var log = new RecordingLoggerFactory();
+        var validator = new RevocationRequestValidator(
+            log.CreateLogger<RevocationRequestValidator>(), _clientAuthenticator.Object, _jwtValidator.Object);
+        _clientAuthenticator
+            .Setup(a => a.TryAuthenticateClientAsync(It.IsAny<ClientRequest>()))
+            .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId));
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidAlgorithm, "The algorithm is sent\r\nnext"));
+
+        await validator.ValidateAsync(CreateRevocationRequest(), CreateClientRequest());
+
+        var record = Assert.Single(log.Entries);
+        Assert.Contains("sent", record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(record.Message, char.IsControl);
     }
 
     /// <summary>
@@ -404,6 +429,47 @@ public class RevocationRequestValidatorTests
         Assert.Equal(clientInfo.ClientId, validRequest.Token.Payload.ClientId);
     }
 
+    // Ownership is decided before the records are read: reading those of a superseded refresh token revokes
+    // its grant.
+    [Theory]
+    [InlineData(JsonWebTokenTypes.AccessToken, TestConstants.DefaultClientId, null, true)]
+    [InlineData(JwtTypes.RefreshToken, TestConstants.DefaultClientId, null, true)]
+    [InlineData(JwtTypes.RegistrationAccessToken, null, TestConstants.DefaultClientId, true)]
+    [InlineData(JsonWebTokenTypes.AccessToken, "different_client", TestConstants.DefaultClientId, false)]
+    [InlineData(JsonWebTokenTypes.AccessToken, null, TestConstants.DefaultClientId, false)]
+    [InlineData(JwtTypes.RefreshToken, "different_client", null, false)]
+    [InlineData(JwtTypes.RegistrationAccessToken, null, "different_client", false)]
+    [InlineData(JwtTypes.RegistrationAccessToken, TestConstants.DefaultClientId, "different_client", false)]
+    [InlineData(JwtTypes.InitialAccessToken, null, "registration-portal", false)]
+    [InlineData(JwtTypes.InitialAccessToken, TestConstants.DefaultClientId, TestConstants.DefaultClientId, false)]
+    public async Task ValidateAsync_ActsOnlyOnTheTokensOfTheClientAsking_DecidedBeforeTheRecords(
+        string type, string? clientIdClaim, string? subject, bool owned)
+    {
+        var token = new JsonWebToken { Header = { Type = type } };
+        token.Payload.ClientId = clientIdClaim;
+        token.Payload.Subject = subject;
+        token.Payload.JwtId = "jwt_id_123";
+        _clientAuthenticator
+            .Setup(a => a.TryAuthenticateClientAsync(It.IsAny<ClientRequest>()))
+            .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId));
+        var jwtValidator = HostJwtValidator.Reading(out var reader);
+        reader
+            .Setup(v => v.ReadAuthenticAsync(It.IsAny<string>(), JwtTypes.IntrospectableTokens, It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(token);
+        reader
+            .Setup(v => v.ReadRecordsAsync(token, It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(token);
+        var validator = new RevocationRequestValidator(
+            NullLogger<RevocationRequestValidator>.Instance, _clientAuthenticator.Object, jwtValidator);
+
+        var result = await validator.ValidateAsync(CreateRevocationRequest(), CreateClientRequest());
+
+        Assert.True(result.TryGetSuccess(out var validRequest));
+        Assert.Equal(owned ? token : null, validRequest.Token);
+        reader.Verify(
+            v => v.ReadRecordsAsync(token, It.IsAny<ValidationOptions>()), owned ? Times.Once() : Times.Never());
+    }
+
     /// <summary>
     /// The endpoint takes the typed tokens of its protocol; an ID token carries no type, or the generic one.
     /// </summary>
@@ -412,7 +478,6 @@ public class RevocationRequestValidatorTests
     [InlineData("application/at+jwt", true)]
     [InlineData(JwtTypes.RefreshToken, true)]
     [InlineData(JwtTypes.RegistrationAccessToken, true)]
-    [InlineData(JwtTypes.InitialAccessToken, true)]
     [InlineData(null, false)]
     [InlineData(JsonWebTokenTypes.Jwt, false)]
     [InlineData(JsonWebTokenTypes.LogoutToken, false)]
@@ -421,6 +486,7 @@ public class RevocationRequestValidatorTests
     {
         var token = CreateValidJsonWebToken();
         token.Header.Type = tokenType;
+        token.Payload.Subject = TestConstants.DefaultClientId;
         _clientAuthenticator
             .Setup(a => a.TryAuthenticateClientAsync(It.IsAny<ClientRequest>()))
             .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId));

@@ -44,6 +44,14 @@ public record ValidationParameters
 	public ClockSkew ClockSkew { get; set; } = ClockSkew.None;
 
 	/// <summary>
+	/// Which <c>typ</c> header values the token may carry, RFC 8725 section 3.11.
+	/// </summary>
+	/// <remarks>
+	/// Where it is null, <see cref="ExpectedTokenTypes"/> decides.
+	/// </remarks>
+	public TokenTypePolicy? TokenTypes { get; init; }
+
+	/// <summary>
 	/// Token-type values (per RFC 7515 section 4.1.9 <c>typ</c> header) that the JWT MUST match.
 	/// When non-null and non-empty the validator pins <c>typ</c> per RFC 8725 section 3.11 to
 	/// prevent token-type confusion: a JWS signed for one type (id_token, logout_token,

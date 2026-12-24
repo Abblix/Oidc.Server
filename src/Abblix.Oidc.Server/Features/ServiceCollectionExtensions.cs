@@ -486,6 +486,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IRevocationCutoffChecker, RevocationCutoffChecker>();
         services.TryAddSingleton<ITokenRevoker, TokenRevoker>();
         services.TryAddSingleton<GrantRevocation>();
+        services.TryAddSingleton<TokenStatusCheck>();
         services.TryAddSingleton(TimeProvider.System);
         return services
             .Decorate<IJsonWebTokenValidator, TokenStatusValidatorDecorator>();

@@ -6,7 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using Abblix.Jwt;
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.Features.RequestObject;
@@ -16,8 +16,8 @@ partial class RequestObjectFetcher
     [LoggerMessage(
         EventId = LogEvents.Misc.RequestObjectFetcher.InvalidToken,
         Level = LogLevel.Warning,
-        Message = "The request object contains invalid token: {@Error}")]
-    private partial void LogInvalidToken(JwtValidationError Error);
+        Message = "The request object contains invalid token: {Error}")]
+    private partial void LogInvalidToken(Sanitized Error);
 
     [LoggerMessage(
         EventId = LogEvents.Misc.RequestObjectFetcher.SigningAlgorithmMismatch,

@@ -7,17 +7,18 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
 
 namespace Abblix.Oidc.Server.Features.Tokens.Validation;
 
 /// <summary>
-/// Validation parameters that also say which authentic tokens their reader takes, so that a token it does not take
-/// is refused before anything recorded about the token is read or written.
+/// Validation parameters that also say who reads what is recorded about the token.
 /// </summary>
 internal sealed record ReaderValidationParameters : ValidationParameters
 {
 	/// <summary>
-	/// The reason the reader does not take a token found authentic, or null when it does.
+	/// What the caller itself asks of the records once it has decided that the token is one it acts on, so nothing
+	/// reading the same records is to read them here. Null where the caller leaves the records to the validator.
 	/// </summary>
-	public Func<JsonWebToken, JwtValidationError?>? Refuse { get; init; }
+	public TokenStatusCheck? RecordsReadBy { get; init; }
 }

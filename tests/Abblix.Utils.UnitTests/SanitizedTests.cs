@@ -133,6 +133,14 @@ public class SanitizedTests
         Assert.Equal(expected, sanitizedValue.ToString());
     }
 
+    [Fact]
+    public void Values_ShouldSanitizeEachItemOnItsOwn()
+    {
+        var result = Sanitized.Values(["a,b", "c\nd"]);
+
+        Assert.Equal(["a\\,b", "c\\nd"], result.Select(value => value.ToString()));
+    }
+
     /// <summary>
     /// Tests that a null input returns null.
     /// </summary>

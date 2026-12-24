@@ -161,7 +161,7 @@ public record OidcOptions
 	/// Configuration options for registering new clients dynamically in the OIDC server. These options define default
 	/// values and constraints for new client registrations, facilitating dynamic and secure client onboarding processes.
 	/// </summary>
-	public NewClientOptions NewClientOptions { get; init; } = new();
+	public NewClientOptions NewClientOptions { get; set; } = new();
 
 	/// <summary>
 	/// The collection of JSON Web Keys (JWK) used for encrypting tokens or sensitive information sent to the clients.

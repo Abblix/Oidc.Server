@@ -297,22 +297,19 @@ public class TokenExchangeGrantHandlerTests
     [Fact]
     public async Task ResolverFailure_Propagated()
     {
-        // Resolver returns an OidcError -- the handler propagates it without rewrapping so
-        // resolver-specific failure descriptions reach the wire client (RFC 8693 §2.2.2 maps
-        // every error to invalid_request at the wire, but the description preserves diagnostic
-        // detail).
+        // The resolver's error reaches the client with its own code, and a description naming the parameter it is about.
         var (handler, resolverMock) = CreateHandlerWithResolverMock(TokenExchangeTokenTypes.AccessToken);
         resolverMock
             .Setup(r => r.ResolveAsync(SubjectTokenWire, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OidcError(ErrorCodes.InvalidRequest, "subject expired"));
+            .ReturnsAsync(new OidcError(ErrorCodes.TemporarilyUnavailable, "subject expired"));
         var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken);
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken);
 
         var result = await handler.AuthorizeAsync(request, clientInfo, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
-        Assert.Equal("subject expired", error.ErrorDescription);
+        Assert.Equal(ErrorCodes.TemporarilyUnavailable, error.Error);
+        Assert.StartsWith(TokenRequest.Parameters.SubjectToken, error.ErrorDescription, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -784,7 +781,6 @@ public class TokenExchangeGrantHandlerTests
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
-        Assert.Contains("typ", error.ErrorDescription);
     }
 
     [Fact]
@@ -842,7 +838,12 @@ public class TokenExchangeGrantHandlerTests
     private (TokenExchangeGrantHandler Handler, Mock<ISubjectTokenResolver> ResolverMock)
         CreateHandlerWithResolverMock(string tokenType)
     {
+        // A resolver of a host's own, which implements only the member that is not told the client and the type
         var resolverMock = new Mock<ISubjectTokenResolver>(MockBehavior.Strict);
+        resolverMock
+            .Setup(r => r.ResolveAsync(
+                It.IsAny<ClientInfo>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .CallBase();
 
         var services = new ServiceCollection();
         services.AddKeyedSingleton(tokenType, resolverMock.Object);
@@ -894,6 +895,25 @@ public class TokenExchangeGrantHandlerTests
 
         Assert.Equal(!exchanged, result.TryGetFailure(out var error));
         Assert.Equal(exchanged ? null : ErrorCodes.InvalidRequest, error?.Error);
+    }
+
+    /// <summary>
+    /// A resolver told the client and the type the token was presented under decides both itself.
+    /// </summary>
+    [Fact]
+    public async Task TheRequestingClientAndTheDeclaredType_ReachTheResolver()
+    {
+        var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.Jwt);
+        var (handler, resolverMock) = CreateHandlerWithResolverMock(TokenExchangeTokenTypes.Jwt);
+        resolverMock
+            .Setup(r => r.ResolveAsync(
+                clientInfo, SubjectTokenWire, TokenExchangeTokenTypes.Jwt, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SubjectTokenContext("alice", null, ["openid"], null) { OriginalClientId = ClientId });
+
+        var result = await handler.AuthorizeAsync(
+            ExchangeRequest(TokenExchangeTokenTypes.Jwt), clientInfo, TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out _));
     }
 
     [Theory]
