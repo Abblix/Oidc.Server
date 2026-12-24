@@ -29,7 +29,7 @@ using StoredRequest = Abblix.Oidc.Server.Features.BackChannelAuthentication.Back
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // OpenID Connect Core 1.0 section 5.5.1.1: an essential acr that cannot be met is "a failed authentication attempt",
-// which CIBA Core 1.0 section 13 answers with access_denied.
+// which CIBA Core 1.0 section 11 answers with access_denied.
 public partial class BackChannelAuthenticationTests
 {
     private const string Loa1 = "urn:example:loa1";

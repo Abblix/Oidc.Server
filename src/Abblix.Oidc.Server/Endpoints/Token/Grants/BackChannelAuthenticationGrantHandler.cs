@@ -110,9 +110,9 @@ public partial class BackChannelAuthenticationGrantHandler(
         // A host writing Authenticated into the storage it owns never passes the completion path. What the request
         // required is read before the processor holds the same object, so one change cannot move both sides.
         string[]? recordedLevels = request.RequiredAuthContextClassRefs is { } recorded ? [..recorded] : null;
-        var requestedClaims = request.AuthorizedGrant.Context.RequestedClaims;
+        var requiredClaims = request.AuthorizedGrant.Context.RequestedClaims;
         if (!AuthenticationLevels.Accept(
-                recordedLevels, requestedClaims, request.AuthorizedGrant.AuthSession.AuthContextClassRef))
+                recordedLevels, requiredClaims, request.AuthorizedGrant.AuthSession.AuthContextClassRef))
             return NotTheRequiredAuthenticationLevel();
 
         var result = await processor.ProcessAuthenticatedRequestAsync(authenticationRequestId, request);
@@ -129,7 +129,7 @@ public partial class BackChannelAuthenticationGrantHandler(
         if (!NamesTheRequestedEndUser(request.RequestedSubjects, grant, clientInfo))
             return NotTheRequestedEndUser();
 
-        if (!AuthenticationLevels.Accept(recordedLevels, requestedClaims, grant.AuthSession.AuthContextClassRef))
+        if (!AuthenticationLevels.Accept(recordedLevels, requiredClaims, grant.AuthSession.AuthContextClassRef))
             return NotTheRequiredAuthenticationLevel();
 
         // And the same for what the grant authorises. The completion path judges this too, but a host can

@@ -29,7 +29,8 @@ public interface IAuthenticationCompletionHandler
     /// <param name="request">The authentication request carrying the grant the end user approved. Only the grant is
     /// read from it, and it has to be for the client the request came from. Everything the request recorded when it
     /// arrived - its status, the end users it named, the authorization_details and authentication levels it asked for,
-    /// the client's notification endpoint and token - is taken from the STORED record and written over this copy.</param>
+    /// the client's notification endpoint and token, and when it expires - is taken from the STORED record and written
+    /// over this copy.</param>
     /// <param name="expiresIn">How long the approved record is kept in the store. It does not extend the request:
     /// a poll after the request's own expiry is answered expired_token.</param>
     /// <returns>A task representing the asynchronous completion operation.</returns>

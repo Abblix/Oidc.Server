@@ -160,6 +160,37 @@ public class BackChannelAuthenticationRequestProcessorTests
     }
 
     /// <summary>
+    /// A host handler editing the claims of the request it was handed leaves the recorded levels as the client asked
+    /// for them.
+    /// </summary>
+    [Fact]
+    public async Task AHandlerEditingTheRequestedClaims_LeavesTheRecordedLevels()
+    {
+        Result<AuthSession, OidcError> session = new AuthSession(
+            Subject: Approved,
+            SessionId: "session-1",
+            AuthenticationTime: DateTimeOffset.UnixEpoch,
+            IdentityProvider: "test");
+
+        _handler.Setup(h => h.InitiateAuthenticationAsync(It.IsAny<ValidBackChannelAuthenticationRequest>()))
+            .Callback((ValidBackChannelAuthenticationRequest request) =>
+                Assert.True(request.Model.Claims!.IdToken!.Remove(IanaClaimTypes.Acr)))
+            .Returns(Task.FromResult(session));
+
+        StoredRequest? stored = null;
+        _storage
+            .Setup(s => s.StoreAsync(It.IsAny<StoredRequest>(), It.IsAny<TimeSpan>()))
+            .Callback((StoredRequest request, TimeSpan _) => stored = request)
+            .ReturnsAsync("auth-req-id");
+
+        await _processor.ProcessAsync(Request(
+            null, """{"id_token":{"acr":{"essential":true,"values":["urn:example:acr:strong"]}}}"""));
+
+        Assert.NotNull(stored);
+        Assert.Equal(new[] { "urn:example:acr:strong" }, stored.RequiredAuthContextClassRefs);
+    }
+
+    /// <summary>
     /// Rewriting the grant's <c>authorization_details</c> in place leaves the requested set untouched.
     /// </summary>
     /// <remarks>
