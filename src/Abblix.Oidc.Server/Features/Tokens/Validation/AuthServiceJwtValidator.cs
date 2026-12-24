@@ -66,7 +66,7 @@ public class AuthServiceJwtValidator(
 	/// A task representing the asynchronous validation operation, which yields a Result containing either a validated JsonWebToken or a JwtValidationError.
 	/// </returns>
 	public Task<Result<JsonWebToken, JwtValidationError>> ValidateAsync(string jwt, ValidationOptions options = ValidationOptions.Default)
-		=> ValidateAsync(jwt, tokenTypes: null, options, recordsReadBy: null);
+		=> ValidateWholeAsync(jwt, tokenTypes: null, options);
 
 	/// <summary>
 	/// Validates a JWT, refusing one of a type the caller does not accept.
@@ -84,24 +84,20 @@ public class AuthServiceJwtValidator(
 		TokenTypePolicy tokenTypes,
 		ValidationOptions options = ValidationOptions.Default)
 	{
-		// A derived class may have put its own ValidateAsync behind the interface, and a host's core validator need
-		// not know TokenTypes, so the type is judged here as well
-		var result = GetType() == typeof(AuthServiceJwtValidator)
-			? await ValidateAsync(jwt, tokenTypes, options, recordsReadBy: null)
-			: await ((IAuthServiceJwtValidator)this).ValidateAsync(jwt, options);
+		if (GetType() == typeof(AuthServiceJwtValidator))
+			return await ValidateWholeAsync(jwt, tokenTypes, options);
 
+		// A derived class may have put its own ValidateAsync behind the interface
+		var result = await ((IAuthServiceJwtValidator)this).ValidateAsync(jwt, options);
 		return result.Bind(token => JwtTypeValidator.Validate(token, tokenTypes));
 	}
 
 	/// <inheritdoc/>
-	public async Task<Result<JsonWebToken, JwtValidationError>> ReadAuthenticAsync(
+	public Task<Result<JsonWebToken, JwtValidationError>> ReadAuthenticAsync(
 		string jwt,
 		TokenTypePolicy tokenTypes,
 		ValidationOptions options)
-	{
-		var result = await ValidateAsync(jwt, tokenTypes, options, _statusCheck);
-		return result.Bind(token => JwtTypeValidator.Validate(token, tokenTypes));
-	}
+		=> ReadAuthenticOfAnyAsync(jwt, tokenTypes, options);
 
 	/// <inheritdoc/>
 	public Task<Result<JsonWebToken, JwtValidationError>> ReadRecordsAsync(
@@ -112,16 +108,31 @@ public class AuthServiceJwtValidator(
 			: _statusCheck.CheckAsync(token, options);
 
 	/// <summary>
-	/// Validates a token this server issued through the core validator.
+	/// Runs both halves, of a token of any type where the caller states none.
 	/// </summary>
-	private Task<Result<JsonWebToken, JwtValidationError>> ValidateAsync(
+	private async Task<Result<JsonWebToken, JwtValidationError>> ValidateWholeAsync(
 		string jwt,
 		TokenTypePolicy? tokenTypes,
-		ValidationOptions options,
-		TokenStatusCheck? recordsReadBy)
-		=> validator.ValidateAsync(jwt, new ReaderValidationParameters
+		ValidationOptions options)
+	{
+		var authentic = await ReadAuthenticOfAnyAsync(jwt, tokenTypes, options);
+		if (!authentic.TryGetSuccess(out var token))
+			return authentic;
+
+		return await ReadRecordsAsync(token, options);
+	}
+
+	/// <summary>
+	/// The first half, of a token of any type where the caller states none.
+	/// </summary>
+	private async Task<Result<JsonWebToken, JwtValidationError>> ReadAuthenticOfAnyAsync(
+		string jwt,
+		TokenTypePolicy? tokenTypes,
+		ValidationOptions options)
+	{
+		var result = await validator.ValidateAsync(jwt, new ReaderValidationParameters
 		{
-			RecordsReadBy = recordsReadBy,
+			RecordsReadBy = _statusCheck,
 			Options = options,
 			TokenTypes = tokenTypes,
 			ValidateIssuer = ValidateIssuerAsync,
@@ -135,6 +146,10 @@ public class AuthServiceJwtValidator(
 			// ahead of another into a refusal of this server's own refresh token, which is an
 			// operational hazard rather than the requirement.
 		});
+
+		// A host's core validator need not know TokenTypes, so the type is judged here as well
+		return tokenTypes is null ? result : result.Bind(token => JwtTypeValidator.Validate(token, tokenTypes));
+	}
 
 	/// <summary>
 	/// Validates the issuer of the JWT against the expected issuer.
