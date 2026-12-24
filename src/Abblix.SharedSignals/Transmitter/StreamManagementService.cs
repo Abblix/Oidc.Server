@@ -350,15 +350,6 @@ public sealed class StreamManagementService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // SSF 1.0 section 3.3 requires a Simple Subject Member, or an empty complex subject matches every event, and
-        // one addition subscribes a None-mode stream to everything.
-        if (StreamSubjectCommands.NamesNothing(request.Subject))
-        {
-            return ManagementResult<object>.BadRequest(
-                "A complex subject carries at least one member (SSF 1.0 Section 3.3); one with none "
-                + "would match every event on the stream.");
-        }
-
         if (StreamSubjectCommands.RefusalOf(request.Subject) is { } refusal)
         {
             return refusal;
