@@ -33,10 +33,12 @@ public class OfflineAccessValidatorTests
         return new(Mock.Of<IOptionsMonitor<OidcOptions>>(monitor => monitor.CurrentValue == settings));
     }
 
-    private static ClientRegistrationValidationContext Context(bool asked) => new(new ClientRegistrationRequest
+    private static ClientRegistrationValidationContext Context(
+        bool asked, string method = ClientAuthenticationMethods.ClientSecretBasic) => new(new ClientRegistrationRequest
     {
         ClientId = ClientId,
         RedirectUris = [TestConstants.DefaultRedirectUri],
+        TokenEndpointAuthMethod = method,
         OfflineAccessAllowed = asked,
     });
 
@@ -79,6 +81,29 @@ public class OfflineAccessValidatorTests
         context.StoredClient = new ClientInfo(ClientId) { OfflineAccessAllowed = existing };
 
         var result = await Validator(granted: false).ValidateAsync(context);
+
+        Assert.Equal(error, result?.Error);
+    }
+
+    // The host allowed it to a client that authenticates, so one that no longer does asks as a new client asks
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.None, false, ErrorCodes.InvalidClientMetadata)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.None, true, null)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.PrivateKeyJwt, false, null)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.None, false, null)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.PrivateKeyJwt, false, null)]
+    public async Task AnUpdate_KeepsOfflineAccessUnlessItMakesTheClientPublic(
+        string storedMethod, string method, bool granted, string? error)
+    {
+        var context = Context(asked: true, method);
+        context.Operation = DynamicClientOperation.Update;
+        context.StoredClient = new ClientInfo(ClientId)
+        {
+            TokenEndpointAuthMethod = storedMethod,
+            OfflineAccessAllowed = true,
+        };
+
+        var result = await Validator(granted).ValidateAsync(context);
 
         Assert.Equal(error, result?.Error);
     }
