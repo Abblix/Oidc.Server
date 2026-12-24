@@ -93,17 +93,8 @@ public sealed class PushDeliveryHandler(
 
         var validated = verdict.GetSuccess();
 
-        // The default profile requires each of these envelope claims with its own step, so a miss
-        // here means a weakened profile let an incomplete envelope through - and a token replay
-        // accounting cannot track must not slip past it. The miss fails closed.
-        if (replayCache is not null
-            && validated.Token is not { Issuer: not null, JwtId: not null, IssuedAt: not null })
-        {
-            return PushDeliveryResult.BadRequest(new DeliveryError(
-                DeliveryErrorCodes.InvalidRequest,
-                "The SET lacks an envelope claim replay accounting keys on: 'iss', 'jti' and "
-                + "'iat' are REQUIRED (RFC 8417 Section 2.2)."));
-        }
+        if (WhyUntrackable(validated!.Token) is { } untrackable)
+            return PushDeliveryResult.BadRequest(untrackable);
 
         var refusal = await sink.ConsumeAsync(validated!, cancellationToken);
         if (refusal is not null)
@@ -111,6 +102,35 @@ public sealed class PushDeliveryHandler(
 
         await RecordAsync(validated!, cancellationToken);
         return PushDeliveryResult.Accepted;
+    }
+
+    /// <summary>
+    /// Why replay accounting could not record this token, or <c>null</c> when it can or no cache is registered.
+    /// </summary>
+    /// <remarks>
+    /// Asked before the sink, so an event is never acted on and then left unrecorded.
+    /// </remarks>
+    private DeliveryError? WhyUntrackable(SecurityEventToken token)
+    {
+        if (replayCache is null)
+            return null;
+
+        // The default profile requires each of these envelope claims with its own step, so a miss
+        // here means a weakened profile let an incomplete envelope through - and a token replay
+        // accounting cannot track must not slip past it. The miss fails closed.
+        if (token is not { Issuer: not null, JwtId: not null, IssuedAt: { } issuedAt })
+        {
+            return new DeliveryError(
+                DeliveryErrorCodes.InvalidRequest,
+                "The SET lacks an envelope claim replay accounting keys on: 'iss', 'jti' and "
+                + "'iat' are REQUIRED (RFC 8417 Section 2.2).");
+        }
+
+        return ReplayIdentifier.CanOutlast(issuedAt, options.ReplayRetention)
+            ? null
+            : new DeliveryError(
+                DeliveryErrorCodes.InvalidRequest,
+                $"The SET was issued at {issuedAt:O}, too far ahead to be remembered for the replay window.");
     }
 
     /// <summary>

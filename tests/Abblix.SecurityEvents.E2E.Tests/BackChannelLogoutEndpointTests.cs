@@ -5,9 +5,16 @@
 // Licensed under the Apache License, Version 2.0. You may obtain a copy at
 // http://www.apache.org/licenses/LICENSE-2.0
 
+using System.Buffers.Text;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Mime;
+using System.Text;
+using System.Text.Json.Nodes;
+using Abblix.Jwt;
+using Abblix.SecurityEvents.Abstractions;
 using Abblix.SecurityEvents.BackChannelLogout;
+using Abblix.SecurityEvents.Infrastructure;
 using Abblix.SecurityEvents.MinimalApi;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -45,6 +52,13 @@ public sealed class BackChannelLogoutEndpointTests : IAsyncLifetime
             => logoutToken == Accepted
                 ? Task.FromResult(new LogoutNotification(Issuer, "user-1", "session-1", "jti-1"))
                 : throw new LogoutTokenValidationException("The test's validator refuses this token.");
+    }
+
+    private sealed class NoKeys : IIssuerKeyResolver
+    {
+        public IAsyncEnumerable<JsonWebKey> ResolveSigningKeysAsync(
+            string issuer, string? keyId = null, CancellationToken cancellationToken = default)
+            => AsyncEnumerable.Empty<JsonWebKey>();
     }
 
     private sealed class RecordingSink : ILogoutNotificationSink
@@ -125,5 +139,64 @@ public sealed class BackChannelLogoutEndpointTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(_sink.Consumed);
+    }
+
+    // RFC 6749 section 5.2, where Section 2.8 sends the reader: error_description "MUST NOT include characters outside
+    // the set %x20-21 / %x23-5B / %x5D-7E", and the refusal quotes the media type.
+    [Fact]
+    public async Task ARefusalQuotingTheRequest_IsDescribedInCharactersTheRfcAllows()
+    {
+        var content = new StringContent(StubValidator.Accepted);
+        content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json; charset=\"utf-8\"");
+
+        using var response = await PostAsync(content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Matches(
+            @"^[\x20-\x21\x23-\x5B\x5D-\x7E]+$",
+            await MemberOf(response, BackChannelLogoutError.ParameterNames.Description));
+    }
+
+    // RFC 7519 section 7.2 has a recipient refuse a header or claims set that is not completely valid JSON, and lets it
+    // refuse a repeated name (section 4). The validator here is the package's own.
+    [Theory]
+    [InlineData("""{"alg":"RS256","typ":"\ud800"}""", "{}")]
+    [InlineData("""{"alg":"RS256","alg":"RS256"}""", "{}")]
+    [InlineData(
+        """{"alg":"RS256"}""",
+        """{"iss":"\ud800","jti":"1","exp":4102444800,"events":{"http://schemas.openid.net/event/backchannel-logout":{}}}""")]
+    [InlineData("""{"alg":"RS256"}""", """{"iss":"https://op.example.com","iss":"https://op.example.com"}""")]
+    public async Task ATokenWhosePartsCannotBeRead_Answers400(string header, string claims)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<IIssuerKeyResolver, NoKeys>();
+        builder.Services.AddSingleton<ILogoutNotificationSink>(_sink);
+        builder.Services.AddDistributedMemoryCache();
+        builder.Services.AddSecurityEvents();
+        builder.Services.AddBackChannelLogoutReceiver(new BackChannelLogoutValidationOptions
+        {
+            ExpectedAudience = "client-1",
+            ExpectedIssuers = [Issuer],
+        });
+        await using var host = builder.Build();
+        host.MapBackChannelLogoutEndpoint(Route);
+        await host.StartAsync(TestContext.Current.CancellationToken);
+
+        using var response = await host.GetTestClient().PostAsync(
+            Route, Form($"{Encoded(header)}.{Encoded(claims)}.AA"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(
+            BackChannelLogoutError.InvalidRequest, await MemberOf(response, BackChannelLogoutError.ParameterNames.Error));
+        Assert.Empty(_sink.Consumed);
+    }
+
+    private static string Encoded(string json) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(json));
+
+    private static async Task<string> MemberOf(HttpResponseMessage response, string name)
+    {
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        return body![name]!.GetValue<string>();
     }
 }

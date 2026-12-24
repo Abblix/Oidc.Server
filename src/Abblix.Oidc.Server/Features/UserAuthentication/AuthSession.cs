@@ -38,8 +38,9 @@ public record AuthSession(string Subject, string SessionId, DateTimeOffset Authe
     /// <summary>
     /// When the session was last signed in through <see cref="IAuthSessionService.SignInAsync"/>: on authentication,
     /// or when the end user picked it among their sessions. A session signed in after the server sent the end user to
-    /// choose an account is the one <c>prompt=select_account</c> asked for, so a host signing a session in again for any
-    /// other reason while that page is open answers it too. The server signs a session in again to record one more
+    /// choose an account is the one <c>prompt=select_account</c> asked for, and one signed in after they were sent to
+    /// create an account answers <c>prompt=create</c>, so a host signing a session in again for any other reason while
+    /// that page is open answers it too. The server signs a session in again to record one more
     /// client in <see cref="AffectedClientIds"/>, and an implementation keeps this moment on such a call. Null when none
     /// was recorded, and then <see cref="AuthenticationTime"/> stands for it.
     /// </summary>

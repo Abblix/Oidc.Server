@@ -194,6 +194,9 @@ public static class ServiceCollectionExtensions
             // user's browser instead of a redirect carrying error and state. Placing it here also keeps
             // signature verification behind the cheap parameter checks rather than in front of them.
             ServiceDescriptor.Singleton<IAuthorizationContextValidator, Authorization.Validation.IdTokenHintValidator>(),
+            // Before the two that read a claim of the same parameter
+            ServiceDescriptor.Singleton<IAuthorizationContextValidator,
+                Authorization.Validation.RequestedClaimsValidator>(),
             // Beside the hint validator because it answers the same question by the other parameter the
             // specification names for it, and it inherits the placement reasoning above for the same reason.
             ServiceDescriptor.Singleton<IAuthorizationContextValidator,
@@ -737,6 +740,9 @@ public static class ServiceCollectionExtensions
             ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator, BackChannelAuthentication.Validation.ResourceValidator>(),
             ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator, BackChannelAuthentication.Validation.ScopeValidator>(),
             ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator, UserIdentityValidator>(),
+            // Before the two that read a claim of the same parameter
+            ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator,
+                BackChannelAuthentication.Validation.RequestedClaimsValidator>(),
             // Beside the identity hints, because it answers the same question by the other parameter the
             // specification names for it.
             ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator,

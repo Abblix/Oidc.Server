@@ -20,9 +20,11 @@ using Abblix.Oidc.Server.Features.Consents;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.Parameters;
 using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
@@ -31,7 +33,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // The login page sends the browser back with the request_uri, and a session opened since then answers
 // prompt=login or prompt=create, so the request ends in a code rather than on the page again.
-public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
+public partial class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
 {
     private const string LoginPath = "/login";
     private const string RegistrationPath = "/register";
@@ -50,7 +52,21 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
         return services.BuildServiceProvider();
     }
 
-    private sealed class SignedInEndUser : IAuthSessionService
+    // Moments are compared to the second, so each answer is given a second after what came before it.
+    private static DateTimeOffset Later(FakeTimeProvider clock)
+    {
+        clock.Advance(TimeSpan.FromSeconds(1));
+        return clock.GetUtcNow();
+    }
+
+    // A clock past the middle of a second, so a host rounding what it writes writes the next one.
+    private static FakeTimeProvider ClockPastMidSecond() => new(
+        DateTimeOffset.FromUnixTimeSeconds(TimeProvider.System.GetUtcNow().ToUnixTimeSeconds()).AddMilliseconds(600));
+
+    private static DateTimeOffset RoundedToTheSecond(DateTimeOffset moment)
+        => DateTimeOffset.FromUnixTimeSeconds(moment.AddMilliseconds(500).ToUnixTimeSeconds());
+
+    private sealed class SignedInEndUser(FakeTimeProvider clock) : IAuthSessionService
     {
         public DateTimeOffset AuthenticatedAt { get; private set; } = TimeProvider.System.GetUtcNow().AddHours(-1);
 
@@ -58,10 +74,21 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
 
         public bool HasSession { get; set; } = true;
 
-        private AuthSession Session => new("subject", "session", AuthenticatedAt, "local") { SignedInAt = SignedInAt };
+        public string Subject { get; set; } = "subject";
+
+        public string? Level { get; set; }
+
+        public Action WhenRead { get; init; } = () => { };
+
+        private AuthSession Session => new(Subject, "session", AuthenticatedAt, "local")
+        {
+            SignedInAt = SignedInAt,
+            AuthContextClassRef = Level,
+        };
 
         public async IAsyncEnumerable<AuthSession> GetAvailableAuthSessions()
         {
+            WhenRead();
             if (HasSession)
                 yield return Session;
 
@@ -77,17 +104,27 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
         public void SignInAgain()
         {
             HasSession = true;
-            AuthenticatedAt = TimeProvider.System.GetUtcNow();
+            AuthenticatedAt = Later(clock);
             SignedInAt = AuthenticatedAt;
         }
 
+        // A login page may bring in a session from elsewhere: signed in now, authenticated before.
+        public void SignInWithoutAuthenticating(string subject)
+        {
+            Subject = subject;
+            SignedInAt = Later(clock);
+            AuthenticatedAt = SignedInAt.Value.AddHours(-1);
+        }
+
         // Picking a session signs it in again without authenticating: AuthenticatedAt stays.
-        public void PickAgain() => SignedInAt = TimeProvider.System.GetUtcNow();
+        public void PickAgain() => SignedInAt = Later(clock);
     }
 
-    private sealed class RecordedConsents : IUserConsentsProvider
+    private sealed class RecordedConsents(FakeTimeProvider clock) : IUserConsentsProvider
     {
         public DateTimeOffset? GivenAt { get; private set; }
+
+        public bool RoundsToTheSecond { get; set; }
 
         private bool _refused;
 
@@ -98,7 +135,10 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
                 GivenAt = GivenAt,
             });
 
-        public void Give() => GivenAt = TimeProvider.System.GetUtcNow();
+        public void Give() => GivenAt = Later(clock);
+
+        public void GiveWithoutDelay()
+            => GivenAt = RoundsToTheSecond ? RoundedToTheSecond(clock.GetUtcNow()) : clock.GetUtcNow();
 
         // A host records a refusal as an answer that grants nothing.
         public void Refuse()
@@ -119,20 +159,27 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
     private (HttpClient Client, SignedInEndUser EndUser, RecordedConsents Consents, IDisposable Host) StartWithConsents(
         Action<IServiceCollection>? configure = null)
     {
-        var endUser = new SignedInEndUser();
-        var consents = new RecordedConsents();
+        var clock = ClockPastMidSecond();
+        var seconds = new SecondsPassing(clock);
+        var endUser = new SignedInEndUser(clock) { WhenRead = seconds.SessionsRead };
+        var consents = new RecordedConsents(clock);
+        var (client, host) = StartOn(clock, seconds, endUser, consents, configure);
+        return (client, endUser, consents, host);
+    }
+
+    private (HttpClient Client, IDisposable Host) StartOn(
+        FakeTimeProvider clock, SecondsPassing seconds, IAuthSessionService sessions, IUserConsentsProvider consents,
+        Action<IServiceCollection>? configure = null)
+    {
         var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
-            services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(endUser));
+            services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
+            services.Replace(ServiceDescriptor.Singleton(sessions));
             services.Replace(ServiceDescriptor.Singleton<IUserConsentsProvider>(new PromptConsentDecorator(consents)));
             configure?.Invoke(services);
         }));
-        var client = host.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false,
-            BaseAddress = TestServerAddress.BaseAddress,
-        });
-        return (client, endUser, consents, host);
+        var client = host.CreateDefaultClient(TestServerAddress.BaseAddress, new CookieContainerHandler(), seconds);
+        return (client, host);
     }
 
     private static async Task<Uri> RedirectOf(HttpClient client, Uri uri)
@@ -188,6 +235,13 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
     private static async Task<long> AuthTimeOfCodeAsync(
         HttpClient client, DiscoveryDocument discovery, Uri location, string verifier)
     {
+        var idToken = DecodeJwtPayload(await IdTokenOfCodeAsync(client, discovery, location, verifier));
+        return idToken[IanaClaimTypes.AuthTime]!.GetValue<long>();
+    }
+
+    private static async Task<string> IdTokenOfCodeAsync(
+        HttpClient client, DiscoveryDocument discovery, Uri location, string verifier)
+    {
         var tokens = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
@@ -197,8 +251,7 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
             [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
-        var idToken = DecodeJwtPayload(tokens["id_token"]!.GetValue<string>());
-        return idToken[IanaClaimTypes.AuthTime]!.GetValue<long>();
+        return tokens["id_token"]!.GetValue<string>();
     }
 
     // Unless told to answer at once, the end user first returns without answering and must reach the same page again.
@@ -474,9 +527,6 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
         var (client, _, consents, host) = StartWithConsents();
         using var _ = host;
         consents.Give();
-
-        // Moments are compared to the second, so the page is shown in a later one than the consent
-        await Task.Delay(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
         var discovery = await FetchDiscoveryAsync(client);
         var sentTo = await RedirectOf(
             client, QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, AuthorizeParameters(Prompts.Consent)));

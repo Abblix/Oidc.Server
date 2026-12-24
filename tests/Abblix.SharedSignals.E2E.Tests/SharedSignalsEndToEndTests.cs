@@ -6,9 +6,14 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Buffers.Text;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Abblix.Jwt;
 using Abblix.SecurityEvents.Abstractions;
 using Abblix.SecurityEvents.Delivery;
@@ -116,6 +121,62 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
         await outbox.EnqueueAsync(ReceiverId, stream.StreamId, minted, cancellationToken);
         Assert.Equal(1, (await DrainPushAsync(stream.StreamId, cancellationToken)).Delivered);
         Assert.Equal(3, _sink.Consumed.Count);
+    }
+
+    // RFC 7519 section 7.2 has a recipient refuse a header or claims set that is not completely valid JSON, and lets it
+    // refuse a repeated name (section 4).
+    [Theory]
+    [InlineData("""{"alg":"RS256","typ":"\ud800"}""", "{}")]
+    [InlineData("""{"alg":"RS256","typ":"secevent+jwt"}""", """{"iss":"a","iss":"a"}""")]
+    public async Task APushedTokenWhosePartsCannotBeRead_Answers400(string header, string claims)
+    {
+        var content = new StringContent(
+            $"{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(header))}.{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims))}.AA",
+            null,
+            "application/secevent+jwt");
+
+        using var response = await _receiver.GetTestClient().PostAsync(
+            "/events", content, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(
+            DeliveryErrorCodes.InvalidRequest,
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
+            StringComparison.Ordinal);
+        Assert.Empty(_sink.Consumed);
+    }
+
+    // RFC 8935 section 2.4: a SET that cannot be parsed is answered with 400 "invalid_request"
+    [Fact]
+    [SuppressMessage("Security", "S5542:Encryption algorithms should be used with secure mode and padding scheme",
+        Justification = "A signature, not encryption: RS256 is RSASSA-PKCS1-v1_5 by RFC 7518 Section 3.3.")]
+    public async Task APushedEventWithoutAName_IsAnsweredWithInvalidRequest()
+    {
+        var claims = new JsonObject
+        {
+            [JwtClaimTypes.Issuer] = TransmitterIssuer,
+            [JwtClaimTypes.Audience] = ReceiverId,
+            [JwtClaimTypes.IssuedAt] = TimeProvider.System.GetUtcNow().ToUnixTimeSeconds(),
+            [IanaClaimTypes.Jti] = "jti-1",
+            [IanaClaimTypes.Events] = new JsonObject { [string.Empty] = new JsonObject() },
+        };
+        var signed = $"{Encoded("""{"alg":"RS256","typ":"secevent+jwt"}""")}.{Encoded(claims.ToJsonString())}";
+        using var rsa = ((RsaJsonWebKey)_key).ToRsa();
+        var signature = Base64Url.EncodeToString(
+            rsa.SignData(Encoding.ASCII.GetBytes(signed), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+
+        using var response = await _receiver.GetTestClient().PostAsync(
+            "/events",
+            new StringContent($"{signed}.{signature}", null, SecurityEventTokenMediaTypes.SecurityEventToken),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
+        Assert.Equal(
+            DeliveryErrorCodes.InvalidRequest, body[DeliveryError.ParameterNames.Error]!.GetValue<string>());
+        Assert.Empty(_sink.Consumed);
+
+        static string Encoded(string json) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(json));
     }
 
     [Fact]

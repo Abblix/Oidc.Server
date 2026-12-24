@@ -186,6 +186,20 @@ public class SecurityEventTokenValidatorTests
         Assert.Equal(SecurityEventTokenErrorCode.MalformedToken, error.Code);
     }
 
+    // RFC 7519 section 7.2 has a recipient refuse a header or claims set that is not completely valid JSON, and lets it
+    // refuse a repeated name (section 4).
+    [Theory]
+    [InlineData("""{"alg":"RS256","typ":"\ud800"}""", "{}")]
+    [InlineData("""{"alg":"RS256","alg":"RS256"}""", "{}")]
+    [InlineData("""{"alg":"RS256","typ":"secevent+jwt"}""", """{"iss":"\ud800"}""")]
+    [InlineData("""{"alg":"RS256","typ":"secevent+jwt"}""", """{"iss":"a","iss":"a"}""")]
+    public async Task APartThatCannotBeRead_IsMalformed(string header, string claims)
+    {
+        var error = await ValidateExpectingError(
+            $"{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(header))}.{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims))}.AA");
+        Assert.Equal(SecurityEventTokenErrorCode.MalformedToken, error.Code);
+    }
+
     [Fact]
     public async Task WrongTyp_IsTokenConfusion()
     {
@@ -434,16 +448,23 @@ public class SecurityEventTokenValidatorTests
     }
 
     [Fact]
-    public async Task MalformedPayloadOfARegisteredType_IsMalformedToken()
+    public Task MalformedPayloadOfARegisteredType_IsMalformedToken()
+        => AssertMalformedAsync(new JsonObject
+        {
+            [MembershipChanged] = new JsonObject { ["change"] = new JsonObject() },
+        });
+
+    [Fact]
+    public Task AnEventWithoutAName_IsMalformedToken()
+        => AssertMalformedAsync(new JsonObject { [string.Empty] = new JsonObject() });
+
+    private static async Task AssertMalformedAsync(JsonObject events)
     {
         var compact = ConformantCompact();
         var segments = compact.Split('.');
         var claims = (JsonObject)JsonNode.Parse(
             Encoding.UTF8.GetString(Base64Url.DecodeFromChars(segments[1])))!;
-        claims[JwtClaimTypes.Events] = new JsonObject
-        {
-            [MembershipChanged] = new JsonObject { ["change"] = new JsonObject() },
-        };
+        claims[JwtClaimTypes.Events] = events;
         var payload = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims.ToJsonString()));
 
         var error = await ValidateExpectingError($"{segments[0]}.{payload}.{segments[2]}");

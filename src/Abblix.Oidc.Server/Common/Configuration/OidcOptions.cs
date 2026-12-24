@@ -94,7 +94,9 @@ public record OidcOptions
 	/// The URL of the account-creation (registration) UI the user is redirected to when a client requests
 	/// user registration via <c>prompt=create</c> (Initiating User Registration via OpenID Connect 1.0).
 	/// When not set, <see cref="LoginUri"/> is used instead, so hosts whose login page also offers
-	/// registration need no extra configuration.
+	/// registration need no extra configuration. For a request asking
+	/// <c>create</c>, such a page tells the two apart by <see cref="Model.AuthorizationRequest.Prompted"/>: with
+	/// <c>login</c> in it registration is behind the end user, who is there to log in or to choose a session.
 	/// </summary>
 	public Uri? RegistrationUri { get; set; }
 

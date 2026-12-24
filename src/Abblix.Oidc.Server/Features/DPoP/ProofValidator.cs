@@ -63,7 +63,7 @@ internal sealed class ProofValidator(
         {
             return new ProofError(
                 ProofErrorReasons.MalformedJwt,
-                "Multiple DPoP header values are not permitted (RFC 9449 §7.1).");
+                "Multiple DPoP header values are not permitted (RFC 9449 section 7.1).");
         }
 
         var jwtResult = await jwtValidator.ValidateAsync(

@@ -6,6 +6,8 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
@@ -52,12 +54,14 @@ internal sealed class AuthorizationDetailsPolicy(
         JsonArray? raw,
         ClientInfo client,
         CancellationToken token)
-        => ApplyCoreAsync(
-            raw,
-            [],
-            client,
-            static (validator, detail, _, client, token) => validator.ValidateAsync(detail, client, token),
-            token);
+        => WhyUnreadable(raw) is { } reason
+            ? Task.FromResult<Result<JsonArray?, OidcError>>(Reject(reason))
+            : ApplyCoreAsync(
+                raw,
+                [],
+                client,
+                static (validator, detail, _, client, token) => validator.ValidateAsync(detail, client, token),
+                token);
 
     /// <inheritdoc/>
     public Task<Result<JsonArray?, OidcError>> ApplyGrantedAsync(
@@ -143,7 +147,7 @@ internal sealed class AuthorizationDetailsPolicy(
             if (string.IsNullOrEmpty(detail.Type))
             {
                 return new OidcError(ErrorCodes.InvalidAuthorizationDetails, 
-                    "authorization_details entry is missing the required 'type' member (RFC 9396 §2)");
+                    "authorization_details entry is missing the required 'type' member (RFC 9396 section 2)");
             }
 
             var validator = serviceProvider.GetKeyedService<IAuthorizationDetailValidator>(detail.Type);
@@ -167,6 +171,53 @@ internal sealed class AuthorizationDetailsPolicy(
         }
 
         return validated;
+    }
+
+    /// <summary>
+    /// Why the requested entries cannot be read, compared once granted or sent back with the grant, or null.
+    /// </summary>
+    /// <remarks>
+    /// Asked of a request alone: a grant made of its entries has answered it. A member repeated inside a nested
+    /// object is left to the validator of the type, which knows what the object means.
+    /// </remarks>
+    private static string? WhyUnreadable(JsonArray? raw)
+    {
+        if (raw is not { Count: > 0 })
+            return null;
+
+        var entries = JsonSerializer.SerializeToElement(raw);
+        if (entries.EnumerateArray().Any(RepeatsAMember))
+            return "An authorization_details entry repeats a member.";
+
+        if (!entries.EnumerateArray().All(JsonNesting.IsWithinLimit))
+            return "An authorization_details entry nests too deeply.";
+
+        return HoldsAnOversizedExponent(entries)
+            ? "An authorization_details entry holds a number whose exponent is out of range."
+            : null;
+    }
+
+    private static bool RepeatsAMember(JsonElement entry)
+        => entry.ValueKind == JsonValueKind.Object && JsonMemberNames.FirstRepeated(entry) is not null;
+
+    /// <summary>
+    /// Whether a number in <paramref name="element"/>, at any depth, has an exponent no <see cref="int"/> holds: a grant
+    /// is compared with what was approved by <see cref="JsonElement.DeepEquals"/>, which takes an exponent as an int.
+    /// </summary>
+    private static bool HoldsAnOversizedExponent(JsonElement element)
+        => element.ValueKind switch
+        {
+            JsonValueKind.Object => element.EnumerateObject().Any(member => HoldsAnOversizedExponent(member.Value)),
+            JsonValueKind.Array => element.EnumerateArray().Any(HoldsAnOversizedExponent),
+            JsonValueKind.Number => HasAnOversizedExponent(element.GetRawText()),
+            _ => false,
+        };
+
+    private static bool HasAnOversizedExponent(string number)
+    {
+        var mark = number.IndexOfAny(['e', 'E']);
+        return mark >= 0 && !int.TryParse(
+            number.AsSpan(mark + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _);
     }
 
     private static OidcError Reject(string description) =>

@@ -38,12 +38,20 @@ public class RequestedExpiryValidator(IOptionsMonitor<OidcOptions> options) : IB
     /// <param name="context">
     /// The validation context containing the backchannel authentication request and its parameters.</param>
     /// <returns>
-    /// An error if the requested expiry exceeds the allowed maximum, or null if validation is successful.</returns>
+    /// An error if the requested expiry is not positive or exceeds the allowed maximum, or null if validation is
+    /// successful.</returns>
     private OidcError? Validate(BackChannelAuthenticationValidationContext context)
     {
         if (!context.Request.RequestedExpiry.HasValue)
         {
             context.ExpiresIn = options.CurrentValue.BackChannelAuthentication.DefaultExpiry;
+        }
+        else if (context.Request.RequestedExpiry.Value <= TimeSpan.Zero)
+        {
+            // CIBA Core 1.0 section 7.1: requested_expiry is a positive integer.
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                "Requested expiry must be positive");
         }
         else if (context.Request.RequestedExpiry.Value <= options.CurrentValue.BackChannelAuthentication.MaximumExpiry)
         {

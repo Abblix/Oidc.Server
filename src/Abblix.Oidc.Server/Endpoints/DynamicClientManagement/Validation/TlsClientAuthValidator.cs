@@ -47,7 +47,7 @@ public class TlsClientAuthValidator : SyncClientRegistrationContextValidator
             case > 1:
                 return ErrorFactory.InvalidClientMetadata(
                     "When using tls_client_auth, exactly one subject identifier may be specified " +
-                    "(RFC 8705 §2.1.2): choose a single one of tls_client_auth_subject_dn, " +
+                    "(RFC 8705 section 2.1.2): choose a single one of tls_client_auth_subject_dn, " +
                     "tls_client_auth_san_dns, tls_client_auth_san_uri, tls_client_auth_san_ip, or " +
                     "tls_client_auth_san_email");
         }

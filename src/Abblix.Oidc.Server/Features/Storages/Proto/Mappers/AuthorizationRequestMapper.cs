@@ -18,6 +18,11 @@ namespace Abblix.Oidc.Server.Features.Storages.Proto.Mappers;
 internal static class AuthorizationRequestMapper
 {
     /// <summary>
+    /// The longest duration a protobuf message holds.
+    /// </summary>
+    private static readonly TimeSpan LongestDuration = TimeSpan.FromSeconds(Duration.MaxSeconds);
+
+    /// <summary>
     /// Converts a C# AuthorizationRequest record to a protobuf message.
     /// </summary>
     public static AuthorizationRequest ToProto(this Model.AuthorizationRequest source)
@@ -32,8 +37,9 @@ internal static class AuthorizationRequestMapper
 
         CopyOptionalScalars(source, proto);
 
-        if (source.MaxAge.HasValue)
-            proto.MaxAge = Duration.FromTimeSpan(source.MaxAge.Value);
+        // A stored duration ends at about 10,000 years, and a max_age beyond that limits no more than one at that end
+        if (source.MaxAge is { } maxAge)
+            proto.MaxAge = Duration.FromTimeSpan(maxAge < LongestDuration ? maxAge : LongestDuration);
 
         proto.UiLocales.AddIfNotNull(source.UiLocales, c => c.Name);
         proto.ClaimsLocales.AddIfNotNull(source.ClaimsLocales, c => c.Name);

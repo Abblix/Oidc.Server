@@ -170,8 +170,9 @@ public class UriBuilder
     public static implicit operator Uri(UriBuilder builder) => builder.Uri;
 
     /// <summary>
-    /// Converts a UriBuilder instance to a string.
+    /// Converts a UriBuilder instance to the string <see cref="UriExtensions.ToAsciiString"/> gives for its address:
+    /// the string goes into response headers, which carry ASCII only.
     /// </summary>
     /// <param name="builder">The UriBuilder instance to convert.</param>
-    public static implicit operator string(UriBuilder builder) => builder.Uri.ToString();
+    public static implicit operator string(UriBuilder builder) => builder.Uri.ToAsciiString();
 }

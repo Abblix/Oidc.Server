@@ -7,6 +7,8 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 
+using Abblix.Oidc.Server.Common.Constants;
+
 namespace Abblix.Oidc.Server.Endpoints.Authorization;
 
 /// <summary>
@@ -16,6 +18,9 @@ namespace Abblix.Oidc.Server.Endpoints.Authorization;
 /// </summary>
 internal static class PromptPages
 {
+    // Two seconds, with a timer ending early in each. On a clock standing still this alone ends the wait
+    private const int MaxWaits = 4;
+
     /// <summary>
     /// Whether <paramref name="model"/> asks for <paramref name="prompt"/>.
     /// </summary>
@@ -23,9 +28,38 @@ internal static class PromptPages
         => string.Equals(model.Prompt, prompt, StringComparison.Ordinal);
 
     /// <summary>
-    /// The request stamped as sending the end user to the page of <paramref name="prompt"/> at <paramref name="now"/>.
+    /// The request sent to the page of <paramref name="prompts"/>, stamped so that only what the host writes from then
+    /// on answers it.
     /// </summary>
-    public static Model.AuthorizationRequest Stamped(Model.AuthorizationRequest model, string prompt, DateTimeOffset now)
+    /// <remarks>
+    /// Moments are compared to the second, so while the host already holds an answer the stamp would let through, as
+    /// <paramref name="answeredAlready"/> tells, the end user is not sent before the next second begins. A host rounding
+    /// its moments may hold the second after that too, and the wait goes no further.
+    /// </remarks>
+    public static async Task<Model.AuthorizationRequest> SentToAsync(
+        Model.AuthorizationRequest model,
+        TimeProvider clock,
+        Func<Model.AuthorizationRequest, string, bool> answeredAlready,
+        params string[] prompts)
+    {
+        var sentAt = clock.GetUtcNow();
+        var lastSecond = sentAt.ToUnixTimeSeconds() + 2;
+
+        // A timer may end before the moment it is set for, so the clock is read again after each
+        for (var waits = 0; waits < MaxWaits && sentAt.ToUnixTimeSeconds() < lastSecond && Answered(sentAt); waits++)
+        {
+            var untilNextSecond = DateTimeOffset.FromUnixTimeSeconds(sentAt.ToUnixTimeSeconds() + 1) - sentAt;
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(untilNextSecond.TotalMilliseconds)), clock);
+            sentAt = clock.GetUtcNow();
+        }
+
+        return prompts.Aggregate(model, (sent, prompt) => Stamped(sent, prompt, sentAt));
+
+        bool Answered(DateTimeOffset moment)
+            => Array.Exists(prompts, prompt => answeredAlready(Stamped(model, prompt, moment), prompt));
+    }
+
+    private static Model.AuthorizationRequest Stamped(Model.AuthorizationRequest model, string prompt, DateTimeOffset now)
     {
         var prompted = new Dictionary<string, DateTimeOffset>(model.Prompted ?? new Dictionary<string, DateTimeOffset>())
         {
@@ -33,6 +67,22 @@ internal static class PromptPages
         };
         return model with { Prompted = prompted };
     }
+
+    /// <summary>
+    /// The request once account creation is answered. The registration page stands for the login and the selection page
+    /// too, so they are stamped with the moment it was shown, and from then on those two alone are judged.
+    /// </summary>
+    public static Model.AuthorizationRequest CreationAnswered(Model.AuthorizationRequest model)
+    {
+        var shownAt = model.Prompted![Prompts.Create];
+        return Stamped(Stamped(model, Prompts.Login, shownAt), Prompts.SelectAccount, shownAt);
+    }
+
+    /// <summary>
+    /// Whether a request asking for account creation has had it answered: only then is its login stamped.
+    /// </summary>
+    public static bool IsCreationAnswered(Model.AuthorizationRequest model)
+        => model.Prompted?.ContainsKey(Prompts.Login) is true;
 
     /// <summary>
     /// Whether <paramref name="writtenAt"/>, the moment the host wrote what answers the page of
