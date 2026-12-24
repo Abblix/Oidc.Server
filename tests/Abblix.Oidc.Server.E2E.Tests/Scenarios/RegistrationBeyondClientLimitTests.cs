@@ -85,7 +85,8 @@ public sealed class RegistrationBeyondClientLimitTests(TestFactory factory) : Te
     public async Task Its_identifier_is_not_registered_again()
     {
         await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.PostConfigure<OidcOptions>(options => options.NewClientOptions.AcceptProposedClientId = true)));
+            services.PostConfigure<OidcOptions>(options =>
+                options.NewClientOptions = options.NewClientOptions with { AcceptProposedClientId = true })));
         var client = host.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false,

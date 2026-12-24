@@ -28,11 +28,13 @@ public record NewClientOptions
     /// recommends.
     /// </summary>
     /// <remarks>
-    /// It governs the library's registration handler, which the dynamic client registration endpoint runs. A proposed
-    /// identifier is refused when another client holds it. Applied on registration only: an RFC 7592 update keeps the
-    /// identifier the client has.
+    /// It governs the library's registration handler, which the dynamic client registration endpoint runs. A token
+    /// the client credentials grant issues carries <c>idp</c> set to <c>client_credentials</c>, in the token and in the
+    /// introspection response, which shows it to every caller for such a token alone, and the user information
+    /// endpoint refuses such a token. A proposed identifier is refused when another client holds it. Applied on
+    /// registration only: an RFC 7592 update keeps the identifier the client has.
     /// </remarks>
-    public bool AcceptProposedClientId { get; set; }
+    public bool AcceptProposedClientId { get; init; }
 
     /// <summary>
     /// The offline access a dynamically registered client receives
