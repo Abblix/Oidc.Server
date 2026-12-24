@@ -81,6 +81,53 @@ public interface IEntityStorage
             token ?? CancellationToken.None);
 
     /// <summary>
+    /// Writes an entity only when <paramref name="key"/> still carries <paramref name="expected"/>, and reports
+    /// whether this caller is the one that wrote it.
+    /// </summary>
+    /// <remarks>
+    /// Implementations must decide this between concurrent callers: of several that read the same value and race
+    /// to replace it, at most one may be told it wrote, and a key that holds nothing, or a value another caller has
+    /// written since, is left as it is. This is what lets a record only ever move one way, such as a revocation
+    /// cutoff that must never be moved back: the caller reads it, decides, and replaces it only if nobody changed it
+    /// in between, or reads it again.
+    /// <para>
+    /// The other half is as binding: when nobody has written since the caller read, the caller must be told it
+    /// wrote. The comparison is therefore of values, not of stored bytes - a value read and written again need not
+    /// come back as the bytes another writer stored for it - and a replace that can never match leaves a caller
+    /// that reads again and retries unable to record anything at all.
+    /// </para>
+    /// <para>
+    /// The default decides it between the callers of one process only and compares by <see cref="object.Equals(object)"/>,
+    /// so it fits a type comparing by value; a storage serving several nodes overrides it with one operation of its
+    /// store, and one wrapping another passes the call on. It holds a gate while it calls <see cref="GetAsync{T}"/> and
+    /// <see cref="SetAsync{T}"/>, so neither may call this member.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="T">The type of the entity to store.</typeparam>
+    /// <param name="key">The key whose value is replaced.</param>
+    /// <param name="expected">The value the caller read and decided on.</param>
+    /// <param name="value">The entity to store in its place.</param>
+    /// <param name="options">Expiration policy for the entry, when one is written.</param>
+    /// <param name="token">An optional cancellation token.</param>
+    /// <returns>
+    /// True when the key held <paramref name="expected"/> and this caller replaced it; false when it held nothing
+    /// or another value.
+    /// </returns>
+    Task<bool> TryReplaceAsync<T>(
+        string key, T expected, T value, StorageOptions options, CancellationToken? token = null)
+        => Gate.HoldAsync(
+            key,
+            async () =>
+            {
+                if (!EqualityComparer<T?>.Default.Equals(await GetAsync<T>(key, false, token), expected))
+                    return false;
+
+                await SetAsync(key, value, options, token);
+                return true;
+            },
+            token ?? CancellationToken.None);
+
+    /// <summary>
     /// Removes the entity stored under <paramref name="key"/>; succeeds silently when no entry
     /// is present.
     /// </summary>
