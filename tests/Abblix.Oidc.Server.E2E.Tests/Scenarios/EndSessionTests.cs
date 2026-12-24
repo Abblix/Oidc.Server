@@ -289,11 +289,39 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
         return registered[RegistrationResponseMembers.ClientId]!.GetValue<string>();
     }
 
+    // An HTTP header carries ASCII only, so the address goes out as RFC 3987 section 3.1 maps it to a URI.
+    [Theory]
+    [InlineData("https://client.example.com/\u00e9", "https://client.example.com/%C3%A9")]
+    [InlineData("https://b\u00fccher.example/bye", "https://xn--bcher-kva.example/bye")]
+    [InlineData("https://client.example.com", "https://client.example.com")]
+    public async Task A_logout_returns_to_an_address_in_its_ascii_form(string address, string expected)
+    {
+        // On its own host: the logout ends the session the other classes sign in with
+        await using var host = Factory.WithWebHostBuilder(_ => { });
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
+        var discovery = await FetchDiscoveryAsync(client);
+        var clientId = await RegisterLogoutClientAsync(client, discovery, address);
+
+        var response = await EndSessionAsync(client, discovery, new Dictionary<string, string>
+        {
+            [EndSessionParameters.ClientId] = clientId,
+            [EndSessionParameters.PostLogoutRedirectUri] = address,
+            [EndSessionParameters.Confirmed] = bool.TrueString,
+        });
+
+        Assert.Equal(expected, response.Headers.NonValidated["Location"].ToString());
+    }
+
     /// <summary>
     /// Registers a fresh client whose only registered post-logout landing page is
     /// <see cref="RegisteredPostLogoutUri"/>, and returns its client_id.
     /// </summary>
-    private static async Task<string> RegisterLogoutClientAsync(HttpClient client, DiscoveryDocument discovery)
+    private static async Task<string> RegisterLogoutClientAsync(
+        HttpClient client, DiscoveryDocument discovery, string postLogoutRedirectUri = RegisteredPostLogoutUri)
     {
         var registered = await RegisterClientAsync(client, discovery, new JsonObject
         {
@@ -301,7 +329,7 @@ public class EndSessionTests(TestFactory factory) : TestBase(factory)
             [RegistrationMembers.RedirectUris] = new JsonArray(TestConstants.RedirectUri),
             [RegistrationMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode),
             [RegistrationMembers.ResponseTypes] = new JsonArray(ResponseTypes.Code),
-            [RegistrationMembers.PostLogoutRedirectUris] = new JsonArray(RegisteredPostLogoutUri),
+            [RegistrationMembers.PostLogoutRedirectUris] = new JsonArray(postLogoutRedirectUri),
         });
 
         return registered[RegistrationResponseMembers.ClientId]!.GetValue<string>();

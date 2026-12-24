@@ -53,7 +53,7 @@ public class EndSessionResponseFormatter(
 
         if (success.PostLogoutRedirectUri != null)
         {
-            return new RedirectResult(success.PostLogoutRedirectUri.OriginalString);
+            return new RedirectResult(success.PostLogoutRedirectUri.ToAsciiString());
         }
 
         return new NoContentResult();

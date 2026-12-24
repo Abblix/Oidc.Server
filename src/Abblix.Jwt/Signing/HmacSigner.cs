@@ -38,7 +38,7 @@ internal sealed class HmacSigner(string algorithm) : ISignatureAlgorithm<OctetJs
 		if (keyValue.Length < minLength)
 			throw new ArgumentException(
 				$"{algorithm} requires a key of at least {minLength} bytes ({minLength << 3} bits) " +
-				$"per RFC 7518 §3.2; got {keyValue.Length} bytes.",
+				$"per RFC 7518 section 3.2; got {keyValue.Length} bytes.",
 				nameof(octetKey));
 
 		using var hmac = CreateHmac(keyValue);
