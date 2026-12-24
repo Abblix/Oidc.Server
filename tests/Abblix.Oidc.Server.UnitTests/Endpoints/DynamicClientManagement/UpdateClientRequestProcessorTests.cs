@@ -53,6 +53,24 @@ public class UpdateClientRequestProcessorTests
         return (processor, clientInfoManager, tokenService, tokenStore, idGenerator);
     }
 
+    // The trust a client was registered with is no registration metadata, so an update keeps it.
+    [Theory]
+    [InlineData(ClientTrust.Trusted)]
+    [InlineData(ClientTrust.Untrusted)]
+    public async Task AnUpdate_KeepsTheTrustTheClientWasRegisteredWith(ClientTrust trust)
+    {
+        ClientInfo? saved = null;
+        var (processor, _, _, _, idGenerator) = CreateProcessor(c => saved = c);
+        idGenerator.Setup(g => g.GenerateTokenId()).Returns("new-jti");
+        var model = new ClientRegistrationRequest { RedirectUris = [new Uri("https://client.example.com/cb")] };
+        var request = new ValidUpdateClientRequest(
+            new UpdateClientRequest(new ClientRequest(), model), new ClientInfo("client-1") { Trust = trust }, model);
+
+        await processor.ProcessAsync(request);
+
+        Assert.Equal(trust, saved!.Trust);
+    }
+
     /// <summary>
     /// RFC 7592 section 2.2 replaces the client metadata; what the host set and no metadata carries, the security
     /// profile among it, stays with the client.

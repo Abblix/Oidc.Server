@@ -137,6 +137,7 @@ public class UpdateClientRequestProcessor(
 
             // RFC 7592 section 2.2 replaces the client metadata; what the host set on the client and no registration
             // metadata carries stays as it was, the security profile the client is held to among it
+            Trust = existingClient.Trust,
             SecurityProfile = existingClient.SecurityProfile,
             PlainPkceAllowed = existingClient.PlainPkceAllowed,
             AuthorizationCodeExpiresIn = existingClient.AuthorizationCodeExpiresIn,

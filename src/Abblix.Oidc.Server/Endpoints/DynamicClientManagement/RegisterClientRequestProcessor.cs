@@ -74,6 +74,9 @@ public class RegisterClientRequestProcessor(
         var newClientOptions = options?.CurrentValue.NewClientOptions ?? new NewClientOptions();
         clientInfo.OfflineAccessAllowed = model.StatedOfflineAccessAllowed ?? newClientOptions.OfflineAccessAllowed;
         clientInfo.ClientAssertionAudiences = newClientOptions.ClientAssertionAudiences;
+        clientInfo.Trust = options is not null && OpenRegistration.AdmitsAnyRegistrant(options.CurrentValue)
+            ? ClientTrust.Untrusted
+            : ClientTrust.Trusted;
 
         await clientInfoManager.AddClientAsync(clientInfo);
 
