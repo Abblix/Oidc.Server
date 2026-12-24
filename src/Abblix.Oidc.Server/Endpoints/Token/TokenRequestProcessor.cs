@@ -131,104 +131,137 @@ public class TokenRequestProcessor(
 			grantType != GrantTypes.ClientCredentials &&
 			grantType != GrantTypes.TokenExchange;
 
+		if (!mayIssueDerivedTokens)
+			return response;
+
 		var presentedRefreshToken =
 			request.AuthorizedGrant is RefreshTokenAuthorizedGrant { RefreshToken: var refreshToken }
 				? refreshToken
 				: null;
 
+		// Renewing spends the presented token, so that comes once every other token of the response is issued, and a
+		// request that failed to issue one is served when repeated
+		if (presentedRefreshToken is not null &&
+		    await AddIdentityTokenAsync(request, authContext, response) is { } refusedRenewal)
+		{
+			return refusedRenewal;
+		}
+
+		if (await AddRefreshTokenAsync(request, authContext, response, presentedRefreshToken) is { } notRenewed)
+			return notRenewed;
+
+		if (presentedRefreshToken is null &&
+		    await AddIdentityTokenAsync(request, authContext, response) is { } refusal)
+		{
+			return refusal;
+		}
+
+		return response;
+	}
+
+	/// <summary>
+	/// Adds the refresh token the granted scope or a rotating presented token calls for, or answers with the refusal of
+	/// a presented token that can no longer be renewed.
+	/// </summary>
+	private async Task<OidcError?> AddRefreshTokenAsync(
+		ValidTokenRequest request,
+		AuthorizationContext authContext,
+		TokenIssued response,
+		JsonWebToken? presentedRefreshToken)
+	{
+		var clientInfo = request.ClientInfo;
+
 		// A token that rotates (RFC 9700 sections 2.2.2 and 4.14.2) is renewed, and so spent, for any scope the request
 		// names. The successor keeps the scope of the presented token (RFC 6749 section 6).
 		var issuesRefreshToken =
-			mayIssueDerivedTokens &&
-			(authContext.Scope.HasFlag(Scopes.OfflineAccess) ||
-			 (presentedRefreshToken is not null && refreshTokenService.Rotates(presentedRefreshToken, clientInfo)));
+			authContext.Scope.HasFlag(Scopes.OfflineAccess) ||
+			(presentedRefreshToken is not null && refreshTokenService.Rotates(presentedRefreshToken, clientInfo));
 
-		// Renewing spends the presented token, so that comes once every other token of the response is issued, and a
-		// request that failed to issue one is served when repeated
-		if (presentedRefreshToken is not null && await AddIdentityTokenAsync() is { } refusedRenewal)
-			return refusedRenewal;
-
-		if (issuesRefreshToken)
-		{
-			var refreshContext = request.AuthorizedGrant.Context with
-			{
-				// RFC 9449 §5 confidential-vs-public split:
-				ProofKeyThumbprint = clientInfo.ClientType switch
-				{
-					//   * Confidential clients: refresh tokens are not separately DPoP-bound,
-					//     client authentication already sender-constrains them. Stripping the
-					//     committed jkt from the persisted refresh-token context lets a follow-up
-					//     refresh call skip the committed-vs-presented compare in
-					//     DPoPTokenEndpointValidator, allowing key rotation per §5's carve-out.
-					ClientType.Confidential => null,
-
-					//   * Public clients: DPoP is the SOLE sender-constraint, so §5 mandates
-					//     same-key MUST on every refresh. Source the binding from authContext
-					//     (the evaluator stamps the live proof's thumbprint) rather than from
-					//     the original grant context, otherwise a non-PAR initial flow loses
-					//     the binding and the next refresh would accept any key - a §5 violation.
-					//     authContext.ProofKeyThumbprint is null when the request carried no proof,
-					//     which keeps Bearer-only public flows unchanged.
-					_ => authContext.ProofKeyThumbprint,
-				},
-			};
-
-			response.RefreshToken = await refreshTokenService.CreateRefreshTokenAsync(
-				request.AuthorizedGrant.AuthSession,
-				refreshContext,
-				clientInfo,
-				presentedRefreshToken);
-
-			// A token that rotates is served once: a request that did not renew it hands over nothing it issued
-			if (response.RefreshToken is null &&
-			    presentedRefreshToken is not null &&
-			    refreshTokenService.Rotates(presentedRefreshToken, clientInfo))
-			{
-				return new OidcError(ErrorCodes.InvalidGrant, "The refresh token can no longer be renewed");
-			}
-		}
-
-		if (presentedRefreshToken is null && await AddIdentityTokenAsync() is { } refusal)
-			return refusal;
-
-		return response;
-
-		async Task<OidcError?> AddIdentityTokenAsync()
-		{
-			if (!mayIssueDerivedTokens || !authContext.Scope.HasFlag(Scopes.OpenId))
-				return null;
-
-			// The bindings exist only when the caller says it IS the push path. The mode could be read
-			// off clientInfo instead, and is not, so that this method does not have to know CIBA's
-			// delivery rules to serve every other grant type - see PushDeliveryBindings.
-			//
-			// The refresh token is read from the RESPONSE because it was minted above. That order is
-			// load-bearing: assembling these bindings before the branch that mints it silently drops
-			// rt_hash from every push notification that carries one.
-			var pushBindings = request.PushDeliveryOf is { } authenticationRequestId
-				? new PushDeliveryBindings(authenticationRequestId, response.RefreshToken?.EncodedJwt)
-				: null;
-
-			try
-			{
-				response.IdToken = await identityTokenService.CreateIdentityTokenAsync(
-					request.AuthorizedGrant.AuthSession,
-					authContext,
-					clientInfo,
-					false,
-					null,
-					accessToken.EncodedJwt,
-					pushBindings);
-			}
-			catch (ClientEncryptionKeyNotFoundException exception)
-			{
-				// Not invalid_client (RFC 6749 section 5.2): the client is who it says, and the ID token it asked to have
-				// encrypted cannot be issued to it
-				return new OidcError(ErrorCodes.UnauthorizedClient, exception.Message);
-			}
-
+		if (!issuesRefreshToken)
 			return null;
+
+		var refreshContext = request.AuthorizedGrant.Context with
+		{
+			// RFC 9449 section 5 confidential-vs-public split:
+			ProofKeyThumbprint = clientInfo.ClientType switch
+			{
+				//   * Confidential clients: refresh tokens are not separately DPoP-bound,
+				//     client authentication already sender-constrains them. Stripping the
+				//     committed jkt from the persisted refresh-token context lets a follow-up
+				//     refresh call skip the committed-vs-presented compare in
+				//     DPoPTokenEndpointValidator, allowing key rotation per section 5's carve-out.
+				ClientType.Confidential => null,
+
+				//   * Public clients: DPoP is the SOLE sender-constraint, so section 5 mandates
+				//     same-key MUST on every refresh. Source the binding from authContext
+				//     (the evaluator stamps the live proof's thumbprint) rather than from
+				//     the original grant context, otherwise a non-PAR initial flow loses
+				//     the binding and the next refresh would accept any key - a section 5 violation.
+				//     authContext.ProofKeyThumbprint is null when the request carried no proof,
+				//     which keeps Bearer-only public flows unchanged.
+				_ => authContext.ProofKeyThumbprint,
+			},
+		};
+
+		response.RefreshToken = await refreshTokenService.CreateRefreshTokenAsync(
+			request.AuthorizedGrant.AuthSession,
+			refreshContext,
+			clientInfo,
+			presentedRefreshToken);
+
+		// A token that rotates is served once: a request that did not renew it hands over nothing it issued
+		if (response.RefreshToken is null &&
+		    presentedRefreshToken is not null &&
+		    refreshTokenService.Rotates(presentedRefreshToken, clientInfo))
+		{
+			return new OidcError(ErrorCodes.InvalidGrant, "The refresh token can no longer be renewed");
 		}
+
+		return null;
+	}
+
+	/// <summary>
+	/// Adds the ID token the <c>openid</c> scope calls for, or answers with the refusal of a client it cannot be
+	/// encrypted to.
+	/// </summary>
+	private async Task<OidcError?> AddIdentityTokenAsync(
+		ValidTokenRequest request,
+		AuthorizationContext authContext,
+		TokenIssued response)
+	{
+		if (!authContext.Scope.HasFlag(Scopes.OpenId))
+			return null;
+
+		// The bindings exist only when the caller says it IS the push path. The mode could be read
+		// off clientInfo instead, and is not, so that this method does not have to know CIBA's
+		// delivery rules to serve every other grant type - see PushDeliveryBindings.
+		//
+		// The refresh token is read from the RESPONSE because it was minted above. That order is
+		// load-bearing: assembling these bindings before the branch that mints it silently drops
+		// rt_hash from every push notification that carries one.
+		var pushBindings = request.PushDeliveryOf is { } authenticationRequestId
+			? new PushDeliveryBindings(authenticationRequestId, response.RefreshToken?.EncodedJwt)
+			: null;
+
+		try
+		{
+			response.IdToken = await identityTokenService.CreateIdentityTokenAsync(
+				request.AuthorizedGrant.AuthSession,
+				authContext,
+				request.ClientInfo,
+				false,
+				null,
+				response.AccessToken.EncodedJwt,
+				pushBindings);
+		}
+		catch (ClientEncryptionKeyNotFoundException exception)
+		{
+			// Not invalid_client (RFC 6749 section 5.2): the client is who it says, and the ID token it asked to have
+			// encrypted cannot be issued to it
+			return new OidcError(ErrorCodes.UnauthorizedClient, exception.Message);
+		}
+
+		return null;
 	}
 
 	/// <summary>
