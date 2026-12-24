@@ -471,7 +471,8 @@ public record ClientRegistrationRequest
 
     /// <summary>
     /// The <c>default_acr_values</c>: an ordered list of ACR values the OP should use as defaults for this
-    /// client when the authorization request omits <c>acr_values</c>.
+    /// client when the authorization request names no levels itself, by <c>acr_values</c> or by an essential <c>acr</c>
+    /// claim.
     /// </summary>
     [JsonPropertyName(Parameters.DefaultAcrValues)]
     public string[]? DefaultAcrValues { get; init; }

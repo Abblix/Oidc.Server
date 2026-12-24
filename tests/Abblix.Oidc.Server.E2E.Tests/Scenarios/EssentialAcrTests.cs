@@ -323,6 +323,22 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.UnmetAuthenticationRequirements, error);
     }
 
+    // acr_values are the request's own, so they judge the sessions beside the essential acr.
+    [Fact]
+    public async Task A_level_the_session_holds_does_not_excuse_acr_values_naming_another()
+    {
+        await using var host = CreateHost(out var sessions);
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        sessions.SignedInAtLevel((Alice, Loa3));
+
+        var request = await RequestAsync(client, discovery, RequiringLevels(Loa3), false, throughRequestUri: false);
+        request[AuthorizationRequest.Parameters.AcrValues] = Loa1;
+
+        Assert.Equal(ErrorCodes.LoginRequired, await AuthorizeAndExtractErrorAsync(client, discovery, request));
+    }
+
     private static string RequiringLevels(params string[] levels) =>
         JsonSerializer.Serialize(new { id_token = new { acr = new { essential = true, values = levels } } });
 
