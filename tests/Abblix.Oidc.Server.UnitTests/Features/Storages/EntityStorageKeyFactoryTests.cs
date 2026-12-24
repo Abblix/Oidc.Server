@@ -79,6 +79,14 @@ public class EntityStorageKeyFactoryTests
         Assert.NotEqual(second.BackChannelAuthenticationNextPollKey("id"), key);
         Assert.NotEqual(first.BackChannelAuthenticationNextPollKey("another"), key);
         Assert.False(key.StartsWith(first.BackChannelAuthenticationRequestKey(string.Empty), StringComparison.Ordinal));
+
+        var deviceKey = first.DeviceAuthorizationNextPollKey("id");
+
+        Assert.StartsWith("first:", deviceKey, StringComparison.Ordinal);
+        Assert.NotEqual(second.DeviceAuthorizationNextPollKey("id"), deviceKey);
+        Assert.NotEqual(first.DeviceAuthorizationNextPollKey("another"), deviceKey);
+        Assert.NotEqual(key, deviceKey);
+        Assert.False(deviceKey.StartsWith(first.DeviceAuthorizationRequestKey(string.Empty), StringComparison.Ordinal));
     }
 
     private sealed class HostKeyFactory(string prefix) : IEntityStorageKeyFactory

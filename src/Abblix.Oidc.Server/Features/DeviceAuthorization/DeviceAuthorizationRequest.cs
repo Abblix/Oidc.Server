@@ -27,8 +27,8 @@ public record DeviceAuthorizationRequest(
     string UserCode)
 {
     /// <summary>
-    /// Specifies the next time the client should poll for updates regarding the authorization request.
-    /// This helps manage the timing of polling requests and enforces rate limiting.
+    /// The earliest moment the client may poll for the first time. What its polls set after that is kept apart, in
+    /// <see cref="Storages.IPollScheduleStore"/>.
     /// </summary>
     public DateTimeOffset? NextPollAt { get; set; }
 

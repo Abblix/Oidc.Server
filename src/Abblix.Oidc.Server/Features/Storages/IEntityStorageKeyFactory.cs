@@ -121,4 +121,14 @@ public interface IEntityStorageKeyFactory
     /// <param name="requestId">The CIBA authentication request identifier.</param>
     /// <returns>A formatted storage key for that request's poll schedule.</returns>
     string BackChannelAuthenticationNextPollKey(string requestId) => IpRateLimitKey($"NextPoll:CIBA:{requestId}");
+
+    /// <summary>
+    /// Generates a storage key for the next-poll instant of a device authorization request.
+    /// </summary>
+    /// <remarks>
+    /// The default follows <see cref="BackChannelAuthenticationNextPollKey"/>.
+    /// </remarks>
+    /// <param name="deviceCode">The device code identifier.</param>
+    /// <returns>A formatted storage key for that request's poll schedule.</returns>
+    string DeviceAuthorizationNextPollKey(string deviceCode) => IpRateLimitKey($"NextPoll:Device:{deviceCode}");
 }
