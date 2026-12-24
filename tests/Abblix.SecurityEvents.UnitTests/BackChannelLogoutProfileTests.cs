@@ -166,6 +166,21 @@ public class BackChannelLogoutProfileTests
         Assert.Equal(SecurityEventTokenErrorCode.Custom, error.Code);
     }
 
+    [Theory]
+    [InlineData("\"abc\"")]
+    [InlineData("{}")]
+    [InlineData("1e300")]
+    public async Task AnUnreadableExpiration_IsMalformed(string expiration)
+    {
+        var compact = LogoutCompact(token => token.Payload.Json[JwtClaimTypes.ExpiresAt] = JsonNode.Parse(expiration));
+
+        var result = await LogoutProfileValidator().ValidateAsync(
+            compact, ReceiverOptions(), TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(SecurityEventTokenErrorCode.MalformedToken, error.Code);
+    }
+
     /// <summary>
     /// Section 2.6 step 4 validates "exp" as an ID Token's is validated, so a token whose expiry
     /// has passed is refused - the presence check alone would leave a captured token usable for as

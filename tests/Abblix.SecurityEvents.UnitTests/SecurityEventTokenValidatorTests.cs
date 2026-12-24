@@ -448,16 +448,23 @@ public class SecurityEventTokenValidatorTests
     }
 
     [Fact]
-    public async Task MalformedPayloadOfARegisteredType_IsMalformedToken()
+    public Task MalformedPayloadOfARegisteredType_IsMalformedToken()
+        => AssertMalformedAsync(new JsonObject
+        {
+            [MembershipChanged] = new JsonObject { ["change"] = new JsonObject() },
+        });
+
+    [Fact]
+    public Task AnEventWithoutAName_IsMalformedToken()
+        => AssertMalformedAsync(new JsonObject { [string.Empty] = new JsonObject() });
+
+    private static async Task AssertMalformedAsync(JsonObject events)
     {
         var compact = ConformantCompact();
         var segments = compact.Split('.');
         var claims = (JsonObject)JsonNode.Parse(
             Encoding.UTF8.GetString(Base64Url.DecodeFromChars(segments[1])))!;
-        claims[JwtClaimTypes.Events] = new JsonObject
-        {
-            [MembershipChanged] = new JsonObject { ["change"] = new JsonObject() },
-        };
+        claims[JwtClaimTypes.Events] = events;
         var payload = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims.ToJsonString()));
 
         var error = await ValidateExpectingError($"{segments[0]}.{payload}.{segments[2]}");
