@@ -40,7 +40,18 @@ public class AuthSessionSelectorTests
         params AuthSession[] sessions)
         => SelectAsync(prompt, prompted, maxAge, new ClientInfo(TestConstants.DefaultClientId), sessions);
 
-    private Task<Abblix.Utils.Result<AuthSession, Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse>> SelectAsync(
+    private async Task<Abblix.Utils.Result<AuthSession, Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse>> SelectAsync(
+        string[] prompt,
+        IReadOnlyDictionary<string, DateTimeOffset>? prompted,
+        TimeSpan? maxAge,
+        ClientInfo clientInfo,
+        params AuthSession[] sessions)
+    {
+        var goingOn = await GoOnAsync(prompt, prompted, maxAge, clientInfo, sessions);
+        return goingOn.MapSuccess(chosen => chosen.Session);
+    }
+
+    private Task<Abblix.Utils.Result<(ValidAuthorizationRequest Request, AuthSession Session), Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse>> GoOnAsync(
         string[] prompt,
         IReadOnlyDictionary<string, DateTimeOffset>? prompted,
         TimeSpan? maxAge,
@@ -265,6 +276,286 @@ public class AuthSessionSelectorTests
     }
 
     [Fact]
+    public async Task AnAccountCreatedWithoutTheRequiredLevel_IsSentToLoginOnceCreated()
+    {
+        var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultAcrValues = ["strong"] };
+
+        var result = await ComeBackAfterTheLoginAsync([Prompts.Create], null, client);
+
+        Assert.True(result.TryGetFailure(out var response), $"the request was answered with {result}");
+        var login = Assert.IsType<LoginRequired>(response);
+        Assert.Equal(Now, login.Model.Prompted![Prompts.Create]);
+        Assert.Equal(_clock.GetUtcNow(), login.Model.Prompted[Prompts.Login]);
+    }
+
+    // Nothing was chosen on that page then, so the selection asked is left to a page of its own.
+    [Fact]
+    public async Task AnAccountCreatedWithoutTheRequiredLevel_LeavesTheSelectionAskedToCome()
+    {
+        var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultAcrValues = ["strong"] };
+
+        var result = await ComeBackAfterTheLoginAsync([Prompts.Create, Prompts.SelectAccount], null, client);
+
+        Assert.True(result.TryGetFailure(out var response), $"the request was answered with {result}");
+        var login = Assert.IsType<LoginRequired>(response);
+        Assert.False(login.Model.Prompted!.ContainsKey(Prompts.SelectAccount));
+    }
+
+    // The client asked for a new account, so the page is not left with the code going to another session.
+    [Fact]
+    public async Task ASessionHeldBeforeTheRegistrationPage_DoesNotStandInForTheAccountCreated()
+    {
+        var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultAcrValues = ["strong"] };
+        var held = Session("held", Now.AddHours(-1), Now.AddHours(-1)) with { AuthContextClassRef = "strong" };
+        var created = Session("created", PageShownAt.AddSeconds(10), PageShownAt.AddSeconds(10));
+
+        var result = await SelectAsync(
+            [Prompts.Create], new Dictionary<string, DateTimeOffset> { [Prompts.Create] = PageShownAt },
+            null, client, held, created);
+
+        Assert.True(result.TryGetFailure(out var response), $"the request was answered with {result}");
+        Assert.IsType<LoginRequired>(response);
+    }
+
+    [Fact]
+    public async Task ASessionHeldBeforeTheRegistrationPage_WithoutTheRequiredLevel_LeavesTheCreationToCome()
+    {
+        var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultAcrValues = ["strong"] };
+        var held = Session("held", Now.AddHours(-1), Now.AddHours(-1));
+
+        var result = await SelectAsync(
+            [Prompts.Create], new Dictionary<string, DateTimeOffset> { [Prompts.Create] = PageShownAt },
+            null, client, held);
+
+        Assert.True(result.TryGetFailure(out var response), $"the request was answered with {result}");
+        Assert.IsType<RegistrationRequired>(response);
+    }
+
+    // Past the registration page the request is one without create, which such a session answers.
+    [Fact]
+    public async Task ASessionSignedInOnTheLoginPageAfterACreation_AnswersThoughAuthenticatedEarlier()
+    {
+        var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultAcrValues = ["strong"] };
+        var created = Session("created", PageShownAt.AddSeconds(-10), PageShownAt.AddSeconds(-10));
+        var signedIn = Session("signed-in", Now.AddHours(-1), PageShownAt.AddSeconds(10))
+            with { AuthContextClassRef = "strong" };
+
+        var result = await SelectAsync([Prompts.Create], LoginPageAfterACreation(Prompts.Create), null, client, created, signedIn);
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal(signedIn.SessionId, session.SessionId);
+    }
+
+    [Theory]
+    [InlineData(Prompts.Create)]
+    [InlineData(Prompts.Create, Prompts.Login)]
+    public async Task TheCreatedAccountRaisedOnTheLoginPage_GoesOnBeforeAnEarlierSession(params string[] prompt)
+    {
+        var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultAcrValues = ["strong"] };
+        var held = Session("held", Now.AddHours(-1), Now.AddHours(-1)) with { AuthContextClassRef = "strong" };
+        var raised = Session("raised", PageShownAt.AddSeconds(10), PageShownAt.AddSeconds(10))
+            with { AuthContextClassRef = "strong" };
+
+        var result = await SelectAsync(prompt, LoginPageAfterACreation(prompt), null, client, held, raised);
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal(raised.SessionId, session.SessionId);
+    }
+
+    [Fact]
+    public async Task PromptLoginBesideCreate_IsNotAnsweredByASessionTheLoginPageDidNotAuthenticate()
+    {
+        var signedIn = Session("signed-in", Now.AddHours(-1), PageShownAt.AddSeconds(10));
+
+        var result = await SelectAsync([Prompts.Create, Prompts.Login], LoginPageAfterACreation(Prompts.Create, Prompts.Login), null, signedIn);
+
+        Assert.True(result.TryGetFailure(out var response), $"the request was answered with {result}");
+        Assert.IsType<LoginRequired>(response);
+    }
+
+    [Theory]
+    [InlineData(Prompts.Create)]
+    [InlineData(Prompts.Create, Prompts.SelectAccount)]
+    public async Task TwoAccountsCreated_AreNarrowedByThePickOnTheSelectionPage(params string[] prompt)
+    {
+        var client = new ClientInfo(TestConstants.DefaultClientId);
+        var picked = Session("picked", Now.AddSeconds(10), Now.AddSeconds(10));
+        var other = Session("other", Now.AddSeconds(20), Now.AddSeconds(20));
+        var creation = new Dictionary<string, DateTimeOffset> { [Prompts.Create] = Now };
+        _clock.Advance(LoginTook);
+        var first = await SelectAsync(prompt, creation, null, client, picked, other);
+        Assert.True(first.TryGetFailure(out var response), $"the request was answered with {first}");
+        var selection = Assert.IsType<AccountSelectionRequired>(response);
+
+        var result = await SelectAsync(
+            prompt, selection.Model.Prompted, null, client,
+            picked with { SignedInAt = _clock.GetUtcNow().AddSeconds(10) }, other);
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal(picked.SessionId, session.SessionId);
+    }
+
+    [Fact]
+    public async Task TwoAccountsCreated_AreOfferedWithoutAnEarlierSession()
+    {
+        var held = Session("held", Now.AddHours(-1), Now.AddHours(-1));
+        var first = Session("first", PageShownAt.AddSeconds(10), PageShownAt.AddSeconds(10));
+        var second = Session("second", PageShownAt.AddSeconds(20), PageShownAt.AddSeconds(20));
+
+        var result = await SelectAsync([Prompts.Create], LoginPageAfterACreation(Prompts.Create), null, held, first, second);
+
+        Assert.True(result.TryGetFailure(out var response), $"the request was answered with {result}");
+        var selection = Assert.IsType<AccountSelectionRequired>(response);
+        Assert.Equal([first.SessionId, second.SessionId], selection.Users.Select(user => user.SessionId));
+    }
+
+    // Section 4.1 leaves it to the server whether the page creates an account or signs in to one the end user has.
+    [Fact]
+    public async Task AnAccountTheRegistrationPageSignsInTo_AnswersThoughAuthenticatedEarlier()
+    {
+        var held = Session("held", Now.AddHours(-1), Now.AddHours(-1));
+        var signedIn = Session("signed-in", Now.AddHours(-1), PageShownAt.AddSeconds(10));
+        var creation = new Dictionary<string, DateTimeOffset> { [Prompts.Create] = PageShownAt };
+
+        var result = await SelectAsync([Prompts.Create], creation, null, held, signedIn);
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal(signedIn.SessionId, session.SessionId);
+    }
+
+    [Fact]
+    public async Task AnAccountTheRegistrationPageSignsInTo_LeavesTheLoginAskedToCome()
+    {
+        var signedIn = Session("signed-in", Now.AddHours(-1), PageShownAt.AddSeconds(10));
+        var creation = new Dictionary<string, DateTimeOffset> { [Prompts.Create] = PageShownAt };
+
+        var result = await SelectAsync([Prompts.Create, Prompts.Login], creation, null, signedIn);
+
+        Assert.True(result.TryGetFailure(out var response), $"the request was answered with {result}");
+        Assert.IsType<LoginRequired>(response);
+    }
+
+    [Fact]
+    public async Task AnotherSessionPickedAfterTwoCreations_Answers()
+    {
+        var first = Session("first", Now.AddSeconds(10), Now.AddSeconds(10));
+        var second = Session("second", Now.AddSeconds(20), Now.AddSeconds(20));
+        var creation = new Dictionary<string, DateTimeOffset> { [Prompts.Create] = Now };
+        _clock.Advance(LoginTook);
+        var offered = await SelectAsync([Prompts.Create], creation, null, first, second);
+        Assert.True(offered.TryGetFailure(out var response), $"the request was answered with {offered}");
+        var selection = Assert.IsType<AccountSelectionRequired>(response);
+        var picked = Session("picked", Now.AddHours(-1), _clock.GetUtcNow().AddSeconds(10));
+
+        var result = await SelectAsync([Prompts.Create], selection.Model.Prompted, null, picked);
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal(picked.SessionId, session.SessionId);
+    }
+
+    [Fact]
+    public async Task AnEarlierSessionPickedOnTheSelectionPage_AnswersBesideTwoCreated()
+    {
+        var first = Session("first", PageShownAt.AddSeconds(-10), PageShownAt.AddSeconds(-10));
+        var second = Session("second", PageShownAt.AddSeconds(-10), PageShownAt.AddSeconds(-10));
+        var picked = Session("picked", Now.AddHours(-1), PageShownAt.AddSeconds(10));
+        var prompted = LoginPageAfterACreation(Prompts.Create, Prompts.SelectAccount);
+        prompted[Prompts.SelectAccount] = PageShownAt;
+
+        var result = await SelectAsync(
+            [Prompts.Create, Prompts.SelectAccount], prompted, null, first, second, picked);
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal(picked.SessionId, session.SessionId);
+    }
+
+    [Fact]
+    public async Task ASessionTheLoginPageSignedIn_IsStillOfferedForTheSelectionAsked()
+    {
+        var signedIn = Session("signed-in", Now.AddHours(-1), PageShownAt.AddSeconds(10));
+
+        var result = await SelectAsync(
+            [Prompts.Create, Prompts.SelectAccount], LoginPageAfterACreation(Prompts.Create, Prompts.SelectAccount), null, signedIn);
+
+        Assert.True(result.TryGetFailure(out var response), $"the request was answered with {result}");
+        Assert.Equal(signedIn.SessionId, Assert.Single(Assert.IsType<AccountSelectionRequired>(response).Users).SessionId);
+    }
+
+    // What the request carries from the login page after a registration page whose session did not pass
+    private static Dictionary<string, DateTimeOffset> LoginPageAfterACreation(params string[] prompt)
+    {
+        var registrationShownAt = PageShownAt.AddSeconds(-20);
+        var prompted = new Dictionary<string, DateTimeOffset>
+        {
+            [Prompts.Create] = registrationShownAt,
+            [Prompts.Login] = PageShownAt,
+        };
+        if (!prompt.Contains(Prompts.SelectAccount))
+            prompted[Prompts.SelectAccount] = registrationShownAt;
+        return prompted;
+    }
+
+    // As without create: a login page may sign the end user in without asking anything, so the selection follows it.
+    [Fact]
+    public async Task TheSelectionAskedBesideCreate_FollowsTheLoginPage()
+    {
+        var raised = Session("raised", PageShownAt.AddSeconds(10), PageShownAt.AddSeconds(10));
+
+        var result = await SelectAsync(
+            [Prompts.Create, Prompts.SelectAccount], LoginPageAfterACreation(Prompts.Create, Prompts.SelectAccount), null, raised);
+
+        Assert.True(result.TryGetFailure(out var response), $"the request was answered with {result}");
+        Assert.Equal(raised.SessionId, Assert.Single(Assert.IsType<AccountSelectionRequired>(response).Users).SessionId);
+    }
+
+    // The mark: every page after the registration page carries the login and the selection as answered on it.
+    [Fact]
+    public async Task ACreationAnswered_StampsTheLoginAndTheSelectionWithTheRegistrationPage()
+    {
+        var created = Session("created", Now.AddSeconds(10), Now.AddSeconds(10));
+        var creation = new Dictionary<string, DateTimeOffset> { [Prompts.Create] = Now };
+        _clock.Advance(LoginTook);
+
+        var goingOn = await GoOnAsync([Prompts.Create], creation, null, new ClientInfo(TestConstants.DefaultClientId), created);
+
+        Assert.True(goingOn.TryGetSuccess(out var chosen), $"the request was answered with {goingOn}");
+        var prompted = chosen.Request.Model.Prompted!;
+        Assert.Equal(prompted[Prompts.Create], prompted[Prompts.Login]);
+        Assert.Equal(prompted[Prompts.Create], prompted[Prompts.SelectAccount]);
+    }
+
+    // Without create such a session answers at once; the end user came back from the login page without another.
+    [Fact]
+    public async Task AnEarlierSession_AnswersOnceTheLoginPageAfterACreationGaveNoOther()
+    {
+        var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultAcrValues = ["strong"] };
+        var held = Session("held", Now.AddHours(-1), Now.AddHours(-1)) with { AuthContextClassRef = "strong" };
+        var created = Session("created", PageShownAt.AddSeconds(-10), PageShownAt.AddSeconds(-10));
+
+        var result = await SelectAsync(
+            [Prompts.Create], LoginPageAfterACreation(Prompts.Create), null, client, held, created);
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal(held.SessionId, session.SessionId);
+    }
+
+    [Theory]
+    [InlineData(Prompts.Create)]
+    [InlineData(Prompts.Create, Prompts.SelectAccount)]
+    [InlineData(Prompts.Create, Prompts.Login)]
+    public async Task AnAccountCreatedAtAHostRecordingNoSignIn_Answers(params string[] prompt)
+    {
+        var held = Session("held", Now.AddHours(-1), null);
+        var created = Session("created", PageShownAt.AddSeconds(10), null);
+        var creation = new Dictionary<string, DateTimeOffset> { [Prompts.Create] = PageShownAt };
+
+        var result = await SelectAsync(prompt, creation, null, held, created);
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal(created.SessionId, session.SessionId);
+    }
+
+    [Fact]
     public async Task ASessionAuthenticatedOnTheSelectionPage_AnswersMaxAge_HoweverLongTheSignInTook()
     {
         var result = await ComeBackAfterTheLoginAsync(
@@ -348,6 +639,6 @@ public class AuthSessionSelectorTests
             .SelectAsync(SingleIssuer.Tenant, request);
 
         Assert.True(result.TryGetSuccess(out var selected));
-        Assert.Equal(session.SessionId, selected.SessionId);
+        Assert.Equal(session.SessionId, selected.Session.SessionId);
     }
 }

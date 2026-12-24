@@ -77,10 +77,8 @@ public class AuthorizationRequestProcessor(
 	public async Task<AuthorizationResponse> ProcessAsync(TenantDefinition tenant, ValidAuthorizationRequest request)
 	{
 
-		var selected = await _sessionSelector.SelectAsync(tenant, request);
-		return await selected.MatchAsync(
-			authSession => AuthorizeAsync(tenant, request, authSession),
-			answered => answered);
+		return await _sessionSelector.GoOnWithSessionAsync(
+			tenant, request, (goingOn, authSession) => AuthorizeAsync(tenant, goingOn, authSession));
 	}
 
 	/// <summary>

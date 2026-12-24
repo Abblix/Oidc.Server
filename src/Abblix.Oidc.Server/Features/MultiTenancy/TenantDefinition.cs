@@ -178,8 +178,10 @@ public sealed class TenantDefinition
     /// <summary>
     /// The page a user creates an account on when a client requests registration with <c>prompt=create</c>
     /// (Initiating User Registration via OpenID Connect 1.0); left unset, <see cref="LoginUri"/> is used instead,
-    /// so a login page that also offers registration needs nothing more. A relative address is a page under this
-    /// tenant's issuer.
+    /// so a login page that also offers registration needs nothing more. For a request asking
+    /// <c>create</c>, such a page tells the two apart by <see cref="Model.AuthorizationRequest.Prompted"/>: with
+    /// <c>login</c> in it registration is behind the end user, who is there to log in or to choose a session.
+    /// A relative address is a page under this tenant's issuer.
     /// </summary>
     public Uri? RegistrationUri { get; init; }
 

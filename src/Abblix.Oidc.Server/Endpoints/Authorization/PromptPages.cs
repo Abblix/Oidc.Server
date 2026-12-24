@@ -35,6 +35,24 @@ internal static class PromptPages
     }
 
     /// <summary>
+    /// The request once account creation is answered. The registration page stands for the login and the selection page
+    /// too, so they are stamped with the moment it was shown, and from then on the request is judged as one without
+    /// creation. A selection the client asked for stays to come when no session passed (<paramref name="chosen"/>).
+    /// </summary>
+    public static Model.AuthorizationRequest CreationAnswered(Model.AuthorizationRequest model, bool chosen)
+    {
+        var shownAt = model.Prompted![Prompts.Create];
+        var stamped = Stamped(model, Prompts.Login, shownAt);
+        return chosen || !Asks(model, Prompts.SelectAccount) ? Stamped(stamped, Prompts.SelectAccount, shownAt) : stamped;
+    }
+
+    /// <summary>
+    /// Whether a request asking for account creation has had it answered: only then is its login stamped.
+    /// </summary>
+    public static bool IsCreationAnswered(Model.AuthorizationRequest model)
+        => model.Prompted?.ContainsKey(Prompts.Login) is true;
+
+    /// <summary>
     /// Whether <paramref name="writtenAt"/>, the moment the host wrote what answers the page of
     /// <paramref name="prompt"/>, comes after the server sent the end user to that page.
     /// </summary>
