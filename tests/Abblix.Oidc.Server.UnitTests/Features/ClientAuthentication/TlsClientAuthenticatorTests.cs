@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Model;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
@@ -199,6 +200,39 @@ public class TlsClientAuthenticatorTests
         // Assert
         Assert.NotNull(result);
         Assert.Equal(client, result);
+    }
+
+    /// <summary>
+    /// Once the client is found, a record names it as it is registered rather than as the request spelled it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TryAuthenticateClientAsync_ShouldRecordTheRegisteredClientId(bool keyIsRegistered)
+    {
+        using var loggers = new RecordingLoggerFactory();
+        var authenticator = new TlsClientAuthenticator(
+            new Logger<TlsClientAuthenticator>(loggers),
+            _clientInfoProviderMock.Object,
+            _clientKeysProviderMock.Object);
+
+        var cert = CreateRsaCertificate();
+        var client = new ClientInfo("test-client")
+        {
+            TokenEndpointAuthMethod = ClientAuthenticationMethods.SelfSignedTlsClientAuth,
+        };
+        JsonWebKey[] keys = keyIsRegistered ? [cert.ToJsonWebKey()] : [];
+
+        _clientInfoProviderMock.Setup(x => x.TryFindClientAsync("TEST-CLIENT")).ReturnsAsync(client);
+        _clientKeysProviderMock.Setup(x => x.GetSigningKeys(client)).Returns(keys.ToAsyncEnumerable());
+
+        await authenticator.TryAuthenticateClientAsync(new ClientRequest
+        {
+            ClientId = "TEST-CLIENT",
+            ClientCertificate = cert,
+        });
+
+        Assert.Contains("test-client", Assert.Single(loggers.Entries).Message, StringComparison.Ordinal);
     }
 
     /// <summary>

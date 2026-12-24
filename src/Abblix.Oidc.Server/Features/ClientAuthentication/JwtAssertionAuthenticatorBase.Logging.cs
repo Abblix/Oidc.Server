@@ -47,7 +47,7 @@ partial class JwtAssertionAuthenticatorBase
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.IssuerSubjectMismatch,
         Level = LogLevel.Warning,
         Message = "The error during authentication: iss is '{Issuer}', but sub is {Subject}")]
-    private partial void LogIssuerSubjectMismatch(string? Issuer, string? Subject);
+    private partial void LogIssuerSubjectMismatch(Sanitized Issuer, Sanitized Subject);
 
     [LoggerMessage(
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.MissingJti,
@@ -59,13 +59,13 @@ partial class JwtAssertionAuthenticatorBase
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.OtherKindPresentedAsAssertion,
         Level = LogLevel.Warning,
         Message = "The client assertion for {ClientId} declares typ {TokenType}, which names another kind of JWT rather than an authentication assertion")]
-    private partial void LogOtherKindPresentedAsAssertion(string ClientId, string? TokenType);
+    private partial void LogOtherKindPresentedAsAssertion(string ClientId, Sanitized TokenType);
 
     [LoggerMessage(
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.SigningAlgorithmNotAllowed,
         Level = LogLevel.Warning,
         Message = "The client assertion for {ClientId} uses algorithm {Algorithm}, but the client registered token_endpoint_auth_signing_alg {RequiredAlgorithm}")]
-    private partial void LogSigningAlgorithmNotAllowed(string ClientId, string? Algorithm, string RequiredAlgorithm);
+    private partial void LogSigningAlgorithmNotAllowed(string ClientId, Sanitized Algorithm, string RequiredAlgorithm);
 
     [LoggerMessage(
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.MissingExpiration,
@@ -77,7 +77,7 @@ partial class JwtAssertionAuthenticatorBase
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.ReplayDetected,
         Level = LogLevel.Warning,
         Message = "The client assertion jti {Jti} for {ClientId} has already been used; possible replay attack")]
-    private partial void LogReplayDetected(string Jti, string ClientId);
+    private partial void LogReplayDetected(Sanitized Jti, string ClientId);
 
     [LoggerMessage(
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.TimestampsOutsideTheClientsProfile,
@@ -90,5 +90,5 @@ partial class JwtAssertionAuthenticatorBase
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.TimestampUnreadable,
         Level = LogLevel.Warning,
         Message = "The client assertion for {ClientId} carries a timestamp that cannot be read: {WhyUnreadable}")]
-    private partial void LogTimestampUnreadable(string ClientId, string WhyUnreadable);
+    private partial void LogTimestampUnreadable(string ClientId, Sanitized WhyUnreadable);
 }

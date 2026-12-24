@@ -23,7 +23,7 @@ partial class ClientJwtValidator
         EventId = LogEvents.Tokens.ClientJwtValidator.ClientIdMismatch,
         Level = LogLevel.Warning,
         Message = "Client ID mismatch: issuer resolves to {IssuerClientId}, but client_id claim is {ClaimClientId}")]
-    private partial void LogClientIdMismatch(string IssuerClientId, string ClaimClientId);
+    private partial void LogClientIdMismatch(Sanitized IssuerClientId, Sanitized ClaimClientId);
 
     [LoggerMessage(
         EventId = LogEvents.Tokens.ClientJwtValidator.ClientNotDetermined,
@@ -48,11 +48,11 @@ partial class ClientJwtValidator
         EventId = LogEvents.Tokens.ClientJwtValidator.TimestampUnreadable,
         Level = LogLevel.Warning,
         Message = "The token from {ClientId} carries a timestamp that cannot be read: {WhyUnreadable}")]
-    private partial void LogTimestampUnreadable(string ClientId, string WhyUnreadable);
+    private partial void LogTimestampUnreadable(string ClientId, Sanitized WhyUnreadable);
 
     [LoggerMessage(
         EventId = LogEvents.Tokens.ClientJwtValidator.AudienceValidationFailed,
         Level = LogLevel.Warning,
-        Message = "Audience validation failed, token audiences: {@Audiences}, expected requestUri: {RequestUri} or issuer: {Issuer}")]
-    private partial void LogAudienceValidationFailed(IReadOnlyCollection<string> Audiences, string RequestUri, string Issuer);
+        Message = "Audience validation failed, token audiences: {Audiences}, expected requestUri: {RequestUri} or issuer: {Issuer}")]
+    private partial void LogAudienceValidationFailed(Sanitized[] Audiences, Sanitized RequestUri, Sanitized Issuer);
 }

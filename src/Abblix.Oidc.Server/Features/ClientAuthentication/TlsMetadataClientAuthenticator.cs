@@ -93,7 +93,7 @@ public partial class TlsMetadataClientAuthenticator(
         var metadata = client.TlsClientAuth;
         if (metadata == null)
         {
-            LogNoTlsMetadataConfigured(clientId);
+            LogNoTlsMetadataConfigured(client.ClientId);
             return null;
         }
 
@@ -101,7 +101,7 @@ public partial class TlsMetadataClientAuthenticator(
         var now = (clock ?? TimeProvider.System).GetUtcNow();
         if (TlsClientAuthCertificateAuthorities.WhyNotChained(Authorities, certificate, now) is { } whyNot)
         {
-            LogChainNotValidated(clientId, whyNot);
+            LogChainNotValidated(client.ClientId, whyNot);
             return null;
         }
 
@@ -111,7 +111,7 @@ public partial class TlsMetadataClientAuthenticator(
         if (!MatchSans(metadata, certificate))
             return null;
 
-        LogAuthenticated(clientId);
+        LogAuthenticated(client.ClientId);
         return client;
     }
 

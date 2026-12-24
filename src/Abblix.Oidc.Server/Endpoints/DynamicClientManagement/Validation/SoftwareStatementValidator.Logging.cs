@@ -23,5 +23,5 @@ partial class SoftwareStatementValidator
         EventId = LogEvents.DynamicClientManagement.SoftwareStatementValidator.IssuerNotTrusted,
         Level = LogLevel.Debug,
         Message = "Software statement issuer {Issuer} is not trusted")]
-    private partial void LogIssuerNotTrusted(string Issuer);
+    private partial void LogIssuerNotTrusted(Sanitized Issuer);
 }

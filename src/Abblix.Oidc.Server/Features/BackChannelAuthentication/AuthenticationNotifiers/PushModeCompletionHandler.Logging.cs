@@ -52,7 +52,7 @@ partial class PushModeCompletionHandler
         Message = "The per-type validators will not issue the authorization_details completing " +
                   "auth_req_id {AuthReqId}, so it is refused. ClientId: {ClientId}, reason: {Reason}")]
     private partial void LogGrantedAuthorizationDetailsRefused(
-        Fingerprint AuthReqId, string ClientId, string Reason);
+        Fingerprint AuthReqId, string ClientId, Sanitized Reason);
 
     // Warning: the host raised the deployment's or the client's profile while the request was pending, and the client
     // has to move to the poll or ping mode

@@ -156,7 +156,7 @@ public partial class SubjectTypeValidator(
         var missingUris = requiredUris.Except(sectorIdentifierContent).ToArray();
         if (missingUris.Length > 0)
         {
-            LogSectorIdentifierMissingUris(sectorIdentifierUri, missingUris);
+            LogSectorIdentifierMissingUris(sectorIdentifierUri, Sanitized.Values(missingUris));
 
             // The missing values are named individually. A message saying "redirect URIs" to a client
             // whose notification endpoint was the omission sends its author to the wrong metadata.
