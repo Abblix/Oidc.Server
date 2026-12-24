@@ -56,8 +56,8 @@ public partial class DPoPTokenEndpointValidator(
 
     /// <summary>
     /// RFC 8705 section 4: a grant bound to a certificate is redeemed by presenting that certificate. A token
-    /// exchange is checked for every client: the binding is the subject token's, and the exchanged token keeps
-    /// it. Any other grant is not checked for a client that authenticates via mutual TLS: its authentication
+    /// exchange is checked for every client: the binding is that of the tokens exchanged, and the issued token
+    /// keeps it. Any other grant is not checked for a client that authenticates via mutual TLS: its authentication
     /// proves possession of its certificate on this connection.
     /// </summary>
     private static OidcError? ValidateCertificateBinding(TokenValidationContext context)
@@ -116,8 +116,6 @@ public partial class DPoPTokenEndpointValidator(
 
         if (committed is not null)
         {
-            // The key comes from dpop_jkt at the authorization request (RFC 9449 section 10), from a refresh token
-            // or from the token being exchanged.
             LogProofRequiredButMissing("the grant is bound to a key");
             return new OidcError(
                 ErrorCodes.InvalidDPoPProof,
