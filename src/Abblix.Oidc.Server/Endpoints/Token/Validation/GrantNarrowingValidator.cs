@@ -37,9 +37,12 @@ public class GrantNarrowingValidator : SyncTokenContextValidatorBase
                 "The requested resource is not among the resources granted by the resource owner.");
         }
 
-        // A scope partly outside the grant is narrowed to the granted ones, which the response reports in its scope
+        // A scope partly outside the grant is narrowed to the granted ones, which the response reports in its scope.
+        // The grant holds the name of a scope's definition, which a host's scope manager may answer another name with
         if (TokenRequestScope.NamedIn(context.Request) is { Length: > 0 } named &&
-            TokenRequestScope.Narrow(grant.Scope, named).Length == 0)
+            TokenRequestScope.Narrow(
+                grant.Scope,
+                [.. named, .. from definition in context.Scope select definition.Scope]).Length == 0)
         {
             return new OidcError(
                 ErrorCodes.InvalidScope,

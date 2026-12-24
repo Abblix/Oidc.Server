@@ -6,6 +6,8 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Text.Json.Nodes;
 using Abblix.DependencyInjection;
@@ -15,6 +17,7 @@ using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Endpoints.Token.Validation;
+using Abblix.Oidc.Server.Features.ScopeManagement;
 using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -197,6 +200,61 @@ public class ResourceScopeNarrowingTests(TestFactory factory) : TestBase(factory
         using var response = await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, request);
 
         AssertIssuedScope([Scopes.OpenId], await AssertAnsweredAsync(response));
+    }
+
+    // A host's scope manager may answer a name with a definition named otherwise, and the grant holds the latter.
+    [Theory]
+    [InlineData(Code, "payment:123", true)]
+    [InlineData(Refresh, "payment:123", true)]
+    [InlineData(Code, "report:123", false)]
+    [InlineData(Refresh, "report:123", false)]
+    public async Task A_scope_a_host_defines_under_another_name_is_held_to_the_grant_by_that_name(
+        string grant, string scope, bool granted)
+    {
+        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(
+            services => services.Decorate<IScopeManager, ParameterizedScopes>()));
+        var client = ClientOf(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var (code, verifier) = await AuthorizeAsync(
+            client, discovery, $"{Scopes.OpenId} {Scopes.OfflineAccess} payment:123");
+        KeyValuePair<string, string>[] request = [.. RedeemForm(code, verifier)];
+        if (grant == Refresh)
+        {
+            var tokens = await ExchangeCodeForTokensAsync(client, discovery, request);
+            AssertIssuedScope([Scopes.OpenId, Scopes.OfflineAccess, "payment"], tokens);
+            request = RefreshForm(
+                tokens[TokenRequest.Parameters.RefreshToken]!.GetValue<string>(), scope, namesResource: false);
+        }
+        else
+        {
+            request = [.. request, new(TokenRequest.Parameters.Scope, scope)];
+        }
+
+        using var response = await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, request);
+
+        if (granted)
+            AssertIssuedScope(["payment"], await AssertAnsweredAsync(response));
+        else
+            await AssertInvalidScopeAsync(response);
+    }
+
+    // Answers "name:parameter" with the definition of "name".
+    private sealed class ParameterizedScopes(IScopeManager inner) : IScopeManager
+    {
+        public bool TryGet(string scope, [MaybeNullWhen(false)] out ScopeDefinition definition)
+        {
+            var name = scope.Split(':');
+            if (name.Length != 2)
+                return inner.TryGet(scope, out definition);
+
+            definition = new ScopeDefinition(name[0]);
+            return true;
+        }
+
+        public IEnumerator<ScopeDefinition> GetEnumerator() => inner.GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     /// <summary>

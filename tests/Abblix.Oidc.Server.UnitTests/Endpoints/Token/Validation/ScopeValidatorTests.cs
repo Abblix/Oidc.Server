@@ -9,8 +9,10 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Abblix.DependencyInjection;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.Endpoints;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Token.Validation;
 using Abblix.Oidc.Server.Features.ClientInformation;
@@ -18,6 +20,7 @@ using Abblix.Oidc.Server.Features.ResourceIndicators;
 using Abblix.Oidc.Server.Features.ScopeManagement;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Xunit;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
@@ -289,11 +292,11 @@ public class ScopeValidatorTests
         var context = GrantedContext(grantType, ["orders.read", "unknown"], [orders]);
         context.Resources = beforeTheGrant ? [orders] : [];
 
-        var after = await JudgeGrantedAsync(context, orders);
+        var refusal = await JudgeInOrderAsync(context, orders);
         var before = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
 
+        Assert.Equal(ErrorCodes.InvalidScope, refusal?.Error);
         Assert.Equal(beforeTheGrant ? ErrorCodes.InvalidScope : null, before?.Error);
-        Assert.Equal(beforeTheGrant ? null : ErrorCodes.InvalidScope, after?.Error);
     }
 
     /// <summary>
@@ -309,7 +312,7 @@ public class ScopeValidatorTests
         var context = GrantedContext(GrantTypes.RefreshToken, [scope], [orders, payments]);
         context.Resources = [orders];
 
-        var error = await JudgeGrantedAsync(context, orders, payments);
+        var error = await JudgeInOrderAsync(context, orders, payments);
 
         Assert.Equal(accepted ? null : ErrorCodes.InvalidScope, error?.Error);
         if (accepted)
@@ -317,18 +320,25 @@ public class ScopeValidatorTests
     }
 
     /// <summary>
-    /// The definition a host's scope manager answers a name with is accepted, whatever it calls itself.
+    /// The grant holds the name of the definition a host's scope manager answers a scope with, so the scope is held to
+    /// the grant by that name.
     /// </summary>
-    [Fact]
-    public async Task ADefinitionNamedOtherwiseThanTheScope_IsAccepted()
+    [Theory]
+    [InlineData(GrantTypes.AuthorizationCode, "payment", null)]
+    [InlineData(GrantTypes.RefreshToken, "payment", null)]
+    [InlineData(GrantTypes.AuthorizationCode, Scopes.Profile, ErrorCodes.InvalidScope)]
+    [InlineData(GrantTypes.RefreshToken, Scopes.Profile, ErrorCodes.InvalidScope)]
+    public async Task ADefinitionNamedOtherwiseThanTheScope_IsHeldToTheGrantByItsName(
+        string grantType, string granted, string? error)
     {
-        var context = GrantedContext(GrantTypes.RefreshToken, ["payment:123"], []);
+        var context = GrantedContext(grantType, ["payment:123"], [], granted);
         var payment = new ScopeDefinition("payment");
         _scopeManager.Setup(m => m.TryGet("payment:123", out payment)).Returns(true);
 
-        Assert.Null(await JudgeGrantedAsync(context));
+        Assert.Equal(error, (await JudgeInOrderAsync(context))?.Error);
 
-        Assert.Same(payment, Assert.Single(context.Scope));
+        if (error is null)
+            Assert.Same(payment, Assert.Single(context.Scope));
     }
 
     /// <summary>
@@ -343,7 +353,7 @@ public class ScopeValidatorTests
         var orders = Resource("orders");
         var context = GrantedContext(grantType, ["unknown", "orders.read"], [orders]);
 
-        var error = await JudgeGrantedAsync(context, orders);
+        var error = await JudgeInOrderAsync(context, orders);
 
         Assert.Null(error);
         Assert.Empty(context.Scope);
@@ -352,7 +362,8 @@ public class ScopeValidatorTests
     private static ResourceDefinition Resource(string name)
         => new(new Uri($"https://{name}.example.com"), new ScopeDefinition($"{name}.read"));
 
-    private static TokenValidationContext GrantedContext(string grantType, string[] scope, ResourceDefinition[] granted)
+    private static TokenValidationContext GrantedContext(
+        string grantType, string[] scope, ResourceDefinition[] granted, params string[] grantedScope)
         => new(new TokenRequest { GrantType = grantType, Scope = scope }, new ClientRequest())
         {
             ClientInfo = new ClientInfo("test-client"),
@@ -360,12 +371,18 @@ public class ScopeValidatorTests
                 new AuthSession("user", "session", DateTimeOffset.UnixEpoch, "local"),
                 new AuthorizationContext(
                     "test-client",
-                    [.. from resource in granted from definition in resource.Scopes select definition.Scope],
+                    [
+                        .. grantedScope,
+                        .. from resource in granted from definition in resource.Scopes select definition.Scope,
+                    ],
                     null,
                     [.. from resource in granted select resource.Resource])),
         };
 
-    private async Task<OidcError?> JudgeGrantedAsync(TokenValidationContext context, params ResourceDefinition[] known)
+    /// <summary>
+    /// Runs the validators in the order the container has them, without those resolving what the test supplies.
+    /// </summary>
+    private async Task<OidcError?> JudgeInOrderAsync(TokenValidationContext context, params ResourceDefinition[] known)
     {
         _scopeManager
             .Setup(m => m.TryGet(It.Is<string>(scope => scope != "payment:123"), out It.Ref<ScopeDefinition?>.IsAny))
@@ -377,8 +394,19 @@ public class ScopeValidatorTests
             resourceManager.Setup(m => m.TryGet(definition.Resource, out found)).Returns(true);
         }
 
-        await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
-        return await new GrantedScopeValidator(_scopeManager.Object, resourceManager.Object)
+        var services = new ServiceCollection();
+        services.AddTokenContextValidators();
+        services.AddSingleton(_scopeManager.Object);
+        services.AddSingleton(resourceManager.Object);
+        services.Decompose<ITokenContextValidator>()
+            .Remove<ResourceValidator>()
+            .Remove<ClientValidator>()
+            .Remove<AuthorizationGrantValidator>()
+            .Remove<RevokedSessionValidator>()
+            .Remove<DPoPTokenEndpointValidator>();
+
+        await using var provider = services.BuildServiceProvider();
+        return await provider.GetRequiredService<ITokenContextValidator>()
             .ValidateAsync(context, TestContext.Current.CancellationToken);
     }
 }
