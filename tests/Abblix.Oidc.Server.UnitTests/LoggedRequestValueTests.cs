@@ -71,6 +71,7 @@ public class LoggedRequestValueTests
     [InlineData("ClientJwtValidator", "LogAudienceValidationFailed", "RequestUri")]
     [InlineData("ClientJwtValidator", "LogAudienceValidationFailed", "Issuer")]
     [InlineData("ClientJwtValidator", "LogTimestampUnreadable", "WhyUnreadable")]
+    [InlineData("PushModeCompletionHandler", "LogMissingNotificationConfig", "Endpoint")]
     [InlineData("HttpNotificationDeliveryService", "LogSendingNotification", "Endpoint")]
     [InlineData("HttpNotificationDeliveryService", "LogNotificationError", "Endpoint")]
     [InlineData("BackChannelLogoutTokenSender", "LogRequestSent", "Uri")]
