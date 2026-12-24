@@ -82,6 +82,18 @@ public class AuthorizationResponseFormatterTests
         Assert.StartsWith(IssuerPages + "login?", sent.Headers.Location.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task WithoutAnAccountSelectionPage_TheChoiceGoesToTheIssuersSignInPage()
+    {
+        var formatter = Formatter(PagesOf(IssuerPages, accountSelection: false));
+
+        var sent = await RunAsync(
+            await formatter.FormatResponseAsync(Request, new AccountSelectionRequired(Request, [])));
+
+        Assert.Equal(StatusCodes.Status303SeeOther, sent.StatusCode);
+        Assert.StartsWith(IssuerPages + "login?", sent.Headers.Location.ToString(), StringComparison.Ordinal);
+    }
+
     // Written as the session is kept, so a session surviving a browser restart is not reported as changed.
     [Fact]
     public async Task TheSessionManagementCookie_IsWrittenAsTheSessionIsKept()
@@ -128,11 +140,11 @@ public class AuthorizationResponseFormatterTests
             new NoParameters());
     }
 
-    private static TenantDefinition PagesOf(string baseAddress, bool registration = true) => new()
+    private static TenantDefinition PagesOf(string baseAddress, bool registration = true, bool accountSelection = true) => new()
     {
         Id = "main",
         Issuer = new Uri("https://auth.example.com"),
-        AccountSelectionUri = new Uri(baseAddress + "account-selection"),
+        AccountSelectionUri = accountSelection ? new Uri(baseAddress + "account-selection") : null,
         ConsentUri = new Uri(baseAddress + "consent"),
         InteractionUri = new Uri(baseAddress + "interaction"),
         LoginUri = new Uri(baseAddress + "login"),

@@ -65,7 +65,9 @@ public class AuthorizationResponseFormatter(
         {
             case AccountSelectionRequired:
                 return await RedirectAsync(
-                    tenantAccessor.CurrentTenant().AccountSelectionUri.NotNull(nameof(TenantDefinition.AccountSelectionUri)), response.Model);
+                    tenantAccessor.CurrentTenant().AccountSelectionUri
+                        ?? tenantAccessor.CurrentTenant().LoginUri.NotNull(nameof(TenantDefinition.LoginUri)),
+                    response.Model);
 
             case ConsentRequired:
                 return await RedirectAsync(

@@ -132,8 +132,10 @@ public sealed class TenantDefinition
     public bool InferResourceFromScope { get; init; }
 
     /// <summary>
-    /// The page a user picks an account on, when they hold several and have to choose the one to sign in with. A
-    /// relative address is a page under this tenant's issuer.
+    /// The page a user picks an account on, when they hold several and have to choose the one to sign in with, or when a
+    /// client asks for the choice with <c>prompt=select_account</c>; left unset, <see cref="LoginUri"/> is used instead,
+    /// which suits a host that keeps one session per browser and whose login page signs the user in again even when a
+    /// session exists. A relative address is a page under this tenant's issuer.
     /// </summary>
     public Uri? AccountSelectionUri { get; init; }
 
