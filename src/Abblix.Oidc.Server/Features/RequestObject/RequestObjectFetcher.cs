@@ -53,10 +53,19 @@ public partial class RequestObjectFetcher(
     /// This method is used to decode and validate the JWT contained in the request. If the JWT is valid, the payload
     /// is bound to the request model. If the JWT is invalid, an error is returned and logged.
     /// </remarks>
-    public async Task<Result<T, OidcError>> FetchAsync<T>(
+    public Task<Result<T, OidcError>> FetchAsync<T>(
         T request,
         string? requestObject,
         Func<ClientInfo, string?>? requiredSigningAlgorithm = null)
+        where T : class
+        => FetchAsync(client: null, request, requestObject, requiredSigningAlgorithm);
+
+    /// <inheritdoc />
+    public async Task<Result<T, OidcError>> FetchAsync<T>(
+        ClientInfo? client,
+        T request,
+        string? requestObject,
+        Func<ClientInfo, string?>? requiredSigningAlgorithm)
         where T : class
     {
         if (!requestObject.HasValue())
@@ -66,7 +75,10 @@ public partial class RequestObjectFetcher(
         return await validationResult.BindAsync<T>(
             async validated =>
             {
-                var (payload, client) = validated;
+                var (payload, issuer) = validated;
+
+                if (IssuedByAnotherClient(client, issuer) is { } refusal)
+                    return refusal;
 
                 // Strict RFC 9101 §6.3 processing - only the request object's parameters are used and anything
                 // passed outside it is ignored - applies when the host turns it on globally or the client's
@@ -74,7 +86,7 @@ public partial class RequestObjectFetcher(
                 // semantics bind the payload over the outer request. The OAuth-syntax client_id/response_type
                 // duplicates are cross-checked against the result by the authorization-endpoint adapter in both.
                 var strict = options.Value.IgnoreParametersOutsideRequestObject
-                    || SecurityProfileRequirements.For(client, options.Value.DefaultSecurityProfile)
+                    || SecurityProfileRequirements.For(issuer, options.Value.DefaultSecurityProfile)
                         .RequireStrictRequestObjectProcessing;
                 var target = strict ? Activator.CreateInstance<T>() : request;
 
@@ -223,6 +235,17 @@ public partial class RequestObjectFetcher(
             },
             error => InvalidRequestObject(error));
     }
+
+    /// <summary>
+    /// The object is held to the profile of the client the request names outside it, which is that client's object
+    /// only when that client issued it. CIBA Core 1.0 section 7.1.1: "The Issuer claim MUST be the client_id of the
+    /// OAuth Client"; RFC 9101 section 6.3: "The client ID values in the "client_id" request parameter and in the
+    /// Request Object "client_id" claim MUST be identical".
+    /// </summary>
+    internal static OidcError? IssuedByAnotherClient(ClientInfo? namedClient, ClientInfo issuer)
+        => namedClient != null && !string.Equals(issuer.ClientId, namedClient.ClientId, StringComparison.Ordinal)
+            ? InvalidRequestObject("The request object is issued by a client other than the one the request names")
+            : null;
 
     private OidcError InvalidRequestObject(JwtValidationError error)
     {

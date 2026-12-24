@@ -7,7 +7,6 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
-using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
 
 namespace Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.Validation;
@@ -33,40 +32,19 @@ public class ClientValidator(IClientAuthenticator clientAuthenticator) : IBackCh
     public async Task<OidcError?> ValidateAsync(
         BackChannelAuthenticationValidationContext context)
     {
-        var clientInfo = await clientAuthenticator.TryAuthenticateClientAsync(context.ClientRequest);
-        if (clientInfo == null)
+        // The handler has authenticated the client already, and a client assertion can be presented only once
+        if (context.ClientRequest.AuthenticatedClient is { } authenticatedClient)
         {
-            return new OidcError(
-                ErrorCodes.UnauthorizedClient, "The client is not authorized");
+            context.ClientInfo = authenticatedClient;
+            return null;
         }
 
-        // CIBA Core 1.0 section 7.1: "The Client MUST authenticate to the Backchannel Authentication Endpoint",
-        // which a client registered with the method "none" does not.
-        if (!clientInfo.EffectiveGrantTypes.Contains(GrantTypes.Ciba) ||
-            clientInfo is { ClientType: ClientType.Public })
-        {
-            return new OidcError(
-                ErrorCodes.UnauthorizedClient, "The Client is not authorized to use this authentication flow");
-        }
+        var authenticated = await BackChannelAuthenticationHandler.AuthenticateAsync(
+            clientAuthenticator, context.ClientRequest);
+        if (authenticated.TryGetFailure(out var refusal))
+            return refusal;
 
-        if (string.IsNullOrEmpty(clientInfo.BackChannelTokenDeliveryMode))
-        {
-            return new OidcError(
-                ErrorCodes.InvalidClient,
-                "The client is not properly configured for backchannel authentication. " +
-                "A token delivery mode (poll, ping, or push) must be specified.");
-        }
-
-        // CIBA Core 1.0 section 7.1.1: "The Issuer claim MUST be the client_id of the OAuth Client", and section 13
-        // lists invalid_request for a request that is otherwise malformed.
-        if (context.Request.RequestObjectIssuer is { } issuer &&
-            !string.Equals(issuer, clientInfo.ClientId, StringComparison.Ordinal))
-        {
-            return new OidcError(
-                ErrorCodes.InvalidRequest, "The request object is issued by a client other than the authenticated one");
-        }
-
-        context.ClientInfo = clientInfo;
+        context.ClientInfo = authenticated.GetSuccess();
         return null;
     }
 }

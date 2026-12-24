@@ -25,7 +25,11 @@ namespace Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
 /// </summary>
 /// <param name="requestObjectFetcher">The request object fetcher responsible for fetching and processing
 /// the JWT request object.</param>
-public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetcher) : IAuthorizationRequestFetcher
+/// <param name="clientInfoProvider">Finds the client the request names outside the object. Without it the object is
+/// not compared with that client.</param>
+public class RequestObjectFetchAdapter(
+    IRequestObjectFetcher requestObjectFetcher,
+    IClientInfoProvider? clientInfoProvider = null) : IAuthorizationRequestFetcher
 {
     /// <summary>
     /// Fetches and processes the authorization request by delegating to the request object fetcher.
@@ -46,12 +50,18 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
         if (request.PushedRequestUri is not null)
             return request;
 
-        ClientInfo? issuer = null;
-        var fetchResult = await requestObjectFetcher.FetchAsync(request, request.Request, client =>
+        // RFC 9101 sections 5 and 6.3: the object's client_id must match this one, so the client is known before the
+        // object is read, and a request naming an unknown one has nothing decrypted
+        ClientInfo? namedClient = null;
+        if (clientInfoProvider is not null && request is { Request: not null, ClientId: { Length: > 0 } clientId })
         {
-            issuer = client;
-            return client.RequestObjectSigningAlgorithm;
-        });
+            namedClient = await clientInfoProvider.TryFindClientAsync(clientId);
+            if (namedClient is null)
+                return ErrorFactory.ValidationError(ErrorCodes.UnauthorizedClient, "The client is not authorized");
+        }
+
+        var fetchResult = await requestObjectFetcher.FetchAsync(
+            namedClient, request, request.Request, client => client.RequestObjectSigningAlgorithm);
 
         // Strict processing (RFC 9101 section 6.3) starts from an empty request, which drops the object. Only the fact
         // that one was read is carried on, so the stored request holds nothing to be applied a second time.
@@ -59,7 +69,6 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
             .Bind(merged => ValidateMergedParameters(request, merged with
             {
                 IsReadFromRequestObject = request.Request.HasValue(),
-                RequestObjectIssuer = issuer?.ClientId,
                 ResponseMode = ResponseModeOf(request, merged),
             }))
             .MapFailure(error => ErrorFactory.ValidationError(error.Error, error.ErrorDescription));

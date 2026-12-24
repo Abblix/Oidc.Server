@@ -55,6 +55,36 @@ public partial class BackChannelAuthenticationTests
             Assert.Equal(ErrorCodes.InvalidRequest, body[ResponseParameters.Error]!.GetValue<string>());
     }
 
+    /// <summary>
+    /// CIBA Core 1.0 section 7.2 has the client authenticated first, and section 13 has no invalid_request_object.
+    /// </summary>
+    [Theory]
+    [InlineData(true, ErrorCodes.InvalidRequest)]
+    [InlineData(false, ErrorCodes.UnauthorizedClient)]
+    public async Task An_unreadable_request_object_is_answered_after_the_client_authenticated(
+        bool authenticated, string expected)
+    {
+        await using var host = CreateCibaHost();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var ciba = await RegisterCibaClientAsync(client, discovery);
+
+        using var response = await FormPostHelpers.PostFormAsync(
+            client,
+            discovery.BackChannelAuthenticationEndpoint!,
+            new Dictionary<string, string>
+            {
+                [CibaParameters.Scope] = Scopes.OpenId,
+                [CibaParameters.LoginHint] = LoginHint,
+                [CibaParameters.Request] = "no object at all",
+                [ClientRequest.Parameters.ClientId] = ciba.ClientId,
+                [ClientRequest.Parameters.ClientSecret] = authenticated ? ciba.ClientSecret : "another secret",
+            });
+
+        var body = await ReadJsonAsync(response);
+        Assert.Equal(expected, body[ResponseParameters.Error]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task A_null_scope_in_a_request_object_is_answered_as_a_request_naming_none()
     {

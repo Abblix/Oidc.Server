@@ -93,6 +93,27 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
             System.Web.HttpUtility.ParseQueryString(response.Headers.Location?.Query ?? "")[ResponseParameters.Code]);
     }
 
+    /// <summary>
+    /// The client is found before its object is read, so an unknown one is answered about itself.
+    /// </summary>
+    [Fact]
+    public async Task An_unknown_client_is_refused_before_its_object_is_read()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var parameters = CodeRequestParameters();
+        parameters[AuthorizationRequest.Parameters.ClientId] = "unknown-client";
+        parameters[AuthorizationRequest.Parameters.Request] = "no object at all";
+
+        using var response = await client.GetAsync(
+            QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters), TestContext.Current.CancellationToken);
+
+        var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(
+            ErrorCodes.UnauthorizedClient, JsonNode.Parse(raw)![ResponseParameters.Error]!.GetValue<string>());
+    }
+
     private async Task<HttpResponseMessage> SendAsync(Object made, bool signsItsObjects, bool pushed)
     {
         var client = CreateClient();

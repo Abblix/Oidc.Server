@@ -9,6 +9,7 @@
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Abblix.Oidc.Server.DeclarativeBinding;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Utils.Json;
 
 namespace Abblix.Oidc.Server.Model;
@@ -106,9 +107,10 @@ public record BackChannelAuthenticationRequest
     public string? Request { get; init; }
 
     /// <summary>
-    /// The client that issued the validated <see cref="Request"/>, or null where there is none. Set by the fetcher.
+    /// The client that authenticated, which <see cref="Request"/> has to be issued by. It travels with the request, so
+    /// a fetcher a host puts around the library's hands it on.
     /// </summary>
-    internal string? RequestObjectIssuer { get; init; }
+    internal ClientInfo? AuthenticatedClient { get; init; }
 
     /// <summary>
     /// Specifies the resource for which the access token is requested.

@@ -43,4 +43,36 @@ public interface IRequestObjectFetcher
         string? requestObject,
         Func<ClientInfo, string?>? requiredSigningAlgorithm = null)
         where T : class;
+
+    /// <summary>
+    /// Fetches and processes the request object as the other overload does, and refuses one issued by a client other
+    /// than the one the request names.
+    /// </summary>
+    /// <typeparam name="T">The type of the request model.</typeparam>
+    /// <param name="client">The client the request names outside the object, or null.</param>
+    /// <param name="request">The initial request model to bind the JWT payload to.</param>
+    /// <param name="requestObject">The JWT contained within the request, if any.</param>
+    /// <param name="requiredSigningAlgorithm">An optional selector returning the signing algorithm the
+    /// request object must use for a given client, or <c>null</c> to impose no per-client requirement.</param>
+    /// <returns>The request with the object applied, or why the object is refused.</returns>
+    /// <remarks>
+    /// The default body calls the other overload and judges the client it hands to
+    /// <paramref name="requiredSigningAlgorithm"/>.
+    /// </remarks>
+    async Task<Result<T, OidcError>> FetchAsync<T>(
+        ClientInfo? client,
+        T request,
+        string? requestObject,
+        Func<ClientInfo, string?>? requiredSigningAlgorithm)
+        where T : class
+    {
+        OidcError? refusal = null;
+        var result = await FetchAsync(request, requestObject, issuer =>
+        {
+            refusal = RequestObjectFetcher.IssuedByAnotherClient(client, issuer);
+            return requiredSigningAlgorithm?.Invoke(issuer);
+        });
+
+        return refusal is null ? result : refusal;
+    }
 }

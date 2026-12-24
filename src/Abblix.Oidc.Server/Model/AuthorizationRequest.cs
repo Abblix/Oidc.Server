@@ -228,12 +228,6 @@ public record AuthorizationRequest
 	internal bool IsReadFromRequestObject { get; init; }
 
 	/// <summary>
-	/// The registered id of the client that issued the validated request object, or null where none was read. Set by
-	/// the fetcher and never stored.
-	/// </summary>
-	internal string? RequestObjectIssuer { get; init; }
-
-	/// <summary>
 	/// Specifies the resource for which the access token is requested.
 	/// As defined in RFC 8707, this parameter is used to request access tokens with a specific scope for a particular
 	/// resource.
