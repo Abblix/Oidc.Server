@@ -107,6 +107,14 @@ public partial class BackChannelAuthenticationGrantHandler(
         if (WidensTheRequest(request, request.AuthorizedGrant))
             return NotWhatTheRequestAskedFor();
 
+        // A host writing Authenticated into the storage it owns never passes the completion path. What the request
+        // required is read before the processor holds the same object, so one change cannot move both sides.
+        string[]? recordedLevels = request.RequiredAuthContextClassRefs is { } recorded ? [..recorded] : null;
+        var requestedClaims = request.AuthorizedGrant.Context.RequestedClaims;
+        if (!AuthenticationLevels.Accept(
+                recordedLevels, requestedClaims, request.AuthorizedGrant.AuthSession.AuthContextClassRef))
+            return NotTheRequiredAuthenticationLevel();
+
         var result = await processor.ProcessAuthenticatedRequestAsync(authenticationRequestId, request);
         if (result.TryGetFailure(out var error))
             return error;
@@ -120,6 +128,9 @@ public partial class BackChannelAuthenticationGrantHandler(
         // another is the whole failure this comparison exists to prevent.
         if (!NamesTheRequestedEndUser(request.RequestedSubjects, grant, clientInfo))
             return NotTheRequestedEndUser();
+
+        if (!AuthenticationLevels.Accept(recordedLevels, requestedClaims, grant.AuthSession.AuthContextClassRef))
+            return NotTheRequiredAuthenticationLevel();
 
         // And the same for what the grant authorises. The completion path judges this too, but a host can
         // complete with a narrowed grant and then store a wider one before the client polls - the same
@@ -142,6 +153,9 @@ public partial class BackChannelAuthenticationGrantHandler(
 
     private static OidcError NotTheRequestedEndUser()
         => new(ErrorCodes.AccessDenied, "The authenticated end user is not the one the request named");
+
+    private static OidcError NotTheRequiredAuthenticationLevel()
+        => new(ErrorCodes.AccessDenied, "The end user authenticated at a level the request does not accept");
 
     private static OidcError NotWhatTheRequestAskedFor()
         => new(ErrorCodes.AccessDenied,

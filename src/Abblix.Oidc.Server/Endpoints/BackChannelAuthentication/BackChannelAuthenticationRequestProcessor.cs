@@ -142,6 +142,11 @@ public class BackChannelAuthenticationRequestProcessor(
 			// on the stored request before completing it, which is the shape the interface documents.
 			RequestedSubjects = namedSubjects,
 
+			// The grant carries the same claims, and the host replaces the grant's context when the end user approves
+			// part of the request. Qualifiers no level satisfies are left to those claims, which refuse every level.
+			RequiredAuthContextClassRefs = request.Model.Claims.RequiredAuthContextClassRefs()
+				.Match<string[]?>(levels => levels, _ => null),
+
 			// The post-validation array, beside the copy on the grant. The grant's copy is what will be
 			// issued and the host replaces it when the end user approves part of the request; this one is
 			// what that answer is judged against, and there is no other copy left by then.

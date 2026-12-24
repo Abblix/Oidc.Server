@@ -8,9 +8,11 @@
 
 using System.Diagnostics.CodeAnalysis;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
+using Abblix.Oidc.Server.Model;
 using Microsoft.Extensions.Logging;
 
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
@@ -45,9 +47,8 @@ public abstract partial class AuthenticationCompletionHandler(
     /// to the mode-specific delivery implementation.
     /// </summary>
     /// <param name="authenticationRequestId">The auth_req_id identifying the authentication request.</param>
-    /// <param name="request">The authentication request carrying the grant the end user approved. Its
-    /// own Status is not read: whether this request may still be answered is decided from the STORED
-    /// record, so a caller cannot make the decision by setting a field on its own copy.</param>
+    /// <param name="request">The authentication request carrying the grant the end user approved. Only the grant is
+    /// read from it, and what the request recorded when it arrived is written over it from the STORED record.</param>
     /// <param name="clientInfo">Client information including delivery mode configuration.</param>
     /// <param name="expiresIn">How long the approved record is kept in the store. It does not extend the request:
     /// a poll after the request's own expiry is answered expired_token.</param>
@@ -56,8 +57,9 @@ public abstract partial class AuthenticationCompletionHandler(
     /// This method:
     /// <list type="bullet">
     ///   <item>Refuses unless the STORED record reads Pending</item>
-    ///   <item>Refuses an answer from somebody other than the end user the request named, by denying or
-    ///   removing according to the mode</item>
+    ///   <item>Refuses a grant for another client, an answer from somebody other than the end user the request
+    ///   named, or one at an authentication level its essential acr does not accept, by denying or removing
+    ///   according to the mode</item>
     ///   <item>Sets the request status to Authenticated</item>
     ///   <item>Delegates to HandleDeliveryAsync for mode-specific token delivery (poll/ping/push)</item>
     /// </list>
@@ -98,8 +100,26 @@ public abstract partial class AuthenticationCompletionHandler(
             throw NotPending(authenticationRequestId, stored);
         }
 
-        // The expiry the client was told is the stored record's, whatever the host's own copy names.
+        // What the request recorded when it arrived is the stored record's, whatever the host's own copy names. Written
+        // over that copy, since each mode delivers from it and the token endpoint judges the redeemed grant by it.
         request.ExpiresAt = stored.ExpiresAt;
+        request.RequestedSubjects = stored.RequestedSubjects;
+        request.RequestedAuthorizationDetails = stored.RequestedAuthorizationDetails;
+        request.RequiredAuthContextClassRefs = stored.RequiredAuthContextClassRefs
+            ?? stored.AuthorizedGrant.Context.RequestedClaims.RequiredAuthContextClassRefs()
+                .Match<string[]?>(levels => levels, _ => null);
+        request.ClientNotificationEndpoint = stored.ClientNotificationEndpoint;
+        request.ClientNotificationToken = stored.ClientNotificationToken;
+
+        // Tokens are minted for the client the grant names, so it has to be the one the request came from. Refused with
+        // the stored record, which leaves the denial to the client that asked.
+        var askingClientId = stored.AuthorizedGrant.Context.ClientId;
+        if (!string.Equals(request.AuthorizedGrant.Context.ClientId, askingClientId, StringComparison.Ordinal))
+        {
+            LogGrantNamesAnotherClient(authenticationRequestId, askingClientId);
+            await RefuseAsync(authenticationRequestId, stored, expiresIn);
+            return;
+        }
 
         // Whoever answered the device has to be the end user the request named. OpenID Connect Core 1.0
         // Section 3.1.2.2: the server "MUST NOT reply with an ID Token or Access Token for a different user,
@@ -112,6 +132,18 @@ public abstract partial class AuthenticationCompletionHandler(
             !subjectTypeConverter.Names(request.AuthorizedGrant.AuthSession, accepted, clientInfo))
         {
             LogAuthenticatedUserNotTheOneRequested(authenticationRequestId, clientInfo.ClientId);
+            await RefuseAsync(authenticationRequestId, request, expiresIn);
+            return;
+        }
+
+        // OpenID Connect Core 1.0 section 5.5.1.1: an essential acr that cannot be met is "a failed authentication
+        // attempt", and the level is known only now, from the session the host completes with.
+        if (!AuthenticationLevels.Accept(
+                request.RequiredAuthContextClassRefs,
+                stored.AuthorizedGrant.Context.RequestedClaims,
+                request.AuthorizedGrant.AuthSession.AuthContextClassRef))
+        {
+            LogAuthenticationLevelNotTheOneRequired(authenticationRequestId, clientInfo.ClientId);
             await RefuseAsync(authenticationRequestId, request, expiresIn);
             return;
         }
@@ -218,7 +250,7 @@ public abstract partial class AuthenticationCompletionHandler(
     }
 
     /// <summary>
-    /// Refuses a request whose authenticated end user is not the one it named.
+    /// Refuses a request whose authentication does not answer it.
     /// </summary>
     /// <remarks>
     /// Denying and leaving the request behind is right for a mode whose client polls, since the poll is what
