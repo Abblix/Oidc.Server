@@ -15,7 +15,7 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 
 /// <summary>
 /// Drops the <c>client_id</c> a new registration proposes, so the server assigns one, unless the host lets registrants
-/// choose it (<see cref="NewClientOptions.AcceptProposedClientId"/>).
+/// choose it (<see cref="NewClientOptions.AcceptProposedClientId"/>), and then refuses one outside printable ASCII.
 /// </summary>
 /// <remarks>
 /// RFC 9700 section 4.15.1: the server "SHOULD NOT allow clients to influence their client_id". RFC 7591 defines
@@ -32,12 +32,19 @@ internal sealed class ProposedClientIdValidator(IOptionsMonitor<OidcOptions> opt
     /// <inheritdoc />
     protected override OidcError? Validate(TenantDefinition tenant, ClientRegistrationValidationContext context)
     {
-        if (context is { Operation: DynamicClientOperation.Register, Request.ClientId: not null } &&
-            !options.CurrentValue.NewClientOptions.AcceptProposedClientId)
+        if (context is not { Operation: DynamicClientOperation.Register, Request.ClientId: { } clientId })
+            return null;
+
+        if (!options.CurrentValue.NewClientOptions.AcceptProposedClientId)
         {
             context.Request = context.Request with { ClientId = null };
+            return null;
         }
 
-        return null;
+        // RFC 6749 appendix A.1: client-id = *VSCHAR, %x20-7E
+        return clientId.AsSpan().ContainsAnyExceptInRange('\x20', '\x7E')
+            ? ErrorFactory.InvalidClientMetadata(
+                "The client_id carries a character outside printable ASCII (RFC 6749 appendix A.1)")
+            : null;
     }
 }
