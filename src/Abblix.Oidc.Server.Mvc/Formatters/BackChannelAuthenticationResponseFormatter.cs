@@ -42,8 +42,8 @@ public class BackChannelAuthenticationResponseFormatter(
     /// This method formats successful authentication requests as <c>200 OK</c>,
     /// a device handler's refusal as <c>401 Unauthorized</c> or <c>403 Forbidden</c>,
     /// and every other error as the token endpoint formats it (<c>invalid_client</c> as 401, the rest as 400).
-    /// Per RFC 9110 Section 11.6.1, all <c>401</c> responses include a <c>WWW-Authenticate</c> header
-    /// matching the client's authentication scheme per RFC 6749 Section 5.2.
+    /// Per RFC 9110 Section 11.6.1, all <c>401</c> responses include a <c>WWW-Authenticate</c> header. On a device
+    /// handler's refusal it matches the client's authentication scheme per RFC 6749 Section 5.2.
     /// </remarks>
     public Task<ActionResult> FormatResponseAsync(
         BackChannelAuthenticationRequest request,
