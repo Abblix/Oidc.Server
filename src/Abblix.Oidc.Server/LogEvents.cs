@@ -814,7 +814,7 @@ internal static class LogEvents
     {
         /// <summary>
         /// <c>Features/Tokens/Revocation/TokenRevoker.cs</c> - the write side, so an operator
-        /// can answer whether a suspension was recorded at all (sub-range 10100-10119).
+        /// can answer whether a suspension was requested at all (sub-range 10100-10119).
         /// </summary>
         public static class TokenRevoker
         {

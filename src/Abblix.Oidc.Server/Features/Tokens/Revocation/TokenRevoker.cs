@@ -18,7 +18,7 @@ namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 /// invalidates.
 /// </summary>
 /// <param name="cutoffRegistry">Where the cutoff is kept.</param>
-/// <param name="logger">Records each cutoff written, which is the only trace a revocation leaves.</param>
+/// <param name="logger">Records each cutoff requested, which is the only trace a revocation leaves.</param>
 /// <param name="options">Supplies how long a cutoff is retained.</param>
 /// <param name="clock">Supplies the current moment when the caller names none.</param>
 public partial class TokenRevoker(

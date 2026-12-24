@@ -253,7 +253,7 @@ public class UserCodeVerificationServiceTests
         var service = new UserCodeVerificationService(
             new CapturingLogger<UserCodeVerificationService>(),
             storage.Object,
-            Mock.Of<IUserCodeRateLimiter>(),
+            AllowingRateLimiter(),
             new UserCodeNormalizer(Options.Create(DeviceOptions())),
             Mock.Of<IRequestInfoProvider>(),
             new FakeTimeProvider(Now));
@@ -361,7 +361,7 @@ public class UserCodeVerificationServiceTests
         var service = new UserCodeVerificationService(
             new CapturingLogger<UserCodeVerificationService>(),
             storage.Object,
-            Mock.Of<IUserCodeRateLimiter>(),
+            AllowingRateLimiter(),
             new UserCodeNormalizer(Options.Create(DeviceOptions())),
             Mock.Of<IRequestInfoProvider>(),
             new FakeTimeProvider(Now));
@@ -407,7 +407,7 @@ public class UserCodeVerificationServiceTests
         return new UserCodeVerificationService(
             logs,
             storage.Object,
-            Mock.Of<IUserCodeRateLimiter>(),
+            AllowingRateLimiter(),
             new UserCodeNormalizer(Options.Create(DeviceOptions())),
             Mock.Of<IRequestInfoProvider>(),
             new FakeTimeProvider(Now));
@@ -477,7 +477,7 @@ public class UserCodeVerificationServiceTests
         var service = new UserCodeVerificationService(
             new CapturingLogger<UserCodeVerificationService>(),
             storage.Object,
-            Mock.Of<IUserCodeRateLimiter>(),
+            AllowingRateLimiter(),
             new UserCodeNormalizer(Options.Create(DeviceOptions())),
             Mock.Of<IRequestInfoProvider>(),
             new FakeTimeProvider(Now));
@@ -490,6 +490,16 @@ public class UserCodeVerificationServiceTests
         storage.Verify(
             store => store.UpdateAsync(It.IsAny<string>(), It.IsAny<DeviceAuthorizationRequest>(), It.IsAny<TimeSpan>()),
             Times.Never);
+    }
+
+    private static IUserCodeRateLimiter AllowingRateLimiter()
+    {
+        var rateLimiter = new Mock<IUserCodeRateLimiter>(MockBehavior.Loose);
+        rateLimiter
+            .Setup(limiter => limiter.CheckAsync(It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync((Result<bool, TimeSpan>)true);
+
+        return rateLimiter.Object;
     }
 
     private static OidcOptions DeviceOptions() => new()

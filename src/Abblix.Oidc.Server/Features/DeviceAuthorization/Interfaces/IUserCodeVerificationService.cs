@@ -39,8 +39,8 @@ public interface IUserCodeVerificationService
     /// True when this call is the one that recorded the approval. False otherwise, and otherwise is
     /// wider than a bad code: the stored record is re-read and must still be pending, so a denial or
     /// another approval landing first answers false too, as does a request whose lifetime ran out and
-    /// one whose grant carries a type the request never asked for. The decision is not applied in any
-    /// of those cases, and nothing about the record changes.
+    /// one whose grant carries a type the request never asked for, and an attempt the rate limiter refuses.
+    /// The decision is not applied in any of those cases, and nothing about the record changes.
     /// <para>
     /// A true is not a guarantee that nothing landed in between. The re-read and the write are two
     /// store calls, and the store exposes no conditional write, so two concurrent approvals can each
@@ -77,7 +77,8 @@ public interface IUserCodeVerificationService
     /// <returns>
     /// True when this call is the one that recorded the denial. False otherwise, and otherwise is wider
     /// than a bad code: the stored record is re-read and must still be pending, so a decision that
-    /// landed first answers false, as does a request whose lifetime ran out. Nothing about the record changes in those cases, and a true
+    /// landed first answers false, as does a request whose lifetime ran out and an attempt the rate limiter
+    /// refuses. Nothing about the record changes in those cases, and a true
     /// carries the same narrowed-not-closed window <see cref="ApproveAsync"/> describes.
     /// </returns>
     Task<bool> DenyAsync(string userCode);

@@ -33,6 +33,9 @@ public partial class UserCodeRateLimiter(
     TimeProvider timeProvider,
     IOptions<OidcOptions> options) : IUserCodeRateLimiter
 {
+    // Static, so that every instance in the process counts under one gate
+    private static readonly StripedGate Gate = new();
+
     /// <inheritdoc />
     public async Task<Result<bool, TimeSpan>> CheckAsync(string userCode, string clientIdentifier)
     {
@@ -76,64 +79,25 @@ public partial class UserCodeRateLimiter(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Each count is read and written under a gate shared by the callers of one process, so the
+    /// count is exact between them.
+    /// </remarks>
     public async Task RecordFailureAsync(string userCode, string clientIdentifier)
     {
-        // NOTE: the counter updates below are a non-atomic get-increment-set. Under a highly concurrent
-        // burst of failures the count can undercount (multiple callers read the same value and write
-        // value+1), weakening the backoff and per-IP cap (RFC 8628 §5.1). A precise limit requires a backend
-        // atomic increment (for example Redis INCR) or a CAS loop on a versioned record, which the current
-        // IEntityStorage abstraction does not expose. Tracked as a follow-up
         var now = timeProvider.GetUtcNow();
         var deviceAuthOptions = options.Value.DeviceAuthorization.NotNull(nameof(OidcOptions.DeviceAuthorization));
 
-        // Record per-user-code failure with exponential backoff
+        // One after the other, never nested: keys share the gate's locks, so holding two at once could deadlock
         var userCodeKey = keyFactory.UserCodeRateLimitKey(userCode);
-        var userCodeState = await storage.GetAsync<RateLimitState>(userCodeKey, removeOnRetrieval: false)
-            ?? new RateLimitState { FirstFailureAt = Timestamp.FromDateTimeOffset(now) };
+        var userCodeState = await Gate.HoldAsync(
+            userCodeKey, () => CountAgainstUserCodeAsync(userCodeKey, now, deviceAuthOptions));
 
-        userCodeState.FailureCount++;
-        userCodeState.LastFailureAt = Timestamp.FromDateTimeOffset(now);
+        if (userCodeState.BlockedUntil is { } blockedUntil)
+            LogUserCodeBlocked(userCode, blockedUntil.ToDateTimeOffset(), userCodeState.FailureCount);
 
-        // Apply exponential backoff after configured threshold
-        if (userCodeState.FailureCount >= deviceAuthOptions.MaxFailuresBeforeBackoff)
-        {
-            var backoffSeconds = Math.Pow(2, userCodeState.FailureCount - deviceAuthOptions.MaxFailuresBeforeBackoff);
-            var cappedBackoff = TimeSpan.FromSeconds(Math.Min(backoffSeconds, deviceAuthOptions.MaxBackoffDuration.TotalSeconds));
-            var blockedUntil = now.Add(cappedBackoff);
-            userCodeState.BlockedUntil = Timestamp.FromDateTimeOffset(blockedUntil);
-
-            LogUserCodeBlocked(userCode, blockedUntil, userCodeState.FailureCount);
-        }
-
-        await storage.SetAsync(
-            userCodeKey,
-            userCodeState,
-            new StorageOptions { AbsoluteExpirationRelativeToNow = deviceAuthOptions.CodeLifetime });
-
-        // Record per-IP failure
         var ipKey = keyFactory.IpRateLimitKey(clientIdentifier);
-        var ipState = await storage.GetAsync<RateLimitState>(ipKey, removeOnRetrieval: false);
-
-        if (ipState == null || ipState.FirstFailureAt.ToDateTimeOffset() + deviceAuthOptions.RateLimitSlidingWindow < now)
-        {
-            // Start new sliding window
-            ipState = new RateLimitState
-            {
-                FirstFailureAt = now.ToTimestamp(),
-                FailureCount = 1,
-                LastFailureAt = now.ToTimestamp(),
-            };
-        }
-        else
-        {
-            ipState.FailureCount++;
-            ipState.LastFailureAt = now.ToTimestamp();
-        }
-
-        await storage.SetAsync(
-            ipKey,
-            ipState,
-            new () { AbsoluteExpirationRelativeToNow = deviceAuthOptions.IpRateLimitStateExpiration });
+        var ipState = await Gate.HoldAsync(ipKey, () => CountAgainstAddressAsync(ipKey, now, deviceAuthOptions));
 
         // Security event logging for monitoring
         if (deviceAuthOptions.MaxFailuresBeforeBackoff <= userCodeState.FailureCount ||
@@ -141,6 +105,57 @@ public partial class UserCodeRateLimiter(
         {
             LogBruteForceDetected(userCode, clientIdentifier, userCodeState.FailureCount, ipState.FailureCount);
         }
+    }
+
+    /// <summary>
+    /// Counts one failure against the user code, with exponential backoff after the configured threshold.
+    /// </summary>
+    private async Task<RateLimitState> CountAgainstUserCodeAsync(
+        string userCodeKey, DateTimeOffset now, DeviceAuthorizationOptions deviceAuthOptions)
+    {
+        var userCodeState = await storage.GetAsync<RateLimitState>(userCodeKey, removeOnRetrieval: false)
+            ?? new RateLimitState { FirstFailureAt = Timestamp.FromDateTimeOffset(now) };
+
+        userCodeState.FailureCount++;
+        userCodeState.LastFailureAt = Timestamp.FromDateTimeOffset(now);
+
+        if (userCodeState.FailureCount >= deviceAuthOptions.MaxFailuresBeforeBackoff)
+        {
+            var backoffSeconds = Math.Pow(2, userCodeState.FailureCount - deviceAuthOptions.MaxFailuresBeforeBackoff);
+            var cappedBackoff = TimeSpan.FromSeconds(Math.Min(backoffSeconds, deviceAuthOptions.MaxBackoffDuration.TotalSeconds));
+            userCodeState.BlockedUntil = Timestamp.FromDateTimeOffset(now.Add(cappedBackoff));
+        }
+
+        await storage.SetAsync(
+            userCodeKey,
+            userCodeState,
+            new StorageOptions { AbsoluteExpirationRelativeToNow = deviceAuthOptions.CodeLifetime });
+
+        return userCodeState;
+    }
+
+    /// <summary>
+    /// Counts one failure against the address, starting a new sliding window when the last one is over.
+    /// </summary>
+    private async Task<RateLimitState> CountAgainstAddressAsync(
+        string ipKey, DateTimeOffset now, DeviceAuthorizationOptions deviceAuthOptions)
+    {
+        var ipState = await storage.GetAsync<RateLimitState>(ipKey, removeOnRetrieval: false);
+
+        if (ipState == null || ipState.FirstFailureAt.ToDateTimeOffset() + deviceAuthOptions.RateLimitSlidingWindow < now)
+        {
+            ipState = new RateLimitState { FirstFailureAt = now.ToTimestamp() };
+        }
+
+        ipState.FailureCount++;
+        ipState.LastFailureAt = now.ToTimestamp();
+
+        await storage.SetAsync(
+            ipKey,
+            ipState,
+            new () { AbsoluteExpirationRelativeToNow = deviceAuthOptions.IpRateLimitStateExpiration });
+
+        return ipState;
     }
 
     /// <inheritdoc />
