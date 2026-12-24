@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Collections.Generic;
 using System.Text.Json.Nodes;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -1307,6 +1308,47 @@ public class TokenRequestProcessorTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
         _refreshTokenService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ProcessAsync_Renewal_IssuesOneIdentityTokenBeforeTheRefreshToken()
+    {
+        var scopes = new[] { Scopes.OpenId, Scopes.OfflineAccess };
+        var existingRefreshToken = new Jwt.JsonWebToken { Payload = { GrantId = ExistingGrantId } };
+        var authContext = new AuthorizationContext(TestConstants.DefaultClientId, scopes, null);
+        var request = new ValidTokenRequest(
+            CreateTokenRequest(),
+            new RefreshTokenAuthorizedGrant(CreateAuthSession(), authContext, existingRefreshToken),
+            RefreshingClient(),
+            [],
+            []);
+        var issued = new List<string>();
+
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(authContext);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(
+                It.IsAny<AuthSession>(), authContext, request.ClientInfo, ExistingGrantId, null))
+            .ReturnsAsync(CreateAccessToken());
+        _identityTokenService
+            .Setup(s => s.CreateIdentityTokenAsync(
+                It.IsAny<AuthSession>(), authContext, request.ClientInfo, false, null, It.IsAny<string>(), null))
+            .Callback(() => issued.Add("id_token"))
+            .ReturnsAsync(CreateIdToken());
+        _refreshTokenService
+            .Setup(s => s.CreateRefreshTokenAsync(
+                It.IsAny<AuthSession>(), authContext, request.ClientInfo, existingRefreshToken, ExistingGrantId))
+            .Callback(() => issued.Add("refresh_token"))
+            .ReturnsAsync(CreateRefreshToken());
+        _refreshTokenService
+            .Setup(s => s.TrySpendAsync(existingRefreshToken, request.ClientInfo))
+            .ReturnsAsync(true);
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetSuccess(out _));
+        Assert.Equal(["id_token", "refresh_token"], issued);
     }
 
     [Fact]
