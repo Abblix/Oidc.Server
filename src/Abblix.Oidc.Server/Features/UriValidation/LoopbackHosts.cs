@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Net;
+using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Features.UriValidation;
 
@@ -45,11 +46,11 @@ internal static class LoopbackHosts
 	/// <remarks>
 	/// <see cref="Uri.IsLoopback"/> is false for other spellings a browser resolves to the same machine: a trailing
 	/// dot (<c>localhost.</c>, <c>127.0.0.1.</c>), full-width letters or digits, an ideographic full stop. So the host
-	/// is also compared after IDNA normalization (<see cref="Uri.IdnHost"/>) with its trailing dot removed.
+	/// is also compared after IDNA normalization with its trailing dot removed. A name with no such form names no host.
 	/// </remarks>
 	/// <param name="uri">The registered URI.</param>
 	public static bool IsAnyLoopbackHost(Uri uri)
-		=> uri.IsLoopback || IsLoopbackName(uri.IdnHost.TrimEnd('.'));
+		=> uri.IsLoopback || (uri.TryGetPunycodeHost(out var host) && IsLoopbackName(host.TrimEnd('.')));
 
 	private static bool IsLoopbackName(string name)
 		=> name == "localhost" || (IPAddress.TryParse(name, out var address) && IsLoopbackAddress(address));
