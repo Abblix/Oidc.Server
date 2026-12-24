@@ -86,8 +86,7 @@ public class AuthorizationCodeReusePreventingDecorator(
             return await processor.ProcessAsync(request);
         }
 
-        // A code a redemption already issued tokens for is reused, whatever else the request would be answered with,
-        // so it is refused and what was issued is revoked before anything else is decided
+        // A code a redemption already issued tokens for is reused, so it is refused and what was issued is revoked
         if (request.AuthorizedGrant is { IssuedTokens: { Length: > 0 } redeemedTokens, GrantId: var grantId })
         {
             // Revoked while the code still names it, so the next reuse completes a revocation the store failed

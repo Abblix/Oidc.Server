@@ -51,13 +51,13 @@ public class RevocationRequestProcessor(
 	{
 		var payload = request.Token?.Payload;
 
-		if (payload is { JwtId: {} jwtId, ExpiresAt: {} expiresAt })
-			await tokenRegistry.SetStatusAsync(jwtId, JsonWebTokenStatus.Revoked, expiresAt);
-
-		// RFC 7009 section 2.1: revoking a refresh token revokes its grant. An access token's grant stays, as the
-		// specification leaves that to the server.
+		// RFC 7009 section 2.1 lets revoking a refresh token revoke its grant. The grant goes first: a request repeated
+		// after a failure between the two finds the token revoked and would leave the grant
 		if (request.Token is { Header.Type: JwtTypes.RefreshToken } refreshToken)
 			await grantRevocation.RevokeAsync(refreshToken.Payload, request.ClientInfo);
+
+		if (payload is { JwtId: {} jwtId, ExpiresAt: {} expiresAt })
+			await tokenRegistry.SetStatusAsync(jwtId, JsonWebTokenStatus.Revoked, expiresAt);
 
 		return new TokenRevoked(
 			TokenId: payload?.JwtId,

@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 using Abblix.DependencyInjection;
 using Abblix.Oidc.Server.Common;
@@ -54,21 +55,33 @@ public class AuthorizationCodeReuseTests(TestFactory factory) : TestBase(factory
         clock.Offset = AccessTokenLifetime;
         await AssertInvalidGrantAsync(await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, redemption));
 
-        await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, issued));
+        await AssertInvalidGrantAsync(await RenewAsync(client, discovery, issued));
     }
 
-    // RFC 9700 section 4.2.4: the refresh token the first one was renewed into comes from the code as well.
+    // RFC 9700 section 4.2.4: the tokens the first refresh token was renewed into come from the code as well.
     [Fact]
-    public async Task A_reused_code_revokes_the_renewed_refresh_token()
+    public async Task A_reused_code_revokes_the_renewed_tokens()
     {
         var (client, discovery, redemption, issued) = await RedeemAsync(Factory);
-        using var renewal = await RefreshAsync(client, discovery, issued);
+        using var renewal = await RenewAsync(client, discovery, issued);
         Assert.Equal(HttpStatusCode.OK, renewal.StatusCode);
         var renewed = JsonNode.Parse(await renewal.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
+        Assert.Equal(HttpStatusCode.OK, await UserInfoStatusAsync(client, discovery, renewed.AsObject()));
 
         await AssertInvalidGrantAsync(await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, redemption));
 
-        await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, renewed.AsObject()));
+        Assert.Equal(HttpStatusCode.Unauthorized, await UserInfoStatusAsync(client, discovery, renewed.AsObject()));
+        await AssertInvalidGrantAsync(await RenewAsync(client, discovery, renewed.AsObject()));
+    }
+
+    private static async Task<HttpStatusCode> UserInfoStatusAsync(
+        HttpClient client, DiscoveryDocument discovery, JsonObject issued)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, discovery.UserInfoEndpoint);
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue(TokenTypes.Bearer, issued["access_token"]!.GetValue<string>());
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        return response.StatusCode;
     }
 
     private sealed record RedeemedCode(
@@ -104,7 +117,7 @@ public class AuthorizationCodeReuseTests(TestFactory factory) : TestBase(factory
             client, discovery, redemption, await ExchangeCodeForTokensAsync(client, discovery, redemption));
     }
 
-    private static Task<HttpResponseMessage> RefreshAsync(
+    private static Task<HttpResponseMessage> RenewAsync(
         HttpClient client, DiscoveryDocument discovery, JsonObject issued)
         => FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
         {
