@@ -905,6 +905,24 @@ internal static class LogEvents
     }
 
     /// <summary>
+    /// Range 11000-11099: <c>Endpoints/Authorization</c>, a second window, because 2000-2099 is fully
+    /// allocated.
+    /// </summary>
+    public static class AuthorizationConsent
+    {
+        /// <summary>
+        /// <c>Endpoints/Authorization/ConsentConstraintEnforcer.cs</c> - what the consent backstop refuses as
+        /// a protocol answer rather than a host defect (sub-range 11000-11009).
+        /// </summary>
+        public static class ConsentConstraintEnforcer
+        {
+            private const int Base = 11000;
+
+            public const int GrantedAuthorizationDetailsRefused = Base;
+        }
+    }
+
+    /// <summary>
     /// Range 11100-11199: issuing the JWTs addressed to a client.
     /// </summary>
     public static class TokenIssuance

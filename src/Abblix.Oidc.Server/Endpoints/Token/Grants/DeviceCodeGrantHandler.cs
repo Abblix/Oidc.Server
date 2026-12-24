@@ -171,11 +171,14 @@ public partial class DeviceCodeGrantHandler(
                 // accounts. RFC 9396 section 6.1 leaves that to the type's own validator, so this asks it.
                 // On a copy: the question must not rewrite its own subject.
                 if (await authorizationDetailsPolicy.RefuseAsync(
-                        authorizedGrant, clientInfo, cancellationToken) is { } refusal)
+                        authorizedGrant,
+                        deviceRequest.AuthorizationDetails,
+                        clientInfo,
+                        cancellationToken) is { } refusal)
                 {
                     // The reason goes to the log and a fixed string to the client, matching the gate
-                    // above: a granted-phase rejection names a host-side defect, and its text is
-                    // written for whoever fixes it.
+                    // above: a granted-phase rejection's text is written for whoever runs the host, not
+                    // for the client.
                     LogGrantedAuthorizationDetailsRefused(clientInfo.ClientId, refusal.Reason);
                     return refusal.Error;
                 }

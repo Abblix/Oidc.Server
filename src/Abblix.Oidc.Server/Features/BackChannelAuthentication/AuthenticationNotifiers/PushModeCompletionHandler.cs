@@ -180,6 +180,7 @@ public partial class PushModeCompletionHandler(
         {
             refusal = await authorizationDetailsPolicy.RefuseAsync(
                 request.AuthorizedGrant,
+                request.RequestedAuthorizationDetails,
                 clientInfo,
                 CancellationToken.None);
         }
