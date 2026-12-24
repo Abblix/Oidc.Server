@@ -66,20 +66,36 @@ public class CachingSecureHttpFetcherDecorator(
 	}
 
 	/// <summary>
-	/// Fetches the URI past the copy held, at most once per <see cref="SecureHttpFetchOptions.RefetchInterval"/>.
+	/// Fetches the URI past the copy held, at most once per <see cref="SecureHttpFetchOptions.RefetchInterval"/>,
+	/// replacing that copy only when the fetch succeeds.
 	/// </summary>
 	/// <remarks>
 	/// The fetch itself is what is held, so every caller inside the interval awaits the same one: requests arriving
 	/// together after a key rotation all see the new set. It is held apart from an ordinary fetch, so a fetch that just
 	/// read the old set does not answer the refetch a rotated key asks for.
+	/// <para>
+	/// Anyone able to send a token can cause a refetch, so a failed one serves the copy that worked rather than
+	/// dropping it: otherwise a caller could make a URI that is briefly unreachable cost its owner every key it has.
+	/// </para>
 	/// </remarks>
 	private async Task<Result<T, OidcError>> RefetchAsync<T>(Uri uri)
 	{
+		var cacheKey = CacheKey(uri);
 		var hold = HoldFor();
-		return (Result<T, OidcError>)await fetches.LoadAsync(
+		var refetched = (Result<T, OidcError>)await fetches.LoadAsync(
 			RefetchKey<T>(uri, hold),
-			async _ => await FetchAnewAsync<T>(uri),
+			async _ =>
+			{
+				var result = await inner.FetchAsync<T>(uri);
+				Store(cacheKey, result);
+				return result;
+			},
 			hold);
+
+		// Each caller looks the copy up, since the one held when the fetch failed may expire within the hold
+		return refetched.TryGetFailure(out _) && cache.TryGetValue<T>(cacheKey, out var held) && !ReferenceEquals(held, null)
+			? held
+			: refetched;
 	}
 
 	/// <summary>
@@ -94,26 +110,6 @@ public class CachingSecureHttpFetcherDecorator(
 	{
 		var interval = options.CurrentValue.RefetchInterval;
 		return interval < cacheDuration ? interval : cacheDuration;
-	}
-
-	/// <summary>
-	/// Fetches the URI past the copy held, replacing that copy only when the fetch succeeds.
-	/// </summary>
-	/// <remarks>
-	/// Anyone able to send a token can cause a refetch, so a failed one serves the copy that worked rather than
-	/// dropping it: otherwise a caller could make a URI that is briefly unreachable cost its owner every key it has.
-	/// </remarks>
-	private async Task<Result<T, OidcError>> FetchAnewAsync<T>(Uri uri)
-	{
-		var cacheKey = CacheKey(uri);
-		var result = await inner.FetchAsync<T>(uri);
-		if (result.TryGetSuccess(out _))
-		{
-			Store(cacheKey, result);
-			return result;
-		}
-
-		return cache.TryGetValue<T>(cacheKey, out var held) && !ReferenceEquals(held, null) ? held : result;
 	}
 
 	private void Store<T>(string cacheKey, Result<T, OidcError> result)
