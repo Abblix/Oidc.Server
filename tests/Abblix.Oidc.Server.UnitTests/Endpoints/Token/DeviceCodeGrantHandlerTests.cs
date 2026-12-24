@@ -15,6 +15,7 @@ using Abblix.Oidc.Server.Endpoints.Token.Grants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.DeviceAuthorization;
+using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.DeviceAuthorization.Interfaces;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
@@ -41,7 +42,11 @@ public class DeviceCodeGrantHandlerTests
     private const string UserCode = "12345678";
     private const string UserId = "user_456";
 
+    private static readonly string PollKey =
+        ((IEntityStorageKeyFactory)new EntityStorageKeyFactory()).DeviceAuthorizationNextPollKey(DeviceCode);
+
     private readonly Mock<IDeviceAuthorizationStorage> _storage;
+    private readonly Mock<IPollScheduleStore> _pollSchedule = new();
     private readonly DeviceCodeGrantHandler _handler;
     private readonly DateTimeOffset _currentTime = new(2024, 1, 1, 12, 0, 0, TimeSpan.Zero);
     private readonly TimeSpan _pollingInterval = TimeSpan.FromSeconds(5);
@@ -68,7 +73,9 @@ public class DeviceCodeGrantHandlerTests
             _storage.Object,
             StubAuthorizationDetailsPolicy.Accepting,
             timeProvider,
-            options);
+            options,
+            _pollSchedule.Object,
+            new EntityStorageKeyFactory());
     }
 
     /// <summary>
@@ -535,12 +542,6 @@ public class DeviceCodeGrantHandlerTests
         Assert.True(deviceRequest.HasLifetimeLeft(_currentTime, out _));
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage
-            .Setup(s => s.UpdateAsync(
-                DeviceCode,
-                It.IsAny<Abblix.Oidc.Server.Features.DeviceAuthorization.DeviceAuthorizationRequest>(),
-                It.IsAny<TimeSpan>()))
-            .Returns(Task.CompletedTask);
 
         var result = await _handler.AuthorizeAsync(
             tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -598,7 +599,6 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(s => s.UpdateAsync(DeviceCode, deviceRequest, It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -608,17 +608,17 @@ public class DeviceCodeGrantHandlerTests
         Assert.Equal(ErrorCodes.SlowDown, error.Error);
 
         // Verify interval was increased
-        Assert.Equal(nextPollAt + _pollingInterval, deviceRequest.NextPollAt);
-        _storage.Verify(s => s.UpdateAsync(DeviceCode, deviceRequest, It.IsAny<TimeSpan>()), Times.Once);
+        _pollSchedule.Verify(
+            s => s.SetNextPollAtAsync(PollKey, nextPollAt + _pollingInterval, TimeSpan.FromMinutes(15)), Times.Once);
     }
 
     /// <summary>
     /// Verifies that when the authorization request is still pending
     /// and the client polls at the correct time, the handler returns an AuthorizationPending error
-    /// and updates NextPollAt for rate limiting.
+    /// and notes when the client may poll again.
     /// </summary>
     [Fact]
-    public async Task PendingRequest_NormalPoll_ShouldReturnAuthorizationPendingErrorAndUpdateNextPollAt()
+    public async Task PendingRequest_NormalPoll_ShouldReturnAuthorizationPendingErrorAndScheduleTheNextPoll()
     {
         // Arrange
         var clientInfo = new ClientInfo(ClientId);
@@ -632,7 +632,6 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(s => s.UpdateAsync(DeviceCode, deviceRequest, It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -642,9 +641,9 @@ public class DeviceCodeGrantHandlerTests
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
         Assert.Contains("pending", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
 
-        // Verify NextPollAt was set
-        Assert.Equal(_currentTime + _pollingInterval, deviceRequest.NextPollAt);
-        _storage.Verify(s => s.UpdateAsync(DeviceCode, deviceRequest, It.IsAny<TimeSpan>()), Times.Once);
+        // Verify the next poll was scheduled
+        _pollSchedule.Verify(
+            s => s.SetNextPollAtAsync(PollKey, _currentTime + _pollingInterval, TimeSpan.FromMinutes(15)), Times.Once);
     }
 
     /// <summary>
@@ -714,7 +713,6 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(s => s.UpdateAsync(DeviceCode, deviceRequest, It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -786,7 +784,6 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(s => s.UpdateAsync(DeviceCode, deviceRequest, It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -817,7 +814,6 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(s => s.UpdateAsync(DeviceCode, deviceRequest, It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -910,11 +906,10 @@ public class DeviceCodeGrantHandlerTests
     }
 
     /// <summary>
-    /// RFC 8628 section 3.2: each poll refreshes the cache TTL with the code's remaining lifetime, never the full
-    /// CodeLifetime - so a client that keeps polling cannot extend the device_code past its fixed expiry.
+    /// RFC 8628 section 3.2: the poll schedule is kept for the code's remaining lifetime, never the full CodeLifetime.
     /// </summary>
     [Fact]
-    public async Task PendingPoll_CapsCacheTtlAtRemainingLifetime_NotFullCodeLifetime()
+    public async Task PendingPoll_KeepsTheScheduleForTheRemainingLifetime_NotFullCodeLifetime()
     {
         // Arrange: stored 12 minutes ago with a 15-minute lifetime, so only 3 minutes remain.
         var clientInfo = new ClientInfo(ClientId);
@@ -927,19 +922,16 @@ public class DeviceCodeGrantHandlerTests
             ExpiresAt = _currentTime.AddMinutes(3),
         };
 
-        TimeSpan capturedTtl = default;
         _storage.Setup(s => s.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(s => s.UpdateAsync(DeviceCode, deviceRequest, It.IsAny<TimeSpan>()))
-            .Callback<string, StoredDeviceAuthorizationRequest, TimeSpan>((_, _, ttl) => capturedTtl = ttl)
-            .Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
 
-        // Assert: the refreshed TTL is the 3-minute remainder, not the 15-minute CodeLifetime.
+        // Assert: the schedule lives for the 3-minute remainder, not the 15-minute CodeLifetime.
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
-        Assert.Equal(TimeSpan.FromMinutes(3), capturedTtl);
+        _pollSchedule.Verify(
+            s => s.SetNextPollAtAsync(PollKey, _currentTime + _pollingInterval, TimeSpan.FromMinutes(3)), Times.Once);
     }
 
     /// <summary>

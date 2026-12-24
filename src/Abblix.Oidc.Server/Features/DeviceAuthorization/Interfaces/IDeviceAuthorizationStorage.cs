@@ -50,7 +50,7 @@ public interface IDeviceAuthorizationStorage
     /// <param name="deviceCode">The device code identifier.</param>
     /// <param name="request">The updated device authorization request.</param>
     /// <param name="expiresIn">The remaining lifetime to apply as the cache TTL. The caller derives it from
-    /// the request's fixed expiry (RFC 8628 section 3.2) so that repeated polling cannot extend the code.</param>
+    /// the request's fixed expiry (RFC 8628 section 3.2) so that an update cannot extend the code.</param>
     /// <returns>A task that completes when the request is updated.</returns>
     Task UpdateAsync(string deviceCode, DeviceAuthorizationRequest request, TimeSpan expiresIn);
 

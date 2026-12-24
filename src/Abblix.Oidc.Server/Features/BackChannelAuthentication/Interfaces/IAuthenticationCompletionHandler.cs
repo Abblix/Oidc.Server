@@ -48,6 +48,10 @@ public interface IAuthenticationCompletionHandler
     /// or never stored. A host that persists the status itself before calling lands here too, on its
     /// FIRST completion and with nothing over-granted.
     /// <para>
+    /// A push completion is also refused when it cannot take the request it read as pending: another completion took
+    /// it, or the store let the claim expire. In the second case the request is gone and nothing was delivered.
+    /// </para>
+    /// <para>
     /// Completing a request that is not pending would deliver a second answer for one authentication.
     /// Recovering from a failed delivery therefore means asking the end user again, not repeating the
     /// call.

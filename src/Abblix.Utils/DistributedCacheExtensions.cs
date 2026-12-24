@@ -294,14 +294,10 @@ public static class DistributedCacheExtensions
 	/// the earlier bytes - or turns a live value into a refusal with nobody told.
 	/// </para>
 	/// <para>
-	/// Both entry points are exposed to that, so both have live examples here, and in both the other actor
-	/// is another POLL rather than a user. The back-channel request is written on completion and again by
-	/// a poll bumping its next-poll instant, on the key <see cref="TryGetAndRemoveAsync"/> redeems. The
-	/// device authorization request is written the same way, by a poll's next-poll bump, and REMOVED
-	/// outside the gate on the key <see cref="TryRemoveAsync"/> redeems - by a second poll taking the
-	/// EXPIRED arm, which is where the removal half of the sentence above gets its site. That arm is
-	/// evaluated before the authorized one, so a poll arriving after the lifetime ran out removes the
-	/// record ungated while another poll holds it.
+	/// The device authorization request is a live example: it is REMOVED outside the gate on the key
+	/// <see cref="TryRemoveAsync"/> redeems, by a second poll taking the EXPIRED arm. That arm is evaluated
+	/// before the authorized one, so a poll arriving after the lifetime ran out removes the record ungated
+	/// while another poll holds it.
 	/// </para>
 	/// <para>
 	/// The denied arm removes it too, and it is not named here because it needs a race the expired arm

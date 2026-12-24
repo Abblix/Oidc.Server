@@ -81,6 +81,25 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         Assert.Null(body[ResponseParameters.AccessToken]);
     }
 
+    /// <summary>
+    /// CIBA Core 1.0 section 11: a client polling again before the interval is over is told to slow down.
+    /// </summary>
+    [Fact]
+    public async Task A_second_poll_before_the_interval_is_told_to_slow_down()
+    {
+        await using var host = CreateCibaHost();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var ciba = await RegisterCibaClientAsync(client, discovery);
+        var authRequestId = await InitiateAsync(client, discovery, ciba);
+
+        var first = await ReadJsonAsync(await RedeemAsync(client, discovery, ciba, authRequestId));
+        Assert.Equal(ErrorCodes.AuthorizationPending, first[ResponseParameters.Error]!.GetValue<string>());
+
+        var second = await ReadJsonAsync(await RedeemAsync(client, discovery, ciba, authRequestId));
+        Assert.Equal(ErrorCodes.SlowDown, second[ResponseParameters.Error]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task An_auth_req_id_cannot_be_redeemed_by_a_different_client()
     {

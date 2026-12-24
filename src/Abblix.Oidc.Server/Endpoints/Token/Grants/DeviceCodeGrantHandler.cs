@@ -14,6 +14,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.DeviceAuthorization;
 using Abblix.Oidc.Server.Features.DeviceAuthorization.Interfaces;
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
+using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
@@ -34,12 +35,17 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// entry.</param>
 /// <param name="timeProvider">Provides access to the current time.</param>
 /// <param name="options">Configuration options containing polling interval settings.</param>
+/// <param name="pollSchedule">Holds the instant before which this code's client is told to slow down. A derived handler
+/// that passes none sets its clients no pace.</param>
+/// <param name="keyFactory">Names the key that instant lives under, and is passed together with it.</param>
 public partial class DeviceCodeGrantHandler(
     ILogger<DeviceCodeGrantHandler> logger,
     IDeviceAuthorizationStorage storage,
     IAuthorizationDetailsPolicy authorizationDetailsPolicy,
     TimeProvider timeProvider,
-    IOptions<OidcOptions> options) : IAuthorizationGrantHandler
+    IOptions<OidcOptions> options,
+    IPollScheduleStore? pollSchedule = null,
+    IEntityStorageKeyFactory? keyFactory = null) : IAuthorizationGrantHandler
 {
     /// <inheritdoc />
     public IEnumerable<string> GrantTypesSupported
@@ -66,8 +72,8 @@ public partial class DeviceCodeGrantHandler(
             .NotNull(nameof(OidcOptions.DeviceAuthorization));
         var pollingInterval = deviceAuthOptions.PollingInterval;
 
-        // A single clock read shared by the expiry gate and the remaining-lifetime passed to UpdateAsync, so
-        // the two never disagree and the refreshed cache TTL is guaranteed positive (RFC 8628 section 3.2).
+        // A single clock read shared by the expiry gate and the lifetime of the poll schedule, so that lifetime is
+        // positive (RFC 8628 section 3.2)
         var now = timeProvider.GetUtcNow();
 
         switch (deviceRequest)
@@ -80,8 +86,7 @@ public partial class DeviceCodeGrantHandler(
             case { ClientId: var clientId } when clientId != clientInfo.ClientId:
                 return new OidcError(ErrorCodes.InvalidGrant, "The device code was issued to another client");
 
-            // Code has reached its fixed RFC 8628 section 3.2 lifetime - reject and clean up rather than
-            // letting a polling client keep it alive by resetting the cache TTL.
+            // Code has reached its fixed RFC 8628 section 3.2 lifetime - reject and clean up.
             //
             // The same predicate the record answers for the verification, approval and denial paths, so
             // the token endpoint and those three cannot disagree about the instant a device code stops
@@ -187,35 +192,39 @@ public partial class DeviceCodeGrantHandler(
                     ErrorCodes.InvalidGrant,
                     "The device authorization cannot be redeemed");
 
-            // Authorization still pending - check polling rate
-            case { Status: DeviceAuthorizationStatus.Pending, NextPollAt: { } nextPollAt }
-                when now < nextPollAt:
-
-                // Polling too fast - increase the interval per RFC 8628 Section 3.5. Persisting the stale
-                // Pending snapshot here would revert an approval that landed after the read above, so the
-                // helper re-reads and this re-dispatches when the status has advanced under us.
-                if (!await TryBumpNextPollAsync(
-                        request.DeviceCode, nextPollAt + pollingInterval, deviceRequest.ExpiresAt - now))
-                {
-                    return await AuthorizeAsync(request, clientInfo, cancellationToken);
-                }
-
-                return new OidcError(
-                    ErrorCodes.SlowDown,
-                    "Polling too frequently. Increase the interval between requests.");
-
-            // Authorization still pending - update next poll time
+            // Authorization still pending
             case { Status: DeviceAuthorizationStatus.Pending }:
 
-                if (!await TryBumpNextPollAsync(
-                        request.DeviceCode, now + pollingInterval, deviceRequest.ExpiresAt - now))
+                var pollKey = keyFactory?.DeviceAuthorizationNextPollKey(request.DeviceCode);
+                var nextPollAt = pollSchedule != null && pollKey != null
+                    ? await pollSchedule.TryGetNextPollAtAsync(pollKey) ?? deviceRequest.NextPollAt
+                    : deviceRequest.NextPollAt;
+
+                // Read again so the answer is current. Nothing on this path writes the record, so a poll overwrites
+                // nothing
+                if (await storage.TryGetByDeviceCodeAsync(request.DeviceCode) is not
+                    { Status: DeviceAuthorizationStatus.Pending })
                 {
                     return await AuthorizeAsync(request, clientInfo, cancellationToken);
                 }
 
-                return new OidcError(
-                    ErrorCodes.AuthorizationPending,
-                    "The authorization request is still pending. The user has not yet completed authorization.");
+                // Polling too fast moves the instant further out, per RFC 8628 section 3.5
+                var tooEarly = now < nextPollAt;
+                if (pollSchedule != null && pollKey != null)
+                {
+                    await pollSchedule.SetNextPollAtAsync(
+                        pollKey,
+                        (tooEarly ? nextPollAt!.Value : now) + pollingInterval,
+                        deviceRequest.ExpiresAt - now);
+                }
+
+                return tooEarly
+                    ? new OidcError(
+                        ErrorCodes.SlowDown,
+                        "Polling too frequently. Increase the interval between requests.")
+                    : new OidcError(
+                        ErrorCodes.AuthorizationPending,
+                        "The authorization request is still pending. The user has not yet completed authorization.");
 
             // User denied the request
             case { Status: DeviceAuthorizationStatus.Denied }:
@@ -228,22 +237,5 @@ public partial class DeviceCodeGrantHandler(
                 throw new InvalidOperationException(
                     $"Unexpected device authorization status: {deviceRequest.Status}");
         }
-    }
-
-    // Re-reads the record and only writes the rate-limit bump when it is still Pending, so a concurrent
-    // approval is not overwritten. Returns false when the status has advanced, signalling the caller to
-    // re-dispatch on the fresh state. The remaining lifetime is computed by the caller from the same clock
-    // read as the expiry gate, so the refreshed cache TTL stays positive and cannot extend the code
-    private async Task<bool> TryBumpNextPollAsync(string deviceCode, DateTimeOffset nextPollAt, TimeSpan remaining)
-    {
-        var current = await storage.TryGetByDeviceCodeAsync(deviceCode);
-        if (current is not { Status: DeviceAuthorizationStatus.Pending })
-        {
-            return false;
-        }
-
-        current.NextPollAt = nextPollAt;
-        await storage.UpdateAsync(deviceCode, current, remaining);
-        return true;
     }
 }

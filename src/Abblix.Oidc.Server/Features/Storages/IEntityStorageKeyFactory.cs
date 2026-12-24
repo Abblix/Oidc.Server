@@ -90,7 +90,8 @@ public interface IEntityStorageKeyFactory
     /// <summary>
     /// Generates a storage key for rate limiting by IP address or client identifier.
     /// </summary>
-    /// <param name="clientIdentifier">The client identifier (typically IP address).</param>
+    /// <param name="clientIdentifier">The client identifier (typically IP address). The default poll schedule keys pass
+    /// other identifiers too, and each must keep a key of its own.</param>
     /// <returns>A formatted storage key for the IP rate limit state.</returns>
     string IpRateLimitKey(string clientIdentifier);
 
@@ -110,4 +111,25 @@ public interface IEntityStorageKeyFactory
     /// <param name="valueHash">A hash of the value; the raw value is never part of the key.</param>
     /// <returns>A formatted storage key for the recorded value.</returns>
     string AuthorizationValueReuseKey(string clientId, string valueKind, string valueHash);
+
+    /// <summary>
+    /// Generates a storage key for the next-poll instant of a backchannel authentication request.
+    /// </summary>
+    /// <remarks>
+    /// The default is a rate limit key of this same factory, so it keeps the namespace of a factory written before this
+    /// member, and no identifier a client sends can name it.
+    /// </remarks>
+    /// <param name="requestId">The CIBA authentication request identifier.</param>
+    /// <returns>A formatted storage key for that request's poll schedule.</returns>
+    string BackChannelAuthenticationNextPollKey(string requestId) => IpRateLimitKey($"NextPoll:CIBA:{requestId}");
+
+    /// <summary>
+    /// Generates a storage key for the next-poll instant of a device authorization request.
+    /// </summary>
+    /// <remarks>
+    /// The default follows <see cref="BackChannelAuthenticationNextPollKey"/>.
+    /// </remarks>
+    /// <param name="deviceCode">The device code identifier.</param>
+    /// <returns>A formatted storage key for that request's poll schedule.</returns>
+    string DeviceAuthorizationNextPollKey(string deviceCode) => IpRateLimitKey($"NextPoll:Device:{deviceCode}");
 }

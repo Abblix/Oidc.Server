@@ -457,7 +457,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -492,7 +491,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -528,7 +526,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -644,7 +641,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -717,7 +713,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(authRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -887,12 +882,11 @@ public class BackChannelAuthenticationGrantHandlerTests
             Status = BackChannelAuthenticationStatus.Authenticated
         };
 
-        // First call returns pending, second call (after status change) returns authenticated
+        // The poll reads pending twice, and authenticated once woken by the status change
         storage.SetupSequence(s => s.TryGetAsync(AuthReqId))
             .ReturnsAsync(pendingRequest)
+            .ReturnsAsync(pendingRequest)
             .ReturnsAsync(authenticatedRequest);
-
-        storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Simulate immediate status change notification (authenticated within 100ms)
         statusNotifier
@@ -917,8 +911,8 @@ public class BackChannelAuthenticationGrantHandlerTests
             n => n.WaitForStatusChangeAsync(AuthReqId, TimeSpan.FromSeconds(30), It.IsAny<CancellationToken>()),
             Times.Once);
 
-        // Verify storage was checked twice: initial pending check, then re-check after notification
-        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Exactly(2));
+        // The poll reads twice, then once more after the notification
+        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Exactly(3));
 
         // Verify storage removal in poll mode
         storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
@@ -955,8 +949,8 @@ public class BackChannelAuthenticationGrantHandlerTests
         pending.Status = BackChannelAuthenticationStatus.Pending;
         var approved = ApprovedRequest(expiresAt);
 
-        _storage.SetupSequence(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(pending).ReturnsAsync(approved);
-        _storage.Setup(s => s.UpdateAsync(AuthReqId, pending, It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
+        _storage.SetupSequence(s => s.TryGetAsync(AuthReqId))
+            .ReturnsAsync(pending).ReturnsAsync(pending).ReturnsAsync(approved);
         _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(approved);
 
         var statusNotifier = new Mock<IBackChannelLongPollingService>(MockBehavior.Strict);
@@ -1043,7 +1037,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(pendingRequest);
-        storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Simulate timeout (no status change within 30 seconds)
         statusNotifier
@@ -1061,8 +1054,8 @@ public class BackChannelAuthenticationGrantHandlerTests
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
         Assert.Contains("pending", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
 
-        // Verify storage was only checked once (initial check, no re-check after timeout)
-        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Once);
+        // The poll reads twice, and not again after the timeout
+        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Exactly(2));
     }
 
     /// <summary>
@@ -1086,7 +1079,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         _storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(pendingRequest);
-        _storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -1095,8 +1087,8 @@ public class BackChannelAuthenticationGrantHandlerTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
 
-        // Verify storage was only checked once (no waiting, immediate return)
-        _storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Once);
+        // The poll reads twice and does not wait
+        _storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Exactly(2));
     }
 
     /// <summary>
@@ -1143,7 +1135,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(pendingRequest);
-        storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         // Act
         var result = await handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -1152,8 +1143,8 @@ public class BackChannelAuthenticationGrantHandlerTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
 
-        // Verify storage was only checked once (no waiting despite UseLongPolling=true)
-        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Once);
+        // The poll reads twice and does not wait, despite UseLongPolling=true
+        storage.Verify(s => s.TryGetAsync(AuthReqId), Times.Exactly(2));
     }
 
     /// <summary>
@@ -1203,7 +1194,6 @@ public class BackChannelAuthenticationGrantHandlerTests
         };
 
         storage.Setup(s => s.TryGetAsync(AuthReqId)).ReturnsAsync(pendingRequest);
-        storage.Setup(s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>())).Returns(Task.CompletedTask);
 
         statusNotifier
             .Setup(n => n.WaitForStatusChangeAsync(
@@ -1444,12 +1434,8 @@ public class BackChannelAuthenticationGrantHandlerTests
 
         storage.SetupSequence(s => s.TryGetAsync(AuthReqId))
             .ReturnsAsync(pending)
+            .ReturnsAsync(pending)
             .ReturnsAsync(authenticatedAsSomebodyElse);
-
-        storage
-            .Setup(s => s.UpdateAsync(
-                It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>()))
-            .Returns(Task.CompletedTask);
 
         statusNotifier
             .Setup(n => n.WaitForStatusChangeAsync(
