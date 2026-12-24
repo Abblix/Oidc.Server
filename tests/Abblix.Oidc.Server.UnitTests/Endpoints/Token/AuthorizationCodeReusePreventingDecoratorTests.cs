@@ -119,6 +119,38 @@ public class AuthorizationCodeReusePreventingDecoratorTests
             Times.Once);
     }
 
+    // A store may refuse an entry that expires at the current moment or before it.
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public async Task ReusedCode_WhoseAccessTokenHasExpired_RevokesTheRestOfItsGrant(int secondsToExpiry)
+    {
+        var refreshExpiresAt = Now.AddHours(1);
+        var issued = new[]
+        {
+            new TokenInfo("access-jti", Now.AddSeconds(secondsToExpiry)),
+            new TokenInfo("refresh-jti", refreshExpiresAt),
+        };
+        _codeService
+            .Setup(s => s.RemoveAuthorizationCodeAsync(TestTenant.Matched, Code))
+            .ReturnsAsync(CreateGrant(issued, GrantId));
+        _tokenRegistry
+            .Setup(r => r.SetStatusAsync(TestTenant.Matched, It.IsAny<string>(), JsonWebTokenStatus.Revoked, It.IsAny<DateTimeOffset>()))
+            .Returns(Task.CompletedTask);
+
+        var result = await _decorator.ProcessAsync(SingleIssuer.Tenant, CreateRequest(CreateGrant(issued, GrantId)));
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+        _tokenRegistry.Verify(
+            r => r.SetStatusAsync(TestTenant.Matched, "access-jti", It.IsAny<JsonWebTokenStatus>(), It.IsAny<DateTimeOffset>()),
+            Times.Never);
+        _tokenRegistry.Verify(
+            r => r.SetStatusAsync(TestTenant.Matched, "refresh-jti", JsonWebTokenStatus.Revoked, refreshExpiresAt), Times.Once);
+        _tokenRegistry.Verify(
+            r => r.SetStatusAsync(TestTenant.Matched, GrantId, JsonWebTokenStatus.Revoked, It.IsAny<DateTimeOffset>()), Times.Once);
+    }
+
     // Only a caller whose own claim survived the whole run gets tokens; every other case arrives the same way.
     [Fact]
     public async Task UnclaimableCode_IsRejected_WithoutHandingOverTokens()
@@ -138,7 +170,7 @@ public class AuthorizationCodeReusePreventingDecoratorTests
     [Fact]
     public async Task ReusedCode_RevokesPreviouslyIssuedTokens_AndRejects()
     {
-        var expiresAt = DateTimeOffset.UnixEpoch.AddHours(1);
+        var expiresAt = Now.AddHours(1);
         var issued = new[] { new TokenInfo("access-jti", expiresAt), new TokenInfo("refresh-jti", expiresAt) };
         _codeService.Setup(s => s.RemoveAuthorizationCodeAsync(TestTenant.Matched, Code)).ReturnsAsync(CreateGrant(issued));
         _tokenRegistry
