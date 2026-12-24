@@ -54,7 +54,7 @@ app.MapControllers();
 app.Run();
 ```
 
-Without `AddConsentGrantedForEveryClient()` and without an `IUserConsentsProvider` of your own, the server still grants every client everything it asks for, and logs a warning at startup.
+Without `AddConsentGrantedForEveryClient()` and without an `IUserConsentsProvider` of your own, the server still grants every client everything it asks for, and logs a warning at startup. With or without that call, a request with `prompt=consent` goes to the consent page of the host, set in `OidcOptions.ConsentUri`.
 
 ## Endpoint URLs
 

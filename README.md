@@ -85,7 +85,7 @@ builder.Services.AddOidcServices(options =>
 
 That registers the full set of certified OpenID Connect endpoints. Point `LoginUri` at your login page and plug in your user store. The [Getting Started Guide](https://docs.abblix.com/docs/getting-started-guide) walks through a complete, runnable solution.
 
-Without `AddConsentGrantedForEveryClient()` and without an `IUserConsentsProvider` of your own, the server still grants every client everything it asks for, and logs a warning at startup.
+Without `AddConsentGrantedForEveryClient()` and without an `IUserConsentsProvider` of your own, the server still grants every client everything it asks for, and logs a warning at startup. With or without that call, a request with `prompt=consent` goes to the consent page of the host, set in `OidcOptions.ConsentUri`.
 
 ## ✨ What's New
 
