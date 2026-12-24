@@ -41,6 +41,8 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 ///     private readonly IAuthenticationCompletionHandler _completion;
 ///     private readonly ISessionIdGenerator _sessionIdGenerator;
 ///     private readonly IMyPushNotificationService _pushService;
+///     private readonly IMyUserCodes _userCodes;
+///     private readonly IMyRequestIds _requestIds;
 ///     private readonly TimeProvider _clock;
 ///
 ///     public async Task&lt;Result&lt;AuthSession, OidcError&gt;&gt; InitiateAuthenticationAsync(
@@ -51,6 +53,13 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 ///         var userIdentifier = ExtractUserIdentifier(request);
 ///         var bindingMessage = request.Model.BindingMessage;
 ///
+///         // Only this handler can tell a right user_code from a wrong one. Without one, none was required.
+///         if (request.Model.UserCode is { } userCode &amp;&amp;
+///             !await _userCodes.IsCodeOfAsync(userIdentifier, userCode))
+///         {
+///             return new OidcError(ErrorCodes.AccessDenied, "The user code is not valid");
+///         }
+///
 ///         // The scope to show the end user is the one the request is served with, request.Scope, not
 ///         // request.Model.Scope as the client sent it: an ignored offline_access is left out of the first only.
 ///
@@ -60,22 +69,28 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 ///
 ///         // Send push notification to user's device. The tenant id travels with it, because the answer
 ///         // arrives outside any request to this server, where nothing else names the tenant.
-///         await _pushService.SendAuthRequestAsync(tenant.Id, userIdentifier, bindingMessage, requiredLevels);
+///         // The auth_req_id does not exist yet, so the device answers with the session id (see MyRequestStorage).
+///         var sessionId = _sessionIdGenerator.GenerateSessionId();
+///         await _pushService.SendAuthRequestAsync(
+///             tenant.Id, sessionId, userIdentifier, bindingMessage, requiredLevels);
 ///
 ///         // Name the end user being reached. The request is stored as pending, and the end user approves or
 ///         // denies it later on their device. An error returned here refuses the request, and nothing is stored.
 ///         return new AuthSession(
 ///             userIdentifier,
-///             SessionId: _sessionIdGenerator.GenerateSessionId(),
+///             SessionId: sessionId,
 ///             AuthenticationTime: _clock.GetUtcNow(),
 ///             IdentityProvider: "local");
 ///     }
 ///
 ///     // Called when user approves on their device
-///     public async Task OnUserApprovedAsync(string tenantId, string authReqId, string userId, string authenticatedLevel)
+///     public async Task OnUserApprovedAsync(string tenantId, string sessionId, string userId, string authenticatedLevel)
 ///     {
 ///         var tenant = await _tenants.FindByIdAsync(tenantId, CancellationToken.None);
 ///         if (tenant == null) return;
+///
+///         var authReqId = await _requestIds.FindAsync(sessionId);
+///         if (authReqId == null) return;
 ///
 ///         // Retrieve the stored authentication request. A request the end user answered too late is kept
 ///         // past its expiry, so a late poll can be told expired_token, and completion refuses it: an answer
@@ -114,10 +129,13 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 ///     }
 ///
 ///     // Called when user denies on their device
-///     public async Task OnUserDeniedAsync(string tenantId, string authReqId)
+///     public async Task OnUserDeniedAsync(string tenantId, string sessionId)
 ///     {
 ///         var tenant = await _tenants.FindByIdAsync(tenantId, CancellationToken.None);
 ///         if (tenant == null) return;
+///
+///         var authReqId = await _requestIds.FindAsync(sessionId);
+///         if (authReqId == null) return;
 ///
 ///         // A denial after the request's expiry has nothing left to deny, and is refused as completion is
 ///         var storedRequest = await _storage.TryGetAsync(tenant, authReqId);
@@ -128,6 +146,23 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 ///         // client is sent the error. Writing Denied into storage directly would reach none of them.
 ///         await _completion.DenyAsync(tenant, authReqId, TimeSpan.FromMinutes(5));
 ///     }
+/// }
+///
+/// // The auth_req_id is made when the request is stored, after InitiateAuthenticationAsync has returned. This
+/// // wrapper is where the host learns it. Registered after the library:
+/// // services.Decorate&lt;IBackChannelRequestStorage, MyRequestStorage&gt;();
+/// public class MyRequestStorage(IBackChannelRequestStorage inner, IMyRequestIds requestIds)
+///     : IBackChannelRequestStorage
+/// {
+///     public async Task&lt;string&gt; StoreAsync(
+///         TenantDefinition tenant, BackChannelAuthenticationRequest request, TimeSpan expiresIn)
+///     {
+///         var authReqId = await inner.StoreAsync(tenant, request, expiresIn);
+///         await requestIds.SaveAsync(request.AuthorizedGrant.AuthSession.SessionId, authReqId, expiresIn);
+///         return authReqId;
+///     }
+///
+///     // The other members call the inner storage
 /// }
 /// </code>
 ///
@@ -213,7 +248,8 @@ public interface IUserDeviceAuthenticationHandler
     /// required to initiate the authentication process.</param>
     /// <returns>
     /// The session naming the end user being reached, on which the request is stored as pending, or the error the
-    /// request is refused with, in which case nothing is stored.
+    /// request is refused with, in which case nothing is stored. A session of an end user other than the one the
+    /// request names is refused too.
     /// </returns>
     Task<Result<AuthSession, OidcError>> InitiateAuthenticationAsync(TenantDefinition tenant, ValidBackChannelAuthenticationRequest request);
 }
