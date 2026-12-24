@@ -83,18 +83,21 @@ public partial class PushModeCompletionHandler(
         OidcError refusal,
         TimeSpan expiresIn)
     {
-        if (await TakeRequestAsync(authenticationRequestId) is null)
-            throw ClaimLost(authenticationRequestId);
-
+        await RefuseAsync(authenticationRequestId, request, expiresIn);
         await SendErrorAsync(authenticationRequestId, request, refusal);
     }
 
-    /// <inheritdoc />
-    protected override Task RefuseAsync(
+    /// <summary>
+    /// Takes the request and tells the client nothing.
+    /// </summary>
+    protected override async Task RefuseAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,
         TimeSpan expiresIn)
-        => RefuseAsync(authenticationRequestId, request, TokensNotIssued, expiresIn);
+    {
+        if (await TakeRequestAsync(authenticationRequestId) is null)
+            throw ClaimLost(authenticationRequestId);
+    }
 
     /// <summary>
     /// Handles push mode token delivery: takes the request, then mints the tokens and posts them to the client.
@@ -130,9 +133,7 @@ public partial class PushModeCompletionHandler(
         {
             // Removed rather than denied: this client never polls, so a denied request it cannot read is an
             // orphan waiting out its expiry, and with nowhere to send it no error reaches the client either.
-            if (await TakeRequestAsync(authenticationRequestId) is null)
-                throw ClaimLost(authenticationRequestId);
-
+            await RefuseAsync(authenticationRequestId, request, expiresIn);
             return;
         }
 

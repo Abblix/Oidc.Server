@@ -175,8 +175,8 @@ public abstract partial class AuthenticationCompletionHandler(
     /// <param name="answered">What the caller was doing, for the message.</param>
     private async Task<BackChannelAuthenticationRequest> ReadPendingAsync(string authenticationRequestId, string answered)
     {
-        // A pending record outlives its expiry so a late poll is told expired_token, so its presence no longer says it
-        // may still be answered: one whose ExpiresAt has come is refused as one that is gone
+        // A store may still hold a record whose ExpiresAt has come, so presence alone does not say it may be answered:
+        // such a record is refused as one that is gone
         var stored = await storage.TryGetAsync(authenticationRequestId);
         if (stored is { Status: BackChannelAuthenticationStatus.Pending })
         {

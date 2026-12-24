@@ -16,9 +16,8 @@ namespace Abblix.Oidc.Server.Model;
 /// tokens (OpenID Connect CIBA Core 1.0 section 12).
 /// </summary>
 /// <remarks>
-/// A push-mode client never comes to the token endpoint, so this is the only way it learns that the end user
-/// refused, that the server refused the answer, or that the transaction failed; without it the client waits
-/// for the request to expire.
+/// A push-mode client never comes to the token endpoint, so this is the only way it learns that the server
+/// refused the answer or that the transaction failed; without it the client waits for the request to expire.
 /// </remarks>
 public sealed record BackChannelPushErrorNotificationRequest : IBackChannelNotificationRequest
 {

@@ -837,6 +837,44 @@ public partial class AuthenticationCompletionHandlerTests
         VerifyPushErrorSent(ErrorCodes.AccessDenied);
     }
 
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushHandlerOverridingHowARequestIsPutAway_IsAsked()
+    {
+        var request = CreateRequest("somebody-else", requested: UserId);
+        request.ClientNotificationEndpoint = _notificationEndpoint;
+        NotificationsAreAccepted();
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+
+        var handler = new RecordingPushModeHandler(
+            Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
+            _notificationService.Object, _tokenRequestProcessor.Object, StubAuthorizationDetailsPolicy.Accepting);
+        await handler.CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn);
+
+        Assert.Equal([AuthReqId], handler.PutAway);
+        VerifyPushErrorSent(ErrorCodes.AccessDenied);
+    }
+
+    private sealed class RecordingPushModeHandler(
+        ILogger<PushModeCompletionHandler> logger,
+        IBackChannelRequestStorage storage,
+        ISubjectTypeConverter subjectTypeConverter,
+        INotificationDeliveryService notificationService,
+        ITokenRequestProcessor tokenRequestProcessor,
+        IAuthorizationDetailsPolicy authorizationDetailsPolicy)
+        : PushModeCompletionHandler(
+            logger, storage, subjectTypeConverter, notificationService, tokenRequestProcessor,
+            authorizationDetailsPolicy)
+    {
+        public List<string> PutAway { get; } = [];
+
+        protected override Task RefuseAsync(
+            string authenticationRequestId, BackChannelAuthenticationRequest request, TimeSpan expiresIn)
+        {
+            PutAway.Add(authenticationRequestId);
+            return base.RefuseAsync(authenticationRequestId, request, expiresIn);
+        }
+    }
+
     // A ping client may poll anyway, so the request is kept denied (access_denied, not expired_token) and pinged:
     // CIBA Core 1.0 section 10.2 sends the ping after a failed authentication too.
     [Fact]
@@ -1226,7 +1264,6 @@ public partial class AuthenticationCompletionHandlerTests
         VerifyPushErrorSent(ErrorCodes.AccessDenied);
     }
 
-    private const string EncodedAccessToken = "access_token_jwt";
     private const string StrongLevel = "urn:example:acr:strong";
     private const string WeakLevel = "urn:example:acr:weak";
 

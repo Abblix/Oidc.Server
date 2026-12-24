@@ -22,8 +22,7 @@ using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 
-// An expired request stays stored so a late poll gets expired_token, so presence alone must not make it
-// answerable.
+// A store may still hold a request whose expiry has come, so presence alone does not make it answerable.
 public partial class AuthenticationCompletionHandlerTests
 {
     [Fact]
