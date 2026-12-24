@@ -1,0 +1,225 @@
+// Abblix OIDC Server Library
+// SPDX-FileCopyrightText: Copyright (c) Abblix LLP
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0. You may obtain a copy at
+// http://www.apache.org/licenses/LICENSE-2.0
+
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Abblix.Utils.UnitTests;
+
+public class CoalescingLoaderTests
+{
+    private const string Key = "https://issuer.example.com/jwks";
+
+    private static readonly TimeSpan Hold = TimeSpan.FromSeconds(30);
+
+    // No hold is given, so only the sharing of the load in flight can keep the count at one.
+    [Fact]
+    public async Task CallersArrivingTogether_ShareOneLoad()
+    {
+        var loader = new CoalescingLoader<string, string>(new FakeTimeProvider());
+        var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loads = 0;
+        Task<string> Load(string _)
+        {
+            loads++;
+            return pending.Task;
+        }
+
+        // Every caller has asked before the load completes
+        var callers = Enumerable.Range(0, 32)
+            .Select(_ => loader.LoadAsync(Key, Load, TimeSpan.Zero, TestContext.Current.CancellationToken))
+            .ToArray();
+        pending.SetResult("key-set");
+
+        Assert.All(await Task.WhenAll(callers), value => Assert.Equal("key-set", value));
+        Assert.Equal(1, loads);
+    }
+
+    // A host turns the hold up to its maximum to mean "never load again", which is longer than any timer allows.
+    [Fact]
+    public async Task AHoldOfTheLongestTimeSpan_IsServed()
+    {
+        var loader = new CoalescingLoader<string, string>(TimeProvider.System);
+        var loads = 0;
+        Task<string> Load(string _) => Task.FromResult($"key-set-{++loads}");
+
+        Assert.Equal("key-set-1", await loader.LoadAsync(Key, Load, TimeSpan.MaxValue, TestContext.Current.CancellationToken));
+        Assert.Equal("key-set-1", await loader.LoadAsync(Key, Load, TimeSpan.MaxValue, TestContext.Current.CancellationToken));
+        Assert.Equal(1, loads);
+    }
+
+    // A host logging unobserved task exceptions would otherwise report every load that failed with nobody waiting.
+    [Fact]
+    public async Task AFailureNobodyWaitsFor_IsNotReportedAsUnobserved()
+    {
+        // Only this test's failure is counted: other tests running meanwhile may leave exceptions of their own
+        var probe = $"unreachable {Guid.NewGuid():N}";
+        var unobserved = 0;
+        void Count(object? sender, UnobservedTaskExceptionEventArgs args)
+        {
+            if (args.Exception.InnerExceptions.Any(exception => exception.Message == probe))
+                Interlocked.Increment(ref unobserved);
+        }
+
+        TaskScheduler.UnobservedTaskException += Count;
+        try
+        {
+            var pending = await StartAndAbandonALoadAsync();
+            pending.SetException(new HttpRequestException(probe));
+
+            // An unobserved exception is reported only when its task is finalized, on the finalizer's own thread, so
+            // collecting, and giving the finalizer time, is the subject here
+            for (var round = 0; round < 5; round++)
+            {
+#pragma warning disable S1215
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+#pragma warning restore S1215
+                await Task.Delay(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+            }
+            Assert.Equal(0, Volatile.Read(ref unobserved));
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= Count;
+        }
+    }
+
+    // The loader is not returned, so once the load has failed nothing but the finalizer can reach its task.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task<TaskCompletionSource<string>> StartAndAbandonALoadAsync()
+    {
+        var loader = new CoalescingLoader<string, string>(new FakeTimeProvider());
+
+        // Continuations run inside SetException, so the load has failed by the time the caller collects
+        var pending = new TaskCompletionSource<string>();
+        using var givingUp = new CancellationTokenSource();
+
+        var waiting = loader.LoadAsync(Key, _ => pending.Task, TimeSpan.Zero, givingUp.Token);
+        await givingUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        return pending;
+    }
+
+    // A server that is down must not be asked again by every request.
+    [Fact]
+    public async Task AFailedLoad_IsServedForTheHold_AndLoadedAgainAfterIt()
+    {
+        var time = new FakeTimeProvider();
+        var loader = new CoalescingLoader<string, string>(time);
+        var loads = 0;
+        Task<string> Failing(string _)
+        {
+            loads++;
+            return Task.FromException<string>(new HttpRequestException("unreachable"));
+        }
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => loader.LoadAsync(Key, Failing, Hold, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<HttpRequestException>(() => loader.LoadAsync(Key, Failing, Hold, TestContext.Current.CancellationToken));
+        Assert.Equal(1, loads);
+
+        time.Advance(Hold);
+        await Assert.ThrowsAsync<HttpRequestException>(() => loader.LoadAsync(Key, Failing, Hold, TestContext.Current.CancellationToken));
+        Assert.Equal(2, loads);
+    }
+
+    [Fact]
+    public async Task ASuccessfulLoad_IsServedForTheHold_AndLoadedAgainAfterIt()
+    {
+        var time = new FakeTimeProvider();
+        var loader = new CoalescingLoader<string, string>(time);
+        var loads = 0;
+        Task<string> Load(string _) => Task.FromResult($"key-set-{++loads}");
+
+        Assert.Equal("key-set-1", await loader.LoadAsync(Key, Load, Hold, TestContext.Current.CancellationToken));
+        time.Advance(Hold - TimeSpan.FromSeconds(1));
+        Assert.Equal("key-set-1", await loader.LoadAsync(Key, Load, Hold, TestContext.Current.CancellationToken));
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("key-set-2", await loader.LoadAsync(Key, Load, Hold, TestContext.Current.CancellationToken));
+    }
+
+    // A hold counted from the start of the load would never serve a load slower than the hold.
+    [Fact]
+    public async Task TheHold_StartsWhenTheLoadCompletes()
+    {
+        var time = new FakeTimeProvider();
+        var loader = new CoalescingLoader<string, string>(time);
+        var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loads = 0;
+        Task<string> Load(string _)
+        {
+            loads++;
+            return pending.Task;
+        }
+
+        var first = loader.LoadAsync(Key, Load, Hold, TestContext.Current.CancellationToken);
+        time.Advance(Hold + Hold);
+        pending.SetResult("key-set");
+        await first;
+
+        Assert.Equal("key-set", await loader.LoadAsync(Key, Load, Hold, TestContext.Current.CancellationToken));
+        Assert.Equal(1, loads);
+    }
+
+    [Fact]
+    public async Task NoHold_SharesTheLoadInFlight_AndHoldsNothingAfterIt()
+    {
+        var loader = new CoalescingLoader<string, string>(new FakeTimeProvider());
+        var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loads = 0;
+        Task<string> Load(string _)
+        {
+            loads++;
+            return loads == 1 ? pending.Task : Task.FromResult("key-set");
+        }
+
+        var first = loader.LoadAsync(Key, Load, TimeSpan.Zero, TestContext.Current.CancellationToken);
+        var second = loader.LoadAsync(Key, Load, TimeSpan.Zero, TestContext.Current.CancellationToken);
+        pending.SetResult("key-set");
+        await Task.WhenAll(first, second);
+        Assert.Equal(1, loads);
+
+        await loader.LoadAsync(Key, Load, TimeSpan.Zero, TestContext.Current.CancellationToken);
+        Assert.Equal(2, loads);
+    }
+
+    [Fact]
+    public async Task ACallerCancelling_DoesNotCancelTheLoadForTheOthers()
+    {
+        var loader = new CoalescingLoader<string, string>(new FakeTimeProvider());
+        var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loads = 0;
+        Task<string> Load(string _)
+        {
+            loads++;
+            return pending.Task;
+        }
+        using var givingUp = new CancellationTokenSource();
+
+        var cancelled = loader.LoadAsync(Key, Load, Hold, givingUp.Token);
+        var waiting = loader.LoadAsync(Key, Load, Hold, TestContext.Current.CancellationToken);
+        await givingUp.CancelAsync();
+        pending.SetResult("key-set");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        Assert.Equal("key-set", await waiting);
+        Assert.Equal(1, loads);
+    }
+
+    [Fact]
+    public async Task DifferentKeys_LoadSeparately()
+    {
+        var loader = new CoalescingLoader<string, string>(new FakeTimeProvider());
+
+        var first = await loader.LoadAsync("https://a.example.com/jwks", key => Task.FromResult(key), Hold, TestContext.Current.CancellationToken);
+        var second = await loader.LoadAsync("https://b.example.com/jwks", key => Task.FromResult(key), Hold, TestContext.Current.CancellationToken);
+
+        Assert.Equal("https://a.example.com/jwks", first);
+        Assert.Equal("https://b.example.com/jwks", second);
+    }
+}

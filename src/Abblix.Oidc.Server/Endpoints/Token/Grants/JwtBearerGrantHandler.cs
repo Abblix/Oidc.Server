@@ -190,6 +190,7 @@ public partial class JwtBearerGrantHandler(
 				ValidateIssuer = ValidateIssuer,
 				ValidateAudience = ValidateAudience,
 				ResolveIssuerSigningKeys = issuerProvider.GetSigningKeysAsync,
+				RefetchIssuerSigningKeys = issuer => issuerProvider.GetSigningKeysAsync(issuer, refetch: true),
 				// The tolerance belongs to the profile this CLIENT is held to, ceiling included -
 				// RFC 7523 Section 3 names no ceiling of its own.
 				ClockSkew = ResolveClockSkew(clientInfo),
