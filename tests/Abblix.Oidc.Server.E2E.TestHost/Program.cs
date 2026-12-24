@@ -116,11 +116,13 @@ builder.Services.AddOidcServices(options =>
         },
     ];
 
-    // A single registered RFC 8707 resource indicator. The AS only mints audience-restricted
-    // tokens for a resource it knows; an unregistered target is rejected with invalid_target.
+    // An unregistered target is rejected with invalid_target (RFC 8707 section 2).
     options.Resources =
     [
-        new ResourceDefinition(new Uri(TestConstants.ApiResource)),
+        new ResourceDefinition(new Uri(TestConstants.ApiResource), new ScopeDefinition(TestConstants.ApiScope)),
+        new ResourceDefinition(
+            new Uri(TestConstants.OtherApiResource),
+            new ScopeDefinition(TestConstants.OtherApiScope)),
     ];
 
     // RFC 8628 device flow settings. The host opts into device authorization (AddDeviceAuthorization() below),

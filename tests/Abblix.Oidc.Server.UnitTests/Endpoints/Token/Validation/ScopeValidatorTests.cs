@@ -6,12 +6,21 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System;
+using System.Linq;
 using System.Threading.Tasks;
+using Abblix.DependencyInjection;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.Endpoints;
+using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Token.Validation;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.ResourceIndicators;
 using Abblix.Oidc.Server.Features.ScopeManagement;
+using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Xunit;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
@@ -264,5 +273,140 @@ public class ScopeValidatorTests
         _scopeManager.Verify(
             m => m.TryGet("read", out It.Ref<ScopeDefinition?>.IsAny),
             Times.Once);
+    }
+
+    /// <summary>
+    /// A grant the request itself authorizes is judged before it is built, one authorized earlier once it is known, by
+    /// the resources it holds when the request names none.
+    /// </summary>
+    [Theory]
+    [InlineData(GrantTypes.JwtBearer, true)]
+    [InlineData(GrantTypes.ClientCredentials, true)]
+    [InlineData(GrantTypes.Password, true)]
+    [InlineData(GrantTypes.TokenExchange, true)]
+    [InlineData(GrantTypes.AuthorizationCode, false)]
+    [InlineData(GrantTypes.RefreshToken, false)]
+    public async Task AScopeNoOneDeclares_IsRefusedByTheValidatorOwningTheGrant(string grantType, bool beforeTheGrant)
+    {
+        var orders = Resource("orders");
+        var context = GrantedContext(grantType, ["orders.read", "unknown"], [orders]);
+        context.Resources = beforeTheGrant ? [orders] : [];
+
+        var refusal = await JudgeInOrderAsync(context, orders);
+        var before = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorCodes.InvalidScope, refusal?.Error);
+        Assert.Equal(beforeTheGrant ? ErrorCodes.InvalidScope : null, before?.Error);
+    }
+
+    /// <summary>
+    /// The scope a refresh names is judged against the resources it names, not against all its grant holds, and is
+    /// accepted by name, a scope only a resource declares included.
+    /// </summary>
+    [Theory]
+    [InlineData("orders.read", true)]
+    [InlineData("payments.read", false)]
+    public async Task AScopeOfAResourceTheRequestDoesNotName_IsRefused(string scope, bool accepted)
+    {
+        var (orders, payments) = (Resource("orders"), Resource("payments"));
+        var context = GrantedContext(GrantTypes.RefreshToken, [scope], [orders, payments]);
+        context.Resources = [orders];
+
+        var error = await JudgeInOrderAsync(context, orders, payments);
+
+        Assert.Equal(accepted ? null : ErrorCodes.InvalidScope, error?.Error);
+        if (accepted)
+            Assert.Equal(scope, Assert.Single(context.Scope).Scope);
+    }
+
+    /// <summary>
+    /// The grant holds the name of the definition a host's scope manager answers a scope with, so the scope is held to
+    /// the grant by that name.
+    /// </summary>
+    [Theory]
+    [InlineData(GrantTypes.AuthorizationCode, "payment", null)]
+    [InlineData(GrantTypes.RefreshToken, "payment", null)]
+    [InlineData(GrantTypes.AuthorizationCode, Scopes.Profile, ErrorCodes.InvalidScope)]
+    [InlineData(GrantTypes.RefreshToken, Scopes.Profile, ErrorCodes.InvalidScope)]
+    public async Task ADefinitionNamedOtherwiseThanTheScope_IsHeldToTheGrantByItsName(
+        string grantType, string granted, string? error)
+    {
+        var context = GrantedContext(grantType, ["payment:123"], [], granted);
+        var payment = new ScopeDefinition("payment");
+        _scopeManager.Setup(m => m.TryGet("payment:123", out payment)).Returns(true);
+
+        Assert.Equal(error, (await JudgeInOrderAsync(context))?.Error);
+
+        if (error is null)
+            Assert.Same(payment, Assert.Single(context.Scope));
+    }
+
+    /// <summary>
+    /// A request redeeming a device code or a backchannel request defines no scope (RFC 8628 section 3.4, CIBA Core 1.0
+    /// section 10.1), so one it names is neither judged nor accepted.
+    /// </summary>
+    [Theory]
+    [InlineData(GrantTypes.DeviceAuthorization)]
+    [InlineData(GrantTypes.Ciba)]
+    public async Task AScopeOfARequestDefiningNone_IsIgnored(string grantType)
+    {
+        var orders = Resource("orders");
+        var context = GrantedContext(grantType, ["unknown", "orders.read"], [orders]);
+
+        var error = await JudgeInOrderAsync(context, orders);
+
+        Assert.Null(error);
+        Assert.Empty(context.Scope);
+    }
+
+    private static ResourceDefinition Resource(string name)
+        => new(new Uri($"https://{name}.example.com"), new ScopeDefinition($"{name}.read"));
+
+    private static TokenValidationContext GrantedContext(
+        string grantType, string[] scope, ResourceDefinition[] granted, params string[] grantedScope)
+        => new(new TokenRequest { GrantType = grantType, Scope = scope }, new ClientRequest())
+        {
+            ClientInfo = new ClientInfo("test-client"),
+            AuthorizedGrant = new AuthorizedGrant(
+                new AuthSession("user", "session", DateTimeOffset.UnixEpoch, "local"),
+                new AuthorizationContext(
+                    "test-client",
+                    [
+                        .. grantedScope,
+                        .. from resource in granted from definition in resource.Scopes select definition.Scope,
+                    ],
+                    null,
+                    [.. from resource in granted select resource.Resource])),
+        };
+
+    /// <summary>
+    /// Runs the validators in the order the container has them, without those resolving what the test supplies.
+    /// </summary>
+    private async Task<OidcError?> JudgeInOrderAsync(TokenValidationContext context, params ResourceDefinition[] known)
+    {
+        _scopeManager
+            .Setup(m => m.TryGet(It.Is<string>(scope => scope != "payment:123"), out It.Ref<ScopeDefinition?>.IsAny))
+            .Returns(false);
+        var resourceManager = new Mock<IResourceManager>(MockBehavior.Strict);
+        foreach (var definition in known)
+        {
+            var found = definition;
+            resourceManager.Setup(m => m.TryGet(definition.Resource, out found)).Returns(true);
+        }
+
+        var services = new ServiceCollection();
+        services.AddTokenContextValidators();
+        services.AddSingleton(_scopeManager.Object);
+        services.AddSingleton(resourceManager.Object);
+        services.Decompose<ITokenContextValidator>()
+            .Remove<ResourceValidator>()
+            .Remove<ClientValidator>()
+            .Remove<AuthorizationGrantValidator>()
+            .Remove<RevokedSessionValidator>()
+            .Remove<DPoPTokenEndpointValidator>();
+
+        await using var provider = services.BuildServiceProvider();
+        return await provider.GetRequiredService<ITokenContextValidator>()
+            .ValidateAsync(context, TestContext.Current.CancellationToken);
     }
 }

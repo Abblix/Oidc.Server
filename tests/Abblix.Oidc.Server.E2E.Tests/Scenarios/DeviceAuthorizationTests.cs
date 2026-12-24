@@ -46,7 +46,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 /// the pre-seeded clients carry the device grant, so these tests register their own through dynamic client
 /// registration - which also gives each test a client of its own to prove the cross-client boundary.
 /// </remarks>
-public class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
+public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
 {
     [Fact]
     public async Task The_device_authorization_endpoint_is_published_in_discovery()
@@ -157,6 +157,33 @@ public class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
         // leave a code live on the verification page for a user to approve.
         Assert.Null(body[DeviceResponse.Parameters.DeviceCode]);
         Assert.Null(body[DeviceResponse.Parameters.UserCode]);
+    }
+
+    [Fact]
+    public async Task A_device_request_for_a_scope_the_resource_it_names_declares_is_accepted()
+    {
+        // A scope declared only by a resource is valid only beside that resource, so the resource has to be
+        // read before the scope is judged, as the other endpoints read it.
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var device = await RegisterDeviceClientAsync(client, discovery, "device-resource-scope");
+
+        var response = await FormPostHelpers.PostFormAsync(
+            client,
+            discovery.DeviceAuthorizationEndpoint!,
+            new Dictionary<string, string>
+            {
+                [DeviceRequest.Parameters.Scope] = $"{Scopes.OpenId} {TestConstants.ApiScope}",
+                [DeviceRequest.Parameters.Resource] = TestConstants.ApiResource,
+                [ClientRequest.Parameters.ClientId] = device.ClientId,
+                [ClientRequest.Parameters.ClientSecret] = device.ClientSecret,
+            });
+
+        var body = await ReadJsonAsync(response);
+        Assert.True(
+            response.IsSuccessStatusCode,
+            $"device authorization should succeed, got {(int)response.StatusCode}: {body}");
+        Assert.NotNull(body[DeviceResponse.Parameters.DeviceCode]);
     }
 
     [Fact]
@@ -336,13 +363,7 @@ public class DeviceAuthorizationTests(TestFactory factory) : TestBase(factory)
 
     private static async Task<HttpResponseMessage> PollAsync(
         HttpClient client, DiscoveryDocument discovery, DeviceClient device, string deviceCode) =>
-        await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.DeviceAuthorization,
-            [TokenRequest.Parameters.DeviceCode] = deviceCode,
-            [ClientRequest.Parameters.ClientId] = device.ClientId,
-            [ClientRequest.Parameters.ClientSecret] = device.ClientSecret,
-        });
+        await PollAsync(client, discovery, device, deviceCode, []);
 
     private static async Task<JsonObject> ReadJsonAsync(HttpResponseMessage response) =>
         JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
