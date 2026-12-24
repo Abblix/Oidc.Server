@@ -134,6 +134,27 @@ public class DPoPTokenEndpointValidatorTests
     }
 
     /// <summary>
+    /// A FAPI 2.0 client registered for certificate-bound tokens is bound by the certificate it presents, so without
+    /// one the token would go out as Bearer and the profile is not met. What the request lacks is the certificate, as
+    /// when such a client calls the token endpoint outside mtls_endpoint_aliases (RFC 8705 section 5), so it is
+    /// refused with invalid_client.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_MissingHeaderClientRegisteredForBindingWithoutCertificate_IsInvalidClient()
+    {
+        var context = CreateContext(
+            proofJwt: null,
+            clientRequiresDPoP: false,
+            securityProfile: ClientSecurityProfile.Fapi2,
+            tlsClientCertificateBoundAccessTokens: true);
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorCodes.InvalidClient, error?.Error);
+        Assert.Null(context.ProofKeyThumbprint);
+    }
+
+    /// <summary>
     /// The per-client dpop_bound_access_tokens flag mandates DPoP specifically: an mTLS
     /// certificate-bound token does NOT satisfy it, so a missing proof is still rejected.
     /// </summary>

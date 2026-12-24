@@ -39,7 +39,7 @@ public partial class DPoPUserInfoValidator(
         JsonWebToken accessToken,
         string rawAccessToken)
     {
-        var schemeDPoP = clientRequest is { AuthorizationHeader.Scheme: TokenTypes.DPoP };
+        var schemeDPoP = clientRequest.AuthorizationHeader.HasScheme(TokenTypes.DPoP);
 
         if (accessToken is not { Payload.Confirmation.JwkThumbprint: {} committed})
         {
