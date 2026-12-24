@@ -69,9 +69,22 @@ public partial class ClientJwtValidator(
     /// A task that returns a Result containing either a ValidJsonWebToken on success,
     /// or a JwtValidationError on failure.
     /// </returns>
-    public async Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAsync(
+    public Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAsync(
         string jwt,
         ValidationOptions options = ValidationOptions.Default)
+        => ValidateAsync(jwt, options, audienceIsTheCallers: static _ => false);
+
+    /// <inheritdoc />
+    public Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAssertionAsync(string jwt)
+        => ValidateAsync(
+            jwt,
+            ValidationOptions.Default | ValidationOptions.RequireExpirationTime,
+            audienceIsTheCallers: static client => client is { ClientAssertionAudiences: not null });
+
+    private async Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAsync(
+        string jwt,
+        ValidationOptions options,
+        Func<ClientInfo?, bool> audienceIsTheCallers)
     {
         var context = new ValidationContext(clientInfoProvider, clientJwksProvider);
 
@@ -80,7 +93,9 @@ public partial class ClientJwtValidator(
             new ValidationParameters
             {
                 Options = options,
-                ValidateAudience = ValidateAudience,
+                ValidateAudience = audiences => audienceIsTheCallers(context.ClientInfo)
+                    ? Task.FromResult(true)
+                    : ValidateAudience(audiences),
                 ValidateIssuer = context.ValidateIssuer,
                 ResolveIssuerSigningKeys = context.ResolveIssuerSigningKeys,
                 // RFC 9101 section 6.1: a request object may be JWE-encrypted to the server. Decrypt it with

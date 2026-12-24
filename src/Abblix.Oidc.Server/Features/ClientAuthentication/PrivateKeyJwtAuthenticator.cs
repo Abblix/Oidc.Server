@@ -36,7 +36,7 @@ public class PrivateKeyJwtAuthenticator(
     IIssuerProvider issuerProvider,
     IOptions<OidcOptions> options,
     TimeProvider timeProvider)
-    : JwtAssertionAuthenticatorBase(logger, replayCache, issuerProvider, options, timeProvider)
+    : JwtAssertionAuthenticatorBase(logger, replayCache, issuerProvider, options, timeProvider, serviceProvider)
 {
     /// <summary>
     /// Indicates the client authentication method supported by this authenticator.
@@ -58,14 +58,9 @@ public class PrivateKeyJwtAuthenticator(
     /// </returns>
     protected override async Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateJwtAsync(string jwt)
     {
-        using var scope = serviceProvider.CreateScope();
+        using var scope = Services.NotNull(nameof(Services)).CreateScope();
         var tokenValidator = scope.ServiceProvider.GetRequiredService<IClientJwtValidator>();
 
-        // Stated rather than left to the default, because the requirement is this grant's and not
-        // the validator's: RFC 7521 Section 5.2 requires the assertion to carry an "Expires At
-        // entity that limits the time window during which the assertion can be used", which
-        // RFC 7523 Section 3 item 4 spells as a MUST on exp.
-        return await tokenValidator.ValidateAsync(
-            jwt, ValidationOptions.Default | ValidationOptions.RequireExpirationTime);
+        return await tokenValidator.ValidateAssertionAsync(jwt);
     }
 }

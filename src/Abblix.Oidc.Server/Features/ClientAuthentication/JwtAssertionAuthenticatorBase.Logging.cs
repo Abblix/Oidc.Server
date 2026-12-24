@@ -87,17 +87,6 @@ partial class JwtAssertionAuthenticatorBase
     private partial void LogTimestampsOutsideTheClientsProfile(string ClientId, string Refusal);
 
     [LoggerMessage(
-        EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.AudienceIsNotTheIssuerAlone,
-        Level = LogLevel.Warning,
-        Message = "The client assertion for {ClientId} carries {@Audiences} where the profile governing it accepts "
-                  + "the issuer identifier {IssuerIdentifier} alone, or its ClientAssertionAudiences accepts "
-                  + "that identifier as a string and not in a list")]
-    private partial void LogAudienceIsNotTheIssuerAlone(
-        string ClientId,
-        string[] Audiences,
-        string IssuerIdentifier);
-
-    [LoggerMessage(
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.TimestampUnreadable,
         Level = LogLevel.Warning,
         Message = "The client assertion for {ClientId} carries a timestamp that cannot be read: {WhyUnreadable}")]

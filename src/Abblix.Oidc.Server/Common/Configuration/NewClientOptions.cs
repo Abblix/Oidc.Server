@@ -44,6 +44,8 @@ public record NewClientOptions
     /// (<see cref="ClientInfo.ClientAssertionAudiences"/>). Unset by default.
     /// </summary>
     /// <remarks>
+    /// RFC 7591 metadata has no member for it, so it is the host's to grant, never the client's to ask for. A set
+    /// without the issuer, or naming a value the enumeration does not define, is refused at startup.
     /// Applied on registration only: an RFC 7592 update keeps what the client has.
     /// </remarks>
     public ClientAssertionAudiences? ClientAssertionAudiences { get; set; }

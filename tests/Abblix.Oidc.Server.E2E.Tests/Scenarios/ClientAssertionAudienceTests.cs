@@ -22,6 +22,7 @@ using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Xunit;
 using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.Parameters;
 using RegistrationResponse = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Parameters;
@@ -39,6 +40,12 @@ public class ClientAssertionAudienceTests(TestFactory factory) : TestBase(factor
     private const string SecretClientId = "assertion-secret";
     private const string SharedSecret = "an-assertion-secret-long-enough-for-hs256";
 
+    private const ClientAssertionAudiences WithTokenEndpoint =
+        ClientAssertionAudiences.Issuer | ClientAssertionAudiences.TokenEndpoint;
+
+    private const ClientAssertionAudiences WithBackChannelEndpoint =
+        ClientAssertionAudiences.Issuer | ClientAssertionAudiences.BackChannelAuthenticationEndpoint;
+
     private static readonly RsaJsonWebKey ClientKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 
     /// <summary>The forms of the audience claim an assertion is sent with.</summary>
@@ -46,6 +53,7 @@ public class ClientAssertionAudienceTests(TestFactory factory) : TestBase(factor
     {
         Issuer,
         TokenEndpoint,
+        BackChannelAuthenticationEndpoint,
         IssuerInAnArray,
         IssuerBesideAnotherServer,
         IssuerBesideANumber,
@@ -63,6 +71,12 @@ public class ClientAssertionAudienceTests(TestFactory factory) : TestBase(factor
     [InlineData(ClientAssertionAudiences.Issuer, Audience.IssuerBesideAnotherServer, false)]
     [InlineData(ClientAssertionAudiences.Issuer, Audience.IssuerBesideANumber, false)]
     [InlineData(ClientAssertionAudiences.Issuer, Audience.AnotherServer, false)]
+    [InlineData(null, Audience.BackChannelAuthenticationEndpoint, false)]
+    [InlineData(WithTokenEndpoint, Audience.Issuer, true)]
+    [InlineData(WithTokenEndpoint, Audience.TokenEndpoint, true)]
+    [InlineData(WithTokenEndpoint, Audience.BackChannelAuthenticationEndpoint, false)]
+    [InlineData(WithBackChannelEndpoint, Audience.TokenEndpoint, false)]
+    [InlineData(WithBackChannelEndpoint, Audience.BackChannelAuthenticationEndpoint, true)]
     public async Task An_assertion_signed_by_a_private_key_is_held_to_the_audiences_of_its_client(
         ClientAssertionAudiences? audiences, Audience audience, bool accepted)
         => await AssertAuthenticationAsync(KeyClientId, audiences, audience, accepted);
@@ -75,13 +89,45 @@ public class ClientAssertionAudienceTests(TestFactory factory) : TestBase(factor
     [InlineData(ClientAssertionAudiences.Issuer, Audience.Issuer, true)]
     [InlineData(ClientAssertionAudiences.Issuer, Audience.TokenEndpoint, false)]
     [InlineData(ClientAssertionAudiences.Issuer, Audience.IssuerBesideAnotherServer, false)]
+    [InlineData(null, Audience.BackChannelAuthenticationEndpoint, false)]
+    [InlineData(WithTokenEndpoint, Audience.TokenEndpoint, true)]
+    [InlineData(WithBackChannelEndpoint, Audience.TokenEndpoint, false)]
+    [InlineData(WithBackChannelEndpoint, Audience.BackChannelAuthenticationEndpoint, true)]
     public async Task An_assertion_signed_by_a_shared_secret_is_held_to_the_audiences_of_its_client(
         ClientAssertionAudiences? audiences, Audience audience, bool accepted)
         => await AssertAuthenticationAsync(SecretClientId, audiences, audience, accepted);
 
+    // CIBA Core 1.0 section 7.1: the server accepts "its Issuer Identifier, Token Endpoint URL, or Backchannel
+    // Authentication Endpoint URL as values that identify it as an intended audience". The client is authenticated
+    // before the login hint is asked for.
+    [Theory]
+    [InlineData(Audience.Issuer)]
+    [InlineData(Audience.TokenEndpoint)]
+    [InlineData(Audience.BackChannelAuthenticationEndpoint)]
+    public async Task The_backchannel_endpoint_accepts_every_audience_a_client_is_granted(Audience audience)
+    {
+        await using var host = CreateHost(WithTokenEndpoint | WithBackChannelEndpoint);
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        using var response = await FormPostHelpers.PostFormAsync(
+            client, discovery.BackChannelAuthenticationEndpoint!, new Dictionary<string, string>
+            {
+                [BackChannelAuthenticationRequest.Parameters.Scope] = Scopes.OpenId,
+                [ClientRequest.Parameters.ClientId] = KeyClientId,
+                [ClientRequest.Parameters.ClientAssertionType] = ClientAssertionTypes.JwtBearer,
+                [ClientRequest.Parameters.ClientAssertion] =
+                    await SignAsync(host, KeyClientId, AudienceClaim(discovery, audience)),
+            });
+
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
+        Assert.Equal(ErrorCodes.InvalidRequest, body[ResponseParameters.Error]!.GetValue<string>());
+    }
+
     [Theory]
     [InlineData(null, true)]
     [InlineData(ClientAssertionAudiences.Issuer, false)]
+    [InlineData(WithTokenEndpoint, true)]
     public async Task A_registered_client_takes_the_audiences_set_for_new_clients(
         ClientAssertionAudiences? audiences, bool endpointAccepted)
     {
@@ -131,6 +177,18 @@ public class ClientAssertionAudienceTests(TestFactory factory) : TestBase(factor
         Assert.NotNull(pushed[AuthorizationRequest.Parameters.RequestUri]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_host_whose_set_lacks_the_issuer_does_not_start(bool forNewClients)
+    {
+        await using var host = forNewClients
+            ? CreateHost(options => options.NewClientOptions.ClientAssertionAudiences = ClientAssertionAudiences.TokenEndpoint)
+            : CreateHost(ClientAssertionAudiences.TokenEndpoint);
+
+        Assert.Throws<OptionsValidationException>(() => CreateClientFor(host));
+    }
+
     private async Task AssertAuthenticationAsync(
         string clientId, ClientAssertionAudiences? audiences, Audience audience, bool accepted)
     {
@@ -169,6 +227,7 @@ public class ClientAssertionAudienceTests(TestFactory factory) : TestBase(factor
         {
             Audience.Issuer => issuer,
             Audience.TokenEndpoint => discovery.TokenEndpoint.OriginalString,
+            Audience.BackChannelAuthenticationEndpoint => discovery.BackChannelAuthenticationEndpoint!.OriginalString,
             Audience.IssuerInAnArray => new JsonArray(issuer),
             Audience.IssuerBesideAnotherServer => new JsonArray(issuer, anotherServer),
             Audience.IssuerBesideANumber => new JsonArray(issuer, 5),
@@ -214,7 +273,8 @@ public class ClientAssertionAudienceTests(TestFactory factory) : TestBase(factor
                 TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
                 Jwks = ClientJwks(),
                 RedirectUris = [new Uri(TestConstants.RedirectUri)],
-                AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.ClientCredentials],
+                AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.ClientCredentials, GrantTypes.Ciba],
+                BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll,
                 ClientAssertionAudiences = audiences,
             },
             new ClientInfo(SecretClientId)
@@ -230,11 +290,12 @@ public class ClientAssertionAudienceTests(TestFactory factory) : TestBase(factor
         => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.PostConfigure(configure)));
 
+    // Reached on the issuer's own host, where a deployed server publishes its endpoints
     private static HttpClient CreateClientFor(WebApplicationFactory<Program> host)
         => host.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false,
-            BaseAddress = TestServerAddress.BaseAddress,
+            BaseAddress = new Uri(TestConstants.Issuer),
         });
 
     private static JsonWebKeySet ClientJwks() => new([ClientKey.Sanitize(includePrivateKeys: false)]);
