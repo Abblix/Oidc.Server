@@ -81,7 +81,11 @@ public partial class BackChannelAuthenticationTests
         await clients.UpdateClientAsync(registered with { SecurityProfile = profileAtCompletion });
         await CompleteWithSessionAsync(host, authRequestId, ClockOf(host).GetUtcNow());
 
-        Assert.Equal(delivered ? 1 : 0, deliveries.Received.Count);
+        var payload = Assert.Single(deliveries.Received).Payload;
+        if (delivered)
+            Assert.NotNull(payload[ResponseParameters.AccessToken]);
+        else
+            AssertRefused(payload, authRequestId, ErrorCodes.TransactionFailed);
         await AssertTheRequestIsGoneAsync(host, authRequestId);
     }
 
@@ -118,7 +122,11 @@ public partial class BackChannelAuthenticationTests
 
         await CompleteWithSessionAsync(host, authRequestId, now);
 
-        Assert.Equal(delivered ? 1 : 0, deliveries.Received.Count);
+        var payload = Assert.Single(deliveries.Received).Payload;
+        if (delivered)
+            Assert.NotNull(payload[ResponseParameters.AccessToken]);
+        else
+            AssertRefused(payload, authRequestId, ErrorCodes.TransactionFailed);
         await AssertTheRequestIsGoneAsync(host, authRequestId);
     }
 

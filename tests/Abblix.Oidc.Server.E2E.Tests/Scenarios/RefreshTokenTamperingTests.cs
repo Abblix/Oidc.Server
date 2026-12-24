@@ -10,10 +10,13 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.Model;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Xunit;
 using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
 
@@ -33,8 +36,8 @@ public class RefreshTokenTamperingTests(TestFactory factory) : TestBase(factory)
 {
     /// <summary>
     /// alg-stripping: rewrite the header 'alg' to 'none' and drop the signature.
-    /// The library validates it through IAuthServiceJwtValidator with ValidationOptions.Default,
-    /// which carries RequireValidSignedTokens, so the downgraded token is rejected at the JWT
+    /// The library validates it through IAuthServiceJwtValidator with options that carry
+    /// RequireValidSignedTokens, so the downgraded token is rejected at the JWT
     /// gate and the grant fails with invalid_grant.
     /// </summary>
     [Fact]
@@ -99,6 +102,51 @@ public class RefreshTokenTamperingTests(TestFactory factory) : TestBase(factory)
     }
 
     /// <summary>
+    /// A refresh token of a grant for a resource, whose audience names the resource rather than this server, is still
+    /// renewed only under this server's issuer: its readers leave out the audience check and no other.
+    /// </summary>
+    [Theory]
+    [InlineData(false, HttpStatusCode.OK)]
+    [InlineData(true, HttpStatusCode.BadRequest)]
+    public async Task ARefreshTokenOfAResourceGrant_IsRenewedOnlyUnderThisIssuer(
+        bool anotherIssuer, HttpStatusCode expected)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var tokens = await ObtainResourceGrantTokensAsync(client, discovery);
+        var refreshToken = tokens[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
+        var audience = DecodeJwtPayload(refreshToken)[JwtClaimTypes.Audience];
+        Assert.Equal(
+            TestConstants.ApiResource,
+            (audience as JsonArray)?.Single()?.GetValue<string>() ?? audience?.GetValue<string>());
+
+        var resigned = await ResignAsync(refreshToken, payload =>
+        {
+            if (anotherIssuer)
+                payload[IanaClaimTypes.Iss] = "https://another.example.com";
+        });
+        using var response = await RefreshAsync(client, discovery, resigned);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    private async Task<string> ResignAsync(string jwt, Action<JsonObject> edit)
+    {
+        var parts = jwt.Split('.');
+        var header = JsonNode.Parse(Encoding.UTF8.GetString(Base64UrlDecode(parts[0])))!.AsObject();
+        var payload = JsonNode.Parse(Encoding.UTF8.GetString(Base64UrlDecode(parts[1])))!.AsObject();
+        edit(payload);
+
+        var key = Factory.Services.GetRequiredService<IOptions<OidcOptions>>().Value.SigningKeys.First();
+        var token = new JsonWebToken
+        {
+            Header = new JsonWebTokenHeader(header),
+            Payload = new JsonWebTokenPayload(payload),
+        };
+        return await Factory.Services.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(token, key);
+    }
+
+    /// <summary>
     /// Obtains a genuine refresh token (confidential client, auth-code flow with <c>offline_access</c>)
     /// via the shared helper, returning it together with the client and discovery document used to get it.
     /// </summary>
@@ -111,16 +159,20 @@ public class RefreshTokenTamperingTests(TestFactory factory) : TestBase(factory)
         return (client, discovery, refreshToken);
     }
 
-    private static async Task AssertRefreshRejectedAsync(
+    private static Task<HttpResponseMessage> RefreshAsync(
         HttpClient client, DiscoveryDocument discovery, string refreshToken)
-    {
-        var response = await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
+        => FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
             [TokenRequest.Parameters.RefreshToken] = refreshToken,
             [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
+
+    private static async Task AssertRefreshRejectedAsync(
+        HttpClient client, DiscoveryDocument discovery, string refreshToken)
+    {
+        using var response = await RefreshAsync(client, discovery, refreshToken);
 
         var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

@@ -234,6 +234,10 @@ public record ClientRegistrationSuccessResponse(
     [JsonPropertyName(ResponseParameters.DpopBoundAccessTokens)]
     public bool? DpopBoundAccessTokens { get; init; }
 
+    /// <summary>The offline access the client receives.</summary>
+    [JsonPropertyName(ResponseParameters.OfflineAccessAllowed)]
+    public bool? OfflineAccessAllowed { get; init; }
+
     /// <summary>
     /// Whether PAR is the only way this client may start an authorization flow per RFC 9126 §6.
     /// Echoes <c>ClientInfo.RequirePushedAuthorizationRequests</c>.
@@ -311,6 +315,7 @@ public record ClientRegistrationSuccessResponse(
         public const string TlsClientAuthSanIp = "tls_client_auth_san_ip";
         public const string TlsClientAuthSanEmail = "tls_client_auth_san_email";
         public const string DpopBoundAccessTokens = "dpop_bound_access_tokens";
+        public const string OfflineAccessAllowed = "offline_access_allowed";
         public const string RequirePushedAuthorizationRequests = "require_pushed_authorization_requests";
         public const string RequireSignedRequestObject = "require_signed_request_object";
         public const string TlsClientCertificateBoundAccessTokens = "tls_client_certificate_bound_access_tokens";

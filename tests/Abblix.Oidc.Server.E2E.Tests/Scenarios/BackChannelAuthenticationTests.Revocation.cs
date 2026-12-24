@@ -95,9 +95,10 @@ public partial class BackChannelAuthenticationTests
     }
 
     // The push error payload of CIBA Core 1.0 section 12, and no token beside it.
-    private static void AssertRefused(JsonObject payload, string authenticationRequestId)
+    private static void AssertRefused(
+        JsonObject payload, string authenticationRequestId, string error = ErrorCodes.AccessDenied)
     {
-        Assert.Equal(ErrorCodes.AccessDenied, payload[BackChannelPushErrorNotificationRequest.Parameters.Error]!.GetValue<string>());
+        Assert.Equal(error, payload[BackChannelPushErrorNotificationRequest.Parameters.Error]!.GetValue<string>());
         Assert.Equal(authenticationRequestId, payload[BackChannelPushErrorNotificationRequest.Parameters.AuthReqId]!.GetValue<string>());
         Assert.False(payload.ContainsKey(BackChannelPushNotificationRequest.Parameters.AccessToken));
     }

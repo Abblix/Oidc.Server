@@ -295,6 +295,11 @@ public record ReadClientSuccessfulResponse
     [JsonPropertyName(Parameters.TlsClientCertificateBoundAccessTokens)]
     public bool? TlsClientCertificateBoundAccessTokens { get; init; }
 
+    /// <summary>The offline access the client receives.</summary>
+    [JsonPropertyOrder(34)]
+    [JsonPropertyName(ClientRegistrationRequest.Parameters.OfflineAccessAllowed)]
+    public bool? OfflineAccessAllowed { get; init; }
+
     /// <summary>
     /// Wire-level member names of the client read response (RFC 7592 §3, RFC 7591 §2/§3.2.1,
     /// and OpenID Connect Dynamic Client Registration).

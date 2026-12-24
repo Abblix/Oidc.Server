@@ -7,7 +7,10 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
+using RequestedClaimDetails = Abblix.Oidc.Server.Model.RequestedClaimDetails;
+using RequestedClaims = Abblix.Oidc.Server.Model.RequestedClaims;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -157,6 +160,7 @@ public partial class AuthenticationCompletionHandlerTests
             ClientNotificationEndpoint = _notificationEndpoint,
             ClientNotificationToken = NotificationToken,
         };
+        StoredRecordIs(request);
 
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -345,6 +349,7 @@ public partial class AuthenticationCompletionHandlerTests
             ClientNotificationEndpoint = _notificationEndpoint,
             ClientNotificationToken = NotificationToken,
         };
+        StoredRecordIs(request);
 
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -384,6 +389,7 @@ public partial class AuthenticationCompletionHandlerTests
             ClientNotificationEndpoint = _notificationEndpoint,
             ClientNotificationToken = NotificationToken,
         };
+        StoredRecordIs(request);
 
         var clientInfo = new ClientInfo(ClientId)
         {
@@ -392,10 +398,10 @@ public partial class AuthenticationCompletionHandlerTests
 
         var jwt = new Jwt.JsonWebToken();
         var tokenIssued = new TokenIssued(
-            new EncodedJsonWebToken(jwt, "access_token_jwt"),
+            new EncodedJsonWebToken(jwt, EncodedAccessToken),
             TokenTypes.Bearer,
             TimeSpan.FromHours(1),
-            new Uri("urn:ietf:params:oauth:token-type:access_token"));
+            TokenTypeIdentifiers.AccessToken);
 
         _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
             .ReturnsAsync(Result<TokenIssued, OidcError>.Success(tokenIssued));
@@ -437,7 +443,7 @@ public partial class AuthenticationCompletionHandlerTests
                 new EncodedJsonWebToken(new Jwt.JsonWebToken(), EncodedAccessToken),
                 TokenTypes.Bearer,
                 TimeSpan.FromHours(1),
-                new Uri(TokenExchangeTokenTypes.AccessToken)));
+                TokenTypeIdentifiers.AccessToken));
         _notificationService.Setup(s => s.SendAsync(
                 _notificationEndpoint,
                 NotificationToken,
@@ -810,7 +816,7 @@ public partial class AuthenticationCompletionHandlerTests
                 new EncodedJsonWebToken(new Jwt.JsonWebToken(), EncodedAccessToken),
                 TokenTypes.Bearer,
                 TimeSpan.FromHours(1),
-                new Uri(TokenExchangeTokenTypes.AccessToken)));
+                TokenTypeIdentifiers.AccessToken));
         _notificationService
             .Setup(s => s.SendAsync(
                 It.IsAny<Uri>(),
@@ -906,6 +912,345 @@ public partial class AuthenticationCompletionHandlerTests
         Assert.Equal(BackChannelAuthenticationStatus.Authenticated, request.Status);
     }
 
+    /// <summary>
+    /// An end user who authenticated at a level the request's essential <c>acr</c> does not accept is
+    /// refused, and one who authenticated at an accepted level completes.
+    /// </summary>
+    /// <remarks>
+    /// OpenID Connect Core 1.0 Section 5.5.1.1 treats an essential <c>acr</c> that cannot be met as a
+    /// failed authentication attempt. The level exists only once the host completes with the session the
+    /// end user produced, so this is the first moment it can be judged. The accepted row is the control:
+    /// both rows differ only in the session's level.
+    /// </remarks>
+    [Theory]
+    [InlineData(StrongLevel, BackChannelAuthenticationStatus.Authenticated)]
+    [InlineData(WeakLevel, BackChannelAuthenticationStatus.Denied)]
+    [InlineData(null, BackChannelAuthenticationStatus.Denied)]
+    public async Task CompleteAuthenticationAsync_JudgesTheLevelAgainstAnEssentialAcr(
+        string? authenticatedLevel,
+        BackChannelAuthenticationStatus expected)
+    {
+        var request = CreateRequestRequiring(StrongLevel, authenticatedLevel);
+        StoredRecordIs(request);
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn))
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, request, PollClient(), _expiresIn);
+
+        Assert.Equal(expected, request.Status);
+    }
+
+    /// <summary>
+    /// A host that answers with a record of its own - the grant's context built afresh and nothing else
+    /// carried over - does not erase the level the request required.
+    /// </summary>
+    /// <remarks>
+    /// The contract tells a host to replace the context when the end user approved part of the request, and
+    /// a context built with a constructor carries no <c>claims</c> at all. The requirement is read from the
+    /// STORED record, so what the host hands back cannot move it.
+    /// </remarks>
+    [Fact]
+    public async Task CompleteAuthenticationAsync_WhenTheHostRebuildsTheRecord_StillJudgesTheRequiredLevel()
+    {
+        var stored = CreateRequestRequiring(StrongLevel, null);
+        stored.RequiredAuthContextClassRefs = [StrongLevel];
+        StoredRecordIs(stored);
+
+        var answered = stored with
+        {
+            AuthorizedGrant = new AuthorizedGrant(
+                new AuthSession(UserId, "session_1", DateTimeOffset.UnixEpoch, "test") { AuthContextClassRef = WeakLevel },
+                new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
+            RequiredAuthContextClassRefs = null,
+        };
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, answered, _expiresIn))
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PollClient(), _expiresIn);
+
+        Assert.Equal(BackChannelAuthenticationStatus.Denied, answered.Status);
+    }
+
+    /// <summary>
+    /// The levels recorded when the request arrived decide, when the stored grant no longer carries the
+    /// requirement in its <c>claims</c>.
+    /// </summary>
+    [Fact]
+    public async Task CompleteAuthenticationAsync_JudgesTheRecordedLevelWhenTheGrantCarriesNone()
+    {
+        var request = new BackChannelAuthenticationRequest(
+            new AuthorizedGrant(
+                new AuthSession(UserId, "session_1", DateTimeOffset.UnixEpoch, "test") { AuthContextClassRef = WeakLevel },
+                new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
+            DateTimeOffset.UnixEpoch.AddHours(1))
+        {
+            ClientNotificationToken = NotificationToken,
+            RequiredAuthContextClassRefs = [StrongLevel],
+        };
+        StoredRecordIs(request);
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn))
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, request, PollClient(), _expiresIn);
+
+        Assert.Equal(BackChannelAuthenticationStatus.Denied, request.Status);
+    }
+
+    /// <summary>
+    /// What the request recorded when it arrived - whom it named, the authorization_details it asked for and
+    /// the levels it required - is taken from the stored record, both to judge the answer and onto the record
+    /// completion writes back, whatever the host's copy carries.
+    /// </summary>
+    /// <remarks>
+    /// A host answers with a record of its own, and one it builds with a constructor carries none of the
+    /// three. Judged against that copy, every check would pass for want of anything to compare; written back
+    /// as it is, the record the token endpoint later reads would have lost them too, and the check made there
+    /// for a host writing storage directly would compare against nothing.
+    /// </remarks>
+    [Fact]
+    public async Task CompleteAuthenticationAsync_WritesBackWhatTheStoredRequestRecorded()
+    {
+        var stored = StoredRequestRecordingEverything();
+        StoredRecordIs(stored);
+
+        var answered = HostCopyCarryingNothing(stored, UserId, StrongLevel);
+        BackChannelAuthenticationRequest? written = null;
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, It.IsAny<BackChannelAuthenticationRequest>(), _expiresIn))
+            .Callback((string _, BackChannelAuthenticationRequest record, TimeSpan _) => written = record)
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PollClient(), _expiresIn);
+
+        Assert.NotNull(written);
+        Assert.Equal(BackChannelAuthenticationStatus.Authenticated, written.Status);
+        Assert.Equal(stored.RequestedSubjects, written.RequestedSubjects);
+        Assert.Equal(stored.RequiredAuthContextClassRefs, written.RequiredAuthContextClassRefs);
+        Assert.Equal(stored.RequestedAuthorizationDetails!.ToJsonString(), written.RequestedAuthorizationDetails!.ToJsonString());
+    }
+
+    /// <summary>
+    /// Each of the three is judged from the stored record when the host's copy carries none of them: an
+    /// answer from somebody else, at another level, or carrying authorization_details nobody asked for.
+    /// </summary>
+    [Theory]
+    [InlineData("somebody-else", StrongLevel, false)]
+    [InlineData(UserId, WeakLevel, false)]
+    [InlineData(UserId, StrongLevel, true)]
+    public async Task CompleteAuthenticationAsync_JudgesWhatTheStoredRequestRecorded(
+        string answeredBy, string level, bool widened)
+    {
+        var stored = StoredRequestRecordingEverything();
+        StoredRecordIs(stored);
+
+        var answered = HostCopyCarryingNothing(stored, answeredBy, level);
+        if (widened)
+        {
+            answered = answered with
+            {
+                AuthorizedGrant = answered.AuthorizedGrant with
+                {
+                    Context = answered.AuthorizedGrant.Context with { AuthorizationDetails = Details(["account_information"]) },
+                },
+            };
+        }
+
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, answered, _expiresIn))
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PollClient(), _expiresIn);
+
+        Assert.Equal(BackChannelAuthenticationStatus.Denied, answered.Status);
+    }
+
+    /// <summary>
+    /// A request stored before the levels were recorded has them read from its grant at completion, and
+    /// the record written back carries them, so the token endpoint no longer depends on the grant the host
+    /// handed in.
+    /// </summary>
+    [Fact]
+    public async Task CompleteAuthenticationAsync_RecordsTheLevelsOfARequestStoredWithoutThem()
+    {
+        var stored = CreateRequestRequiring(StrongLevel, null);
+        StoredRecordIs(stored);
+
+        var answered = HostCopyCarryingNothing(stored, UserId, StrongLevel);
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, answered, _expiresIn))
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PollClient(), _expiresIn);
+
+        Assert.Equal(BackChannelAuthenticationStatus.Authenticated, answered.Status);
+        Assert.Equal([StrongLevel], Assert.IsType<string[]>(answered.RequiredAuthContextClassRefs));
+    }
+
+    /// <summary>
+    /// A ping is sent to the endpoint, with the token, the stored request recorded - not to whatever the
+    /// host's copy carries, including nothing at all.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("https://elsewhere.example.com/notify", "another-token")]
+    public async Task CompleteAuthenticationAsync_PingsWhereTheStoredRequestSaid(string? hostEndpoint, string? hostToken)
+    {
+        var stored = CreateRequestRequiring(StrongLevel, null);
+        stored.ClientNotificationEndpoint = _notificationEndpoint;
+        StoredRecordIs(stored);
+
+        var answered = HostCopyCarryingNothing(stored, UserId, StrongLevel);
+        answered.ClientNotificationEndpoint = hostEndpoint is null ? null : new Uri(hostEndpoint);
+        answered.ClientNotificationToken = hostToken;
+
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, answered, _expiresIn))
+            .Returns(Task.CompletedTask);
+        _notificationService
+            .Setup(s => s.SendAsync(
+                It.IsAny<Uri>(),
+                It.IsAny<string>(),
+                It.IsAny<IBackChannelNotificationRequest>(),
+                It.IsAny<string>()))
+            .ReturnsAsync(true);
+
+        await CreatePingModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PingClient(), _expiresIn);
+
+        Assert.Equal(BackChannelAuthenticationStatus.Authenticated, answered.Status);
+        _notificationService.Verify(
+            s => s.SendAsync(
+                _notificationEndpoint,
+                NotificationToken,
+                It.IsAny<IBackChannelNotificationRequest>(),
+                BackchannelTokenDeliveryModes.Ping),
+            Times.Once);
+    }
+
+    /// <summary>
+    /// A grant the host wrote for another client than the one the request came from is refused: tokens are
+    /// minted for the client named on the grant, and that has to be the one that asked. The denial written
+    /// back is the stored record's, so the client that asked reads access_denied when it polls.
+    /// </summary>
+    [Fact]
+    public async Task CompleteAuthenticationAsync_WhenTheGrantNamesAnotherClient_Denies()
+    {
+        var stored = CreateRequestRequiring(StrongLevel, null);
+        StoredRecordIs(stored);
+
+        var answered = stored with
+        {
+            AuthorizedGrant = new AuthorizedGrant(
+                new AuthSession(UserId, "session_1", DateTimeOffset.UnixEpoch, "test") { AuthContextClassRef = StrongLevel },
+                stored.AuthorizedGrant.Context with { ClientId = "another-client" }),
+        };
+        BackChannelAuthenticationRequest? written = null;
+        _storage
+            .Setup(s => s.UpdateAsync(AuthReqId, It.IsAny<BackChannelAuthenticationRequest>(), _expiresIn))
+            .Callback((string _, BackChannelAuthenticationRequest record, TimeSpan _) => written = record)
+            .Returns(Task.CompletedTask);
+
+        await CreatePollModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, answered, PollClient(), _expiresIn);
+
+        Assert.NotNull(written);
+        Assert.Equal(BackChannelAuthenticationStatus.Denied, written.Status);
+        Assert.Equal(ClientId, written.AuthorizedGrant.Context.ClientId);
+    }
+
+    private static BackChannelAuthenticationRequest StoredRequestRecordingEverything()
+    {
+        var stored = CreateRequestRequiring(StrongLevel, null);
+        stored.RequestedSubjects = [UserId];
+        stored.RequestedAuthorizationDetails = Details(["payment_initiation"]);
+        stored.RequiredAuthContextClassRefs = [StrongLevel];
+        return stored;
+    }
+
+    /// <summary>
+    /// The record a host builds for itself: a fresh context, and nothing the request recorded carried over.
+    /// </summary>
+    private static BackChannelAuthenticationRequest HostCopyCarryingNothing(
+        BackChannelAuthenticationRequest stored, string answeredBy, string level) =>
+        new(
+            new AuthorizedGrant(
+                new AuthSession(answeredBy, "session_1", DateTimeOffset.UnixEpoch, "test") { AuthContextClassRef = level },
+                new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
+            stored.ExpiresAt)
+        {
+            ClientNotificationToken = NotificationToken,
+        };
+
+    private void StoredRecordIs(BackChannelAuthenticationRequest stored)
+        => _storage.Setup(s => s.TryGetAsync(It.IsAny<string>())).ReturnsAsync(stored);
+
+    // Minting and delivery would both succeed, so only the refusal can keep the tokens from the client.
+    [Fact]
+    public async Task CompleteAuthenticationAsync_PushMode_WhenTheEssentialAcrIsUnmet_RemovesTheRequest()
+    {
+        var request = CreateRequestRequiring(StrongLevel, WeakLevel);
+        request.ClientNotificationEndpoint = _notificationEndpoint;
+        StoredRecordIs(request);
+
+        _tokenRequestProcessor.Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
+            .ReturnsAsync((Result<TokenIssued, OidcError>)new TokenIssued(
+                new EncodedJsonWebToken(new Jwt.JsonWebToken(), EncodedAccessToken),
+                TokenTypes.Bearer,
+                TimeSpan.FromHours(1),
+                TokenTypeIdentifiers.AccessToken));
+        _notificationService.Setup(s => s.SendAsync(
+                _notificationEndpoint,
+                NotificationToken,
+                It.IsAny<IBackChannelNotificationRequest>(),
+                BackchannelTokenDeliveryModes.Push))
+            .ReturnsAsync(true);
+        _storage.Setup(s => s.UpdateAsync(AuthReqId, request, _expiresIn)).Returns(Task.CompletedTask);
+        _storage
+            .Setup(s => s.TryRemoveAsync(AuthReqId))
+            .ReturnsAsync(request);
+
+        await CreatePushModeHandler().CompleteAuthenticationAsync(
+            AuthReqId, request, PushClient(), _expiresIn);
+
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _tokenRequestProcessor.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Never);
+        VerifyPushErrorSent(ErrorCodes.AccessDenied);
+    }
+
+    private const string EncodedAccessToken = "access_token_jwt";
+    private const string StrongLevel = "urn:example:acr:strong";
+    private const string WeakLevel = "urn:example:acr:weak";
+
+    private static BackChannelAuthenticationRequest CreateRequestRequiring(string required, string? authenticated) =>
+        new(
+            new AuthorizedGrant(
+                new AuthSession(UserId, "session_1", DateTimeOffset.UnixEpoch, "test")
+                {
+                    AuthContextClassRef = authenticated,
+                },
+                new AuthorizationContext(ClientId, [Scopes.OpenId], EssentialAcr(required))),
+            DateTimeOffset.UnixEpoch.AddHours(1))
+        {
+            ClientNotificationToken = NotificationToken,
+        };
+
+    private static RequestedClaims EssentialAcr(string level) => new()
+    {
+        IdToken = new()
+        {
+            [IanaClaimTypes.Acr] = new RequestedClaimDetails { Essential = true, Values = [level] },
+        },
+    };
+
     private static ClientInfo PollClient() => new(ClientId)
     {
         BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Poll,
@@ -982,9 +1327,6 @@ public partial class AuthenticationCompletionHandlerTests
             Times.Never);
     }
 
-    private void StoredRecordIs(BackChannelAuthenticationRequest stored)
-        => _storage.Setup(s => s.TryGetAsync(It.IsAny<string>())).ReturnsAsync(stored);
-
     private static ClientInfo PingClient() => new(ClientId)
     {
         BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Ping,
@@ -997,8 +1339,16 @@ public partial class AuthenticationCompletionHandlerTests
         BackChannelClientNotificationEndpoint = new Uri("https://client.example.com/ciba/notify"),
     };
 
-    private static BackChannelAuthenticationRequest CreateRequest(string authenticated, string? requested) =>
-        new(
+    /// <summary>
+    /// A request naming <paramref name="requested"/> and answered by <paramref name="authenticated"/>, stored
+    /// as the pending record it answers: the SAME instance, which is what a host answering with a copy of the
+    /// stored request amounts to for every field completion reads. What a host's copy that differs from the
+    /// stored record does is driven by the tests building the two apart; a test needing another stored
+    /// record arranges its own afterwards.
+    /// </summary>
+    private BackChannelAuthenticationRequest CreateRequest(string authenticated, string? requested)
+    {
+        var request = new BackChannelAuthenticationRequest(
             new AuthorizedGrant(
                 new AuthSession(authenticated, "session_1", DateTimeOffset.UnixEpoch, "test"),
                 new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
@@ -1008,16 +1358,22 @@ public partial class AuthenticationCompletionHandlerTests
             ClientNotificationToken = NotificationToken,
         };
 
+        StoredRecordIs(request);
+        return request;
+    }
+
     /// <summary>
     /// A request whose client asked for <paramref name="requestedTypes"/> and whose host completed it with
     /// <paramref name="grantedTypes"/> on the grant, which is how a device interaction expresses what the
-    /// end user actually approved.
+    /// end user actually approved. Stored as the pending record it answers, as <see cref="CreateRequest"/>
+    /// is.
     /// </summary>
-    private static BackChannelAuthenticationRequest CreateRequestWithAuthorizationDetails(
+    private BackChannelAuthenticationRequest CreateRequestWithAuthorizationDetails(
         string[] requestedTypes,
         string[] grantedTypes,
         bool deliverable = false)
-        => new(
+    {
+        var request = new BackChannelAuthenticationRequest(
             new AuthorizedGrant(
                 new AuthSession(UserId, "session_1", DateTimeOffset.UnixEpoch, "test"),
                 new AuthorizationContext(ClientId, [Scopes.OpenId], null)
@@ -1036,6 +1392,10 @@ public partial class AuthenticationCompletionHandlerTests
                 ? new Uri("https://client.example.com/ciba/notify")
                 : null,
         };
+
+        StoredRecordIs(request);
+        return request;
+    }
 
     private static JsonArray Details(string[] types)
     {
@@ -1163,7 +1523,7 @@ public partial class AuthenticationCompletionHandlerTests
                 new EncodedJsonWebToken(new Jwt.JsonWebToken(), EncodedAccessToken),
                 TokenTypes.Bearer,
                 TimeSpan.FromHours(1),
-                new Uri(TokenExchangeTokenTypes.AccessToken)));
+                TokenTypeIdentifiers.AccessToken));
 
         var policy = StubAuthorizationDetailsPolicy.Accepting;
 
@@ -1430,7 +1790,7 @@ public partial class AuthenticationCompletionHandlerTests
                     new EncodedJsonWebToken(new Jwt.JsonWebToken(), EncodedAccessToken),
                     TokenTypes.Bearer,
                     TimeSpan.FromHours(1),
-                    new Uri(TokenExchangeTokenTypes.AccessToken))));
+                    TokenTypeIdentifiers.AccessToken)));
 
         _notificationService
             .Setup(s => s.SendAsync(

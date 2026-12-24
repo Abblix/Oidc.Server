@@ -186,13 +186,14 @@ public class SecurityProfileTests
         Assert.True(result.Failed);
     }
 
-    /// <summary>
-    /// The delivery mode is judged where the client may use it: without the CIBA grant it cannot start a request.
-    /// </summary>
+    // The client passes every FAPI rule but the delivery mode
     [Theory]
-    [InlineData(GrantTypes.Ciba, false)]
-    [InlineData(GrantTypes.AuthorizationCode, true)]
-    public void OptionsValidator_Fapi2ClientInPushMode_IsJudgedByItsGrant(string grantType, bool succeeds)
+    [InlineData(ClientSecurityProfile.Fapi2, GrantTypes.Ciba, BackchannelTokenDeliveryModes.Push, false)]
+    [InlineData(ClientSecurityProfile.Fapi2, GrantTypes.Ciba, BackchannelTokenDeliveryModes.Ping, true)]
+    [InlineData(ClientSecurityProfile.Fapi2, GrantTypes.AuthorizationCode, BackchannelTokenDeliveryModes.Push, false)]
+    [InlineData(null, GrantTypes.Ciba, BackchannelTokenDeliveryModes.Push, true)]
+    public void OptionsValidator_FapiClientInThePushMode_Refuses(
+        ClientSecurityProfile? profile, string grantType, string deliveryMode, bool succeeds)
     {
         var options = new OidcOptions
         {
@@ -200,11 +201,11 @@ public class SecurityProfileTests
             [
                 new ClientInfo(TestConstants.DefaultClientId)
                 {
-                    SecurityProfile = ClientSecurityProfile.Fapi2,
+                    SecurityProfile = profile,
                     AllowedResponseTypes = [[ResponseTypes.Code]],
                     AllowedGrantTypes = [grantType],
                     TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
-                    BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push,
+                    BackChannelTokenDeliveryMode = deliveryMode,
                 },
             ],
         };

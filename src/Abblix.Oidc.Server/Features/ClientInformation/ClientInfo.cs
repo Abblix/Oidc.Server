@@ -40,7 +40,14 @@ public record ClientInfo(string ClientId)
     /// this library has never heard of still carries a credential. Enumerating the known methods here would
     /// classify every host-added one as public.
     /// </remarks>
-    public ClientType ClientType => TokenEndpointAuthMethod switch
+    public ClientType ClientType => ClientTypeOf(TokenEndpointAuthMethod);
+
+    /// <summary>
+    /// The type of a client authenticating at the token endpoint with <paramref name="tokenEndpointAuthMethod"/>, as
+    /// <see cref="ClientType"/> derives it.
+    /// </summary>
+    /// <param name="tokenEndpointAuthMethod">The client's token endpoint authentication method.</param>
+    internal static ClientType ClientTypeOf(string tokenEndpointAuthMethod) => tokenEndpointAuthMethod switch
     {
         ClientAuthenticationMethods.None => ClientType.Public,
         _ => ClientType.Confidential,
@@ -373,7 +380,8 @@ public record ClientInfo(string ClientId)
     /// <c>true</c>, access tokens issued to this client are certificate-bound whenever the token
     /// request arrives over mutual TLS - independently of the client authentication method, which
     /// is what distinguishes this flag from the implicit binding the mTLS authentication methods
-    /// already get.
+    /// already get. A public client's refresh token is then bound to the same certificate, which every refresh
+    /// presents (section 4).
     /// </summary>
     public bool TlsClientCertificateBoundAccessTokens { get; set; } = false;
 
@@ -440,6 +448,12 @@ public record ClientInfo(string ClientId)
     /// representing the client's sector.
     /// </summary>
     public string? SectorIdentifier { get; set; }
+
+    /// <summary>
+    /// The sector identifier URI the client registered (OpenID Connect Core 1.0 section 8.1), kept so the
+    /// registration responses return it; <see cref="SectorIdentifier"/> is the host derived from it.
+    /// </summary>
+    public Uri? SectorIdentifierUri { get; set; }
 
     /// <summary>
     /// Indicates whether the login hint token should be parsed and validated as a JSON Web Token (JWT).

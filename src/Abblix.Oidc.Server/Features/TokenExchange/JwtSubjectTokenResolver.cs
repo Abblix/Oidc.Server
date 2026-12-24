@@ -41,16 +41,13 @@ public sealed class JwtSubjectTokenResolver(
     IClientInfoProvider clientInfoProvider) : ISubjectTokenResolver
 {
     /// <summary>
-    /// An RFC 8693 subject_token was minted for a client or, under RFC 8707, for a resource server
-    /// -- never for this AS as its audience. Enforcing the default "aud must be a registered client"
-    /// rule would wrongly reject a resource-scoped access token presented for exchange. The token's
-    /// binding to the requesting client is enforced separately by the confused-deputy guard in
-    /// <see cref="Endpoints.Token.Grants.TokenExchangeGrantHandler"/>, so here we validate signature,
-    /// issuer and lifetime but deliberately drop the audience constraint. RFC 9068 section 2.2 and OpenID Connect
-    /// Core section 2 require <c>exp</c> of an access token and an ID token.
+    /// The audience may name a client or a resource server (RFC 8707), not this server;
+    /// <see cref="Endpoints.Token.Grants.TokenExchangeGrantHandler"/> checks the token's binding to the requesting
+    /// client. RFC 9068 section 2.2 and OpenID Connect Core section 2 require <c>exp</c> of an access token and an
+    /// ID token.
     /// </summary>
     private const ValidationOptions SubjectTokenValidation =
-        (ValidationOptions.Default & ~ValidationOptions.RequireValidAudience) | ValidationOptions.RequireExpirationTime;
+        ServiceTokenValidation.AnyAudience | ValidationOptions.RequireExpirationTime;
 
     /// <inheritdoc/>
     public async Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(

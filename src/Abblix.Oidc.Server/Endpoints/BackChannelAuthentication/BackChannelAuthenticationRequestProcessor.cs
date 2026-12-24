@@ -63,6 +63,11 @@ public class BackChannelAuthenticationRequestProcessor(
 	{
 		request.ClientInfo.CheckClientLicense();
 
+		// Read before the host's handler holds the request, which it may edit. Qualifiers no level satisfies are refused
+		// on arrival and record nothing here.
+		var requiredLevels = request.Model.Claims.RequiredAuthContextClassRefs()
+			.Match<string[]?>(levels => levels, _ => null);
+
 		var authResult = await userDeviceAuthenticationHandler.InitiateAuthenticationAsync(request);
 		if (authResult.TryGetFailure(out var error))
 		{
@@ -141,6 +146,10 @@ public class BackChannelAuthenticationRequestProcessor(
 			// asked for. Recorded even when the check above already passed: a host may replace the session
 			// on the stored request before completing it, which is the shape the interface documents.
 			RequestedSubjects = namedSubjects,
+
+			// What completion judges the end user's level against. The grant carries the same claims, and the host
+			// replaces the grant's context when the end user approves part of the request.
+			RequiredAuthContextClassRefs = requiredLevels,
 
 			// The post-validation array, beside the copy on the grant. The grant's copy is what will be
 			// issued and the host replaces it when the end user approves part of the request; this one is

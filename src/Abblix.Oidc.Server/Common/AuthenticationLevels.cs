@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Common;
@@ -22,4 +23,14 @@ internal static class AuthenticationLevels
     /// </summary>
     public static bool Accept(IReadOnlyCollection<string> accepted, string? level)
         => accepted.Count == 0 || (level.HasValue() && accepted.Contains(level, StringComparer.Ordinal));
+
+    /// <summary>
+    /// Whether an authentication at <paramref name="level"/> meets the levels a decoupled request required: the ones
+    /// <paramref name="recorded"/> when it arrived, or, for a request stored before they were recorded, the ones its
+    /// grant's <paramref name="claims"/> require.
+    /// </summary>
+    public static bool Accept(string[]? recorded, RequestedClaims? claims, string? level)
+        => recorded is { } levels
+            ? Accept(levels, level)
+            : claims.AcceptsAuthenticationLevel(level);
 }

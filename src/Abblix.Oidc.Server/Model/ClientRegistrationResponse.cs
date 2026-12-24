@@ -248,6 +248,10 @@ public record ClientRegistrationResponse
     [JsonPropertyName(Parameters.DpopBoundAccessTokens)]
     public bool? DpopBoundAccessTokens { get; init; }
 
+    /// <summary>The offline access the client receives.</summary>
+    [JsonPropertyName(ClientRegistrationRequest.Parameters.OfflineAccessAllowed)]
+    public bool? OfflineAccessAllowed { get; init; }
+
     /// <summary>
     /// Whether PAR is the only way this client may start an authorization flow per RFC 9126 §6.
     /// Echoes <c>ClientInfo.RequirePushedAuthorizationRequests</c>.
