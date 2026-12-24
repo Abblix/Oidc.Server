@@ -32,9 +32,12 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 /// </remarks>
 /// <param name="logger">Logger used for warnings about sector-identifier mismatches.</param>
 /// <param name="secureHttpFetcher">SSRF-protected fetcher for the sector identifier document.</param>
+/// <param name="subjectTypeConverter">Names the subject types the server can issue. Without it, both are taken as
+/// issued.</param>
 public partial class SubjectTypeValidator(
     ILogger<SubjectTypeValidator> logger,
-    ISecureHttpFetcher secureHttpFetcher): IClientRegistrationContextValidator
+    ISecureHttpFetcher secureHttpFetcher,
+    ISubjectTypeConverter? subjectTypeConverter = null): IClientRegistrationContextValidator
 {
     /// <inheritdoc />
     public async Task<OidcError?> ValidateAsync(ClientRegistrationValidationContext context)
@@ -42,6 +45,13 @@ public partial class SubjectTypeValidator(
         var request = context.Request;
         if (request.SubjectType != SubjectTypes.Pairwise)
             return null;
+
+        // A client registered for pseudonyms the issuer has no key to seal would fail every token request
+        if (subjectTypeConverter?.SubjectTypesSupported.Contains(SubjectTypes.Pairwise) == false)
+        {
+            return ErrorFactory.InvalidClientMetadata(
+                $"{Parameters.SubjectType} {SubjectTypes.Pairwise} is not supported by this issuer");
+        }
 
         // Before the sector document is fetched
         var metadata = PairwiseSectors.Metadata.From(request);

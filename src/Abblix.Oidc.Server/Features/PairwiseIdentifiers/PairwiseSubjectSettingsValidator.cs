@@ -22,11 +22,6 @@ namespace Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 /// present but unusable key - not base64, or too short - is refused where it is assigned, but only for an
 /// instance somebody wrote in code.
 /// </para>
-/// <para>
-/// Downstream, neither is loud either: <see cref="SubjectTypeConverter"/> treats settings it cannot use as
-/// pairwise not being configured, while discovery goes on advertising <c>pairwise</c> as a supported subject
-/// type. So a client registered for it is accepted and fails at the token endpoint.
-/// </para>
 /// </remarks>
 public sealed class PairwiseSubjectSettingsValidator : IValidateOptions<PairwiseSubjectSettings>
 {
