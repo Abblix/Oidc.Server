@@ -31,7 +31,7 @@ public record BackChannelAuthenticationRequest
     [JsonPropertyName(Parameters.Scope)]
     [JsonConverter(typeof(SpaceSeparatedValuesConverter))]
     [SpaceSeparatedString]
-    public string[] Scope { get; init; } = [];
+    public string[] Scope { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// A token issued by the client that the authorization server uses to notify the client about the result

@@ -79,12 +79,12 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
             WhyRefused);
 
         // Strict processing (RFC 9101 section 6.3) drops `request`, so the validated object is carried on, or a client
-        // required to sign it would be refused. A blank response_mode is none.
+        // required to sign it would be refused.
         return fetchResult
             .Bind(merged => ValidateMergedParameters(request, merged with
             {
                 Request = request.Request,
-                ResponseMode = string.IsNullOrWhiteSpace(merged.ResponseMode) ? null : merged.ResponseMode,
+                ResponseMode = ResponseModeOf(request, merged),
             }))
             .MapFailure(error => ErrorFactory.ValidationError(error.Error, error.ErrorDescription));
     }
@@ -128,6 +128,24 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
         AuthorizationRequest.Parameters.Request,
         AuthorizationRequest.Parameters.RequestUri,
     ];
+
+    /// <summary>
+    /// The response mode the object names, or else the one outside it. A blank one is none (RFC 6749 section 3.1:
+    /// "Parameters sent without a value MUST be treated as if they were omitted from the request").
+    /// </summary>
+    /// <remarks>
+    /// Strict processing starts from an empty request, which leaves the merged one without the object that was sent
+    /// outside, and there an outside response mode is ignored as well.
+    /// </remarks>
+    private static string? ResponseModeOf(AuthorizationRequest outer, AuthorizationRequest merged)
+    {
+        if (!string.IsNullOrWhiteSpace(merged.ResponseMode))
+            return merged.ResponseMode;
+
+        return merged.Request == outer.Request && !string.IsNullOrWhiteSpace(outer.ResponseMode)
+            ? outer.ResponseMode
+            : null;
+    }
 
     /// <summary>
     /// The <c>prompt</c> values the request model declares supported.
