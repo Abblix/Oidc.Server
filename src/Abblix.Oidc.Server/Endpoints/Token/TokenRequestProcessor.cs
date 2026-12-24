@@ -180,27 +180,27 @@ public class TokenRequestProcessor(
 		if (!issuesRefreshToken)
 			return null;
 
-		var refreshContext = request.AuthorizedGrant.Context with
+		var grantContext = request.AuthorizedGrant.Context;
+		var refreshContext = clientInfo.ClientType switch
 		{
-			// RFC 9449 section 5 confidential-vs-public split:
-			ProofKeyThumbprint = clientInfo.ClientType switch
+			// A confidential client's refresh token is bound by its authentication, so a refresh may use another key (RFC
+			// 9449 section 5) or another certificate, which RFC 8705 section 4 binds for a public client alone.
+			ClientType.Confidential => grantContext with
 			{
-				//   * Confidential clients: refresh tokens are not separately DPoP-bound,
-				//     client authentication already sender-constrains them. Stripping the
-				//     committed jkt from the persisted refresh-token context lets a follow-up
-				//     refresh call skip the committed-vs-presented compare in
-				//     DPoPTokenEndpointValidator, allowing key rotation per section 5's carve-out.
-				ClientType.Confidential => null,
-
-				//   * Public clients: DPoP is the SOLE sender-constraint, so section 5 mandates
-				//     same-key MUST on every refresh. Source the binding from authContext
-				//     (the evaluator stamps the live proof's thumbprint) rather than from
-				//     the original grant context, otherwise a non-PAR initial flow loses
-				//     the binding and the next refresh would accept any key - a section 5 violation.
-				//     authContext.ProofKeyThumbprint is null when the request carried no proof,
-				//     which keeps Bearer-only public flows unchanged.
-				_ => authContext.ProofKeyThumbprint,
+				ProofKeyThumbprint = null,
+				CertificateSha256Thumbprint = null,
 			},
+
+			// A public client's refresh token is bound as its access token is: to the live proof's key (RFC 9449
+			// section 5) and the certificate (RFC 8705 section 4), each null if absent.
+			ClientType.Public => grantContext with
+			{
+				ProofKeyThumbprint = authContext.ProofKeyThumbprint,
+				CertificateSha256Thumbprint = authContext.CertificateSha256Thumbprint,
+			},
+
+			_ => throw new ArgumentOutOfRangeException(
+				nameof(request), clientInfo.ClientType, "A client type without a refresh-token binding rule."),
 		};
 
 		response.RefreshToken = await refreshTokenService.CreateRefreshTokenAsync(

@@ -290,6 +290,33 @@ public class AuthorizationGrantValidatorTests
     }
 
     /// <summary>
+    /// A grant kept for a client that authenticates itself does not reach its handler for a public one.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.None, GrantTypes.ClientCredentials, true)]
+    [InlineData(ClientAuthenticationMethods.None, GrantTypes.Password, true)]
+    [InlineData(ClientAuthenticationMethods.None, GrantTypes.JwtBearer, true)]
+    [InlineData(ClientAuthenticationMethods.None, GrantTypes.RefreshToken, false)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, GrantTypes.ClientCredentials, false)]
+    [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, GrantTypes.JwtBearer, false)]
+    public async Task ValidateAsync_KeepsConfidentialGrantsFromAPublicClient(
+        string authenticationMethod, string grantType, bool refused)
+    {
+        var context = CreateContext(grantType);
+        context.ClientInfo.TokenEndpointAuthMethod = authenticationMethod;
+        _grantHandler
+            .Setup(h => h.AuthorizeAsync(It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateAuthorizedGrant());
+
+        var error = await _validator.ValidateAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(refused ? ErrorCodes.UnauthorizedClient : null, error?.Error);
+        _grantHandler.Verify(
+            h => h.AuthorizeAsync(It.IsAny<TokenRequest>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(refused ? 0 : 1));
+    }
+
+    /// <summary>
     /// Verifies redirect URI case-sensitive comparison.
     /// Per RFC 3986, URIs are generally case-sensitive (except scheme and host).
     /// </summary>

@@ -74,7 +74,8 @@ internal partial class SecurityProfileClientAuthenticator(
         [
             ..SecurityProfileConsistency.FindViolations(
                 clientInfo.EffectiveResponseTypes, clientInfo.TokenEndpointAuthMethod, requirements),
-            ..SecurityProfileConsistency.FindTokenDeliveryViolations(clientInfo, requirements),
+            ..SecurityProfileConsistency.FindTokenDeliveryViolations(
+                clientInfo.BackChannelTokenDeliveryMode, requirements),
         ];
 
         if (violations.Count == 0)

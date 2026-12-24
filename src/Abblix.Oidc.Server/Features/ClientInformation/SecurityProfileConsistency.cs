@@ -110,19 +110,6 @@ public static class SecurityProfileConsistency
             : [];
 
     /// <summary>
-    /// The same for a client already registered, whose delivery mode counts only where it may use CIBA: without that
-    /// grant it cannot start a request. The completion of a pending request asks by the mode alone.
-    /// </summary>
-    /// <param name="client">The configured or stored client.</param>
-    /// <param name="requirements">The control bundle the client is held to, floor included.</param>
-    public static IReadOnlyList<string> FindTokenDeliveryViolations(
-        ClientInfo client,
-        SecurityProfileRequirements requirements)
-        => client.EffectiveGrantTypes.Contains(GrantTypes.Ciba)
-            ? FindTokenDeliveryViolations(client.BackChannelTokenDeliveryMode, requirements)
-            : [];
-
-    /// <summary>
     /// The client authentication methods that prove possession of a key rather than of a shared
     /// secret: mutual TLS in both its forms (RFC 8705 section 2) and the private key JWT assertion
     /// (OpenID Connect Core section 9).

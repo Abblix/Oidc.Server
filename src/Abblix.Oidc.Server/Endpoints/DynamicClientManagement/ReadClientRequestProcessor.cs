@@ -62,7 +62,7 @@ public class ReadClientRequestProcessor(
             ClientName = client.ClientName,
             LogoUri = client.LogoUri,
             SubjectType = client.SubjectType,
-            SectorIdentifierUri = Uri.TryCreate(client.SectorIdentifier, UriKind.Absolute, out var uri) ? uri : null,
+            SectorIdentifierUri = client.SectorIdentifierUri,
             JwksUri = client.JwksUri,
             UserInfoEncryptedResponseAlg = client.UserInfoEncryptedResponseAlgorithm,
             UserInfoEncryptedResponseEnc = client.UserInfoEncryptedResponseEncryption,
@@ -78,6 +78,7 @@ public class ReadClientRequestProcessor(
             // RFC 7592 §3 requires the read response to carry all registered metadata; mirror the
             // update path so read and update return the identical surface for the same client.
             DpopBoundAccessTokens = client.RequireDPoP,
+            OfflineAccessAllowed = client.OfflineAccessAllowed,
             AuthorizationDetailsTypes = client.AuthorizationDetailsTypes,
             TokenExchangeSubjectTokenTypes = client.TokenExchangeAllowedSubjectTokenTypes,
             TokenExchangeAudiences = client.TokenExchangeAllowedAudiences,
