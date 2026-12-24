@@ -38,10 +38,16 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication;
 /// Use a distributed implementation based on Redis Pub/Sub, SignalR backplane, or message queue.
 /// </para>
 /// </remarks>
+/// <param name="logger">Records the waits and their outcome.</param>
+/// <param name="fingerprints">Names a CIBA request id in a record by its fingerprint. Without it the fingerprints of
+/// this component match only one another.</param>
 public partial class InMemoryLongPollingService(
-    ILogger<InMemoryLongPollingService> logger)
+    ILogger<InMemoryLongPollingService> logger,
+    CredentialFingerprints? fingerprints = null)
     : IBackChannelLongPollingService
 {
+    private readonly CredentialFingerprints _fingerprints = fingerprints ?? new CredentialFingerprints();
+
     /// <summary>
     /// Dictionary mapping auth_req_id to the set of waiting TaskCompletionSource objects.
     /// Each auth_req_id can have multiple concurrent waiters (e.g., if client retries).
@@ -68,7 +74,7 @@ public partial class InMemoryLongPollingService(
             _ => new ConcurrentDictionary<TaskCompletionSource<bool>, byte>());
         waiters.TryAdd(tcs, 0);
 
-        LogWaitingForStatusChange(authenticationRequestId.Sanitized(), timeout);
+        LogWaitingForStatusChange(_fingerprints.Of(authenticationRequestId), timeout);
 
         try
         {
@@ -82,11 +88,11 @@ public partial class InMemoryLongPollingService(
 
             if (completedTask == tcs.Task)
             {
-                LogStatusChangeReceived(authenticationRequestId.Sanitized());
+                LogStatusChangeReceived(_fingerprints.Of(authenticationRequestId));
                 return true;
             }
 
-            LogWaitTimedOut(authenticationRequestId.Sanitized());
+            LogWaitTimedOut(_fingerprints.Of(authenticationRequestId));
             return false;
         }
         catch (OperationCanceledException ex) when (LogCancellation(ex, authenticationRequestId))
@@ -122,7 +128,7 @@ public partial class InMemoryLongPollingService(
     // Exception-filter helper: logs cancellation details while letting the original exception propagate unchanged.
     private bool LogCancellation(OperationCanceledException ex, string authenticationRequestId)
     {
-        LogWaitCancelled(ex, authenticationRequestId.Sanitized());
+        LogWaitCancelled(ex, _fingerprints.Of(authenticationRequestId));
         return false;
     }
 
@@ -137,11 +143,11 @@ public partial class InMemoryLongPollingService(
         if (!_waiters.TryRemove(authenticationRequestId, out var waiters))
         {
             // No one waiting - this is normal and expected
-            LogNoWaiters(newStatus, authenticationRequestId.Sanitized());
+            LogNoWaiters(newStatus, _fingerprints.Of(authenticationRequestId));
             return Task.CompletedTask;
         }
 
-        LogNotifyingWaiters(waiters.Count, newStatus, authenticationRequestId.Sanitized());
+        LogNotifyingWaiters(waiters.Count, newStatus, _fingerprints.Of(authenticationRequestId));
 
         // Signal all waiting tasks
         foreach (var waiter in waiters.Keys)

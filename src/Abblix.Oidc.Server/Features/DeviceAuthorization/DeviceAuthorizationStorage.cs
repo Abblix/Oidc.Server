@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Features.DeviceAuthorization.Interfaces;
 using Abblix.Oidc.Server.Features.Storages;
@@ -26,13 +27,18 @@ namespace Abblix.Oidc.Server.Features.DeviceAuthorization;
 /// <param name="serializer">The serializer for converting objects to/from binary format.</param>
 /// <param name="keyFactory">The factory for generating standardized storage keys.</param>
 /// <param name="timeProvider">Provides the current time for seeding the request's absolute expiry.</param>
+/// <param name="fingerprints">Names a device code or a user code in a record by its fingerprint. Without it
+/// the fingerprints of this component match only one another.</param>
 public partial class DeviceAuthorizationStorage(
     ILogger<DeviceAuthorizationStorage> logger,
     IDistributedCache cache,
     IBinarySerializer serializer,
     IEntityStorageKeyFactory keyFactory,
-    TimeProvider timeProvider) : IDeviceAuthorizationStorage
+    TimeProvider timeProvider,
+    CredentialFingerprints? fingerprints = null) : IDeviceAuthorizationStorage
 {
+    private readonly CredentialFingerprints _fingerprints = fingerprints ?? new CredentialFingerprints();
+
     /// <inheritdoc />
     public async Task StoreAsync(string deviceCode, DeviceAuthorizationRequest request, TimeSpan expiresIn)
     {
@@ -112,7 +118,7 @@ public partial class DeviceAuthorizationStorage(
             }
             catch (Exception exception)
             {
-                LogUserCodeIndexNotRemovedBeforeDiscard(exception, userCodeKey);
+                LogUserCodeIndexNotRemovedBeforeDiscard(exception, _fingerprints.Of(request.UserCode));
             }
         }
 
@@ -190,18 +196,17 @@ public partial class DeviceAuthorizationStorage(
         //
         // Swallowed, not hidden. Nothing else in the system reports a dangling index, so without this line
         // an operator has no way to learn the store refused a write at all.
-        var deviceCodeKey = keyFactory.DeviceAuthorizationRequestKey(deviceCode);
         try
         {
             await cache.RemoveAsync(keyFactory.DeviceAuthorizationUserCodeKey(userCode));
         }
         catch (Exception exception)
         {
-            // The DEVICE code key, not the user-code one. This method never reads the record, so it
+            // The DEVICE code, not the user code. This method never reads the record, so it
             // cannot establish that the user code it was handed belongs to the request it just claimed -
             // and on the public interface a host may hand it a live one. The device code carries no such
             // doubt: this line is reached only because the claim removed it.
-            LogUserCodeIndexNotRemovedAfterClaim(exception, deviceCodeKey);
+            LogUserCodeIndexNotRemovedAfterClaim(exception, _fingerprints.Of(deviceCode));
         }
 
         return true;

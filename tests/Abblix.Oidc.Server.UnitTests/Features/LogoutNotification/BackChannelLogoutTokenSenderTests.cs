@@ -792,4 +792,22 @@ public class BackChannelLogoutTokenSenderTests
         Assert.DoesNotContain("Authorization", capturedRequest.Headers.Select(h => h.Key));
         Assert.DoesNotContain("Cookie", capturedRequest.Headers.Select(h => h.Key));
     }
+
+    // The logout token is signed and names a user's session, so a log record identifies it by its id only.
+    [Fact]
+    public async Task SendBackChannelLogoutAsync_RecordsTheTokenByIdNotByValue()
+    {
+        const string encodedJwt = "eyJhbGciOiJSUzI1NiJ9.eyJzaWQiOiJzZXNzaW9uIn0.c2lnbmF0dXJl";
+        var loggers = new RecordingLoggerFactory();
+        var sender = new BackChannelLogoutTokenSender(
+            loggers.CreateLogger<BackChannelLogoutTokenSender>(), _httpClient);
+        SetupHttpResponse(HttpStatusCode.OK);
+
+        var logoutToken = CreateLogoutToken(encodedJwt);
+        logoutToken.Token.Payload.JwtId = "logout-token-id";
+        await sender.SendBackChannelLogoutAsync(CreateClientInfo(), logoutToken);
+
+        Assert.Contains(loggers.Entries, entry => entry.Message.Contains("logout-token-id"));
+        Assert.All(loggers.Entries, entry => Assert.DoesNotContain(encodedJwt, entry.Message));
+    }
 }
