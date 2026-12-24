@@ -12,11 +12,13 @@ using System.Text.Json.Serialization;
 namespace Abblix.Utils.Json;
 
 /// <summary>
-/// Reads a list of language tags in either of the shapes a JSON message carries it, and writes it as an array.
+/// Reads a list of language tags given either as one space-separated string or as an array of strings, and writes it
+/// as an array.
 /// </summary>
 /// <remarks>
-/// OpenID Connect Core 1.0 defines <c>ui_locales</c> and <c>claims_locales</c> as space-separated lists; an array is
-/// read as well, since clients send one. Every entry has to name a culture, so an absent entry is refused.
+/// OpenID Connect gives <c>ui_locales</c> and <c>claims_locales</c> as a space-separated string, and a request object
+/// carries them in that shape; an array is read as well, since clients send one. Every entry has to name a culture,
+/// so an absent entry is refused rather than kept as a gap the list would carry on to whoever stores it.
 /// </remarks>
 public class CultureListConverter : JsonConverter<CultureInfo[]?>
 {
@@ -30,13 +32,16 @@ public class CultureListConverter : JsonConverter<CultureInfo[]?>
     {
         if (reader.TokenType == JsonTokenType.String)
         {
-            var tags = reader.GetString().NotNull("reader.GetString() != null");
-            return [.. tags.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(CultureInfoConverter.FromName)];
+            var list = reader.GetString().NotNull("reader.GetString() != null");
+            return LanguageTag.TryParseList(list, out var listed)
+                ? listed
+                : throw new JsonException($"'{list}' has a tag that names no language");
         }
 
-        // The serializer answers a JSON null for the list itself, so only an array gets here
+        // The serializer answers a JSON null for this list itself, so the array converter only ever sees an array
         var cultures = Elements.Read(ref reader, typeToConvert, options).NotNull(nameof(Elements));
 
+        // An absent entry names no language at all
         var named = cultures.OfType<CultureInfo>().ToArray();
         return named.Length == cultures.Length
             ? named

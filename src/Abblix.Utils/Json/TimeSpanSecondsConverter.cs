@@ -31,14 +31,9 @@ public class TimeSpanSecondsConverter : JsonConverter<TimeSpan>
             _ => throw new JsonException(),
         };
 
-        try
-        {
-            return TimeSpan.FromSeconds(seconds);
-        }
-        catch (ArgumentOutOfRangeException exception)
-        {
-            throw new JsonException($"{seconds} is not a number of seconds a duration can have", exception);
-        }
+        return Durations.TryFromSeconds(seconds, out var duration)
+            ? duration
+            : throw new JsonException($"{seconds} is not a number of seconds a duration can have");
     }
 
     /// <summary>

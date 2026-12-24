@@ -29,7 +29,9 @@ public class RequestObjectMemberShapeTests(TestFactory factory) : RequestObjectT
     [InlineData("""{ "max_age": true }""", false)]
     [InlineData("""{ "max_age": 1.5 }""", false)]
     [InlineData("""{ "max_age": 9223372036854775807 }""", false)]
+    [InlineData("""{ "max_age": -5 }""", false)]
     [InlineData("""{ "ui_locales": ["!!"] }""", false)]
+    [InlineData("""{ "ui_locales": "und" }""", false)]
     [InlineData("""{ "scope": 5 }""", false)]
     [InlineData("""{ "redirect_uri": 5 }""", false)]
     [InlineData("""{ "claims": "acr" }""", false)]
@@ -60,6 +62,18 @@ public class RequestObjectMemberShapeTests(TestFactory factory) : RequestObjectT
     public async Task A_list_of_locales_is_read_as_a_string_and_as_an_array(string members)
     {
         using var response = await SendAsync(CodeRequestParameters(), members, pushed: true);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    /// <summary>
+    /// A doubled, leading or trailing space separates no value, as in the query.
+    /// </summary>
+    [Fact]
+    public async Task A_list_of_scopes_is_read_without_its_extra_spaces()
+    {
+        using var response = await SendAsync(
+            CodeRequestParameters(), """{ "scope": " openid  profile " }""", pushed: true);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
