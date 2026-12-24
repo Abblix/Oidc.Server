@@ -76,9 +76,9 @@ public sealed class JwtSubjectTokenResolver(
             return new OidcError(ErrorCodes.InvalidRequest, "subject_token is missing the required 'sub' claim.");
         }
 
-        // The client the subject_token names (client_id, else azp, else the sole audience): used both to open a
-        // pairwise 'sub' back to the real subject and as the confused-deputy origin below.
-        var originalClientId = jwt.Payload.ClientId ?? jwt.Payload.AuthorizedParty ?? SingleAudience(jwt);
+        // The client the subject_token belongs to: used both to open a pairwise 'sub' back to the real subject and as
+        // the confused-deputy origin below.
+        var originalClientId = jwt.OwnerOf();
 
         // When the subject_token was issued to a pairwise client, 'sub' is that client's per-sector pseudonym; open
         // it against that client's sector. id_tokens, plain JWTs and public-client tokens carry the real subject
@@ -120,13 +120,8 @@ public sealed class JwtSubjectTokenResolver(
             Act = act,
             IdentityProvider = jwt.Payload.IdentityProvider,
 
-            // Origin tracking for the confused-deputy guard. Access and refresh tokens name their
-            // client in the client_id claim, but an id_token carries no such claim -- it identifies
-            // its client through a sole audience, or through azp when several audiences are present.
-            // Without this fallback the guard would silently skip every id_token exchange, letting
-            // any client exchange any user's id_token. The preference order matches how each token
-            // shape encodes its client; a token with several audiences and neither client_id nor azp
-            // stays null, i.e. its origin is genuinely undeterminable.
+            // An ID token has no client_id, only a sole audience or azp; without these the cross-client guard would skip
+            // it. Several audiences and neither leave the origin undeterminable.
             OriginalClientId = originalClientId,
             ProofKeyThumbprint = jwt.Payload.Confirmation?.JwkThumbprint,
             CertificateSha256Thumbprint = jwt.Payload.Confirmation?.CertificateSha256Thumbprint,
@@ -138,23 +133,4 @@ public sealed class JwtSubjectTokenResolver(
 
     private static T? Extract<T>(JsonWebToken jwt, string name) where T: JsonNode
         => jwt.Payload.Json[name] is T node ? (T?)node.DeepClone() : null;
-
-    /// <summary>
-    /// Returns the sole audience of the token, or null when there is none or more than one. A
-    /// single-audience own-issued token (id_token, logout_token) puts the client there; multiple
-    /// audiences are ambiguous, so origin is determined from azp instead (handled by the caller).
-    /// </summary>
-    private static string? SingleAudience(JsonWebToken jwt)
-    {
-        string? single = null;
-        foreach (var audience in jwt.Payload.Audiences)
-        {
-            if (single is not null)
-                return null;
-
-            single = audience;
-        }
-
-        return single;
-    }
 }

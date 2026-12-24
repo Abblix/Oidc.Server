@@ -423,6 +423,37 @@ public class IntrospectionRequestValidatorTests
         Assert.Equal(clientInfo.ClientId, validRequest.Token.Payload.ClientId);
     }
 
+    [Theory]
+    [InlineData(JsonWebTokenTypes.AccessToken, TestConstants.DefaultClientId, null, true)]
+    [InlineData(JwtTypes.RefreshToken, TestConstants.DefaultClientId, null, true)]
+    [InlineData(JwtTypes.RegistrationAccessToken, null, TestConstants.DefaultClientId, true)]
+    [InlineData(JsonWebTokenTypes.AccessToken, "different_client", TestConstants.DefaultClientId, false)]
+    [InlineData(JsonWebTokenTypes.AccessToken, null, TestConstants.DefaultClientId, false)]
+    [InlineData(JwtTypes.RefreshToken, "different_client", null, false)]
+    [InlineData(JwtTypes.RegistrationAccessToken, null, "different_client", false)]
+    [InlineData(JwtTypes.RegistrationAccessToken, TestConstants.DefaultClientId, "different_client", false)]
+    [InlineData(JwtTypes.InitialAccessToken, null, "registration-portal", false)]
+    [InlineData(JwtTypes.InitialAccessToken, TestConstants.DefaultClientId, TestConstants.DefaultClientId, false)]
+    public async Task ValidateAsync_ReportsOnlyTheTokensOfTheClientAsking(
+        string type, string? clientIdClaim, string? subject, bool owned)
+    {
+        var token = new JsonWebToken { Header = { Type = type } };
+        token.Payload.ClientId = clientIdClaim;
+        token.Payload.Subject = subject;
+        token.Payload.JwtId = "jwt_id_123";
+        _clientAuthenticator
+            .Setup(a => a.TryAuthenticateClientAsync(It.IsAny<ClientRequest>()))
+            .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId));
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(token);
+
+        var result = await _validator.ValidateAsync(CreateIntrospectionRequest(), CreateClientRequest());
+
+        Assert.True(result.TryGetSuccess(out var validRequest));
+        Assert.Equal(owned ? token : null, validRequest.Token);
+    }
+
     /// <summary>
     /// The endpoint takes the typed tokens of its protocol; an ID token carries no type, or the generic one.
     /// </summary>
@@ -442,7 +473,7 @@ public class IntrospectionRequestValidatorTests
         token.Header.Type = tokenType;
         _clientAuthenticator
             .Setup(a => a.TryAuthenticateClientAsync(It.IsAny<ClientRequest>()))
-            .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId));
+            .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId) { AllowCrossClientIntrospection = true });
         _jwtValidator
             .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(token);

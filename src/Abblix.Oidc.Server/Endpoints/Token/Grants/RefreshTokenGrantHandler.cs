@@ -111,8 +111,8 @@ public class RefreshTokenGrantHandler(
 		if (token.Header.Type != JwtTypes.RefreshToken)
 			return new JwtValidationError(JwtError.InvalidTokenType, $"Invalid token type: {token.Header.Type}");
 
-		return token.NamesAnotherClient(clientInfo)
-			? new JwtValidationError(JwtError.InvalidToken, "The specified grant belongs to another client")
-			: null;
+		return token.BelongsTo(clientInfo.ClientId)
+			? null
+			: new JwtValidationError(JwtError.InvalidToken, "The specified grant belongs to another client");
 	}
 }

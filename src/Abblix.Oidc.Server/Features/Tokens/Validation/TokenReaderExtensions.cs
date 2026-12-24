@@ -7,7 +7,6 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Jwt;
-using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Features.Tokens.Validation;
@@ -42,10 +41,4 @@ internal static class TokenReaderExtensions
 
 		return result.TryGetSuccess(out var token) && refuse(token) is { } refusal ? refusal : result;
 	}
-
-	/// <summary>
-	/// Whether <paramref name="token"/> says it was issued to a client other than <paramref name="clientInfo"/>.
-	/// </summary>
-	public static bool NamesAnotherClient(this JsonWebToken token, ClientInfo clientInfo)
-		=> token.Payload.ClientId is { } clientId && clientId != clientInfo.ClientId;
 }

@@ -78,7 +78,8 @@ public partial class RevocationRequestValidator(
 				"The client is not authorized");
 		}
 
-		string? anotherClient = null;
+		var belongsToTheClient = true;
+		string? owner = null;
 
 		// The audience is deliberately not required to name this server. RFC 7009 Section 2.1 has the client
 		// revoke a token it holds, and what settles the request is whether the token belongs to that client -
@@ -92,10 +93,11 @@ public partial class RevocationRequestValidator(
 				if (JwtTypes.RefuseIntrospectionOf(token) is { } refusal)
 					return refusal;
 
-				if (!token.NamesAnotherClient(clientInfo))
+				belongsToTheClient = token.BelongsTo(clientInfo.ClientId);
+				if (belongsToTheClient)
 					return null;
 
-				anotherClient = token.Payload.ClientId;
+				owner = token.OwnerOf();
 				return new JwtValidationError(JwtError.InvalidToken, "The token was issued to another client");
 			});
 
@@ -104,10 +106,12 @@ public partial class RevocationRequestValidator(
 			token => new ValidRevocationRequest(revocationRequest, token) { ClientInfo = clientInfo },
 			error =>
 			{
-				if (anotherClient is not null)
-					LogTokenIssuedToAnotherClient(anotherClient);
-				else
+				if (belongsToTheClient)
 					LogTokenValidationFailed(error);
+				else if (owner is not null)
+					LogTokenIssuedToAnotherClient(owner);
+				else
+					LogTokenOfNoClient(clientInfo.ClientId);
 
 				return ValidRevocationRequest.InvalidToken(revocationRequest);
 			});

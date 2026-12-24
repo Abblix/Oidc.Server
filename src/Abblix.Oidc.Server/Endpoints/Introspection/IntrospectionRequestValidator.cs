@@ -110,7 +110,7 @@ public partial class IntrospectionRequestValidator(
 		// require protected resources to be specifically authorized to call the introspection
 		// endpoint" - and says nothing about who the token belongs to, so ownership is what stands
 		// in for the permission on a client that was never granted it.
-		return !clientInfo.AllowCrossClientIntrospection && token.NamesAnotherClient(clientInfo)
+		return !clientInfo.AllowCrossClientIntrospection && !token.BelongsTo(clientInfo.ClientId)
 			? IssuedToAnotherClient
 			: null;
 	}

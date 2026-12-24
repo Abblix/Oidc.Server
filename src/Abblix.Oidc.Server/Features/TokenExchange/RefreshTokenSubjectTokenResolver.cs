@@ -142,7 +142,7 @@ public sealed class RefreshTokenSubjectTokenResolver(
                 $"subject_token has unexpected typ header '{token.Header.Type}' for token type refresh_token.");
         }
 
-        return presenter is { AllowCrossClientSubjectTokenExchange: false } && token.NamesAnotherClient(presenter)
+        return presenter is { AllowCrossClientSubjectTokenExchange: false } && !token.BelongsTo(presenter.ClientId)
             ? new JwtValidationError(
                 JwtError.InvalidToken, "subject_token was issued to a different client than the one presenting it.")
             : null;
