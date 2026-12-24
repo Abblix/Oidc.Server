@@ -65,7 +65,7 @@ internal sealed class AuthSessionSelector(
 		if (CreationToAnswer(model))
 		{
 			if (!heldByHost.Exists(session => Answers(model, Prompts.Create, session)))
-				return new RegistrationRequired(PromptPages.Stamped(model, Prompts.Create, clock.GetUtcNow()));
+				return new RegistrationRequired(await SentToAsync(model, heldByHost, Prompts.Create));
 
 			// Only what that page gave goes on now: a session held before it waits for a page of its own
 			authSessions = authSessions.FindAll(session => Answers(model, Prompts.Create, session));
@@ -73,19 +73,19 @@ internal sealed class AuthSessionSelector(
 		}
 
 		var (prompt, sessionsAnswering) = PromptStillAsked(request.Model, authSessions);
-		return Choose(request, sessionsAnswering, prompt, authenticationLevelUnmet, hostHoldsNone: heldByHost.Count == 0)
-			.MapSuccess(session => (request, session));
+		var chosen = await ChooseAsync(request, sessionsAnswering, prompt, authenticationLevelUnmet, heldByHost);
+		return chosen.MapSuccess(session => (request, session));
 	}
 
 	/// <summary>
 	/// Answers the request by the number of sessions left to it and the prompt it still asks for.
 	/// </summary>
-	private Result<AuthSession, AuthorizationResponse> Choose(
+	private async Task<Result<AuthSession, AuthorizationResponse>> ChooseAsync(
 		ValidAuthorizationRequest request,
 		List<AuthSession> authSessions,
 		string? prompt,
 		bool authenticationLevelUnmet,
-		bool hostHoldsNone)
+		List<AuthSession> heldByHost)
 	{
 		var model = request.Model;
 		switch (authSessions.Count, prompt)
@@ -119,17 +119,17 @@ internal sealed class AuthSessionSelector(
 			// With no session at all, the selection page is where the end user reaches another account; one the request's
 			// filters left out goes to login, since picking it again could not pass them.
 			case (> 0, Prompts.SelectAccount):
-			case (0, Prompts.SelectAccount) when hostHoldsNone:
-				return SendToAccountSelection(model, authSessions);
+			case (0, Prompts.SelectAccount) when heldByHost.Count == 0:
+				return await SendToAccountSelectionAsync(model, authSessions, heldByHost);
 
 			case (0, _) or (_, Prompts.Login):
-				return SendToLogin(model);
+				return await SendToLoginAsync(model, heldByHost);
 
 			// If multiple sessions exist, prompt the user to select an account. Sessions that all answered an earlier
 			// selection page are asked again under a new stamp, so the next pick narrows them.
 			case (> 1, _):
 				return PromptPages.Asks(model, Prompts.SelectAccount) || PromptPages.Asks(model, Prompts.Create)
-					? SendToAccountSelection(model, authSessions)
+					? await SendToAccountSelectionAsync(model, authSessions, heldByHost)
 					: new AccountSelectionRequired(model, authSessions.ToArray());
 
 			case (1, _):
@@ -145,17 +145,18 @@ internal sealed class AuthSessionSelector(
 	/// Sends the end user to choose an account, stamping the request with the moment, so the request coming back with
 	/// a session signed in since is not sent there again.
 	/// </summary>
-	private AccountSelectionRequired SendToAccountSelection(Model.AuthorizationRequest model, List<AuthSession> authSessions)
+	private async Task<AccountSelectionRequired> SendToAccountSelectionAsync(
+		Model.AuthorizationRequest model,
+		List<AuthSession> authSessions,
+		List<AuthSession> heldByHost)
 	{
-		var now = clock.GetUtcNow();
-		var stamped = PromptPages.Stamped(model, Prompts.SelectAccount, now);
-
 		// Authenticating on the selection page also answers a requested login and its max_age; picking an older
 		// session still leaves the login page to come.
-		if (model.Prompted?.ContainsKey(Prompts.Login) is not true)
-			stamped = PromptPages.Stamped(stamped, Prompts.Login, now);
+		string[] prompts = model.Prompted?.ContainsKey(Prompts.Login) is true
+			? [Prompts.SelectAccount]
+			: [Prompts.SelectAccount, Prompts.Login];
 
-		return new AccountSelectionRequired(stamped, authSessions.ToArray());
+		return new AccountSelectionRequired(await SentToAsync(model, heldByHost, prompts), authSessions.ToArray());
 	}
 
 	/// <summary>
@@ -168,8 +169,21 @@ internal sealed class AuthSessionSelector(
 	/// not stamped here: a login page may sign the end user in without asking anything, as a request not asking for
 	/// login lets it, and the account it signs in to is not one the end user chose. The selection page follows.
 	/// </remarks>
-	private LoginRequired SendToLogin(Model.AuthorizationRequest model)
-		=> new(PromptPages.Stamped(model, Prompts.Login, clock.GetUtcNow()));
+	private async Task<LoginRequired> SendToLoginAsync(Model.AuthorizationRequest model, List<AuthSession> heldByHost)
+		=> new(await SentToAsync(model, heldByHost, Prompts.Login));
+
+	/// <summary>
+	/// The request sent to the page of <paramref name="prompts"/>, which no session the host already holds answers.
+	/// </summary>
+	private Task<Model.AuthorizationRequest> SentToAsync(
+		Model.AuthorizationRequest model,
+		List<AuthSession> heldByHost,
+		params string[] prompts)
+		=> PromptPages.SentToAsync(
+			model,
+			clock,
+			(sent, prompt) => heldByHost.Exists(session => Answers(sent, prompt, session)),
+			prompts);
 
 	/// <summary>
 	/// The prompt the request still asks this selection for, and the sessions that may answer the request.
