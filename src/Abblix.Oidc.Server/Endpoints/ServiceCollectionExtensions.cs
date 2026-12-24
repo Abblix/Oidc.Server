@@ -281,6 +281,8 @@ public static class ServiceCollectionExtensions
         //   the former resolves.
         // - ScopeValidator judges a grant the request itself authorizes before AuthorizationGrantValidator builds it,
         //   so a refusal spends nothing its handler consumes, a JWT bearer assertion's jti included.
+        // - DPoPTokenEndpointValidator reads nothing of the grant and precedes it: resolving a password grant charges a
+        //   sign-in, which the retry with a nonce (RFC 9449 section 8) must not repeat. DPoPBindingValidator follows it.
         // - GrantNarrowingValidator and GrantedScopeValidator read the grant the token is built from, so they follow
         //   AuthorizationGrantValidator. GrantNarrowingValidator comes first, so a resource outside the grant is
         //   refused as not granted before a scope only that resource declares is judged unavailable.
@@ -292,11 +294,12 @@ public static class ServiceCollectionExtensions
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.ResourceValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.ClientValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.ScopeValidator>(),
+            ServiceDescriptor.Singleton<ITokenContextValidator, DPoPTokenEndpointValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, AuthorizationGrantValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.GrantNarrowingValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.GrantedScopeValidator>(),
             ServiceDescriptor.Singleton<ITokenContextValidator, Token.Validation.RevokedSessionValidator>(),
-            ServiceDescriptor.Singleton<ITokenContextValidator, DPoPTokenEndpointValidator>()
+            ServiceDescriptor.Singleton<ITokenContextValidator, DPoPBindingValidator>()
         ]);
         // Combine all registered ITokenContextValidator into a single composite validator.
         // This composite approach allows the application to apply multiple validation checks sequentially.

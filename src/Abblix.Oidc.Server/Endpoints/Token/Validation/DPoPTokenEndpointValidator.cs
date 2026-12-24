@@ -6,8 +6,6 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using System.Buffers.Text;
-using System.Security.Cryptography;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
@@ -33,8 +31,16 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 /// to decide whether DPoP is mandatory (<see cref="ClientInfo.RequireDPoP"/>)
 /// or opportunistic. When the client opts in but the proof is missing, the request is
 /// rejected with <c>invalid_dpop_proof</c>; when the client does not opt in, a missing
-/// proof is silently accepted (Bearer token issued downstream) and a present-and-valid
-/// proof still binds the token (RFC 9449 §5.2 server-side opportunistic binding).
+/// proof is accepted (Bearer token issued downstream) unless a security profile demands a
+/// sender-constrained token and none will be certificate-bound, and a present-and-valid
+/// proof still binds the token (RFC 9449 section 5.2 server-side opportunistic binding).
+/// <para>
+/// And BEFORE <see cref="AuthorizationGrantValidator"/>, because resolving a password grant asks the host to check
+/// the end user's credentials. Nothing here reads the grant, so a proof that is refused - a nonce the server asks
+/// for, which RFC 9449 section 8 answers by retrying - is refused before that check is made for a request the retry
+/// repeats. What does depend on the grant, the key or certificate it was bound to, is
+/// <see cref="DPoPBindingValidator"/>'s.
+/// </para>
 /// </remarks>
 public partial class DPoPTokenEndpointValidator(
     ILogger<DPoPTokenEndpointValidator> logger,
@@ -45,48 +51,9 @@ public partial class DPoPTokenEndpointValidator(
     /// <inheritdoc/>
     public async Task<OidcError?> ValidateAsync(TokenValidationContext context, CancellationToken cancellationToken)
     {
-        if (ValidateCertificateBinding(context) is { } certificateError)
-            return certificateError;
+        if (context.ClientRequest is { DPoPProof: { } proofJwt })
+            return await ValidatePresentedProofAsync(context, proofJwt);
 
-        var committed = context.AuthorizedGrant.Context.ProofKeyThumbprint;
-
-        return context.ClientRequest is { DPoPProof: { } proofJwt }
-            ? await ValidatePresentedProofAsync(context, proofJwt, committed)
-            : ValidateMissingProof(context, committed);
-    }
-
-    /// <summary>
-    /// RFC 8705 section 4: a grant issued with a certificate-bound token is redeemed (e.g. on refresh) by
-    /// re-presenting the same certificate, by the clients
-    /// <see cref="CertificateBoundAccessTokens.IsHeldToGrantCertificate"/> names.
-    /// </summary>
-    private static OidcError? ValidateCertificateBinding(TokenValidationContext context)
-    {
-        var committedCertThumbprint = context.AuthorizedGrant.Context.CertificateSha256Thumbprint;
-        if (committedCertThumbprint is null ||
-            !CertificateBoundAccessTokens.IsHeldToGrantCertificate(context.ClientInfo, context.Request.GrantType))
-        {
-            return null;
-        }
-
-        var presentedCertThumbprint = context is { ClientRequest.ClientCertificate: { } certificate }
-            ? Base64Url.EncodeToString(SHA256.HashData(certificate.RawData))
-            : null;
-
-        return string.Equals(presentedCertThumbprint, committedCertThumbprint, StringComparison.Ordinal)
-            ? null
-            : new OidcError(
-                ErrorCodes.InvalidGrant,
-                "The grant is bound to a client certificate that was not presented on this request.");
-    }
-
-    /// <summary>
-    /// Decides whether a request that carried no DPoP proof is acceptable: rejected when the client
-    /// mandates DPoP (RFC 9449 section 5.2), when a sender-constraining security profile is unmet, or when
-    /// the grant is bound to a key; otherwise a Bearer token is allowed.
-    /// </summary>
-    private OidcError? ValidateMissingProof(TokenValidationContext context, string? committed)
-    {
         // The per-client dpop_bound_access_tokens flag (RFC 9449 §5.2) mandates DPoP specifically, so
         // an mTLS-bound token does not satisfy it and a missing proof is rejected outright.
         if (context.ClientInfo.RequireDPoP)
@@ -123,14 +90,6 @@ public partial class DPoPTokenEndpointValidator(
                 "certificate-bound access tokens.");
         }
 
-        if (committed is not null)
-        {
-            LogProofRequiredButMissing("the grant is bound to a key");
-            return new OidcError(
-                ErrorCodes.InvalidDPoPProof,
-                "The grant is bound to a DPoP key, and no proof of that key was presented.");
-        }
-
         return null;
     }
 
@@ -151,12 +110,11 @@ public partial class DPoPTokenEndpointValidator(
     }
 
     /// <summary>
-    /// Validates a presented DPoP proof (RFC 9449): signature/binding via <see cref="IProofValidator"/>,
-    /// the match with the key the grant is bound to, and the nonce policy, then stashes the proof-key thumbprint so the
-    /// processor can bind cnf.jkt onto the issued token.
+    /// Validates a presented DPoP proof (RFC 9449): signature/binding via <see cref="IProofValidator"/> and
+    /// the nonce policy, then stashes the proof-key thumbprint so the processor can bind cnf.jkt onto the
+    /// issued token.
     /// </summary>
-    private async Task<OidcError?> ValidatePresentedProofAsync(
-        TokenValidationContext context, string proofJwt, string? committed)
+    private async Task<OidcError?> ValidatePresentedProofAsync(TokenValidationContext context, string proofJwt)
     {
         var proofResult = await proofValidator.ValidateAsync(proofJwt);
 
@@ -169,14 +127,6 @@ public partial class DPoPTokenEndpointValidator(
         }
 
         var proof = proofResult.GetSuccess();
-
-        if (committed is not null && committed != proof.ProofKeyThumbprint)
-        {
-            LogProofKeyMismatch(committed, proof.ProofKeyThumbprint);
-            return new OidcError(
-                ErrorCodes.InvalidDPoPProof,
-                "The key of the DPoP proof is not the one the grant is bound to.");
-        }
 
         if (options.CurrentValue.DPoP.Nonce.RequireAtTokenEndpoint)
         {
@@ -199,21 +149,13 @@ public partial class DPoPTokenEndpointValidator(
             or ClientAuthenticationMethods.SelfSignedTlsClientAuth;
 
     /// <summary>
-    /// Whether the access token about to be issued will be certificate-bound (RFC 8705 §3), and
-    /// therefore sender-constrained via mutual TLS rather than DPoP. Mirrors the binding decision in
-    /// TokenAuthorizationContextEvaluator: a binding the grant already carries (e.g. on refresh), or a
-    /// certificate presented by a client that authenticates with mTLS or has opted into
-    /// certificate-bound tokens. Used to credit the mTLS mechanism when a security profile requires a
-    /// sender-constrained token but the client presents no DPoP proof.
+    /// Whether the access token about to be issued will be certificate-bound (RFC 8705 section 3), and
+    /// therefore sender-constrained via mutual TLS rather than DPoP: a certificate is presented by a client
+    /// that authenticates with mutual TLS or is registered for certificate-bound tokens. The certificate a grant is
+    /// already bound to (<see cref="CertificateBoundAccessTokens.IsHeldToGrantCertificate"/>) does not count here: the
+    /// profile is held to the registration as it stands, so redeeming such a grant without a proof is refused.
     /// </summary>
     private static bool WillIssueCertificateBoundToken(TokenValidationContext context)
-    {
-        return context switch
-        {
-            { AuthorizedGrant.Context.CertificateSha256Thumbprint: not null } => true,
-            { ClientRequest.ClientCertificate: null } => false,
-            _ => AuthenticatesByMutualTls(context.ClientInfo) ||
-                 context.ClientInfo.TlsClientCertificateBoundAccessTokens,
-        };
-    }
+        => context.ClientRequest.ClientCertificate is not null &&
+           (AuthenticatesByMutualTls(context.ClientInfo) || context.ClientInfo.TlsClientCertificateBoundAccessTokens);
 }

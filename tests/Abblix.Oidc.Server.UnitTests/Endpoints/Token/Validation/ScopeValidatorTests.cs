@@ -403,7 +403,8 @@ public class ScopeValidatorTests
             .Remove<ClientValidator>()
             .Remove<AuthorizationGrantValidator>()
             .Remove<RevokedSessionValidator>()
-            .Remove<DPoPTokenEndpointValidator>();
+            .Remove<DPoPTokenEndpointValidator>()
+            .Remove<DPoPBindingValidator>();
 
         await using var provider = services.BuildServiceProvider();
         return await provider.GetRequiredService<ITokenContextValidator>()
