@@ -379,8 +379,7 @@ public static class EndpointRouteBuilderExtensions
     }
 
     /// <summary>
-    /// Returns the authenticated end-user's claims (OpenID Connect Core 5.3). The request and the client context are
-    /// bound from the query string or the posted form.
+    /// Returns the authenticated end-user's claims (OpenID Connect Core 5.3).
     /// </summary>
     private static async Task<IResult> UserInfoAsync(
         UserInfoRequest userInfoRequest,

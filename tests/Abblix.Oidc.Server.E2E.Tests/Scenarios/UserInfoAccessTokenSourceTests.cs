@@ -27,19 +27,24 @@ public class UserInfoAccessTokenSourceTests(TestFactory factory) : TestBase(fact
         return (client, discovery.UserInfoEndpoint!, tokens[UserInfoRequest.Parameters.AccessToken]!.GetValue<string>());
     }
 
-    private static Uri WithTokenInQuery(Uri endpoint, string accessToken)
-        => new($"{endpoint}?{UserInfoRequest.Parameters.AccessToken}={Uri.EscapeDataString(accessToken)}");
+    private static Uri WithTokenInQuery(
+        Uri endpoint, string accessToken, string parameter = UserInfoRequest.Parameters.AccessToken)
+        => new($"{endpoint}?{parameter}={Uri.EscapeDataString(accessToken)}");
 
     private static FormUrlEncodedContent TokenInForm(string accessToken)
         => new(new Dictionary<string, string> { [UserInfoRequest.Parameters.AccessToken] = accessToken });
 
     // RFC 6750 section 3.1 answers a request with no token 401 and a bare Bearer challenge, no error code.
-    [Fact]
-    public async Task A_token_in_the_query_alone_is_answered_as_no_token()
+    [Theory]
+    [InlineData(UserInfoRequest.Parameters.AccessToken)]
+    [InlineData("AccessToken")]
+    [InlineData("AccessTokenInForm")]
+    public async Task A_token_in_the_query_alone_is_answered_as_no_token(string parameter)
     {
         var (client, endpoint, accessToken) = await ObtainAccessTokenAsync();
 
-        var response = await client.GetAsync(WithTokenInQuery(endpoint, accessToken), TestContext.Current.CancellationToken);
+        var response = await client.GetAsync(
+            WithTokenInQuery(endpoint, accessToken, parameter), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         var challenge = Assert.Single(response.Headers.WwwAuthenticate, value => value.Scheme == TokenTypes.Bearer);
