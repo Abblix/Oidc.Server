@@ -63,6 +63,9 @@ public static class BackChannelAuthenticationServiceCollectionExtensions
             ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator, BackChannelAuthentication.Validation.ResourceValidator>(),
             ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator, BackChannelAuthentication.Validation.ScopeValidator>(),
             ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator, UserIdentityValidator>(),
+            // Before the two that read a claim of the same parameter
+            ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator,
+                BackChannelAuthentication.Validation.RequestedClaimsValidator>(),
             // Beside the identity hints, because it answers the same question by the other parameter the
             // specification names for it.
             ServiceDescriptor.Singleton<IBackChannelAuthenticationContextValidator,

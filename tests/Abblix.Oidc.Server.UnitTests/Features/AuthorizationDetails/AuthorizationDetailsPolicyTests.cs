@@ -102,6 +102,27 @@ public class AuthorizationDetailsPolicyTests
         Assert.Contains("type", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
+    // JsonElement.DeepEquals, which compares a grant with what was approved, reads an exponent into an int
+    [Theory]
+    [InlineData("1e2147483647", true)]
+    [InlineData("1E+2147483647", true)]
+    [InlineData("1e-2147483648", true)]
+    [InlineData("1e2147483648", false)]
+    [InlineData("1E+2147483648", false)]
+    [InlineData("1e-2147483649", false)]
+    public async Task A_number_is_accepted_while_its_exponent_is_an_int(string number, bool accepted)
+    {
+        var sp = BuildProvider(registerValidators: services =>
+            services.AddAuthorizationDetailValidator<StubValidator>("payment_initiation"));
+        var composite = sp.GetRequiredService<IAuthorizationDetailsPolicy>();
+        var raw = JsonNode.Parse($$"""[{"type":"payment_initiation","n":[{"k":{{number}}}]}]""")!.AsArray();
+
+        var result = await composite.ApplyAsync(SingleIssuer.Tenant, raw, TestClient, TestContext.Current.CancellationToken);
+
+        Assert.Equal(accepted, !result.TryGetFailure(out var error));
+        Assert.Equal(accepted ? null : ErrorCodes.InvalidAuthorizationDetails, error?.Error);
+    }
+
     [Fact]
     public async Task Single_validator_dispatched_by_type_returns_validated_detail()
     {

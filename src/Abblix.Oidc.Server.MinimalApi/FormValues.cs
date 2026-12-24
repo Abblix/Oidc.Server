@@ -8,6 +8,7 @@
 
 using Abblix.Utils;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
@@ -193,6 +194,9 @@ internal static class FormValues
         var value = Sent(values);
         if (value is null)
             return default;
+
+        if (!JsonText.IsUnicode(Encoding.UTF8.GetBytes(value)))
+            throw MalformedValue();
 
         // Malformed JSON in a single field must be a 400, not a 500 from an uncaught JsonException in BindAsync.
         try

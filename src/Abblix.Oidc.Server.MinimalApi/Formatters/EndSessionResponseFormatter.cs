@@ -90,7 +90,7 @@ public class EndSessionResponseFormatter(
         }
 
         if (success.PostLogoutRedirectUri != null)
-            return Results.Redirect(success.PostLogoutRedirectUri.OriginalString);
+            return Results.Redirect(success.PostLogoutRedirectUri.ToAsciiString());
 
         return Results.NoContent();
     }

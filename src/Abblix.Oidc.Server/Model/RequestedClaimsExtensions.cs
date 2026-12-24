@@ -105,6 +105,37 @@ public static class RequestedClaimsExtensions
            AuthenticationLevels.Accept(levels, level);
 
     /// <summary>
+    /// The refusal of a request <see cref="AsksForAValueThatCannotBeKept"/> holds for.
+    /// </summary>
+    internal const string ValueThatCannotBeKept =
+        "A claim was requested with a value that repeats a member, nests too deeply or holds a number out of range";
+
+    /// <summary>
+    /// Whether this request asks a claim to have a value that cannot be stored with the request.
+    /// </summary>
+    /// <remarks>
+    /// Such a value repeats a member of an object, holds a number beyond the range of <see cref="double"/>, or nests deeper than
+    /// <see cref="JsonNesting"/> allows. RFC 8259 says "The names within an object SHOULD be unique" (section 4) and lets
+    /// an implementation limit the range of numbers (section 6).
+    /// </remarks>
+    internal static bool AsksForAValueThatCannotBeKept(this RequestedClaims? claims)
+        => new[] { claims?.UserInfo, claims?.IdToken }
+            .SelectMany(requested => requested?.Values ?? Enumerable.Empty<RequestedClaimDetails?>())
+            .SelectMany(details => (details?.Values ?? []).Append(details?.Value))
+            .OfType<JsonElement>()
+            .Any(value => !JsonNesting.IsWithinLimit(value) || !CanBeKept(value));
+
+    private static bool CanBeKept(JsonElement value)
+        => value.ValueKind switch
+        {
+            JsonValueKind.Array => value.EnumerateArray().All(CanBeKept),
+            JsonValueKind.Object => JsonMemberNames.FirstRepeated(value) is null &&
+                                    value.EnumerateObject().All(member => CanBeKept(member.Value)),
+            JsonValueKind.Number => value.TryGetDouble(out var number) && double.IsFinite(number),
+            _ => true,
+        };
+
+    /// <summary>
     /// The values a requested claim's qualifiers accept together, or a failure when one of them is malformed
     /// or the two leave nothing acceptable.
     /// </summary>

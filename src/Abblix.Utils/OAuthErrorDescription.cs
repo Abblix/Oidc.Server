@@ -5,6 +5,8 @@
 // Licensed under the Apache License, Version 2.0. You may obtain a copy at
 // http://www.apache.org/licenses/LICENSE-2.0
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace Abblix.Utils;
 
 /// <summary>
@@ -24,10 +26,11 @@ public static class OAuthErrorDescription
     /// <summary>
     /// Replaces each character RFC 6749 keeps out of error_description with a question mark.
     /// </summary>
-    /// <param name="description">The description as a refusal wrote it.</param>
+    /// <param name="description">The description as a refusal wrote it, or null for none.</param>
     /// <returns>The description with each character outside the allowed set replaced.</returns>
-    public static string Sanitize(string description)
-        => string.Create(description.Length, description, static (span, source) =>
+    [return: NotNullIfNotNull(nameof(description))]
+    public static string? Sanitize(string? description)
+        => description is null ? null : string.Create(description.Length, description, static (span, source) =>
         {
             for (var i = 0; i < source.Length; i++)
                 span[i] = IsAllowed(source[i]) ? source[i] : Replacement;

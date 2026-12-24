@@ -584,6 +584,17 @@ public class MappersTests
         Assert.Equal(TimeSpan.FromMinutes(30), result.MaxAge);
     }
 
+    // A protobuf duration ends at about 10,000 years, and a max_age kept at that end limits nothing either
+    [Fact]
+    public void AuthorizationRequestMapper_AMaxAgeBeyondTheStoredRange_IsKeptAtItsEnd()
+    {
+        var request = new AuthorizationRequest { MaxAge = TimeSpan.MaxValue };
+
+        var result = request.ToProto().FromProto();
+
+        Assert.Equal(TimeSpan.FromSeconds(Google.Protobuf.WellKnownTypes.Duration.MaxSeconds), result.MaxAge);
+    }
+
     [Fact]
     public void AuthorizationRequestMapper_ToProto_HandlesAllOptionalFields()
     {

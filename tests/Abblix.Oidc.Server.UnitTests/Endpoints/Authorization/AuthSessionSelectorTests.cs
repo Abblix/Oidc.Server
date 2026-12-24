@@ -253,6 +253,20 @@ public class AuthSessionSelectorTests
         Assert.Equal("fresh", session.SessionId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AMaxAgeLongerThanTheCalendar_LeavesEverySessionIn(bool registered)
+    {
+        var client = new ClientInfo(TestConstants.DefaultClientId) { DefaultMaxAge = registered ? TimeSpan.MaxValue : null };
+
+        var result = await SelectAsync(
+            [], null, registered ? null : TimeSpan.MaxValue, client, Session("old", Now.AddYears(-1), Now.AddYears(-1)));
+
+        Assert.True(result.TryGetSuccess(out var session), $"the request was answered with {result}");
+        Assert.Equal("old", session.SessionId);
+    }
+
     [Fact]
     public async Task PromptLoginBesideMaxAge_IsAnsweredByOneLogin()
     {

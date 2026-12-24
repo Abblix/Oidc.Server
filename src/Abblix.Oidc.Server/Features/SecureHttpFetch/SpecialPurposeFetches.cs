@@ -123,10 +123,11 @@ internal static class SpecialPurposeFetches
            IsLoopbackHost(url);
 
     // "Running on a loopback address" is judged by the issuer host as written: localhost (RFC 6761 section 6.3) or
-    // a loopback literal. IdnHost spells IPv6 without brackets.
+    // a loopback literal.
     private static bool IsLoopbackHost(Uri uri)
-        => string.Equals(uri.IdnHost, "localhost", StringComparison.OrdinalIgnoreCase) ||
-           (IPAddress.TryParse(uri.IdnHost, out var literal) && PrivateNetworks.IsLoopbackAddress(literal));
+        => uri.TryGetPunycodeHost(out var host) &&
+           (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+            (IPAddress.TryParse(host, out var literal) && PrivateNetworks.IsLoopbackAddress(literal)));
 
     private sealed class Scope(OutboundAddressRule? previous) : IDisposable
     {
