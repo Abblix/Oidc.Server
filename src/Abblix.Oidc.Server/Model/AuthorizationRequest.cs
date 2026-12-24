@@ -33,7 +33,7 @@ public record AuthorizationRequest
 	[JsonPropertyName(Parameters.Scope)]
 	[JsonConverter(typeof(SpaceSeparatedValuesConverter))]
 	[SpaceSeparatedString]
-	public string[] Scope { get; init; } = [];
+	public string[] Scope { get; init => field = value ?? []; } = [];
 
 	/// <summary>
 	/// The detailed request for specific claims (user attributes) to be included in the ID token or
