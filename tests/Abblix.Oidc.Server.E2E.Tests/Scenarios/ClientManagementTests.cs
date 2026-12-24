@@ -871,6 +871,19 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
         AssertEchoed(metadata, await SendBackWhatIsReadAsync(client, registered));
     }
 
+    // OpenID Connect Core 1.0 section 9: client_secret_jwt is keyed with the client secret
+    [Fact]
+    public async Task A_client_signing_with_its_secret_registers_without_keys()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var metadata = NewClientMetadata("secret-signer");
+        metadata[RequestMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretJwt;
+        var registered = await RegisterClientAsync(client, discovery, metadata);
+
+        AssertEchoed(metadata, await SendBackWhatIsReadAsync(client, registered));
+    }
+
     [Fact]
     public async Task A_registration_whose_token_is_not_recorded_leaves_the_client_id_free()
     {
