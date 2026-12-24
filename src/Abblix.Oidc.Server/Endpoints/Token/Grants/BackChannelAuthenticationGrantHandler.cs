@@ -139,14 +139,15 @@ public partial class BackChannelAuthenticationGrantHandler(
             return NotWhatTheRequestAskedFor();
 
         // And what the type comparison structurally cannot see: an entry of a type the request DID ask
-        // for, carrying content it did not. RFC 9396 §6.1 leaves that to the type's own validator, so this
-        // asks it - on a copy, because the question must not rewrite its own subject.
-        if (await authorizationDetailsPolicy.RefuseAsync(grant, clientInfo, cancellationToken)
+        // for, carrying content it did not. RFC 9396 section 6.1 leaves that to the type's own validator, so
+        // this asks it - on a copy, because the question must not rewrite its own subject.
+        if (await authorizationDetailsPolicy.RefuseAsync(
+                grant, request.RequestedAuthorizationDetails, clientInfo, cancellationToken)
             is not { } refusal)
             return grant;
 
-        // The reason goes to the log and a fixed string to the client: a granted-phase rejection names
-        // a host-side defect, and its text is written for whoever has to fix it.
+        // The reason goes to the log and a fixed string to the client: a granted-phase rejection's text is
+        // written for whoever runs the host, not for the client.
         LogGrantedAuthorizationDetailsRefused(clientInfo.ClientId, refusal.Reason);
         return refusal.Error;
     }

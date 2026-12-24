@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Jwt;
+using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.DeviceAuthorization.Interfaces;
@@ -87,7 +88,13 @@ public partial class UserCodeVerificationService(
 
         // Valid user code found and pending - record success to reset counters
         await rateLimiter.RecordSuccessAsync(userCode, clientIp);
-        return new ValidUserCode(request.ClientId, request.Scope, request.Resources, request.AuthorizationDetails);
+        // A copy, because the stored entries are the baseline the granted ones are held to when the code is
+        // redeemed, and a store keeping objects in memory would hand the host that baseline to edit.
+        return new ValidUserCode(
+            request.ClientId,
+            request.Scope,
+            request.Resources,
+            (JsonArray?)request.AuthorizationDetails?.DeepClone());
     }
 
     /// <inheritdoc />

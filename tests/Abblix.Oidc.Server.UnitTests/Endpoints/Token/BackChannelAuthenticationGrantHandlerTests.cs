@@ -356,6 +356,8 @@ public class BackChannelAuthenticationGrantHandlerTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidAuthorizationDetails, error.Error);
 
+        Assert.Same(authRequest.RequestedAuthorizationDetails, policy.LastRequested);
+
         // And the grant is left as it was found: refused, not rewritten.
         Assert.Equal("5000", granted[0]!["instructedAmount"]!.GetValue<string>());
     }

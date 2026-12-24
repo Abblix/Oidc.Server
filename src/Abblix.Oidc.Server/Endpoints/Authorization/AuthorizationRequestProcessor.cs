@@ -46,6 +46,8 @@ public class AuthorizationRequestProcessor(
 		..responseProcessors.OrderBy(builder => builder.ResponseType == ResponseTypes.IdToken),
 	];
 
+	private readonly AuthorizationContextBuilder _contextBuilder = new(consentConstraintEnforcer);
+
 	private readonly AuthSessionSelector _sessionSelector =
 		new(authSessionService, cutoffChecker, subjectTypeConverter, clock);
 
@@ -123,8 +125,8 @@ public class AuthorizationRequestProcessor(
 				model.RedirectUri);
 		}
 
-		// RFC 9396 §7.1: "The authorization details attached to the access token MAY differ from what
-		// the client requests", the user authorizing less than was asked being the named case. §7 is what
+		// RFC 9396 section 7.1: "The authorization details attached to the access token MAY differ from what
+		// the client requests", the user authorizing less than was asked being the named case. Section 7 is what
 		// obliges the server to tell the client what it actually got.
 		//   Granted.AuthorizationDetails == null    -> legacy provider, no AD opinion; pass through what the
 		//                                              validator pipeline produced (backward compat with PR #135).
@@ -142,46 +144,19 @@ public class AuthorizationRequestProcessor(
 				model.RedirectUri);
 		}
 
-		// Defense-in-depth backstop: the IUserConsentsProvider contract permits a NARROWER grant
-		// than the request, never a broader one. Assert that invariant before the granted set
-		// reaches the issued token. A violation is a host-side defect (a buggy consent provider, or
-		// browser tampering it failed to intersect against the request), so it surfaces as an
-		// exception rather than an escalated grant. Symmetric with the strictly narrowing-only
-		// TokenAuthorizationContextEvaluator at the token endpoint.
-		var enforcedAuthorizationDetails = await consentConstraintEnforcer.EnforceAsync(
-			request, userConsents.Granted, CancellationToken.None);
-
-		// C2 (PR #135 review): the JsonArray reference passed to the consent provider and the
-		// one placed on AuthorizationContext travel through System.Text.Json on the way to the
-		// issued JWT. If a host's IUserConsentsProvider impl parents the borrowed array as a
-		// child of its own DTO, the second serialise will throw because the JsonNode is parented
-		// twice. DeepClone defensively on the boundary so the two consumers each see independent
-		// trees -- matches the DeepClone discipline applied elsewhere (ApplyTo, resolvers).
-		var sourceAd = enforcedAuthorizationDetails ?? request.AuthorizationDetails;
-		var emittedAuthorizationDetails = sourceAd is { Count: > 0 }
-			? (JsonArray?)sourceAd.DeepClone()
-			: null;
-
-		var clientId = request.ClientInfo.ClientId;
-
-		// Build an authorization context containing necessary data like client ID, scopes, and claims.
-		// The authorization context is used to carry the granted scopes, resources and other key details through
-		// the flow.
-		var authContext = new AuthorizationContext(
-			clientId,
-			userConsents.Granted.Scopes,
-			userConsents.Granted.Resources,
-			model.Claims)
+		var built = await _contextBuilder.BuildAsync(request, userConsents, requestedDetails);
+		if (built.TryGetFailure(out var refusal))
 		{
-			RedirectUri = model.RedirectUri,
-			Nonce = model.Nonce,
-			// An empty code_challenge, which a request object carries as written, is no challenge, and the code
-			// exchange asks for a verifier unless it is null
-			CodeChallenge = model.CodeChallenge.HasValue() ? model.CodeChallenge : null,
-			CodeChallengeMethod = model.CodeChallengeMethod,
-			ProofKeyThumbprint = model.ProofKeyThumbprint,
-			AuthorizationDetails = emittedAuthorizationDetails,
-		};
+			return new AuthorizationError(
+				model,
+				refusal.Error,
+				refusal.ErrorDescription,
+				request.ResponseMode,
+				model.RedirectUri);
+		}
+
+		var authContext = built.GetSuccess();
+		var clientId = request.ClientInfo.ClientId;
 
 		// Mark the client as affected by this session and update the session's state.
 		// Ensures the client is tied to the current session, updating its state to include the session's client ID.
