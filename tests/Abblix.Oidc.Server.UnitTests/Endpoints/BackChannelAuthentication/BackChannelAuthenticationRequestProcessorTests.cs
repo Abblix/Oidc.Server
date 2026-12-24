@@ -79,7 +79,10 @@ public class BackChannelAuthenticationRequestProcessorTests
     }
 
     private ValidBackChannelAuthenticationRequest Request(
-        string? hintedSubject, string? claimsJson = null, JsonArray? authorizationDetails = null)
+        string? hintedSubject,
+        string? claimsJson = null,
+        JsonArray? authorizationDetails = null,
+        ResourceDefinition[]? resources = null)
     {
         var hint = hintedSubject is null
             ? null
@@ -104,10 +107,11 @@ public class BackChannelAuthenticationRequestProcessorTests
                 ExpiresIn = TimeSpan.FromMinutes(5),
                 IdToken = hint,
                 AuthorizationDetails = authorizationDetails,
+                Resources = resources ?? [],
             });
     }
 
-    private void HostAuthenticates(string subject)
+    private void HostAuthenticates(string subject, Action<ValidBackChannelAuthenticationRequest>? edit = null)
     {
         Result<AuthSession, OidcError> session = new AuthSession(
             Subject: subject,
@@ -116,6 +120,7 @@ public class BackChannelAuthenticationRequestProcessorTests
             IdentityProvider: "test");
 
         _handler.Setup(h => h.InitiateAuthenticationAsync(It.IsAny<ValidBackChannelAuthenticationRequest>()))
+            .Callback((ValidBackChannelAuthenticationRequest request) => edit?.Invoke(request))
             .Returns(Task.FromResult(session));
     }
 
@@ -159,6 +164,68 @@ public class BackChannelAuthenticationRequestProcessorTests
         Assert.Equal(expected, stored.RequiredAuthContextClassRefs);
     }
 
+    // The handler is a host seam and may edit the request, so what was asked for must survive it,
+    // or the completion-time widening check compares against an empty set.
+    [Fact]
+    public async Task AHandlerEmptyingTheRequestWhileItAuthenticates_LeavesTheRequestedDetailsAsTheyWere()
+    {
+        var stored = await StoredWhileTheHandlerEditsAsync(
+            Request(null, authorizationDetails: new JsonArray(new JsonObject { ["type"] = "payment_initiation" })),
+            request => request.AuthorizationDetails!.Clear());
+
+        Assert.Equal(
+            """[{"type":"payment_initiation"}]""",
+            stored.RequestedAuthorizationDetails!.ToJsonString());
+
+        Assert.Equal(
+            """[{"type":"payment_initiation"}]""",
+            stored.AuthorizedGrant.Context.AuthorizationDetails!.ToJsonString());
+    }
+
+    /// <summary>
+    /// The grant keeps the scope, the resources and the claims the client asked for when the handler replaces them in the
+    /// request it holds, and the end user the claims name stays the one completion accepts.
+    /// </summary>
+    [Fact]
+    public async Task AHandlerEditingTheRequestWhileItAuthenticates_LeavesTheGrantAsItWasAskedFor()
+    {
+        var asked = new Uri("https://api.example.com");
+
+        var stored = await StoredWhileTheHandlerEditsAsync(
+            Request(
+                null,
+                JsonSerializer.Serialize(new { id_token = new { sub = new { value = Approved } } }),
+                resources: [new ResourceDefinition(asked)]),
+            request =>
+            {
+                request.Scope[0] = new ScopeDefinition("admin");
+                request.Resources[0] = new ResourceDefinition(new Uri("https://other.example.com"));
+                Assert.True(request.Model.Claims!.IdToken!.Remove(IanaClaimTypes.Sub));
+            });
+
+        var context = stored.AuthorizedGrant.Context;
+        Assert.Equal(new[] { Scopes.OpenId }, context.Scope);
+        Assert.Equal(new[] { asked }, context.Resources!);
+        Assert.Contains(IanaClaimTypes.Sub, context.RequestedClaims!.IdToken!.Keys);
+        Assert.Equal(new[] { Approved }, stored.RequestedSubjects);
+    }
+
+    private async Task<StoredRequest> StoredWhileTheHandlerEditsAsync(
+        ValidBackChannelAuthenticationRequest request, Action<ValidBackChannelAuthenticationRequest> edit)
+    {
+        HostAuthenticates(Approved, edit);
+
+        StoredRequest? stored = null;
+        _storage
+            .Setup(s => s.StoreAsync(It.IsAny<StoredRequest>(), It.IsAny<TimeSpan>()))
+            .Callback((StoredRequest kept, TimeSpan _) => stored = kept)
+            .ReturnsAsync("auth-req-id");
+
+        Assert.True((await _processor.ProcessAsync(request)).TryGetSuccess(out _));
+        Assert.NotNull(stored);
+        return stored;
+    }
+
     /// <summary>
     /// A host handler editing the claims of the request it was handed leaves the recorded levels as the client asked
     /// for them.
@@ -166,27 +233,10 @@ public class BackChannelAuthenticationRequestProcessorTests
     [Fact]
     public async Task AHandlerEditingTheRequestedClaims_LeavesTheRecordedLevels()
     {
-        Result<AuthSession, OidcError> session = new AuthSession(
-            Subject: Approved,
-            SessionId: "session-1",
-            AuthenticationTime: DateTimeOffset.UnixEpoch,
-            IdentityProvider: "test");
+        var stored = await StoredWhileTheHandlerEditsAsync(
+            Request(null, """{"id_token":{"acr":{"essential":true,"values":["urn:example:acr:strong"]}}}"""),
+            request => Assert.True(request.Model.Claims!.IdToken!.Remove(IanaClaimTypes.Acr)));
 
-        _handler.Setup(h => h.InitiateAuthenticationAsync(It.IsAny<ValidBackChannelAuthenticationRequest>()))
-            .Callback((ValidBackChannelAuthenticationRequest request) =>
-                Assert.True(request.Model.Claims!.IdToken!.Remove(IanaClaimTypes.Acr)))
-            .Returns(Task.FromResult(session));
-
-        StoredRequest? stored = null;
-        _storage
-            .Setup(s => s.StoreAsync(It.IsAny<StoredRequest>(), It.IsAny<TimeSpan>()))
-            .Callback((StoredRequest request, TimeSpan _) => stored = request)
-            .ReturnsAsync("auth-req-id");
-
-        await _processor.ProcessAsync(Request(
-            null, """{"id_token":{"acr":{"essential":true,"values":["urn:example:acr:strong"]}}}"""));
-
-        Assert.NotNull(stored);
         Assert.Equal(new[] { "urn:example:acr:strong" }, stored.RequiredAuthContextClassRefs);
     }
 
