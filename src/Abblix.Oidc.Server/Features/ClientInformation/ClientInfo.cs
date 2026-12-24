@@ -373,7 +373,8 @@ public record ClientInfo(string ClientId)
     /// <c>true</c>, access tokens issued to this client are certificate-bound whenever the token
     /// request arrives over mutual TLS - independently of the client authentication method, which
     /// is what distinguishes this flag from the implicit binding the mTLS authentication methods
-    /// already get.
+    /// already get. A public client's refresh token is then bound to the same certificate, which every refresh
+    /// presents (section 4).
     /// </summary>
     public bool TlsClientCertificateBoundAccessTokens { get; set; } = false;
 

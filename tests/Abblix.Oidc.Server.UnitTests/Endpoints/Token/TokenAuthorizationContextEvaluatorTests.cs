@@ -46,7 +46,8 @@ public class TokenAuthorizationContextEvaluatorTests
         // to the original certificate - the binding must not be wiped to null.
         var request = CreateRefreshRequest(
             boundThumbprint: OriginalThumbprint,
-            clientCertificate: null);
+            clientCertificate: null,
+            authMethod: ClientAuthenticationMethods.None);
 
         var result = Evaluator.EvaluateAuthorizationContext(request);
 
@@ -61,11 +62,32 @@ public class TokenAuthorizationContextEvaluatorTests
         using var rotatedCertificate = CreateCertificate();
         var request = CreateRefreshRequest(
             boundThumbprint: OriginalThumbprint,
-            clientCertificate: rotatedCertificate);
+            clientCertificate: rotatedCertificate,
+            authMethod: ClientAuthenticationMethods.None);
 
         var result = Evaluator.EvaluateAuthorizationContext(request);
 
         Assert.Equal(OriginalThumbprint, result.CertificateSha256Thumbprint);
+    }
+
+    // RFC 8705 section 7.1: a refresh token of a client using mutual TLS is bound by way of the client ID, while a
+    // token exchange carries the binding of the token exchanged.
+    [Theory]
+    [InlineData(GrantTypes.TokenExchange, true)]
+    [InlineData(GrantTypes.RefreshToken, false)]
+    public void BoundGrantOfAMutualTlsClient_KeepsItsCertificateOnlyInATokenExchange(string grantType, bool kept)
+    {
+        using var certificate = CreateCertificate();
+        var request = CreateRefreshRequest(
+            boundThumbprint: OriginalThumbprint,
+            clientCertificate: certificate,
+            grantType: grantType);
+
+        var result = Evaluator.EvaluateAuthorizationContext(request);
+
+        Assert.Equal(
+            kept ? OriginalThumbprint : Base64Url.EncodeToString(SHA256.HashData(certificate.RawData)),
+            result.CertificateSha256Thumbprint);
     }
 
     [Fact]
@@ -194,7 +216,8 @@ public class TokenAuthorizationContextEvaluatorTests
         string? boundThumbprint,
         X509Certificate2? clientCertificate,
         string authMethod = ClientAuthenticationMethods.TlsClientAuth,
-        bool certificateBoundAccessTokens = false)
+        bool certificateBoundAccessTokens = false,
+        string grantType = GrantTypes.RefreshToken)
     {
         var fixedTime = DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture);
         var session = new AuthSession("user-123", "session-456", fixedTime, "local");
@@ -210,7 +233,7 @@ public class TokenAuthorizationContextEvaluatorTests
         };
 
         return new ValidTokenRequest(
-            new TokenRequest(),
+            new TokenRequest { GrantType = grantType },
             grant,
             clientInfo,
             [],

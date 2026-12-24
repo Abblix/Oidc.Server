@@ -14,6 +14,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.DPoP;
 using Abblix.Oidc.Server.Features.Nonces;
+using Abblix.Oidc.Server.Features.Tokens;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -55,16 +56,15 @@ public partial class DPoPTokenEndpointValidator(
     }
 
     /// <summary>
-    /// RFC 8705 section 4: a grant bound to a certificate is redeemed by presenting that certificate. A token
-    /// exchange is checked for every client: the binding is that of the tokens exchanged, and the issued token
-    /// keeps it. Any other grant is not checked for a client that authenticates via mutual TLS: its authentication
-    /// proves possession of its certificate on this connection.
+    /// RFC 8705 section 4: a grant issued with a certificate-bound token is redeemed (e.g. on refresh) by
+    /// re-presenting the same certificate, by the clients
+    /// <see cref="CertificateBoundAccessTokens.IsHeldToGrantCertificate"/> names.
     /// </summary>
     private static OidcError? ValidateCertificateBinding(TokenValidationContext context)
     {
         var committedCertThumbprint = context.AuthorizedGrant.Context.CertificateSha256Thumbprint;
         if (committedCertThumbprint is null ||
-            (AuthenticatesByMutualTls(context.ClientInfo) && context.Request.GrantType != GrantTypes.TokenExchange))
+            !CertificateBoundAccessTokens.IsHeldToGrantCertificate(context.ClientInfo, context.Request.GrantType))
         {
             return null;
         }
