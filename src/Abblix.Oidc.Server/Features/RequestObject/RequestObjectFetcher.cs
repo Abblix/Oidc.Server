@@ -53,19 +53,10 @@ public partial class RequestObjectFetcher(
     /// This method is used to decode and validate the JWT contained in the request. If the JWT is valid, the payload
     /// is bound to the request model. If the JWT is invalid, an error is returned and logged.
     /// </remarks>
-    public Task<Result<T, OidcError>> FetchAsync<T>(
+    public async Task<Result<T, OidcError>> FetchAsync<T>(
         T request,
         string? requestObject,
         Func<ClientInfo, string?>? requiredSigningAlgorithm = null)
-        where T : class
-        => FetchAsync(client: null, request, requestObject, requiredSigningAlgorithm);
-
-    /// <inheritdoc />
-    public async Task<Result<T, OidcError>> FetchAsync<T>(
-        ClientInfo? client,
-        T request,
-        string? requestObject,
-        Func<ClientInfo, string?>? requiredSigningAlgorithm)
         where T : class
     {
         if (!requestObject.HasValue())
@@ -75,10 +66,7 @@ public partial class RequestObjectFetcher(
         return await validationResult.BindAsync<T>(
             async validated =>
             {
-                var (payload, issuer) = validated;
-
-                if (IssuedByAnotherClient(client, issuer) is { } refusal)
-                    return refusal;
+                var (payload, client) = validated;
 
                 // Strict RFC 9101 §6.3 processing - only the request object's parameters are used and anything
                 // passed outside it is ignored - applies when the host turns it on globally or the client's
@@ -86,7 +74,7 @@ public partial class RequestObjectFetcher(
                 // semantics bind the payload over the outer request. The OAuth-syntax client_id/response_type
                 // duplicates are cross-checked against the result by the authorization-endpoint adapter in both.
                 var strict = options.Value.IgnoreParametersOutsideRequestObject
-                    || SecurityProfileRequirements.For(issuer, options.Value.DefaultSecurityProfile)
+                    || SecurityProfileRequirements.For(client, options.Value.DefaultSecurityProfile)
                         .RequireStrictRequestObjectProcessing;
                 var target = strict ? Activator.CreateInstance<T>() : request;
 
