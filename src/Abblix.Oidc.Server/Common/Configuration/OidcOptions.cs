@@ -32,6 +32,11 @@ public record OidcOptions
 	/// It is recommended to use a URL controlled by the entity operating the OIDC server, and it should be
 	/// consistent across different environments to maintain trust with client applications.
 	/// </summary>
+	/// <remarks>
+	/// When unset, the issuer is the address each request arrived at, so a server reachable under several addresses has
+	/// several issuers. Set it under a license that limits their number, as the free one does: each of them is counted,
+	/// in the order they are first used, and one beyond the limit is refused.
+	/// </remarks>
 	public string? Issuer { get; set; }
 
 	/// <summary>
