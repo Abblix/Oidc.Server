@@ -59,9 +59,27 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
             .Bind(merged => ValidateMergedParameters(request, issuer, merged with
             {
                 IsReadFromRequestObject = request.Request.HasValue(),
-                ResponseMode = string.IsNullOrWhiteSpace(merged.ResponseMode) ? null : merged.ResponseMode,
+                ResponseMode = ResponseModeOf(request, merged),
             }))
             .MapFailure(error => ErrorFactory.ValidationError(error.Error, error.ErrorDescription));
+    }
+
+    /// <summary>
+    /// The response mode the object names, or else the one outside it. A blank one is none (RFC 6749 section 3.1:
+    /// "Parameters sent without a value MUST be treated as if they were omitted from the request").
+    /// </summary>
+    /// <remarks>
+    /// Strict processing starts from an empty request, which leaves the merged one without the object that was sent
+    /// outside, and there an outside response mode is ignored as well.
+    /// </remarks>
+    private static string? ResponseModeOf(AuthorizationRequest outer, AuthorizationRequest merged)
+    {
+        if (!string.IsNullOrWhiteSpace(merged.ResponseMode))
+            return merged.ResponseMode;
+
+        return merged.Request == outer.Request && !string.IsNullOrWhiteSpace(outer.ResponseMode)
+            ? outer.ResponseMode
+            : null;
     }
 
     /// <summary>
