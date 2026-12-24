@@ -12,6 +12,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Common.Implementation;
 using Abblix.Oidc.Server.Features.Storages;
+using Google.Protobuf.WellKnownTypes;
 using Microsoft.Extensions.Logging;
 using Xunit;
 using AuthorizationContext = Abblix.Oidc.Server.Common.AuthorizationContext;
@@ -19,6 +20,7 @@ using AuthorizationRequest = Abblix.Oidc.Server.Model.AuthorizationRequest;
 using AuthorizedGrant = Abblix.Oidc.Server.Endpoints.Token.Interfaces.AuthorizedGrant;
 using AuthSession = Abblix.Oidc.Server.Features.UserAuthentication.AuthSession;
 using BackChannelAuthenticationRequest = Abblix.Oidc.Server.Features.BackChannelAuthentication.BackChannelAuthenticationRequest;
+using ConsumedRequestUri = Abblix.Oidc.Server.Features.Storages.Proto.ConsumedRequestUri;
 using BackChannelAuthenticationStatus = Abblix.Oidc.Server.Features.BackChannelAuthentication.BackChannelAuthenticationStatus;
 using JsonWebTokenStatus = Abblix.Oidc.Server.Features.Tokens.Revocation.JsonWebTokenStatus;
 using RequestedClaimDetails = Abblix.Oidc.Server.Model.RequestedClaimDetails;
@@ -64,6 +66,17 @@ public class ProtobufSerializerTests
         Assert.NotNull(result);
         Assert.Equal(tokenInfo.JwtId, result.JwtId);
         Assert.Equal(tokenInfo.ExpiresAt, result.ExpiresAt);
+    }
+
+    [Fact]
+    public void Serialize_ConsumedRequestUri_RoundTrip()
+    {
+        var instant = DateTimeOffset.Parse("2026-01-01T12:00:00Z", CultureInfo.InvariantCulture);
+
+        var record = _serializer.Deserialize<ConsumedRequestUri>(
+            _serializer.Serialize(new ConsumedRequestUri { ConsumedAt = instant.ToTimestamp() }));
+
+        Assert.Equal(instant, record?.ConsumedAt.ToDateTimeOffset());
     }
 
     [Fact]

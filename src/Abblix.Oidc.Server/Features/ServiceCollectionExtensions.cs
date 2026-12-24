@@ -565,6 +565,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IAuthorizationCodeService, AuthorizationCodeService>();
         services.TryAddSingleton<IAuthorizationValueReuseDetector, AuthorizationValueReuseDetector>();
         services.TryAddSingleton<IAuthorizationRequestStorage, AuthorizationRequestStorage>();
+        services.TryAddSingleton<IConsumedRequestUriRegistry, ConsumedRequestUriRegistry>();
         return services;
     }
 

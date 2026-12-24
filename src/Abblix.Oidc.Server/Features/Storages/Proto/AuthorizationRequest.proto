@@ -86,8 +86,12 @@ message AuthorizationRequest {
   // /authorize endpoint redeems the request_uri.
   optional string authorization_details_json = 23;
 
-  // The numbers between are taken in later releases, which read the field under this one
-  reserved 24, 25;
+  // The number is taken in later releases
+  reserved 24;
+
+  // The request URN this request was first fetched under, so it is consumed with the URN of
+  // the page the request comes back from once a code or token is issued
+  optional string origin_request_uri = 25;
 
   // When the server sent the end user to the page of each prompt value the request asks for, so the
   // request coming back with an answer given since then proceeds

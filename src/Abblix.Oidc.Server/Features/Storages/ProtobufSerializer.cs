@@ -59,6 +59,7 @@ public class ProtobufSerializer : IBinarySerializer
             Proto.RateLimitState rateLimitState => rateLimitState,
             Proto.RevocationCutoff revocationCutoff => revocationCutoff,
             Proto.PollSchedule pollSchedule => pollSchedule,
+            Proto.ConsumedRequestUri consumedRequestUri => consumedRequestUri,
 
             _ => throw new InvalidOperationException(
                 $"Type {typeof(T).FullName} is not supported for protobuf serialization. " +
@@ -97,6 +98,9 @@ public class ProtobufSerializer : IBinarySerializer
 
         if (targetType == typeof(Proto.PollSchedule))
             return (T)(object)Proto.PollSchedule.Parser.ParseFrom(bytes);
+
+        if (targetType == typeof(Proto.ConsumedRequestUri))
+            return (T)(object)Proto.ConsumedRequestUri.Parser.ParseFrom(bytes);
 
         if (targetType == typeof(Endpoints.Token.Interfaces.TokenInfo))
         {

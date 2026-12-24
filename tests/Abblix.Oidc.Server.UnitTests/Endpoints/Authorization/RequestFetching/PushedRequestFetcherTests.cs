@@ -31,6 +31,9 @@ public class PushedRequestFetcherTests
     private readonly Mock<IAuthorizationRequestStorage> _storage = new(MockBehavior.Strict);
     private readonly Mock<IClientInfoProvider> _clientInfoProvider = new(MockBehavior.Strict);
 
+    // No flow has ended unless a test says so
+    private readonly Mock<IConsumedRequestUriRegistry> _consumedRequestUris = new();
+
     private PushedRequestFetcher CreateFetcher(
         bool serverWideRequirement = false,
         ClientSecurityProfile defaultSecurityProfile = ClientSecurityProfile.None)
@@ -44,7 +47,11 @@ public class PushedRequestFetcherTests
                 DefaultSecurityProfile = defaultSecurityProfile,
             });
 
-        return new PushedRequestFetcher(snapshot.Object, _storage.Object, _clientInfoProvider.Object);
+        return new PushedRequestFetcher(
+            snapshot.Object,
+            _storage.Object,
+            _clientInfoProvider.Object,
+            _consumedRequestUris.Object);
     }
 
     private static AuthorizationRequest CreateRequest() => new()
@@ -54,6 +61,22 @@ public class PushedRequestFetcherTests
         RedirectUri = TestConstants.DefaultRedirectUri,
         Scope = [Scopes.OpenId],
     };
+
+    [Fact]
+    public async Task FetchAsync_PageOfEndedFlow_ReturnsInvalidRequestUri()
+    {
+        var pageUri = new Uri(RequestUrn.Prefix + "page");
+        var originUri = new Uri(RequestUrn.Prefix + "pushed");
+        _storage
+            .Setup(s => s.TryGetAsync(pageUri, false))
+            .ReturnsAsync(CreateRequest() with { OriginRequestUri = originUri });
+        _consumedRequestUris.Setup(r => r.IsConsumedAsync(originUri)).ReturnsAsync(true);
+
+        var result = await CreateFetcher().FetchAsync(CreateRequest() with { RequestUri = pageUri });
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequestUri, error.Error);
+    }
 
     /// <summary>
     /// The client_id the authorization request names and the one the pushed request carries must be identical
