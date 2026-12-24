@@ -152,11 +152,12 @@ public abstract class TestBase(TestFactory factory)
     protected static async Task<JsonObject> ObtainConfidentialOfflineTokensAsync(
         HttpClient client,
         DiscoveryDocument discovery,
-        string scope = $"{Scopes.OpenId} {Scopes.OfflineAccess}")
+        string scope = $"{Scopes.OpenId} {Scopes.OfflineAccess}",
+        string? resource = null)
     {
         var (verifier, challenge) = GeneratePkcePair();
 
-        var code = await AuthorizeAndExtractCodeAsync(client, discovery, new Dictionary<string, string>
+        var authorization = new Dictionary<string, string>
         {
             [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
             [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
@@ -166,7 +167,11 @@ public abstract class TestBase(TestFactory factory)
             [AuthorizationRequest.Parameters.Nonce] = Guid.NewGuid().ToString("N"),
             [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
             [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
-        });
+        };
+        if (resource is not null)
+            authorization[AuthorizationRequest.Parameters.Resource] = resource;
+
+        var code = await AuthorizeAndExtractCodeAsync(client, discovery, authorization);
 
         return await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
         {
@@ -178,6 +183,13 @@ public abstract class TestBase(TestFactory factory)
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
     }
+
+    /// <summary>
+    /// The token response of an authorization code grant the confidential client is given for the registered
+    /// resource, with a refresh token.
+    /// </summary>
+    protected static Task<JsonObject> ObtainResourceGrantTokensAsync(HttpClient client, DiscoveryDocument discovery)
+        => ObtainConfidentialOfflineTokensAsync(client, discovery, resource: TestConstants.ApiResource);
 
     protected static JsonObject DecodeJwtPayload(string jwt)
     {

@@ -62,9 +62,9 @@ public class RefreshTokenGrantHandler(
 			return ErrorFactory.MissingParameter(TokenRequest.Parameters.RefreshToken);
 		}
 
-		// Validate the refresh token's JWT structure and authenticity using the JWT validator service.
+		// The audience holds the resources of the grant the token continues, so it need not name this server
 		var jwtValidationResult = await jwtValidator.ValidateAsync(
-			request.RefreshToken, ValidationOptions.Default, token => RefusalOf(token, clientInfo));
+			request.RefreshToken, ServiceTokenValidation.AnyAudience, token => RefusalOf(token, clientInfo));
 
 		if (jwtValidationResult.TryGetFailure(out var error))
 		{
