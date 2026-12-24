@@ -15,6 +15,7 @@ using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Jwt.ReplayPrevention;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using JsonWebKey = Abblix.Jwt.JsonWebKey;
 using Microsoft.Extensions.Options;
@@ -33,8 +34,11 @@ namespace Abblix.Oidc.Server.Features.ClientAuthentication;
 /// <param name="requestInfoProvider">Provider for retrieving request information.</param>
 /// <param name="clock">Time provider for checking secret expiration.</param>
 /// <param name="replayCache">Replay cache that records assertion jti values and atomically rejects reuse.</param>
-/// <param name="issuerProvider">Supplies the issuer identifier a profile-governed assertion must name.</param>
+/// <param name="issuerProvider">Supplies the issuer identifier an assertion may name as its audience.</param>
 /// <param name="options">Supplies the server-wide default security profile.</param>
+/// <param name="serviceProvider">Resolves where the token and backchannel authentication endpoints are served, for a
+/// client allowed such a URL as its assertion's audience.</param>
+[method: ActivatorUtilitiesConstructor]
 public partial class ClientSecretJwtAuthenticator(
     ILogger<ClientSecretJwtAuthenticator> logger,
     IJsonWebTokenValidator tokenValidator,
@@ -43,9 +47,43 @@ public partial class ClientSecretJwtAuthenticator(
     TimeProvider clock,
     IReplayCache replayCache,
     IIssuerProvider issuerProvider,
-    IOptions<OidcOptions> options)
-    : JwtAssertionAuthenticatorBase(logger, replayCache, issuerProvider, options, clock)
+    IOptions<OidcOptions> options,
+    IServiceProvider? serviceProvider)
+    : JwtAssertionAuthenticatorBase(logger, replayCache, issuerProvider, options, clock, serviceProvider)
 {
+    /// <summary>
+    /// Creates an authenticator that accepts no endpoint URL from a client whose audiences the host set.
+    /// </summary>
+    /// <param name="logger">Logger for recording the authentication process and any issues encountered.</param>
+    /// <param name="tokenValidator">Validator for JSON Web Tokens.</param>
+    /// <param name="clientInfoProvider">Provider for retrieving client information.</param>
+    /// <param name="requestInfoProvider">Provider for retrieving request information.</param>
+    /// <param name="clock">Time provider for checking secret expiration.</param>
+    /// <param name="replayCache">Replay cache that records assertion jti values and atomically rejects reuse.</param>
+    /// <param name="issuerProvider">Supplies the issuer identifier an assertion may name as its audience.</param>
+    /// <param name="options">Supplies the server-wide default security profile.</param>
+    public ClientSecretJwtAuthenticator(
+        ILogger<ClientSecretJwtAuthenticator> logger,
+        IJsonWebTokenValidator tokenValidator,
+        IClientInfoProvider clientInfoProvider,
+        IRequestInfoProvider requestInfoProvider,
+        TimeProvider clock,
+        IReplayCache replayCache,
+        IIssuerProvider issuerProvider,
+        IOptions<OidcOptions> options)
+        : this(
+            logger,
+            tokenValidator,
+            clientInfoProvider,
+            requestInfoProvider,
+            clock,
+            replayCache,
+            issuerProvider,
+            options,
+            serviceProvider: null)
+    {
+    }
+
     /// <summary>
     /// Specifies the client authentication method this authenticator supports, which is 'client_secret_jwt'.
     /// This indicates that the authenticator handles client authentication using JSON Web Tokens (JWT) for
@@ -80,7 +118,7 @@ public partial class ClientSecretJwtAuthenticator(
                 // The tolerance belongs to the profile this deployment is held to, ceiling
                 // included - RFC 7523 Section 3 names no ceiling of its own.
                 ClockSkew = DefaultProfileRequirements.ClockSkewOrDefault(),
-                ValidateAudience = ValidateAudience,
+                ValidateAudience = audiences => ValidateAudience(audiences, context),
                 ValidateIssuer = issuer => ValidateIssuer(issuer, context),
                 ResolveIssuerSigningKeys = issuer => ResolveIssuerSigningKeys(issuer, context),
             });
@@ -100,15 +138,20 @@ public partial class ClientSecretJwtAuthenticator(
     }
 
     /// <summary>
-    /// Validates that the JWT's audience claim matches the current request URI.
+    /// Validates that the JWT's audience claim names the current request URI or the issuer identifier. The audiences
+    /// the host set for a client are judged by the base class, which knows them.
     /// </summary>
     /// <param name="audiences">The audiences from the JWT to validate.</param>
+    /// <param name="context">The validation context holding the client the issuer named.</param>
     /// <returns>True if the audience is valid; otherwise, false.</returns>
-    private Task<bool> ValidateAudience(IEnumerable<string> audiences)
+    private Task<bool> ValidateAudience(IEnumerable<string> audiences, ValidationContext context)
     {
+        if (context.ClientInfo is { ClientAssertionAudiences: not null })
+            return Task.FromResult(true);
+
         var requestUri = requestInfoProvider.RequestUri;
         var materialized = audiences.Materialize();
-        var result = materialized.Contains(requestUri);
+        var result = materialized.Contains(requestUri) || materialized.Any(IsIssuer);
         if (!result)
         {
             LogAudienceValidationFailed(materialized, requestUri);

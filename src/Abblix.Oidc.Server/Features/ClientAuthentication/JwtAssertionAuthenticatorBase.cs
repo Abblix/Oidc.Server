@@ -26,16 +26,46 @@ namespace Abblix.Oidc.Server.Features.ClientAuthentication;
 /// </summary>
 /// <param name="logger">logger for recording the authentication process and any issues encountered.</param>
 /// <param name="replayCache">Replay cache that records assertion jti values and atomically rejects reuse.</param>
-/// <param name="issuerProvider">Supplies the issuer identifier a profile-governed assertion must name.</param>
+/// <param name="issuerProvider">Supplies the issuer identifier an assertion may name as its audience.</param>
 /// <param name="options">Supplies the server-wide default security profile.</param>
 /// <param name="timeProvider">Judges the assertion's timestamps against the client's own profile.</param>
+/// <param name="serviceProvider">Resolves, per request, where the transport serves the token and backchannel
+/// authentication endpoints, for a client allowed such a URL as its assertion's audience. Without it no endpoint URL is
+/// accepted from a client whose audiences the host set.</param>
 public abstract partial class JwtAssertionAuthenticatorBase(
     ILogger logger,
     IReplayCache replayCache,
     IIssuerProvider issuerProvider,
     IOptions<OidcOptions> options,
-    TimeProvider timeProvider) : IClientAuthenticator
+    TimeProvider timeProvider,
+    IServiceProvider? serviceProvider) : IClientAuthenticator
 {
+    private readonly ClientAssertionAudience _audience = new(logger, serviceProvider, issuerProvider, options);
+
+    /// <summary>
+    /// Creates an authenticator that accepts no endpoint URL from a client whose audiences the host set.
+    /// </summary>
+    /// <param name="logger">logger for recording the authentication process and any issues encountered.</param>
+    /// <param name="replayCache">Replay cache that records assertion jti values and atomically rejects reuse.</param>
+    /// <param name="issuerProvider">Supplies the issuer identifier an assertion may name as its audience.</param>
+    /// <param name="options">Supplies the server-wide default security profile.</param>
+    /// <param name="timeProvider">Judges the assertion's timestamps against the client's own profile.</param>
+    protected JwtAssertionAuthenticatorBase(
+        ILogger logger,
+        IReplayCache replayCache,
+        IIssuerProvider issuerProvider,
+        IOptions<OidcOptions> options,
+        TimeProvider timeProvider)
+        : this(logger, replayCache, issuerProvider, options, timeProvider, serviceProvider: null)
+    {
+    }
+
+    /// <summary>
+    /// The provider scoped dependencies are resolved from, exposed so a derived authenticator uses the same one
+    /// rather than capturing a second copy of the same dependency.
+    /// </summary>
+    private protected IServiceProvider? Services => serviceProvider;
+
     /// <summary>
     /// The clock this class judges an assertion's timestamps by, exposed so a derived authenticator
     /// reads the same instant rather than capturing a second copy of the same dependency.
@@ -90,35 +120,9 @@ public abstract partial class JwtAssertionAuthenticatorBase(
     }
 
     /// <summary>
-    /// Answers whether the assertion's audience is one the profile governing this client admits.
+    /// Whether <paramref name="audience"/> is this server's issuer identifier.
     /// </summary>
-    /// <remarks>
-    /// FAPI 2.0 section 5.3.2.1 narrows what may stand there: a server held to the profile "shall
-    /// only accept its issuer identifier value (as defined in [RFC8414]) as a string". Both halves
-    /// matter. The value must be the issuer rather than any address this server answers on, and it
-    /// must be alone rather than one entry among several, so an assertion minted for a different
-    /// recipient cannot be replayed here by naming both. Outside the profile the wider reading the
-    /// underlying specification permits is left untouched, which is why this answers true there
-    /// rather than checking anything.
-    /// </remarks>
-    private bool AudienceSatisfiesTheProfile(JsonWebToken token, ClientInfo clientInfo)
-    {
-        if (!SecurityProfileRequirements.For(clientInfo, options.Value.DefaultSecurityProfile)
-                .RequireIssuerAudienceInClientAssertion)
-        {
-            return true;
-        }
-
-        var issuerIdentifier = issuerProvider.GetIssuer();
-        var audiences = token.Payload.Audiences.ToArray();
-        if (audiences is [var onlyAudience] && onlyAudience == issuerIdentifier)
-        {
-            return true;
-        }
-
-        LogAudienceIsNotTheIssuerAlone(clientInfo.ClientId, audiences, issuerIdentifier);
-        return false;
-    }
+    private protected bool IsIssuer(string audience) => _audience.IsIssuer(audience);
 
     /// <summary>
     /// Attempts to authenticate a client using JWT assertion by validating the JWT provided in the client request.
@@ -205,7 +209,7 @@ public abstract partial class JwtAssertionAuthenticatorBase(
             return null;
         }
 
-        if (!AudienceSatisfiesTheProfile(token, clientInfo))
+        if (!_audience.IsAccepted(token, clientInfo))
         {
             return null;
         }

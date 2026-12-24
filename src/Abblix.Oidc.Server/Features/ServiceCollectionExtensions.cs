@@ -169,6 +169,13 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, ConfidentialGrantTypesCheck>());
 
+        // Refuse assertion audiences the server cannot apply, rather than failing each authentication of the clients
+        // that have them.
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, ClientAssertionAudiencesCheck>());
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, NewClientAssertionAudiencesValidator>());
+
         // Warn of a client whose refresh token reuse is not followed for every token.
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, RefreshTokenReusePolicyCheck>());

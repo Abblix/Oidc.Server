@@ -57,6 +57,7 @@ public class UpdateClientMemberCoverageTests
         nameof(ClientInfo.ResourceLocations),
         nameof(ClientInfo.AllowCrossClientSubjectTokenExchange),
         nameof(ClientInfo.AllowCrossClientIntrospection),
+        nameof(ClientInfo.ClientAssertionAudiences),
         nameof(ClientInfo.ParseLoginHintTokenAsJwt),
         nameof(ClientInfo.ExpiresAfter),
         $"{nameof(ClientInfo.BackChannelLogout)}.{nameof(BackChannelLogoutOptions.LogoutTokenExpiresIn)}",
