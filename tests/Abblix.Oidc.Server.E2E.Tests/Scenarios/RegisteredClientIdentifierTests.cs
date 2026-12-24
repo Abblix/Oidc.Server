@@ -8,6 +8,7 @@
 
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -63,6 +64,55 @@ public class RegisteredClientIdentifierTests(TestFactory factory) : TestBase(fac
 
         Assert.NotEqual(
             TestConstants.ConfidentialClientId, registered[ResponseMembers.ClientId]!.GetValue<string>());
+    }
+
+    // RFC 6749 appendix A.1: client-id = *VSCHAR, printable ASCII with the space
+    [Theory]
+    [InlineData("app7\nname")]
+    [InlineData("app7\rname")]
+    [InlineData("app7\tname")]
+    [InlineData("app7\0name")]
+    [InlineData("app7\u001fname")]
+    [InlineData("app7\u007fname")]
+    [InlineData("app7\u0085name")]
+    [InlineData("app7\u2028name")]
+    [InlineData("app7\u00e9name")]
+    public async Task AProposedClientIdOutsidePrintableAscii_IsRefusedWithoutBeingRepeated(string clientId)
+    {
+        using var host = HostAccepting(proposals: true);
+        var (client, discovery) = await EndpointsAsync(host);
+
+        using var response = await client.PostAsJsonAsync(
+            discovery.RegistrationEndpoint!, Proposing(clientId), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonObject>(TestContext.Current.CancellationToken);
+        Assert.Equal(ErrorCodes.InvalidClientMetadata, body!["error"]!.GetValue<string>());
+        Assert.DoesNotContain("app7", body["error_description"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("with space")]
+    [InlineData("!punctuation:/?#%~")]
+    public async Task AProposedClientIdOfPrintableAscii_IsAccepted(string clientId)
+    {
+        using var host = HostAccepting(proposals: true);
+        var (client, discovery) = await EndpointsAsync(host);
+
+        var registered = await RegisterClientAsync(client, discovery, Proposing(clientId));
+
+        Assert.Equal(clientId, registered[ResponseMembers.ClientId]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task AProposalTheHostDoesNotAccept_IsIgnoredWhateverItsCharacters()
+    {
+        using var host = HostAccepting(proposals: false);
+        var (client, discovery) = await EndpointsAsync(host);
+
+        var registered = await RegisterClientAsync(client, discovery, Proposing("line\nbreak"));
+
+        Assert.NotEmpty(registered[ResponseMembers.ClientId]!.GetValue<string>());
     }
 
     [Fact]

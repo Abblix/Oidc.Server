@@ -22,16 +22,24 @@ public class ProposedClientIdValidatorTests
 {
     private const string Proposed = "proposed-client";
 
+    // A client registered with other characters keeps its client_id, so its update is not refused for them
+    [Fact]
+    public async Task AnUpdatesClientId_IsNotJudgedByItsCharacters()
+        => Assert.Equal(
+            "caf\u00e9",
+            (await RunAsync(DynamicClientOperation.Update, acceptProposedClientId: true, "caf\u00e9")).Request.ClientId);
+
     private static async Task<ClientRegistrationValidationContext> RunAsync(
         DynamicClientOperation operation,
-        bool acceptProposedClientId)
+        bool acceptProposedClientId,
+        string clientId = Proposed)
     {
         var options = new Mock<IOptionsMonitor<OidcOptions>>();
         options.Setup(monitor => monitor.CurrentValue).Returns(new OidcOptions
         {
             NewClientOptions = new NewClientOptions { AcceptProposedClientId = acceptProposedClientId },
         });
-        var context = new ClientRegistrationValidationContext(new ClientRegistrationRequest { ClientId = Proposed })
+        var context = new ClientRegistrationValidationContext(new ClientRegistrationRequest { ClientId = clientId })
         {
             Operation = operation,
         };
