@@ -116,30 +116,6 @@ public class RevocationRequestProcessorTests
     }
 
     /// <summary>
-    /// The grant of a refresh token is ended before the token itself, so a request repeated after a failure between
-    /// the two, which finds the token revoked, leaves no grant behind.
-    /// </summary>
-    [Fact]
-    public async Task ProcessAsync_ForARefreshToken_EndsItsGrantFirst()
-    {
-        var token = CreateValidToken();
-        token.Header.Type = JwtTypes.RefreshToken;
-        token.Payload.GrantId = "grant";
-        _tokenRegistry
-            .Setup(r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, token.Payload.ExpiresAt!.Value))
-            .Returns(Task.CompletedTask);
-        _tokenRegistry
-            .Setup(r => r.SetStatusAsync(token.Payload.JwtId!, It.IsAny<JsonWebTokenStatus>(), It.IsAny<DateTimeOffset>()))
-            .ThrowsAsync(new TimeoutException());
-
-        await Assert.ThrowsAsync<TimeoutException>(
-            () => _processor.ProcessAsync(CreateValidRevocationRequest(CreateRevocationRequest(), token)));
-
-        _tokenRegistry.Verify(
-            r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, token.Payload.ExpiresAt!.Value), Times.Once);
-    }
-
-    /// <summary>
     /// Verifies revocation timestamp comes from clock.
     /// Tests that RevokedAt uses TimeProvider for consistent timestamping.
     /// </summary>

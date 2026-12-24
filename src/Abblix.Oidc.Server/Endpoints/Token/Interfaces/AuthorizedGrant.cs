@@ -24,8 +24,14 @@ public record AuthorizedGrant(AuthSession AuthSession, AuthorizationContext Cont
 {
     /// <summary>
     /// Tokens already issued from this grant. Tracked for the authorization-code reuse defense:
-    /// if the same code is presented twice, every previously issued token is revoked by JTI, and the refresh token
-    /// grant, recorded here by its identifier, with every refresh token renewed under it.
+    /// if the same code is presented twice, every previously issued token is revoked by JTI.
     /// </summary>
     public TokenInfo[]? IssuedTokens { get; init; }
+
+    /// <summary>
+    /// The refresh token family founded from this grant, or <c>null</c> where none was. On a stored authorization code
+    /// grant it is written back with <see cref="IssuedTokens"/> after the first redemption, so a reuse of the code
+    /// revokes the family (RFC 6749 section 4.1.2).
+    /// </summary>
+    public string? GrantId { get; init; }
 }

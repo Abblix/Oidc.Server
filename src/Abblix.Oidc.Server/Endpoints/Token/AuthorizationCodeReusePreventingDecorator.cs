@@ -10,6 +10,7 @@ using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Utils;
@@ -41,12 +42,14 @@ namespace Abblix.Oidc.Server.Endpoints.Token;
 /// <param name="tokenRegistry">The registry used for managing token states and revocation.</param>
 /// <param name="authorizationCodeService">
 /// The service responsible for managing the lifecycle of authorization codes.</param>
-/// <param name="clock">Used to skip the issued tokens that have expired: they need no revocation mark.</param>
+/// <param name="grantRevocation">Revokes the refresh token family the first redemption founded.</param>
+/// <param name="clock">The moment a reuse is caught, no earlier than the family's founding.</param>
 [method: ActivatorUtilitiesConstructor]
 public class AuthorizationCodeReusePreventingDecorator(
     ITokenRequestProcessor processor,
     ITokenRegistry tokenRegistry,
     IAuthorizationCodeService authorizationCodeService,
+    GrantRevocation grantRevocation,
     TimeProvider clock): ITokenRequestProcessor
 {
     /// <summary>
@@ -60,7 +63,12 @@ public class AuthorizationCodeReusePreventingDecorator(
         ITokenRequestProcessor processor,
         ITokenRegistry tokenRegistry,
         IAuthorizationCodeService authorizationCodeService)
-        : this(processor, tokenRegistry, authorizationCodeService, TimeProvider.System)
+        : this(
+            processor,
+            tokenRegistry,
+            authorizationCodeService,
+            new GrantRevocation(tokenRegistry),
+            TimeProvider.System)
     {
     }
 
@@ -78,11 +86,12 @@ public class AuthorizationCodeReusePreventingDecorator(
             return await processor.ProcessAsync(request);
         }
 
-        // A code a redemption already issued tokens for is reused. They are revoked while the code still names them, so
-        // a request repeated after a failure to record it finds them again
-        if (request.AuthorizedGrant.IssuedTokens is { Length: > 0 } redeemedTokens)
+        // A code a redemption already issued tokens for is reused, whatever else the request would be answered with,
+        // so it is refused and what was issued is revoked before anything else is decided
+        if (request.AuthorizedGrant is { IssuedTokens: { Length: > 0 } redeemedTokens, GrantId: var grantId })
         {
-            await RevokeAsync(redeemedTokens);
+            // Revoked while the code still names it, so the next reuse completes a revocation the store failed
+            await RevokeAsync(redeemedTokens, grantId, request.ClientInfo);
             await authorizationCodeService.RemoveAuthorizationCodeAsync(code);
             return AlreadyUsed();
         }
@@ -111,7 +120,7 @@ public class AuthorizationCodeReusePreventingDecorator(
         // Revoke those tokens (OAuth 2.0 Security BCP section 4.13) and reject.
         if (claimedGrant.IssuedTokens is { Length: > 0 } issuedTokens)
         {
-            await RevokeAsync(issuedTokens);
+            await RevokeAsync(issuedTokens, claimedGrant.GrantId, request.ClientInfo);
             return AlreadyUsed();
         }
 
@@ -131,22 +140,19 @@ public class AuthorizationCodeReusePreventingDecorator(
                 }
             }
 
-            // RFC 6749 section 4.1.2: through the grant, a reuse also revokes the refresh tokens renewed since. It goes
-            // first: a store failing to record another token must not keep the grant alive
-            if (tokenResponse.RefreshToken is { Token.Payload: var refreshToken } &&
-                GrantRevocation.GrantOf(refreshToken, request.ClientInfo) is { } grant)
-            {
-                issuedTokensList.Add(grant);
-            }
-
             TryRegisterToken(tokenResponse.AccessToken.Token);
             TryRegisterToken(tokenResponse.RefreshToken?.Token);
 
             if (issuedTokensList.Count > 0)
             {
+                // The family the refresh token founded is written back too, for a reuse to revoke it
                 await authorizationCodeService.UpdateAuthorizationGrantAsync(
                     code,
-                    request.AuthorizedGrant with { IssuedTokens = issuedTokensList.ToArray() },
+                    request.AuthorizedGrant with
+                    {
+                        IssuedTokens = issuedTokensList.ToArray(),
+                        GrantId = tokenResponse.RefreshToken?.Token.Payload.GrantId,
+                    },
                     request.ClientInfo.AuthorizationCodeExpiresIn);
             }
         }
@@ -154,7 +160,16 @@ public class AuthorizationCodeReusePreventingDecorator(
         return result;
     }
 
-    private async Task RevokeAsync(TokenInfo[] issuedTokens)
+    /// <summary>
+    /// Revokes what the first redemption of a reused code issued.
+    /// </summary>
+    /// <remarks>
+    /// RFC 6749 section 4.1.2: the server "SHOULD revoke (when possible) all tokens previously issued based on that
+    /// authorization code", which RFC 9700 section 4.2.4 repeats. Those include what the first redemption's refresh
+    /// token was rotated into since, and the access tokens minted from it, so the family it founded is revoked with
+    /// the tokens it issued. A grant that records no family has its own tokens revoked.
+    /// </remarks>
+    private async Task RevokeAsync(TokenInfo[] issuedTokens, string? grantId, ClientInfo client)
     {
         var now = clock.GetUtcNow();
 
@@ -162,6 +177,12 @@ public class AuthorizationCodeReusePreventingDecorator(
         foreach (var (jwtId, expiresAt) in issuedTokens.Where(token => now < token.ExpiresAt))
         {
             await tokenRegistry.SetStatusAsync(jwtId, JsonWebTokenStatus.Revoked, expiresAt);
+        }
+
+        // The family was founded at the first redemption, which is no later than now
+        if (grantId is { Length: > 0 })
+        {
+            await grantRevocation.RevokeAsync(grantId, client, now, issuedTokens.Max(token => token.ExpiresAt));
         }
     }
 

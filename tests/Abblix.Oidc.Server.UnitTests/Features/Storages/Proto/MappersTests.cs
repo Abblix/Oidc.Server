@@ -492,6 +492,7 @@ public class MappersTests
                 new TokenInfo("refresh-456", DateTimeOffset.UtcNow.AddDays(30)),
                 new TokenInfo("id-789", DateTimeOffset.UtcNow.AddHours(1))
             ],
+            GrantId = "grant-1",
         };
 
         // Act
@@ -505,6 +506,7 @@ public class MappersTests
         Assert.NotNull(result.IssuedTokens);
         Assert.Equal(3, result.IssuedTokens.Length);
         Assert.Equal(grant.IssuedTokens[0].JwtId, result.IssuedTokens[0].JwtId);
+        Assert.Equal(grant.GrantId, result.GrantId);
     }
 
     [Fact]
@@ -523,6 +525,7 @@ public class MappersTests
 
         var result = proto.FromProto();
         Assert.Null(result.IssuedTokens);
+        Assert.Null(result.GrantId);
     }
 
     [Fact]

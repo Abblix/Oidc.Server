@@ -13,6 +13,7 @@ using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
+using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -48,6 +49,33 @@ public class AuthorizationCodeReuseTests(TestFactory factory) : TestBase(factory
                     client.AccessTokenExpiresIn = AccessTokenLifetime;
             });
         }));
+        var (client, discovery, redemption, issued) = await RedeemAsync(host);
+
+        clock.Offset = AccessTokenLifetime;
+        await AssertInvalidGrantAsync(await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, redemption));
+
+        await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, issued));
+    }
+
+    // RFC 9700 section 4.2.4: the refresh token the first one was renewed into comes from the code as well.
+    [Fact]
+    public async Task A_reused_code_revokes_the_renewed_refresh_token()
+    {
+        var (client, discovery, redemption, issued) = await RedeemAsync(Factory);
+        using var renewal = await RefreshAsync(client, discovery, issued);
+        Assert.Equal(HttpStatusCode.OK, renewal.StatusCode);
+        var renewed = JsonNode.Parse(await renewal.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
+
+        await AssertInvalidGrantAsync(await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, redemption));
+
+        await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, renewed.AsObject()));
+    }
+
+    private sealed record RedeemedCode(
+        HttpClient Client, DiscoveryDocument Discovery, Dictionary<string, string> Redemption, JsonObject Issued);
+
+    private static async Task<RedeemedCode> RedeemAsync(WebApplicationFactory<Program> host)
+    {
         var client = host.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false,
@@ -72,21 +100,19 @@ public class AuthorizationCodeReuseTests(TestFactory factory) : TestBase(factory
             [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         };
-        var issued = await ExchangeCodeForTokensAsync(client, discovery, redemption);
-
-        clock.Offset = AccessTokenLifetime;
-        await AssertInvalidGrantAsync(await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, redemption));
-
-        await AssertInvalidGrantAsync(await FormPostHelpers.PostFormAsync(
-            client, discovery.TokenEndpoint, new Dictionary<string, string>
-            {
-                [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
-                [TokenRequest.Parameters.RefreshToken] =
-                    issued["refresh_token"]!.GetValue<string>(),
-                [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-                [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
-            }));
+        return new RedeemedCode(
+            client, discovery, redemption, await ExchangeCodeForTokensAsync(client, discovery, redemption));
     }
+
+    private static Task<HttpResponseMessage> RefreshAsync(
+        HttpClient client, DiscoveryDocument discovery, JsonObject issued)
+        => FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
+            [TokenRequest.Parameters.RefreshToken] = issued["refresh_token"]!.GetValue<string>(),
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
 
     private static async Task AssertInvalidGrantAsync(HttpResponseMessage response)
     {
