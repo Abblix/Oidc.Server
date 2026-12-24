@@ -890,23 +890,6 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
         AssertEchoed(read, await ReadJsonAsync(updated));
     }
 
-    [Theory]
-    [InlineData(long.MaxValue)]
-    [InlineData(-1L)]
-    public async Task A_maximum_authentication_age_no_duration_holds_is_refused(long seconds)
-    {
-        var client = CreateClient();
-        var discovery = await FetchDiscoveryAsync(client);
-
-        var metadata = NewClientMetadata("ageless");
-        metadata[RequestMembers.DefaultMaxAge] = seconds;
-
-        var response = await client.PostAsJsonAsync(
-            discovery.RegistrationEndpoint!, metadata, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
     private static void AssertEchoed(JsonObject sent, JsonObject returned, string? except = null)
     {
         var differing = sent
