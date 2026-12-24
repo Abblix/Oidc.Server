@@ -14,7 +14,6 @@ using System.Text;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
@@ -84,7 +83,7 @@ public partial class TlsMetadataClientAuthenticator(
         if (!clientId.NotNullOrWhiteSpace())
             return null;
 
-        var client = await clientInfoProvider.TryFindClientAsync(clientId).WithLicenseCheck();
+        var client = await clientInfoProvider.TryFindClientAsync(clientId);
         if (client == null)
             return null;
 
@@ -117,24 +116,20 @@ public partial class TlsMetadataClientAuthenticator(
     }
 
     /// <summary>
-    /// Validates the certificate's Subject Distinguished Name against the required DN.
-    /// Uses X500DistinguishedName for proper RFC 4514 parsing and binary comparison.
+    /// Validates the certificate's Subject Distinguished Name against the required DN, parsed from its RFC 4514
+    /// string and compared by the distinguishedNameMatch rule (<see cref="DistinguishedNameMatch"/>).
     /// </summary>
     /// <param name="requiredDn">The required Subject DN in RFC 4514 format, or null if not required.</param>
     /// <param name="cert">The client certificate to validate.</param>
     /// <returns>
-    /// True if the DN matches or no DN is required; false if validation fails.
-    /// Falls back to case-insensitive string comparison if DN parsing fails.
+    /// True if the DN matches or no DN is required; false if it does not match or does not parse.
     /// </returns>
     private static bool MatchSubjectDn(string? requiredDn, X509Certificate2 cert)
     {
         if (string.IsNullOrWhiteSpace(requiredDn))
             return true; // no requirement
 
-        // A case-insensitive string compare is deliberately NOT used as a fallback: DN string
-        // equality is sensitive to attribute ordering, RDN spacing and encoding, so it both
-        // false-negatives and (on case) matches too loosely - a security-weakening path. The
-        // required DN is validated at registration time (TlsClientAuthValidator), so a parse
+        // The required DN is validated at registration time (TlsClientAuthValidator), so a parse
         // failure here can only mean a misconfigured client; authentication fails closed.
         X500DistinguishedName requiredX500Dn;
         try
@@ -146,8 +141,7 @@ public partial class TlsMetadataClientAuthenticator(
             return false;
         }
 
-        // Compare the binary RFC 4514 representation for an exact match.
-        return cert.SubjectName.RawData.AsSpan().SequenceEqual(requiredX500Dn.RawData);
+        return DistinguishedNameMatch.Matches(cert.SubjectName, requiredX500Dn);
     }
 
     /// <summary>
@@ -166,33 +160,39 @@ public partial class TlsMetadataClientAuthenticator(
     /// </remarks>
     private static bool MatchSans(TlsClientAuthOptions options, X509Certificate2 cert)
     {
-        if (options.SanDns is not { Length: > 0 } &&
-            options.SanUris is not { Length: > 0 } &&
-            options.SanIps is not { Length: > 0 } &&
-            options.SanEmails is not { Length: > 0 })
-        {
-            return true; // nothing to check
-        }
+        var requirements = SanRequirements(options).ToArray();
+        if (requirements.Length == 0)
+            return true;
 
         var san = GetSubjectAlternativeName(cert);
-        if (san == null)
-            return false;
+        return san != null && requirements.All(isMetBy => isMetBy(san));
+    }
 
-        if (options.SanDns is { Length: > 0 } && !options.SanDns.All(d => san.DnsNames.Contains(d)))
-            return false;
+    /// <summary>
+    /// One requirement per SAN kind the client configured: every value it lists must be among the certificate's
+    /// entries of that kind.
+    /// </summary>
+    /// <remarks>
+    /// Specification: each kind is a predicate over the parsed entries, so a kind left unconfigured adds nothing
+    /// to check rather than a condition that has to be skipped.
+    /// </remarks>
+    /// <param name="options">The client's TLS client authentication options.</param>
+    private static IEnumerable<Func<SanEntries, bool>> SanRequirements(TlsClientAuthOptions options)
+    {
+        if (options.SanDns is { Length: > 0 } dnsNames)
+            yield return san => dnsNames.All(d => san.DnsNames.Contains(d));
 
-        if (options.SanUris is { Length: > 0 } && !options.SanUris.All(u => san.Uris.Contains(u)))
-            return false;
+        // Compared as written, the simple string comparison of RFC 3986 section 6.2.1
+        if (options.SanUris is { Length: > 0 } uris)
+            yield return san => uris.All(u => san.Uris.Contains(u.OriginalString));
 
-        if (options.SanIps is { Length: > 0 } && !options.SanIps.All(ip => san.Ips.Contains(ip)))
-            return false;
+        // RFC 8705 section 2.1.2: "the IP address comparison of the value in this parameter and the SAN entry in the
+        // certificate is to be done in binary format", so each spelling of one address matches it
+        if (options.SanIps is { Length: > 0 } ips)
+            yield return san => ips.All(ip => IPAddress.TryParse(ip, out var address) && san.Ips.Contains(address));
 
-        if (options.SanEmails is { Length: > 0 } &&
-            !options.SanEmails.All(e => san.Emails.Any(presented => IsSameMailbox(e, presented))))
-            return false;
-
-        return true;
-
+        if (options.SanEmails is { Length: > 0 } emails)
+            yield return san => emails.All(e => san.Emails.Any(presented => IsSameMailbox(e, presented)));
     }
 
     // RFC 5280 section 7.5: the part before the at sign is compared exactly, the host without case
@@ -219,14 +219,14 @@ public partial class TlsMetadataClientAuthenticator(
         public HashSet<string> DnsNames { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// Gets the collection of URIs from the SAN extension.
+        /// Gets the collection of URIs from the SAN extension, as the certificate writes them.
         /// </summary>
-        public HashSet<Uri> Uris { get; } = new();
+        public HashSet<string> Uris { get; } = new(StringComparer.Ordinal);
 
         /// <summary>
-        /// Gets the collection of IP addresses (as strings) from the SAN extension.
+        /// Gets the collection of IP addresses from the SAN extension.
         /// </summary>
-        public HashSet<string> Ips { get; } = new();
+        public HashSet<IPAddress> Ips { get; } = new();
 
         /// <summary>
         /// Gets the collection of email addresses from the SAN extension.
@@ -268,7 +268,6 @@ public partial class TlsMetadataClientAuthenticator(
     /// <param name="extension">The X.509 extension containing the SAN data.</param>
     /// <returns>
     /// A <see cref="SanEntries"/> object containing all parsed entries.
-    /// Invalid URIs are silently skipped; all other entry types are included as-is.
     /// </returns>
     /// <remarks>
     /// Uses <see cref="AsnReader"/> for proper ASN.1 DER decoding, avoiding locale-dependent parsing.
@@ -299,15 +298,11 @@ public partial class TlsMetadataClientAuthenticator(
                     break;
 
                 case GeneralNameTag.UniformResourceIdentifier:
-                    var uriString = Encoding.UTF8.GetString(sequenceReader.ReadOctetString(tag));
-                    if (Uri.TryCreate(uriString, UriKind.Absolute, out var uri))
-                        entries.Uris.Add(uri);
+                    entries.Uris.Add(Encoding.UTF8.GetString(sequenceReader.ReadOctetString(tag)));
                     break;
 
                 case GeneralNameTag.IpAddress:
-                    var ipBytes = sequenceReader.ReadOctetString(tag);
-                    var ip = new IPAddress(ipBytes).ToString();
-                    entries.Ips.Add(ip);
+                    entries.Ips.Add(new IPAddress(sequenceReader.ReadOctetString(tag)));
                     break;
 
                 default:
