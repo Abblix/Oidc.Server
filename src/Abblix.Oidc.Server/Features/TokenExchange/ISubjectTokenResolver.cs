@@ -40,8 +40,9 @@ public interface ISubjectTokenResolver
     /// <param name="subjectToken">The exact <c>subject_token</c> string from the wire.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The resolved subject context on success; an OIDC error describing the
-    /// rejection reason on failure. The handler maps every failure to wire-level
-    /// <c>invalid_request</c> per RFC 8693 §2.2.2.</returns>
+    /// rejection reason on failure. The handler answers a rejection with <c>invalid_request</c> per RFC 8693
+    /// section 2.2.2, and passes on <c>server_error</c> and <c>temporarily_unavailable</c>, the codes of a resolver
+    /// that could not judge the token.</returns>
     Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
         string subjectToken,
         CancellationToken cancellationToken);

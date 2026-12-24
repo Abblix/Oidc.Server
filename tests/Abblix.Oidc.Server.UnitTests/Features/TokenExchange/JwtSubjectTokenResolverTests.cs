@@ -29,6 +29,7 @@ namespace Abblix.Oidc.Server.UnitTests.Features.TokenExchange;
 public class JwtSubjectTokenResolverTests
 {
     private const string TokenWire = "header.payload.signature";
+    private const string SessionId = "session-1";
 
     private static readonly ClientInfo Requester = new("requester");
 
@@ -92,6 +93,53 @@ public class JwtSubjectTokenResolverTests
         Assert.Equal(adWire, ctx.AuthorizationDetails!.ToJsonString());
         // The clone must be detached from the JWT payload -- mutating one must not affect the other.
         Assert.NotSame(jwt.Payload.Json[IanaClaimTypes.AuthorizationDetails], ctx.AuthorizationDetails);
+    }
+
+    [Theory]
+    [InlineData("the-family")]
+    [InlineData(null)]
+    public async Task WhatTheTokenTellsOfItsGrantAndSignIn_ReachesTheContext(string? grantId)
+    {
+        var jwt = NewJwt(subject: "user-1", issuer: null);
+        var signedInAt = _timeProvider.GetUtcNow().AddHours(-2);
+        jwt.Payload.GrantId = grantId;
+        jwt.Payload.AuthenticationTime = signedInAt;
+        jwt.Payload.AuthContextClassRef = "urn:example:acr";
+        jwt.Payload.AuthenticationMethodReferences = ["pwd", "otp"];
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation))
+            .ReturnsAsync(jwt);
+
+        var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.True(result.TryGetSuccess(out var ctx));
+        Assert.Equal(grantId, ctx.GrantId);
+        Assert.Equal(jwt.Payload.ExpiresAt, ctx.ExpiresAt);
+        Assert.Equal(SessionId, ctx.SessionId);
+        Assert.Equal(signedInAt, ctx.AuthenticationTime);
+        Assert.Equal("urn:example:acr", ctx.AuthContextClassRef);
+        Assert.Equal(["pwd", "otp"], ctx.AuthenticationMethodReferences!);
+    }
+
+    [Fact]
+    public async Task ATokenStatingNoAuthenticationTime_IsRefused()
+    {
+        var jwt = NewJwt(subject: "user-1", issuer: null);
+        jwt.Payload.AuthenticationTime = null;
+
+        await AssertRefusedAsync(jwt);
+    }
+
+    private async Task AssertRefusedAsync(JsonWebToken jwt)
+    {
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation))
+            .ReturnsAsync(jwt);
+
+        var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
     [Fact]
@@ -275,8 +323,13 @@ public class JwtSubjectTokenResolverTests
         var jwt = new JsonWebToken
         {
             Header = { Algorithm = SigningAlgorithms.RS256 },
-            // A token issued in a session names it, which is what lets a revocation of that session reach it
-            Payload = { IssuedAt = now, ExpiresAt = now.AddHours(1), SessionId = "session-1" },
+            Payload =
+            {
+                IssuedAt = now,
+                ExpiresAt = now.AddHours(1),
+                SessionId = SessionId,
+                AuthenticationTime = now,
+            },
         };
         if (issuer is not null) jwt.Payload.Issuer = issuer;
         if (subject is not null) jwt.Payload.Subject = subject;

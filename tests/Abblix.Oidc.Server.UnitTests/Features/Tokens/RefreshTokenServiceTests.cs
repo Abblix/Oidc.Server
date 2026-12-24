@@ -49,38 +49,35 @@ public class RefreshTokenServiceTests
 
     private readonly Mock<IAuthServiceJwtFormatter> _jwtFormatter;
     private readonly Mock<ITokenRegistry> _tokenRegistry;
+    private readonly Mock<IIssuerProvider> _issuerProvider = new(MockBehavior.Strict);
+    private readonly Mock<ITokenIdGenerator> _tokenIdGenerator = new(MockBehavior.Strict);
+    private readonly Mock<IGrantIdGenerator> _grantIdGenerator = new(MockBehavior.Strict);
     private readonly RefreshTokenService _service;
     private readonly DateTimeOffset _currentTime = new(2024, 1, 15, 12, 0, 0, TimeSpan.Zero);
 
     public RefreshTokenServiceTests()
     {
-        var issuerProvider = new Mock<IIssuerProvider>(MockBehavior.Strict);
-        issuerProvider.Setup(p => p.GetIssuer()).Returns(Issuer);
-
-        var timeProvider = new FakeTimeProvider(_currentTime);
-
-        var tokenIdGenerator = new Mock<ITokenIdGenerator>(MockBehavior.Strict);
-        tokenIdGenerator.Setup(g => g.GenerateTokenId()).Returns(TokenId);
-
-        var grantIdGenerator = new Mock<IGrantIdGenerator>(MockBehavior.Strict);
-        grantIdGenerator.Setup(g => g.GenerateGrantId()).Returns(GrantId);
+        _issuerProvider.Setup(p => p.GetIssuer()).Returns(Issuer);
+        _tokenIdGenerator.Setup(g => g.GenerateTokenId()).Returns(TokenId);
+        _grantIdGenerator.Setup(g => g.GenerateGrantId()).Returns(GrantId);
 
         _jwtFormatter = new Mock<IAuthServiceJwtFormatter>(MockBehavior.Strict);
 
         _tokenRegistry = new Mock<ITokenRegistry>(MockBehavior.Strict);
 
-        // These tests exercise only public clients (default SubjectType), so a converter with no pairwise settings is
-        // the exact production path: Convert and ConvertBack both pass the subject through unchanged.
-        _service = new RefreshTokenService(
-            issuerProvider.Object,
-            timeProvider,
-            tokenIdGenerator.Object,
-            grantIdGenerator.Object,
-            _jwtFormatter.Object,
-            _tokenRegistry.Object,
-            new SubjectTypeConverter(),
-            Options.Create(new OidcOptions()));
+        // A public client's subject passes a converter with no pairwise settings unchanged, as in production
+        _service = CreateService(new SubjectTypeConverter());
     }
+
+    private RefreshTokenService CreateService(ISubjectTypeConverter converter) => new(
+        _issuerProvider.Object,
+        new FakeTimeProvider(_currentTime),
+        _tokenIdGenerator.Object,
+        _grantIdGenerator.Object,
+        _jwtFormatter.Object,
+        _tokenRegistry.Object,
+        converter,
+        Options.Create(new OidcOptions()));
 
     /// <summary>
     /// Verifies that CreateRefreshTokenAsync generates a JWT with correct header fields:
@@ -1067,4 +1064,39 @@ public class RefreshTokenServiceTests
             AllowReuse = true,
         }
     };
+
+    // A refresh then issues tokens naming the same real parties instead of sealing a pseudonym a second time.
+    [Fact]
+    public async Task APairwiseDelegatedRefreshToken_SealsEveryActor_AndOpensThemBack()
+    {
+        var converter = new SubjectTypeConverter(
+            new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) });
+        var service = CreateService(converter);
+        var client = CreateClientInfo();
+        client.SubjectType = SubjectTypes.Pairwise;
+        var actor = new JsonObject
+        {
+            [IanaClaimTypes.Sub] = "current-actor",
+            [IanaClaimTypes.Act] = new JsonObject { [IanaClaimTypes.Sub] = "prior-actor" },
+        };
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+
+        var issued = await service.CreateRefreshTokenAsync(
+            CreateAuthSession(), CreateAuthorizationContext() with { Actor = actor }, client, null);
+
+        Assert.NotNull(issued);
+        var act = Assert.IsType<JsonObject>(issued.Token.Payload.Json[IanaClaimTypes.Act]);
+        Assert.Equal(converter.Convert("current-actor", client), act[IanaClaimTypes.Sub]!.GetValue<string>());
+        Assert.Equal(
+            converter.Convert("prior-actor", client),
+            act[IanaClaimTypes.Act]![IanaClaimTypes.Sub]!.GetValue<string>());
+
+        var redeemed = await service.AuthorizeByRefreshTokenAsync(issued.Token, client);
+
+        Assert.True(redeemed.TryGetSuccess(out var grant));
+        Assert.Equal(UserId, grant.AuthSession.Subject);
+        Assert.True(JsonNode.DeepEquals(actor, grant.Context.Actor));
+    }
 }

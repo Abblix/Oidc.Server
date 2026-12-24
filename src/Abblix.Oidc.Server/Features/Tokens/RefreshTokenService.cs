@@ -190,10 +190,8 @@ public class RefreshTokenService(
 
 		RefreshTokenResources.ApplyTo(authContext, newToken.Payload);
 
-		// For a pairwise client, replace the real subject in 'sub' with the client's reversible per-sector
-		// pseudonym; a public client is untouched. The pseudonym carries the real subject that
-		// AuthorizeByRefreshTokenAsync opens back to reconstruct the grant.
-		newToken.Payload.Subject = subjectTypeConverter.Convert(authSession.Subject, clientInfo);
+		// Pairwise subject and actors are sealed per sector, and opened again to reconstruct the grant.
+		subjectTypeConverter.SealSubjects(newToken.Payload, clientInfo);
 
 		var encoded = await jwtFormatter.FormatAsync(
 			newToken, ServiceJwtEncryption.ForRefreshToken(options.Value));
@@ -256,11 +254,10 @@ public class RefreshTokenService(
 		var authSession = refreshToken.Payload.ToAuthSession();
 		var authContext = RefreshTokenResources.ToAuthorizationContext(refreshToken.Payload);
 
-		// ConvertBack the real subject from the per-sector pseudonym (its sector comes from clientInfo) before building
-		// the grant, so the grant carries the real subject the server refreshes and exchanges against - the
-		// refresh-token token-exchange resolver reads it from here. A public client's 'sub' is already real.
-		var subject = subjectTypeConverter.ConvertBack(authSession.Subject, clientInfo);
-		if (subject is null)
+		// Opened from the pairwise pseudonyms, so the grant carries the real subject and actors that refresh and token
+		// exchange work against.
+		var real = subjectTypeConverter.Open(TokenSubjects.Of(refreshToken.Payload), clientInfo);
+		if (real is null)
 		{
 			// The pairwise 'sub' did not open for this client (a foreign-sector or pre-change token): reject the
 			// grant rather than faulting the refresh.
@@ -269,6 +266,9 @@ public class RefreshTokenService(
 		}
 
 		return Task.FromResult<Result<AuthorizedGrant, OidcError>>(
-			new RefreshTokenAuthorizedGrant(authSession with { Subject = subject }, authContext, refreshToken));
+			new RefreshTokenAuthorizedGrant(
+				authSession with { Subject = real.Subject },
+				authContext with { Actor = real.Actor },
+				refreshToken));
 	}
 }

@@ -42,8 +42,9 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// allowlist) read the resolved <see cref="SubjectTokenContext"/> directly from the context.
 /// </para>
 /// <para>
-/// Supports both RFC 8693 §4.1 modes: impersonation (no <c>actor_token</c>; the issued token's
-/// <c>sub</c> equals the subject_token's subject, no <c>act</c> claim) and delegation
+/// Supports both RFC 8693 section 4.1 modes: impersonation (no <c>actor_token</c>; the issued token's
+/// <c>sub</c> equals the subject_token's subject, and its <c>act</c> claim is the one the subject_token
+/// already carries, if any) and delegation
 /// (<c>actor_token</c> provided; the issued token's <c>sub</c> still equals the subject's
 /// subject, and the <c>act</c> claim names the actor. When the subject_token itself already
 /// carries an <c>act</c> chain, the new actor is layered on top -- the previous chain becomes
@@ -75,10 +76,10 @@ public class TokenExchangeGrantHandler(
             .Bind(ValidateActorTokenPair)
             .Bind(ValidateActorTokenType)
             .Bind(ValidateRequestedTokenType)
-            .BindAsync(ResolveSubjectTokenAsync)
+            .BindAsync(ctx => ResolveSubjectTokenAsync(ctx, cancellationToken))
             .Bind(ValidateSubjectTokenOrigin)
             .Bind(ValidateForwardedAuthorizationDetails)
-            .BindAsync(ResolveActorTokenAsync)
+            .BindAsync(ctx => ResolveActorTokenAsync(ctx, cancellationToken))
             .Bind(ValidateActorTokenOrigin)
             .Bind(ValidateKeyBinding)
             .Bind(ValidateAudiences)
@@ -226,14 +227,18 @@ public class TokenExchangeGrantHandler(
     /// Resolves the <c>subject_token</c> through the keyed-DI resolver matching its declared
     /// type URI and stores the resolved <see cref="SubjectTokenContext"/> on the chain context.
     /// </summary>
-    private async Task<Result<ValidationContext, OidcError>> ResolveSubjectTokenAsync(ValidationContext ctx)
+    private async Task<Result<ValidationContext, OidcError>> ResolveSubjectTokenAsync(
+        ValidationContext ctx,
+        CancellationToken cancellationToken)
     {
         var subjectToken = ctx.Request.SubjectToken.NotNull(TokenRequest.Parameters.SubjectToken);
         var result = await ResolveTokenAsync(
-            ctx.Request.SubjectTokenType, subjectToken, ctx.ClientInfo, CancellationToken.None);
-        return result.Match<Result<ValidationContext, OidcError>>(
-            subject => ctx with { Subject = subject },
-            failure => failure with { ErrorDescription = $"subject_token: {failure.ErrorDescription}" });
+            ctx,
+            TokenRequest.Parameters.SubjectToken,
+            ctx.Request.SubjectTokenType,
+            subjectToken,
+            cancellationToken);
+        return result.MapSuccess(subject => ctx with { Subject = subject });
     }
 
     /// <summary>
@@ -293,19 +298,22 @@ public class TokenExchangeGrantHandler(
 
     /// <summary>
     /// Resolves the optional <c>actor_token</c>. Passthrough (no enrichment) when the request
-    /// has no actor; failures are wrapped with an <c>actor_token:</c> prefix so the wire-level
-    /// error pinpoints which token was rejected.
+    /// has no actor.
     /// </summary>
-    private async Task<Result<ValidationContext, OidcError>> ResolveActorTokenAsync(ValidationContext ctx)
+    private async Task<Result<ValidationContext, OidcError>> ResolveActorTokenAsync(
+        ValidationContext ctx,
+        CancellationToken cancellationToken)
     {
         if (ctx.Request.ActorToken is not { Length: > 0 } actorToken)
             return ctx;
 
         var result = await ResolveTokenAsync(
-            ctx.Request.ActorTokenType, actorToken, ctx.ClientInfo, CancellationToken.None);
-        return result.Match<Result<ValidationContext, OidcError>>(
-            actor => ctx with { Actor = actor },
-            failure => new OidcError(ErrorCodes.InvalidRequest, $"actor_token: {failure.ErrorDescription}"));
+            ctx,
+            TokenRequest.Parameters.ActorToken,
+            ctx.Request.ActorTokenType,
+            actorToken,
+            cancellationToken);
+        return result.MapSuccess(actor => ctx with { Actor = actor });
     }
 
     /// <summary>
@@ -386,10 +394,46 @@ public class TokenExchangeGrantHandler(
         return ctx;
     }
 
+    /// <summary>
+    /// Resolves a subject_token or an actor_token through the resolver registered for its type.
+    /// </summary>
+    /// <remarks>
+    /// RFC 8693 section 2.2.2: "If the request itself is not valid or if either the "subject_token" or
+    /// "actor_token" are invalid for any reason, or are unacceptable based on policy ... The value of the "error"
+    /// parameter MUST be the "invalid_request" error code." A resolver may be the host's and answer with any code,
+    /// so a rejection is rewritten here to that code. A resolver that could not judge the token at all answers
+    /// server_error or temporarily_unavailable, the codes RFC 6749 section 4.1.2.1 defines for the server's own
+    /// failure; that says nothing about the token, so it reaches the client unchanged instead of telling it to
+    /// discard a token that may be fine, as section 2.2.2 allows: "Other error codes may also be used, as
+    /// appropriate." Every description is prefixed with the parameter it concerns, so it says
+    /// which token was meant.
+    /// </remarks>
     private async Task<Result<SubjectTokenContext, OidcError>> ResolveTokenAsync(
+        ValidationContext ctx,
+        string parameterName,
         string? tokenType,
         string tokenValue,
-        ClientInfo clientInfo,
+        CancellationToken cancellationToken)
+    {
+        var result = await ResolveByTypeAsync(ctx, tokenType, tokenValue, cancellationToken);
+        return result.MapFailure(
+            failure => new OidcError(WireErrorOf(failure.Error), $"{parameterName}: {failure.ErrorDescription}"));
+    }
+
+    /// <summary>
+    /// The error code a resolver's failure reaches the client with: the server's own failure as it is, any
+    /// rejection of the token as invalid_request.
+    /// </summary>
+    private static string WireErrorOf(string resolverError) => resolverError switch
+    {
+        ErrorCodes.ServerError or ErrorCodes.TemporarilyUnavailable => resolverError,
+        _ => ErrorCodes.InvalidRequest,
+    };
+
+    private async Task<Result<SubjectTokenContext, OidcError>> ResolveByTypeAsync(
+        ValidationContext ctx,
+        string? tokenType,
+        string tokenValue,
         CancellationToken cancellationToken)
     {
         if (tokenType is null ||
@@ -400,7 +444,7 @@ public class TokenExchangeGrantHandler(
                 $"token_type '{tokenType}' is not supported.");
         }
 
-        return await resolver.ResolveAsync(clientInfo, tokenValue, tokenType, cancellationToken);
+        return await resolver.ResolveAsync(ctx.ClientInfo, tokenValue, tokenType, cancellationToken);
     }
 
     private AuthorizedGrant BuildAuthorizedGrant(ValidationContext ctx)
@@ -435,19 +479,7 @@ public class TokenExchangeGrantHandler(
             scope = FilterToAllowedScopes(subject.Scope, clientInfo.AllowedScopes);
         }
 
-        // Delegation act chain (RFC 8693 §4.1): when an actor_token was supplied, the new actor's
-        // act object names the actor's subject; any prior act chain inherited from the
-        // subject_token becomes the new actor's nested act.act, preserving the full delegation
-        // path. Impersonation = no actor_token = no act emission.
-        JsonObject? actorClaim = null;
-        if (actor is not null)
-        {
-            actorClaim = new JsonObject { [IanaClaimTypes.Sub] = actor.Subject };
-            if (subject.Act is not null)
-            {
-                actorClaim[IanaClaimTypes.Act] = subject.Act.DeepClone();
-            }
-        }
+        var actorClaim = subject.ActorChainWith(actor);
 
         // propagate the requested resource(s) (RFC 8707) through the ctor and audience(s)
         // (RFC 8693 §2.1) through the initializer into the issued token's claims rather than
@@ -463,16 +495,25 @@ public class TokenExchangeGrantHandler(
             CertificateSha256Thumbprint = ctx.CertificateSha256Thumbprint,
         };
 
+        // The session and sign-in are the subject_token's, so revoking it reaches the exchange; a host's resolver that
+        // names none gets a session of its own. An ID token records no identity provider, so its issuer is named instead.
         var authSession = new AuthSession(
             Subject: subject.Subject,
-            SessionId: sessionIdGenerator.GenerateSessionId(),
-            AuthenticationTime: timeProvider.GetUtcNow(),
+            SessionId: subject.SessionId ?? sessionIdGenerator.GenerateSessionId(),
+            AuthenticationTime: subject.AuthenticationTime ?? timeProvider.GetUtcNow(),
             IdentityProvider: subject.IdentityProvider ?? subject.Issuer ?? "self")
         {
-            AffectedClientIds = { clientInfo.ClientId },
+            AuthContextClassRef = subject.AuthContextClassRef,
+            AuthenticationMethodReferences = subject.AuthenticationMethodReferences,
         };
 
-        return new AuthorizedGrant(authSession, authContext);
+        // Joins the subject_token's refresh family (the end user's, not the actor's) and expires no later than it, so
+        // revoking the family reaches it and an exchange chain never outlives its start.
+        return new AuthorizedGrant(authSession, authContext)
+        {
+            GrantId = subject.GrantId,
+            ExpiresNoLaterThan = subject.ExpiresAt,
+        };
     }
 
     /// <summary>

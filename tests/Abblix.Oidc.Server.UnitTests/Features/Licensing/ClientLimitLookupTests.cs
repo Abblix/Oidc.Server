@@ -189,7 +189,10 @@ public sealed class ClientLimitLookupTests : IDisposable
     [Fact]
     public async Task The_pairwise_subject_of_its_token_is_opened()
     {
-        IssuedToIt(AccessToken());
+        var token = AccessToken();
+        token.Payload.SessionId = "session";
+        token.Payload.AuthenticationTime = DateTimeOffset.UnixEpoch;
+        IssuedToIt(token);
 
         var result = await new JwtSubjectTokenResolver(_tokens.Object, _subjects, _clients.Object)
             .ResolveAsync(Token, TestContext.Current.CancellationToken);

@@ -42,7 +42,7 @@ public interface IAccessTokenService
 	/// </summary>
 	/// <remarks>
 	/// The default states the family as an additional claim of the session it passes to the overload without one, so an
-	/// implementation writing those claims writes it too.
+	/// implementation writing those claims writes it too. It leaves the lifetime to that overload.
 	/// </remarks>
 	/// <param name="authSession">The authentication session containing user and session details.</param>
 	/// <param name="authContext">The authorization context containing details about the granted permissions and scopes.</param>

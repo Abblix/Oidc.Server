@@ -203,6 +203,31 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         Assert.Equal(HttpStatusCode.Unauthorized, await UserInfoStatusAsync(client, discovery, accessToken));
     }
 
+    // An exchanged token is authority derived from the grant, so revoking the family must refuse it as well.
+    [Fact]
+    public async Task Revoking_the_family_also_refuses_a_token_exchanged_from_it()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var initial = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var subjectToken = initial[ResponseParameters.AccessToken]!.GetValue<string>();
+        await ReadJsonAsync(await RefreshAsync(
+            client, discovery, initial[TokenRequest.Parameters.RefreshToken]!.GetValue<string>()));
+        var exchanged = await ExchangeAsConfidentialClientAsync(
+            client, discovery, subjectToken, TokenExchangeTokenTypes.AccessToken);
+        var delegated = exchanged[ResponseParameters.AccessToken]!.GetValue<string>();
+
+        var family = DecodeJwtPayload(subjectToken)[JwtClaimTypes.GrantId]!.GetValue<string>();
+        Assert.Equal(family, DecodeJwtPayload(delegated)[JwtClaimTypes.GrantId]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.OK, await UserInfoStatusAsync(client, discovery, delegated));
+
+        await AssertInvalidGrantAsync(await RefreshAsync(
+            client, discovery, initial[TokenRequest.Parameters.RefreshToken]!.GetValue<string>()));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await UserInfoStatusAsync(client, discovery, delegated));
+    }
+
     private sealed class WrappingAccessTokenService(IAccessTokenService inner) : IAccessTokenService
     {
         public Task<EncodedJsonWebToken> CreateAccessTokenAsync(

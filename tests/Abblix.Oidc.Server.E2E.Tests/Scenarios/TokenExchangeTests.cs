@@ -102,6 +102,54 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(actorSub, act!["sub"]!.GetValue<string>());
     }
 
+    // Each exchange waits a second, so a fresh lifetime or authentication time would show in a JWT's whole seconds.
+    [Theory]
+    [InlineData(TokenExchangeTokenTypes.AccessToken, Scopes.OfflineAccess)]
+    [InlineData(TokenExchangeTokenTypes.AccessToken, Scopes.Profile)]
+    [InlineData(TokenExchangeTokenTypes.IdToken, Scopes.Profile)]
+    [InlineData(TokenExchangeTokenTypes.RefreshToken, Scopes.OfflineAccess)]
+    public async Task A_chain_of_exchanges_never_outlives_its_subject_token_and_keeps_its_sign_in(
+        string subjectTokenType, string scope)
+    {
+        // The client uses the session at logout, so its ID token names the session and may be exchanged
+        await using var host = Factory.WithSessionLogout();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery, $"{Scopes.OpenId} {scope}");
+        var signedInAt = DecodeJwtPayload(tokens[ResponseParameters.IdToken]!.GetValue<string>())[IanaClaimTypes.AuthTime]!
+            .GetValue<long>();
+
+        // An ID token states no identity provider, so a chain started from one names the server that issued it
+        var accessPayload = DecodeJwtPayload(tokens[ResponseParameters.AccessToken]!.GetValue<string>());
+        var signedInWith = accessPayload[
+            subjectTokenType == TokenExchangeTokenTypes.IdToken ? IanaClaimTypes.Iss : JwtClaimTypes.IdentityProvider]!
+            .GetValue<string>();
+
+        var token = tokens[ResponseMemberOf(subjectTokenType)]!.GetValue<string>();
+        var tokenType = subjectTokenType;
+        for (var exchange = 1; exchange <= 2; exchange++)
+        {
+            var subjectExpiresAt = DecodeJwtPayload(token)[IanaClaimTypes.Exp]!.GetValue<long>();
+            await Task.Delay(TimeSpan.FromSeconds(1.1), TestContext.Current.CancellationToken);
+
+            var response = await ExchangeAsConfidentialClientAsync(client, discovery, token, tokenType);
+            token = response[ResponseParameters.AccessToken]!.GetValue<string>();
+            tokenType = TokenExchangeTokenTypes.AccessToken;
+
+            var payload = DecodeJwtPayload(token);
+            var expiresAt = payload[IanaClaimTypes.Exp]!.GetValue<long>();
+            Assert.True(
+                expiresAt <= subjectExpiresAt,
+                $"exchange {exchange}: the token expires at {expiresAt}, after its subject token at {subjectExpiresAt}");
+            Assert.Equal(
+                expiresAt - payload[IanaClaimTypes.Iat]!.GetValue<long>(),
+                response[ResponseParameters.ExpiresIn]!.GetValue<long>());
+            Assert.Equal(signedInAt, payload[IanaClaimTypes.AuthTime]!.GetValue<long>());
+            Assert.Equal(signedInWith, payload[JwtClaimTypes.IdentityProvider]!.GetValue<string>());
+        }
+    }
+
     [Fact]
     public async Task Dynamic_client_registration_round_trips_token_exchange_subject_token_types_metadata()
     {

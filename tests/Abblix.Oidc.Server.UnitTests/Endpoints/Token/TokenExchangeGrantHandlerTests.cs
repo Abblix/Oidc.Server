@@ -177,6 +177,135 @@ public class TokenExchangeGrantHandlerTests
         Assert.Contains("allow list", error.ErrorDescription);
     }
 
+    // Revoking the subject token's family must refuse the exchanged token too.
+    [Theory]
+    [InlineData("grant_of_the_subject_token")]
+    [InlineData(null)]
+    public async Task ExchangedGrant_CarriesTheSubjectTokensFamily(string? grantId)
+    {
+        var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
+        {
+            OriginalClientId = ClientId,
+            GrantId = grantId,
+        };
+        var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
+
+        var result = await handler.AuthorizeAsync(
+            ExchangeRequest(TokenExchangeTokenTypes.AccessToken),
+            ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.Equal(grantId, grant.GrantId);
+    }
+
+    // An exchange never extends the authority it hands on.
+    [Theory]
+    [InlineData("grant_of_the_subject_token")]
+    [InlineData(null)]
+    public async Task ExchangedGrant_ExpiresNoLaterThanTheSubjectToken(string? grantId)
+    {
+        var subjectExpiresAt = new DateTimeOffset(2024, 1, 15, 13, 0, 0, TimeSpan.Zero);
+        var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
+        {
+            OriginalClientId = ClientId,
+            GrantId = grantId,
+            ExpiresAt = subjectExpiresAt,
+        };
+        var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
+
+        var result = await handler.AuthorizeAsync(
+            ExchangeRequest(TokenExchangeTokenTypes.AccessToken),
+            ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.Equal(subjectExpiresAt, grant.ExpiresNoLaterThan);
+    }
+
+    // Revoking the end user's session must reach a delegated token too.
+    [Fact]
+    public async Task ExchangedToken_BelongsToTheSubjectTokensSession_NotTheActors()
+    {
+        const string subjectSession = "subject-session";
+        var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
+            { SessionId = subjectSession, OriginalClientId = ClientId };
+        var actor = new SubjectTokenContext("svc-worker-7", null, null, null)
+            { SessionId = "actor-session", OriginalClientId = ClientId };
+        const string actorWire = "actor.jwt";
+        var (handler, resolverMock) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
+        resolverMock
+            .Setup(r => r.ResolveAsync(actorWire, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(actor);
+        var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken) with
+        {
+            ActorToken = actorWire,
+            ActorTokenType = TokenExchangeTokenTypes.AccessToken,
+        };
+
+        var result = await handler.AuthorizeAsync(
+            request, ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken), TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.Equal(subjectSession, grant.AuthSession.SessionId);
+    }
+
+    // An exchange must not pass for a new sign-in, so it tells of the subject token's one.
+    [Fact]
+    public async Task ExchangedToken_TellsOfTheSubjectTokensSignIn_NotTheActors()
+    {
+        var subjectSignedInAt = new DateTimeOffset(2024, 1, 15, 9, 30, 0, TimeSpan.Zero);
+        var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
+        {
+            AuthenticationTime = subjectSignedInAt,
+            AuthContextClassRef = "urn:example:acr:subject",
+            AuthenticationMethodReferences = ["pwd", "otp"],
+            OriginalClientId = ClientId,
+        };
+        var actor = new SubjectTokenContext("svc-worker-7", null, null, null)
+        {
+            AuthenticationTime = subjectSignedInAt.AddHours(1),
+            AuthContextClassRef = "urn:example:acr:actor",
+            AuthenticationMethodReferences = ["hwk"],
+            OriginalClientId = ClientId,
+        };
+        const string actorWire = "actor.jwt";
+        var (handler, resolverMock) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
+        resolverMock
+            .Setup(r => r.ResolveAsync(actorWire, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(actor);
+        var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken) with
+        {
+            ActorToken = actorWire,
+            ActorTokenType = TokenExchangeTokenTypes.AccessToken,
+        };
+
+        var result = await handler.AuthorizeAsync(
+            request, ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken), TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.Equal(subjectSignedInAt, grant.AuthSession.AuthenticationTime);
+        Assert.Equal("urn:example:acr:subject", grant.AuthSession.AuthContextClassRef);
+        Assert.Equal(["pwd", "otp"], grant.AuthSession.AuthenticationMethodReferences!);
+    }
+
+    // A host's own resolver may name no session, and the exchanged token then has one of its own.
+    [Fact]
+    public async Task ASubjectTokenNamingNoSession_StartsOneAtTheExchange()
+    {
+        var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null) { OriginalClientId = ClientId };
+        var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
+
+        var result = await handler.AuthorizeAsync(
+            ExchangeRequest(TokenExchangeTokenTypes.AccessToken),
+            ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.Equal(TestSessionId, grant.AuthSession.SessionId);
+        Assert.Equal(_timeProvider.GetUtcNow(), grant.AuthSession.AuthenticationTime);
+    }
+
     [Fact]
     public async Task DelegationFlow_BuildsActClaimWithActorSubject()
     {
@@ -233,6 +362,32 @@ public class TokenExchangeGrantHandlerTests
         Assert.Equal("prev-actor", nested!["sub"]!.GetValue<string>());
     }
 
+    // Without an actor the token still acts for somebody else, so its act chain must survive.
+    [Fact]
+    public async Task ADelegatedSubjectToken_ExchangedWithoutAnActor_KeepsItsActChain()
+    {
+        var existingChain = new JsonObject
+        {
+            [IanaClaimTypes.Sub] = "current-actor",
+            [IanaClaimTypes.Act] = new JsonObject { [IanaClaimTypes.Sub] = "prior-actor" },
+        };
+        var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
+        {
+            Act = existingChain,
+            OriginalClientId = ClientId,
+        };
+        var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
+
+        var result = await handler.AuthorizeAsync(
+            ExchangeRequest(TokenExchangeTokenTypes.AccessToken),
+            ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.True(JsonNode.DeepEquals(existingChain, grant.Context.Actor));
+        Assert.NotSame(existingChain, grant.Context.Actor);
+    }
+
     [Fact]
     public async Task ActorTokenWithoutType_Rejected()
     {
@@ -267,8 +422,12 @@ public class TokenExchangeGrantHandlerTests
         Assert.Contains("together", error.ErrorDescription);
     }
 
-    [Fact]
-    public async Task ActorResolverFailure_PropagatedWithPrefix()
+    [Theory]
+    [InlineData(ErrorCodes.InvalidRequest, ErrorCodes.InvalidRequest)]
+    [InlineData(ErrorCodes.InvalidGrant, ErrorCodes.InvalidRequest)]
+    [InlineData(ErrorCodes.ServerError, ErrorCodes.ServerError)]
+    [InlineData(ErrorCodes.TemporarilyUnavailable, ErrorCodes.TemporarilyUnavailable)]
+    public async Task ActorResolverFailure_PropagatedWithPrefix(string resolverError, string expectedError)
     {
         // actor_token resolution failure is wrapped so the wire client can distinguish actor
         // problems from subject problems even though both map to invalid_request.
@@ -277,7 +436,7 @@ public class TokenExchangeGrantHandlerTests
         var (handler, resolverMock) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
         resolverMock
             .Setup(r => r.ResolveAsync(actorWire, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OidcError(ErrorCodes.InvalidRequest, "actor expired"));
+            .ReturnsAsync(new OidcError(resolverError, "actor expired"));
 
         var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken);
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken) with
@@ -289,26 +448,31 @@ public class TokenExchangeGrantHandlerTests
         var result = await handler.AuthorizeAsync(request, clientInfo, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        Assert.Equal(expectedError, error.Error);
         Assert.Contains("actor_token", error.ErrorDescription);
         Assert.Contains("actor expired", error.ErrorDescription);
     }
 
-    [Fact]
-    public async Task ResolverFailure_Propagated()
+    // RFC 8693 section 2.2.2 requires invalid_request for a subject_token that is invalid or unacceptable. A
+    // resolver that could not judge it (server_error, temporarily_unavailable) passes through unchanged.
+    [Theory]
+    [InlineData(ErrorCodes.InvalidRequest, ErrorCodes.InvalidRequest)]
+    [InlineData(ErrorCodes.InvalidGrant, ErrorCodes.InvalidRequest)]
+    [InlineData(ErrorCodes.ServerError, ErrorCodes.ServerError)]
+    [InlineData(ErrorCodes.TemporarilyUnavailable, ErrorCodes.TemporarilyUnavailable)]
+    public async Task ResolverFailure_Propagated(string resolverError, string expectedError)
     {
-        // The resolver's error reaches the client with its own code, and a description naming the parameter it is about.
         var (handler, resolverMock) = CreateHandlerWithResolverMock(TokenExchangeTokenTypes.AccessToken);
         resolverMock
             .Setup(r => r.ResolveAsync(SubjectTokenWire, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OidcError(ErrorCodes.TemporarilyUnavailable, "subject expired"));
+            .ReturnsAsync(new OidcError(resolverError, "subject expired"));
         var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken);
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken);
 
         var result = await handler.AuthorizeAsync(request, clientInfo, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.TemporarilyUnavailable, error.Error);
+        Assert.Equal(expectedError, error.Error);
         Assert.StartsWith(TokenRequest.Parameters.SubjectToken, error.ErrorDescription, StringComparison.Ordinal);
     }
 

@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.TokenExchange;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Microsoft.Extensions.Time.Testing;
@@ -98,13 +99,24 @@ public class RefreshTokenSubjectTokenResolverTests
     [Fact]
     public async Task ValidRefreshToken_ResolvesViaServiceLookup()
     {
+        var signedInAt = _timeProvider.GetUtcNow().AddHours(-2);
         var jwt = NewRefreshJwt();
+        jwt.Payload.GrantId = "the-family";
+        jwt.Payload.Confirmation = new JsonWebTokenConfirmation
+        {
+            JwkThumbprint = "the-key",
+            CertificateSha256Thumbprint = "the-certificate",
+        };
         _jwtValidator
             .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(jwt);
 
         var grant = new AuthorizedGrant(
-            new AuthSession("user-9", "session-1", _timeProvider.GetUtcNow(), "https://idp.example.com"),
+            new AuthSession("user-9", "session-1", signedInAt, "https://idp.example.com")
+            {
+                AuthContextClassRef = "urn:example:acr",
+                AuthenticationMethodReferences = ["pwd", "otp"],
+            },
             new AuthorizationContext("client-1", ["openid"], null)
             {
                 ProofKeyThumbprint = "the-key",
@@ -124,6 +136,76 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Equal(["openid"], ctx.Scope!);
         Assert.Equal("the-key", ctx.ProofKeyThumbprint);
         Assert.Equal("the-certificate", ctx.CertificateSha256Thumbprint);
+        Assert.Equal("the-family", ctx.GrantId);
+        Assert.Equal(jwt.Payload.ExpiresAt, ctx.ExpiresAt);
+        Assert.Equal("session-1", ctx.SessionId);
+        Assert.Equal(signedInAt, ctx.AuthenticationTime);
+        Assert.Equal("urn:example:acr", ctx.AuthContextClassRef);
+        Assert.Equal(["pwd", "otp"], ctx.AuthenticationMethodReferences!);
+    }
+
+    // A host's own service may state either member of a binding in the token alone or in the grant alone
+    [Theory]
+    [InlineData(null, null, "the-key", "the-certificate")]
+    [InlineData("the-key", null, null, "the-certificate")]
+    [InlineData(null, "the-certificate", "the-key", null)]
+    [InlineData("the-key", "the-certificate", null, null)]
+    public async Task ABindingTheTokenOrTheGrantStates_IsKept(
+        string? keyOfToken, string? certificateOfToken, string? keyOfGrant, string? certificateOfGrant)
+    {
+        var jwt = NewRefreshJwt();
+        if (keyOfToken is not null || certificateOfToken is not null)
+        {
+            jwt.Payload.Confirmation = new JsonWebTokenConfirmation
+            {
+                JwkThumbprint = keyOfToken,
+                CertificateSha256Thumbprint = certificateOfToken,
+            };
+        }
+
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
+            .ReturnsAsync(jwt);
+        _refreshTokenService
+            .Setup(s => s.AuthorizeByRefreshTokenAsync(jwt, It.IsAny<ClientInfo>()))
+            .ReturnsAsync(new AuthorizedGrant(
+                new AuthSession("user-9", "session-1", _timeProvider.GetUtcNow(), "self"),
+                new AuthorizationContext("client-1", ["openid"], null)
+                {
+                    ProofKeyThumbprint = keyOfGrant,
+                    CertificateSha256Thumbprint = certificateOfGrant,
+                }));
+
+        var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.True(result.TryGetSuccess(out var context));
+        Assert.Equal("the-key", context.ProofKeyThumbprint);
+        Assert.Equal("the-certificate", context.CertificateSha256Thumbprint);
+    }
+
+    // The refresh grant refuses such a token, so exchanging it must not be the way around
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARefreshTokenOfARevokedSession_IsRefused(bool revoked)
+    {
+        var session = new AuthSession("user-9", "session-1", _timeProvider.GetUtcNow(), "self");
+        var jwt = NewRefreshJwt();
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
+            .ReturnsAsync(jwt);
+        _refreshTokenService
+            .Setup(s => s.AuthorizeByRefreshTokenAsync(jwt, It.IsAny<ClientInfo>()))
+            .ReturnsAsync(new AuthorizedGrant(session, new AuthorizationContext(OriginalClientId, ["openid"], null)));
+        var cutoffs = new Mock<IRevocationCutoffChecker>(MockBehavior.Strict);
+        cutoffs.Setup(c => c.IsSessionRefusedAsync(session)).ReturnsAsync(revoked);
+        var resolver = new RefreshTokenSubjectTokenResolver(
+            _jwtValidator.Object, _refreshTokenService.Object, _clientInfoProvider.Object, cutoffs.Object);
+
+        var result = await resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.Equal(revoked, result.TryGetFailure(out var error));
+        Assert.Equal(revoked ? ErrorCodes.InvalidRequest : null, error?.Error);
     }
 
     [Theory]
