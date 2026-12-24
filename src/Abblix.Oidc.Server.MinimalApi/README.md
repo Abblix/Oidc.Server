@@ -29,7 +29,13 @@ This package includes **Abblix.OIDC.Server**, **Abblix.JWT**, **Abblix.Dependenc
 ## Quick Start
 
 ```csharp
+using Abblix.Oidc.Server.Features.Consents;
+
 var builder = WebApplication.CreateBuilder(args);
+
+// Grants every client everything it asks for, which suits only clients of your own;
+// to ask the end user for consent, register your own IUserConsentsProvider instead
+builder.Services.AddConsentGrantedForEveryClient();
 
 builder.Services.AddOidcServices(options =>
 {
@@ -45,6 +51,8 @@ app.MapOidcEndpoints();
 
 app.Run();
 ```
+
+Without `AddConsentGrantedForEveryClient()` and without an `IUserConsentsProvider` of your own, the server still grants every client everything it asks for, and logs a warning at startup. With or without that call, a request with `prompt=consent` goes to the consent page of the host, set in `OidcOptions.ConsentUri`.
 
 `MapOidcEndpoints()` maps all enabled endpoints onto a route group and returns the `RouteGroupBuilder`, so cross-cutting conventions can be applied to all OIDC endpoints at once:
 

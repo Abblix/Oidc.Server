@@ -714,7 +714,7 @@ internal static class LogEvents
     }
 
     /// <summary>
-    /// Range 9000-9099: misc - Discovery, Storage, Issuer, Session, RandomGenerator.
+    /// Range 9000-9079 and 9140-9159: misc - Discovery, Storage, Issuer, Session, RandomGenerator, Consents.
     /// </summary>
     public static class Misc
     {
@@ -765,6 +765,17 @@ internal static class LogEvents
             private const int Base = 9060;
 
             public const int PrivateKeyStrippedFromPublishedSet = Base + 1;
+        }
+
+        /// <summary>
+        /// <c>Features/Consents/ConsentProviderCheck.cs</c> - a host that chose neither its own consent provider nor
+        /// granting every client everything (sub-range 9140-9159).
+        /// </summary>
+        public static class ConsentProviderCheck
+        {
+            private const int Base = 9140;
+
+            public const int NotChosen = Base + 1;
         }
     }
 

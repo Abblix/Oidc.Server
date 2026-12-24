@@ -187,8 +187,7 @@ public static class ServiceCollectionExtensions
     /// <returns>The <see cref="IServiceCollection"/> with the common services registered.</returns>
     public static IServiceCollection AddCommonServices(this IServiceCollection services)
     {
-        services.TryAddSingleton<IUserConsentsProvider, NullConsentService>();
-        services.Decorate<IUserConsentsProvider, PromptConsentDecorator>();
+        services.AddDefaultConsentProvider();
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IHashService, HashService>();
