@@ -166,7 +166,7 @@ internal sealed class AuthorizationDetailsPolicy(
     }
 
     /// <summary>
-    /// Why the requested entries cannot be read, or cannot be compared once granted, or null.
+    /// Why the requested entries cannot be read, compared once granted or sent back with the grant, or null.
     /// </summary>
     /// <remarks>
     /// Asked of a request alone: a grant made of its entries has answered it. A member repeated inside a nested
@@ -180,6 +180,9 @@ internal sealed class AuthorizationDetailsPolicy(
         var entries = JsonSerializer.SerializeToElement(raw);
         if (entries.EnumerateArray().Any(RepeatsAMember))
             return "An authorization_details entry repeats a member.";
+
+        if (!entries.EnumerateArray().All(JsonNesting.IsWithinLimit))
+            return "An authorization_details entry nests too deeply.";
 
         return HoldsAnOversizedExponent(entries)
             ? "An authorization_details entry holds a number whose exponent is out of range."

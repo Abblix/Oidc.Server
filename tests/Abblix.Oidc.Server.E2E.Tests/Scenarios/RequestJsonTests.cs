@@ -6,9 +6,13 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Buffers.Text;
 using System.Net;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Web;
+using Abblix.Jwt;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
@@ -44,7 +48,7 @@ public class RequestJsonTests(TestFactory factory) : TestBase(factory)
         """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"1.00"},"limits":[{"k":1e99999999999}]}]""";
 
     public static readonly MatrixTheoryData<Endpoint, string> UnreadableDetails =
-        new(Enum.GetValues<Endpoint>(), [RepeatedMember, ExponentBeyondAnInteger]);
+        new(Enum.GetValues<Endpoint>(), [RepeatedMember, ExponentBeyondAnInteger, DetailNested(25), DetailNested(63)]);
 
     public static readonly MatrixTheoryData<Endpoint, string> UnkeptClaims = new(
         [Endpoint.Authorization, Endpoint.PushedAuthorization, Endpoint.BackChannelAuthentication],
@@ -96,11 +100,17 @@ public class RequestJsonTests(TestFactory factory) : TestBase(factory)
         => Assert.Equal(
             ErrorCodes.InvalidRequest, await SendAsync(endpoint, AuthorizationRequest.Parameters.Claims, claims));
 
+    public static readonly TheoryData<string, string> WithinTheLimits = new()
+    {
+        { AuthorizationRequest.Parameters.Claims, """{"userinfo":{"address":{"value":1e308}}}""" },
+        { AuthorizationRequest.Parameters.Claims, AddressNested(24) },
+        { AuthorizationRequest.Parameters.AuthorizationDetails, DetailNested(24) },
+    };
+
     // What a pushed request asks for is stored with it and then with the code, and read back for each answer
     [Theory]
-    [InlineData("""{"userinfo":{"address":{"value":1e308}}}""")]
-    [InlineData(null)]
-    public async Task ARequestedClaimValueWithinTheLimits_ReachesTheToken(string? claims)
+    [MemberData(nameof(WithinTheLimits))]
+    public async Task AParameterWithinTheLimits_ReachesTheToken(string parameter, string value)
     {
         await using var host = Factory.WithWebHostBuilder(_ => { });
         var client = CreateClientFor(host);
@@ -113,7 +123,7 @@ public class RequestJsonTests(TestFactory factory) : TestBase(factory)
         };
         var parameters = CodeFlowParameters(TestConstants.ConfidentialClientId, pkce.Challenge);
         parameters[ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret;
-        parameters[AuthorizationRequest.Parameters.Claims] = claims ?? AddressNested(24);
+        parameters[parameter] = value;
 
         using var pushed = await FormPostHelpers.PostFormAsync(
             client, discovery.PushedAuthorizationRequestEndpoint!, parameters);
@@ -139,10 +149,59 @@ public class RequestJsonTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.OK, token.StatusCode);
     }
 
+    public static readonly TheoryData<string, string> NestedAsDeepAsAParameterIsRead = new()
+    {
+        { AuthorizationRequest.Parameters.Claims, AddressNested(61) },
+        { AuthorizationRequest.Parameters.AuthorizationDetails, DetailNested(63) },
+    };
+
+    // The parameters outside a request object processed strictly are compared with it (RFC 9101 section 6.3)
+    [Theory]
+    [MemberData(nameof(NestedAsDeepAsAParameterIsRead))]
+    public async Task AParameterBesideARequestObjectNestedTooDeeply_IsAnInvalidRequestObject(
+        string parameter, string value)
+    {
+        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.PostConfigure<OidcOptions>(options => options.IgnoreParametersOutsideRequestObject = true)));
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var registered = await RegisterClientAsync(client, discovery, new JsonObject
+        {
+            [RegistrationMembers.RedirectUris] = new JsonArray { TestConstants.RedirectUri },
+            [RegistrationMembers.RequestObjectSigningAlg] = SigningAlgorithms.None,
+        });
+        var clientId = registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>();
+        var claims = new JsonObject();
+        foreach (var (name, text) in CodeFlowParameters(clientId, GeneratePkcePair().Challenge))
+            claims[name] = text;
+
+        using var response = await client.GetAsync(
+            QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, new Dictionary<string, string>
+            {
+                [AuthorizationRequest.Parameters.ClientId] = clientId,
+                [AuthorizationRequest.Parameters.Request] = string.Join(
+                    '.',
+                    Base64Url.EncodeToString(Encoding.UTF8.GetBytes($$"""{"alg":"{{SigningAlgorithms.None}}"}""")),
+                    Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims.ToJsonString())),
+                    string.Empty),
+                [parameter] = value,
+            }),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(ErrorCodes.InvalidRequestObject, await ErrorResponseReader.ErrorCodeOf(response));
+    }
+
     private static string AddressNested(int levels)
-        => """{"userinfo":{"address":{"value":%A%1%B%}}}"""
-            .Replace("%A%", string.Concat(Enumerable.Repeat("""{"k":""", levels)))
-            .Replace("%B%", new string('}', levels));
+        => """{"userinfo":{"address":{"value":""" + Nested(levels) + "}}}";
+
+    // The entry is the first of the levels
+    private static string DetailNested(int levels)
+        => """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"1.00"},"k":"""
+            + Nested(levels - 1) + "}]";
+
+    private static string Nested(int levels)
+        => string.Concat(Enumerable.Repeat("""{"k":""", levels)) + "1" + new string('}', levels);
 
     // The error the endpoint answers with, or null
     private async Task<string?> SendAsync(Endpoint endpoint, string parameter, string value)
