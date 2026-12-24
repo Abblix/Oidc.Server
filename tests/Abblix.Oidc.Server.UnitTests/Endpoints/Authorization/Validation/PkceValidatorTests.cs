@@ -506,8 +506,7 @@ public class PkceValidatorTests
     }
 
     /// <summary>
-    /// An unsupported method is refused without a code_challenge beside it too, since the method alone is what the
-    /// token endpoint would fail to compute.
+    /// An unsupported method is refused without a code_challenge beside it too.
     /// </summary>
     [Theory]
     [InlineData(null)]

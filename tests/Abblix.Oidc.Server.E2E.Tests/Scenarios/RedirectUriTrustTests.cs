@@ -10,6 +10,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
+using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Model;
@@ -32,13 +33,8 @@ public class RedirectUriTrustTests(TestFactory factory) : TestBase(factory)
     [InlineData(ResponseTypes.Code, "S384")]
     public async Task AnErrorForAnOpenlyRegisteredClient_IsAnsweredByTheServer(string responseType, string method)
     {
-        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.Replace(ServiceDescriptor.Singleton<IRedirectUriTrustPolicy, RedirectUriTrustPolicy>())));
-        using var client = host.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false,
-            BaseAddress = TestServerAddress.BaseAddress,
-        });
+        await using var host = StartHostWithTheDefaultPolicy();
+        using var client = CreateClientOf(host);
 
         using var response = await AuthorizeAsync(client, responseType, method);
 
@@ -57,25 +53,59 @@ public class RedirectUriTrustTests(TestFactory factory) : TestBase(factory)
 
         using var response = await AuthorizeAsync(client, responseType, method);
 
+        AssertErrorAtTheRedirectUri(response);
+    }
+
+    [Fact]
+    public async Task AnErrorForAConfiguredClient_IsRedirectedToItByTheDefaultPolicy()
+    {
+        await using var host = StartHostWithTheDefaultPolicy();
+        using var client = CreateClientOf(host);
+
+        using var response = await AuthorizeAsync(
+            client, ResponseTypes.Code, "S384", TestConstants.ConfidentialClientId);
+
+        AssertErrorAtTheRedirectUri(response);
+    }
+
+    private static void AssertErrorAtTheRedirectUri(HttpResponseMessage response)
+    {
         var location = response.Headers.Location;
         Assert.NotNull(location);
         Assert.StartsWith(TestConstants.RedirectUri, location.OriginalString);
         Assert.Contains(ResponseParameters.Error + "=", location.OriginalString);
     }
 
-    private static async Task<HttpResponseMessage> AuthorizeAsync(HttpClient client, string responseType, string method)
+    private WebApplicationFactory<Program> StartHostWithTheDefaultPolicy()
+        => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Replace(ServiceDescriptor.Singleton<IRedirectUriTrustPolicy, RedirectUriTrustPolicy>())));
+
+    private static HttpClient CreateClientOf(WebApplicationFactory<Program> host)
+        => host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
+
+    private static async Task<string> RegisterAsync(HttpClient client, DiscoveryDocument discovery)
     {
-        var discovery = await FetchDiscoveryAsync(client);
         var registered = await RegisterClientAsync(client, discovery, new JsonObject
         {
             [RequestMembers.RedirectUris] = new JsonArray(TestConstants.RedirectUri),
             [RequestMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode),
             [RequestMembers.ResponseTypes] = new JsonArray(ResponseTypes.Code),
         });
+        return registered[ResponseMembers.ClientId]!.GetValue<string>();
+    }
+
+    private static async Task<HttpResponseMessage> AuthorizeAsync(
+        HttpClient client, string responseType, string method, string? configuredClientId = null)
+    {
+        var discovery = await FetchDiscoveryAsync(client);
 
         var parameters = new Dictionary<string, string>
         {
-            [AuthorizationRequest.Parameters.ClientId] = registered[ResponseMembers.ClientId]!.GetValue<string>(),
+            [AuthorizationRequest.Parameters.ClientId] = configuredClientId ?? await RegisterAsync(client, discovery),
             [AuthorizationRequest.Parameters.ResponseType] = responseType,
             [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
             [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,

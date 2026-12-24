@@ -56,7 +56,7 @@ public class CultureInfoBinder : ModelBinderBase, IModelBinderProvider
 
         if (type == typeof(CultureInfo))
         {
-            result = Culture(stringValue);
+            result = new CultureInfo(stringValue);
             return true;
         }
 
@@ -87,13 +87,4 @@ public class CultureInfoBinder : ModelBinderBase, IModelBinderProvider
             ? cultures
             : throw new FormatException($"'{value}' has a tag that names no language")
         select culture;
-
-    /// <summary>
-    /// The culture <paramref name="tag"/> names; a tag naming no language fails the binding, which the base binder
-    /// records against the parameter.
-    /// </summary>
-    private static CultureInfo Culture(string tag)
-        => LanguageTag.TryParse(tag, out var culture)
-            ? culture
-            : throw new FormatException($"'{tag}' names no language");
 }

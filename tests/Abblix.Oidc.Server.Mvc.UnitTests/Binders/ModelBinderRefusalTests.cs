@@ -77,13 +77,17 @@ public class ModelBinderRefusalTests
         Assert.Empty(Assert.IsType<CultureInfo[]>(outcome.Model));
     }
 
-    [Fact]
-    public async Task The_locale_binder_records_a_failure_for_a_single_tag_naming_no_language()
+    // Only a host's own model has a single culture, so it stays what .NET makes of the tag, an empty one included.
+    [Theory]
+    [InlineData("")]
+    [InlineData("und")]
+    [InlineData("fr-FR")]
+    public async Task The_locale_binder_binds_a_single_culture_as_dotnet_names_it(string value)
     {
-        var outcome = await ModelBinderRunner.BindAsync(new CultureInfoBinder(), typeof(CultureInfo), "und");
+        var outcome = await ModelBinderRunner.BindAsync(new CultureInfoBinder(), typeof(CultureInfo), value);
 
-        Assert.False(outcome.IsModelSet);
-        Assert.False(outcome.ModelState.IsValid);
+        Assert.Equal(0, outcome.ModelState.ErrorCount);
+        Assert.Equal(new CultureInfo(value), Assert.IsType<CultureInfo>(outcome.Model));
     }
 
     [Theory]
