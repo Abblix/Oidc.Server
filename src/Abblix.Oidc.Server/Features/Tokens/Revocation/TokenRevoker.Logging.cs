@@ -17,6 +17,6 @@ partial class TokenRevoker
     [LoggerMessage(
         EventId = LogEvents.Revocation.TokenRevoker.CutoffRecorded,
         Level = LogLevel.Information,
-        Message = "Recorded a {Scope} revocation cutoff at {Cutoff}, kept until {ExpiresAt}")]
+        Message = "Requested a {Scope} revocation cutoff at {Cutoff}, to be kept until {ExpiresAt}")]
     private partial void LogCutoffRecorded(RevocationScope Scope, DateTimeOffset Cutoff, DateTimeOffset ExpiresAt);
 }
