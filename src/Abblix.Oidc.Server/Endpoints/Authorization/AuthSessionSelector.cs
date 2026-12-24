@@ -185,12 +185,13 @@ internal sealed class AuthSessionSelector(
 
 	/// <summary>
 	/// The moment <paramref name="session"/> was written in a way that answers the page of <paramref name="prompt"/>:
-	/// authenticated for an account created or a login, signed in for an account chosen.
+	/// authenticated for an account created or a login, signed in for an account chosen. A session whose host recorded
+	/// no sign-in is taken as signed in when it was authenticated.
 	/// </summary>
 	private static DateTimeOffset? AnswerOf(string prompt, AuthSession session) => prompt switch
 	{
 		Prompts.Create or Prompts.Login => session.AuthenticationTime,
-		Prompts.SelectAccount => session.SignedInAt,
+		Prompts.SelectAccount => session.SignedInAt ?? session.AuthenticationTime,
 		_ => throw new ArgumentOutOfRangeException(nameof(prompt), prompt, "No session answers this prompt"),
 	};
 

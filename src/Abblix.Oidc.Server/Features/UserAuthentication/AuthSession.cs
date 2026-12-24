@@ -41,7 +41,7 @@ public record AuthSession(string Subject, string SessionId, DateTimeOffset Authe
     /// choose an account is the one <c>prompt=select_account</c> asked for, so a host signing a session in again for any
     /// other reason while that page is open answers it too. The server signs a session in again to record one more
     /// client in <see cref="AffectedClientIds"/>, and an implementation keeps this moment on such a call. Null when none
-    /// was recorded.
+    /// was recorded, and then <see cref="AuthenticationTime"/> stands for it.
     /// </summary>
     public DateTimeOffset? SignedInAt { get; init; }
 

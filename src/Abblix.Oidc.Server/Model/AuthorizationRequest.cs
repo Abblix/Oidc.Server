@@ -215,8 +215,7 @@ public record AuthorizationRequest
 	/// <summary>
 	/// The pushed authorization request URN (RFC 9126) this request was resolved from, populated by the
 	/// fetcher after the stored request is retrieved. Kept off the wire and out of <see cref="RequestUri"/>
-	/// (whose https validation a <c>urn:</c> value would fail) so the single-use decorator can consume it
-	/// once a code or token has been issued.
+	/// (whose https validation a <c>urn:</c> value would fail) so the single-use decorator can consume it.
 	/// </summary>
 	[JsonIgnore]
 	public Uri? PushedRequestUri { get; init; }

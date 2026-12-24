@@ -87,6 +87,23 @@ public class AuthSessionSelectorTests
         Assert.Equal(picked.SessionId, session.SessionId);
     }
 
+    // A host's own session service may record no moment of sign-in.
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(-10, false)]
+    public async Task ASessionWithoutAMomentOfSignIn_AnswersTheSelectionWhenAuthenticatedSinceThePage(
+        int secondsAfterThePage, bool answers)
+    {
+        var session = Session("own", PageShownAt.AddSeconds(secondsAfterThePage), signedInAt: null);
+
+        var result = await SelectAsync(
+            Prompts.SelectAccount, new Dictionary<string, DateTimeOffset> { [Prompts.SelectAccount] = PageShownAt },
+            null, session);
+
+        Assert.Equal(answers, result.TryGetSuccess(out _));
+        Assert.Equal(!answers, result.TryGetFailure(out var response) && response is AccountSelectionRequired);
+    }
+
     [Fact]
     public async Task SessionsAllPickedSinceThePage_AreAskedForAgainUnderANewStamp()
     {
