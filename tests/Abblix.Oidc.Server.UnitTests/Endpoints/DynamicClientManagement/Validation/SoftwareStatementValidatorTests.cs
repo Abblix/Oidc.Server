@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Abblix.Jwt;
@@ -19,6 +20,7 @@ using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Abblix.Oidc.Server.Common;
 using Moq;
 using Xunit;
 
@@ -87,6 +89,33 @@ public class SoftwareStatementValidatorTests
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidSoftwareStatement, result.Error);
         Assert.Contains("No trusted issuers", result.ErrorDescription);
+    }
+
+    /// <summary>
+    /// The keys read again on an unfamiliar kid are the trusted issuer's, fetched past the copy held, while the keys
+    /// first returned come from the copy.
+    /// </summary>
+    [Fact]
+    public async Task TheTrustedIssuersKeys_AreReadPastTheCopyOnlyForTheRefetch()
+    {
+        const string issuer = "https://trusted-issuer.example.com";
+        var jwksUri = new Uri("https://trusted-issuer.example.com/.well-known/jwks.json");
+        _oidcOptions.SoftwareStatement.TrustedIssuers = [new TrustedIssuer { Issuer = issuer, JwksUri = jwksUri }];
+        ValidationParameters? captured = null;
+        _jwtValidator
+            .Setup(v => v.ValidateAsync("eyJ.valid.jwt", It.IsAny<ValidationParameters>()))
+            .Callback(new Action<string, ValidationParameters>((_, p) => captured = p))
+            .ReturnsAsync(new JsonWebToken());
+        var refused = new OidcError(ErrorCodes.ServerError, "not the subject of this test");
+        _secureFetcher.Setup(f => f.FetchAsync<JsonWebKeySet>(jwksUri)).ReturnsAsync(refused);
+        _secureFetcher.Setup(f => f.FetchAsync<JsonWebKeySet>(jwksUri, true)).ReturnsAsync(refused);
+
+        await _validator.ValidateAsync(CreateContext("eyJ.valid.jwt"));
+        await captured!.ResolveIssuerSigningKeys!(issuer).ToArrayAsync(TestContext.Current.CancellationToken);
+        await captured.RefetchIssuerSigningKeys!(issuer).ToArrayAsync(TestContext.Current.CancellationToken);
+
+        _secureFetcher.Verify(f => f.FetchAsync<JsonWebKeySet>(jwksUri), Times.Once);
+        _secureFetcher.Verify(f => f.FetchAsync<JsonWebKeySet>(jwksUri, true), Times.Once);
     }
 
     [Fact]

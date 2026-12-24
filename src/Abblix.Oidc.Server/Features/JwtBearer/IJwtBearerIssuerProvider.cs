@@ -59,6 +59,21 @@ public interface IJwtBearerIssuerProvider
 	IAsyncEnumerable<JsonWebKey> GetSigningKeysAsync(string issuer);
 
 	/// <summary>
+	/// Resolves the issuer's signing keys as <see cref="GetSigningKeysAsync(string)"/> does and, when asked to refetch,
+	/// reads the keys at its JWKS URI again past the copy held, as on a kid the copy does not hold.
+	/// </summary>
+	/// <param name="issuer">The issuer identifier from the JWT's 'iss' claim.</param>
+	/// <param name="refetch">Whether to read the issuer's keys at its JWKS URI again past the copy held.</param>
+	/// <returns>
+	/// An async enumerable of JSON Web Keys that can be used to verify signatures for JWTs
+	/// issued by this issuer. Returns empty if the issuer is not trusted or has no configured keys.
+	/// </returns>
+	/// <remarks>
+	/// A provider that does not implement this overload answers as <see cref="GetSigningKeysAsync(string)"/> does.
+	/// </remarks>
+	IAsyncEnumerable<JsonWebKey> GetSigningKeysAsync(string issuer, bool refetch) => GetSigningKeysAsync(issuer);
+
+	/// <summary>
 	/// Atomically records the JWT's JTI for replay protection and reports whether it had already
 	/// been recorded. The entry is kept until the assertion's own expiration, so a JWT cannot be
 	/// replayed for any part of its validity window.

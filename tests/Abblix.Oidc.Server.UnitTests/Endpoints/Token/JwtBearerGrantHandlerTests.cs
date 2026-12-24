@@ -604,6 +604,35 @@ public class JwtBearerGrantHandlerTests
 		Assert.Equal(Subject, grant.AuthSession.Subject);
 	}
 
+	/// <summary>
+	/// The keys read again on an unfamiliar kid are the trusted issuer's, asked for past the copy held, while the keys
+	/// first returned come from the copy.
+	/// </summary>
+	[Fact]
+	public async Task TheIssuersKeys_AreReadPastTheCopyOnlyForTheRefetch()
+	{
+		const string issuer = "https://trusted-issuer.example.com";
+		var (handler, mocks) = CreateHandler();
+		ValidationParameters? captured = null;
+		mocks.JwtValidator
+			.Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationParameters>()))
+			.Callback(new Action<string, ValidationParameters>((_, p) => captured = p))
+			.ReturnsAsync(new JwtValidationError(JwtError.InvalidToken, "not the subject of this test"));
+		mocks.IssuerProvider.Setup(p => p.GetSigningKeysAsync(issuer)).Returns(AsyncEnumerable.Empty<JsonWebKey>());
+		mocks.IssuerProvider.Setup(p => p.GetSigningKeysAsync(issuer, true)).Returns(AsyncEnumerable.Empty<JsonWebKey>());
+
+		await handler.AuthorizeAsync(
+			new TokenRequest { GrantType = GrantTypes.JwtBearer, Assertion = Assertion },
+			new ClientInfo(ClientId),
+			TestContext.Current.CancellationToken);
+		mocks.IssuerProvider.Invocations.Clear();
+		await captured!.ResolveIssuerSigningKeys!(issuer).ToArrayAsync(TestContext.Current.CancellationToken);
+		await captured.RefetchIssuerSigningKeys!(issuer).ToArrayAsync(TestContext.Current.CancellationToken);
+
+		mocks.IssuerProvider.Verify(p => p.GetSigningKeysAsync(issuer), Times.Once);
+		mocks.IssuerProvider.Verify(p => p.GetSigningKeysAsync(issuer, true), Times.Once);
+	}
+
 	private record Mocks(
 		Mock<IJsonWebTokenValidator> JwtValidator,
 		Mock<IJwtBearerIssuerProvider> IssuerProvider,
