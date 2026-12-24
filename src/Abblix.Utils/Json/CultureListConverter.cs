@@ -38,7 +38,7 @@ public class CultureListConverter : JsonConverter<CultureInfo[]?>
                 : throw new JsonException($"'{list}' has a tag that names no language");
         }
 
-        // The serializer answers a JSON null for this list itself, so the array converter only ever sees an array
+        // The serializer answers a JSON null for this list itself, so no null reaches this reader
         var cultures = Elements.Read(ref reader, typeToConvert, options).NotNull(nameof(Elements));
 
         // An absent entry names no language at all

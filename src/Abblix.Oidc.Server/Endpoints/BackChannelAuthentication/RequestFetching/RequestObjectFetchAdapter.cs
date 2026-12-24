@@ -8,6 +8,7 @@
 
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.RequestObject;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
@@ -25,18 +26,28 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
 {
     /// <summary>
     /// Delegates to the underlying request-object fetcher, passing <c>request.Request</c> as the JWT to
-    /// be validated and merged into the outer model.
+    /// be validated and merged into the outer model. The issuer is carried on for the validation to compare where the
+    /// authenticated client did not arrive with the request.
     /// </summary>
     public async Task<Result<BackChannelAuthenticationRequest, OidcError>> FetchAsync(
         BackChannelAuthenticationRequest request)
     {
+        ClientInfo? issuer = null;
         var result = await requestObjectFetcher.FetchAsync(
             request.AuthenticatedClient,
             request,
             request.Request,
-            signer => signer.BackChannelAuthenticationRequestSigningAlg);
+            signer =>
+            {
+                issuer = signer;
+                return signer.BackChannelAuthenticationRequestSigningAlg;
+            });
 
         // CIBA Core 1.0 section 13 has no invalid_request_object, so an unacceptable signed request is invalid_request.
-        return result.MapFailure(error => new OidcError(ErrorCodes.InvalidRequest, error.ErrorDescription));
+        return result
+            .MapSuccess(merged => request.AuthenticatedClient is null
+                ? merged with { RequestObjectIssuer = issuer }
+                : merged)
+            .MapFailure(error => new OidcError(ErrorCodes.InvalidRequest, error.ErrorDescription));
     }
 }

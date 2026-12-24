@@ -7,7 +7,9 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
+using Abblix.Oidc.Server.Features.RequestObject;
 
 namespace Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.Validation;
 
@@ -33,18 +35,23 @@ public class ClientValidator(IClientAuthenticator clientAuthenticator) : IBackCh
         BackChannelAuthenticationValidationContext context)
     {
         // The handler has authenticated the client already, and a client assertion can be presented only once
-        if (context.ClientRequest.AuthenticatedClient is { } authenticatedClient)
+        if (context.ClientRequest.AuthenticatedClient is not { } clientInfo)
         {
-            context.ClientInfo = authenticatedClient;
-            return null;
+            var authenticated = await BackChannelAuthenticationHandler.AuthenticateAsync(
+                clientAuthenticator, context.ClientRequest);
+            if (authenticated.TryGetFailure(out var refusal))
+                return refusal;
+
+            clientInfo = authenticated.GetSuccess();
         }
 
-        var authenticated = await BackChannelAuthenticationHandler.AuthenticateAsync(
-            clientAuthenticator, context.ClientRequest);
-        if (authenticated.TryGetFailure(out var refusal))
-            return refusal;
+        if (context.Request.RequestObjectIssuer is { } issuer &&
+            RequestObjectFetcher.IssuedByAnotherClient(clientInfo, issuer) is { } mismatch)
+        {
+            return new OidcError(ErrorCodes.InvalidRequest, mismatch.ErrorDescription);
+        }
 
-        context.ClientInfo = authenticated.GetSuccess();
+        context.ClientInfo = clientInfo;
         return null;
     }
 }

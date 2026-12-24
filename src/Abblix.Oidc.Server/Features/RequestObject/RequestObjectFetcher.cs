@@ -237,10 +237,9 @@ public partial class RequestObjectFetcher(
     }
 
     /// <summary>
-    /// The object is held to the profile of the client the request names outside it, which is that client's object
-    /// only when that client issued it. CIBA Core 1.0 section 7.1.1: "The Issuer claim MUST be the client_id of the
-    /// OAuth Client"; RFC 9101 section 6.3: "The client ID values in the "client_id" request parameter and in the
-    /// Request Object "client_id" claim MUST be identical".
+    /// Why an object issued by another client than the one the request names is refused, or null. CIBA Core 1.0
+    /// section 7.1.1: "The Issuer claim MUST be the client_id of the OAuth Client"; RFC 9101 section 6.3: "The client
+    /// ID values in the "client_id" request parameter and in the Request Object "client_id" claim MUST be identical".
     /// </summary>
     internal static OidcError? IssuedByAnotherClient(ClientInfo? namedClient, ClientInfo issuer)
         => namedClient != null && !string.Equals(issuer.ClientId, namedClient.ClientId, StringComparison.Ordinal)

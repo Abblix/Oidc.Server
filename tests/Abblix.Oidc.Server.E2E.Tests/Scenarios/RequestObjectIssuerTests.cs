@@ -96,8 +96,10 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
     /// <summary>
     /// The client is found before its object is read, so an unknown one is answered about itself.
     /// </summary>
-    [Fact]
-    public async Task An_unknown_client_is_refused_before_its_object_is_read()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_unknown_client_is_refused_before_its_object_is_read(bool pushed)
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
@@ -106,8 +108,11 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
         parameters[AuthorizationRequest.Parameters.ClientId] = "unknown-client";
         parameters[AuthorizationRequest.Parameters.Request] = "no object at all";
 
-        using var response = await client.GetAsync(
-            QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters), TestContext.Current.CancellationToken);
+        using var response = pushed
+            ? await FormPostHelpers.PostFormAsync(client, discovery.PushedAuthorizationRequestEndpoint!, parameters)
+            : await client.GetAsync(
+                QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters),
+                TestContext.Current.CancellationToken);
 
         var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Equal(

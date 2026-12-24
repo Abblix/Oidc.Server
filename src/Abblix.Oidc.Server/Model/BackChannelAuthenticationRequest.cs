@@ -107,10 +107,16 @@ public record BackChannelAuthenticationRequest
     public string? Request { get; init; }
 
     /// <summary>
-    /// The client that authenticated, which <see cref="Request"/> has to be issued by. It travels with the request, so
-    /// a fetcher a host puts around the library's hands it on.
+    /// The client that authenticated, which <see cref="Request"/> has to be issued by. Null in a request a host built
+    /// itself.
     /// </summary>
     internal ClientInfo? AuthenticatedClient { get; init; }
+
+    /// <summary>
+    /// The client that issued the validated <see cref="Request"/>, set by the fetcher where
+    /// <see cref="AuthenticatedClient"/> is null, for the validation to compare.
+    /// </summary>
+    internal ClientInfo? RequestObjectIssuer { get; init; }
 
     /// <summary>
     /// Specifies the resource for which the access token is requested.

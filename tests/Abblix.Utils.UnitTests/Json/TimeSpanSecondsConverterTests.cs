@@ -10,8 +10,6 @@ using Abblix.Utils.Json;
 
 namespace Abblix.Utils.UnitTests.Json;
 
-// A JSON number is what a client sends, and a quoted number is what an HTML form produces: the form-encoded
-// endpoints feed that into the same converter.
 public class TimeSpanSecondsConverterTests
 {
     private static readonly JsonSerializerOptions Options =
