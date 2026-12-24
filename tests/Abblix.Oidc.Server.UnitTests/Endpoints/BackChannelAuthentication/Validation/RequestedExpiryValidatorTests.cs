@@ -157,24 +157,21 @@ public class RequestedExpiryValidatorTests
         Assert.Equal(TimeSpan.FromSeconds(1), context.ExpiresIn);
     }
 
-    /// <summary>
-    /// Verifies zero expiry is rejected.
-    /// Zero duration makes no sense for authentication timeout.
-    /// </summary>
-    [Fact]
-    public async Task ValidateAsync_WithZeroExpiry_ShouldAccept()
+    // CIBA Core 1.0 section 7.1: requested_expiry is a positive integer.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task ValidateAsync_WithNonPositiveExpiry_ShouldReturnInvalidRequest(int seconds)
     {
         // Arrange
-        var requestedExpiry = TimeSpan.Zero;
-        var context = CreateContext(requestedExpiry);
+        var context = CreateContext(TimeSpan.FromSeconds(seconds));
 
         // Act
         var result = await _validator.ValidateAsync(context);
 
         // Assert
-        // Implementation accepts TimeSpan.Zero (it's <= MaximumExpiry)
-        Assert.Null(result);
-        Assert.Equal(TimeSpan.Zero, context.ExpiresIn);
+        Assert.NotNull(result);
+        Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
     }
 
     /// <summary>

@@ -30,6 +30,32 @@ public partial class BackChannelAuthenticationTests
     /// <summary>How long the host keeps the approval, far past the expiry the client was told.</summary>
     private static readonly TimeSpan ApprovalKeptFor = TimeSpan.FromMinutes(5);
 
+    // CIBA Core 1.0 section 7.1: requested_expiry is a positive integer.
+    [Fact]
+    public async Task A_requested_expiry_of_zero_is_refused()
+    {
+        await using var host = CreateCibaHost();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var ciba = await RegisterCibaClientAsync(client, discovery);
+
+        var response = await FormPostHelpers.PostFormAsync(
+            client,
+            discovery.BackChannelAuthenticationEndpoint!,
+            new Dictionary<string, string>
+            {
+                [CibaParameters.Scope] = Scopes.OpenId,
+                [CibaParameters.LoginHint] = LoginHint,
+                [CibaParameters.RequestedExpiry] = "0",
+                [ClientRequest.Parameters.ClientId] = ciba.ClientId,
+                [ClientRequest.Parameters.ClientSecret] = ciba.ClientSecret,
+            });
+
+        var body = await ReadJsonAsync(response);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(ErrorCodes.InvalidRequest, body[ResponseParameters.Error]!.GetValue<string>());
+    }
+
     // CIBA Core 1.0 section 7.3: "A Client calling the token endpoint with an expired auth_req_id will
     // receive an error", however long the host keeps the approval and whatever expiry its copy names.
     [Theory]
