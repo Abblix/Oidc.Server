@@ -33,6 +33,7 @@
     <ItemGroup>
         <Compile Include="../Shared/RecordingLogger.cs" Link="Shared/RecordingLogger.cs" />
         <Compile Include="../Shared/RedisFixture.cs" Link="Shared/RedisFixture.cs" />
+        <Compile Include="../Shared/WrappingStreamStore.cs" Link="Shared/WrappingStreamStore.cs" />
     </ItemGroup>
 
 </Project>

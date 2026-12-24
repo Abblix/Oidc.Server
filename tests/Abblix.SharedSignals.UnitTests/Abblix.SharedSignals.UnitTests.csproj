@@ -49,6 +49,7 @@
   <ItemGroup>
     <Compile Include="../Shared/LoopbackOrigin.cs" Link="Shared/LoopbackOrigin.cs" />
     <Compile Include="../Shared/RecordingLogger.cs" Link="Shared/RecordingLogger.cs" />
+    <Compile Include="../Shared/WrappingStreamStore.cs" Link="Shared/WrappingStreamStore.cs" />
   </ItemGroup>
 
 </Project>

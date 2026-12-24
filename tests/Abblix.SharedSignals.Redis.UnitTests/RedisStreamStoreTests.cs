@@ -422,10 +422,10 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         var services = Registered(logging: true);
         services.AddKeyedAlias<IStreamStore, IStreamStore>(InnerKey);
         services.AddSingleton<IStreamStore>(
-            provider => new Wrapper(provider.GetRequiredKeyedService<IStreamStore>(InnerKey)));
+            provider => new WrappingStreamStore(provider.GetRequiredKeyedService<IStreamStore>(InnerKey)));
         await using var provider = services.BuildServiceProvider();
 
-        var wrapper = Assert.IsType<Wrapper>(provider.GetRequiredService<IStreamStore>());
+        var wrapper = Assert.IsType<WrappingStreamStore>(provider.GetRequiredService<IStreamStore>());
         Assert.IsType<RedisStreamStore>(wrapper.Inner);
     }
 
@@ -461,31 +461,5 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         if (logging)
             services.AddLogging();
         return services.AddSharedSignalsRedisStreamStore();
-    }
-
-    private sealed class Wrapper(IStreamStore inner) : IStreamStore
-    {
-        public IStreamStore Inner => inner;
-
-        public Task<bool> TryCreateAsync(StreamState stream, CancellationToken cancellationToken = default)
-            => inner.TryCreateAsync(stream, cancellationToken);
-
-        public Task<StreamState?> FindAsync(
-            string receiverId, string streamId, CancellationToken cancellationToken = default)
-            => inner.FindAsync(receiverId, streamId, cancellationToken);
-
-        public Task<IReadOnlyList<StreamState>> ListAsync(
-            string receiverId, CancellationToken cancellationToken = default)
-            => inner.ListAsync(receiverId, cancellationToken);
-
-        public Task<IReadOnlyList<StreamState>> ListAllAsync(CancellationToken cancellationToken = default)
-            => inner.ListAllAsync(cancellationToken);
-
-        public Task<bool> UpdateAsync(StreamState stream, CancellationToken cancellationToken = default)
-            => inner.UpdateAsync(stream, cancellationToken);
-
-        public Task<bool> DeleteAsync(
-            string receiverId, string streamId, CancellationToken cancellationToken = default)
-            => inner.DeleteAsync(receiverId, streamId, cancellationToken);
     }
 }
