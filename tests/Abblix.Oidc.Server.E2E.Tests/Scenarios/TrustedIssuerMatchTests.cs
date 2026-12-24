@@ -31,6 +31,10 @@ public class TrustedIssuerMatchTests(TestFactory factory) : TestBase(factory)
 {
     private const string BearerClientId = "e2e-trusted-issuer";
     private const string Issuer = "https://idp.example.com";
+
+    // Uri lowers no letter of a host whose only capital is not ASCII
+    private const string NonAsciiIssuer = "https://\u00DCberbank.example";
+
     private static readonly RsaJsonWebKey Key = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
 
     [Theory]
@@ -40,6 +44,8 @@ public class TrustedIssuerMatchTests(TestFactory factory) : TestBase(factory)
     [InlineData("https://someone@idp.example.com", HttpStatusCode.BadRequest)]
     [InlineData(Issuer + "/", HttpStatusCode.OK)]
     [InlineData("HTTPS://IDP.example.com:443", HttpStatusCode.OK)]
+    [InlineData("https://\u00FCberbank.example", HttpStatusCode.OK)]
+    [InlineData("https://\u00FCberbank.example?realm=other", HttpStatusCode.BadRequest)]
     public async Task Only_the_configured_issuer_is_trusted(string issuer, HttpStatusCode expected)
     {
         await using var host = Factory.WithWebHostBuilder(
@@ -48,7 +54,11 @@ public class TrustedIssuerMatchTests(TestFactory factory) : TestBase(factory)
                 services.AddKeyedSingleton<ISecureHttpFetcher>(KeySetOwners.Issuer, new KeySetServer());
                 services.PostConfigure<OidcOptions>(options => options.JwtBearer = new JwtBearerOptions
                 {
-                    TrustedIssuers = [new TrustedIssuer { Issuer = Issuer, JwksUri = new Uri(Issuer + "/jwks") }],
+                    TrustedIssuers =
+                    [
+                        new TrustedIssuer { Issuer = Issuer, JwksUri = new Uri(Issuer + "/jwks") },
+                        new TrustedIssuer { Issuer = NonAsciiIssuer, JwksUri = new Uri(Issuer + "/jwks") },
+                    ],
                 });
                 services.PostConfigure<TestTenantSettings>(tenant => tenant.Clients = [.. tenant.Clients, BearerClient()]);
             }));

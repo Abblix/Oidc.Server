@@ -6,6 +6,8 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Features.MultiTenancy;
+
 namespace Abblix.Oidc.Server.Common.Configuration;
 
 /// <summary>
@@ -27,7 +29,15 @@ public record TrustedIssuer
     /// </summary>
     internal bool Names(Uri issuer)
         => Uri.TryCreate(Issuer, UriKind.Absolute, out var trusted) &&
-           string.Equals(issuer.AbsoluteUri, trusted.AbsoluteUri, StringComparison.Ordinal);
+           TenantIssuers.Same(issuer, trusted) &&
+           string.Equals(BesideThePath(issuer), BesideThePath(trusted), StringComparison.Ordinal);
+
+    /// <summary>
+    /// The user info, query and fragment of <paramref name="uri"/>, each with its delimiter.
+    /// </summary>
+    private static string BesideThePath(Uri uri) => uri.GetComponents(
+        UriComponents.UserInfo | UriComponents.Query | UriComponents.Fragment | UriComponents.KeepDelimiter,
+        UriFormat.UriEscaped);
 
     /// <summary>
     /// The URL to the JSON Web Key Set (JWKS) endpoint for this issuer.
