@@ -203,6 +203,47 @@ public class AccessTokenServiceTests
         Assert.Equal(TokenId, capturedToken.Payload.JwtId);
     }
 
+    [Theory]
+    [InlineData("the-family")]
+    [InlineData(null)]
+    public async Task CreateAccessToken_CarriesTheFamilyItIsGiven(string? grantId)
+    {
+        var token = await CreateAsync(TimeSpan.FromMinutes(30), grantId, null);
+
+        Assert.Equal(grantId, token.Payload.GrantId);
+        Assert.Equal(grantId is not null, token.Payload.Json.ContainsKey(JwtClaimTypes.GrantId));
+    }
+
+    [Theory]
+    [InlineData(10, 10)]
+    [InlineData(30, 30)]
+    [InlineData(60, 30)]
+    public async Task CreateAccessToken_WithALatestExpiry_ExpiresNoLaterThanIt(int boundMinutes, int expectedMinutes)
+    {
+        var token = await CreateAsync(TimeSpan.FromMinutes(30), null, _currentTime.AddMinutes(boundMinutes));
+
+        Assert.Equal(_currentTime.AddMinutes(expectedMinutes), token.Payload.ExpiresAt);
+    }
+
+    private async Task<JsonWebToken> CreateAsync(
+        TimeSpan lifetime, string? grantId, DateTimeOffset? expiresNoLaterThan)
+    {
+        JsonWebToken? capturedToken = null;
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .Callback<JsonWebToken, ServiceJwtEncryption>((jwt, _) => capturedToken = jwt)
+            .ReturnsAsync(EncodedToken);
+
+        await _service.CreateAccessTokenAsync(
+            CreateAuthSession(),
+            CreateAuthorizationContext(),
+            CreateClientInfo(accessTokenExpiresIn: lifetime),
+            grantId,
+            expiresNoLaterThan);
+
+        return capturedToken!;
+    }
+
     /// <summary>
     /// Verifies that CreateAccessTokenAsync applies AuthSession claims to the JWT payload:
     /// - Subject (sub): User identifier

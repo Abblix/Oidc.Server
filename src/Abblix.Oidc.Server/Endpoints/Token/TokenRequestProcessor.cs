@@ -131,9 +131,19 @@ public class TokenRequestProcessor(
 			grantedContext,
 			clientInfo,
 			grantId,
-			expiresNoLaterThan: null);
+			request.AuthorizedGrant.ExpiresNoLaterThan);
 
-		var response = CreateResponse(accessToken, clientInfo.AccessTokenExpiresIn, grantedContext);
+		// A token capped by an already expired subject token is refused: every resource server would reject it, and the
+		// client could not tell why.
+		var lifetime = LifetimeOf(accessToken.Token, clientInfo);
+		if (lifetime <= TimeSpan.Zero)
+		{
+			return new OidcError(
+				ExpiredGrantError(request.Model.GrantType),
+				"The grant expired before a token could be issued under it.");
+		}
+
+		var response = CreateResponse(accessToken, lifetime, grantedContext);
 
 		var issuesIdentityToken = mayIssueDerivedTokens && grantedContext.Scope.HasFlag(Scopes.OpenId);
 		if (issuesIdentityToken &&
@@ -172,6 +182,34 @@ public class TokenRequestProcessor(
 
 		return response;
 	}
+
+	/// <summary>
+	/// The error a grant expired before a token could be issued under it is refused with.
+	/// </summary>
+	/// <remarks>
+	/// Under token exchange the grant is the subject token, and RFC 8693 section 2.2.2 answers a subject token that is
+	/// invalid for any reason with <c>invalid_request</c>. Every other grant is answered as RFC 6749 section 5.2
+	/// answers an expired grant, with <c>invalid_grant</c>.
+	/// </remarks>
+	private static string ExpiredGrantError(string? grantType) => grantType switch
+	{
+		GrantTypes.TokenExchange => ErrorCodes.InvalidRequest,
+		_ => ErrorCodes.InvalidGrant,
+	};
+
+	/// <summary>
+	/// The lifetime the minted access token carries, which is what <c>expires_in</c> reports.
+	/// </summary>
+	/// <remarks>
+	/// Read from the token rather than from the client's configured lifetime, because a token obtained by exchange is
+	/// cut short to its subject token's expiry, and a client told the full lifetime would keep presenting a token its
+	/// resource server already refuses. A host's own service may state no such moments in the token it returns; the
+	/// client's lifetime stands in for them then.
+	/// </remarks>
+	private static TimeSpan LifetimeOf(JsonWebToken accessToken, ClientInfo clientInfo)
+		=> accessToken.Payload is { IssuedAt: { } issuedAt, ExpiresAt: { } expiresAt }
+			? expiresAt - issuedAt
+			: clientInfo.AccessTokenExpiresIn;
 
 	/// <summary>
 	/// Whether the client itself named the scopes the request is answered for: in the token request, or at the

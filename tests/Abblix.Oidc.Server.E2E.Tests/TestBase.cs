@@ -249,6 +249,28 @@ public abstract class TestBase(TestFactory factory)
             _ => [],
         };
 
+    /// <summary>
+    /// The member of a token response that carries a token of the given RFC 8693 type.
+    /// </summary>
+    protected static string ResponseMemberOf(string tokenType) => tokenType switch
+    {
+        TokenExchangeTokenTypes.AccessToken => ResponseParameters.AccessToken,
+        TokenExchangeTokenTypes.IdToken => ResponseParameters.IdToken,
+        TokenExchangeTokenTypes.RefreshToken => TokenRequest.Parameters.RefreshToken,
+        _ => throw new ArgumentOutOfRangeException(nameof(tokenType), tokenType, null),
+    };
+
+    protected static Task<JsonObject> ExchangeAsConfidentialClientAsync(
+        HttpClient client, DiscoveryDocument discovery, string subjectToken, string subjectTokenType)
+        => ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = GrantTypes.TokenExchange,
+            [TokenRequest.Parameters.SubjectToken] = subjectToken,
+            [TokenRequest.Parameters.SubjectTokenType] = subjectTokenType,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
+
     protected static JsonObject DecodeJwtPayload(string jwt)
     {
         var parts = jwt.Split('.');

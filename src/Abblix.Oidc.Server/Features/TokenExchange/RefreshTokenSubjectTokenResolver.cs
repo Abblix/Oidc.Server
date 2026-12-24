@@ -114,16 +114,21 @@ public sealed class RefreshTokenSubjectTokenResolver(
             AuthorizationDetails: authorizationDetails)
         {
             Act = act,
-            IdentityProvider = grant.AuthSession.IdentityProvider,
 
             // Origin tracking from the recovered grant -- the refresh_token names the client it was
             // issued to. Mismatch with the requesting client triggers the handler's cross-client guard.
             OriginalClientId = grant.Context.ClientId,
-            ProofKeyThumbprint = grant.Context.ProofKeyThumbprint,
-            CertificateSha256Thumbprint = grant.Context.CertificateSha256Thumbprint,
+
+            GrantId = jwt.Payload.GrantId,
+            ExpiresAt = jwt.Payload.ExpiresAt,
+            SessionId = grant.AuthSession.SessionId,
+            AuthenticationTime = grant.AuthSession.AuthenticationTime,
+            IdentityProvider = grant.AuthSession.IdentityProvider,
+            AuthContextClassRef = grant.AuthSession.AuthContextClassRef,
+            AuthenticationMethodReferences = grant.AuthSession.AuthenticationMethodReferences?.ToList(),
 
             JwtTokenType = jwt.Header.Type,
-        };
+        }.BoundAs(jwt.Payload);
     }
 
     /// <summary>

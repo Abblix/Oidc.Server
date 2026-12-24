@@ -451,16 +451,25 @@ public class TokenExchangeGrantHandler(
             CertificateSha256Thumbprint = ctx.CertificateSha256Thumbprint,
         };
 
+        // The session and sign-in are the subject_token's, so revoking it reaches the exchange; a host's resolver that
+        // names none gets a session of its own. An ID token records no identity provider, so its issuer is named instead.
         var authSession = new AuthSession(
             Subject: subject.Subject,
-            SessionId: sessionIdGenerator.GenerateSessionId(),
-            AuthenticationTime: timeProvider.GetUtcNow(),
+            SessionId: subject.SessionId ?? sessionIdGenerator.GenerateSessionId(),
+            AuthenticationTime: subject.AuthenticationTime ?? timeProvider.GetUtcNow(),
             IdentityProvider: subject.IdentityProvider ?? subject.Issuer ?? "self")
         {
-            AffectedClientIds = { clientInfo.ClientId },
+            AuthContextClassRef = subject.AuthContextClassRef,
+            AuthenticationMethodReferences = subject.AuthenticationMethodReferences,
         };
 
-        return new AuthorizedGrant(authSession, authContext);
+        // Joins the subject_token's refresh family (the end user's, not the actor's) and expires no later than it, so
+        // revoking the family reaches it and an exchange chain never outlives its start.
+        return new AuthorizedGrant(authSession, authContext)
+        {
+            GrantId = subject.GrantId,
+            ExpiresNoLaterThan = subject.ExpiresAt,
+        };
     }
 
     /// <summary>

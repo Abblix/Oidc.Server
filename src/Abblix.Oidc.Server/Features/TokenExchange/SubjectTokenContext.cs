@@ -63,6 +63,20 @@ public sealed record SubjectTokenContext(
     public string? OriginalClientId { get; init; }
 
     /// <summary>
+    /// The refresh token family the subject_token carries, so the exchanged token joins it and a revoked family
+    /// refuses the exchanged token too (RFC 9700 section 4.14.2). The authority the exchange hands out comes from
+    /// the subject_token, so it must not outlive the grant that token came from. <c>null</c> when the
+    /// subject_token carries no family.
+    /// </summary>
+    public string? GrantId { get; init; }
+
+    /// <summary>
+    /// When the subject_token expires, so a token exchanged from it does not outlive it: an exchange hands on the
+    /// authority of the subject_token and never extends it. <c>null</c> when the subject_token states no expiry.
+    /// </summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
+
+    /// <summary>
     /// For JWT-formatted subject_tokens, the value of the JWS <c>typ</c> header (e.g. <c>at+jwt</c>,
     /// <c>id+jwt</c>, <c>rt+jwt</c>), by which a resolver not told the URI the token was presented under has cross-type
     /// confusion detected -- a JWT minted as an id_token presented under <c>subject_token_type=access_token</c> is
@@ -84,6 +98,33 @@ public sealed record SubjectTokenContext(
     /// certificate.
     /// </summary>
     public string? CertificateSha256Thumbprint { get; init; }
+
+    /// <summary>
+    /// The session the subject_token belongs to. The exchanged token joins it, so revoking that session refuses every
+    /// token derived from it, however many exchanges stand between them. The library's own resolvers refuse a token
+    /// naming no session rather than resolving it; <c>null</c> from a host's resolver gives the exchanged token a session
+    /// of its own.
+    /// </summary>
+    public string? SessionId { get; init; }
+
+    /// <summary>
+    /// When the end user signed in to the session the subject_token belongs to. The exchanged token carries it rather
+    /// than the moment of the exchange, which authenticated nobody and stands in only for a host's resolver leaving it
+    /// <c>null</c>.
+    /// </summary>
+    public DateTimeOffset? AuthenticationTime { get; init; }
+
+    /// <summary>
+    /// The authentication context class that sign-in satisfied, carried into the exchanged token. <c>null</c> when the
+    /// subject_token states none.
+    /// </summary>
+    public string? AuthContextClassRef { get; init; }
+
+    /// <summary>
+    /// The authentication methods that sign-in used, carried into the exchanged token. <c>null</c> when the
+    /// subject_token states none.
+    /// </summary>
+    public ICollection<string>? AuthenticationMethodReferences { get; init; }
 
     /// <summary>
     /// The <c>act</c> claim of a token exchanged from this subject_token, with <paramref name="actor"/> acting where an

@@ -98,13 +98,24 @@ public class RefreshTokenSubjectTokenResolverTests
     [Fact]
     public async Task ValidRefreshToken_ResolvesViaServiceLookup()
     {
+        var signedInAt = _timeProvider.GetUtcNow().AddHours(-2);
         var jwt = NewRefreshJwt();
+        jwt.Payload.GrantId = "the-family";
+        jwt.Payload.Confirmation = new JsonWebTokenConfirmation
+        {
+            JwkThumbprint = "the-key",
+            CertificateSha256Thumbprint = "the-certificate",
+        };
         _jwtValidator
             .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(jwt);
 
         var grant = new AuthorizedGrant(
-            new AuthSession("user-9", "session-1", _timeProvider.GetUtcNow(), "https://idp.example.com"),
+            new AuthSession("user-9", "session-1", signedInAt, "https://idp.example.com")
+            {
+                AuthContextClassRef = "urn:example:acr",
+                AuthenticationMethodReferences = ["pwd", "otp"],
+            },
             new AuthorizationContext("client-1", ["openid"], null)
             {
                 ProofKeyThumbprint = "the-key",
@@ -124,6 +135,12 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Equal(["openid"], ctx.Scope!);
         Assert.Equal("the-key", ctx.ProofKeyThumbprint);
         Assert.Equal("the-certificate", ctx.CertificateSha256Thumbprint);
+        Assert.Equal("the-family", ctx.GrantId);
+        Assert.Equal(jwt.Payload.ExpiresAt, ctx.ExpiresAt);
+        Assert.Equal("session-1", ctx.SessionId);
+        Assert.Equal(signedInAt, ctx.AuthenticationTime);
+        Assert.Equal("urn:example:acr", ctx.AuthContextClassRef);
+        Assert.Equal(["pwd", "otp"], ctx.AuthenticationMethodReferences!);
     }
 
     [Theory]

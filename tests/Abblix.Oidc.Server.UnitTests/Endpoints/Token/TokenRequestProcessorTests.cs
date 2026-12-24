@@ -10,6 +10,7 @@ using System;
 using System.Text.Json.Nodes;
 using System.Net.Http;
 using System.Threading.Tasks;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token;
@@ -45,7 +46,16 @@ public class TokenRequestProcessorTests
 
     public TokenRequestProcessorTests()
     {
+        // A host's own service, which implements only the member told neither the family nor the latest expiry
         _accessTokenService = new Mock<IAccessTokenService>(MockBehavior.Strict);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(
+                It.IsAny<AuthSession>(),
+                It.IsAny<AuthorizationContext>(),
+                It.IsAny<ClientInfo>(),
+                It.IsAny<string?>(),
+                It.IsAny<DateTimeOffset?>()))
+            .CallBase();
         _refreshTokenService = new Mock<IRefreshTokenService>(MockBehavior.Strict);
         _identityTokenService = new Mock<IIdentityTokenService>(MockBehavior.Strict);
         _contextEvaluator = new Mock<ITokenAuthorizationContextEvaluator>(MockBehavior.Strict);
@@ -140,6 +150,68 @@ public class TokenRequestProcessorTests
                 authContext,
                 request.ClientInfo, It.IsAny<string?>(), It.IsAny<DateTimeOffset?>()),
             Times.Once);
+    }
+
+    [Theory]
+    [InlineData(0, GrantTypes.TokenExchange, ErrorCodes.InvalidRequest)]
+    [InlineData(-60, GrantTypes.TokenExchange, ErrorCodes.InvalidRequest)]
+    [InlineData(0, GrantTypes.RefreshToken, ErrorCodes.InvalidGrant)]
+    [InlineData(-60, GrantTypes.AuthorizationCode, ErrorCodes.InvalidGrant)]
+    public async Task ProcessAsync_TokenMintedAlreadyExpired_RefusesTheGrant(
+        int lifetimeSeconds, string grantType, string expectedError)
+    {
+        var request = CreateValidTokenRequest([]);
+        request = request with { Model = request.Model with { GrantType = grantType } };
+        ExpectAccessToken(request, DateTimeOffset.UtcNow, TimeSpan.FromSeconds(lifetimeSeconds));
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(expectedError, error.Error);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ReportsTheLifetimeTheTokenCarries()
+    {
+        var request = CreateValidTokenRequest([]);
+        ExpectAccessToken(request, DateTimeOffset.UtcNow, TimeSpan.FromSeconds(90));
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetSuccess(out var issued));
+        Assert.Equal(TimeSpan.FromSeconds(90), issued.ExpiresIn);
+    }
+
+    // The family travels in the session's own claims to a service that is not told it.
+    [Theory]
+    [InlineData("the-family")]
+    [InlineData(null)]
+    public async Task ProcessAsync_AHostsOwnService_WritesTheFamilyFromTheSession(string? grantId)
+    {
+        var request = CreateValidTokenRequest([]);
+        request = request with { AuthorizedGrant = request.AuthorizedGrant with { GrantId = grantId } };
+        AuthSession? written = null;
+        ExpectAccessToken(request, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1), session => written = session);
+
+        var result = await _processor.ProcessAsync(request);
+
+        Assert.True(result.TryGetSuccess(out _));
+        Assert.Equal(grantId, written!.AdditionalClaims?[JwtClaimTypes.GrantId]?.GetValue<string>());
+    }
+
+    private void ExpectAccessToken(
+        ValidTokenRequest request, DateTimeOffset issuedAt, TimeSpan lifetime, Action<AuthSession>? written = null)
+    {
+        var authContext = new AuthorizationContext(TestConstants.DefaultClientId, [], null);
+        _contextEvaluator
+            .Setup(e => e.EvaluateAuthorizationContext(request))
+            .Returns(authContext);
+        _accessTokenService
+            .Setup(s => s.CreateAccessTokenAsync(It.IsAny<AuthSession>(), authContext, request.ClientInfo))
+            .Callback<AuthSession, AuthorizationContext, ClientInfo>((session, _, _) => written?.Invoke(session))
+            .ReturnsAsync(new EncodedJsonWebToken(
+                new Jwt.JsonWebToken { Payload = { IssuedAt = issuedAt, ExpiresAt = issuedAt + lifetime } },
+                "access_token_jwt"));
     }
 
     /// <summary>

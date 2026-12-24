@@ -97,15 +97,22 @@ public sealed class JwtSubjectTokenResolver(
             return new OidcError(ErrorCodes.InvalidRequest, "The token is invalid or has expired.");
         }
 
-        // A revocation of a session reaches a token through the session it names. Every token this server issues
-        // for a session names it, the ID token of a client that does not use the session at logout excepted, so a
-        // token naming none cannot be checked against a session revocation and would keep working after one. It is
-        // refused whichever role it plays in the exchange, subject or actor.
-        if (!jwt.Payload.SessionId.HasValue())
+        // A session revocation reaches a token only through its session id, so a token naming none is refused in either
+        // role.
+        if (jwt.Payload.SessionId is not { Length: > 0 } sessionId)
         {
             return new OidcError(
                 ErrorCodes.InvalidRequest,
                 "The token names no session, so a revocation of its session could not be checked.");
+        }
+
+        // The exchanged token tells when the end user signed in, and a token that does not say could only be answered
+        // with the moment of the exchange, which would present an old sign-in as a fresh one.
+        if (jwt.Payload.AuthenticationTime is not { } authenticationTime)
+        {
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                "The token states no authentication time, so the token exchanged from it could not state one.");
         }
 
         var subject = jwt.Payload.Subject;
@@ -154,17 +161,22 @@ public sealed class JwtSubjectTokenResolver(
             AuthorizationDetails: authorizationDetails)
         {
             Act = act,
-            IdentityProvider = jwt.Payload.IdentityProvider,
-
             // An ID token has no client_id, only a sole audience or azp; without these the cross-client guard would skip
             // it. Several audiences and neither leave the origin undeterminable.
             OriginalClientId = originalClientId,
-            ProofKeyThumbprint = jwt.Payload.Confirmation?.JwkThumbprint,
-            CertificateSha256Thumbprint = jwt.Payload.Confirmation?.CertificateSha256Thumbprint,
+
+            // The family this token carries, taken into the exchanged token so a revoked family refuses it too.
+            GrantId = jwt.Payload.GrantId,
+            ExpiresAt = jwt.Payload.ExpiresAt,
+            SessionId = sessionId,
+            AuthenticationTime = authenticationTime,
+            IdentityProvider = jwt.Payload.IdentityProvider,
+            AuthContextClassRef = jwt.Payload.AuthContextClassRef,
+            AuthenticationMethodReferences = jwt.Payload.AuthenticationMethodReferences?.ToList(),
 
             // An ID token carries no typ, and the grant handler reads null as a token that is not a JWT
             JwtTokenType = jwt.Header.Type ?? JsonWebTokenTypes.Jwt,
-        };
+        }.BoundAs(jwt.Payload);
     }
 
     private static T? Extract<T>(JsonWebToken jwt, string name) where T: JsonNode

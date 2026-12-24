@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
@@ -73,4 +74,19 @@ internal static class SubjectTokenBinding
     private static bool AreDifferent(string? ofSubject, string? ofActor)
         => ofSubject is not null && ofActor is not null &&
            !string.Equals(ofSubject, ofActor, StringComparison.Ordinal);
+
+    /// <summary>
+    /// <paramref name="context"/> bound as <paramref name="token"/> is: to the DPoP key and the client certificate
+    /// its confirmation names, if any.
+    /// </summary>
+    /// <param name="context">What the resolver read from the token.</param>
+    /// <param name="token">The payload of the token.</param>
+    public static SubjectTokenContext BoundAs(this SubjectTokenContext context, JsonWebTokenPayload token)
+        => token.Confirmation is { } confirmation
+            ? context with
+            {
+                ProofKeyThumbprint = confirmation.JwkThumbprint,
+                CertificateSha256Thumbprint = confirmation.CertificateSha256Thumbprint,
+            }
+            : context;
 }

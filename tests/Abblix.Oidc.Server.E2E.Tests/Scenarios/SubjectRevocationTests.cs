@@ -13,6 +13,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.Endpoints.Introspection.Interfaces;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -319,6 +320,47 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         var afterRevocation = await RedeemAsync(client, discovery, secondCode, secondVerifier);
 
         await AssertInvalidGrantAsync(afterRevocation);
+    }
+
+    // Asked at introspection, on both sides of the revocation on one host: "inactive after" alone is also what a host
+    // answering inactive for everything would give.
+    [Theory]
+    [InlineData(TokenExchangeTokenTypes.AccessToken, 1)]
+    [InlineData(TokenExchangeTokenTypes.IdToken, 1)]
+    [InlineData(TokenExchangeTokenTypes.RefreshToken, 1)]
+    [InlineData(TokenExchangeTokenTypes.AccessToken, 2)]
+    [InlineData(TokenExchangeTokenTypes.IdToken, 2)]
+    [InlineData(TokenExchangeTokenTypes.RefreshToken, 2)]
+    public async Task A_token_exchanged_from_a_revoked_session_is_refused(string subjectTokenType, int exchanges)
+    {
+        await using var host = Factory.WithSessionLogout();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var sessionId = SessionOf(tokens);
+
+        var token = tokens[ResponseMemberOf(subjectTokenType)]!.GetValue<string>();
+        var tokenType = subjectTokenType;
+        for (var i = 0; i < exchanges; i++)
+        {
+            var exchanged = await ExchangeAsConfidentialClientAsync(client, discovery, token, tokenType);
+            token = exchanged[ResponseParameters.AccessToken]!.GetValue<string>();
+            tokenType = TokenExchangeTokenTypes.AccessToken;
+        }
+
+        var beforeRevocation = await IntrospectAsync(client, discovery, token, TestConstants.ConfidentialClientId);
+        Assert.True(
+            beforeRevocation[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>(),
+            "the exchanged token should be active before the revocation");
+
+        await RevokerOf(host).RevokeSessionAsync(
+            sessionId, cancellationToken: TestContext.Current.CancellationToken);
+
+        var afterRevocation = await IntrospectAsync(client, discovery, token, TestConstants.ConfidentialClientId);
+        Assert.False(
+            afterRevocation[IntrospectionSuccess.Parameters.Active]!.GetValue<bool>(),
+            "the exchanged token should be inactive once its subject token's session is revoked");
     }
 
     /// <summary>
