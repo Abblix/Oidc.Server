@@ -23,7 +23,7 @@ namespace Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 /// A per-type validator dispatch a test can steer, written by hand rather than mocked.
 /// </summary>
 /// <remarks>
-/// <see cref="IAuthorizationDetailsPolicy.ApplyGrantedAsync"/> is a default interface member, and a mocking
+/// <see cref="IAuthorizationDetailsPolicy.ApplyGrantedAsync(JsonArray, JsonArray, ClientInfo, CancellationToken)"/> is a default interface member, and a mocking
 /// framework intercepts the interface rather than the default body - so a mock set up on
 /// <see cref="IAuthorizationDetailsPolicy.ApplyAsync"/> answers the granted-phase call with whatever a
 /// strict mock does about an unconfigured member, which is a failure that reads as a defect in the code
@@ -58,6 +58,9 @@ internal sealed class StubAuthorizationDetailsPolicy : IAuthorizationDetailsPoli
     /// <summary>How many times the granted-phase question was asked.</summary>
     public int GrantedCalls { get; private set; }
 
+    /// <summary>The requested set the last granted-phase question was handed.</summary>
+    public JsonArray? LastRequested { get; private set; }
+
     public Task<Result<JsonArray?, OidcError>> ApplyAsync(
         JsonArray? raw,
         ClientInfo client,
@@ -81,10 +84,12 @@ internal sealed class StubAuthorizationDetailsPolicy : IAuthorizationDetailsPoli
 
     public Task<Result<JsonArray?, OidcError>> ApplyGrantedAsync(
         JsonArray? granted,
+        JsonArray? requested,
         ClientInfo client,
         CancellationToken token)
     {
         GrantedCalls++;
+        LastRequested = requested;
         if (_fault is not null)
             throw new InvalidOperationException(_fault);
 

@@ -90,8 +90,8 @@ public interface IEntityStorageKeyFactory
     /// <summary>
     /// Generates a storage key for rate limiting by IP address or client identifier.
     /// </summary>
-    /// <param name="clientIdentifier">The client identifier (typically IP address). The default poll schedule keys pass
-    /// other identifiers too, and each must keep a key of its own.</param>
+    /// <param name="clientIdentifier">The client identifier (typically IP address). The default poll schedule and
+    /// ended-flow keys pass other identifiers too, and each must keep a key of its own.</param>
     /// <returns>A formatted storage key for the IP rate limit state.</returns>
     string IpRateLimitKey(string clientIdentifier);
 
@@ -134,4 +134,14 @@ public interface IEntityStorageKeyFactory
     /// <returns>A formatted storage key for that request's poll schedule.</returns>
     string DeviceAuthorizationNextPollKey(string deviceCode)
         => IpRateLimitKey($"NextPoll:Device:{CredentialDigest.Of(deviceCode)}");
+
+    /// <summary>
+    /// Generates a storage key for the record that a request URN's flow ended with a code or token.
+    /// </summary>
+    /// <remarks>
+    /// The default is a rate limit key of this same factory, as for <see cref="BackChannelAuthenticationNextPollKey"/>.
+    /// </remarks>
+    /// <param name="requestUri">The request URN the flow began with.</param>
+    /// <returns>A formatted storage key for the record, never one a stored request is held under.</returns>
+    string ConsumedRequestUriKey(Uri requestUri) => IpRateLimitKey($"ConsumedPAR:{requestUri.OriginalString}");
 }

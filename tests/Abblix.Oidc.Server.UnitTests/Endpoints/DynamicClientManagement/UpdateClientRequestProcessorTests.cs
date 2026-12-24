@@ -71,6 +71,37 @@ public class UpdateClientRequestProcessorTests
         Assert.Equal(trust, saved!.Trust);
     }
 
+    // The host gave these to a client that authenticates, and a public one is known by nothing but its identifier.
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.None, false)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.PrivateKeyJwt, true)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.None, true)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.PrivateKeyJwt, true)]
+    public async Task AnUpdate_TakesWhatTheHostAllowedOnlyFromAClientBecomingPublic(
+        string storedMethod, string updatedMethod, bool kept)
+    {
+        ClientInfo? saved = null;
+        var (processor, _, _, _, idGenerator) = CreateProcessor(c => saved = c);
+        idGenerator.Setup(g => g.GenerateTokenId()).Returns("new-jti");
+        var stored = new ClientInfo("client-1")
+        {
+            TokenEndpointAuthMethod = storedMethod,
+            PlainPkceAllowed = true,
+            AllowCrossClientSubjectTokenExchange = true,
+        };
+        var model = new ClientRegistrationRequest
+        {
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+            TokenEndpointAuthMethod = updatedMethod,
+        };
+
+        await processor.ProcessAsync(new ValidUpdateClientRequest(
+            new UpdateClientRequest(new ClientRequest(), model), stored, model));
+
+        Assert.Equal(kept, saved!.PlainPkceAllowed);
+        Assert.Equal(kept, saved.AllowCrossClientSubjectTokenExchange);
+    }
+
     /// <summary>
     /// RFC 7592 section 2.2 replaces the client metadata; what the host set and no metadata carries, the security
     /// profile among it, stays with the client.

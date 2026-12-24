@@ -26,7 +26,8 @@ public interface IUserCredentialsAuthenticator
 	/// </summary>
 	/// <param name="userName">The username provided by the user.</param>
 	/// <param name="password">The password provided by the user.</param>
-	/// <param name="context">The authorization context associated with the request.</param>
+	/// <param name="context">The authorization context associated with the request. The grant keeps its resources: a
+	/// token request naming a resource its grant does not hold is refused.</param>
 	/// <returns>A task that represents the asynchronous validation operation and returns the grant authorization result.</returns>
 	Task<Result<AuthorizedGrant, OidcError>> ValidateAsync(string userName, string password, AuthorizationContext context);
 }

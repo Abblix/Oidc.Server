@@ -17,7 +17,7 @@ namespace Abblix.Oidc.Server.Endpoints.Authorization;
 /// the set granted by <see cref="IUserConsentsProvider"/> MUST be a subset of what the
 /// authorization request carried. This mirrors the strictly narrowing-only
 /// <see cref="Abblix.Oidc.Server.Endpoints.Token.Interfaces.ITokenAuthorizationContextEvaluator"/> at
-/// the token endpoint (RFC 8707 §2.2), giving the authorize-time consent path the same guarantee.
+/// the token endpoint (RFC 8707 section 2.2), giving the authorize-time consent path the same guarantee.
 /// </summary>
 /// <remarks>
 /// Violating <c>granted ⊆ requested</c> is never a protocol-level condition: the consent decision
@@ -29,6 +29,13 @@ namespace Abblix.Oidc.Server.Endpoints.Authorization;
 /// with an exception rather than masking it as a recoverable OAuth error - it surfaces in the
 /// debugger, fails the host's tests, and is logged as a server error in production while no
 /// escalated grant is issued.
+/// <para>
+/// One refusal is a protocol answer instead: a per-type validator holding a granted entry to the
+/// requested ones and finding it wider - a higher amount, another account. With both entries in hand the
+/// likely cause is an end user who edited the consent form rather than a defect in the host's code, so
+/// it is thrown as a <see cref="GrantedAuthorizationDetailsRefusedException"/> and the client is told
+/// access_denied.
+/// </para>
 /// </remarks>
 public interface IConsentConstraintEnforcer
 {
@@ -37,12 +44,15 @@ public interface IConsentConstraintEnforcer
     /// <c>authorization_details</c> as the per-type validators left them.
     /// </summary>
     /// <param name="request">The validated authorization request carrying the requested scopes,
-    /// resources and <c>authorization_details</c>.</param>
-    /// <param name="granted">The consent decision produced by <see cref="IUserConsentsProvider"/>.</param>
+    /// resources and <c>authorization_details</c>, the latter as they were before the consent provider ran.</param>
+    /// <param name="granted">The consent decision produced by <see cref="IUserConsentsProvider"/>. For a provider
+    /// that gave no <c>authorization_details</c> list and edited the requested entries in place, it carries those
+    /// entries as edited.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The granted <c>authorization_details</c> as re-validated, or <c>null</c> when the
     /// consent decision carried none. A re-validation that returns nothing leaves the granted set
-    /// standing, so <c>null</c> never means "the validators emptied it".</returns>
+    /// standing, so <c>null</c> never means "the validators emptied it". Answered with <c>null</c>, the
+    /// server issues the granted entries, or the requested ones when the consent decision carried no list.</returns>
     /// <remarks>
     /// What this bounds is TYPES and shapes, and deliberately not cardinality: a per-type validator
     /// answering with several entries of a type the user did grant is accepted, because RFC 9396 offers
@@ -51,18 +61,20 @@ public interface IConsentConstraintEnforcer
     /// second entry of its own type means.
     /// </remarks>
     /// <remarks>
-    /// RFC 9396 §6.1 defines no universal comparator for "is this entry a narrowing of that one", so the
+    /// RFC 9396 section 6.1 defines no universal comparator for "is this entry a narrowing of that one", so the
     /// per-type validator owns that decision - and a normalising validator expresses it by RETURNING
     /// a modified entry rather than by failing. The value that comes back is therefore the decision
     /// itself, and the caller emits it; emitting what went in instead would put content in the token
     /// that no validator approved.
     /// </remarks>
-    /// <exception cref="InvalidOperationException">Thrown when the granted set contains a scope,
-    /// resource, resource scope or <c>authorization_details</c> entry absent from - or broader than -
-    /// the request; and equally when the array leaving the per-type re-validation does, since that is
-    /// the one the grant is built from. Also thrown when an entry cannot be read as a JSON object,
-    /// when one carries no <c>type</c>, and when the re-validation answers with an empty set, which
-    /// says every entry was removed and leaves nothing to issue a grant for.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the granted set contains a scope, resource
+    /// or resource scope the request did not carry, or an <c>authorization_details</c> type it did not
+    /// carry; and equally when the array leaving the per-type re-validation does, since that is the one the
+    /// grant is built from. Also thrown when an entry cannot be read as a JSON object, when one carries no
+    /// <c>type</c>, and when the re-validation answers with an empty set, which says every entry was removed
+    /// and leaves nothing to issue a grant for.</exception>
+    /// <exception cref="GrantedAuthorizationDetailsRefusedException">Thrown when a per-type validator refuses
+    /// the content of a granted entry, which the client is told as access_denied.</exception>
     Task<JsonArray?> EnforceAsync(
         ValidAuthorizationRequest request,
         ConsentDefinition granted,

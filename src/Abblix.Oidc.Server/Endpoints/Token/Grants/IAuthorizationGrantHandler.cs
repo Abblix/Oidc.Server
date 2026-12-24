@@ -54,6 +54,11 @@ public interface IAuthorizationGrantHandler : IGrantTypeInformer
 	/// This is the member an implementation provides. The obsolete overload above defaults to forwarding here,
 	/// so a caller still holding the old signature keeps working, while an implementation that provided only
 	/// the old one fails to compile rather than silently never receiving the token.
+	/// <para>
+	/// A grant the token request itself authorizes takes its resources from <see cref="TokenRequest.Resources"/>: a
+	/// resource the request names that the grant does not hold refuses the request
+	/// (<see cref="Validation.GrantNarrowingValidator"/>).
+	/// </para>
 	/// </remarks>
 	Task<Result<AuthorizedGrant, OidcError>> AuthorizeAsync(
 		TokenRequest request, ClientInfo clientInfo, CancellationToken cancellationToken);

@@ -595,6 +595,56 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
     }
 
+    // RFC 9126 section 7.3: the pushed request_uri stays usable on the login page and is refused once the code is
+    // issued, although that code is issued on a request_uri of the login page's own.
+    [Fact]
+    public async Task PushedRequest_ThroughLoginPage_IsUsableUntilCodeAndRefusedAfter()
+    {
+        var (client, endUser, host) = Start();
+        using var _ = host;
+        var discovery = await FetchDiscoveryAsync(client);
+        var parameters = AuthorizeParameters(Prompts.Login);
+        parameters[ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret;
+        var pushed = await PushAuthorizationRequestAsync(client, discovery, parameters);
+        var pushedUri = Authorize(
+            discovery,
+            TestConstants.ConfidentialClientId,
+            pushed[AuthorizationRequest.Parameters.RequestUri]!.GetValue<string>());
+
+        var sentTo = await RedirectOf(client, pushedUri);
+        Assert.Equal(LoginPath, PathOf(await RedirectOf(client, pushedUri)));
+        endUser.SignInAgain();
+        AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
+
+        var replay = await client.GetAsync(pushedUri, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+    }
+
+    // A refresh of the login page makes a sibling request_uri, which ends with the flow.
+    [Fact]
+    public async Task PushedRequest_SiblingPageRequestUri_AfterCodeIsIssued_IsRefused()
+    {
+        var (client, endUser, host) = Start();
+        using var _ = host;
+        var discovery = await FetchDiscoveryAsync(client);
+        var pushedUri = await PushedLoginRequestAsync(client, discovery);
+
+        var first = await RedirectOf(client, pushedUri);
+        var sibling = await RedirectOf(client, pushedUri);
+        endUser.SignInAgain();
+        AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, first));
+
+        var replay = await client.GetAsync(
+            Authorize(
+                discovery,
+                TestConstants.ConfidentialClientId,
+                QueryValue(sibling, AuthorizationRequest.Parameters.RequestUri)!),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+    }
+
     // A refresh or the back button presents the pushed request_uri again.
     [Fact]
     public async Task PushedRequest_AfterReturnWithoutSigningIn_IsStillUsable()
@@ -610,6 +660,25 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
             PathOf(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo)));
 
         Assert.Equal(LoginPath, PathOf(await RedirectOf(client, pushedUri)));
+    }
+
+    // A pushed request object is not applied again on fetch, which would drop the request_uri the flow began with.
+    [Fact]
+    public async Task PushedRequestObject_ThroughLoginPage_AfterCodeIsIssued_IsRefused()
+    {
+        var (client, endUser, host) = Start();
+        using var _ = host;
+        var discovery = await FetchDiscoveryAsync(client);
+        var (clientId, clientSecret, requestObject) = await SignedRequestAsync(client, discovery, Prompts.Login);
+        var pushedUri = await FirstLegAsync(client, discovery, clientId, clientSecret, requestObject, pushed: true);
+
+        var sentTo = await RedirectOf(client, pushedUri);
+        endUser.SignInAgain();
+        AssertCode(await ReturnFromPage(client, discovery, clientId, sentTo));
+
+        var replay = await client.GetAsync(pushedUri, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
     }
 
     private static async Task<Uri> PushedLoginRequestAsync(HttpClient client, DiscoveryDocument discovery)
