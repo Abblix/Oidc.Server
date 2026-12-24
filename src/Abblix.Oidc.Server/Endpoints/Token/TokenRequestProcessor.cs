@@ -321,12 +321,16 @@ public class TokenRequestProcessor(
 		var grantContext = request.AuthorizedGrant.Context;
 		var refreshContext = clientInfo.ClientType switch
 		{
-			// Confidential clients are already sender-constrained by authentication, so no jkt is persisted and a refresh
-			// may rotate keys (RFC 9449 section 5).
-			ClientType.Confidential => grantContext with { ProofKeyThumbprint = null },
+			// A confidential client's refresh token is bound by its authentication, so a refresh may use another key (RFC
+			// 9449 section 5) or another certificate, which RFC 8705 section 4 binds for a public client alone.
+			ClientType.Confidential => grantContext with
+			{
+				ProofKeyThumbprint = null,
+				CertificateSha256Thumbprint = null,
+			},
 
-			// Nothing but the binding ties a public client's refresh token to it, so the token is bound as the access token
-			// is: to the live proof's key (RFC 9449 section 5) and the certificate (RFC 8705 section 4), each null if absent.
+			// A public client's refresh token is bound as its access token is: to the live proof's key (RFC 9449
+			// section 5) and the certificate (RFC 8705 section 4), each null if absent.
 			ClientType.Public => grantContext with
 			{
 				ProofKeyThumbprint = authContext.ProofKeyThumbprint,

@@ -37,6 +37,7 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
     private static readonly TestCertificateAuthority Authority = TestCertificateAuthority.Create();
 
     private ClientInfo? _publicClient;
+    private ClientInfo? _secretClient;
 
     [Theory]
     [InlineData(PublicClientId, "A", "-", ErrorCodes.InvalidGrant)]
@@ -55,7 +56,7 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
 
         var refreshed = await session.RefreshAsync(issued, refreshedOver);
 
-        Assert.Equal(expectedError, refreshed[ErrorResponse.Parameters.Error]?.GetValue<string>());
+        Assert.Equal(expectedError, ErrorOf(refreshed));
         if (expectedError is null)
         {
             Assert.Equal(session.ThumbprintOf(refreshedOver), BoundTo(refreshed));
@@ -71,8 +72,7 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
         var issued = await session.ObtainAsync(issuedOver);
         var renewed = await session.RefreshAsync(issued, "A");
 
-        var withoutTheCertificate = await session.RefreshAsync(renewed, "-");
-        Assert.Equal(ErrorCodes.InvalidGrant, withoutTheCertificate[ErrorResponse.Parameters.Error]?.GetValue<string>());
+        Assert.Equal(ErrorCodes.InvalidGrant, ErrorOf(await session.RefreshAsync(renewed, "-")));
 
         // The refused request has not spent the token
         Assert.Equal(session.ThumbprintOf("A"), BoundTo(await session.RefreshAsync(renewed, "A")));
@@ -90,8 +90,38 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
         var refreshed = await session.RefreshAsync(issued, "B");
 
         Assert.Equal(session.ThumbprintOf("B"), BoundTo(refreshed));
+        Assert.Equal(session.ThumbprintOf("B"), BoundTo(await session.ExchangeAsync(refreshed, "B")));
         Assert.Equal(session.ThumbprintOf("A"), BoundTo(await session.RefreshAsync(refreshed, "A")));
     }
+
+    [Fact]
+    public async Task AClientMovedToASecret_LeavesItsCertificateBehindWithTheFirstRefresh()
+    {
+        using var session = new Session(HostWithClients(), PublicClientId);
+        var issued = await session.ObtainAsync("A");
+
+        _publicClient!.TokenEndpointAuthMethod = _secretClient!.TokenEndpointAuthMethod;
+        _publicClient.ClientSecrets = _secretClient.ClientSecrets;
+        session.Secret = TestConstants.ConfidentialClientSecret;
+
+        // The token presented was issued to a public client, so it still asks for its certificate
+        Assert.Equal(ErrorCodes.InvalidGrant, ErrorOf(await session.RefreshAsync(issued, "-")));
+        var refreshed = await session.RefreshAsync(issued, "A");
+
+        Assert.Equal(session.ThumbprintOf("B"), BoundTo(await session.RefreshAsync(refreshed, "B")));
+    }
+
+    // RFC 9700 section 2.2.2: a token that rotates is not exchanged, and only a DPoP key frees a public client's from it
+    [Fact]
+    public async Task APublicClientsCertificateBoundRefreshToken_IsNotExchanged()
+    {
+        using var session = new Session(HostWithClients(), PublicClientId);
+        var issued = await session.ObtainAsync("A");
+
+        Assert.Equal(ErrorCodes.InvalidRequest, ErrorOf(await session.ExchangeAsync(issued, "A")));
+    }
+
+    private static string? ErrorOf(JsonObject response) => response[ErrorResponse.Parameters.Error]?.GetValue<string>();
 
     private static string? BoundTo(JsonObject response)
         => DecodeJwtPayload(response[TokenResponse.Parameters.AccessToken]!.GetValue<string>())[IanaClaimTypes.Cnf]
@@ -114,6 +144,7 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
                     ClientSecrets = [],
                     TokenEndpointAuthMethod = ClientAuthenticationMethods.None,
                 };
+                _secretClient = secretClient;
                 tenant.Clients =
                 [
                     .. tenant.Clients,
@@ -137,7 +168,6 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
         private readonly WebApplicationFactory<Program> _host;
         private readonly HttpClient _client;
         private readonly string _clientId;
-        private readonly string? _secret;
         private readonly Dictionary<string, X509Certificate2> _certificates = new()
         {
             ["A"] = Authority.Issue(SubjectDn),
@@ -145,11 +175,13 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
         };
         private X509Certificate2? _presented;
 
+        public string? Secret { get; set; }
+
         public Session(WebApplicationFactory<Program> host, string clientId)
         {
             _host = host;
             _clientId = clientId;
-            _secret = clientId == SecretClientId ? TestConstants.ConfidentialClientSecret : null;
+            Secret = clientId == SecretClientId ? TestConstants.ConfidentialClientSecret : null;
             _client = new HttpClient(host.Server.CreateHandler(context => context.Connection.ClientCertificate = _presented))
             {
                 BaseAddress = TestServerAddress.BaseAddress,
@@ -171,22 +203,34 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
                 parProof: null,
                 tokenProof: null,
                 scope: $"{Scopes.OpenId} {Scopes.OfflineAccess}",
-                clientSecret: _secret);
+                clientSecret: Secret);
         }
 
-        public async Task<JsonObject> RefreshAsync(JsonObject issued, string certificate)
-        {
-            _presented = _certificates.GetValueOrDefault(certificate);
-            var form = new Dictionary<string, string>
+        public Task<JsonObject> RefreshAsync(JsonObject issued, string certificate)
+            => RequestTokenAsync(certificate, new Dictionary<string, string>
             {
                 [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
-                [TokenRequest.Parameters.RefreshToken] =
-                    issued[TokenResponse.Parameters.RefreshToken]!.GetValue<string>(),
-                [ClientRequest.Parameters.ClientId] = _clientId,
-            };
-            if (_secret is not null)
+                [TokenRequest.Parameters.RefreshToken] = RefreshTokenOf(issued),
+            });
+
+        public Task<JsonObject> ExchangeAsync(JsonObject issued, string certificate)
+            => RequestTokenAsync(certificate, new Dictionary<string, string>
             {
-                form[ClientRequest.Parameters.ClientSecret] = _secret;
+                [TokenRequest.Parameters.GrantType] = GrantTypes.TokenExchange,
+                [TokenRequest.Parameters.SubjectToken] = RefreshTokenOf(issued),
+                [TokenRequest.Parameters.SubjectTokenType] = TokenExchangeTokenTypes.RefreshToken,
+            });
+
+        private static string RefreshTokenOf(JsonObject issued)
+            => issued[TokenResponse.Parameters.RefreshToken]!.GetValue<string>();
+
+        private async Task<JsonObject> RequestTokenAsync(string certificate, Dictionary<string, string> form)
+        {
+            _presented = _certificates.GetValueOrDefault(certificate);
+            form[ClientRequest.Parameters.ClientId] = _clientId;
+            if (Secret is not null)
+            {
+                form[ClientRequest.Parameters.ClientSecret] = Secret;
             }
 
             var discovery = await FetchDiscoveryAsync(_client);
