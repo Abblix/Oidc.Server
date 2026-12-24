@@ -50,82 +50,99 @@ public sealed class ConfigurationHandler(
 	/// Handles the configuration request by building discovery metadata.
 	/// </summary>
 	/// <returns>Configuration response with metadata but without resolved endpoint URLs.</returns>
-	public Task<ConfigurationResponse> HandleAsync() => Task.FromResult(new ConfigurationResponse
+	public Task<ConfigurationResponse> HandleAsync()
 	{
-		Issuer = LicenseChecker.CheckIssuer(issuerProvider.GetIssuer()),
+		var authenticationMethods = AdmittedAuthenticationMethods(
+			clientAuthenticator.ClientAuthenticationMethodsSupported);
 
-		FrontChannelLogoutSupported = logoutNotifier.FrontChannelLogoutSupported,
-		FrontChannelLogoutSessionSupported = logoutNotifier.FrontChannelLogoutSessionSupported,
-		BackChannelLogoutSupported = logoutNotifier.BackChannelLogoutSupported,
-		BackChannelLogoutSessionSupported = logoutNotifier.BackChannelLogoutSessionSupported,
+		return Task.FromResult(new ConfigurationResponse
+		{
+			Issuer = LicenseChecker.CheckIssuer(issuerProvider.GetIssuer()),
 
-		ScopesSupported = scopesAndClaims.ScopesSupported,
-		ClaimsSupported = scopesAndClaims.ClaimsSupported,
-		GrantTypesSupported = scopesAndClaims.GrantTypesSupported,
-		SubjectTypesSupported = scopesAndClaims.SubjectTypesSupported,
+			FrontChannelLogoutSupported = logoutNotifier.FrontChannelLogoutSupported,
+			FrontChannelLogoutSessionSupported = logoutNotifier.FrontChannelLogoutSessionSupported,
+			BackChannelLogoutSupported = logoutNotifier.BackChannelLogoutSupported,
+			BackChannelLogoutSessionSupported = logoutNotifier.BackChannelLogoutSessionSupported,
 
-		ClaimsParameterSupported = authorizationMetadata.ClaimsParameterSupported,
-		ResponseTypesSupported = authorizationMetadata.ResponseTypesSupported,
-		ResponseModesSupported = authorizationMetadata.ResponseModesSupported,
+			ScopesSupported = scopesAndClaims.ScopesSupported,
+			ClaimsSupported = scopesAndClaims.ClaimsSupported,
+			GrantTypesSupported = scopesAndClaims.GrantTypesSupported,
+			SubjectTypesSupported = scopesAndClaims.SubjectTypesSupported,
 
-		PromptValuesSupported = authorizationMetadata.PromptValuesSupported,
-		CodeChallengeMethodsSupported = authorizationMetadata.CodeChallengeMethodsSupported,
-		RequestParameterSupported = authorizationMetadata.RequestParameterSupported,
-		RequestObjectSigningAlgValuesSupported = authorizationMetadata.RequestParameterSupported
-			? jwtAlgorithms.SigningAlgorithmsSupported
-			: null,
-		RequestObjectEncryptionAlgValuesSupported = authorizationMetadata.RequestParameterSupported
-			? jwtAlgorithms.RequestObjectEncryptionAlgValuesSupported
-			: null,
-		RequestObjectEncryptionEncValuesSupported = authorizationMetadata.RequestParameterSupported
-			? jwtAlgorithms.RequestObjectEncryptionEncValuesSupported
-			: null,
+			ClaimsParameterSupported = authorizationMetadata.ClaimsParameterSupported,
+			ResponseTypesSupported = authorizationMetadata.ResponseTypesSupported,
+			ResponseModesSupported = authorizationMetadata.ResponseModesSupported,
 
-		// JARM (JWT Secured Authorization Response Mode) is always available - a client opts in per request
-		// by selecting a *.jwt response mode - so the supported algorithms are advertised unconditionally.
-		AuthorizationSigningAlgValuesSupported = jwtAlgorithms.AuthorizationSigningAlgValuesSupported,
-		AuthorizationEncryptionAlgValuesSupported = jwtAlgorithms.AuthorizationEncryptionAlgValuesSupported,
-		AuthorizationEncryptionEncValuesSupported = jwtAlgorithms.AuthorizationEncryptionEncValuesSupported,
+			PromptValuesSupported = authorizationMetadata.PromptValuesSupported,
+			CodeChallengeMethodsSupported = authorizationMetadata.CodeChallengeMethodsSupported,
+			RequestParameterSupported = authorizationMetadata.RequestParameterSupported,
+			RequestObjectSigningAlgValuesSupported = authorizationMetadata.RequestParameterSupported
+				? jwtAlgorithms.SigningAlgorithmsSupported
+				: null,
+			RequestObjectEncryptionAlgValuesSupported = authorizationMetadata.RequestParameterSupported
+				? jwtAlgorithms.RequestObjectEncryptionAlgValuesSupported
+				: null,
+			RequestObjectEncryptionEncValuesSupported = authorizationMetadata.RequestParameterSupported
+				? jwtAlgorithms.RequestObjectEncryptionEncValuesSupported
+				: null,
 
-		// RFC 9701 JWT introspection responses are always available - a client opts in per request via Accept and
-		// its registered introspection_signed_response_alg - so the supported algorithms are advertised unconditionally.
-		IntrospectionSigningAlgValuesSupported = jwtAlgorithms.IntrospectionSigningAlgValuesSupported,
-		IntrospectionEncryptionAlgValuesSupported = jwtAlgorithms.IntrospectionEncryptionAlgValuesSupported,
-		IntrospectionEncryptionEncValuesSupported = jwtAlgorithms.IntrospectionEncryptionEncValuesSupported,
+			// JARM (JWT Secured Authorization Response Mode) is always available - a client opts in per request
+			// by selecting a *.jwt response mode - so the supported algorithms are advertised unconditionally.
+			AuthorizationSigningAlgValuesSupported = jwtAlgorithms.AuthorizationSigningAlgValuesSupported,
+			AuthorizationEncryptionAlgValuesSupported = jwtAlgorithms.AuthorizationEncryptionAlgValuesSupported,
+			AuthorizationEncryptionEncValuesSupported = jwtAlgorithms.AuthorizationEncryptionEncValuesSupported,
 
-		RequirePushedAuthorizationRequests = options.Value.RequirePushedAuthorizationRequests,
-		RequireSignedRequestObject = options.Value.RequireSignedRequestObject,
+			// RFC 9701 JWT introspection responses are always available - a client opts in per request via Accept and
+			// its registered introspection_signed_response_alg - so the supported algorithms are advertised unconditionally.
+			IntrospectionSigningAlgValuesSupported = jwtAlgorithms.IntrospectionSigningAlgValuesSupported,
+			IntrospectionEncryptionAlgValuesSupported = jwtAlgorithms.IntrospectionEncryptionAlgValuesSupported,
+			IntrospectionEncryptionEncValuesSupported = jwtAlgorithms.IntrospectionEncryptionEncValuesSupported,
 
-		TokenEndpointAuthMethodsSupported = clientAuthenticator.ClientAuthenticationMethodsSupported,
+			RequirePushedAuthorizationRequests = options.Value.RequirePushedAuthorizationRequests,
+			RequireSignedRequestObject = options.Value.RequireSignedRequestObject,
 
-		// RFC 8705 §3.3: advertise certificate-bound access tokens only when a mutual-TLS client
-		// authentication method is available - the server then both issues bound tokens and
-		// enforces the binding at its protected resources (MtlsUserInfoValidator).
-		TlsClientCertificateBoundAccessTokens = clientAuthenticator.ClientAuthenticationMethodsSupported.Any(
-			method => method is ClientAuthenticationMethods.TlsClientAuth
-				or ClientAuthenticationMethods.SelfSignedTlsClientAuth)
-			? true
-			: null,
+			TokenEndpointAuthMethodsSupported = authenticationMethods,
 
-		TokenEndpointAuthSigningAlgValuesSupported = jwtAlgorithms.TokenEndpointAuthSigningAlgValuesSupported,
-		IdTokenSigningAlgValuesSupported = jwtAlgorithms.SignedResponseAlgorithmsSupported,
-		UserInfoSigningAlgValuesSupported = jwtAlgorithms.SignedResponseAlgorithmsSupported,
-		DpopSigningAlgValuesSupported = jwtAlgorithms.DpopSigningAlgorithmsSupported,
+			// RFC 8705 §3.3: advertise certificate-bound access tokens only when a mutual-TLS client
+			// authentication method is available - the server then both issues bound tokens and
+			// enforces the binding at its protected resources (MtlsUserInfoValidator).
+			TlsClientCertificateBoundAccessTokens = authenticationMethods.Any(
+				method => method is ClientAuthenticationMethods.TlsClientAuth
+					or ClientAuthenticationMethods.SelfSignedTlsClientAuth)
+				? true
+				: null,
 
-		BackChannelAuthenticationRequestSigningAlgValuesSupported =
-			cibaCompletionHandler is null ? null : jwtAlgorithms.BackChannelAuthenticationRequestSigningAlgValuesSupported,
-		BackChannelTokenDeliveryModesSupported = cibaCompletionHandler is null
-			? null
-			: AdmittedTokenDeliveryModes(cibaCompletionHandler.TokenDeliveryModesSupported),
-		BackChannelUserCodeParameterSupported =
-			cibaCompletionHandler is null ? null : options.Value.BackChannelAuthentication.UserCodeParameterSupported,
+			TokenEndpointAuthSigningAlgValuesSupported = jwtAlgorithms.TokenEndpointAuthSigningAlgValuesSupported,
+			IdTokenSigningAlgValuesSupported = jwtAlgorithms.SignedResponseAlgorithmsSupported,
+			UserInfoSigningAlgValuesSupported = jwtAlgorithms.SignedResponseAlgorithmsSupported,
+			DpopSigningAlgValuesSupported = jwtAlgorithms.DpopSigningAlgorithmsSupported,
 
-		AcrValuesSupported = acrMetadata.AcrValuesSupported,
+			BackChannelAuthenticationRequestSigningAlgValuesSupported =
+				cibaCompletionHandler is null ? null : jwtAlgorithms.BackChannelAuthenticationRequestSigningAlgValuesSupported,
+			BackChannelTokenDeliveryModesSupported = cibaCompletionHandler is null
+				? null
+				: AdmittedTokenDeliveryModes(cibaCompletionHandler.TokenDeliveryModesSupported),
+			BackChannelUserCodeParameterSupported =
+				cibaCompletionHandler is null ? null : options.Value.BackChannelAuthentication.UserCodeParameterSupported,
 
-		AuthorizationResponseIssParameterSupported = authorizationMetadata.AuthorizationResponseIssParameterSupported,
+			AcrValuesSupported = acrMetadata.AcrValuesSupported,
 
-		AuthorizationDetailsTypesSupported = authorizationDetailsMetadata.SupportedTypes,
-	});
+			AuthorizationResponseIssParameterSupported = authorizationMetadata.AuthorizationResponseIssParameterSupported,
+
+			AuthorizationDetailsTypesSupported = authorizationDetailsMetadata.SupportedTypes,
+		});
+	}
+
+	/// <summary>
+	/// The client authentication methods the deployment's profile admits a client authenticating with.
+	/// </summary>
+	private string[] AdmittedAuthenticationMethods(IEnumerable<string> offered)
+	{
+		var requirements = SecurityProfileRequirements.Resolve(options.Value.DefaultSecurityProfile);
+		return offered
+			.Where(method => SecurityProfileConsistency.FindAuthenticationMethodViolations(method, requirements).Count == 0)
+			.ToArray();
+	}
 
 	/// <summary>
 	/// The CIBA token delivery modes the deployment's profile admits a client in, so a profile that refuses every
