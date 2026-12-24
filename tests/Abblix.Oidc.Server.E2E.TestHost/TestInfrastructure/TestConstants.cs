@@ -82,6 +82,18 @@ public static class TestConstants
         Justification = "Canonical test resource indicator shared by resource-indicator scenarios; not a deployment URL.")]
     public const string ApiResource = "https://api.example.com/orders";
 
+    /// <summary>A scope only <see cref="ApiResource"/> declares.</summary>
+    public const string ApiScope = "orders.read";
+
+    /// <summary>A second registered resource indicator, for requests naming a resource their grant does not hold.
+    /// </summary>
+    [SuppressMessage("Minor Code Smell", "S1075",
+        Justification = "Canonical test resource indicator shared by resource-indicator scenarios; not a deployment URL.")]
+    public const string OtherApiResource = "https://api.example.com/payments";
+
+    /// <summary>A scope only <see cref="OtherApiResource"/> declares.</summary>
+    public const string OtherApiScope = "payments.read";
+
     /// <summary>The single canonical redirect_uri.</summary>
     [SuppressMessage("Minor Code Smell", "S1075",
         Justification = "Canonical test redirect_uri shared by every pre-seeded client; not a deployment URL.")]
