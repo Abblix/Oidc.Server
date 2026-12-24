@@ -114,6 +114,16 @@ public class UpdateClientRequestValidatorTests
                 : new OidcError(ErrorCodes.InvalidClientMetadata, "refused by the host"));
     }
 
+    // RFC 7592 section 2.2: the client_id of the update is the one of the client the request is authenticated for
+    [Fact]
+    public async Task AnUpdateNamingAnotherClient_IsRefused()
+    {
+        var result = await UpdateAsync(new ClientInfo("another"), new HostValidator(accepts: true));
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidClientMetadata, error.Error);
+    }
+
     private static async Task<Result<ValidUpdateClientRequest, OidcError>> UpdateAsync(
         ClientInfo authenticated, IRegisterClientRequestValidator metadataValidator)
     {
