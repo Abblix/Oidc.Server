@@ -176,6 +176,28 @@ public class TokenExchangeTests(TestFactory factory) : TestBase(factory)
         }
     }
 
+    // RFC 8693 section 2.1 lists no redirect_uri, and RFC 6749 section 3.2 has an unrecognized one ignored.
+    [Fact]
+    public async Task A_redirect_uri_on_an_exchange_is_ignored()
+    {
+        var initial = await PerformParFlowAsync(
+            TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret,
+            TestConstants.RedirectUri, PaymentInitiationWireJson);
+        var subjectToken = initial[ResponseParameters.AccessToken]!.GetValue<string>();
+
+        var exchanged = await PerformTokenExchangeAsync(new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = TokenExchangeGrantType,
+            [TokenRequest.Parameters.SubjectToken] = subjectToken,
+            [TokenRequest.Parameters.SubjectTokenType] = TokenExchangeTokenTypes.AccessToken,
+            [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
+
+        Assert.NotNull(exchanged[ResponseParameters.AccessToken]);
+    }
+
     [Fact]
     public async Task Cross_client_id_token_exchange_rejected_by_default()
     {

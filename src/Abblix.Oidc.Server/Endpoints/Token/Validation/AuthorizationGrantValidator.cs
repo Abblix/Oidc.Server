@@ -16,20 +16,20 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 
 /// <summary>
 /// Validates the authorization grant in the context of a token request, ensuring that the request is authorized
-/// and that the associated redirect URI matches the one used during the initial authorization request
+/// and that a grant obtained at a redirect URI is redeemed with that URI.
 /// </summary>
 /// <remarks>
 /// This validator interacts with the <see cref="IAuthorizationGrantHandler"/> to perform the necessary checks
 /// on the authorization grant. It ensures that the token request is made for an authorized grant and verifies
-/// the consistency of the redirect URI. If the grant is valid and authorized, it updates the validation context
+/// the redirect URI of a grant that has one. If the grant is valid and authorized, it updates the validation context.
 /// </remarks>
 /// <param name="grantHandler">The handler responsible for authorizing the grant.</param>
 public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler): ITokenContextValidator
 {
     /// <summary>
     /// Asynchronously validates the authorization grant in the token request context. This method checks if the grant
-    /// is valid and authorized for the client making the request. It also ensures that the redirect URI used in the
-    /// token request matches the one used during the initial authorization request.
+    /// is valid and authorized for the client making the request. It also ensures that an authorization code is redeemed
+    /// with the redirect URI of its authorization request, whichever handler of that grant the host registers.
     /// </summary>
     /// <param name="context">The validation context containing the token request and client information.</param>
     /// <returns>
@@ -75,9 +75,10 @@ public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler
 
         var grant = result.GetSuccess();
 
-        // Ensure that the redirect URI used matches the original authorization request
-        // to prevent redirection attacks
-        if (grant.Context.RedirectUri != context.Request.RedirectUri)
+        // RFC 6749 section 4.1.3 has a code redeemed only with the redirect_uri of its authorization request. Any
+        // other grant without one ignores the parameter, as section 3.2 has the server ignore unrecognized parameters.
+        if ((context.Request.GrantType == GrantTypes.AuthorizationCode || grant.Context.RedirectUri is not null) &&
+            grant.Context.RedirectUri != context.Request.RedirectUri)
         {
             return new OidcError(
                 ErrorCodes.InvalidGrant,
