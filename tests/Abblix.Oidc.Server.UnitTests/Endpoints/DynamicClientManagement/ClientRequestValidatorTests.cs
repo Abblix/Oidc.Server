@@ -26,8 +26,6 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 /// </summary>
 public class ClientRequestValidatorTests
 {
-    // Reuse the suite-wide client id: LicenseChecker counts distinct client ids in a static set,
-    // so a fresh id here would push parallel-running tests over the free-license client limit.
     private const string ClientId = TestConstants.DefaultClientId;
     private const string TokenId = "jti-current";
 
