@@ -10,7 +10,6 @@ using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
 using Abblix.Oidc.Server.Features.MultiTenancy;
-using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 
@@ -35,8 +34,7 @@ public class TokenEndpointAuthMethodValidator(IClientAuthenticator clientAuthent
     {
         var request = context.Request;
 
-        if (request.TokenEndpointAuthMethod.HasValue() &&
-            !clientAuthenticator.ClientAuthenticationMethodsSupported.Contains(
+        if (!clientAuthenticator.ClientAuthenticationMethodsSupported.Contains(
                 request.TokenEndpointAuthMethod, StringComparer.Ordinal))
         {
             return ErrorFactory.InvalidClientMetadata(
@@ -44,8 +42,7 @@ public class TokenEndpointAuthMethodValidator(IClientAuthenticator clientAuthent
         }
 
         // The profile half of the answer repeats SecurityProfileValidator, and stands for a host whose chain lacks it
-        if (request.TokenEndpointAuthMethod.HasValue() &&
-            tenant.WhyAuthenticationMethodRefused(request.TokenEndpointAuthMethod) is { } refused)
+        if (tenant.WhyAuthenticationMethodRefused(request.TokenEndpointAuthMethod) is { } refused)
         {
             return ErrorFactory.InvalidClientMetadata(
                 $"The specified token endpoint authentication method '{request.TokenEndpointAuthMethod}' is not " +
