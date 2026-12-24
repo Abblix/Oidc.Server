@@ -49,4 +49,28 @@ public class RequestObjectSupportedValueTests(TestFactory factory) : RequestObje
         Assert.Equal(error, answer[ResponseParameters.Error]);
         Assert.Equal(error is null, answer[ResponseParameters.Code] is not null);
     }
+
+    // OpenID Connect Core 1.0 section 3.1.2.6 and RFC 7636 section 4.4.1: the client is told at its redirect URI.
+    [Theory]
+    [InlineData(AuthorizationRequest.Parameters.Display, "hologram")]
+    [InlineData(AuthorizationRequest.Parameters.CodeChallengeMethod, "S384")]
+    public async Task A_value_the_server_does_not_support_in_the_query_is_refused_at_the_redirect_uri(
+        string parameter, string value)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var parameters = new Dictionary<string, string>(CodeRequestParameters())
+        {
+            [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [parameter] = value,
+        };
+
+        using var response = await client.GetAsync(
+            QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters), TestContext.Current.CancellationToken);
+
+        Assert.StartsWith(TestConstants.RedirectUri, response.Headers.Location?.OriginalString);
+        Assert.Equal(
+            ErrorCodes.InvalidRequest,
+            HttpUtility.ParseQueryString(response.Headers.Location!.Query)[ResponseParameters.Error]);
+    }
 }
