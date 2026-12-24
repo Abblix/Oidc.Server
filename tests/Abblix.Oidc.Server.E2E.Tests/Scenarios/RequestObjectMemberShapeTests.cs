@@ -37,6 +37,9 @@ public class RequestObjectMemberShapeTests(TestFactory factory) : RequestObjectT
     [InlineData("""{ "client_id": 5 }""", false)]
     [InlineData("""{ "max_age": "soon" }""", true)]
     [InlineData("""{ "ui_locales": ["!!"] }""", true)]
+    [InlineData("""{ "ui_locales": "en !!" }""", false)]
+    [InlineData("""{ "ui_locales": ["en", null] }""", true)]
+    [InlineData("""{ "claims_locales": [null] }""", true)]
     public async Task A_member_of_the_wrong_shape_makes_the_object_invalid(string members, bool pushed)
     {
         using var response = await SendAsync(CodeRequestParameters(), members, pushed);
@@ -45,6 +48,20 @@ public class RequestObjectMemberShapeTests(TestFactory factory) : RequestObjectT
         Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"answered {(int)response.StatusCode}: {raw}");
         Assert.Equal(
             ErrorCodes.InvalidRequestObject, JsonNode.Parse(raw)![ResponseParameters.Error]!.GetValue<string>());
+    }
+
+    /// <summary>
+    /// OpenID Connect Core 1.0 sections 3.1.2.1 and 5.2: a space-separated list of BCP47 language tags.
+    /// </summary>
+    [Theory]
+    [InlineData("""{ "ui_locales": "en-US ru" }""")]
+    [InlineData("""{ "ui_locales": ["en-US", "ru"] }""")]
+    [InlineData("""{ "claims_locales": "en-US ru" }""")]
+    public async Task A_list_of_locales_is_read_as_a_string_and_as_an_array(string members)
+    {
+        using var response = await SendAsync(CodeRequestParameters(), members, pushed: true);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
     /// <summary>

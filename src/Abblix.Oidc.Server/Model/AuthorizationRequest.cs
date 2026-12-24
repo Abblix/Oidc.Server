@@ -141,7 +141,7 @@ public record AuthorizationRequest
 	/// that the client wishes the authorization UI to be rendered in.
 	/// </summary>
 	[JsonPropertyName(Parameters.UiLocales)]
-	[JsonConverter(typeof(ArrayConverter<CultureInfo, CultureInfoConverter>))]
+	[JsonConverter(typeof(CultureListConverter))]
 	[CultureList]
     public CultureInfo[]? UiLocales { get; init; }
 
@@ -150,7 +150,7 @@ public record AuthorizationRequest
 	/// the client prefers when claims are returned in localized form.
 	/// </summary>
 	[JsonPropertyName(Parameters.ClaimsLocales)]
-	[JsonConverter(typeof(ArrayConverter<CultureInfo, CultureInfoConverter>))]
+	[JsonConverter(typeof(CultureListConverter))]
 	[CultureList]
     public CultureInfo[]? ClaimsLocales { get; init; }
 
@@ -226,6 +226,12 @@ public record AuthorizationRequest
 	/// stored: a request read back from the store is recognized by <see cref="PushedRequestUri"/>.
 	/// </summary>
 	internal bool IsReadFromRequestObject { get; init; }
+
+	/// <summary>
+	/// The registered id of the client that issued the validated request object, or null where none was read. Set by
+	/// the fetcher and never stored.
+	/// </summary>
+	internal string? RequestObjectIssuer { get; init; }
 
 	/// <summary>
 	/// Specifies the resource for which the access token is requested.

@@ -56,9 +56,10 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
         // Strict processing (RFC 9101 section 6.3) starts from an empty request, which drops the object. Only the fact
         // that one was read is carried on, so the stored request holds nothing to be applied a second time.
         return fetchResult
-            .Bind(merged => ValidateMergedParameters(request, issuer, merged with
+            .Bind(merged => ValidateMergedParameters(request, merged with
             {
                 IsReadFromRequestObject = request.Request.HasValue(),
+                RequestObjectIssuer = issuer?.ClientId,
                 ResponseMode = ResponseModeOf(request, merged),
             }))
             .MapFailure(error => ErrorFactory.ValidationError(error.Error, error.ErrorDescription));
@@ -107,14 +108,11 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
     /// the request object's values precedence, so a mismatch surfaces as the merged value differing
     /// from the outer one - without this check an attacker-supplied object could silently swap the
     /// flow or the client identity relative to what the plain OAuth parameters declared.
-    /// The object is held to the registration of the client that issued it, so that client has to be the one the
-    /// request names, also where the object states its issuer and no client_id.
     /// A prompt outside <see cref="SupportedPrompts"/>, or a response mode outside
     /// <see cref="SupportedResponseModes"/>, is refused with invalid_request, as in the query.
     /// </summary>
     private static Result<AuthorizationRequest, OidcError> ValidateMergedParameters(
         AuthorizationRequest outer,
-        ClientInfo? issuer,
         AuthorizationRequest merged)
     {
         if (outer.ClientId != null && merged.ClientId != outer.ClientId)
@@ -123,14 +121,6 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
                 ErrorCodes.InvalidRequestObject,
                 $"The {AuthorizationRequest.Parameters.ClientId} inside the request object " +
                 "does not match the one outside of it");
-        }
-
-        if (issuer != null && merged.ClientId != null &&
-            !string.Equals(merged.ClientId, issuer.ClientId, StringComparison.Ordinal))
-        {
-            return new OidcError(
-                ErrorCodes.InvalidRequestObject,
-                "The request object is issued by a client other than the one the request names");
         }
 
         if (outer.ResponseType != null && merged.ResponseType != null &&

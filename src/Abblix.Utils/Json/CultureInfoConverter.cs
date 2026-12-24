@@ -38,7 +38,7 @@ public class CultureInfoConverter : JsonConverter<CultureInfo>
         };
     }
 
-    private static CultureInfo FromName(string name)
+    internal static CultureInfo FromName(string name)
     {
         try
         {

@@ -67,6 +67,32 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
                 System.Web.HttpUtility.ParseQueryString(response.Headers.Location!.Query)[ResponseParameters.Code]);
     }
 
+    /// <summary>
+    /// The client store finds a client whichever letter case its id is written in, and the request then names it.
+    /// </summary>
+    [Theory]
+    [InlineData(JwtClaimTypes.Issuer, false)]
+    [InlineData(AuthorizationRequest.Parameters.ClientId, true)]
+    public async Task An_object_of_the_client_found_by_another_letter_case_is_accepted(string naming, bool sameCase)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var otherCase = TestConstants.ConfidentialClientId.ToUpperInvariant();
+
+        var parameters = CodeRequestParameters();
+        parameters[AuthorizationRequest.Parameters.ClientId] = otherCase;
+        parameters[AuthorizationRequest.Parameters.Request] = UnsignedRequestObject.Of(new JsonObject
+        {
+            [naming] = sameCase ? otherCase : TestConstants.ConfidentialClientId,
+        });
+
+        using var response = await client.GetAsync(
+            QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(
+            System.Web.HttpUtility.ParseQueryString(response.Headers.Location?.Query ?? "")[ResponseParameters.Code]);
+    }
+
     private async Task<HttpResponseMessage> SendAsync(Object made, bool signsItsObjects, bool pushed)
     {
         var client = CreateClient();
