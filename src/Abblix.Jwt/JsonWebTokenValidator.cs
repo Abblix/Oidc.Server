@@ -10,8 +10,6 @@ using System.Text.Json;
 using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 
-using System.Buffers.Text;
-
 namespace Abblix.Jwt;
 
 /// <summary>
@@ -88,54 +86,13 @@ internal class JsonWebTokenValidator(
     /// or attacker-supplied token is rejected before any host-supplied callback is invoked.
     /// </summary>
     private Task<Result<JsonWebToken, JwtValidationError>> ValidateJwsAsync(string[] jwtParts, ValidationParameters parameters)
-        => ParseJws(jwtParts)
+        => JwsCompactParser.Parse(jwtParts)
             .BindAsync(token => ValidateSignatureAsync(token, jwtParts, parameters))
             .BindAsync(token => ValidateCriticalHeadersAsync(token, parameters))
             .Bind(token => JwtTypeValidator.Validate(token, parameters))
             .BindAsync(token => ValidateIssuerAsync(token, parameters))
             .BindAsync(token => ValidateAudienceAsync(token, parameters))
             .Bind(token => ValidateLifetime(token, parameters));
-
-    /// <summary>
-    /// Parses JWS string parts into header, payload, and signature.
-    /// </summary>
-    private static Result<JsonWebToken, JwtValidationError> ParseJws(string[] jwtParts)
-    {
-        byte[] headerPart, payloadPart;
-        try
-        {
-            headerPart = Base64Url.DecodeFromChars(jwtParts[0]);
-            payloadPart = Base64Url.DecodeFromChars(jwtParts[1]);
-        }
-        catch
-        {
-            return new JwtValidationError(
-                JwtError.MalformedToken,
-                "Invalid JWT format: base64url decoding failed");
-        }
-
-        if (!JoseJson.TryParseObject(headerPart, out var headerObject))
-        {
-            return new JwtValidationError(
-                JwtError.MalformedToken,
-                "Invalid JWS header: must be a JSON object");
-        }
-
-        if (!JoseJson.TryParseObject(payloadPart, out var payloadObject))
-        {
-            return new JwtValidationError(
-                JwtError.MalformedToken,
-                "Invalid JWS payload: must be a JSON object");
-        }
-
-        var token = new JsonWebToken
-        {
-            Header = new (headerObject),
-            Payload = new (payloadObject),
-        };
-
-        return token;
-    }
 
     /// <summary>
     /// Validates the JWS signature according to validation parameters. Returns the token

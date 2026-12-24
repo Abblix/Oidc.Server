@@ -6,8 +6,10 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Buffers.Text;
 using System.Net;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using Abblix.Jwt;
 using Abblix.SecurityEvents.Abstractions;
@@ -116,6 +118,29 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
         await outbox.EnqueueAsync(ReceiverId, stream.StreamId, minted, cancellationToken);
         Assert.Equal(1, (await DrainPushAsync(stream.StreamId, cancellationToken)).Delivered);
         Assert.Equal(3, _sink.Consumed.Count);
+    }
+
+    // RFC 7519 section 7.2 has a recipient refuse a header or claims set that is not completely valid JSON, and lets it
+    // refuse a repeated name (section 4).
+    [Theory]
+    [InlineData("""{"alg":"RS256","typ":"\ud800"}""", "{}")]
+    [InlineData("""{"alg":"RS256","typ":"secevent+jwt"}""", """{"iss":"a","iss":"a"}""")]
+    public async Task APushedTokenWhosePartsCannotBeRead_Answers400(string header, string claims)
+    {
+        var content = new StringContent(
+            $"{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(header))}.{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims))}.AA",
+            null,
+            "application/secevent+jwt");
+
+        using var response = await _receiver.GetTestClient().PostAsync(
+            "/events", content, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(
+            DeliveryErrorCodes.InvalidRequest,
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
+            StringComparison.Ordinal);
+        Assert.Empty(_sink.Consumed);
     }
 
     [Fact]
