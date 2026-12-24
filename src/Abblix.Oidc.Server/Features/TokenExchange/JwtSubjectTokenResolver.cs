@@ -108,14 +108,12 @@ public sealed class JwtSubjectTokenResolver(
         var originalClientId = jwt.OwnerOf();
 
         // When the subject_token was issued to a pairwise client, 'sub' is that client's per-sector pseudonym; open
-        // it against that client's sector. id_tokens, plain JWTs and public-client tokens carry the real subject
-        // and pass through unchanged.
-        var originalClient = originalClientId is not null
-            ? await clientInfoProvider.TryFindClientAsync(originalClientId)
-            : null;
-
-        if (originalClient is not null)
+        // it against that client's sector. A token naming no client was issued to no pairwise one, and passes through.
+        if (originalClientId is not null)
         {
+            if (await clientInfoProvider.TryFindClientAsync(originalClientId) is not { } originalClient)
+                return new OidcError(ErrorCodes.InvalidRequest, "The token's client is not known.");
+
             // A pairwise 'sub' that does not open for its client (a foreign-sector or pre-change token) is rejected
             // rather than faulting the exchange.
             var recovered = subjectTypeConverter.ConvertBack(subject, originalClient);

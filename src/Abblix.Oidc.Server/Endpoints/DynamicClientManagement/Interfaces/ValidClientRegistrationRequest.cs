@@ -6,7 +6,6 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Model;
 
 namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
@@ -22,11 +21,4 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 /// <param name="Model">The validated registration request.</param>
 /// <param name="SectorIdentifier">The host portion to use as the pairwise sector identifier,
 /// or <c>null</c> when the client does not request pairwise subjects.</param>
-public record ValidClientRegistrationRequest(ClientRegistrationRequest Model, string? SectorIdentifier)
-{
-    /// <summary>
-    /// For an update, the stored client the metadata was judged against, which the update is then built from; null
-    /// for a new registration.
-    /// </summary>
-    public ClientInfo? StoredClient { get; init; }
-}
+public record ValidClientRegistrationRequest(ClientRegistrationRequest Model, string? SectorIdentifier);

@@ -74,45 +74,69 @@ public static partial class LicenseChecker
     /// <returns>The client information if it complies with the licensing constraints; otherwise, logs an error.
     /// </returns>
     public static ClientInfo? CheckClientLicense(this ClientInfo? clientInfo)
+        => clientInfo is null || TryAdmitClient(clientInfo.ClientId) ? clientInfo : null;
+
+    /// <summary>
+    /// Applies the license's terms to the issuer a token is issued under and to the client it is issued to.
+    /// </summary>
+    /// <param name="issuer">The issuer the token names, checked as <see cref="CheckIssuer"/> checks it.</param>
+    /// <param name="clientId">The client the token names as issued to.</param>
+    /// <returns>The issuer, when the terms allow both.</returns>
+    /// <remarks>
+    /// A client is counted where a token is issued to it, by the client the token names.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The issuer is beyond the license's terms, or the client is beyond
+    /// its client limit by more than the margin.</exception>
+    public static string CheckLicense(string issuer, string clientId)
     {
-        if (clientInfo != null)
+        CheckIssuer(issuer);
+        if (!TryAdmitClient(clientId))
+            throw new InvalidOperationException("The license terms violation detected");
+
+        return issuer;
+    }
+
+    /// <summary>
+    /// Counts <paramref name="clientId"/> and answers whether it did: a client past the client limit by more than the
+    /// margin is refused and left uncounted.
+    /// </summary>
+    private static bool TryAdmitClient(string clientId)
+    {
+        var utcNow = DateTimeOffset.UtcNow;
+        var currentLicense = LicenseManager.TryGetCurrentLicenseLimit(utcNow) ?? FreeLicense;
+        if (!currentLicense.ClientLimit.HasValue)
+            return true;
+
+        // One count for every caller: clients arriving together must not each land in a count of their own
+        var knownClientIds = LazyInitializer.EnsureInitialized(
+            ref _knownClientIds,
+            () => new ConcurrentDictionary<string, object>(StringComparer.Ordinal));
+        if (currentLicense.ClientLimit.Value * ClientLimitOverExceedingFactor < knownClientIds.Count &&
+            !knownClientIds.ContainsKey(clientId))
         {
-            var utcNow = DateTimeOffset.UtcNow;
-            var currentLicense = LicenseManager.TryGetCurrentLicenseLimit(utcNow) ?? FreeLicense;
-            if (currentLicense.ClientLimit.HasValue)
+            if (LicenseLogger.Instance.IsAllowed(new { ClientId = clientId }, utcNow, TimeSpan.FromMinutes(1)))
             {
-                // One count for every caller: clients arriving together must not each land in a count of their own
-                var knownClientIds = LazyInitializer.EnsureInitialized(
-                    ref _knownClientIds,
-                    () => new ConcurrentDictionary<string, object>(StringComparer.Ordinal));
-                if (currentLicense.ClientLimit.Value * ClientLimitOverExceedingFactor < knownClientIds.Count &&
-                    !knownClientIds.ContainsKey(clientInfo.ClientId))
-                {
-                    if (LicenseLogger.Instance.IsAllowed(new { clientInfo.ClientId }, utcNow, TimeSpan.FromMinutes(1)))
-                    {
-                        LogClientLimitExceededByMargin(
-                            LicenseLogger.Instance,
-                            currentLicense.ClientLimit,
-                            knownClientIds.Keys,
-                            clientInfo.ClientId);
-                    }
-
-                    return null; // Prevents processing of clients exceeding the limit by more than 30%
-                }
-
-                knownClientIds.TryAdd(clientInfo.ClientId, null!);
-                if (currentLicense.ClientLimit.Value < knownClientIds.Count &&
-                    LicenseLogger.Instance.IsAllowed(new { clientInfo.ClientId }, utcNow, TimeSpan.FromMinutes(15)))
-                {
-                    LogClientLimitExceeded(
-                        LicenseLogger.Instance,
-                        currentLicense.ClientLimit.Value,
-                        knownClientIds.Keys);
-                }
+                LogClientLimitExceededByMargin(
+                    LicenseLogger.Instance,
+                    currentLicense.ClientLimit,
+                    knownClientIds.Keys,
+                    clientId);
             }
+
+            return false;
         }
 
-        return clientInfo;
+        knownClientIds.TryAdd(clientId, null!);
+        if (currentLicense.ClientLimit.Value < knownClientIds.Count &&
+            LicenseLogger.Instance.IsAllowed(new { ClientId = clientId }, utcNow, TimeSpan.FromMinutes(15)))
+        {
+            LogClientLimitExceeded(
+                LicenseLogger.Instance,
+                currentLicense.ClientLimit.Value,
+                knownClientIds.Keys);
+        }
+
+        return true;
     }
 
     /// <summary>

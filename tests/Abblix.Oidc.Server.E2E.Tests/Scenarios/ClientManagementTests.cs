@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -14,11 +15,14 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Abblix.DependencyInjection;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.Tests.Model;
+using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -755,6 +759,383 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
             discovery.RegistrationEndpoint!, metadata, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Every_registered_member_comes_back_from_registration_read_and_update()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+
+        // Every member, each set apart from the server's default and from every other member, so a value returned
+        // under the wrong name or left at its default fails
+        var metadata = new JsonObject
+        {
+            [RequestMembers.ClientName] = "described",
+            [RequestMembers.RedirectUris] = new JsonArray("com.example.client:/callback"),
+            [RequestMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.RefreshToken, GrantTypes.Ciba),
+            [RequestMembers.ResponseTypes] = new JsonArray(ResponseTypes.Code),
+            [RequestMembers.Scope] = $"{Scopes.OpenId} {Scopes.Profile}",
+            [RequestMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.PrivateKeyJwt,
+            [RequestMembers.TokenEndpointAuthSigningAlg] = SigningAlgorithms.PS256,
+            [RequestMembers.JwksUri] = "https://client.example.com/jwks",
+            [RequestMembers.ApplicationType] = ApplicationTypes.Native,
+            [RequestMembers.ClientUri] = "https://client.example.com/",
+            [RequestMembers.PolicyUri] = "https://client.example.com/privacy",
+            [RequestMembers.TosUri] = "https://client.example.com/terms",
+            [RequestMembers.LogoUri] = "https://client.example.com/logo.png",
+            [RequestMembers.Contacts] = new JsonArray("ops@client.example.com"),
+            [RequestMembers.PostLogoutRedirectUris] = new JsonArray("com.example.client:/signed-out"),
+            [RequestMembers.InitiateLoginUri] = "https://client.example.com/login",
+            [RequestMembers.RequestUris] = new JsonArray("https://client.example.com/request"),
+            [RequestMembers.DefaultMaxAge] = 300,
+            [RequestMembers.RequireAuthTime] = true,
+            [RequestMembers.DefaultAcrValues] = new JsonArray("urn:example:loa:2"),
+            [RequestMembers.IdTokenSignedResponseAlg] = SigningAlgorithms.ES256,
+            [RequestMembers.IdTokenEncryptedResponseAlg] = EncryptionAlgorithms.KeyManagement.RsaOaep256,
+            [RequestMembers.IdTokenEncryptedResponseEnc] = EncryptionAlgorithms.ContentEncryption.Aes256Gcm,
+            [RequestMembers.UserInfoSignedResponseAlg] = SigningAlgorithms.ES384,
+            [RequestMembers.UserInfoEncryptedResponseAlg] = EncryptionAlgorithms.KeyManagement.RsaOaep,
+            [RequestMembers.UserInfoEncryptedResponseEnc] = EncryptionAlgorithms.ContentEncryption.Aes128Gcm,
+            [RequestMembers.IntrospectionSignedResponseAlg] = SigningAlgorithms.PS384,
+            [RequestMembers.IntrospectionEncryptedResponseAlg] = EncryptionAlgorithms.KeyManagement.EcdhEs,
+            [RequestMembers.IntrospectionEncryptedResponseEnc] = EncryptionAlgorithms.ContentEncryption.Aes192Gcm,
+            [RequestMembers.AuthorizationSignedResponseAlg] = SigningAlgorithms.ES512,
+            [RequestMembers.AuthorizationEncryptedResponseAlg] = EncryptionAlgorithms.KeyManagement.EcdhEsAes128KW,
+            [RequestMembers.AuthorizationEncryptedResponseEnc] = EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256,
+            [RequestMembers.RequestObjectSigningAlg] = SigningAlgorithms.PS512,
+            [RequestMembers.RequestObjectEncryptionAlg] = EncryptionAlgorithms.KeyManagement.EcdhEsAes256KW,
+            [RequestMembers.RequestObjectEncryptionEnc] = EncryptionAlgorithms.ContentEncryption.Aes256CbcHmacSha512,
+            [RequestMembers.FrontChannelLogoutUri] = "https://client.example.com/fc-logout",
+            [RequestMembers.FrontChannelLogoutSessionRequired] = false,
+            [RequestMembers.BackChannelLogoutUri] = "https://client.example.com/bc-logout",
+            [RequestMembers.BackChannelLogoutSessionRequired] = false,
+            [RequestMembers.DpopBoundAccessTokens] = true,
+            [RequestMembers.RequirePushedAuthorizationRequests] = true,
+            [RequestMembers.RequireSignedRequestObject] = true,
+            [RequestMembers.PkceRequired] = false,
+            [RequestMembers.OfflineAccessAllowed] = false,
+            [RequestMembers.AuthorizationDetailsTypes] = new JsonArray(TestConstants.PaymentInitiationType),
+            [RequestMembers.TokenExchangeSubjectTokenTypes] = new JsonArray(TokenExchangeTokenTypes.AccessToken),
+            [RequestMembers.TokenExchangeAudiences] = new JsonArray("https://api.example.com"),
+            [RequestMembers.BackChannelTokenDeliveryMode] = BackchannelTokenDeliveryModes.Ping,
+            [RequestMembers.BackChannelClientNotificationEndpoint] = "https://client.example.com/ciba",
+            [RequestMembers.BackChannelAuthenticationRequestSigningAlg] = SigningAlgorithms.ES256,
+            [RequestMembers.BackChannelUserCodeParameter] = true,
+            [RequestMembers.SoftwareId] = "described-software",
+            [RequestMembers.SoftwareVersion] = "1.2.3",
+        };
+
+        var registered = await RegisterClientAsync(client, discovery, metadata);
+        AssertEchoed(metadata, registered);
+
+        var clientId = registered[ResponseMembers.ClientId]!.GetValue<string>();
+        var configurationUri = new Uri(
+            registered[ResponseMembers.RegistrationClientUri]!.GetValue<string>(), UriKind.RelativeOrAbsolute);
+
+        var read = await client.SendAsync(
+            Request(HttpMethod.Get, configurationUri, registered[ResponseMembers.RegistrationAccessToken]!.GetValue<string>()),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        AssertEchoed(metadata, await ReadJsonAsync(read));
+
+        var updated = metadata.DeepClone().AsObject();
+        updated[RequestMembers.ClientId] = clientId;
+        updated[RequestMembers.PolicyUri] = "https://client.example.com/privacy-v2";
+        var update = Request(
+            HttpMethod.Put, configurationUri, registered[ResponseMembers.RegistrationAccessToken]!.GetValue<string>());
+        update.Content = JsonContent.Create(updated);
+        var updateResponse = await client.SendAsync(update, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        AssertEchoed(updated, await ReadJsonAsync(updateResponse), except: RequestMembers.ClientId);
+    }
+
+    /// <summary>
+    /// RFC 7592 section 2.2 replaces the whole metadata set, so a client sends back what it read, less the members the
+    /// server assigns.
+    /// </summary>
+    [Fact]
+    public async Task A_client_sending_back_what_it_read_keeps_its_registration()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var metadata = NewClientMetadata("sent-back");
+        metadata[RequestMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.Ciba);
+        metadata[RequestMembers.PostLogoutRedirectUris] = new JsonArray("https://client.example.com/signed-out");
+        metadata[RequestMembers.DefaultMaxAge] = 300;
+        metadata[RequestMembers.BackChannelTokenDeliveryMode] = BackchannelTokenDeliveryModes.Ping;
+        metadata[RequestMembers.BackChannelClientNotificationEndpoint] = "https://client.example.com/ciba";
+        metadata[RequestMembers.BackChannelLogoutUri] = "https://client.example.com/bc-logout";
+        var registered = await RegisterClientAsync(client, discovery, metadata);
+
+        AssertEchoed(metadata, await SendBackWhatIsReadAsync(client, registered));
+    }
+
+    // OpenID Connect Core 1.0 section 9: client_secret_jwt is keyed with the client secret
+    [Fact]
+    public async Task A_client_signing_with_its_secret_registers_without_keys()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var metadata = NewClientMetadata("secret-signer");
+        metadata[RequestMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretJwt;
+        metadata[RequestMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.ClientCredentials);
+        var registered = await RegisterClientAsync(client, discovery, metadata);
+
+        AssertEchoed(metadata, await SendBackWhatIsReadAsync(client, registered));
+
+        using var response = await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = GrantTypes.ClientCredentials,
+            [ClientRequest.Parameters.ClientAssertionType] = ClientAssertionTypes.JwtBearer,
+            [ClientRequest.Parameters.ClientAssertion] = await SignWithSecretAsync(registered, discovery),
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private async Task<string> SignWithSecretAsync(JsonObject registered, DiscoveryDocument discovery)
+    {
+        var clientId = registered[ResponseMembers.ClientId]!.GetValue<string>();
+        var now = TimeProvider.System.GetUtcNow();
+        var assertion = new JsonWebToken
+        {
+            Header = { Algorithm = SigningAlgorithms.HS256 },
+            Payload =
+            {
+                Issuer = clientId,
+                Subject = clientId,
+                Audiences = [discovery.Issuer.OriginalString],
+                JwtId = Guid.NewGuid().ToString("N"),
+                IssuedAt = now,
+                ExpiresAt = now.AddMinutes(1),
+            },
+        };
+        var key = new OctetJsonWebKey
+        {
+            Algorithm = SigningAlgorithms.HS256,
+            KeyValue = Encoding.UTF8.GetBytes(registered[ResponseMembers.ClientSecret]!.GetValue<string>()),
+        };
+
+        return await Factory.Services.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(assertion, key);
+    }
+
+    // RFC 7592 section 2.2: an update issues no secret, so the stored one has to serve the method moved to
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.ClientSecretJwt, false)]
+    [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, ClientAuthenticationMethods.ClientSecretBasic, false)]
+    [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, ClientAuthenticationMethods.ClientSecretPost, false)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.ClientSecretBasic, false)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.ClientSecretPost, false)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.ClientSecretJwt, false)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.ClientSecretPost, true)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretJwt, ClientAuthenticationMethods.ClientSecretBasic, true)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.PrivateKeyJwt, true)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.None, true)]
+    public async Task An_update_moves_only_to_a_method_the_stored_secret_serves(string from, string to, bool served)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var registered = await RegisterClientAsync(client, discovery, MetadataOf(from));
+
+        using var response = await UpdateAsync(client, registered, MetadataOf(to));
+
+        await AssertServedAsync(response, served);
+        var stored = await Factory.Services.GetRequiredService<IClientInfoProvider>().TryFindClientAsync(
+            registered[ResponseMembers.ClientId]!.GetValue<string>());
+        Assert.Equal(served ? to : from, stored!.TokenEndpointAuthMethod);
+
+        static JsonObject MetadataOf(string method)
+        {
+            var metadata = NewClientMetadata("mover");
+            metadata[RequestMembers.TokenEndpointAuthMethod] = method;
+            if (method == ClientAuthenticationMethods.PrivateKeyJwt)
+                metadata[RequestMembers.JwksUri] = "https://client.example.com/jwks";
+            return metadata;
+        }
+    }
+
+    // An update changing something else is judged the same: by the form of the stored secret, not by its lifetime
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task An_update_keeping_the_method_needs_a_secret_of_its_form(bool holdsAHash, bool served)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var registered = await RegisterClientAsync(client, discovery, NewClientMetadata("expired-secret"));
+        await RewriteStoredAsync(registered, stored => stored with
+        {
+            ClientSecrets =
+            [
+                new ClientSecret
+                {
+                    Sha512Hash = holdsAHash ? stored.ClientSecrets![0].Sha512Hash : null,
+                    Value = holdsAHash ? null : "the value alone",
+                    ExpiresAt = DateTimeOffset.UnixEpoch,
+                },
+            ],
+        });
+
+        using var response = await UpdateAsync(client, registered, NewClientMetadata("renamed"));
+
+        await AssertServedAsync(response, served);
+    }
+
+    private static async Task<HttpResponseMessage> UpdateAsync(
+        HttpClient client, JsonObject registered, JsonObject metadata)
+    {
+        metadata[RequestMembers.ClientId] = registered[ResponseMembers.ClientId]!.GetValue<string>();
+        var update = Request(
+            HttpMethod.Put,
+            new Uri(registered[ResponseMembers.RegistrationClientUri]!.GetValue<string>(), UriKind.RelativeOrAbsolute),
+            registered[ResponseMembers.RegistrationAccessToken]!.GetValue<string>());
+        update.Content = JsonContent.Create(metadata);
+        return await client.SendAsync(update, TestContext.Current.CancellationToken);
+    }
+
+    private static async Task AssertServedAsync(HttpResponseMessage response, bool served)
+    {
+        Assert.Equal(served ? HttpStatusCode.OK : HttpStatusCode.BadRequest, response.StatusCode);
+        if (!served)
+            Assert.Equal(ErrorCodes.InvalidClientMetadata, (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_client_whose_offline_access_is_not_stated_reads_and_keeps_none()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var registered = await RegisterClientAsync(client, discovery, NewClientMetadata("no-offline-access"));
+        await RewriteStoredAsync(registered, stored => stored with { OfflineAccessAllowed = null });
+
+        var read = await SendBackWhatIsReadAsync(client, registered);
+
+        Assert.False(read[RequestMembers.OfflineAccessAllowed]!.GetValue<bool>());
+    }
+
+    // RFC 7591 section 2.1: the response type code goes with the authorization_code grant
+    [Fact]
+    public async Task A_client_the_host_gave_no_code_grant_reads_no_response_type()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var registered = await RegisterClientAsync(client, discovery, NewClientMetadata("machine"));
+        await RewriteStoredAsync(registered, stored => stored with
+        {
+            AllowedGrantTypes = [GrantTypes.ClientCredentials],
+            AllowedResponseTypes = null,
+        });
+
+        var read = await SendBackWhatIsReadAsync(client, registered);
+
+        Assert.Empty(read[RequestMembers.ResponseTypes]!.AsArray());
+    }
+
+    [Fact]
+    public async Task A_registration_whose_token_is_not_recorded_leaves_the_client_id_free()
+    {
+        var tokenIds = new RefusingOnceTokenStore();
+        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IRegistrationAccessTokenStore>(tokenIds);
+            services.PostConfigure<OidcOptions>(options =>
+                options.NewClientOptions = options.NewClientOptions with { AcceptProposedClientId = true });
+        }));
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
+        var discovery = await FetchDiscoveryAsync(client);
+        var metadata = NewClientMetadata("proposed");
+        metadata[RequestMembers.ClientId] = "proposed-client";
+
+        await Assert.ThrowsAsync<IOException>(() => client.PostAsJsonAsync(
+            discovery.RegistrationEndpoint!, metadata, TestContext.Current.CancellationToken));
+
+        Assert.Null(await host.Services.GetRequiredService<IClientInfoProvider>().TryFindClientAsync("proposed-client"));
+        var registered = await RegisterClientAsync(client, discovery, metadata);
+        AssertEchoed(metadata, await SendBackWhatIsReadAsync(client, registered));
+    }
+
+    /// <summary>Fails its first write, and works as the built-in store does after it.</summary>
+    private sealed class RefusingOnceTokenStore : IRegistrationAccessTokenStore
+    {
+        private readonly ConcurrentDictionary<string, string> _tokenIds = new();
+        private bool _refused;
+
+        public Task SetTokenIdAsync(string clientId, string tokenId)
+        {
+            if (!_refused)
+            {
+                _refused = true;
+                throw new IOException("The token store is away");
+            }
+
+            _tokenIds[clientId] = tokenId;
+            return Task.CompletedTask;
+        }
+
+        public Task<string?> GetTokenIdAsync(string clientId)
+            => Task.FromResult(_tokenIds.GetValueOrDefault(clientId));
+
+        public Task RemoveAsync(string clientId)
+        {
+            _tokenIds.TryRemove(clientId, out _);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// Changes the stored client, as a host does in its own client store.
+    /// </summary>
+    private async Task RewriteStoredAsync(JsonObject registered, Func<ClientInfo, ClientInfo> rewrite)
+    {
+        var stored = await Factory.Services.GetRequiredService<IClientInfoProvider>().TryFindClientAsync(
+            registered[ResponseMembers.ClientId]!.GetValue<string>());
+        Assert.NotNull(stored);
+        await Factory.Services.GetRequiredService<IClientInfoManager>().UpdateClientAsync(rewrite(stored));
+    }
+
+    /// <summary>
+    /// Reads the client's registration and updates it with what was read, less the members the server assigns.
+    /// </summary>
+    /// <returns>What was read, once the update returned the same.</returns>
+    private static async Task<JsonObject> SendBackWhatIsReadAsync(HttpClient client, JsonObject registered)
+    {
+        var configurationUri = new Uri(
+            registered[ResponseMembers.RegistrationClientUri]!.GetValue<string>(), UriKind.RelativeOrAbsolute);
+        var token = registered[ResponseMembers.RegistrationAccessToken]!.GetValue<string>();
+        string[] assigned =
+        [
+            ResponseMembers.RegistrationClientUri,
+            ResponseMembers.RegistrationAccessToken,
+            ResponseMembers.ClientSecretExpiresAt,
+            ResponseMembers.ClientIdIssuedAt,
+        ];
+
+        var read = await ReadJsonAsync(await client.SendAsync(
+            Request(HttpMethod.Get, configurationUri, token), TestContext.Current.CancellationToken));
+        foreach (var member in assigned)
+            read.Remove(member);
+
+        var update = Request(HttpMethod.Put, configurationUri, token);
+        update.Content = JsonContent.Create(read);
+        var updated = await client.SendAsync(update, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        AssertEchoed(read, await ReadJsonAsync(updated));
+        return read;
+    }
+
+    private static void AssertEchoed(JsonObject sent, JsonObject returned, string? except = null)
+    {
+        var differing = sent
+            .Where(member => member.Key != except && !JsonNode.DeepEquals(member.Value, returned[member.Key]))
+            .Select(member => $"{member.Key}: sent {member.Value?.ToJsonString()}, got {returned[member.Key]?.ToJsonString()}")
+            .ToArray();
+
+        Assert.Empty(differing);
     }
 
     [Fact]

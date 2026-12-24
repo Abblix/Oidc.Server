@@ -14,7 +14,6 @@ using Abblix.Oidc.Server.DeclarativeBinding;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Authorization.Validation;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.RequestObject;
 using Abblix.Oidc.Server.Model;
 
@@ -56,7 +55,7 @@ public class RequestObjectFetchAdapter(
         ClientInfo? namedClient = null;
         if (clientInfoProvider is not null && request is { Request: not null, ClientId: { Length: > 0 } clientId })
         {
-            namedClient = await clientInfoProvider.TryFindClientAsync(clientId).WithLicenseCheck();
+            namedClient = await clientInfoProvider.TryFindClientAsync(clientId);
             if (namedClient is null)
                 return ErrorFactory.ValidationError(ErrorCodes.UnauthorizedClient, "The client is not authorized");
         }

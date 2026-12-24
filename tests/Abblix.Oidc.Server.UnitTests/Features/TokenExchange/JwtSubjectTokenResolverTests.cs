@@ -46,11 +46,10 @@ public class JwtSubjectTokenResolverTests
     public JwtSubjectTokenResolverTests()
     {
         // These tests cover public/plain subject tokens, whose client either is unnamed or is not pairwise, so the
-        // resolver never opens 'sub'. Returning no client from the lookup drives that pass-through path (a converter
-        // with no pairwise settings would pass through anyway).
+        // resolver never opens 'sub'.
         _clientInfoProvider
-            .Setup(p => p.TryFindClientAsync(It.IsAny<string>()))
-            .ReturnsAsync((ClientInfo?)null);
+            .Setup(p => p.TryFindClientAsync("client-A"))
+            .ReturnsAsync(new ClientInfo("client-A"));
 
         _resolver = new JwtSubjectTokenResolver(
             _jwtValidator.Object, new SubjectTypeConverter(), _clientInfoProvider.Object);
@@ -231,6 +230,21 @@ public class JwtSubjectTokenResolverTests
 
         Assert.True(result.TryGetSuccess(out var ctx));
         Assert.Null(ctx.OriginalClientId);
+    }
+
+    // Only that client's sector opens a pairwise identifier
+    [Fact]
+    public async Task ATokenNamingAClientNoLongerKnown_IsRefused()
+    {
+        var jwt = NewJwt(subject: "pseudonym-of-client-gone", issuer: null);
+        jwt.Payload.ClientId = "client-gone";
+        _clientInfoProvider.Setup(p => p.TryFindClientAsync("client-gone")).ReturnsAsync((ClientInfo?)null);
+        _jwtValidator.Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation)).ReturnsAsync(jwt);
+
+        var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
     private JsonWebToken NewJwt(string? subject, string? issuer, string[]? audiences = null)

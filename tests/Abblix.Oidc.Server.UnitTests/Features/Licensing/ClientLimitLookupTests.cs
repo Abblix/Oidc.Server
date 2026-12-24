@@ -12,19 +12,21 @@ using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
-using Abblix.Oidc.Server.Endpoints.DynamicClientManagement;
-using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
+using Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
+using Abblix.Oidc.Server.Endpoints.Authorization.Validation;
 using Abblix.Oidc.Server.Endpoints.EndSession;
 using Abblix.Oidc.Server.Endpoints.EndSession.Interfaces;
 using Abblix.Oidc.Server.Endpoints.EndSession.Validation;
 using Abblix.Oidc.Server.Endpoints.Introspection;
 using Abblix.Oidc.Server.Endpoints.Introspection.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Features.ClientAuthentication;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.LogoutNotification;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
+using Abblix.Oidc.Server.Features.RequestObject;
 using Abblix.Oidc.Server.Features.TokenExchange;
 using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
@@ -36,6 +38,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
+using AuthorizationClientValidator = Abblix.Oidc.Server.Endpoints.Authorization.Validation.ClientValidator;
+using ClientValidator = Abblix.Oidc.Server.Endpoints.EndSession.Validation.ClientValidator;
+using IdTokenHintValidator = Abblix.Oidc.Server.Endpoints.EndSession.Validation.IdTokenHintValidator;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Licensing;
 
@@ -79,26 +84,48 @@ public sealed class ClientLimitLookupTests : IDisposable
     public void Dispose() => TestLicense.ResetChecker();
 
     /// <summary>
-    /// An update of its registration is judged against the stored client.
+    /// An authorization request names it.
     /// </summary>
     [Fact]
-    public async Task An_update_is_judged_against_its_stored_copy()
+    public async Task An_authorization_request_finds_it()
     {
-        ClientInfo? judged = null;
-        var steps = new Mock<IClientRegistrationContextValidator>();
-        steps
-            .Setup(s => s.ValidateAsync(It.IsAny<ClientRegistrationValidationContext>()))
-            .Callback((ClientRegistrationValidationContext context) => judged = context.StoredClient)
-            .ReturnsAsync((OidcError?)null);
+        var context = new AuthorizationValidationContext(new AuthorizationRequest { ClientId = Client.ClientId });
 
-        await new UpdateClientRegistrationValidator(steps.Object, _clients.Object).ValidateAsync(
-            new ClientRegistrationRequest
-            {
-                ClientId = Client.ClientId,
-                RedirectUris = [TestConstants.DefaultRedirectUri],
-            });
+        Assert.Null(await new AuthorizationClientValidator(
+            NullLogger<AuthorizationClientValidator>.Instance, _clients.Object).ValidateAsync(context));
 
-        Assert.Same(Client, judged);
+        Assert.Same(Client, context.ClientInfo);
+    }
+
+    /// <summary>
+    /// A request object is read against it.
+    /// </summary>
+    [Fact]
+    public async Task A_request_object_is_read_against_it()
+    {
+        var request = new AuthorizationRequest { ClientId = Client.ClientId, Request = Token };
+        var objects = new Mock<IRequestObjectFetcher>();
+        objects
+            .Setup(f => f.FetchAsync(Client, request, Token, It.IsAny<Func<ClientInfo, string?>>()))
+            .ReturnsAsync(request);
+
+        var result = await new RequestObjectFetchAdapter(objects.Object, _clients.Object).FetchAsync(request);
+
+        Assert.True(result.TryGetSuccess(out _));
+    }
+
+    /// <summary>
+    /// It authenticates, so it can revoke a token it holds.
+    /// </summary>
+    [Fact]
+    public async Task It_authenticates()
+    {
+        var client = Client with { TokenEndpointAuthMethod = ClientAuthenticationMethods.None };
+        _clients.Setup(p => p.TryFindClientAsync(Client.ClientId)).ReturnsAsync(client);
+
+        Assert.Same(client, await new NoneClientAuthenticator(
+                NullLogger<NoneClientAuthenticator>.Instance, _clients.Object)
+            .TryAuthenticateClientAsync(new ClientRequest { ClientId = Client.ClientId }));
     }
 
     /// <summary>

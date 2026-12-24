@@ -15,7 +15,6 @@ using Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
@@ -62,8 +61,6 @@ public class BackChannelAuthenticationRequestProcessor(
 	/// a <see cref="Result{BackChannelAuthenticationSuccess, AuthError}"/>.</returns>
 	public async Task<Result<BackChannelAuthenticationSuccess, OidcError>> ProcessAsync(ValidBackChannelAuthenticationRequest request)
 	{
-		request.ClientInfo.CheckClientLicense();
-
 		// Read before the handler sees the request: a host seam holding it may narrow it in place, erasing whom it
 		// named and what it asked for, which completion is checked against.
 		var namedSubjects = NamedSubjects(request);

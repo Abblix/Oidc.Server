@@ -44,6 +44,44 @@ public static class SecurityProfileConsistency
         string tokenEndpointAuthMethod,
         SecurityProfileRequirements requirements)
     {
+        var violations = new List<string>(
+            FindAuthenticationMethodViolations(tokenEndpointAuthMethod, requirements));
+
+        if (!requirements.RequireCodeResponseTypeOnly)
+            return violations;
+
+        // A single-element "code" entry, matched case-insensitively to stay consistent with the
+        // token-bearing check below (both ultimately use HasFlag's OrdinalIgnoreCase comparison).
+        var allowsCode = allowedResponseTypes.Any(
+            responseType => responseType is { Length: 1 } && responseType.HasFlag(ResponseTypes.Code));
+        if (!allowsCode)
+        {
+            violations.Add(
+                "the FAPI 2.0 Security Profile requires the authorization-code response type, " +
+                "but the client does not allow it");
+        }
+
+        if (allowedResponseTypes.Any(responseType => responseType.ReturnsTokenFromAuthorization()))
+        {
+            violations.Add(
+                "the FAPI 2.0 Security Profile forbids implicit and hybrid response types, " +
+                "but the client allows a response type that returns a token from the authorization endpoint");
+        }
+
+        return violations;
+    }
+
+    /// <summary>
+    /// Names what the profile refuses in a client authenticating with <paramref name="tokenEndpointAuthMethod"/>, or
+    /// nothing: the profile binds every client of a deployment held to it, so a method named here is one no such
+    /// client authenticates with.
+    /// </summary>
+    /// <param name="tokenEndpointAuthMethod">How the client authenticates at the token endpoint.</param>
+    /// <param name="requirements">The control bundle the client is held to, floor included.</param>
+    public static IReadOnlyList<string> FindAuthenticationMethodViolations(
+        string tokenEndpointAuthMethod,
+        SecurityProfileRequirements requirements)
+    {
         var violations = new List<string>();
 
         // RFC 6749 draws the line at whether the client can hold a credential at all, and the
@@ -65,27 +103,6 @@ public static class SecurityProfileConsistency
             violations.Add(
                 "the FAPI 2.0 Security Profile requires client authentication by mutual TLS or a " +
                 $"private key JWT, but the client uses {tokenEndpointAuthMethod}");
-        }
-
-        if (!requirements.RequireCodeResponseTypeOnly)
-            return violations;
-
-        // A single-element "code" entry, matched case-insensitively to stay consistent with the
-        // token-bearing check below (both ultimately use HasFlag's OrdinalIgnoreCase comparison).
-        var allowsCode = allowedResponseTypes.Any(
-            responseType => responseType is { Length: 1 } && responseType.HasFlag(ResponseTypes.Code));
-        if (!allowsCode)
-        {
-            violations.Add(
-                "the FAPI 2.0 Security Profile requires the authorization-code response type, " +
-                "but the client does not allow it");
-        }
-
-        if (allowedResponseTypes.Any(responseType => responseType.ReturnsTokenFromAuthorization()))
-        {
-            violations.Add(
-                "the FAPI 2.0 Security Profile forbids implicit and hybrid response types, " +
-                "but the client allows a response type that returns a token from the authorization endpoint");
         }
 
         return violations;

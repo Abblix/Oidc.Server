@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Utils;
 using Abblix.Oidc.Server.Model;
 
@@ -25,4 +26,17 @@ public interface IRegisterClientRequestValidator
     /// </summary>
     /// <param name="request">The raw registration request to validate.</param>
     Task<Result<ValidClientRegistrationRequest, OidcError>> ValidateAsync(ClientRegistrationRequest request);
+
+    /// <summary>
+    /// Validates the metadata of an update against the registration it replaces.
+    /// </summary>
+    /// <param name="request">The raw metadata of the update.</param>
+    /// <param name="storedClient">The registration the update is authenticated for.</param>
+    /// <remarks>
+    /// A validator that does not implement it judges the metadata alone.
+    /// </remarks>
+    Task<Result<ValidClientRegistrationRequest, OidcError>> ValidateAsync(
+        ClientRegistrationRequest request,
+        ClientInfo storedClient)
+        => ValidateAsync(request);
 }

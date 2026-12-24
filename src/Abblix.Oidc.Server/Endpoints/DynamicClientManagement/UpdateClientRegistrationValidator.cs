@@ -22,29 +22,30 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement;
 /// require the client to already exist instead of forbidding it.
 /// </summary>
 /// <param name="validator">Composite validator for the metadata pipeline.</param>
-/// <param name="clientInfoProvider">Finds the client the update replaces before the pipeline judges it. Without it
-/// <see cref="ClientIdValidator"/> finds the client.</param>
-public class UpdateClientRegistrationValidator(
-	IClientRegistrationContextValidator validator,
-	IClientInfoProvider? clientInfoProvider = null)
+public class UpdateClientRegistrationValidator(IClientRegistrationContextValidator validator)
 	: IRegisterClientRequestValidator
 {
 	/// <inheritdoc />
-	public async Task<Result<ValidClientRegistrationRequest, OidcError>> ValidateAsync(ClientRegistrationRequest request)
-	{
-		var context = new ClientRegistrationValidationContext(request)
+	public Task<Result<ValidClientRegistrationRequest, OidcError>> ValidateAsync(ClientRegistrationRequest request)
+		=> ValidateAsync(new ClientRegistrationValidationContext(request) { Operation = DynamicClientOperation.Update });
+
+	/// <inheritdoc />
+	public Task<Result<ValidClientRegistrationRequest, OidcError>> ValidateAsync(
+		ClientRegistrationRequest request,
+		ClientInfo storedClient)
+		=> ValidateAsync(new ClientRegistrationValidationContext(request)
 		{
-			Operation = DynamicClientOperation.Update
-		};
+			Operation = DynamicClientOperation.Update,
+			StoredClient = storedClient,
+		});
 
-		// Found here rather than by a step, since a host may run steps of its own in place of the built-in ones
-		if (clientInfoProvider != null && request.ClientId.HasValue())
-			context.StoredClient = await clientInfoProvider.TryFindClientAsync(request.ClientId);
-
+	private async Task<Result<ValidClientRegistrationRequest, OidcError>> ValidateAsync(
+		ClientRegistrationValidationContext context)
+	{
 		var error = await validator.ValidateAsync(context);
 		if (error != null)
 			return error;
 
-		return new ValidClientRegistrationRequest(request, context.SectorIdentifier) { StoredClient = context.StoredClient };
+		return new ValidClientRegistrationRequest(context.Request, context.SectorIdentifier);
 	}
 }

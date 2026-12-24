@@ -12,7 +12,6 @@ using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Authorization.Validation;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Model;
 using Microsoft.Extensions.Options;
@@ -109,7 +108,7 @@ public class PushedRequestFetcher(
         OidcOptions options)
     {
         if (request.ClientId is { } clientId &&
-            await clientInfoProvider.TryFindClientAsync(clientId).WithLicenseCheck() is { } clientInfo &&
+            await clientInfoProvider.TryFindClientAsync(clientId) is { } clientInfo &&
             (clientInfo.RequirePushedAuthorizationRequests ||
              SecurityProfileRequirements.For(clientInfo, options.DefaultSecurityProfile)
                  .RequirePushedAuthorizationRequests))

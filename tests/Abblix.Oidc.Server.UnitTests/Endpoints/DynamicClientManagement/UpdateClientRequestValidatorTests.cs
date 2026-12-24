@@ -24,7 +24,7 @@ using Xunit;
 namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 
 /// <summary>
-/// An update is built from the copy of the client its metadata was judged against.
+/// An update is judged against the registration it is authenticated for and built from it.
 /// </summary>
 public class UpdateClientRequestValidatorTests
 {
@@ -61,9 +61,9 @@ public class UpdateClientRequestValidatorTests
 
         var registrationValidator = new Mock<IRegisterClientRequestValidator>();
         registrationValidator
-            .Setup(v => v.ValidateAsync(It.IsAny<ClientRegistrationRequest>()))
-            .ReturnsAsync((ClientRegistrationRequest request) =>
-                new ValidClientRegistrationRequest(request, derivedSector) { StoredClient = stored });
+            .Setup(v => v.ValidateAsync(It.IsAny<ClientRegistrationRequest>(), stored))
+            .ReturnsAsync((ClientRegistrationRequest request, ClientInfo _) =>
+                new ValidClientRegistrationRequest(request, derivedSector));
 
         return await new UpdateClientRequestValidator(clientValidator.Object, registrationValidator.Object)
             .ValidateAsync(new UpdateClientRequest(
@@ -71,55 +71,71 @@ public class UpdateClientRequestValidatorTests
                 new ClientRegistrationRequest { ClientId = ClientId, SubjectType = SubjectTypes.Pairwise }));
     }
 
+    [Fact]
+    public async Task AnUpdate_IsJudgedAgainstTheAuthenticatedRegistrationAndBuiltFromIt()
+    {
+        var authenticated = new ClientInfo(ClientId) { SecurityProfile = ClientSecurityProfile.Fapi2 };
+        ClientInfo? judged = null;
+        var pipeline = new Mock<IClientRegistrationContextValidator>();
+        pipeline
+            .Setup(v => v.ValidateAsync(It.IsAny<ClientRegistrationValidationContext>()))
+            .Callback((ClientRegistrationValidationContext context) => judged = context.StoredClient)
+            .ReturnsAsync((OidcError?)null);
+
+        var result = await UpdateAsync(authenticated, new UpdateClientRegistrationValidator(pipeline.Object));
+
+        Assert.True(result.TryGetSuccess(out var valid));
+        Assert.Same(authenticated, judged);
+        Assert.Same(authenticated, valid.ClientInfo);
+    }
+
     /// <summary>
-    /// A metadata validator of the host's own that hands no copy back leaves the authenticated client to build from.
+    /// A metadata validator of the host's own that takes the metadata alone is asked for it.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AnUpdate_IsBuiltFromTheCopyItsMetadataWasJudgedAgainst(bool handsCopyBack)
+    public async Task AMetadataValidatorOfTheHost_DecidesTheUpdate(bool accepts)
     {
         var authenticated = new ClientInfo(ClientId);
-        var judged = new ClientInfo(ClientId) { SecurityProfile = ClientSecurityProfile.Fapi2 };
 
+        var result = await UpdateAsync(authenticated, new HostValidator(accepts));
+
+        Assert.Equal(accepts, result.TryGetSuccess(out var valid));
+        if (accepts)
+            Assert.Same(authenticated, valid!.ClientInfo);
+    }
+
+    private sealed class HostValidator(bool accepts) : IRegisterClientRequestValidator
+    {
+        public Task<Result<ValidClientRegistrationRequest, OidcError>> ValidateAsync(ClientRegistrationRequest request)
+            => Task.FromResult<Result<ValidClientRegistrationRequest, OidcError>>(accepts
+                ? new ValidClientRegistrationRequest(request, null)
+                : new OidcError(ErrorCodes.InvalidClientMetadata, "refused by the host"));
+    }
+
+    // RFC 7592 section 2.2: the client_id of the update is the one of the client the request is authenticated for
+    [Fact]
+    public async Task AnUpdateNamingAnotherClient_IsRefused()
+    {
+        var result = await UpdateAsync(new ClientInfo("another"), new HostValidator(accepts: true));
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidClientMetadata, error.Error);
+    }
+
+    private static async Task<Result<ValidUpdateClientRequest, OidcError>> UpdateAsync(
+        ClientInfo authenticated, IRegisterClientRequestValidator metadataValidator)
+    {
         var clientValidator = new Mock<IClientRequestValidator>();
         clientValidator
             .Setup(v => v.ValidateAsync(It.IsAny<ClientRequest>()))
             .ReturnsAsync((ClientRequest request) => new ValidClientRequest(request, authenticated));
 
-        var registrationValidator = new Mock<IRegisterClientRequestValidator>();
-        registrationValidator
-            .Setup(v => v.ValidateAsync(It.IsAny<ClientRegistrationRequest>()))
-            .ReturnsAsync((ClientRegistrationRequest request) =>
-                new ValidClientRegistrationRequest(request, null) { StoredClient = handsCopyBack ? judged : null });
-
-        var result = await new UpdateClientRequestValidator(clientValidator.Object, registrationValidator.Object)
+        return await new UpdateClientRequestValidator(clientValidator.Object, metadataValidator)
             .ValidateAsync(new UpdateClientRequest(
                 new ClientRequest { ClientId = ClientId },
                 new ClientRegistrationRequest { ClientId = ClientId }));
-
-        Assert.True(result.TryGetSuccess(out var valid));
-        Assert.Same(handsCopyBack ? judged : authenticated, valid.ClientInfo);
-    }
-
-    /// <summary>
-    /// The update metadata validator hands back the stored client the pipeline judged the metadata against.
-    /// </summary>
-    [Fact]
-    public async Task TheUpdateMetadataValidator_HandsBackTheClientThePipelineJudged()
-    {
-        var judged = new ClientInfo(ClientId);
-        var pipeline = new Mock<IClientRegistrationContextValidator>();
-        pipeline
-            .Setup(v => v.ValidateAsync(It.IsAny<ClientRegistrationValidationContext>()))
-            .Callback((ClientRegistrationValidationContext context) => context.StoredClient = judged)
-            .ReturnsAsync((OidcError?)null);
-
-        var result = await new UpdateClientRegistrationValidator(pipeline.Object)
-            .ValidateAsync(new ClientRegistrationRequest { ClientId = ClientId });
-
-        Assert.True(result.TryGetSuccess(out var valid));
-        Assert.Same(judged, valid.StoredClient);
     }
 
     // A client stored with a redirect URI on one host and the keys of its polling on another has its sector from the
