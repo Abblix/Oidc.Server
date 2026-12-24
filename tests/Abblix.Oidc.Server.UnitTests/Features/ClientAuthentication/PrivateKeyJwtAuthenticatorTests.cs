@@ -19,6 +19,7 @@ using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Model;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 using Microsoft.Extensions.Options;
@@ -37,6 +38,9 @@ public class PrivateKeyJwtAuthenticatorTests
 {
     private const string ClientId = "test_client_789";
     private const string JwtAssertion = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.test.signature";
+
+    // Before the expiry of every assertion below
+    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-12-31T23:30:00Z", CultureInfo.InvariantCulture);
 
     public PrivateKeyJwtAuthenticatorTests()
     {
@@ -731,7 +735,7 @@ public class PrivateKeyJwtAuthenticatorTests
             serviceProvider,
             Mock.Of<IIssuerProvider>(p => p.GetIssuer() == "https://issuer.example.com"),
             Options.Create(new OidcOptions { DefaultSecurityProfile = profile }),
-            TimeProvider.System);
+            new FakeTimeProvider(Now));
 
         var mocks = new Mocks
         {
