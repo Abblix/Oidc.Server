@@ -15,6 +15,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -60,6 +61,23 @@ public class SecureHttpFetcherTests
     }
 
     private record TestModel(string Name, int Value);
+
+    // The host serving the document chooses the media type, of any length.
+    [Fact]
+    public async Task FetchAsync_WithUnexpectedMediaType_ShouldWriteItCutShort()
+    {
+        const int tail = 5000;
+        using var loggers = new RecordingLoggerFactory();
+        var fetcher = new SecureHttpFetcher(
+            new Logger<SecureHttpFetcher>(loggers), _httpClient, Options.Create(new SecureHttpFetchOptions()));
+        SetupHttpResponse(HttpStatusCode.OK, "{}", "text/" + new string('x', tail));
+
+        await fetcher.FetchAsync<TestModel>(new Uri("https://example.com/data"));
+
+        var written = Assert.Single(loggers.Entries).Message;
+        Assert.Contains("text/x", written, StringComparison.Ordinal);
+        Assert.True(written.Length < tail, $"the line grew to {written.Length} characters");
+    }
 
     [Fact]
     public async Task FetchAsync_WithValidJson_ShouldDeserializeSuccessfully()
