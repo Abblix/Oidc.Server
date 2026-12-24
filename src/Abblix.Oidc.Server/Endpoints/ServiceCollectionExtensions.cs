@@ -684,7 +684,7 @@ public static class ServiceCollectionExtensions
             ServiceDescriptor.Singleton<IEndSessionContextValidator, EndSession.Validation.IdTokenHintValidator>(),
             ServiceDescriptor.Singleton<IEndSessionContextValidator, EndSession.Validation.ClientValidator>(),
             ServiceDescriptor.Singleton<IEndSessionContextValidator, EndSession.Validation.PostLogoutRedirectUrisValidator>(),
-            ServiceDescriptor.Singleton<IEndSessionContextValidator, ConfirmationValidator>()
+            ServiceDescriptor.Scoped<IEndSessionContextValidator, ConfirmationValidator>()
         ]);
         return services.Compose<IEndSessionContextValidator, EndSessionContextValidatorComposite>();
     }

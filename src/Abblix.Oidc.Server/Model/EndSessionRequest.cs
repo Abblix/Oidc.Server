@@ -100,12 +100,14 @@ public record EndSessionRequest
 	public IEnumerable<CultureInfo>? UiLocales { get; set; }
 
 	/// <summary>
-	/// Carries the End-User's answer to the logout confirmation prompt that the OP is required to display
-	/// per OIDC RP-Initiated Logout 1.0 §2 ("the OP SHOULD ask the End-User whether to log out ... MUST ask ...
-	/// if an id_token_hint was not provided"). When <c>true</c>, the user has explicitly approved logout in
-	/// the interactive UI; when <c>null</c> or <c>false</c>, the request is treated as not-yet-confirmed and
-	/// the OP renders the confirmation screen. Encoded via the <see cref="Parameters.Confirmed"/> form field
-	/// rather than a wire parameter defined by the specification.
+	/// Carries the End-User's answer to the logout confirmation prompt. OpenID Connect RP-Initiated Logout 1.0
+	/// section 2 has the OP ask "if an id_token_hint was not provided or if the supplied ID Token does not belong to
+	/// the current OP session with the RP and/or currently logged in End-User". When <c>true</c>, the user has
+	/// explicitly approved logout in the interactive UI. When <c>null</c> or <c>false</c>, a logout the End-User has
+	/// to be asked about is answered <c>confirmation_required</c>. Encoded via the
+	/// <see cref="Parameters.Confirmed"/> form field rather than a wire parameter defined by the specification. It is
+	/// taken from a <c>GET</c> as well, unless
+	/// <see cref="Common.Configuration.OidcOptions.RequirePostForLogoutConfirmation"/> is set.
 	/// </summary>
 	[JsonPropertyName(Parameters.Confirmed)]
 	public bool? Confirmed { get; set; }
