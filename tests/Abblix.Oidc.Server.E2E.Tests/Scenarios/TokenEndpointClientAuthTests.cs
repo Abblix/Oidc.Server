@@ -25,17 +25,20 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 /// </summary>
 public class TokenEndpointClientAuthTests(TestFactory factory) : TestBase(factory)
 {
-    [Fact]
-    public async Task Token_request_with_wrong_basic_credentials_returns_401_with_basic_challenge()
+    public static TheoryData<string> WrongBasicCredentials => new(
+        Convert.ToBase64String(Encoding.UTF8.GetBytes($"{TestConstants.ConfidentialClientId}:wrong-secret")),
+        "not*base64",
+        "cut");
+
+    [Theory]
+    [MemberData(nameof(WrongBasicCredentials))]
+    public async Task Token_request_with_wrong_basic_credentials_returns_401_with_basic_challenge(string credentials)
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, discovery.TokenEndpoint);
-        request.Headers.Authorization = new AuthenticationHeaderValue(
-            TokenTypes.Basic,
-            Convert.ToBase64String(
-                Encoding.UTF8.GetBytes($"{TestConstants.ConfidentialClientId}:wrong-secret")));
+        request.Headers.Authorization = new AuthenticationHeaderValue(TokenTypes.Basic, credentials);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
