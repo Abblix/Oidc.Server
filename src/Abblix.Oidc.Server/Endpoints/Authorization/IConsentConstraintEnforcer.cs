@@ -44,12 +44,15 @@ public interface IConsentConstraintEnforcer
     /// <c>authorization_details</c> as the per-type validators left them.
     /// </summary>
     /// <param name="request">The validated authorization request carrying the requested scopes,
-    /// resources and <c>authorization_details</c>.</param>
-    /// <param name="granted">The consent decision produced by <see cref="IUserConsentsProvider"/>.</param>
+    /// resources and <c>authorization_details</c>, the latter as they were before the consent provider ran.</param>
+    /// <param name="granted">The consent decision produced by <see cref="IUserConsentsProvider"/>. For a provider
+    /// that gave no <c>authorization_details</c> list and edited the requested entries in place, it carries those
+    /// entries as edited.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The granted <c>authorization_details</c> as re-validated, or <c>null</c> when the
     /// consent decision carried none. A re-validation that returns nothing leaves the granted set
-    /// standing, so <c>null</c> never means "the validators emptied it".</returns>
+    /// standing, so <c>null</c> never means "the validators emptied it". Answered with <c>null</c>, the
+    /// server issues the granted entries, or the requested ones when the consent decision carried no list.</returns>
     /// <remarks>
     /// What this bounds is TYPES and shapes, and deliberately not cardinality: a per-type validator
     /// answering with several entries of a type the user did grant is accepted, because RFC 9396 offers

@@ -1931,6 +1931,44 @@ public partial class AuthorizationRequestProcessorTests
     }
 
     /// <summary>
+    /// A consent provider that gives no list and empties the requested entries in place grants none of them.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_ProviderEmptiesTheRequestInPlace_IssuesNoDetails()
+    {
+        var request = CreateRequest(authorizationDetails: new JsonArray(
+            new JsonObject { ["type"] = "payment_initiation" }));
+        var session = CreateAuthSession();
+        var consents = CreateConsents();
+        var capture = SetupSuccessfulAuthCodeFlow(request, session, consents);
+        _consentsProvider
+            .Setup(p => p.GetUserConsentsAsync(request, session))
+            .Callback(() => request.AuthorizationDetails!.Clear())
+            .ReturnsAsync(consents);
+
+        await _processor.ProcessAsync(request);
+
+        Assert.NotNull(capture.Grant);
+        Assert.Null(capture.Grant.Context.AuthorizationDetails);
+    }
+
+    /// <summary>
+    /// A member an entry repeats inside a nested object, which JSON allows, is issued as the client sent it.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_RequestedEntryRepeatsANestedMember_IsIssuedAsSent()
+    {
+        const string wire = """[{"type":"payment_initiation","extra":{"key":1,"key":2}}]""";
+        var request = CreateRequest(authorizationDetails: JsonNode.Parse(wire)!.AsArray());
+        var capture = SetupSuccessfulAuthCodeFlow(request, CreateAuthSession(), CreateConsents());
+
+        await _processor.ProcessAsync(request);
+
+        Assert.NotNull(capture.Grant);
+        Assert.Equal(wire, capture.Grant.Context.AuthorizationDetails!.ToJsonString());
+    }
+
+    /// <summary>
     /// What such a provider left behind is held to the request as it arrived, so widening it is refused.
     /// </summary>
     [Fact]
@@ -2045,5 +2083,11 @@ public partial class AuthorizationRequestProcessorTests
         Assert.NotNull(capture.Grant);
         // Defensive DeepClone at the boundary (C2): value-equality, not reference.
         Assert.Equal(requestedAd.ToJsonString(), capture.Grant.Context.AuthorizationDetails!.ToJsonString());
+
+        // A validator may refuse or cap what it is asked about twice, so entries nobody edited are not asked about
+        _authorizationDetailsPolicy.Verify(
+            p => p.ApplyGrantedAsync(
+                It.IsAny<JsonArray?>(), It.IsAny<JsonArray?>(), It.IsAny<ClientInfo>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

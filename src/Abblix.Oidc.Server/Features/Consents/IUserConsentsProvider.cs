@@ -23,7 +23,8 @@ namespace Abblix.Oidc.Server.Features.Consents;
 /// amount no higher, the same account - only the type's <c>IAuthorizationDetailValidator</c> can tell, and the
 /// server asks it with the requested entries in hand; a type registered without that comparison applies only
 /// the rules it applies to a request, so a provider that copies a consent form's answer back must compare it
-/// itself or register a validator that does.
+/// itself or register a validator that does. A provider that gives no <c>authorization_details</c> list grants
+/// the requested entries as it leaves them, and entries it edited in place are held to the request the same way.
 /// </remarks>
 public interface IUserConsentsProvider
 {

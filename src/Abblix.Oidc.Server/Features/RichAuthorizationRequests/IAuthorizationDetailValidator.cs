@@ -139,7 +139,7 @@ public interface IAuthorizationDetailValidator
     /// as the end user was shown them.</param>
     /// <param name="client">The client the grant is being issued to.</param>
     /// <param name="token">Cancellation token.</param>
-    /// <returns>The validated (and possibly normalised) detail on success, or an
+    /// <returns>The validated (and possibly normalized) detail on success, or an
     /// <see cref="OidcError"/> describing why the granted entry is refused, most likely for being wider than
     /// the requested ones.</returns>
     Task<Result<AuthorizationDetail, OidcError>> ValidateGrantedAsync(

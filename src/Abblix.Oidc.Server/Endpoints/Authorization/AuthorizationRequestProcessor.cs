@@ -125,14 +125,8 @@ public class AuthorizationRequestProcessor(
 				model.RedirectUri);
 		}
 
-		// RFC 9396 section 7.1: "The authorization details attached to the access token MAY differ from what
-		// the client requests", the user authorizing less than was asked being the named case. Section 7 is what
-		// obliges the server to tell the client what it actually got.
-		//   Granted.AuthorizationDetails == null    -> legacy provider, no AD opinion; pass through what the
-		//                                              validator pipeline produced (backward compat with PR #135).
-		//   Granted.AuthorizationDetails is { Count: 0 } AND the request carried AD entries
-		//                                           -> user denied every entry; fail with access_denied.
-		//   Granted.AuthorizationDetails is non-empty -> explicit consent (possibly narrowed); emit as-is.
+		// RFC 9396 section 7.1 allows granting less: a null grant list leaves the request as the provider left it, and
+		// an empty one with entries requested is access_denied.
 		if (userConsents.Granted.AuthorizationDetails is { Count: 0 }
 			&& requestedDetails is { Count: > 0 })
 		{

@@ -348,9 +348,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => CompleteAsync(host, authRequestId, DetailWithoutAmount));
 
-        var delivered = Assert.Single(deliveries.Received);
-        Assert.Equal("transaction_failed", delivered.Payload["error"]!.GetValue<string>());
-        Assert.False(delivered.Payload.ContainsKey("access_token"));
+        AssertRefused(Assert.Single(deliveries.Received).Payload, authRequestId, ErrorCodes.TransactionFailed);
     }
 
     /// <summary>

@@ -42,9 +42,10 @@ internal sealed class AuthorizationContextBuilder(IConsentConstraintEnforcer con
         ScopeDefinition[] grantedScopes = [..userConsents.Granted.Scopes];
         ResourceDefinition[] grantedResources = [..userConsents.Granted.Resources];
 
-        // A provider that gives no list may have edited the requested entries in place, and those are what it grants
+        // A provider that gives no list may have edited the requested entries in place, and those are what it grants.
+        // Compared as text: DeepEquals throws on a member repeated inside a nested object.
         var granted = userConsents.Granted.AuthorizationDetails is null &&
-                      !JsonNode.DeepEquals(request.AuthorizationDetails, requestedDetails)
+                      request.AuthorizationDetails?.ToJsonString() != requestedDetails?.ToJsonString()
             ? userConsents.Granted with { AuthorizationDetails = request.AuthorizationDetails }
             : userConsents.Granted;
 
@@ -64,7 +65,7 @@ internal sealed class AuthorizationContextBuilder(IConsentConstraintEnforcer con
         }
 
         // The request passes through only when the provider gave no list, so a backstop cannot restore a narrowed
-        // request. Cloned: a JsonNode given two parents throws on serialisation.
+        // request. Cloned: a JsonNode given two parents throws on serialization.
         var sourceAd = enforcedAuthorizationDetails ?? granted.AuthorizationDetails ?? request.AuthorizationDetails;
         var emittedAuthorizationDetails = sourceAd is { Count: > 0 }
             ? (JsonArray?)sourceAd.DeepClone()
