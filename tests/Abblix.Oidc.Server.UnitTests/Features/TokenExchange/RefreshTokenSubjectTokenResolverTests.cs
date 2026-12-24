@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.TokenExchange;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Microsoft.Extensions.Time.Testing;
@@ -141,6 +142,31 @@ public class RefreshTokenSubjectTokenResolverTests
         Assert.Equal(signedInAt, ctx.AuthenticationTime);
         Assert.Equal("urn:example:acr", ctx.AuthContextClassRef);
         Assert.Equal(["pwd", "otp"], ctx.AuthenticationMethodReferences!);
+    }
+
+    // The refresh grant refuses such a token, so exchanging it must not be the way around
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARefreshTokenOfARevokedSession_IsRefused(bool revoked)
+    {
+        var session = new AuthSession("user-9", "session-1", _timeProvider.GetUtcNow(), "self");
+        var jwt = NewRefreshJwt();
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
+            .ReturnsAsync(jwt);
+        _refreshTokenService
+            .Setup(s => s.AuthorizeByRefreshTokenAsync(jwt, It.IsAny<ClientInfo>()))
+            .ReturnsAsync(new AuthorizedGrant(session, new AuthorizationContext(OriginalClientId, ["openid"], null)));
+        var cutoffs = new Mock<IRevocationCutoffChecker>(MockBehavior.Strict);
+        cutoffs.Setup(c => c.IsSessionRefusedAsync(session)).ReturnsAsync(revoked);
+        var resolver = new RefreshTokenSubjectTokenResolver(
+            _jwtValidator.Object, _refreshTokenService.Object, _clientInfoProvider.Object, cutoffs.Object);
+
+        var result = await resolver.ResolveAsync(TokenWire, CancellationToken.None);
+
+        Assert.Equal(revoked, result.TryGetFailure(out var error));
+        Assert.Equal(revoked ? ErrorCodes.InvalidRequest : null, error?.Error);
     }
 
     [Theory]

@@ -12,6 +12,7 @@ using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Utils;
 
@@ -34,10 +35,13 @@ namespace Abblix.Oidc.Server.Features.TokenExchange;
 /// <param name="refreshTokenService">Resolves the JWT to the original authorised grant.</param>
 /// <param name="clientInfoProvider">Resolves the client the refresh token was issued to, whose sector opens a
 /// pairwise subject back to the real subject.</param>
+/// <param name="cutoffChecker">Asks whether a revocation refuses the session the refresh token continues, as the
+/// refresh grant asks. A resolver built without it leaves the question unasked.</param>
 public sealed class RefreshTokenSubjectTokenResolver(
     IAuthServiceJwtValidator jwtValidator,
     IRefreshTokenService refreshTokenService,
-    IClientInfoProvider clientInfoProvider) : ISubjectTokenResolver
+    IClientInfoProvider clientInfoProvider,
+    IRevocationCutoffChecker? cutoffChecker = null) : ISubjectTokenResolver
 {
     private readonly IAuthServiceJwtReader _jwtReader = WholeTokenReader.Of(jwtValidator);
 
@@ -100,6 +104,15 @@ public sealed class RefreshTokenSubjectTokenResolver(
             return new OidcError(
                 ErrorCodes.InvalidRequest,
                 "The token does not refer to a known grant.");
+        }
+
+        // The refresh grant's own question: the validation judged only the issue time, while a revocation between
+        // sign-in and family start refuses the session by authentication time.
+        if (cutoffChecker is not null && await cutoffChecker.IsSessionRefusedAsync(grant.AuthSession))
+        {
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                "The session the token was issued in has been revoked.");
         }
 
         // DeepClone detaches AuthorizationDetails / Actor from the recovered grant's storage

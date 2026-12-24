@@ -363,6 +363,53 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
             "the exchanged token should be inactive once its subject token's session is revoked");
     }
 
+    // The cutoff falls between the sign-in and the refresh token's issue, so only the session's authentication time,
+    // not the token's issue time, is before it.
+    [Fact]
+    public async Task A_refresh_token_of_a_revoked_session_is_refused_for_exchange_as_at_the_refresh_grant()
+    {
+        // No clock tolerance, so a cutoff a second after the sign-in is after it at once
+        await using var host = Factory.WithSessionLogout(options => options.RevocationCutoffSkew = TimeSpan.Zero);
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var first = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var signedInAt = DateTimeOffset.FromUnixTimeSeconds(
+            DecodeJwtPayload(first[ResponseParameters.IdToken]!.GetValue<string>())[IanaClaimTypes.AuthTime]!
+                .GetValue<long>());
+
+        // A second family from the same session, begun well after the sign-in
+        await Task.Delay(TimeSpan.FromSeconds(2.5), TestContext.Current.CancellationToken);
+        var second = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var refreshToken = second[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
+
+        var beforeRevocation = await ExchangeRefreshTokenAsync(client, discovery, refreshToken);
+        Assert.True(
+            beforeRevocation.IsSuccessStatusCode,
+            $"the refresh token should be exchanged before the revocation, got {(int)beforeRevocation.StatusCode}");
+
+        await RevokerOf(host).RevokeSessionAsync(
+            SessionOf(first), signedInAt.AddSeconds(1), TestContext.Current.CancellationToken);
+
+        await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, refreshToken));
+
+        var afterRevocation = await ExchangeRefreshTokenAsync(client, discovery, refreshToken);
+        var body = await ReadJsonAsync(afterRevocation);
+        Assert.Equal(HttpStatusCode.BadRequest, afterRevocation.StatusCode);
+        Assert.Equal(ErrorCodes.InvalidRequest, body[ResponseParameters.Error]!.GetValue<string>());
+    }
+
+    private static Task<HttpResponseMessage> ExchangeRefreshTokenAsync(
+        HttpClient client, DiscoveryDocument discovery, string refreshToken)
+        => FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = GrantTypes.TokenExchange,
+            [TokenRequest.Parameters.SubjectToken] = refreshToken,
+            [TokenRequest.Parameters.SubjectTokenType] = TokenExchangeTokenTypes.RefreshToken,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
+
     /// <summary>
     /// Takes an authorization code from the session this client already holds, and the verifier that
     /// redeems it.
