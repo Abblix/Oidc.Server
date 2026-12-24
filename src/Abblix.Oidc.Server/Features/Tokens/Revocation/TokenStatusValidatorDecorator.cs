@@ -22,9 +22,7 @@ namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 /// after the inner validator has accepted it.
 /// </summary>
 /// <remarks>
-/// The two halves come from different stores and answer different questions, which is why the cutoff lives
-/// behind <see cref="IRevocationCutoffChecker"/> rather than here: this type asks what is recorded about one
-/// token, and that one asks what is recorded about the principal behind it.
+/// What refuses a token is <see cref="TokenStatusCheck"/>'s to decide.
 /// </remarks>
 /// <param name="tokenRegistry">The token registry used to check token status.</param>
 /// <param name="cutoffChecker">Decides whether a revocation cutoff reaches this token.</param>
@@ -41,6 +39,11 @@ public class TokenStatusValidatorDecorator(
 	IClientInfoProvider? clientInfoProvider,
 	IIssuerProvider? issuerProvider) : IJsonWebTokenValidator
 {
+	/// <summary>
+	/// What this validator asks of the records, for a caller that asks it at a moment of its own.
+	/// </summary>
+	internal TokenStatusCheck StatusCheck { get; } = new(tokenRegistry, cutoffChecker, clientInfoProvider, issuerProvider);
+
 	/// <summary>
 	/// Creates a validator that revokes the grant of a replayed refresh token until that token expires.
 	/// </summary>
@@ -90,75 +93,17 @@ public class TokenStatusValidatorDecorator(
 	{
 		var result = await innerValidator.ValidateAsync(jwt, parameters);
 
-		if (!result.TryGetSuccess(out var token))
-			return result;
+		// Reading the records of a superseded token revokes its grant, and the inner validator, a host's own included,
+		// need not know TokenTypes, so the type is judged first
+		if (parameters.TokenTypes is { } tokenTypes)
+			result = result.Bind(validated => JwtTypeValidator.Validate(validated, tokenTypes));
 
-		if (parameters is ReaderValidationParameters { Refuse: { } refuse } && refuse(token) is { } refusal)
-			return refusal;
-
-		// Checked before the per-token arms below, and outside them: a cutoff is a fact about the principal
-		// rather than about one token, so it must also refuse a token that carries no identifier of its
-		// own. Those arms are all guarded by jti, which RFC 7519 Section 4.1.7 makes OPTIONAL. Access
-		// tokens do carry one - RFC 9068 Section 2.2 makes it REQUIRED for the at+jwt profile they use -
-		// so the tokens this placement actually protects are the rest of what this server mints.
-		//
-		// Only where the caller validates lifetime, which is the same discriminator and not a coincidence: a
-		// cutoff says a token is too old to act on, so a caller that has switched lifetime off is saying it
-		// reads this token as a reference to something past rather than as authority. The logout endpoint is
-		// exactly that - an id_token_hint names the session that just ended, and refusing it because that
-		// session was revoked would break the second logout of a session the first one revoked.
-		if (parameters.Options.HasFlag(ValidationOptions.ValidateLifetime)
-			&& await cutoffChecker.CheckAsync(token.Payload) is { } cutoffError)
-			return cutoffError;
-
-		if (token.Payload.JwtId is { } jwtId)
+		if (!result.TryGetSuccess(out var token) ||
+		    parameters is ReaderValidationParameters { RecordsReadBy: { } reader } && reader.ReadsTheRecordsOf(StatusCheck))
 		{
-			// A revoked grant outlives any single token: once one member's replay revokes it, every token carrying
-			// its id, the currently active one included, is refused on its next use (RFC 9700, section 4.14.2)
-			var grantId = token.Payload.GrantId;
-
-			if (grantId is not null && await tokenRegistry.GetStatusAsync(grantId) == JsonWebTokenStatus.Revoked)
-				return new JwtValidationError(JwtError.TokenRevoked, "Refresh token family was revoked");
-
-			switch (await tokenRegistry.GetStatusAsync(jwtId))
-			{
-				case JsonWebTokenStatus.Used:
-					// Replay of a superseded (rotated) token. We cannot tell an attacker from a lagging client,
-					// so revoke the whole grant family; the active token dies with it on its next use.
-					if (IssuedHere(token, parameters))
-						await tokenRegistry.RevokeGrantAsync(token.Payload, await TokenClientAsync(token.Payload));
-
-					return new JwtValidationError(JwtError.TokenAlreadyUsed, "Token was already used");
-
-				case JsonWebTokenStatus.Revoked:
-					return new JwtValidationError(JwtError.TokenRevoked, "Token was revoked");
-
-				case JsonWebTokenStatus.Unknown:
-					// Nothing is recorded about this token, which is what an ordinary one looks like: the
-					// registry holds an entry only once a token has been rotated or revoked. Spelled out
-					// rather than left to fall through, because acceptance is the outcome here and a status
-					// added later must not inherit it silently. TokenStatusCoverageTests walks the enum and
-					// fails when one does.
-					break;
-			}
+			return result;
 		}
 
-		return result;
+		return await StatusCheck.CheckAsync(token, parameters.Options);
 	}
-
-	/// <summary>
-	/// Whether this server issued the token: its issuer is this server, and the caller had that claim validated.
-	/// </summary>
-	private bool IssuedHere(JsonWebToken token, ValidationParameters parameters)
-		=> issuerProvider is null ||
-		   parameters.Options.HasFlag(ValidationOptions.ValidateIssuer) &&
-		   token.Payload.Issuer == issuerProvider.GetIssuer();
-
-	/// <summary>
-	/// The client the token was issued to, or null where it names none or none is found.
-	/// </summary>
-	private async Task<ClientInfo?> TokenClientAsync(JsonWebTokenPayload payload)
-		=> clientInfoProvider is not null && payload is { GrantId: not null, ClientId: { } clientId }
-			? await clientInfoProvider.TryFindClientAsync(clientId)
-			: null;
 }

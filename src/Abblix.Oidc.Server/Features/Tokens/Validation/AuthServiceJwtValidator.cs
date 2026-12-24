@@ -10,6 +10,7 @@ using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Licensing;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Features.Tokens.Validation;
@@ -23,11 +24,33 @@ namespace Abblix.Oidc.Server.Features.Tokens.Validation;
 /// only audience these tokens may name.</param>
 /// <param name="serviceKeysProvider">The provider used to retrieve the cryptographic keys for signing and
 /// decrypting tokens.</param>
+/// <param name="statusCheck">Refuses a token revoked, rotated or cut off, where the core validator is not itself the
+/// <see cref="TokenStatusValidatorDecorator"/> that does; with neither, whatever the core validator checks of that is
+/// part of finding the token authentic.</param>
 public class AuthServiceJwtValidator(
 	IJsonWebTokenValidator validator,
 	IIssuerProvider issuerProvider,
-	IAuthServiceKeysProvider serviceKeysProvider) : IAuthServiceJwtValidator
+	IAuthServiceKeysProvider serviceKeysProvider,
+	TokenStatusCheck? statusCheck) : IAuthServiceJwtValidator, IAuthServiceJwtReader
 {
+	private readonly TokenStatusCheck? _statusCheck =
+		validator is TokenStatusValidatorDecorator decorator ? decorator.StatusCheck : statusCheck;
+
+	/// <summary>
+	/// Creates a validator that leaves what is recorded about a token to the core validator.
+	/// </summary>
+	/// <param name="validator">The service used to perform the core JWT validation.</param>
+	/// <param name="issuerProvider">The provider used to resolve the expected issuer of the JWT, which is also the
+	/// only audience these tokens may name.</param>
+	/// <param name="serviceKeysProvider">The provider used to retrieve the cryptographic keys for signing and
+	/// decrypting tokens.</param>
+	public AuthServiceJwtValidator(
+		IJsonWebTokenValidator validator,
+		IIssuerProvider issuerProvider,
+		IAuthServiceKeysProvider serviceKeysProvider)
+		: this(validator, issuerProvider, serviceKeysProvider, statusCheck: null)
+	{
+	}
 
 	/// <summary>
 	/// Asynchronously validates a JWT, checking its authenticity, issuer, audience, and cryptographic signatures.
@@ -38,11 +61,15 @@ public class AuthServiceJwtValidator(
 	/// A task representing the asynchronous validation operation, which yields a Result containing either a validated JsonWebToken or a JwtValidationError.
 	/// </returns>
 	public Task<Result<JsonWebToken, JwtValidationError>> ValidateAsync(string jwt, ValidationOptions options = ValidationOptions.Default)
-		=> ReadAsync(jwt, options, refuse: null);
+		=> ValidateAsync(jwt, tokenTypes: null, options, recordsReadBy: null);
 
 	/// <summary>
-	/// Validates a JWT, refusing one of a type the caller does not accept before anything recorded about it is read.
+	/// Validates a JWT, refusing one of a type the caller does not accept.
 	/// </summary>
+	/// <remarks>
+	/// In a class derived from this one the token is validated by the member taking no types, as the class may have
+	/// replaced it, so that member must not call this one.
+	/// </remarks>
 	/// <param name="jwt">The JWT string to validate.</param>
 	/// <param name="tokenTypes">The token types the caller accepts.</param>
 	/// <param name="options">Validation options to apply. Defaults to <see cref="ValidationOptions.Default"/>.</param>
@@ -55,44 +82,54 @@ public class AuthServiceJwtValidator(
 		// A derived class may have put its own ValidateAsync behind the interface, and a host's core validator need
 		// not know TokenTypes, so the type is judged here as well
 		var result = GetType() == typeof(AuthServiceJwtValidator)
-			? await ReadAsync(jwt, options, refuse: null, tokenTypes)
+			? await ValidateAsync(jwt, tokenTypes, options, recordsReadBy: null)
 			: await ((IAuthServiceJwtValidator)this).ValidateAsync(jwt, options);
 
 		return result.Bind(token => JwtTypeValidator.Validate(token, tokenTypes));
 	}
 
-	/// <summary>
-	/// Validates a JWT for a reader that takes only some of the tokens this server issued.
-	/// </summary>
-	/// <param name="jwt">The JWT string to validate.</param>
-	/// <param name="options">Validation options to apply.</param>
-	/// <param name="refuse">The reason the reader does not take a token, or null when it does.</param>
-	/// <param name="tokenTypes">The token types the reader accepts, or null when it judges them itself.</param>
-	internal Task<Result<JsonWebToken, JwtValidationError>> ReadAsync(
+	/// <inheritdoc/>
+	public async Task<Result<JsonWebToken, JwtValidationError>> ReadAuthenticAsync(
 		string jwt,
-		ValidationOptions options,
-		Func<JsonWebToken, JwtValidationError?>? refuse,
-		TokenTypePolicy? tokenTypes = null)
+		TokenTypePolicy tokenTypes,
+		ValidationOptions options)
 	{
-		return validator.ValidateAsync(
-			jwt,
-			new ReaderValidationParameters
-			{
-				Options = options,
-				Refuse = refuse,
-				TokenTypes = tokenTypes,
-				ValidateIssuer = ValidateIssuerAsync,
-				ValidateAudience = ValidateAudienceAsync,
-				ResolveIssuerSigningKeys = _ => serviceKeysProvider.GetSigningKeys(),
-				ResolveTokenDecryptionKeys = _ => serviceKeysProvider.GetEncryptionKeys(true),
-
-				// No profile tolerance here, and the absence is a decision. These are tokens this
-				// server issued and reads back, so the freshness a profile bounds is not the
-				// question: a tolerance tight enough for a third party would turn one node running
-				// ahead of another into a refusal of this server's own refresh token, which is an
-				// operational hazard rather than the requirement.
-			});
+		var result = await ValidateAsync(jwt, tokenTypes, options, _statusCheck);
+		return result.Bind(token => JwtTypeValidator.Validate(token, tokenTypes));
 	}
+
+	/// <inheritdoc/>
+	public Task<Result<JsonWebToken, JwtValidationError>> ReadRecordsAsync(
+		JsonWebToken token,
+		ValidationOptions options)
+		=> _statusCheck is null
+			? Task.FromResult<Result<JsonWebToken, JwtValidationError>>(token)
+			: _statusCheck.CheckAsync(token, options);
+
+	/// <summary>
+	/// Validates a token this server issued through the core validator.
+	/// </summary>
+	private Task<Result<JsonWebToken, JwtValidationError>> ValidateAsync(
+		string jwt,
+		TokenTypePolicy? tokenTypes,
+		ValidationOptions options,
+		TokenStatusCheck? recordsReadBy)
+		=> validator.ValidateAsync(jwt, new ReaderValidationParameters
+		{
+			RecordsReadBy = recordsReadBy,
+			Options = options,
+			TokenTypes = tokenTypes,
+			ValidateIssuer = ValidateIssuerAsync,
+			ValidateAudience = ValidateAudienceAsync,
+			ResolveIssuerSigningKeys = _ => serviceKeysProvider.GetSigningKeys(),
+			ResolveTokenDecryptionKeys = _ => serviceKeysProvider.GetEncryptionKeys(true),
+
+			// No profile tolerance here, and the absence is a decision. These are tokens this
+			// server issued and reads back, so the freshness a profile bounds is not the
+			// question: a tolerance tight enough for a third party would turn one node running
+			// ahead of another into a refusal of this server's own refresh token, which is an
+			// operational hazard rather than the requirement.
+		});
 
 	/// <summary>
 	/// Validates the issuer of the JWT against the expected issuer.

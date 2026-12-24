@@ -177,11 +177,4 @@ public static class JwtTypes
 	/// </returns>
 	public static bool IsPermitted(string? tokenType, params string[] permittedTypes)
 		=> JsonWebTokenTypes.IsPermitted(tokenType, Known, permittedTypes);
-
-	/// <summary>
-	/// The reason a validated token is not one the introspection and revocation endpoints take, or null when it is.
-	/// </summary>
-	/// <param name="token">The token that passed validation.</param>
-	internal static JwtValidationError? RefuseIntrospectionOf(JsonWebToken token)
-		=> JwtTypeValidator.Validate(token, IntrospectableTokens).TryGetFailure(out var refusal) ? refusal : null;
 }

@@ -27,4 +27,13 @@ public static class HostJwtValidator
             .CallBase();
         return validator;
     }
+
+    /// <summary>
+    /// A validator whose class reads a token in two halves, <paramref name="reader"/> standing for them.
+    /// </summary>
+    public static IAuthServiceJwtValidator Reading(out Mock<IAuthServiceJwtReader> reader)
+    {
+        reader = new Mock<IAuthServiceJwtReader>(MockBehavior.Strict);
+        return reader.As<IAuthServiceJwtValidator>().Object;
+    }
 }

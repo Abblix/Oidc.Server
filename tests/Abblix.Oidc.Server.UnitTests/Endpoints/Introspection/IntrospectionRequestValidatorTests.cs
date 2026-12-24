@@ -18,6 +18,7 @@ using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
 
@@ -38,7 +39,7 @@ public class IntrospectionRequestValidatorTests
     {
         _logger = new Mock<ILogger<IntrospectionRequestValidator>>();
         _clientAuthenticator = new Mock<IClientAuthenticator>(MockBehavior.Strict);
-        _jwtValidator = new Mock<IAuthServiceJwtValidator>(MockBehavior.Strict);
+        _jwtValidator = HostJwtValidator.Create();
         _validator = new IntrospectionRequestValidator(
             _logger.Object,
             _clientAuthenticator.Object,
@@ -423,6 +424,8 @@ public class IntrospectionRequestValidatorTests
         Assert.Equal(clientInfo.ClientId, validRequest.Token.Payload.ClientId);
     }
 
+    // Ownership is decided before the records are read: reading those of a superseded refresh token revokes
+    // its grant.
     [Theory]
     [InlineData(JsonWebTokenTypes.AccessToken, TestConstants.DefaultClientId, null, true)]
     [InlineData(JwtTypes.RefreshToken, TestConstants.DefaultClientId, null, true)]
@@ -434,7 +437,7 @@ public class IntrospectionRequestValidatorTests
     [InlineData(JwtTypes.RegistrationAccessToken, TestConstants.DefaultClientId, "different_client", false)]
     [InlineData(JwtTypes.InitialAccessToken, null, "registration-portal", false)]
     [InlineData(JwtTypes.InitialAccessToken, TestConstants.DefaultClientId, TestConstants.DefaultClientId, false)]
-    public async Task ValidateAsync_ReportsOnlyTheTokensOfTheClientAsking(
+    public async Task ValidateAsync_ReportsOnlyTheTokensOfTheClientAsking_DecidedBeforeTheRecords(
         string type, string? clientIdClaim, string? subject, bool owned)
     {
         var token = new JsonWebToken { Header = { Type = type } };
@@ -444,6 +447,32 @@ public class IntrospectionRequestValidatorTests
         _clientAuthenticator
             .Setup(a => a.TryAuthenticateClientAsync(It.IsAny<ClientRequest>()))
             .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId));
+        var jwtValidator = HostJwtValidator.Reading(out var reader);
+        reader
+            .Setup(v => v.ReadAuthenticAsync(It.IsAny<string>(), JwtTypes.IntrospectableTokens, It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(token);
+        reader
+            .Setup(v => v.ReadRecordsAsync(token, It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(token);
+        var validator = new IntrospectionRequestValidator(
+            NullLogger<IntrospectionRequestValidator>.Instance, _clientAuthenticator.Object, jwtValidator);
+
+        var result = await validator.ValidateAsync(CreateIntrospectionRequest(), CreateClientRequest());
+
+        Assert.True(result.TryGetSuccess(out var validRequest));
+        Assert.Equal(owned ? token : null, validRequest.Token);
+        reader.Verify(
+            v => v.ReadRecordsAsync(token, It.IsAny<ValidationOptions>()), owned ? Times.Once() : Times.Never());
+    }
+
+    // RFC 7662 section 4: a protected resource may be told about a token that is not its own.
+    [Fact]
+    public async Task ValidateAsync_ReportsAnotherClientsToken_ToAClientAuthorizedToIntrospectIt()
+    {
+        var token = CreateValidJsonWebToken("different_client");
+        _clientAuthenticator
+            .Setup(a => a.TryAuthenticateClientAsync(It.IsAny<ClientRequest>()))
+            .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId) { AllowCrossClientIntrospection = true });
         _jwtValidator
             .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(token);
@@ -451,7 +480,7 @@ public class IntrospectionRequestValidatorTests
         var result = await _validator.ValidateAsync(CreateIntrospectionRequest(), CreateClientRequest());
 
         Assert.True(result.TryGetSuccess(out var validRequest));
-        Assert.Equal(owned ? token : null, validRequest.Token);
+        Assert.Same(token, validRequest.Token);
     }
 
     /// <summary>

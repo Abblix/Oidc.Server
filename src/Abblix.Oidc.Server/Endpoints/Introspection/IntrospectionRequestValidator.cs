@@ -31,12 +31,15 @@ namespace Abblix.Oidc.Server.Endpoints.Introspection;
 /// </remarks>
 /// <param name="logger">The logger for logging activities within the validator.</param>
 /// <param name="clientAuthenticator">The client request authenticator to authenticate the client.</param>
-/// <param name="jwtValidator">The JWT validator to validate the token.</param>
+/// <param name="jwtValidator">Reads the token: first that it is authentic, then, once the caller is found entitled
+/// to it, what is recorded about it.</param>
 public partial class IntrospectionRequestValidator(
 	ILogger<IntrospectionRequestValidator> logger,
 	IClientAuthenticator clientAuthenticator,
 	IAuthServiceJwtValidator jwtValidator) : IIntrospectionRequestValidator
 {
+	private readonly IAuthServiceJwtReader _jwtReader = WholeTokenReader.Of(jwtValidator);
+
 	/// <summary>
 	/// Validates the introspection request properties and authenticates a client that initiated the request.
 	/// </summary>
@@ -78,40 +81,35 @@ public partial class IntrospectionRequestValidator(
 		// notes that a piece of software acting as both "MAY reuse the same credentials", so a client
 		// identifier does not say which resource is asking. The same section closes the list with "it is up to
 		// the authorization server to determine which of these checks (and any other checks) apply".
-		var result = await jwtValidator.ValidateAsync(
+		var authentic = await _jwtReader.ReadAuthenticAsync(
 			introspectionRequest.Token,
-			ServiceTokenValidation.AnyAudience,
-			token => RefusalOf(token, clientInfo));
+			JwtTypes.IntrospectableTokens,
+			ServiceTokenValidation.AnyAudience);
 
-		return result.Match(
-			token => new ValidIntrospectionRequest(introspectionRequest, clientInfo, token),
-			error =>
-			{
-				if (!ReferenceEquals(error, IssuedToAnotherClient))
-					LogInvalidJwt(error);
+		if (!authentic.TryGetSuccess(out var token))
+			return Inactive(introspectionRequest, clientInfo, authentic.GetFailure());
 
-				return ValidIntrospectionRequest.InvalidToken(introspectionRequest, clientInfo);
-			});
+		// Without cross-client permission only the owner may introspect; decided before the records are read, as
+		// reading them revokes the grant of a superseded refresh token.
+		if (!clientInfo.AllowCrossClientIntrospection && !token.BelongsTo(clientInfo.ClientId))
+			return ValidIntrospectionRequest.InvalidToken(introspectionRequest, clientInfo);
+
+		var recorded = await _jwtReader.ReadRecordsAsync(token, ServiceTokenValidation.AnyAudience);
+		if (!recorded.TryGetSuccess(out var valid))
+			return Inactive(introspectionRequest, clientInfo, recorded.GetFailure());
+
+		return new ValidIntrospectionRequest(introspectionRequest, clientInfo, valid);
 	}
 
-	private static readonly JwtValidationError IssuedToAnotherClient = new(
-		JwtError.InvalidToken, "The token was issued to another client");
-
 	/// <summary>
-	/// The reason <paramref name="clientInfo"/> is told nothing about <paramref name="token"/>, if any.
+	/// The answer to a request naming a token that was not read, which RFC 7662 Section 2.2 reports as inactive.
 	/// </summary>
-	private static JwtValidationError? RefusalOf(JsonWebToken token, ClientInfo clientInfo)
+	private ValidIntrospectionRequest Inactive(
+		IntrospectionRequest introspectionRequest,
+		ClientInfo clientInfo,
+		JwtValidationError error)
 	{
-		if (JwtTypes.RefuseIntrospectionOf(token) is { } refusal)
-			return refusal;
-
-		// The token was issued to another client and this caller is not authorized to act as a
-		// protected resource. RFC 7662 Section 4 asks for exactly that authorization - "SHOULD
-		// require protected resources to be specifically authorized to call the introspection
-		// endpoint" - and says nothing about who the token belongs to, so ownership is what stands
-		// in for the permission on a client that was never granted it.
-		return !clientInfo.AllowCrossClientIntrospection && !token.BelongsTo(clientInfo.ClientId)
-			? IssuedToAnotherClient
-			: null;
+		LogInvalidJwt(error);
+		return ValidIntrospectionRequest.InvalidToken(introspectionRequest, clientInfo);
 	}
 }

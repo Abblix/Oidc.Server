@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.TokenExchange;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Microsoft.Extensions.Time.Testing;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Moq;
 using Xunit;
 
@@ -35,7 +36,7 @@ public class JwtSubjectTokenResolverTests
     private const ValidationOptions SubjectTokenValidation =
         (ValidationOptions.Default & ~ValidationOptions.RequireValidAudience) | ValidationOptions.RequireExpirationTime;
 
-    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = new(MockBehavior.Strict);
+    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = HostJwtValidator.Create();
     private readonly Mock<IClientInfoProvider> _clientInfoProvider = new(MockBehavior.Strict);
     private readonly FakeTimeProvider _timeProvider = new();
     private readonly JwtSubjectTokenResolver _resolver;
@@ -204,17 +205,17 @@ public class JwtSubjectTokenResolverTests
     }
 
     /// <summary>
-    /// The resolver reads access tokens, ID tokens and other JWTs, and reports an untyped one as the generic JWT.
+    /// The resolver reads access tokens and ID tokens, and reports an untyped one as the generic JWT.
     /// </summary>
     [Theory]
     [InlineData(null, JsonWebTokenTypes.Jwt)]
     [InlineData(JsonWebTokenTypes.Jwt, JsonWebTokenTypes.Jwt)]
     [InlineData(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.AccessToken)]
-    [InlineData("custom+jwt", "custom+jwt")]
+    [InlineData("custom+jwt", null)]
     [InlineData(JwtTypes.RefreshToken, null)]
     [InlineData(JwtTypes.RegistrationAccessToken, null)]
     [InlineData(JwtTypes.InitialAccessToken, null)]
-    [InlineData("id_token+jwt", "id_token+jwt")]
+    [InlineData("id_token+jwt", null)]
     [InlineData("refresh+jwt", null)]
     [InlineData("registration+jwt", null)]
     [InlineData("initial_access+jwt", null)]

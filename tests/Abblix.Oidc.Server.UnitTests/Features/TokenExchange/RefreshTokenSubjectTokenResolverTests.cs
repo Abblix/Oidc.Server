@@ -19,6 +19,7 @@ using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Microsoft.Extensions.Time.Testing;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Moq;
 using Xunit;
 
@@ -33,7 +34,7 @@ public class RefreshTokenSubjectTokenResolverTests
     private const string TokenWire = "refresh.jwt.signature";
     private const string OriginalClientId = "client-1";
 
-    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = new(MockBehavior.Strict);
+    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = HostJwtValidator.Create();
     private readonly Mock<IRefreshTokenService> _refreshTokenService = new(MockBehavior.Strict);
     private readonly Mock<IClientInfoProvider> _clientInfoProvider = new(MockBehavior.Strict);
     private readonly FakeTimeProvider _timeProvider = new();
@@ -49,6 +50,47 @@ public class RefreshTokenSubjectTokenResolverTests
 
         _resolver = new RefreshTokenSubjectTokenResolver(
             _jwtValidator.Object, _refreshTokenService.Object, _clientInfoProvider.Object);
+    }
+
+    // Reading the records of a superseded token revokes its owner's grant
+    [Fact]
+    public async Task AnotherClientsRefreshToken_IsRefusedBeforeItsRecordsAreRead()
+    {
+        var resolver = CreateReadingResolver(NewRefreshJwt(), out var reader);
+
+        var result = await resolver.ResolveAsync(TokenWire, new ClientInfo("requester"), CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        reader.Verify(
+            v => v.ReadRecordsAsync(It.IsAny<JsonWebToken>(), It.IsAny<ValidationOptions>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ARefreshTokenItsRecordsRefuse_IsAnInvalidSubjectToken()
+    {
+        var jwt = NewRefreshJwt();
+        var resolver = CreateReadingResolver(jwt, out var reader);
+        reader
+            .Setup(v => v.ReadRecordsAsync(jwt, ServiceTokenValidation.AnyAudience))
+            .ReturnsAsync(new JwtValidationError(JwtError.TokenAlreadyUsed, "Token was already used"));
+
+        var result = await resolver.ResolveAsync(TokenWire, new ClientInfo(OriginalClientId), CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+    }
+
+    private RefreshTokenSubjectTokenResolver CreateReadingResolver(
+        JsonWebToken jwt, out Mock<IAuthServiceJwtReader> reader)
+    {
+        var jwtValidator = HostJwtValidator.Reading(out reader);
+        reader
+            .Setup(v => v.ReadAuthenticAsync(
+                TokenWire, It.IsAny<TokenTypePolicy>(), ServiceTokenValidation.AnyAudience))
+            .ReturnsAsync(jwt);
+        return new RefreshTokenSubjectTokenResolver(
+            jwtValidator, _refreshTokenService.Object, _clientInfoProvider.Object);
     }
 
     [Fact]
@@ -159,7 +201,6 @@ public class RefreshTokenSubjectTokenResolverTests
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
-        Assert.Contains("typ", error.ErrorDescription);
     }
 
     [Fact]

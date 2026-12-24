@@ -29,7 +29,8 @@ namespace Abblix.Oidc.Server.Features.TokenExchange;
 /// The grant is rebuilt from the token's own claims. A token already spent or revoked is refused here exactly as in
 /// the refresh_token grant.
 /// </remarks>
-/// <param name="jwtValidator">Validates the refresh-token JWT's signature and lifetime.</param>
+/// <param name="jwtValidator">Reads the refresh token: first that it is authentic, then, once the requesting client
+/// is found entitled to present it, what is recorded about it.</param>
 /// <param name="refreshTokenService">Resolves the JWT to the original authorised grant.</param>
 /// <param name="clientInfoProvider">Resolves the client the refresh token was issued to, whose sector opens a
 /// pairwise subject back to the real subject.</param>
@@ -38,6 +39,8 @@ public sealed class RefreshTokenSubjectTokenResolver(
     IRefreshTokenService refreshTokenService,
     IClientInfoProvider clientInfoProvider) : ISubjectTokenResolver
 {
+    private readonly IAuthServiceJwtReader _jwtReader = WholeTokenReader.Of(jwtValidator);
+
     /// <inheritdoc/>
     public Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
         string subjectToken,
@@ -55,18 +58,9 @@ public sealed class RefreshTokenSubjectTokenResolver(
         ClientInfo? presenter,
         CancellationToken cancellationToken)
     {
-        JwtValidationError? refusal = null;
-
-        // The audience holds the resources of the grant the token continues, so it need not name this server
-        var validation = await jwtValidator.ValidateAsync(
-            subjectToken, ServiceTokenValidation.AnyAudience, token => refusal = RefusalOf(token, presenter));
-
+        var validation = await ReadAsync(subjectToken, presenter);
         if (!validation.TryGetSuccess(out var jwt))
-        {
-            return new OidcError(
-                ErrorCodes.InvalidRequest,
-                refusal?.ErrorDescription ?? "The subject_token is invalid or has expired.");
-        }
+            return validation.GetFailure();
 
         // The refresh token was issued to its original client (not necessarily the requesting one); the real
         // subject is opened against that client's sector.
@@ -131,20 +125,33 @@ public sealed class RefreshTokenSubjectTokenResolver(
     }
 
     /// <summary>
-    /// The reason <paramref name="presenter"/> cannot exchange <paramref name="token"/>, if any.
+    /// <paramref name="subjectToken"/> as a refresh token this server issued and still honors, which
+    /// <paramref name="presenter"/> may present.
     /// </summary>
-    private static JwtValidationError? RefusalOf(JsonWebToken token, ClientInfo? presenter)
+    private async Task<Result<JsonWebToken, OidcError>> ReadAsync(string subjectToken, ClientInfo? presenter)
     {
-        if (token.Header.Type != JwtTypes.RefreshToken)
+        // The audience holds the resources of the grant the token continues, so it need not name this server
+        var authentic = await _jwtReader.ReadAuthenticAsync(
+            subjectToken, TokenTypePolicy.Exactly(JwtTypes.RefreshToken), ServiceTokenValidation.AnyAudience);
+        if (!authentic.TryGetSuccess(out var token))
+            return InvalidToken;
+
+        // The cross-client guard runs before the records are read, or reading would let another client revoke the grant
+        // of a superseded token.
+        if (presenter is { AllowCrossClientSubjectTokenExchange: false } && !token.BelongsTo(presenter.ClientId))
         {
-            return new JwtValidationError(
-                JwtError.InvalidTokenType,
-                $"subject_token has unexpected typ header '{token.Header.Type}' for token type refresh_token.");
+            return new OidcError(
+                ErrorCodes.InvalidRequest,
+                "subject_token was issued to a different client than the one presenting it.");
         }
 
-        return presenter is { AllowCrossClientSubjectTokenExchange: false } && !token.BelongsTo(presenter.ClientId)
-            ? new JwtValidationError(
-                JwtError.InvalidToken, "subject_token was issued to a different client than the one presenting it.")
-            : null;
+        var recorded = await _jwtReader.ReadRecordsAsync(token, ServiceTokenValidation.AnyAudience);
+        return recorded.TryGetSuccess(out var valid) ? valid : InvalidToken;
     }
+
+    /// <summary>
+    /// The answer to a token that is not a refresh token this server issued and still honors.
+    /// </summary>
+    private static OidcError InvalidToken
+        => new(ErrorCodes.InvalidRequest, "The subject_token is invalid or has expired.");
 }
