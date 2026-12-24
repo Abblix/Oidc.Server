@@ -44,7 +44,7 @@ public class JwtSubjectTokenResolverTests
     {
         // These tests cover public/plain subject tokens, whose client either is unnamed or is not pairwise, so the
         // resolver never opens 'sub'. Returning no client from the lookup drives that pass-through path (a converter
-        // with no pairwise settings would pass through anyway), keeping these tests decoupled from licensing.
+        // with no pairwise settings would pass through anyway).
         _clientInfoProvider
             .Setup(p => p.TryFindClientAsync(It.IsAny<string>()))
             .ReturnsAsync((ClientInfo?)null);

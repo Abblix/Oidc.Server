@@ -101,7 +101,7 @@ public partial class EndSessionRequestProcessor(
 		var tasks = new List<Task>();
 		foreach (var clientId in authSession.AffectedClientIds)
 		{
-			var clientInfo = await clientInfoProvider.TryFindClientAsync(clientId).WithLicenseCheck();
+			var clientInfo = await clientInfoProvider.TryFindClientAsync(clientId);
 			if (clientInfo == null)
 				continue;
 

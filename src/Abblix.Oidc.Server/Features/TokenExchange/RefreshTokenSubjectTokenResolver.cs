@@ -11,7 +11,6 @@ using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Utils;
@@ -72,7 +71,7 @@ public sealed class RefreshTokenSubjectTokenResolver(
         var originalClientId = jwt.Payload.ClientId;
         var originalClient = originalClientId is null
             ? null
-            : await clientInfoProvider.TryFindClientAsync(originalClientId).WithLicenseCheck();
+            : await clientInfoProvider.TryFindClientAsync(originalClientId);
         if (originalClient is null)
         {
             return new OidcError(ErrorCodes.InvalidRequest, "The subject_token's client is not known.");

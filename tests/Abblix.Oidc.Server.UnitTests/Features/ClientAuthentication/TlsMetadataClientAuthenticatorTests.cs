@@ -7,7 +7,9 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Formats.Asn1;
 using System.Net;
+using System.Text;
 using System.Threading.Tasks;
 using System.Security.Cryptography.X509Certificates;
 using Abblix.Oidc.Server.Common.Configuration;
@@ -534,41 +536,65 @@ public class TlsMetadataClientAuthenticatorTests
         Assert.Equal(client, result);
     }
 
-    /// <summary>
-    /// Verifies email matching is case-insensitive.
-    /// </summary>
-    [Fact]
-    public async Task TryAuthenticateClientAsync_WithEmailDifferentCase_ShouldReturnClient()
+    // RFC 5280 section 7.5
+    [Theory]
+    [InlineData("client@example.com", "client@EXAMPLE.COM", true)]
+    [InlineData("client@EXAMPLE.COM", "client@example.com", true)]
+    [InlineData("client@example.com", "CLIENT@example.com", false)]
+    [InlineData("client@example.com", "client@example.com.example", false)]
+    [InlineData("client@example.com", "client@example.co", false)]
+    [InlineData("\"a@b\"@example.com", "\"a@b\"@EXAMPLE.COM", true)]
+    [InlineData("\"a@b\"@example.com", "\"a@B\"@example.com", false)]
+    public async Task TryAuthenticateClientAsync_SanEmail_MatchesLocalPartExactlyAndHostIgnoringCase(
+        string registered, string presented, bool matches)
     {
-        // Arrange
-        var cert = CreateCertificateWithSan(
-            "CN=Test Client",
-            emails: ["CLIENT@EXAMPLE.COM"]);
+        var cert = CreateCertificateWithSan("CN=Test Client", emails: [presented]);
 
-        var request = new ClientRequest
+        Assert.Equal(matches, await AuthenticatesBySanEmailAsync(registered, cert));
+    }
+
+    [Fact]
+    public async Task TryAuthenticateClientAsync_SanEmail_PicksTheExactEntryAmongThoseDifferingInCase()
+    {
+        var cert = CreateCertificateWithSan("CN=Test Client", emails: ["CLIENT@example.com", "client@example.com"]);
+
+        Assert.True(await AuthenticatesBySanEmailAsync("client@example.com", cert));
+    }
+
+    [Theory]
+    [InlineData("client@b\u00FCcher.example", true)]
+    [InlineData("client@b\u00FCcher.EXAMPLE", true)]
+    [InlineData("client@B\u00DCCHER.example", false)]
+    public async Task TryAuthenticateClientAsync_SanEmail_FoldsCaseOfAsciiLettersOnly(string presented, bool matches)
+    {
+        // The SAN builder refuses an email outside ASCII, so these bytes are encoded by hand
+        var writer = new AsnWriter(AsnEncodingRules.DER);
+        using (writer.PushSequence())
         {
-            ClientId = "test-client",
-            ClientCertificate = cert,
-        };
+            writer.WriteOctetString(Encoding.UTF8.GetBytes(presented), new Asn1Tag(TagClass.ContextSpecific, 1));
+        }
 
+        var extension = new X509Extension("2.5.29.17", writer.Encode(), critical: false);
+        var cert = Authority.Issue("CN=Test Client", request => request.CertificateExtensions.Add(extension));
+
+        Assert.Equal(matches, await AuthenticatesBySanEmailAsync("client@b\u00FCcher.example", cert));
+    }
+
+    private async Task<bool> AuthenticatesBySanEmailAsync(string registered, X509Certificate2 cert)
+    {
         var client = new ClientInfo("test-client")
         {
             TokenEndpointAuthMethod = ClientAuthenticationMethods.TlsClientAuth,
-            TlsClientAuth = new TlsClientAuthOptions
-            {
-                SanEmails = ["client@example.com"],
-            },
+            TlsClientAuth = new TlsClientAuthOptions { SanEmails = [registered] },
         };
 
         _clientInfoProviderMock
             .Setup(x => x.TryFindClientAsync("test-client"))
             .ReturnsAsync(client);
 
-        // Act
-        var result = await _authenticator.TryAuthenticateClientAsync(request);
+        var request = new ClientRequest { ClientId = "test-client", ClientCertificate = cert };
 
-        // Assert
-        Assert.NotNull(result);
+        return await _authenticator.TryAuthenticateClientAsync(request) is not null;
     }
 
     /// <summary>
