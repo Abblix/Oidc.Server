@@ -99,9 +99,9 @@ public partial class DeviceAuthorizationStorage(
     public async Task RemoveAsync(string deviceCode)
     {
         // The secondary index is best-effort here for the same reason it is in TryRemoveAsync: it is not
-        // what the caller asked for. The token endpoint calls this from its expired and denied arms and
+        // what the caller asked for. The token endpoint calls this where it refuses a device code for good and
         // then returns a grant error, so a store that refuses this write would turn that error into a
-        // server fault - the client gets a 500 where it should be told the code expired or was denied.
+        // server fault.
         //
         // The two arms are NOT the same shape, and the difference is the order. There the claim has
         // already removed the request, so the index is all that is left; here the request is removed
@@ -125,8 +125,7 @@ public partial class DeviceAuthorizationStorage(
         // Not guarded, and the reason is not symmetry with the arm above. Removing the request is the
         // whole of what this method is for, so a store that refuses it has not done the thing asked;
         // reporting otherwise would leave a live record behind a call that looked like it worked. The
-        // caller does see a fault where it expected a grant error, which is the cost, and it is a cost
-        // over a record that is expired or denied rather than one carrying an approval.
+        // caller does see a fault where it expected a grant error, which is the cost.
         await cache.RemoveAsync(keyFactory.DeviceAuthorizationRequestKey(deviceCode));
     }
 
@@ -184,9 +183,9 @@ public partial class DeviceAuthorizationStorage(
 
         // The device code is consumed at this point, and that is the fact the caller asked about. Tidying
         // the secondary index is a different question, so a store that refuses it does not get to take the
-        // answer away: the token endpoint calls this inside a `when` clause, where an exception becomes a
-        // server fault rather than a grant error - no tokens for a code that can never be presented again,
-        // and the end user's approval lost with it.
+        // answer away: the token endpoint calls this once the tokens are issued (DeviceCodeRedemption), where an
+        // exception becomes a server fault rather than a grant error - no tokens for a code that can never be
+        // presented again, and the end user's approval lost with it.
         //
         // The entry left behind carries its own expiry, so it goes away unattended. Whether it still
         // resolves to a live request is not knowable from here, because this method never reads the

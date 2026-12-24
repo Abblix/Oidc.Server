@@ -106,10 +106,11 @@ public class DeviceCodeGrantHandlerTests
 
     /// <summary>
     /// Verifies that when the user has authorized the device, the handler returns the authorized grant
-    /// and removes the request from storage (single-use device code).
+    /// carrying the device code to claim, which removes the request from storage (single-use device code) only
+    /// when spent, once tokens are issued.
     /// </summary>
     [Fact]
-    public async Task AuthorizedRequest_ShouldReturnGrantAndRemoveFromStorage()
+    public async Task AuthorizedRequest_ShouldReturnGrantThatRemovesItFromStorageWhenSpent()
     {
         // Arrange
         var clientInfo = new ClientInfo(ClientId);
@@ -137,7 +138,10 @@ public class DeviceCodeGrantHandlerTests
         Assert.NotNull(grant);
         Assert.Equal(UserId, grant.AuthSession.Subject);
         Assert.Equal(ClientId, grant.Context.ClientId);
+        _storage.Verify(s => s.TryRemoveAsync(DeviceCode, UserCode), Times.Never);
 
+        Assert.NotNull(grant.Redemption);
+        Assert.Null(await grant.Redemption.SpendAsync(clientInfo));
         _storage.Verify(s => s.TryRemoveAsync(DeviceCode, UserCode), Times.Once);
     }
 
@@ -168,7 +172,7 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(storage => storage.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(storage => storage.TryRemoveAsync(DeviceCode, UserCode)).ReturnsAsync(true);
+        _storage.Setup(storage => storage.RemoveAsync(DeviceCode)).Returns(Task.CompletedTask);
 
         var result = await _handler.AuthorizeAsync(
             tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -176,12 +180,10 @@ public class DeviceCodeGrantHandlerTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.AccessDenied, error.Error);
 
-        // The arm that claims the code runs first, so the refusal follows a code that no longer exists and
-        // a second poll answers expired_token rather than access_denied. That is right - RFC 8628 section
-        // 3.5 has the client stop polling on any code other than authorization_pending or slow_down, and
-        // the user-denial refusal beside this one removes first for the same reason - but it depends on the
-        // order of the arms, which nothing else here would notice being changed.
-        _storage.Verify(storage => storage.TryRemoveAsync(DeviceCode, UserCode), Times.Once);
+        // access_denied ends the flow - RFC 8628 section 3.5 has the client stop polling on any code other than
+        // authorization_pending or slow_down - so the record is removed as the user-denial refusal removes it, and
+        // a second poll answers as for a code the storage does not hold
+        _storage.Verify(storage => storage.RemoveAsync(DeviceCode), Times.Once);
     }
 
     /// <summary>
@@ -247,7 +249,7 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(storage => storage.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(storage => storage.TryRemoveAsync(DeviceCode, UserCode)).ReturnsAsync(true);
+        _storage.Setup(storage => storage.RemoveAsync(DeviceCode)).Returns(Task.CompletedTask);
 
         var result = await _handler.AuthorizeAsync(
             tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -295,7 +297,7 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(storage => storage.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(storage => storage.TryRemoveAsync(DeviceCode, UserCode)).ReturnsAsync(true);
+        _storage.Setup(storage => storage.RemoveAsync(DeviceCode)).Returns(Task.CompletedTask);
 
         var result = await _handler.AuthorizeAsync(
             tokenRequest, clientInfo, TestContext.Current.CancellationToken);
@@ -328,7 +330,7 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(storage => storage.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(storage => storage.TryRemoveAsync(DeviceCode, UserCode)).ReturnsAsync(true);
+        _storage.Setup(storage => storage.RemoveAsync(DeviceCode)).Returns(Task.CompletedTask);
 
         var result = await handler.AuthorizeAsync(
             new TokenRequest { DeviceCode = DeviceCode }, new ClientInfo(ClientId),
@@ -344,6 +346,7 @@ public class DeviceCodeGrantHandlerTests
         // and a fixed string goes on the wire. A granted-phase rejection is a host-side defect, and no
         // other one in this library reaches a client.
         Assert.DoesNotContain("instructedAmount", error.ErrorDescription, StringComparison.Ordinal);
+        _storage.Verify(storage => storage.RemoveAsync(DeviceCode), Times.Once);
     }
 
     /// <summary>
@@ -416,9 +419,9 @@ public class DeviceCodeGrantHandlerTests
 
     /// <summary>
     /// Verifies that when the removal does not come back with the record - a competitor claimed the
-    /// device code, or a claim expired mid-protocol with nobody to lose to - the handler returns an
-    /// ExpiredToken error per RFC 8628 Section 3.5, which is what stops a second set of tokens being
-    /// issued for one device code.
+    /// device code, or a claim expired mid-protocol with nobody to lose to - spending the grant's device code
+    /// answers an ExpiredToken error per RFC 8628 Section 3.5, which is what stops a second set of tokens being
+    /// handed over for one device code.
     /// </summary>
     [Fact]
     public async Task AuthorizedRequest_RaceCondition_ShouldReturnExpiredTokenError()
@@ -443,9 +446,11 @@ public class DeviceCodeGrantHandlerTests
 
         // Act
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
+        Assert.True(result.TryGetSuccess(out var grant));
+        var error = await grant.Redemption!.SpendAsync(clientInfo);
 
         // Assert
-        Assert.True(result.TryGetFailure(out var error));
+        Assert.NotNull(error);
         Assert.Equal(ErrorCodes.ExpiredToken, error.Error);
         Assert.Contains("already used", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
 
@@ -993,12 +998,9 @@ public class DeviceCodeGrantHandlerTests
     /// status the switch plainly handles. The client got HTTP 500 and an operator got a sentence pointing
     /// at a state machine that is not the problem.
     ///
-    /// The device code is already gone by then, because the claiming arm takes it before anything else is
-    /// judged - so a retry answers expired_token and the record cannot be looked at afterwards. That makes
-    /// the log line the only account of it, and the reason it names the missing member rather than the
-    /// status. Exchanging a device code once is this library's decision rather than an RFC 8628 rule, and
-    /// refusing here without consuming the code was declined as a quieter second rule about when a code
-    /// survives redemption.
+    /// The record is removed as it is refused, since nothing can ever be issued from it - so a retry answers
+    /// expired_token and the record cannot be looked at afterwards. That makes the log line the only account of
+    /// it, and the reason it names the missing member rather than the status.
     ///
     /// invalid_grant rather than a device-specific code: section 3.5 admits the errors of RFC 6749
     /// section 5.2 alongside its own four, and this is a grant that is not usable rather than one the end
@@ -1018,12 +1020,13 @@ public class DeviceCodeGrantHandlerTests
         };
 
         _storage.Setup(storage => storage.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
-        _storage.Setup(storage => storage.TryRemoveAsync(DeviceCode, UserCode)).ReturnsAsync(true);
+        _storage.Setup(storage => storage.RemoveAsync(DeviceCode)).Returns(Task.CompletedTask);
 
         var result = await _handler.AuthorizeAsync(
             tokenRequest, clientInfo, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+        _storage.Verify(storage => storage.RemoveAsync(DeviceCode), Times.Once);
     }
 }

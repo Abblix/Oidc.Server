@@ -84,11 +84,8 @@ public partial class BackChannelAuthenticationGrantHandler(
     /// decoupled flow the end user authenticates out of band, so what the request named is compared against
     /// whoever the host reported by the time a grant is asked for.
     /// <para>
-    /// Judged twice, on two different objects, because one comparison cannot do both jobs. Before the
-    /// request is consumed, so an ordinary mismatch spends nothing - redeeming removes the stored entry.
-    /// And again on the grant the processor returned, because the processor consumes the stored request
-    /// itself, and between the earlier read and that removal a host - writing to that same storage through
-    /// the public seam - can replace what is stored. Judging only the earlier copy would approve one grant and hand over another.
+    /// Judged on the grant as read, which is the one the tokens are issued from, so an ordinary mismatch spends
+    /// nothing.
     /// </para>
     /// </remarks>
     private async Task<Result<AuthorizedGrant, OidcError>> RedeemAsync(
@@ -107,49 +104,34 @@ public partial class BackChannelAuthenticationGrantHandler(
         if (WidensTheRequest(request, request.AuthorizedGrant))
             return NotWhatTheRequestAskedFor();
 
-        // A host writing Authenticated into the storage it owns never passes the completion path. What the request
-        // required is read before the processor holds the same object, so one change cannot move both sides.
-        string[]? recordedLevels = request.RequiredAuthContextClassRefs is { } recorded ? [..recorded] : null;
-        var requiredClaims = request.AuthorizedGrant.Context.RequestedClaims;
+        // A host writing Authenticated straight into storage bypasses the completion check, so the essential acr level
+        // is checked again here (OpenID Connect Core 1.0 section 5.5.1.1).
         if (!AuthenticationLevels.Accept(
-                recordedLevels, requiredClaims, request.AuthorizedGrant.AuthSession.AuthContextClassRef))
+                request.RequiredAuthContextClassRefs,
+                request.AuthorizedGrant.Context.RequestedClaims,
+                request.AuthorizedGrant.AuthSession.AuthContextClassRef))
             return NotTheRequiredAuthenticationLevel();
 
-        var result = await processor.ProcessAuthenticatedRequestAsync(authenticationRequestId, request);
-        if (result.TryGetFailure(out var error))
-            return error;
-
-        var grant = result.GetSuccess();
-
-        // Judged again, on what was actually consumed. The processor removes the stored entry and returns
-        // the grant it found there, so between the check above and that removal a host - writing to that
-        // same storage through the public seam - can replace what is stored, which is the ordinary shape
-        // of a retried or corrected completion rather than an attack. Approving one grant and handing over
-        // another is the whole failure this comparison exists to prevent.
-        if (!NamesTheRequestedEndUser(request.RequestedSubjects, grant, clientInfo))
-            return NotTheRequestedEndUser();
-
-        if (!AuthenticationLevels.Accept(recordedLevels, requiredClaims, grant.AuthSession.AuthContextClassRef))
-            return NotTheRequiredAuthenticationLevel();
-
-        // And the same for what the grant authorises. The completion path judges this too, but a host can
-        // complete with a narrowed grant and then store a wider one before the client polls - the same
-        // window the subject comparison above exists for, and the same answer.
-        if (WidensTheRequest(request, grant))
-            return NotWhatTheRequestAskedFor();
+        var grant = request.AuthorizedGrant;
 
         // And what the type comparison structurally cannot see: an entry of a type the request DID ask
-        // for, carrying content it did not. RFC 9396 section 6.1 leaves that to the type's own validator, so
-        // this asks it - on a copy, because the question must not rewrite its own subject.
+        // for, carrying content it did not. RFC 9396 section 6.1 leaves that to the type's own validator, so this
+        // asks it - on a copy, because the question must not rewrite its own subject.
         if (await authorizationDetailsPolicy.RefuseAsync(
-                grant, request.RequestedAuthorizationDetails, clientInfo, cancellationToken)
-            is not { } refusal)
-            return grant;
+                grant, request.RequestedAuthorizationDetails, clientInfo, cancellationToken) is { } refusal)
+        {
+            // The reason goes to the log and a fixed string to the client: a granted-phase rejection's text is
+            // written for whoever runs the host, not for the client.
+            LogGrantedAuthorizationDetailsRefused(clientInfo.ClientId, refusal.Reason);
+            return refusal.Error;
+        }
 
-        // The reason goes to the log and a fixed string to the client: a granted-phase rejection's text is
-        // written for whoever runs the host, not for the client.
-        LogGrantedAuthorizationDetailsRefused(clientInfo.ClientId, refusal.Reason);
-        return refusal.Error;
+        // The request is consumed once tokens are issued, so a refusal its client can correct - a resource outside
+        // the grant - leaves it for the corrected token request
+        return grant with
+        {
+            Redemption = new BackChannelRequestRedemption(processor, authenticationRequestId, request, grant),
+        };
     }
 
     private static OidcError NotTheRequestedEndUser()
@@ -204,7 +186,7 @@ public partial class BackChannelAuthenticationGrantHandler(
     /// <remarks>
     /// <para><strong>Behavior by Authentication Status:</strong></para>
     /// <list type="bullet">
-    ///   <item><term>Authenticated:</term> Returns authorized grant and removes from storage (poll mode only);
+    ///   <item><term>Authenticated:</term> Returns authorized grant, which is spent once tokens are issued for it;
     ///   once the request's expiry has come, returns expired_token and removes it instead</item>
     ///   <item><term>Pending (short-polling):</term> Immediately returns authorization_pending error</item>
     ///   <item><term>Pending (long-polling):</term> Waits for status change notification up to configured timeout,
