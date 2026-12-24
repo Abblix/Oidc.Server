@@ -61,8 +61,9 @@ public partial class UserCodeVerificationService(
         var result = await storage.TryGetByUserCodeAsync(userCode);
         if (result == null)
         {
-            // Record failed attempt for rate limiting
-            await rateLimiter.RecordFailureAsync(userCode, clientIp);
+            // Charged to the source, not the typed value: a guesser never repeats one, and a count on an unissued
+            // value could block a later real code.
+            await rateLimiter.RecordUnknownCodeAsync(clientIp);
             return new InvalidUserCode();
         }
 
@@ -156,7 +157,7 @@ public partial class UserCodeVerificationService(
     /// <summary>
     /// Finds the pending authorization a user code names, for a decision on it, or null when there is nothing to
     /// decide: the attempt is refused by the rate limiter, no authorization carries the code, it is no longer
-    /// pending, or its lifetime has run out. Each of the last three counts as a failed attempt.
+    /// pending, or its lifetime has run out.
     /// </summary>
     private async Task<(string DeviceCode, DeviceAuthorizationRequest Request, TimeSpan Remaining)?>
         FindDecidableAsync(string userCode)
@@ -168,11 +169,19 @@ public partial class UserCodeVerificationService(
         if (rateLimitCheck.TryGetFailure(out _))
             return null;
 
-        // After the fixed lifetime (RFC 8628 section 3.2) nothing is decided: writing the record would revive an
-        // expired code or carry a non-positive cache TTL.
-        if (await storage.TryGetByUserCodeAsync(userCode) is not var (deviceCode, request)
-            || request.Status != DeviceAuthorizationStatus.Pending
-            || !request.HasLifetimeLeft(timeProvider.GetUtcNow(), out var remaining))
+        var result = await storage.TryGetByUserCodeAsync(userCode);
+        if (result == null)
+        {
+            await rateLimiter.RecordUnknownCodeAsync(clientIp);
+            return null;
+        }
+
+        var (deviceCode, request) = result.Value;
+
+        // Charged to the code, as verification charges it. After the fixed lifetime (RFC 8628 section 3.2) nothing is
+        // decided, rather than reviving an expired code or writing a record with a non-positive TTL.
+        if (request.Status != DeviceAuthorizationStatus.Pending ||
+            !request.HasLifetimeLeft(timeProvider.GetUtcNow(), out var remaining))
         {
             await rateLimiter.RecordFailureAsync(userCode, clientIp);
             return null;
