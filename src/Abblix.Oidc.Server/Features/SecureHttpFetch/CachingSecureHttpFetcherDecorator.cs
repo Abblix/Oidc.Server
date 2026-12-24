@@ -18,7 +18,8 @@ namespace Abblix.Oidc.Server.Features.SecureHttpFetch;
 /// Caches successful responses for the configured duration to reduce network calls
 /// and improve performance.
 /// </summary>
-/// <param name="inner">The inner fetcher to decorate.</param>
+/// <param name="inner">The inner fetcher to decorate. A refetch reaches it as a refetch, so a fetcher that holds copies of
+/// its own reads past them.</param>
 /// <param name="cache">The memory cache to store responses.</param>
 /// <param name="cacheDuration">How long a successfully fetched document is held. Supplied per consumer at
 /// registration rather than read from a shared setting, so each one states the staleness it can live with:
@@ -86,7 +87,7 @@ public class CachingSecureHttpFetcherDecorator(
 			RefetchKey<T>(uri, hold),
 			async _ =>
 			{
-				var result = await inner.FetchAsync<T>(uri);
+				var result = await inner.FetchAsync<T>(uri, refetch: true);
 				Store(cacheKey, result);
 				return result;
 			},
