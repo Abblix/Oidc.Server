@@ -107,9 +107,10 @@ jobs:
     uses: ./.github/workflows/test-shards.yml
 
   # The OpenID Foundation conformance plans, the certified OpenID Connect ones and the FAPI 2.0 ones on each
-  # transport adapter, a job each, at once, against the release commit's own conformance hosts. create-release and
-  # both publishes need this job, so a failed plan stops the release before the tag, the GitHub release and any
-  # package. The called workflow is this commit's copy, so it needs no pin, and it is passed no secret.
+  # transport adapter, a job each, at once, against the release commit's own conformance hosts. create-release needs
+  # this job before it checks the tag, and for a pre-release creates it, and both publishes need it too; a stable
+  # release's tag is pushed by hand before this workflow starts, so a failed run leaves that tag in place. The called
+  # workflow is this commit's copy, so it needs no pin, and it is passed no secret.
   conformance:
     needs: versioning
     uses: ./.github/workflows/conformance.yml

@@ -77,7 +77,10 @@ public static class ConformanceHost
         services.Decorate<IClientInfoManager, PkceOptionalForRegisteredClients>();
 
         services.Decorate<IAuthServiceKeysProvider, RotatingSigningKeys>();
-        services.Replace(ServiceDescriptor.Singleton<IUserConsentsProvider, ConsentGivenAtSignIn>());
+
+        // The sign-in button is the user's agreement to every request, one asking prompt=consent included, so the host
+        // needs no consent page
+        services.Replace(ServiceDescriptor.Singleton<IUserConsentsProvider, NullConsentService>());
         services.Decorate<IAuthorizationRequestProcessor, RefusedAuthorizations>();
 
         // The suite's key sets, request objects and logout endpoints sit at a private address on this network:
