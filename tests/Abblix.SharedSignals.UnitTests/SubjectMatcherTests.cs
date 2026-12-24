@@ -120,4 +120,24 @@ public class SubjectMatcherTests
         Assert.True(SubjectMatcher.Matches(withWorkload, withoutWorkload));
         Assert.False(SubjectMatcher.Matches(withWorkload, withOtherWorkload));
     }
+
+    // JSON allows a member to be repeated, and both comparisons read such a value whole
+    [Fact]
+    public void AMemberRepeatedInsideAnAdditionalMember_IsComparedLikeAnyOther()
+    {
+        var subject = WorkloadSubject("""{"key":1,"key":2}""");
+        var same = WorkloadSubject("""{"key":1,"key":2}""");
+        var other = WorkloadSubject("""{"key":2}""");
+
+        Assert.True(SubjectMatcher.Matches(subject, same));
+        Assert.False(SubjectMatcher.Matches(subject, other));
+        Assert.True(SubjectMatcher.Identical(subject, same));
+        Assert.False(SubjectMatcher.Identical(subject, other));
+
+        static ComplexSubject WorkloadSubject(string workload) => new()
+        {
+            User = new EmailSubject("jdoe@example.com"),
+            AdditionalMembers = new Dictionary<string, JsonElement> { ["workload"] = JsonElement.Parse(workload) },
+        };
+    }
 }

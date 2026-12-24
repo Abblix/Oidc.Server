@@ -12,6 +12,7 @@ using System.Diagnostics.Metrics;
 using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Abblix.Jwt;
 using Abblix.SecurityEvents.Abstractions;
 using Abblix.SecurityEvents.Delivery;
@@ -314,6 +315,45 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
         Assert.Equal(0, afterRemoval.Reached);
         Assert.Empty(afterRemoval.NotReached);
     }
+
+    [Fact]
+    public async Task ASubjectRepeatingANestedMember_IsAddedMatchedAndRemovedLikeAnyOther()
+    {
+        // JSON allows a member to be repeated, and a Complex Subject may carry members this package does not read
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var management = await DiscoverAndCreatePushStreamAsync(cancellationToken);
+        var streamId = management.Created.StreamId;
+        var client = management.Client;
+        var dispatcher = _transmitter.Services.GetRequiredService<EventDispatcher>();
+        var subject = WorkloadSubject("""{"key":1,"key":2}""");
+
+        Assert.True(await client.AddSubjectAsync(
+            new AddSubjectRequest { StreamId = streamId, Subject = subject }, cancellationToken));
+        Assert.True(await client.AddSubjectAsync(
+            new AddSubjectRequest { StreamId = streamId, Subject = subject }, cancellationToken));
+
+        Assert.Equal(1, await ReachedAsync(subject));
+        Assert.Equal(0, await ReachedAsync(WorkloadSubject("""{"key":2}""")));
+
+        Assert.True(await client.RemoveSubjectAsync(
+            new RemoveSubjectRequest { StreamId = streamId, Subject = subject }, cancellationToken));
+        Assert.Equal(0, await ReachedAsync(subject));
+
+        async Task<int> ReachedAsync(SubjectIdentifier eventSubject)
+        {
+            var dispatched = await dispatcher.DispatchAsync(
+                new SecurityEventDescriptor { EventType = MembershipChanged, Subject = eventSubject },
+                cancellationToken);
+            Assert.Empty(dispatched.NotReached);
+            return dispatched.Reached;
+        }
+    }
+
+    private static ComplexSubject WorkloadSubject(string workload) => new()
+    {
+        User = Jdoe(),
+        AdditionalMembers = new Dictionary<string, JsonElement> { ["workload"] = JsonElement.Parse(workload) },
+    };
 
     [Fact]
     public async Task GatewayFrontedTransmitter_SuppressesWellKnown_AndServesTheDocumentOnItsOwnRoute()
