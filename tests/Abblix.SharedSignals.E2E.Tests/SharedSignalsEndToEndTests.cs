@@ -9,6 +9,7 @@
 using System.Buffers.Text;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 using System.Net;
 using System.Reflection;
@@ -224,6 +225,8 @@ public sealed class SharedSignalsEndToEndTests : IAsyncLifetime
 
     // RFC 8935 section 2.4: a SET that cannot be parsed is answered with 400 "invalid_request"
     [Fact]
+    [SuppressMessage("Security", "S5542:Encryption algorithms should be used with secure mode and padding scheme",
+        Justification = "A signature, not encryption: RS256 is RSASSA-PKCS1-v1_5 by RFC 7518 Section 3.3.")]
     public async Task APushedEventWithoutAName_IsAnsweredWithInvalidRequest()
     {
         var claims = new JsonObject
