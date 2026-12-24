@@ -32,9 +32,11 @@ namespace Abblix.Oidc.Server.AspNetCore;
 /// allowing operations on the HTTP context of the current request.</param>
 /// <param name="authenticationScheme">The authentication scheme to use for all authentication operations.
 /// This scheme will be explicitly specified when calling SignInAsync, SignOutAsync, and AuthenticateAsync methods.</param>
+/// <param name="clock">Tells when a session is signed in, the system clock when not given.</param>
 public class AuthenticationSchemeAdapter(
 	IHttpContextAccessor httpContextAccessor,
-	string authenticationScheme = CookieAuthenticationDefaults.AuthenticationScheme) : IAuthSessionService
+	string authenticationScheme = CookieAuthenticationDefaults.AuthenticationScheme,
+	TimeProvider? clock = null) : IAuthSessionService
 {
 	/// <summary>
 	/// Claim <see cref="Claim.ValueType"/> markers for the JSON node kinds the standard <see cref="ClaimValueTypes"/>
@@ -92,6 +94,12 @@ public class AuthenticationSchemeAdapter(
 		JwtClaimTypes.EmailVerified,
 		JwtClaimTypes.AuthenticationMethodReferences,
 	];
+
+	/// <summary>
+	/// The property the cookie keeps the moment a session was signed in under. A property rather than a claim, which a
+	/// node not knowing it would read as an additional claim a token carries.
+	/// </summary>
+	private const string SignedInAtProperty = "abblix_signed_in_at";
 
 	/// <summary>
 	/// Provides direct access to the current <see cref="HttpContext"/> by ensuring it is available and not null.
@@ -186,6 +194,7 @@ public class AuthenticationSchemeAdapter(
 			EmailVerified = bool.TryParse(principal.FindFirstValue(JwtClaimTypes.EmailVerified), out var emailVerified)
 				? emailVerified
 				: null,
+			SignedInAt = SignedInAtOf(authenticationResult.Properties),
 		};
 
 		if (authenticationResult.Properties is { } properties &&
@@ -204,9 +213,29 @@ public class AuthenticationSchemeAdapter(
 	}
 
 	/// <summary>
+	/// The moment the session was signed in, or null when the cookie carries none or one out of range, read as the
+	/// authentication time is.
+	/// </summary>
+	private static DateTimeOffset? SignedInAtOf(AuthenticationProperties? properties)
+	{
+		if (!long.TryParse(properties?.GetString(SignedInAtProperty), Integer, InvariantCulture, out var seconds))
+			return null;
+
+		try
+		{
+			return DateTimeOffset.FromUnixTimeSeconds(seconds);
+		}
+		catch (ArgumentOutOfRangeException)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>
 	/// Signs in the specified user into the application, setting up their authentication session.
 	/// Critical claims (Subject, SessionId, AuthenticationTime, AuthenticationMethodReferences) are stored in principal claims.
-	/// AffectedClientIds stored in properties as it's not needed in cookie events.
+	/// AffectedClientIds stored in properties as it's not needed in cookie events, and so is the moment of this
+	/// sign-in, which replaces <see cref="AuthSession.SignedInAt"/> of the session passed in.
 	/// </summary>
 	/// <param name="authSession">The authentication session details to be used for signing in.</param>
 	/// <returns>A task that represents the asynchronous sign-in operation.</returns>
@@ -261,6 +290,9 @@ public class AuthenticationSchemeAdapter(
 		var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, authSession.IdentityProvider));
 
 		var properties = new AuthenticationProperties();
+		properties.SetString(
+			SignedInAtProperty,
+			(clock ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds().ToString(InvariantCulture));
 		if (authSession is { AffectedClientIds.Count: > 0 })
 			properties.SetString(nameof(AuthSession.AffectedClientIds), JsonSerializer.Serialize(authSession.AffectedClientIds));
 

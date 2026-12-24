@@ -3,6 +3,7 @@ syntax = "proto3";
 option csharp_namespace = "Abblix.Oidc.Server.Features.Storages.Proto";
 
 import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
 import "Features/Storages/Proto/RequestedClaims.proto";
 
 // Represents an authorization request for OpenID Connect or OAuth 2.0
@@ -84,4 +85,11 @@ message AuthorizationRequest {
   // persistence keeps byte-exact authorization_details until the front-channel
   // /authorize endpoint redeems the request_uri.
   optional string authorization_details_json = 23;
+
+  // The numbers between are taken in later releases, which read the field under this one
+  reserved 24, 25;
+
+  // When the server sent the end user to the page of each prompt value the request asks for, so the
+  // request coming back with an answer given since then proceeds
+  map<string, google.protobuf.Timestamp> prompted = 26;
 }

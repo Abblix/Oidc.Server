@@ -33,6 +33,7 @@ public class NullConsentService : IUserConsentsProvider
 			{
 				AuthorizationDetails = request.AuthorizationDetails,
 			},
+			GivenWithoutEndUser = true,
 		};
 		return Task.FromResult(userConsents);
 	}

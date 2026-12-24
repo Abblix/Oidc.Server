@@ -49,7 +49,7 @@ public class AuthenticationSchemeAdapterTests
 	/// and AuthenticateAsync reconstructs the <see cref="AuthSession"/> from exactly those - the round-trip the
 	/// production flow performs across two requests.
 	/// </summary>
-	private async Task<AuthSession?> RoundTripAsync(AuthSession input)
+	private async Task<AuthSession?> RoundTripAsync(AuthSession input, AuthenticationSchemeAdapter? adapter = null)
 	{
 		ClaimsPrincipal? captured = null;
 		AuthenticationProperties? capturedProps = null;
@@ -71,17 +71,18 @@ public class AuthenticationSchemeAdapterTests
 
 		_httpContext.RequestServices = new ServiceCollection().AddSingleton(authService.Object).BuildServiceProvider();
 
-		await _adapter.SignInAsync(input);
-		return await _adapter.AuthenticateAsync();
+		adapter ??= _adapter;
+		await adapter.SignInAsync(input);
+		return await adapter.AuthenticateAsync();
 	}
 
 	/// <summary>Sets up AuthenticateAsync to return the given principal, simulating an arbitrary cookie under the scheme.</summary>
-	private void SetupAuthenticate(ClaimsPrincipal principal)
+	private void SetupAuthenticate(ClaimsPrincipal principal, AuthenticationProperties? properties = null)
 	{
 		var authService = new Mock<IAuthenticationService>();
 		authService
 			.Setup(x => x.AuthenticateAsync(It.IsAny<HttpContext>(), Scheme))
-			.ReturnsAsync(AuthenticateResult.Success(new AuthenticationTicket(principal, null, Scheme)));
+			.ReturnsAsync(AuthenticateResult.Success(new AuthenticationTicket(principal, properties, Scheme)));
 		_httpContext.RequestServices = new ServiceCollection().AddSingleton(authService.Object).BuildServiceProvider();
 	}
 
@@ -204,6 +205,41 @@ public class AuthenticationSchemeAdapterTests
 
 		Assert.Equal("user123", result!.Subject);
 		Assert.True(result.AdditionalClaims is null || !result.AdditionalClaims.ContainsKey(JwtClaimTypes.Subject));
+	}
+
+	[Fact]
+	public async Task SignInAsync_StampsTheMomentOfTheSignIn_WhateverTheSessionSays()
+	{
+		var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+		var clock = new Mock<TimeProvider>();
+		clock.Setup(c => c.GetUtcNow()).Returns(now);
+		var adapter = new AuthenticationSchemeAdapter(_httpContextAccessor.Object, Scheme, clock.Object);
+
+		var result = await RoundTripAsync(Session() with { SignedInAt = now.AddHours(-1) }, adapter);
+
+		Assert.Equal(now, result!.SignedInAt);
+		Assert.Null(result.AdditionalClaims);
+	}
+
+	[Theory]
+	[InlineData(null)]
+	[InlineData("not-a-moment")]
+	[InlineData("999999999999999")]
+	public async Task AuthenticateAsync_WithoutAReadableSignInMoment_KeepsTheSession(string? signedInAt)
+	{
+		var identity = new ClaimsIdentity([
+			new Claim(JwtClaimTypes.Subject, "user"),
+			new Claim(JwtClaimTypes.SessionId, "s"),
+			new Claim(JwtClaimTypes.AuthenticationTime, "1700000000")
+		], Scheme);
+		SetupAuthenticate(
+			new ClaimsPrincipal(identity),
+			new AuthenticationProperties(new Dictionary<string, string?> { ["abblix_signed_in_at"] = signedInAt }));
+
+		var result = await _adapter.AuthenticateAsync();
+
+		Assert.NotNull(result);
+		Assert.Null(result!.SignedInAt);
 	}
 
 	// ---------- Robustness: a foreign/malformed cookie under the same scheme is "no session", not a 500 ----------

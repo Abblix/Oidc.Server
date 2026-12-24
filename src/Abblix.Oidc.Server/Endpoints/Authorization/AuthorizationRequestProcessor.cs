@@ -45,6 +45,9 @@ public class AuthorizationRequestProcessor(
 		..responseProcessors.OrderBy(builder => builder.ResponseType == ResponseTypes.IdToken),
 	];
 
+	private readonly AuthSessionSelector _sessionSelector =
+		new(authSessionService, cutoffChecker, subjectTypeConverter, clock);
+
 	/// <summary>
 	/// Orchestrates the flow for handling a valid authorization request, considering the user's session state,
 	/// the need for user consent, and generating appropriate tokens. This method serves as the central logic for
@@ -60,72 +63,28 @@ public class AuthorizationRequestProcessor(
 		// Ensures the client is permitted to make requests by the current license.
 		request.ClientInfo.CheckClientLicense();
 
+		var selected = await _sessionSelector.SelectAsync(request);
+		return await selected.MatchAsync(
+			authSession => AuthorizeAsync(request, authSession),
+			answered => answered);
+	}
+
+	/// <summary>
+	/// Authorizes the request with the session selected for it: asks for the consent still owed, or issues
+	/// what the request asked for.
+	/// </summary>
+	private async Task<AuthorizationResponse> AuthorizeAsync(ValidAuthorizationRequest request, AuthSession authSession)
+	{
 		var model = request.Model;
-
-		// Retrieves any available user authentication sessions, filtered by the request’s parameters.
-		var (authSessions, authenticationLevelUnmet) = await GetAvailableAuthSessionsAsync(request);
-
-		AuthSession authSession;
-		switch (authSessions.Count, model.Prompt)
-		{
-			// Initiating User Registration via OpenID Connect 1.0: prompt=create takes the user to
-			// the account-creation experience regardless of whether a session exists. An OP that
-			// advertises create in prompt_values_supported must act on it. Without its own arm the
-			// value falls through to the generic branches and the registration intent is lost.
-			case (_, Prompts.Create):
-				return new RegistrationRequired(model);
-
-			// Signing in again at the same level would not answer this request, so it is not told login_required.
-			case (0, Prompts.None) when authenticationLevelUnmet:
-				return new AuthorizationError(
-					model,
-					ErrorCodes.UnmetAuthenticationRequirements,
-					"The authentication the request requires could not be performed.",
-					request.ResponseMode,
-					model.RedirectUri);
-
-			// If no sessions exist and the prompt forbids user interaction,
-			// respond that login is required without allowing user interaction.
-			case (0, Prompts.None):
-				return new AuthorizationError(
-					model,
-					ErrorCodes.LoginRequired,
-					"The Authorization Server requires End-User authentication.",
-					request.ResponseMode,
-					model.RedirectUri);
-
-			// If multiple sessions exist but the prompt forbids interaction,
-			// respond that account selection is required but user interaction is not allowed.
-			case (> 1, Prompts.None):
-				return new AuthorizationError(
-					model,
-					ErrorCodes.AccountSelectionRequired,
-					"The End-User is to select a session at the Authorization Server.",
-					request.ResponseMode,
-					model.RedirectUri);
-
-			// If no sessions exist, or the request explicitly asks for a login, prompt the user for login.
-			case (0, _) or (_, Prompts.Login):
-				// Otherwise, prompt the user to log in.
-				return new LoginRequired(model);
-
-			// If multiple sessions exist, or the request requires account selection, prompt the user to select an account.
-			case (> 1, _) or (_, Prompts.SelectAccount):
-				return new AccountSelectionRequired(model, authSessions.ToArray());
-
-			// If a single session exists, proceed with that session for further processing.
-			case (1, _):
-				authSession = authSessions.Single();
-				break;
-
-			// Catch any unexpected cases where the session count or prompt state does not match the expected conditions.
-			default:
-				throw new InvalidOperationException(
-					$"Unexpected number of auth sessions: {authSessions.Count} or prompt: {model.Prompt}");
-		}
 
 		// Retrieve user consents (i.e., permissions granted for requested scopes/resources/authorization_details).
 		// The 'prompt=consent' case is not forgotten but processed inside this call.
+		// Cloned BEFORE the consent provider sees the request: it narrows by editing what it was given, and this array
+		// is the yardstick a refusal is measured against.
+		var requestedDetails = request.AuthorizationDetails is { } asRequested
+			? (JsonArray)asRequested.DeepClone()
+			: null;
+
 		var userConsents = await consentsProvider.GetUserConsentsAsync(request, authSession);
 
 		// If consent for required scopes, resources, or authorization_details is still pending, handle it.
@@ -134,7 +93,7 @@ public class AuthorizationRequestProcessor(
 			or { AuthorizationDetails.Count: > 0 })
 		{
 			// If user interaction is disallowed but consent is necessary, return an error.
-			if (model.Prompt == Prompts.None)
+			if (PromptPages.Asks(model, Prompts.None))
 			{
 				return new AuthorizationError(
 					model,
@@ -144,8 +103,23 @@ public class AuthorizationRequestProcessor(
 					model.RedirectUri);
 			}
 
-			// Prompt for consent if necessary permissions are not yet granted.
-			return new ConsentRequired(model, authSession, userConsents.Pending);
+			// A request asking for consent is stamped, so the consent the host records on that page answers it.
+			var consentPage = PromptPages.Asks(model, Prompts.Consent)
+				? PromptPages.Stamped(model, Prompts.Consent, clock.GetUtcNow())
+				: model;
+			return new ConsentRequired(consentPage, authSession, userConsents.Pending);
+		}
+
+		// A consent the end user gave that grants nothing of what was asked is their refusal, which OpenID Connect
+		// Core 1.0, section 3.1.2.6, tells the client with access_denied ("If the End-User denies the request ...")
+		if (IsRefusal(request, userConsents, requestedDetails))
+		{
+			return new AuthorizationError(
+				model,
+				ErrorCodes.AccessDenied,
+				"The end-user refused consent.",
+				request.ResponseMode,
+				model.RedirectUri);
 		}
 
 		// RFC 9396 §7.1: "The authorization details attached to the access token MAY differ from what
@@ -157,7 +131,7 @@ public class AuthorizationRequestProcessor(
 		//                                           -> user denied every entry; fail with access_denied.
 		//   Granted.AuthorizationDetails is non-empty -> explicit consent (possibly narrowed); emit as-is.
 		if (userConsents.Granted.AuthorizationDetails is { Count: 0 }
-			&& request.AuthorizationDetails is { Count: > 0 })
+			&& requestedDetails is { Count: > 0 })
 		{
 			return new AuthorizationError(
 				model,
@@ -244,117 +218,21 @@ public class AuthorizationRequestProcessor(
 	}
 
 	/// <summary>
-	/// Retrieves the available authentication sessions based on the request's constraints (e.g., max age, ACR values).
-	/// This function ensures that only sessions meeting the request's criteria (e.g., recency, security level) are used.
-	/// </summary>
-	/// <param name="request">The validated request: its model supplies max age and ACR values, its client
-	/// the default_max_age and default_acr_values fallbacks, and it carries the end user an
-	/// <c>id_token_hint</c> named.</param>
-	/// <returns>The sessions matching the request's criteria, and whether the authentication level the request
-	/// requires is what left none of them.</returns>
-	private async ValueTask<(List<AuthSession> Sessions, bool AuthenticationLevelUnmet)>
-		GetAvailableAuthSessionsAsync(ValidAuthorizationRequest request)
-	{
-		var model = request.Model;
-		var clientInfo = request.ClientInfo;
-
-		var authSessions = authSessionService.GetAvailableAuthSessions();
-
-		// Filter by maximum authentication age. When the request omits max_age, fall back to the
-		// client's registered default_max_age (OIDC Core §2 / §3.1.2.1).
-		var maxAge = model.MaxAge ?? clientInfo.DefaultMaxAge;
-		if (maxAge.HasValue)
-		{
-			// skip all sessions older than the effective max_age value
-			var minAuthenticationTime = clock.GetUtcNow() - maxAge;
-			authSessions = authSessions.Where(session => minAuthenticationTime < session.AuthenticationTime);
-		}
-
-		// The client's default_acr_values yield to acr_values and to an essential acr naming levels (OpenID Connect
-		// Dynamic Client Registration 1.0 section 2). A voluntary acr leaves them in force.
-		var defaultAcrValues = request.RequiredAuthContextClassRefs is null ? clientInfo.DefaultAcrValues : null;
-		var acrValues = model.AcrValues is { Length: > 0 } requestedAcrValues ? requestedAcrValues : defaultAcrValues;
-		if (acrValues is { Length: > 0 })
-		{
-			authSessions = authSessions.Where(
-				session => AuthenticationLevels.Accept(acrValues, session.AuthContextClassRef));
-		}
-
-		// OpenID Connect Core 1.0 Sections 3.1.2.1 and 3.1.2.2: when a request names an end user, a
-		// positive response is owed only if that end user is the one logged in, and otherwise the server
-		// MUST return an error. Comparing here rather than refusing outright is what serves the whole
-		// sentence: a request left with no session takes the arms above, so prompt=none answers
-		// login_required while anything else reaches the login page, which is where "is logged in as a
-		// result of the request" happens.
-		//
-		// That last part is the host's to finish, and it is worth saying because the failure is a loop
-		// rather than an error: a login page that returns the session it already has, without prompting,
-		// arrives back here to be filtered out again. The same is true of max_age and acr_values, and a
-		// host handling those already has the shape. What it needs from the request is the named end user,
-		// which the model carries verbatim.
-		//
-		// Two parameters name one, independently, and Section 3.1.2.2 puts them under a single MUST, so a
-		// request stating both has both applied. They are separate filters rather than a merged set of
-		// acceptable subjects, because merging would have to decide what an id_token_hint disagreeing with
-		// a claims request means - and nothing has to decide that if each simply binds.
-		if (request.IdTokenHintSubject is { } hinted)
-			authSessions = authSessions.Where(
-				session => subjectTypeConverter.Names(session, [hinted], clientInfo));
-
-		if (request.RequestedSubjects is { } requested)
-			authSessions = authSessions.Where(
-				session => subjectTypeConverter.Names(session, requested, clientInfo));
-
-		// A revocation reaches the session as well as the tokens, and it has to be read here because
-		// everything below mints against whichever session survives, stamping a fresh iat that no
-		// token-side cutoff can catch. This closes the repeatable door; the token endpoint closes the
-		// other one, where a grant authorized earlier is redeemed after the revocation. Read after the
-		// cheap filters above, so a session already ruled out by max_age, acr or the hint costs no store
-		// lookup.
-		var candidates = await KeepUnrevokedAsync(authSessions);
-
-		// Last, so a session dropped by max_age or by a revocation is not reported as an unmet level: signing in
-		// again answers those.
-		if (request.RequiredAuthContextClassRefs is not { Length: > 0 } requiredLevels)
-			return (candidates, false);
-
-		var atRequiredLevel = candidates.FindAll(
-			session => AuthenticationLevels.Accept(requiredLevels, session.AuthContextClassRef));
-
-		return (atRequiredLevel, candidates.Count > 0 && atRequiredLevel.Count == 0);
-	}
-
-	/// <summary>
-	/// Drops the sessions a revocation cutoff refuses, keeping the order of the rest.
+	/// Whether <paramref name="consents"/>, given by the end user, grant nothing of what the request asked for.
 	/// </summary>
 	/// <remarks>
-	/// A request left with no session takes the arms above, so <c>prompt=none</c> answers
-	/// <c>login_required</c>, which OpenID Connect Core 1.0 Section 3.1.2.6 defines as "The Authorization
-	/// Server requires End-User authentication. This error MAY be returned when the prompt parameter value
-	/// in the Authentication Request is none, but the Authentication Request cannot be completed without
-	/// displaying a user interface for End-User authentication." Any other request reaches the login page.
+	/// A request asking for nothing a consent could grant is never refused this way. Authorization details count only
+	/// when the request asked for some: then a grant carrying none of them, as no list or as an empty one, grants
+	/// nothing of them either. A grant holding a scope or a resource is no refusal, and its missing list passes the
+	/// requested details through as the host having no opinion on them.
 	/// </remarks>
-	/// <remarks>
-	/// A dropped session is ignored rather than signed out. Signing out would be the tidier outcome for the
-	/// one adapter this library ships, where the session being judged is the requester's own cookie; it is
-	/// wrong for an adapter holding several, where the session dropped need not be the one whose cookie the
-	/// response would clear. Ignoring is correct for both, at the price of judging the same session again on
-	/// the next request - two store reads per candidate, since a cutoff can be recorded against either the
-	/// subject or the session and the common answer is that neither exists.
-	///
-	/// What that leaves behind is a browser-state cookie the provider no longer honours, so a relying party
-	/// polling check_session sees no change and does not learn the session ended. It corrects itself on the
-	/// next successful sign-in, which rewrites the cookie; until then the two views disagree.
-	/// </remarks>
-	private async ValueTask<List<AuthSession>> KeepUnrevokedAsync(IAsyncEnumerable<AuthSession> sessions)
+	private static bool IsRefusal(ValidAuthorizationRequest request, UserConsents consents, JsonArray? requestedDetails)
 	{
-		var kept = new List<AuthSession>();
-		await foreach (var session in sessions)
-		{
-			if (!await cutoffChecker.IsSessionRefusedAsync(session))
-				kept.Add(session);
-		}
+		var askedForDetails = requestedDetails is { Count: > 0 };
+		var askedFor = request.Scope.Length > 0 || request.Resources.Length > 0 || askedForDetails;
 
-		return kept;
+		return askedFor &&
+		       consents is { GivenAt: not null, Granted: { Scopes.Length: 0, Resources.Length: 0 } } &&
+		       (!askedForDetails || consents.Granted.AuthorizationDetails is null or { Count: 0 });
 	}
 }

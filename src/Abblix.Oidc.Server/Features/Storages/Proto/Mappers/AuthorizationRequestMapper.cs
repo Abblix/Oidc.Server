@@ -45,6 +45,9 @@ internal static class AuthorizationRequestMapper
         if (source.AuthorizationDetails is { Count: > 0 } authorizationDetails)
             proto.AuthorizationDetailsJson = authorizationDetails.ToJsonString();
 
+        foreach (var (prompt, sentAt) in source.Prompted ?? new Dictionary<string, DateTimeOffset>())
+            proto.Prompted.Add(prompt, sentAt.ToTimestamp());
+
         return proto;
     }
 
@@ -100,6 +103,9 @@ internal static class AuthorizationRequestMapper
             ProofKeyThumbprint = ProtoMapper.GetString(source.ProofKeyThumbprint, source.HasProofKeyThumbprint),
             AuthorizationDetails = source.HasAuthorizationDetailsJson
                 ? JsonNode.Parse(source.AuthorizationDetailsJson) as JsonArray
+                : null,
+            Prompted = source.Prompted.Count > 0
+                ? source.Prompted.ToDictionary(entry => entry.Key, entry => entry.Value.ToDateTimeOffset())
                 : null,
         };
     }
