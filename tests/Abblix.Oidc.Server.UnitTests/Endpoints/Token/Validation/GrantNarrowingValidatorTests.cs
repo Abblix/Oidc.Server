@@ -1,0 +1,86 @@
+// Abblix OIDC Server Library
+// SPDX-FileCopyrightText: Copyright (c) Abblix LLP
+// SPDX-License-Identifier: LicenseRef-Abblix-EULA
+//
+// This software is provided 'as-is', without any express or implied warranty.
+// Licensing terms, including free-of-charge use, are stated in LICENSE.md
+// in the official repository at https://github.com/Abblix/Oidc.Server
+
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Endpoints.Token.Validation;
+using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.ResourceIndicators;
+using Abblix.Oidc.Server.Features.ScopeManagement;
+using Abblix.Oidc.Server.Features.UserAuthentication;
+using Abblix.Oidc.Server.Model;
+using Xunit;
+
+namespace Abblix.Oidc.Server.UnitTests.Endpoints.Token.Validation;
+
+public class GrantNarrowingValidatorTests
+{
+    private const string ClientId = "client";
+    private const string Orders = "https://orders.example.com";
+    private const string Payments = "https://payments.example.com";
+
+    [Theory]
+    [InlineData(new[] { Orders }, new[] { Orders }, null)]
+    [InlineData(new[] { Orders, Payments }, new[] { Orders }, null)]
+    [InlineData(new[] { Orders }, new string[0], null)]
+    [InlineData(null, new string[0], null)]
+    [InlineData(new[] { Orders }, new[] { Payments }, ErrorCodes.InvalidTarget)]
+    [InlineData(new[] { Orders }, new[] { Orders, Payments }, ErrorCodes.InvalidTarget)]
+    [InlineData(null, new[] { Orders }, ErrorCodes.InvalidTarget)]
+    [InlineData(new string[0], new[] { Orders }, ErrorCodes.InvalidTarget)]
+    public async Task AResourceOutsideTheGrant_IsRefused(string[]? granted, string[] named, string? error)
+    {
+        var refusal = await ValidateAsync(
+            [Scopes.OpenId],
+            granted?.Select(uri => new Uri(uri)).ToArray(),
+            [],
+            named.Select(uri => new ResourceDefinition(new Uri(uri))).ToArray());
+
+        Assert.Equal(error, refusal?.Error);
+    }
+
+    [Theory]
+    [InlineData(new[] { Scopes.OpenId, Scopes.Profile }, new[] { Scopes.Email }, ErrorCodes.InvalidScope)]
+    [InlineData(new string[0], new[] { Scopes.Email }, ErrorCodes.InvalidScope)]
+    [InlineData(new[] { Scopes.OpenId, Scopes.Profile }, new[] { Scopes.Profile, Scopes.Email }, null)]
+    [InlineData(new[] { Scopes.OpenId }, new string[0], null)]
+    public async Task AScopeNamingNoneGranted_IsRefused(string[] granted, string[] named, string? error)
+    {
+        var refusal = await ValidateAsync(
+            granted,
+            null,
+            named,
+            []);
+
+        Assert.Equal(error, refusal?.Error);
+    }
+
+    private static Task<OidcError?> ValidateAsync(
+        string[] grantedScope,
+        Uri[]? grantedResources,
+        string[] scope,
+        ResourceDefinition[] resources)
+    {
+        var context = new TokenValidationContext(
+            new TokenRequest { GrantType = GrantTypes.RefreshToken, Scope = scope },
+            new ClientRequest { ClientId = ClientId })
+        {
+            ClientInfo = new ClientInfo(ClientId),
+            AuthorizedGrant = new AuthorizedGrant(
+                new AuthSession("user", "session", DateTimeOffset.UnixEpoch, "local"),
+                new AuthorizationContext(ClientId, grantedScope, null, grantedResources)),
+            Resources = resources,
+        };
+
+        return new GrantNarrowingValidator().ValidateAsync(context, TestContext.Current.CancellationToken);
+    }
+}

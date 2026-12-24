@@ -446,13 +446,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
 
     private static async Task<HttpResponseMessage> RedeemAsync(
         HttpClient client, DiscoveryDocument discovery, CibaClient ciba, string authRequestId) =>
-        await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.Ciba,
-            [TokenRequest.Parameters.AuthenticationRequestId] = authRequestId,
-            [ClientRequest.Parameters.ClientId] = ciba.ClientId,
-            [ClientRequest.Parameters.ClientSecret] = ciba.ClientSecret,
-        });
+        await RedeemAsync(client, discovery, ciba, authRequestId, []);
 
     /// <summary>
     /// Builds an isolated host that can actually issue an auth_req_id, by supplying the device interaction

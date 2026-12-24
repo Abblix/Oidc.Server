@@ -1,0 +1,47 @@
+// Abblix OIDC Server Library
+// SPDX-FileCopyrightText: Copyright (c) Abblix LLP
+// SPDX-License-Identifier: LicenseRef-Abblix-EULA
+//
+// This software is provided 'as-is', without any express or implied warranty.
+// Licensing terms, including free-of-charge use, are stated in LICENSE.md
+// in the official repository at https://github.com/Abblix/Oidc.Server
+
+using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
+using Abblix.Oidc.Server.Model;
+using Xunit;
+using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
+
+namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
+
+public partial class BackChannelAuthenticationTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_redemption_naming_a_resource_outside_its_grant_is_refused(bool alsoNamesTheGranted)
+    {
+        await using var host = CreateCibaHost();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var (ciba, authRequestId) = await AuthenticatedRequestAsync(
+            host,
+            client,
+            discovery,
+            Scopes.OpenId,
+            grantedScope: null);
+
+        string[] named = alsoNamesTheGranted
+            ? [TestConstants.ApiResource, TestConstants.OtherApiResource]
+            : [TestConstants.OtherApiResource];
+        var response = await RedeemAsync(
+            client,
+            discovery,
+            ciba,
+            authRequestId,
+            named.Select(resource => new KeyValuePair<string, string>(TokenRequest.Parameters.Resource, resource)));
+
+        var body = await ReadJsonAsync(response);
+        Assert.Equal(ErrorCodes.InvalidTarget, body[ResponseParameters.Error]?.GetValue<string>());
+    }
+}

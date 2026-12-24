@@ -8,6 +8,7 @@
 
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Endpoints.Token.Validation;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.Tokens;
 using System.Security.Cryptography;
@@ -29,23 +30,14 @@ public class TokenAuthorizationContextEvaluator : ITokenAuthorizationContextEval
     {
         var authContext = request.AuthorizedGrant.Context;
 
-        // Determine the effective scopes for the token request.
-        var scope = authContext.Scope;
-        if (scope is { Length: > 0 } && request.Scope is { Length: > 0 })
-        {
-            scope = scope
-                .Intersect(from sd in request.Scope select sd.Scope, StringComparer.Ordinal)
-                .ToArray();
-        }
+        // By the scopes the request was accepted with, which a host's own validator may have narrowed
+        var scope = TokenRequestScope.Narrow(
+            authContext.Scope,
+            [.. from definition in request.Scope select definition.Scope]);
 
-        // Determine the effective resources for the token request.
-        var resources = authContext.Resources;
-        if (resources is { Length: > 0 } && request.Resources is { Length: > 0 })
-        {
-            resources = resources
-                .Intersect(from rd in request.Resources select rd.Resource)
-                .ToArray();
-        }
+        var resources = TokenRequestResources.SpokenFor(
+            authContext.Resources,
+            from definition in request.Resources select definition.Resource);
 
         // Return a new authorization context updated with the determined scopes and resources.
         // RFC 8705 section 4: the binding the request was held to is kept, never dropped or rebound. Without one, the

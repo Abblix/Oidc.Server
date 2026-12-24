@@ -61,11 +61,8 @@ public class TokenRequestProcessor(
 			clientInfo,
 			tokenContextEvaluator.EvaluateAuthorizationContext(request));
 
-		// RFC 6749 §5.2/§6 and RFC 8707 §2.2: a token request may only narrow what the grant carries,
-		// never reach for scopes or resources it never held. The evaluator intersects requested with
-		// granted; a non-empty request that collapses to an empty intersection means the client asked
-		// for scopes/resources the grant does not cover. Issuing a scopeless token, or one whose audience
-		// silently falls back to the client id, would hand back different authority than was asked for.
+		// RFC 6749 sections 3.3, 5.1 and 5.2: a response cannot state an empty scope, so dropping every requested one
+		// is invalid_scope.
 		if (request.Scope is { Length: > 0 } && authContext.Scope is not { Length: > 0 })
 		{
 			return new OidcError(
@@ -73,6 +70,8 @@ public class TokenRequestProcessor(
 				"None of the requested scopes is both covered by the grant and allowed to this client.");
 		}
 
+		// RFC 8707 section 2.2. The library's validation refuses it earlier (GrantNarrowingValidator), a host's own may
+		// not, and the token would then be issued for no resource at all
 		if (request.Resources is { Length: > 0 }
 			&& request.AuthorizedGrant.Context.Resources is { Length: > 0 }
 			&& authContext.Resources is not { Length: > 0 })

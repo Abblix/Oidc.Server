@@ -17,6 +17,12 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 /// This validator checks whether each requested scope is recognized and authorized for use, ensuring that clients
 /// only receive permissions appropriate to their needs and in compliance with server policies.
 /// </summary>
+/// <remarks>
+/// Judges a grant the request itself authorizes, before the grant is built: its grant holds the resources the request
+/// names, so a scope only a resource declares is judged against those. A grant authorized earlier is judged once it
+/// is known (<see cref="GrantedScopeValidator"/>); until then the context holds the scopes the server itself declares,
+/// not yet judged, for a host's own validator to narrow.
+/// </remarks>
 /// <param name="scopeManager">The manager responsible for maintaining and validating scope definitions.</param>
 public class ScopeValidator(IScopeManager scopeManager): SyncTokenContextValidatorBase
 {
@@ -33,17 +39,10 @@ public class ScopeValidator(IScopeManager scopeManager): SyncTokenContextValidat
     /// </returns>
     protected override OidcError? Validate(TokenValidationContext context)
     {
-        if (!scopeManager.Validate(
-                context.Request.Scope,
-                context.Resources,
-                context.ClientInfo.AllowedScopes,
-                out var scopeDefinitions,
-                out var errorDescription))
-        {
-            return new OidcError(ErrorCodes.InvalidScope, errorDescription);
-        }
+        if (!GrantsAuthorizedEarlier.Include(context.Request.GrantType))
+            return TokenRequestScope.Judge(scopeManager, context, context.Resources);
 
-        context.Scope = scopeDefinitions;
+        context.Scope = TokenRequestScope.DeclaredByTheServer(scopeManager, context.Request);
         return null;
     }
 }
