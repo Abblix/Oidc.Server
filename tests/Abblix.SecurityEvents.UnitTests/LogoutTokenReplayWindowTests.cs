@@ -57,10 +57,13 @@ public class LogoutTokenReplayWindowTests
         }
     }
 
-    [Fact]
-    public async Task TheReservationOutlastsTheExpiry_ByTheClockToleranceTheProfileAllows()
+    [Theory]
+    [InlineData(1754040300L, 0)]
+    [InlineData(253401955199L, 3)]
+    public async Task TheReservationOutlastsTheExpiry_ByTheClockToleranceTheProfileAllows(
+        long expiration, int toleranceDays)
     {
-        var expiresAt = Now + TimeSpan.FromMinutes(5);
+        var expiresAt = DateTimeOffset.FromUnixTimeSeconds(expiration);
 
         var token = new JsonWebToken();
         token.Payload.Issuer = Issuer;
@@ -74,6 +77,7 @@ public class LogoutTokenReplayWindowTests
         {
             ExpectedAudience = ClientId,
             ExpectedIssuers = [Issuer],
+            IssuedAtTolerance = TimeSpan.FromDays(toleranceDays),
         };
 
         var cache = new RecordingReplayCache();
@@ -90,8 +94,11 @@ public class LogoutTokenReplayWindowTests
     /// its expiry - and a value no date can hold is the provider's fault, refused with the failure
     /// every other defect of the token gets rather than thrown out of the intake.
     /// </summary>
-    [Fact]
-    public async Task AnExpiryOutsideTheRepresentableRange_IsAValidationFailure()
+    [Theory]
+    [InlineData(99999999999999L, 0)]
+    [InlineData(253402300799L, 1)]
+    [InlineData(253401955200L, 3)]
+    public async Task AnExpiryNoReservationCanOutlast_IsAValidationFailure(long expiration, int toleranceDays)
     {
         var token = new JsonWebToken();
         token.Payload.Issuer = Issuer;
@@ -99,11 +106,16 @@ public class LogoutTokenReplayWindowTests
         token.Payload.JwtId = "jti-1";
         token.Payload.Subject = "user_456";
         token.Payload.IssuedAt = Now;
-        token.Payload.Json[JwtClaimTypes.ExpiresAt] = 99999999999999L;
+        token.Payload.Json[JwtClaimTypes.ExpiresAt] = expiration;
 
         var validator = new LogoutTokenValidator(
             new AcceptingProfile(new SecurityEventToken(token)),
-            new BackChannelLogoutValidationOptions { ExpectedAudience = ClientId, ExpectedIssuers = [Issuer] },
+            new BackChannelLogoutValidationOptions
+            {
+                ExpectedAudience = ClientId,
+                ExpectedIssuers = [Issuer],
+                IssuedAtTolerance = TimeSpan.FromDays(toleranceDays),
+            },
             new RecordingReplayCache());
 
         var failure = await Assert.ThrowsAsync<LogoutTokenValidationException>(

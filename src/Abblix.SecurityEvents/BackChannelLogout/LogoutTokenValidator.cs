@@ -99,6 +99,13 @@ public sealed class LogoutTokenValidator(
                         ?? throw new LogoutTokenValidationException(
                             "The Logout Token carries no expiry, so there is no window to remember it for.");
 
+        if (!ReplayIdentifier.CanOutlast(expiresAt, options.IssuedAtTolerance))
+        {
+            throw new LogoutTokenValidationException(
+                $"The '{JwtClaimTypes.ExpiresAt}' claim holds {expiresAt:O}, too far ahead for the Logout Token to be "
+                + "remembered until then.");
+        }
+
         // Remembered for as long as the token can still be ACCEPTED, which is past its own expiry:
         // the profile allows the same clock tolerance here that it allows an issue time, because
         // the receiver's clock is not the provider's. Reserving until "exp" alone would forget the

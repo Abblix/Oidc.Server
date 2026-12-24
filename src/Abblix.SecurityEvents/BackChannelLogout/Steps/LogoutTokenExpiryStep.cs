@@ -46,10 +46,18 @@ public sealed class LogoutTokenExpiryStep(TimeProvider clock) : ISecurityCritica
     {
         context.Require(SecurityEventTokenValidationStates.Parsed);
 
+        // Nothing has read the claim yet and the accessor throws, so a value that is no date is refused here
+        if (!context.UnverifiedPayload!.TryReadTimestamp(
+                JwtClaimTypes.ExpiresAt, out var expiresAtClaim, out var whyUnreadable))
+        {
+            return ValueTask.FromResult<SecurityEventTokenValidationError?>(
+                new SecurityEventTokenValidationError(SecurityEventTokenErrorCode.MalformedToken, whyUnreadable));
+        }
+
         var now = clock.GetUtcNow();
         var tolerance = context.Options.IssuedAtTolerance;
 
-        var description = context.UnverifiedPayload!.ExpiresAt switch
+        var description = expiresAtClaim switch
         {
             null => $"The claims carry no '{JwtClaimTypes.ExpiresAt}' member, which a Logout Token "
                     + "requires (OpenID Connect Back-Channel Logout 1.0 Section 2.6).",
