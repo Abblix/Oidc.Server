@@ -9,6 +9,7 @@
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Abblix.Oidc.Server.DeclarativeBinding;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Utils.Json;
 
 namespace Abblix.Oidc.Server.Model;
@@ -29,7 +30,7 @@ public record BackChannelAuthenticationRequest
     [JsonPropertyName(Parameters.Scope)]
     [JsonConverter(typeof(SpaceSeparatedValuesConverter))]
     [SpaceSeparatedString]
-    public string[] Scope { get; init; } = [];
+    public string[] Scope { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// A token issued by the client that the authorization server uses to notify the client about the result
@@ -104,6 +105,18 @@ public record BackChannelAuthenticationRequest
     /// </summary>
     [JsonPropertyName(Parameters.Request)]
     public string? Request { get; init; }
+
+    /// <summary>
+    /// The client that authenticated, which <see cref="Request"/> has to be issued by. Null where the endpoint did not
+    /// authenticate the client before reading the object, or where a host built the request itself.
+    /// </summary>
+    internal ClientInfo? AuthenticatedClient { get; init; }
+
+    /// <summary>
+    /// The client that issued the validated <see cref="Request"/>, set by the fetcher where
+    /// <see cref="AuthenticatedClient"/> is null, for the validation to compare.
+    /// </summary>
+    internal ClientInfo? RequestObjectIssuer { get; init; }
 
     /// <summary>
     /// Specifies the resource for which the access token is requested.

@@ -8,9 +8,14 @@
 
 using System.Net;
 using System.Text.Json.Nodes;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
+using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Model;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
 
@@ -49,6 +54,44 @@ public class RequestObjectResponseModeTests(TestFactory factory) : RequestObject
 
         using var refused = await SendAsync(UnsupportedResponseType, blank, pushed: false);
         AssertInTheQuery(refused, ResponseParameters.Error);
+    }
+
+    /// <summary>
+    /// A blank one names none, so the one outside the object holds where outside parameters are merged with it.
+    /// </summary>
+    [Theory]
+    [InlineData("", false)]
+    [InlineData(" ", false)]
+    [InlineData("", true)]
+    public async Task Beside_a_blank_response_mode_the_one_outside_holds_unless_outside_parameters_are_ignored(
+        string blank, bool strict)
+    {
+        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.PostConfigure<OidcOptions>(options => options.IgnoreParametersOutsideRequestObject = strict)));
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
+        var discovery = await FetchDiscoveryAsync(client);
+        var signed = await SignRequestAsync(client, discovery, new Dictionary<string, string>(CodeRequestParameters())
+        {
+            [AuthorizationRequest.Parameters.ResponseMode] = blank,
+        });
+
+        using var response = await client.GetAsync(
+            QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, new Dictionary<string, string>
+            {
+                [AuthorizationRequest.Parameters.ClientId] = signed.ClientId,
+                [AuthorizationRequest.Parameters.Request] = signed.RequestObject,
+                [AuthorizationRequest.Parameters.ResponseMode] = ResponseModes.Fragment,
+            }),
+            TestContext.Current.CancellationToken);
+
+        if (strict)
+            AssertInTheQuery(response, ResponseParameters.Code);
+        else
+            Assert.Contains($"{ResponseParameters.Code}=", response.Headers.Location!.Fragment);
     }
 
     private static void AssertInTheQuery(HttpResponseMessage response, string parameter)

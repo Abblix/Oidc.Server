@@ -60,7 +60,8 @@ public abstract class RequestObjectTestBase(TestFactory factory) : TestBase(fact
         DiscoveryDocument discovery,
         IReadOnlyDictionary<string, string> parameters,
         string? hostedAt = null,
-        JsonObject? registeredWith = null)
+        JsonObject? registeredWith = null,
+        bool withClientId = true)
     {
         var key = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
         var publicKey = new RsaJsonWebKey
@@ -102,7 +103,8 @@ public abstract class RequestObjectTestBase(TestFactory factory) : TestBase(fact
                 ExpiresAt = now + RequestObjectLifetime,
             },
         };
-        token.Payload.Json[AuthorizationRequest.Parameters.ClientId] = clientId;
+        if (withClientId)
+            token.Payload.Json[AuthorizationRequest.Parameters.ClientId] = clientId;
         foreach (var (name, value) in parameters)
             token.Payload.Json[name] = value;
 

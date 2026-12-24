@@ -30,7 +30,7 @@ public record AuthorizationRequest
 	[JsonPropertyName(Parameters.Scope)]
 	[JsonConverter(typeof(SpaceSeparatedValuesConverter))]
 	[SpaceSeparatedString]
-	public string[] Scope { get; init; } = [];
+	public string[] Scope { get; init => field = value ?? []; } = [];
 
 	/// <summary>
 	/// The detailed request for specific claims (user attributes) to be included in the ID token or
@@ -141,7 +141,7 @@ public record AuthorizationRequest
 	/// that the client wishes the authorization UI to be rendered in.
 	/// </summary>
 	[JsonPropertyName(Parameters.UiLocales)]
-	[JsonConverter(typeof(ArrayConverter<CultureInfo, CultureInfoConverter>))]
+	[JsonConverter(typeof(CultureListConverter))]
 	[CultureList]
     public CultureInfo[]? UiLocales { get; init; }
 
@@ -150,7 +150,7 @@ public record AuthorizationRequest
 	/// the client prefers when claims are returned in localized form.
 	/// </summary>
 	[JsonPropertyName(Parameters.ClaimsLocales)]
-	[JsonConverter(typeof(ArrayConverter<CultureInfo, CultureInfoConverter>))]
+	[JsonConverter(typeof(CultureListConverter))]
 	[CultureList]
     public CultureInfo[]? ClaimsLocales { get; init; }
 

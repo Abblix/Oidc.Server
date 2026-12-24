@@ -51,7 +51,8 @@ public class RequestObjectFetchAdapterTests
     private void SetupFetcher(AuthorizationRequest merged) =>
         _requestObjectFetcher
             .Setup(f => f.FetchAsync(
-                It.IsAny<AuthorizationRequest>(), RequestJwt, It.IsAny<Func<ClientInfo, string?>?>()))
+                It.IsAny<ClientInfo?>(), It.IsAny<AuthorizationRequest>(), RequestJwt,
+                It.IsAny<Func<ClientInfo, string?>?>()))
             .ReturnsAsync(merged);
 
     [Fact]
@@ -145,5 +146,32 @@ public class RequestObjectFetchAdapterTests
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
+    }
+
+    /// <summary>
+    /// The object is read for the client the request names, found first; an unknown one is refused and nothing is read.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FetchAsync_FindsTheNamedClientBeforeTheObjectIsRead(bool registered)
+    {
+        var client = registered ? new ClientInfo(ClientId) : null;
+        var clients = new Mock<IClientInfoProvider>();
+        clients.Setup(c => c.TryFindClientAsync(ClientId)).ReturnsAsync(client);
+        if (registered)
+        {
+            _requestObjectFetcher
+                .Setup(f => f.FetchAsync(
+                    client, It.IsAny<AuthorizationRequest>(), RequestJwt, It.IsAny<Func<ClientInfo, string?>?>()))
+                .ReturnsAsync(CreateRequest());
+        }
+
+        var result = await new RequestObjectFetchAdapter(_requestObjectFetcher.Object, clients.Object)
+            .FetchAsync(CreateRequest());
+
+        Assert.Equal(registered, result.TryGetSuccess(out _));
+        if (result.TryGetFailure(out var error))
+            Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
     }
 }
