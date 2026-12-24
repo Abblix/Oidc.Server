@@ -101,7 +101,7 @@ public class BackChannelAuthenticationValidator(IJsonWebTokenValidator jwtValida
         // The TLS half is NOT in Section 4. It is Section 9, which restates the HTTPS rule and adds
         // "Communication with the Client Notification Endpoint MUST utilize TLS" - a property of the
         // transport a host establishes when it calls the endpoint, so nothing about the registered value
-        // can decide it. PingModeValidator and PushModeValidator quote Section 9 and say the same of it.
+        // can decide it. ClientNotificationRules quotes Section 9 and says the same of it.
         //
         // Section 4 carries two further rules about this parameter, and both belong to PUSH mode under
         // pairwise subject types: the endpoint "is used in place of the redirect_uri" as the sector
