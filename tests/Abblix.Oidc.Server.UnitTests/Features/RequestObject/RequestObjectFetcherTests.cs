@@ -1040,6 +1040,45 @@ public class RequestObjectFetcherTests
         Assert.Equal(InheritingHostFetcher.State, result.GetSuccess().State);
     }
 
+    /// <summary>
+    /// RFC 9101 section 6.3 has a signed object name its client; OpenID Connect Core 1.0 section 6.1 lets an unsecured
+    /// one leave it out, and RFC 9126 section 3 step 3 has every pushed one name it.
+    /// </summary>
+    [Theory]
+    [InlineData(SigningAlgorithms.RS256, false, false, false)]
+    [InlineData(SigningAlgorithms.RS256, true, false, true)]
+    [InlineData(SigningAlgorithms.None, false, false, true)]
+    [InlineData(SigningAlgorithms.None, true, false, true)]
+    [InlineData(SigningAlgorithms.RS256, false, true, false)]
+    [InlineData(SigningAlgorithms.RS256, true, true, true)]
+    [InlineData(SigningAlgorithms.None, false, true, false)]
+    [InlineData(SigningAlgorithms.None, true, true, true)]
+    public async Task FetchAsync_AnAuthorizationRequestObject_NamesItsClient(
+        string algorithm, bool namesClient, bool pushed, bool accepted)
+    {
+        var payload = new JsonObject();
+        if (namesClient)
+            payload[RequestParameters.ClientId] = "c1";
+        var token = new JsonWebToken
+        {
+            Header = new JsonWebTokenHeader(new JsonObject()) { Algorithm = algorithm },
+            Payload = new JsonWebTokenPayload(payload),
+        };
+        _jwtValidator
+            .Setup(v => v.ValidateAsync("object", It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new ValidJsonWebToken(token, new ClientInfo("c1")));
+        _jsonObjectBinder
+            .Setup(b => b.BindModelAsync(payload, It.IsAny<Abblix.Oidc.Server.Model.AuthorizationRequest>()))
+            .ReturnsAsync((JsonObject _, Abblix.Oidc.Server.Model.AuthorizationRequest bound) => bound);
+
+        var result = await CreateFetcher().FetchAsync(
+            new Abblix.Oidc.Server.Model.AuthorizationRequest { ClientId = "c1", IsBeingPushed = pushed }, "object");
+
+        Assert.Equal(accepted, result.TryGetSuccess(out _));
+        if (result.TryGetFailure(out var error))
+            Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
+    }
+
     private void SetUpObjectIssuedBy(ClientInfo issuer)
     {
         var token = new JsonWebToken

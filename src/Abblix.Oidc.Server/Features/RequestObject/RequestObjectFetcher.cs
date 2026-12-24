@@ -13,6 +13,7 @@ using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Interfaces;
+using Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Model;
@@ -67,12 +68,11 @@ public partial class RequestObjectFetcher(
         return await validationResult.BindAsync<T>(
             async validated =>
             {
-                var (payload, client) = validated;
+                var (token, client) = validated;
+                if (WhyRefusedByTheRequestKind(request, token) is { } refusal)
+                    return InvalidRequestObject(refusal);
 
-                // Judged on the members the object carries rather than on the bound model, which cannot tell one
-                // included with a null value, and whose merge carries an outer parameter of the same name the object lacks
-                if (ForbiddenMembersOf(request).FirstOrDefault(payload.ContainsKey) is { } included)
-                    return InvalidRequestObject($"The request object must not include the {included} parameter");
+                var payload = token.Payload.Json;
 
                 // Strict RFC 9101 §6.3 processing - only the request object's parameters are used and anything
                 // passed outside it is ignored - applies when the host turns it on globally or the client's
@@ -108,27 +108,13 @@ public partial class RequestObjectFetcher(
     }
 
     /// <summary>
-    /// RFC 9101 section 4: ""request" and "request_uri" parameters MUST NOT be included in Request Objects", and
-    /// section 7 has "invalid_request_object The request parameter contains an invalid Request Object". Refused for
-    /// an object by value and for one fetched from a request_uri alike. The pushed authorization request endpoint
-    /// reads its object here too, since RFC 9126 section 2.1 step 3 has the server "Validate the pushed
-    /// request as it would an authorization request sent to the authorization endpoint" and section 3 has "The rules
-    /// for processing, signing, and encryption of the Request Object as defined in JAR [RFC9101] apply".
+    /// The rule the kind of <paramref name="request"/> has for its validated object: why it refuses it, or null.
     /// </summary>
-    private static readonly string[] AuthorizationRequestForbiddenMembers =
-    [
-        AuthorizationRequest.Parameters.Request,
-        AuthorizationRequest.Parameters.RequestUri,
-    ];
-
-    /// <summary>
-    /// Parameters the object of this request must not include. RFC 9101 section 4 speaks of an authorization request,
-    /// and the backchannel authentication endpoint forbids no member of its own.
-    /// </summary>
-    private static string[] ForbiddenMembersOf(object request) => request switch
+    private static string? WhyRefusedByTheRequestKind(object request, JsonWebToken token) => request switch
     {
-        AuthorizationRequest => AuthorizationRequestForbiddenMembers,
-        _ => [],
+        AuthorizationRequest authorizationRequest
+            => AuthorizationRequestObjectRules.WhyRefused(authorizationRequest, token),
+        _ => null,
     };
 
     /// <summary>
@@ -183,7 +169,7 @@ public partial class RequestObjectFetcher(
     /// This method uses the configured OIDC options to determine whether the JWT must be signed and validates
     /// it accordingly. It retrieves a validator service from the DI container to perform the validation.
     /// </remarks>
-    private async Task<Result<(JsonObject Payload, ClientInfo Client), OidcError>> ValidateAsync(
+    private async Task<Result<(JsonWebToken Token, ClientInfo Client), OidcError>> ValidateAsync(
         string requestObject,
         Func<ClientInfo, string?>? requiredSigningAlgorithm)
     {
@@ -206,7 +192,7 @@ public partial class RequestObjectFetcher(
         var tokenValidator = scope.ServiceProvider.GetRequiredService<IClientJwtValidator>();
         var result = await tokenValidator.ValidateAsync(requestObject, validationOptions);
 
-        return result.Match<Result<(JsonObject Payload, ClientInfo Client), OidcError>>(
+        return result.Match<Result<(JsonWebToken Token, ClientInfo Client), OidcError>>(
             validJwt =>
             {
                 // A request object carries authorization request parameters; it is not a token. RFC 9101 §4
@@ -249,7 +235,7 @@ public partial class RequestObjectFetcher(
                         "The request object signing algorithm does not match the client's registered algorithm");
                 }
 
-                return (validJwt.Token.Payload.Json, validJwt.Client);
+                return (validJwt.Token, validJwt.Client);
             },
             error => InvalidRequestObject(error));
     }

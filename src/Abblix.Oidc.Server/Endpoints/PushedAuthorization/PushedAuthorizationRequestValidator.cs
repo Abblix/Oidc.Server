@@ -45,7 +45,9 @@ public class PushedAuthorizationRequestValidator(
         AuthorizationRequest authorizationRequest,
         ClientRequest clientRequest)
     {
-        var clientInfo = await clientAuthenticator.TryAuthenticateClientAsync(clientRequest);
+        // The handler has authenticated the client already, and a client assertion can be presented only once
+        var clientInfo = clientRequest.AuthenticatedClient ??
+                         await clientAuthenticator.TryAuthenticateClientAsync(clientRequest);
         if (clientInfo == null)
         {
             return ErrorFactory.InvalidClient("The client is not authorized");

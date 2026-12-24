@@ -54,8 +54,8 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
 
     [Theory]
     [InlineData(Object.UnsignedNamingItsClientByIssuer, false)]
-    [InlineData(Object.UnsignedNamingItsClientByIssuer, true)]
     [InlineData(Object.UnsignedNamingItsClientByClientId, false)]
+    [InlineData(Object.UnsignedNamingItsClientByClientId, true)]
     public async Task An_object_issued_by_the_client_the_request_names_is_accepted(Object made, bool pushed)
     {
         using var response = await SendAsync(made, signsItsObjects: false, pushed);
@@ -97,9 +97,9 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
     /// The client is found before its object is read, so an unknown one is answered about itself.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task An_unknown_client_is_refused_before_its_object_is_read(bool pushed)
+    [InlineData(false, ErrorCodes.UnauthorizedClient)]
+    [InlineData(true, ErrorCodes.InvalidClient)]
+    public async Task An_unknown_client_is_refused_before_its_object_is_read(bool pushed, string expectedError)
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
@@ -115,8 +115,7 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
                 TestContext.Current.CancellationToken);
 
         var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(
-            ErrorCodes.UnauthorizedClient, JsonNode.Parse(raw)![ResponseParameters.Error]!.GetValue<string>());
+        Assert.Equal(expectedError, JsonNode.Parse(raw)![ResponseParameters.Error]!.GetValue<string>());
     }
 
     private async Task<HttpResponseMessage> SendAsync(Object made, bool signsItsObjects, bool pushed)

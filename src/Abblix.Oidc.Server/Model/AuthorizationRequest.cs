@@ -242,6 +242,12 @@ public record AuthorizationRequest
 	public IReadOnlyDictionary<string, DateTimeOffset>? Prompted { get; init; }
 
 	/// <summary>
+	/// Whether the request arrived at the pushed authorization request endpoint, where every request object names its
+	/// client (RFC 9126 section 3 step 3).
+	/// </summary>
+	internal bool IsBeingPushed { get; init; }
+
+	/// <summary>
 	/// Specifies the resource for which the access token is requested.
 	/// As defined in RFC 8707, this parameter is used to request access tokens with a specific scope for a particular
 	/// resource.
