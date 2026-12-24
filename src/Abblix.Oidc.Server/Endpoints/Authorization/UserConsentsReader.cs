@@ -43,7 +43,7 @@ internal sealed class UserConsentsReader(IUserConsentsProvider consentsProvider,
     /// <summary>
     /// The answer a request gets while consent for some of what it asks is still pending, or null when none is.
     /// </summary>
-    public AuthorizationResponse? StillOwed(
+    public async Task<AuthorizationResponse?> StillOwedAsync(
         ValidAuthorizationRequest request,
         AuthSession authSession,
         UserConsents userConsents)
@@ -66,7 +66,11 @@ internal sealed class UserConsentsReader(IUserConsentsProvider consentsProvider,
 
             // A request asking for consent is stamped, so the consent the host records on that page answers it.
             var consentPage = PromptPages.Asks(model, Prompts.Consent)
-                ? PromptPages.Stamped(model, Prompts.Consent, clock.GetUtcNow())
+                ? await PromptPages.SentToAsync(
+                    model,
+                    clock,
+                    (sent, prompt) => PromptPages.AnsweredBy(sent, prompt, userConsents.GivenAt),
+                    Prompts.Consent)
                 : model;
             return new ConsentRequired(consentPage, authSession, userConsents.Pending);
         }
@@ -98,6 +102,7 @@ internal sealed class UserConsentsReader(IUserConsentsProvider consentsProvider,
             {
                 AuthorizationDetails = request.AuthorizationDetails,
             },
+            GivenAt = consents.GivenAt,
         };
     }
 }

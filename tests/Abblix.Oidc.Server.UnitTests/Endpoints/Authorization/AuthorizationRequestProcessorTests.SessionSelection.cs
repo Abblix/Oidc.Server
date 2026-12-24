@@ -238,20 +238,75 @@ public partial class AuthorizationRequestProcessorTests
         Assert.IsType<LoginRequired>(result);
     }
 
-    // The stamp lets the returning request tell a session opened for it from one already there.
+    // The end user is sent once no session held passes for one opened on that page, and no later than two seconds on.
     [Theory]
-    [InlineData(Prompts.Login)]
-    [InlineData(Prompts.Create)]
-    public async Task PromptLoginOrCreate_StampsRequestWhenSendingEndUser(string prompt)
+    [InlineData(Prompts.Login, -1, 0)]
+    [InlineData(Prompts.Login, 0, 1)]
+    [InlineData(Prompts.Login, 1, 2)]
+    [InlineData(Prompts.Login, 60, 2)]
+    [InlineData(Prompts.Create, -1, 0)]
+    [InlineData(Prompts.Create, 0, 1)]
+    public async Task PromptLoginOrCreate_StampsRequestWhenSendingEndUser(
+        string prompt, int heldFromNowInSeconds, int sentInSeconds)
     {
-        var request = CreateRequest(prompt: [prompt]);
+        var start = _timeProvider.GetUtcNow();
+        var held = CreateAuthSession(authTime: start.AddSeconds(heldFromNowInSeconds));
         _authSessionService
             .Setup(s => s.GetAvailableAuthSessions())
-            .Returns(new[] { CreateAuthSession() }.ToAsyncEnumerable());
+            .Returns(new[] { held }.ToAsyncEnumerable());
 
-        var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
+        var sending = _processor.ProcessAsync(SingleIssuer.Tenant, CreateRequest(prompt: [prompt]));
+        for (var second = 0; second < sentInSeconds; second++)
+        {
+            Assert.False(sending.IsCompleted);
+            _timeProvider.Advance(TimeSpan.FromSeconds(1));
+        }
 
-        Assert.Equal(_timeProvider.GetUtcNow(), result.Model.Prompted![prompt]);
+        var result = await sending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal(start.AddSeconds(sentInSeconds), result.Model.Prompted![prompt]);
+    }
+
+    // A timer counts whole milliseconds, and may end before the moment it was set for, as with the clock put back.
+    [Theory]
+    [InlineData(600_500, 0, 399, 1)]
+    [InlineData(600_000, 5, 400, 5)]
+    public async Task PromptLogin_IsNotSentBeforeTheNextSecondBegins(
+        int askedAtMicroseconds, int putBackMilliseconds, int waitedMilliseconds, int leftMilliseconds)
+    {
+        _timeProvider.Advance(TimeSpan.FromMicroseconds(askedAtMicroseconds));
+        var held = CreateAuthSession(authTime: _timeProvider.GetUtcNow());
+        _authSessionService
+            .Setup(s => s.GetAvailableAuthSessions())
+            .Returns(new[] { held }.ToAsyncEnumerable());
+
+        var sending = _processor.ProcessAsync(SingleIssuer.Tenant, CreateRequest(prompt: [Prompts.Login]));
+        _timeProvider.AdjustTime(_timeProvider.GetUtcNow().AddMilliseconds(-putBackMilliseconds));
+        _timeProvider.Advance(TimeSpan.FromMilliseconds(waitedMilliseconds));
+        Assert.False(sending.IsCompleted, "the end user was sent within the second already answered");
+
+        _timeProvider.Advance(TimeSpan.FromMilliseconds(leftMilliseconds));
+        var result = await sending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.True(result.Model.Prompted![Prompts.Login] <= _timeProvider.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task PromptLogin_OnAClockStandingStill_IsSentAfterAFewTimers()
+    {
+        var held = CreateAuthSession(authTime: _timeProvider.GetUtcNow());
+        _authSessionService
+            .Setup(s => s.GetAvailableAuthSessions())
+            .Returns(new[] { held }.ToAsyncEnumerable());
+
+        var sending = _processor.ProcessAsync(SingleIssuer.Tenant, CreateRequest(prompt: [Prompts.Login]));
+        for (var timer = 0; timer < 4; timer++)
+        {
+            Assert.False(sending.IsCompleted);
+            _timeProvider.AdjustTime(_timeProvider.GetUtcNow().AddSeconds(-1));
+            _timeProvider.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        var result = await sending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.IsType<LoginRequired>(result);
     }
 
     [Theory]

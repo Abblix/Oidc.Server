@@ -109,7 +109,7 @@ public class AuthorizationRequestProcessor(
 		// scopes/resources/authorization_details), as prompt=consent leaves them
 		var userConsents = await _consentsReader.ReadAsync(tenant, request, authSession);
 
-		if (_consentsReader.StillOwed(request, authSession, userConsents) is { } consentAnswer)
+		if (await _consentsReader.StillOwedAsync(request, authSession, userConsents) is { } consentAnswer)
 			return consentAnswer;
 
 		// A consent the end user gave that grants nothing of what was asked is their refusal, which OpenID Connect

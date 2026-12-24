@@ -170,7 +170,7 @@ public partial class AuthorizationRequestProcessorTests
         return new AuthSession(
             Subject: "user_123",
             SessionId: sessionId,
-            AuthenticationTime: authTime ?? TimeProvider.System.GetUtcNow(),
+            AuthenticationTime: authTime ?? new FakeTimeProvider().GetUtcNow().AddHours(-1),
             IdentityProvider: "local")
         {
             AuthContextClassRef = acr,

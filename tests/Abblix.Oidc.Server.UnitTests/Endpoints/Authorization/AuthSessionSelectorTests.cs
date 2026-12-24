@@ -78,8 +78,9 @@ public class AuthSessionSelectorTests
             ClientInfo = clientInfo,
         });
 
-        return new AuthSessionSelector(service.Object, cutoff.Object, new FixedSubjectTypeConverter(new SubjectTypeConverter()), _clock)
-            .SelectAsync(SingleIssuer.Tenant, request);
+        return _clock.RunWhileAsync(
+            new AuthSessionSelector(service.Object, cutoff.Object, new FixedSubjectTypeConverter(new SubjectTypeConverter()), _clock)
+                .SelectAsync(SingleIssuer.Tenant, request));
     }
 
     private static AuthSession Session(string id, DateTimeOffset authenticatedAt, DateTimeOffset? signedInAt)
@@ -131,6 +132,23 @@ public class AuthSessionSelectorTests
 
         Assert.True(result.TryGetFailure(out var response));
         Assert.IsType<LoginRequired>(response);
+    }
+
+    [Fact]
+    public async Task ASessionAuthenticatedJustBeforeTheSelectionPage_IsLoggedInOncePicked()
+    {
+        string[] prompt = [Prompts.SelectAccount, Prompts.Login];
+        var held = Session("held", Now, signedInAt: null);
+
+        var first = await SelectAsync(prompt, null, null, held);
+        Assert.True(first.TryGetFailure(out var response), $"the request was answered with {first}");
+        var selection = Assert.IsType<AccountSelectionRequired>(response);
+
+        var picked = held with { SignedInAt = _clock.GetUtcNow().AddSeconds(10) };
+        var second = await SelectAsync(prompt, selection.Model.Prompted, null, picked);
+
+        Assert.True(second.TryGetFailure(out var login), $"the request was answered with {second}");
+        Assert.IsType<LoginRequired>(login);
     }
 
     [Fact]
