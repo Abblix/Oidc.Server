@@ -32,6 +32,10 @@ public class CachingSecureHttpFetcherDecoratorTests
         TimeProvider? time = null)
     {
         var inner = new Mock<ISecureHttpFetcher>(MockBehavior.Strict);
+        // It holds no copy, so a refetch of it is an ordinary fetch
+        inner
+            .Setup(f => f.FetchAsync<string>(It.IsAny<Uri>(), true))
+            .Returns((Uri uri, bool _) => inner.Object.FetchAsync<string>(uri));
         time ??= new FakeTimeProvider();
         var cache = new MemoryCache(new MemoryCacheOptions { Clock = new StoreClock(time) });
         var options = new Mock<IOptionsMonitor<SecureHttpFetchOptions>>();
@@ -144,6 +148,7 @@ public class CachingSecureHttpFetcherDecoratorTests
         Assert.Equal("new-set", refetched.GetSuccess());
         Assert.Equal("new-set", after.GetSuccess());
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Exactly(2));
+        inner.Verify(f => f.FetchAsync<string>(KeySetUri, true), Times.Once);
     }
 
     // Anyone able to send a token can force a refetch with a made-up kid, hence the limit.

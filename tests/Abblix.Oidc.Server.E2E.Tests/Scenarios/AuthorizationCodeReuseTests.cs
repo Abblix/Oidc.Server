@@ -14,9 +14,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
-using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Features.Storages;
-using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -46,7 +44,8 @@ public class AuthorizationCodeReuseTests(TestFactory factory) : TestBase(factory
         var (client, discovery, redemption, issued) = await RedeemAsync(host);
 
         failure.Armed = true;
-        await AssertFailsAsync(() => FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, redemption));
+        await FailingTokenRegistry.AssertFailsAsync(
+            () => FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, redemption));
         Assert.False(failure.Armed);
         await AssertInvalidGrantAsync(await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, redemption));
 
@@ -102,20 +101,6 @@ public class AuthorizationCodeReuseTests(TestFactory factory) : TestBase(factory
         return (client, discovery, redemption, await ExchangeCodeForTokensAsync(client, discovery, redemption));
     }
 
-    // The test server raises the fault or answers it, as the pipeline decides.
-    private static async Task AssertFailsAsync(Func<Task<HttpResponseMessage>> requestAsync)
-    {
-        try
-        {
-            using var response = await requestAsync();
-            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        }
-        catch (TimeoutException)
-        {
-            // Raised by FailingTokenRegistry
-        }
-    }
-
     private static async Task AssertInvalidGrantAsync(HttpResponseMessage response)
     {
         using (response)
@@ -124,33 +109,6 @@ public class AuthorizationCodeReuseTests(TestFactory factory) : TestBase(factory
             var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
             Assert.Equal(ErrorCodes.InvalidGrant, body![ErrorResponse.Parameters.Error]!.GetValue<string>());
         }
-    }
-
-    private sealed class OneTimeFailure
-    {
-        public bool Armed { get; set; }
-    }
-
-    private sealed class FailingTokenRegistry(ITokenRegistry inner, OneTimeFailure failure) : ITokenRegistry
-    {
-        public Task<JsonWebTokenStatus> GetStatusAsync(TenantDefinition tenant, string jwtId)
-            => inner.GetStatusAsync(tenant, jwtId);
-
-        public Task SetStatusAsync(
-            TenantDefinition tenant, string jwtId, JsonWebTokenStatus status, DateTimeOffset expiresAt)
-        {
-            if (status == JsonWebTokenStatus.Revoked && failure.Armed)
-            {
-                failure.Armed = false;
-                throw new TimeoutException();
-            }
-
-            return inner.SetStatusAsync(tenant, jwtId, status, expiresAt);
-        }
-
-        public Task<bool> TrySetStatusAsync(
-            TenantDefinition tenant, string jwtId, JsonWebTokenStatus status, DateTimeOffset expiresAt)
-            => inner.TrySetStatusAsync(tenant, jwtId, status, expiresAt);
     }
 
     private sealed class CacheRefusingPastExpiries(IDistributedCache inner, TimeProvider clock) : IDistributedCache

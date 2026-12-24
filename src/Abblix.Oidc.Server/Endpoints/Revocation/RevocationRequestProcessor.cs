@@ -46,6 +46,11 @@ public class RevocationRequestProcessor(
 	{
 		var payload = request.Token?.Payload;
 
+		// RFC 7009 section 2.1: revoking a refresh token revokes its grant, an access token's grant stays. The grant goes
+		// first: a request for a token already revoked changes nothing more, so a repeat could not complete the grant.
+		if (request.Token is { Header.Type: JwtTypes.RefreshToken } refreshToken)
+			await grantRevocation.RevokeAsync(tenant, refreshToken.Payload, request.ClientInfo);
+
 		if (payload is { JwtId: {} jwtId, ExpiresAt: {} expiresAt })
 			await tokenRegistry.SetStatusAsync(tenant, jwtId, JsonWebTokenStatus.Revoked, expiresAt);
 
@@ -56,11 +61,6 @@ public class RevocationRequestProcessor(
 		{
 			await registrationAccessTokenRevocation.RevokeAsync(tenant, registrationAccessToken);
 		}
-
-		// RFC 7009 section 2.1: revoking a refresh token revokes its grant, and so its access tokens. An access
-		// token's grant stays, as the specification leaves that to the server.
-		if (request.Token is { Header.Type: JwtTypes.RefreshToken } refreshToken)
-			await grantRevocation.RevokeAsync(tenant, refreshToken.Payload, request.ClientInfo);
 
 		return new TokenRevoked(
 			TokenId: payload?.JwtId,

@@ -12,9 +12,13 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Abblix.Jwt;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Features;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
+using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -87,5 +91,45 @@ public class CachedSecureHttpFetcherRegistrationTests
         Assert.Equal("key-set", (await fetch).GetSuccess());
         Assert.Equal(1, network.Requests);
         Assert.Equal(TimeSpan.FromMinutes(7), provider.GetRequiredService<IOptions<SecureHttpFetchOptions>>().Value.RefetchInterval);
+    }
+
+    // A fetcher a host registered first under a consumer's key stands below the cached one and holds copies of its own.
+    [Fact]
+    public async Task ARotatedKey_IsReadThroughTheFetcherAHostRegistered()
+    {
+        var hosts = new HostsCachingFetcher();
+        var services = new ServiceCollection()
+            .AddLogging()
+            .AddKeyedSingleton<ISecureHttpFetcher>(KeySetOwners.Client, hosts);
+        await using var provider = services.AddSecureHttpFetch().BuildServiceProvider();
+        await ReadKeysAsync(refetch: false);
+
+        var rotated = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
+        hosts.Published = new JsonWebKeySet([rotated.Sanitize(false)]);
+
+        Assert.Equal([rotated.KeyId!], await ReadKeysAsync(refetch: true));
+        return;
+
+        async Task<string[]> ReadKeysAsync(bool refetch)
+            => await provider
+                .ResolveKeysAsync(null, KeySetUri, NullLogger.Instance, "client", KeySetOwners.Client, refetch)
+                .Select(key => key.KeyId!)
+                .ToArrayAsync(TestContext.Current.CancellationToken);
+    }
+
+    private sealed class HostsCachingFetcher : ISecureHttpFetcher
+    {
+        private object? _copy;
+
+        public JsonWebKeySet Published { get; set; } =
+            new([JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature).Sanitize(false)]);
+
+        public Task<Result<T, OidcError>> FetchAsync<T>(Uri uri, bool refetch = false)
+        {
+            if (refetch)
+                _copy = null;
+            _copy ??= Published;
+            return Task.FromResult<Result<T, OidcError>>((T)_copy);
+        }
     }
 }
