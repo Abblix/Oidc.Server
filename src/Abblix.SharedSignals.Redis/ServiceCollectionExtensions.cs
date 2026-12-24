@@ -6,13 +6,11 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.DependencyInjection;
 using Abblix.SharedSignals.Infrastructure;
 using Abblix.SharedSignals.Transmitter;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using StackExchange.Redis;
 
 namespace Abblix.SharedSignals.Redis;
 
@@ -57,7 +55,7 @@ public static class ServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     public static IServiceCollection AddSharedSignalsRedisStreamStore(this IServiceCollection services)
     {
-        services.Replace(ServiceDescriptor.Singleton<IStreamStore>(CreateStreamStore));
+        services.Replace(ServiceDescriptor.Singleton<IStreamStore, RedisStreamStore>());
         services.TryAddSingleton(new PartitionedStreamStoreRegistration(typeof(RedisStreamStore)));
         return services;
     }
@@ -98,12 +96,7 @@ public static class ServiceCollectionExtensions
         IReadOnlyList<ConfiguredStream> streams)
     {
         services.TryAddSingleton<ITransmitterIdentity, OptionsTransmitterIdentity>();
-        return services.AddSharedSignalsConfiguredStreams(streams, CreateStreamStore);
+        return services.AddSharedSignalsConfiguredStreams(
+            streams, provider => provider.CreateService<RedisStreamStore>());
     }
-
-    // The container fills only a public constructor, which carries no logger.
-    private static RedisStreamStore CreateStreamStore(IServiceProvider provider) => new(
-        provider.GetService<ILogger<RedisStreamStore>>() ?? NullLogger<RedisStreamStore>.Instance,
-        provider.GetRequiredService<IConnectionMultiplexer>(),
-        provider.GetRequiredService<SharedSignalsTransmitterOptions>());
 }

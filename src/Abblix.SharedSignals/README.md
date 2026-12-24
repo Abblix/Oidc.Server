@@ -68,6 +68,11 @@ options, which the management requests are read with, and `SubjectConverter`, wh
 stored subjects with. Give both the same converter:
 
 ```csharp
+using Abblix.SecurityEvents.CAEP;
+using Abblix.SecurityEvents.Subjects;
+using Abblix.SharedSignals.Infrastructure;
+using Abblix.SharedSignals.Transmitter;
+
 var subjectConverter = new SubjectIdentifierJsonConverter(
     new Dictionary<string, Type> { ["urn:example:format"] = typeof(MyFormatSubject) });
 

@@ -10,6 +10,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Abblix.SharedSignals.Transmitter;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using StackExchange.Redis;
@@ -70,12 +71,16 @@ public sealed partial class RedisStreamStore(IConnectionMultiplexer connection, 
     }
 
     /// <summary>
-    /// The store a registration builds, which writes to the application's log.
+    /// Creates the store with a log for the streams a listing leaves out because they cannot be read.
     /// </summary>
-    internal RedisStreamStore(
-        ILogger logger,
+    /// <param name="connection">The Redis connection; opening and configuring it is the host's.</param>
+    /// <param name="options">The transmitter's options, whose issuer the key is scoped by.</param>
+    /// <param name="logger">Logs a stored stream that could not be read.</param>
+    [ActivatorUtilitiesConstructor]
+    public RedisStreamStore(
         IConnectionMultiplexer connection,
-        SharedSignalsTransmitterOptions options)
+        SharedSignalsTransmitterOptions options,
+        ILogger<RedisStreamStore> logger)
         : this(connection, options)
     {
         _logger = logger;
