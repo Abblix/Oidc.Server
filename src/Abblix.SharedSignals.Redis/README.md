@@ -50,6 +50,24 @@ builder.Services
 
 The key carries the transmitter's own issuer, so two deployments sharing one Redis keep separate registries; without that they would read each other's streams and deliver their own signed events to each other's receivers.
 
+### Subjects in a format of your own
+
+A stream is stored as JSON, so the store has to know every Identifier Format its receivers add subjects in. The built-in ones it knows; for one of your own, set `SharedSignalsTransmitterOptions.SubjectConverter` to the converter you gave the host's HTTP JSON options:
+
+```csharp
+builder.Services.AddSharedSignalsTransmitter(new SharedSignalsTransmitterOptions
+{
+    Issuer = "https://issuer.example.com",
+    EventsSupported = [...],
+    SubjectConverter = new SubjectIdentifierJsonConverter(
+        new Dictionary<string, Type> { ["urn:example:format"] = typeof(MyFormatSubject) }),
+});
+```
+
+Without it, adding such a subject fails with an `InvalidOperationException` that names the setting, and the stream stays as it was stored.
+
+With the streams receivers create, a stored stream the store cannot read is left out of the fan-out, so the other receivers keep getting their events, and each time the streams are listed the store logs an error naming the stream. If it was stored with a subject whose format the store does not know, it is read again after a restart with the converter set.
+
 ## Streams declared in configuration
 
 `AddSharedSignalsRedisConfiguredStreams(streams)` is the configuration-declared stream set with its runtime half in Redis, for a closed deployment that also runs replicas.
@@ -73,6 +91,8 @@ At startup each declaration is written over what Redis holds and the receiver's 
 The subjects are the part worth naming. Under `SubjectsMode.None` the subjects a receiver added ARE the stream's coverage, so rebuilding the state from the file - the obvious reading of "configuration is truth" - would unsubscribe that receiver from everything it subscribed to, and SSF 1.0 Section 9.1 tells it a success says nothing about the transmitter's state, so it never asks and never finds out.
 
 A stream Redis holds that the file no longer declares is dropped: here the file is the stream set, and keeping it would go on delivering security events to a receiver the operator removed.
+
+A declared stream that Redis holds and the store cannot read is not overwritten, because the subjects its receiver added are in it. Every call on the store fails instead, with an exception that names the stream, until the store can read it; for a subject in a format of your own, that is a restart with `SubjectConverter` set.
 
 ## Single delivery across replicas
 
