@@ -12,7 +12,6 @@ using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
-using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -60,32 +59,6 @@ public class SignedRequestObjectRequirementTests(TestFactory factory) : RequestO
         }
 
         Assert.NotEmpty(await AuthorizeAndExtractCodeAsync(client, discovery, query));
-    }
-
-    /// <summary>
-    /// The stored request carries the parameters read from the object and not the object, which nobody reads again.
-    /// </summary>
-    [Fact]
-    public async Task A_pushed_request_object_is_not_stored_where_outside_parameters_are_ignored()
-    {
-        await using var host = StartHost(strict: true);
-        var client = CreateClientOf(host);
-        var discovery = await FetchDiscoveryAsync(client);
-        var signed = await SignAsync(client, discovery);
-
-        var pushed = await PushAuthorizationRequestAsync(client, discovery, new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.ClientId] = signed.ClientId,
-            [AuthorizationRequest.Parameters.Request] = signed.RequestObject,
-            [ClientRequest.Parameters.ClientSecret] = signed.ClientSecret,
-        });
-
-        var stored = await host.Services.GetRequiredService<IAuthorizationRequestStorage>().TryGetAsync(
-            new Uri(pushed[AuthorizationRequest.Parameters.RequestUri]!.GetValue<string>()));
-
-        Assert.NotNull(stored);
-        Assert.Equal(signed.ClientId, stored.ClientId);
-        Assert.Null(stored.Request);
     }
 
     [Theory]
