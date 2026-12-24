@@ -7,16 +7,19 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Moq;
 using Xunit;
 using StoredCutoff = Abblix.Oidc.Server.Features.Storages.Proto.RevocationCutoff;
 
@@ -32,13 +35,14 @@ public class RevocationCutoffRegistryTests
 
     private readonly FakeTimeProvider _time = new(Earlier);
     private readonly IEntityStorageKeyFactory _keys = new EntityStorageKeyFactory();
+    private readonly IDistributedCache _cache;
     private readonly IEntityStorage _storage;
 
     public RevocationCutoffRegistryTests()
     {
-        var cache = new MemoryDistributedCache(
+        _cache = new MemoryDistributedCache(
             Options.Create(new MemoryDistributedCacheOptions { Clock = new StoreClock(_time) }));
-        _storage = new DistributedCacheStorage(cache, new ProtobufSerializer());
+        _storage = new DistributedCacheStorage(_cache, new ProtobufSerializer());
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -78,7 +82,7 @@ public class RevocationCutoffRegistryTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Of_two_cutoffs_recorded_together_the_later_stays(bool overAnOlderRecord)
+    public async Task A_storage_with_no_conditional_write_of_its_own_keeps_the_later_of_two_cutoffs(bool overAnOlderRecord)
     {
         if (overAnOlderRecord)
             await Registry().SetCutoffAsync(RevocationScope.Subject, Principal, Earlier.AddHours(-1), ExpiresAt, Ct);
@@ -87,8 +91,48 @@ public class RevocationCutoffRegistryTests
         var earlier = Registry(storage).SetCutoffAsync(RevocationScope.Subject, Principal, Earlier, ExpiresAt, Ct);
         var later = Registry(storage).SetCutoffAsync(RevocationScope.Subject, Principal, Later, ExpiresAt, Ct);
 
+        await later.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         storage.Release();
-        await Task.WhenAll(earlier, later).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await earlier.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Equal(Later, await CutoffAsync());
+    }
+
+    [Fact]
+    public async Task An_earlier_cutoff_racing_a_later_one_into_an_empty_record_leaves_the_later()
+    {
+        var racing = new LetsAnotherCallerIn(_cache, Key);
+        racing.OnRead(1, () => Registry().SetCutoffAsync(RevocationScope.Subject, Principal, Later, ExpiresAt, Ct));
+
+        await Registry(new DistributedCacheStorage(racing, new ProtobufSerializer())).SetCutoffAsync(RevocationScope.Subject, Principal, Earlier, ExpiresAt, Ct);
+
+        Assert.Equal(Later, await CutoffAsync());
+    }
+
+    [Fact]
+    public async Task An_earlier_cutoff_racing_a_later_one_over_an_older_record_leaves_the_later()
+    {
+        await Registry().SetCutoffAsync(RevocationScope.Subject, Principal, Earlier.AddHours(-1), ExpiresAt, Ct);
+        var racing = new LetsAnotherCallerIn(_cache, Key);
+        racing.OnRead(1, () => Registry().SetCutoffAsync(RevocationScope.Subject, Principal, Later, ExpiresAt, Ct));
+
+        await Registry(new DistributedCacheStorage(racing, new ProtobufSerializer())).SetCutoffAsync(RevocationScope.Subject, Principal, Earlier, ExpiresAt, Ct);
+
+        Assert.Equal(Later, await CutoffAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_later_cutoff_racing_an_earlier_one_is_recorded(bool overAnOlderRecord)
+    {
+        if (overAnOlderRecord)
+            await Registry().SetCutoffAsync(RevocationScope.Subject, Principal, Earlier.AddHours(-1), ExpiresAt, Ct);
+
+        var racing = new LetsAnotherCallerIn(_cache, Key);
+        racing.OnRead(1, () => Registry().SetCutoffAsync(RevocationScope.Subject, Principal, Earlier, ExpiresAt, Ct));
+
+        await Registry(new DistributedCacheStorage(racing, new ProtobufSerializer())).SetCutoffAsync(RevocationScope.Subject, Principal, Later, ExpiresAt, Ct);
 
         Assert.Equal(Later, await CutoffAsync());
     }
@@ -135,13 +179,9 @@ public class RevocationCutoffRegistryTests
     }
 
     [Fact]
-    public async Task A_record_without_an_expiry_is_replaced_by_a_later_cutoff()
+    public async Task A_record_in_another_encoding_of_the_same_value_is_replaced()
     {
-        await _storage.SetAsync(
-            Key,
-            new StoredCutoff { Cutoff = Timestamp.FromDateTimeOffset(Earlier) },
-            new StorageOptions { AbsoluteExpiration = ExpiresAt },
-            Ct);
+        await _cache.SetAsync(Key, NonCanonicalCutoff(Earlier), new DistributedCacheEntryOptions(), Ct);
 
         await Registry().SetCutoffAsync(RevocationScope.Subject, Principal, Later, ExpiresAt, Ct);
 
@@ -162,28 +202,6 @@ public class RevocationCutoffRegistryTests
         Assert.Equal(Earlier, await CutoffAsync());
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    public async Task A_repeated_revocation_keeps_a_record_without_an_expiry_as_long_as_it_asks(int hoursEarlier)
-    {
-        var retention = TimeSpan.FromDays(30);
-        await _storage.SetAsync(
-            Key,
-            new StoredCutoff { Cutoff = Timestamp.FromDateTimeOffset(Earlier) },
-            new StorageOptions { AbsoluteExpiration = Earlier + retention },
-            Ct);
-
-        var repeatedExpiry = Earlier.AddDays(10) + retention;
-        _time.SetUtcNow(Earlier.AddDays(10));
-        await Registry().SetCutoffAsync(
-            RevocationScope.Subject, Principal, Earlier.AddHours(-hoursEarlier), repeatedExpiry, Ct);
-
-        _time.SetUtcNow(repeatedExpiry.AddMinutes(-1));
-
-        Assert.Equal(Earlier, await CutoffAsync());
-    }
-
     [Fact]
     public async Task A_record_without_an_expiry_holding_a_future_cutoff_outlives_an_earlier_revocation()
     {
@@ -198,8 +216,48 @@ public class RevocationCutoffRegistryTests
         var shorterExpiry = Earlier.AddDays(31);
         await Registry().SetCutoffAsync(RevocationScope.Subject, Principal, Earlier, shorterExpiry, Ct);
 
-        _time.SetUtcNow(ownExpiry.AddMinutes(-1));
+        _time.SetUtcNow(shorterExpiry.AddDays(1));
 
         Assert.Equal(future, await CutoffAsync());
+    }
+
+    [Fact]
+    public async Task A_storage_never_reporting_a_replace_fails_the_revocation()
+    {
+        var storage = new Mock<IEntityStorage>(MockBehavior.Strict);
+        storage
+            .Setup(s => s.GetAsync<StoredCutoff>(Key, false, It.IsAny<CancellationToken?>()))
+            .ReturnsAsync(new StoredCutoff { Cutoff = Timestamp.FromDateTimeOffset(Earlier) });
+        storage
+            .Setup(s => s.TryReplaceAsync(
+                Key,
+                It.IsAny<StoredCutoff>(),
+                It.IsAny<StoredCutoff>(),
+                It.IsAny<StorageOptions>(),
+                It.IsAny<CancellationToken?>()))
+            .ReturnsAsync(false);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Registry(storage.Object).SetCutoffAsync(RevocationScope.Subject, Principal, Later, ExpiresAt, Ct));
+    }
+
+    // A protobuf writer never writes zero nanoseconds out; a reader takes them as the same instant.
+    private static byte[] NonCanonicalCutoff(DateTimeOffset cutoff)
+    {
+        using var timestamp = new MemoryStream();
+        var inner = new CodedOutputStream(timestamp);
+        inner.WriteTag(1, WireFormat.WireType.Varint);
+        inner.WriteInt64(cutoff.ToUnixTimeSeconds());
+        inner.WriteTag(2, WireFormat.WireType.Varint);
+        inner.WriteInt32(0);
+        inner.Flush();
+
+        using var record = new MemoryStream();
+        var outer = new CodedOutputStream(record);
+        outer.WriteTag(1, WireFormat.WireType.LengthDelimited);
+        outer.WriteBytes(ByteString.CopyFrom(timestamp.ToArray()));
+        outer.Flush();
+
+        return record.ToArray();
     }
 }

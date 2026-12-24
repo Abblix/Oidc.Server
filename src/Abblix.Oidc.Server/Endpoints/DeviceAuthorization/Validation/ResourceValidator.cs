@@ -30,7 +30,7 @@ public class ResourceValidator(IResourceManager resourceManager) : IDeviceAuthor
         {
             if (!resourceManager.Validate(
                     request.Resources,
-                    request.Scope ?? [],
+                    context.ClientInfo.ReceivableScope(request.Scope ?? []),
                     out var resources,
                     out var errorDescription))
             {

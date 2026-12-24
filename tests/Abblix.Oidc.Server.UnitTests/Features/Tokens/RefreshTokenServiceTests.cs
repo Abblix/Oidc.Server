@@ -355,6 +355,56 @@ public class RefreshTokenServiceTests
         Assert.Equal(rotates, _service.Rotates(refreshToken, clientInfo));
     }
 
+    // FAPI 2.0 checks the binding only at the token endpoint, so a client taking tokens elsewhere keeps rotating.
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Push, ResponseTypes.Code, true)]
+    [InlineData(BackchannelTokenDeliveryModes.Ping, ResponseTypes.Code, false)]
+    [InlineData(null, ResponseTypes.Token, true)]
+    [InlineData(null, ResponseTypes.Code, false)]
+    public void Rotates_UnderFapi2_WhenTokensArriveOutsideTheTokenEndpoint(
+        string? deliveryMode, string responseType, bool rotates)
+    {
+        var clientInfo = CreateClientInfo(refreshTokenOptions: new RefreshTokenOptions { AllowReuse = false });
+        clientInfo.TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt;
+        clientInfo.SecurityProfile = ClientSecurityProfile.Fapi2;
+        clientInfo.BackChannelTokenDeliveryMode = deliveryMode;
+        clientInfo.AllowedResponseTypes = [[responseType]];
+
+        Assert.Equal(rotates, _service.Rotates(new JsonWebToken(), clientInfo));
+    }
+
+    /// <summary>
+    /// A token issued in the family its caller names joins it and leaves the presented token for
+    /// <see cref="IRefreshTokenService.TrySpendAsync"/>.
+    /// </summary>
+    [Fact]
+    public async Task CreateRefreshToken_InANamedFamily_JoinsItAndSpendsNothing()
+    {
+        var clientInfo = CreateClientInfo(refreshTokenOptions: new RefreshTokenOptions
+        {
+            AbsoluteExpiresIn = TimeSpan.FromHours(8),
+        });
+        var presented = new JsonWebToken
+        {
+            Payload =
+            {
+                JwtId = OldTokenId,
+                IssuedAt = _currentTime.AddHours(-4),
+                ExpiresAt = _currentTime.AddHours(4),
+            }
+        };
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+
+        var renewed = await _service.CreateRefreshTokenAsync(
+            CreateAuthSession(), CreateAuthorizationContext(), clientInfo, presented, "named");
+
+        Assert.NotNull(renewed);
+        Assert.Equal("named", renewed.Token.Payload.GrantId);
+        _tokenRegistry.VerifyNoOtherCalls();
+    }
+
     /// <summary>
     /// A refresh token another request has already spent is not renewed, and its grant ends as on a replay.
     /// </summary>

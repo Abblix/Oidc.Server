@@ -7,6 +7,8 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,6 +22,7 @@ using Abblix.Oidc.Server.Features.DeviceAuthorization.Interfaces;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Abblix.Utils;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -153,6 +156,57 @@ public class UserCodeAttemptLimitTests
 
         var state = await _storage.GetAsync<RateLimitState>(_keys.UserCodeRateLimitKey(UserCode), false);
         Assert.Equal(1, state?.FailureCount);
+    }
+
+    /// <summary>
+    /// An attempt at a value no authorization carries counts against its address alone, so the value stays usable
+    /// for a code issued later.
+    /// </summary>
+    [Theory]
+    [InlineData(Operation.Verify)]
+    [InlineData(Operation.Approve)]
+    [InlineData(Operation.Deny)]
+    public async Task AnAttemptAtAValueNeverIssued_CountsAgainstItsAddressAlone(Operation operation)
+    {
+        const string neverIssued = "00000000";
+
+        Assert.False(await TryAsync(operation, neverIssued));
+
+        Assert.Null(await _storage.GetAsync<RateLimitState>(_keys.UserCodeRateLimitKey(neverIssued), false));
+        var state = await _storage.GetAsync<RateLimitState>(_keys.IpRateLimitKey(Address), false);
+        Assert.Equal(1, state?.FailureCount);
+    }
+
+    /// <summary>
+    /// A limiter of the host's own that has no count for values never issued is told of the attempt by its address,
+    /// under one name for them all.
+    /// </summary>
+    [Fact]
+    public async Task ALimiterWithoutACountForUnknownCodes_CountsThemUnderOneName()
+    {
+        var limiter = new HostLimiter();
+
+        await ((IUserCodeRateLimiter)limiter).RecordUnknownCodeAsync(Address);
+        await ((IUserCodeRateLimiter)limiter).RecordUnknownCodeAsync(OtherAddress);
+
+        Assert.Equal([Address, OtherAddress], limiter.Failures.Select(failure => failure.Address));
+        Assert.Single(limiter.Failures.Select(failure => failure.UserCode).Distinct());
+    }
+
+    private sealed class HostLimiter : IUserCodeRateLimiter
+    {
+        public List<(string UserCode, string Address)> Failures { get; } = [];
+
+        public Task<Result<bool, TimeSpan>> CheckAsync(string userCode, string clientIdentifier)
+            => throw new NotSupportedException();
+
+        public Task RecordFailureAsync(string userCode, string clientIdentifier)
+        {
+            Failures.Add((userCode, clientIdentifier));
+            return Task.CompletedTask;
+        }
+
+        public Task RecordSuccessAsync(string userCode, string clientIdentifier) => throw new NotSupportedException();
     }
 
     /// <summary>

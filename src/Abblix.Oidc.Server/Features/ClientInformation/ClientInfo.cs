@@ -284,6 +284,32 @@ public record ClientInfo(string ClientId)
     public string[]? TokenExchangeAllowedSubjectTokenTypes { get; set; }
 
     /// <summary>
+    /// Whether this client may receive a refresh token: whether it may redeem one, through the refresh token grant or
+    /// through a token exchange naming it as the subject token (RFC 8693 section 3) where its token types admit it.
+    /// </summary>
+    /// <remarks>
+    /// The one answer both the issuance of a refresh token and the authorization steps ignoring an
+    /// <c>offline_access</c> ask, so the server neither issues a refresh token the token endpoint then refuses nor has
+    /// the end user consent to offline access the client cannot receive.
+    /// </remarks>
+    internal bool MayReceiveRefreshToken()
+        => EffectiveGrantTypes.Contains(GrantTypes.RefreshToken, StringComparer.Ordinal) ||
+           EffectiveGrantTypes.Contains(GrantTypes.TokenExchange, StringComparer.Ordinal) &&
+           TokenExchangeAllowedSubjectTokenTypes?
+               .Contains(TokenTypeIdentifiers.RefreshToken.OriginalString, StringComparer.Ordinal) != false;
+
+    /// <summary>
+    /// The scope without an <c>offline_access</c> this client may not receive a refresh token for
+    /// (<see cref="MayReceiveRefreshToken"/>), which an authorization, a device authorization or a backchannel
+    /// authentication request has ignored as if never asked for.
+    /// </summary>
+    /// <param name="scope">The scope a request names.</param>
+    internal string[] ReceivableScope(string[] scope)
+        => !scope.Contains(Scopes.OfflineAccess, StringComparer.Ordinal) || MayReceiveRefreshToken()
+            ? scope
+            : [.. scope.Where(value => value != Scopes.OfflineAccess)];
+
+    /// <summary>
     /// RFC 8693 §2.1 per-client allowlist of <c>audience</c> values this client may request when
     /// exchanging a token. The requested audience is written into the issued token's <c>aud</c>
     /// claim, so without a constraint a client could mint a token for any target service it names.

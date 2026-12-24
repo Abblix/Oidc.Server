@@ -62,6 +62,13 @@ internal class AccessTokenService(
 	IAudienceKeyResolver audienceKeys,
 	IServiceScopeFactory scopes) : IAccessTokenService
 {
+	/// <inheritdoc />
+	public Task<EncodedJsonWebToken> CreateAccessTokenAsync(
+		AuthSession authSession,
+		AuthorizationContext authContext,
+		ClientInfo clientInfo)
+		=> CreateAccessTokenAsync(authSession, authContext, clientInfo, grantId: null, expiresNoLaterThan: null);
+
 	/// <summary>
 	/// Asynchronously generates a new access token incorporating the authentication session and authorization context
 	/// of the user, along with client-specific settings. This token is crafted using standard JWT practices,
@@ -73,6 +80,9 @@ internal class AccessTokenService(
 	/// </param>
 	/// <param name="clientInfo">Client-specific information, including token expiration settings and required JWT
 	/// algorithms.</param>
+	/// <param name="grantId">The refresh token family this access token belongs to, or <c>null</c>.</param>
+	/// <param name="expiresNoLaterThan">The latest moment the token may expire, or <c>null</c> when only the client's
+	/// access token lifetime bounds it.</param>
 	/// <returns>A task that resolves to an <see cref="EncodedJsonWebToken"/>, representing the newly minted access
 	/// token.</returns>
 	/// <remarks>
@@ -83,7 +93,9 @@ internal class AccessTokenService(
 	public async Task<EncodedJsonWebToken> CreateAccessTokenAsync(
 		AuthSession authSession,
 		AuthorizationContext authContext,
-		ClientInfo clientInfo)
+		ClientInfo clientInfo,
+		string? grantId,
+		DateTimeOffset? expiresNoLaterThan)
 	{
 		// Four claims answer four different questions, and keeping them apart is what stops any one of them
 		// from being asked to carry two meanings at once:
@@ -120,8 +132,11 @@ internal class AccessTokenService(
 				JwtId = tokenIdGenerator.GenerateTokenId(),
 				IssuedAt = issuedAt,
 				NotBefore = issuedAt,
-				ExpiresAt = issuedAt + clientInfo.AccessTokenExpiresIn,
+				ExpiresAt = expiresNoLaterThan is { } latest && latest < issuedAt + clientInfo.AccessTokenExpiresIn
+					? latest
+					: issuedAt + clientInfo.AccessTokenExpiresIn,
 				Issuer = LicenseChecker.CheckLicense(issuerProvider.GetIssuer(), authContext.ClientId),
+				GrantId = grantId,
 			},
 		};
 

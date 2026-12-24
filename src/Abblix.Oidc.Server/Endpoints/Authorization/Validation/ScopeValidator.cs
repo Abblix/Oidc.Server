@@ -33,6 +33,10 @@ public class ScopeValidator(IScopeManager scopeManager) : SyncAuthorizationConte
 	/// </returns>
 	protected override AuthorizationRequestValidationError? Validate(AuthorizationValidationContext context)
 	{
+		// The request goes on without an ignored offline_access, so the host's consent provider, reading the request,
+		// is not shown it
+		context.Request = context.Request with { Scope = context.ClientInfo.ReceivableScope(context.Request.Scope) };
+
 		if (context.Request.Scope.Contains(Scopes.OfflineAccess))
 	    {
 		    if (context.FlowType == FlowTypes.Implicit)

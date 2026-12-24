@@ -102,8 +102,7 @@ public partial class UserCodeRateLimiter(
         if (userCodeState.BlockedUntil is { } blockedUntil)
             LogUserCodeBlocked(_fingerprints.Of(userCode), blockedUntil.ToDateTimeOffset(), userCodeState.FailureCount);
 
-        var ipKey = keyFactory.IpRateLimitKey(clientIdentifier);
-        var ipState = await Gate.HoldAsync(ipKey, () => CountAgainstAddressAsync(ipKey, now, deviceAuthOptions));
+        var ipState = await RecordAgainstAddressAsync(clientIdentifier, now, deviceAuthOptions);
 
         // Security event logging for monitoring
         if (deviceAuthOptions.MaxFailuresBeforeBackoff <= userCodeState.FailureCount ||
@@ -112,6 +111,17 @@ public partial class UserCodeRateLimiter(
             LogBruteForceDetected(
                 _fingerprints.Of(userCode), clientIdentifier, userCodeState.FailureCount, ipState.FailureCount);
         }
+    }
+
+    /// <inheritdoc />
+    public async Task RecordUnknownCodeAsync(string clientIdentifier)
+    {
+        var now = timeProvider.GetUtcNow();
+        var deviceAuthOptions = options.Value.DeviceAuthorization.NotNull(nameof(OidcOptions.DeviceAuthorization));
+
+        // No per-code count: there is no code. Charging this to the value that was typed would count the
+        // one thing a guesser never repeats, and would let it spend the allowance of a code issued later.
+        await RecordAgainstAddressAsync(clientIdentifier, now, deviceAuthOptions);
     }
 
     /// <summary>
@@ -139,6 +149,13 @@ public partial class UserCodeRateLimiter(
             new StorageOptions { AbsoluteExpirationRelativeToNow = deviceAuthOptions.CodeLifetime });
 
         return userCodeState;
+    }
+
+    private Task<RateLimitState> RecordAgainstAddressAsync(
+        string clientIdentifier, DateTimeOffset now, DeviceAuthorizationOptions deviceAuthOptions)
+    {
+        var ipKey = keyFactory.IpRateLimitKey(clientIdentifier);
+        return Gate.HoldAsync(ipKey, () => CountAgainstAddressAsync(ipKey, now, deviceAuthOptions));
     }
 
     /// <summary>
