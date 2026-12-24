@@ -27,8 +27,9 @@ namespace Abblix.Oidc.Server.Features.TokenExchange;
 /// is <c>null</c>. <c>null</c> when the resolver cannot determine it (e.g. opaque tokens without an
 /// issuer field).</param>
 /// <param name="Scope">Scopes the subject_token was granted. The grant handler intersects this
-/// with any <c>scope</c> the client supplied in the exchange request (RFC 8693 §2.1 narrow
-/// only -- never widen). <c>null</c> when the subject_token did not carry a scope claim.</param>
+/// with any <c>scope</c> the client supplied in the exchange request.
+/// An empty array is a token granted no scope, which the exchange cannot widen; <c>null</c> is a
+/// subject_token that did not carry a scope claim and sets no bound.</param>
 /// <param name="AuthorizationDetails">RFC 9396 <c>authorization_details</c> attached to the
 /// subject_token, raw <see cref="JsonArray"/> so the byte-exact payload survives the exchange
 /// into the issued token. <c>null</c> when the subject_token did not carry AD.</param>
@@ -70,4 +71,10 @@ public sealed record SubjectTokenContext(
     /// type is checked.
     /// </summary>
     public string? JwtTokenType { get; init; }
+
+    /// <summary>
+    /// The thumbprint of the DPoP key the subject_token is bound to (its <c>cnf.jkt</c>), which the client the token
+    /// was issued to proves to exchange it. <c>null</c> when the subject_token is bound to no DPoP key.
+    /// </summary>
+    public string? ProofKeyThumbprint { get; init; }
 }

@@ -114,7 +114,8 @@ public sealed class JwtSubjectTokenResolver(
         return new SubjectTokenContext(
             Subject: subject,
             Issuer: jwt.Payload.Issuer,
-            Scope: jwt.Payload.Scope?.ToArray(),
+            // A scope claim holding no scope is still the token's scope, unlike a token carrying no scope claim
+            Scope: jwt.Payload.Json.ContainsKey(JwtClaimTypes.Scope) ? [.. jwt.Payload.Scope] : null,
             AuthorizationDetails: authorizationDetails)
         {
             Act = act,
@@ -130,6 +131,7 @@ public sealed class JwtSubjectTokenResolver(
             // shape encodes its client; a token with several audiences and neither client_id nor azp
             // stays null, i.e. its origin is genuinely undeterminable.
             OriginalClientId = originalClientId,
+            ProofKeyThumbprint = jwt.Payload.Confirmation?.JwkThumbprint,
 
             // An ID token carries no typ, and the grant handler reads null as a token that is not a JWT
             JwtTokenType = jwt.Header.Type ?? JsonWebTokenTypes.Jwt,
