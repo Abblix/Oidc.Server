@@ -8,10 +8,14 @@
 
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Mime;
+using System.Text;
 using Abblix.Jwt;
 using Abblix.SecurityEvents.Infrastructure;
 using Abblix.SharedSignals.Infrastructure;
 using Abblix.SharedSignals.MinimalApi;
+using Abblix.SharedSignals.Model;
+using Abblix.SharedSignals.Model.Delivery;
 using Abblix.SharedSignals.Transmitter;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -220,6 +224,69 @@ public sealed class ManagementRefusalTests
 
         Assert.Equal(response.StatusCode, empty.StatusCode);
         Assert.Empty(empty.Headers.WwwAuthenticate);
+    }
+
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("PATCH")]
+    [InlineData("PUT")]
+    public async Task ADeliveryRepeatingItsMethod_IsRefused(string method)
+    {
+        await using var host = await StartAsync(_ => "receiver-1");
+        var client = host.GetTestClient();
+        var streamId = await CreateStreamAsync(client);
+
+        Assert.Equal(HttpStatusCode.BadRequest, await SendAsync(
+            client,
+            method,
+            "/ssf/stream",
+            $$"""{"stream_id":"{{streamId}}","delivery":{"method":"{{PollDeliveryMethod.MethodUri}}","method":"{{PollDeliveryMethod.MethodUri}}"}, "events_requested":[]}"""));
+    }
+
+    // A text no Unicode string can hold, and a number whose exponent the JSON comparison cannot read
+    [Theory]
+    [InlineData("""{"id":"\ud800"}""")]
+    [InlineData("""{"id":1e2147483648}""")]
+    public async Task ASubjectThatCannotBeCompared_IsRefused_AndTheStreamTakesOthers(string workload)
+    {
+        await using var host = await StartAsync(_ => "receiver-1");
+        var client = host.GetTestClient();
+        var streamId = await CreateStreamAsync(client);
+
+        Assert.Equal(HttpStatusCode.BadRequest, await SendSubjectAsync("/ssf/subjects:add", workload));
+        Assert.Equal(HttpStatusCode.BadRequest, await SendSubjectAsync("/ssf/subjects:remove", workload));
+
+        const string repeatingAMember = """{"id":"a","id":"b"}""";
+        Assert.Equal(HttpStatusCode.OK, await SendSubjectAsync("/ssf/subjects:add", repeatingAMember));
+        Assert.Equal(HttpStatusCode.NoContent, await SendSubjectAsync("/ssf/subjects:remove", repeatingAMember));
+
+        Task<HttpStatusCode> SendSubjectAsync(string route, string value) => SendAsync(
+            client,
+            HttpMethods.Post,
+            route,
+            $$$"""{"stream_id":"{{{streamId}}}","subject":{"workload":{{{value}}},"format":"complex"}}""");
+    }
+
+    private static async Task<string> CreateStreamAsync(HttpClient client)
+    {
+        using var response = await client.PostAsJsonAsync(
+            "/ssf/stream",
+            new CreateStreamRequest { EventsRequested = [SomeEvent], Delivery = new PollDeliveryMethod() },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<StreamConfiguration>(TestContext.Current.CancellationToken);
+        return created!.StreamId;
+    }
+
+    private static async Task<HttpStatusCode> SendAsync(HttpClient client, string method, string route, string json)
+    {
+        using var request = new HttpRequestMessage(new HttpMethod(method), route)
+        {
+            Content = new StringContent(json, Encoding.UTF8, MediaTypeNames.Application.Json),
+        };
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        return response.StatusCode;
     }
 
     private static async Task<WebApplication> StartAsync(Func<HttpContext, string?>? receiverId = null)

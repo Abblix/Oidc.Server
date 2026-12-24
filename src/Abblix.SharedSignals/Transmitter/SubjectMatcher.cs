@@ -91,4 +91,21 @@ public static class SubjectMatcher
         => JsonElement.DeepEquals(
             JsonSerializer.SerializeToElement<SubjectIdentifier>(first),
             JsonSerializer.SerializeToElement<SubjectIdentifier>(second));
+
+    /// <summary>
+    /// Whether a subject can be compared at all. A member kept as raw JSON may hold text that is not valid Unicode or
+    /// a number whose exponent does not fit an <see cref="int"/>, and every comparison that reads it throws.
+    /// </summary>
+    /// <param name="subject">The subject a receiver asked to add or remove.</param>
+    internal static bool CanCompare(SubjectIdentifier subject)
+    {
+        try
+        {
+            return Identical(subject, subject);
+        }
+        catch (Exception exception) when (exception is JsonException or ArgumentOutOfRangeException)
+        {
+            return false;
+        }
+    }
 }
