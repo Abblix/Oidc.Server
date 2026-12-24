@@ -54,8 +54,8 @@ public partial class ClientValidator(
             return context.Error(ErrorCodes.UnauthorizedClient, "The client is not authorized");
         }
 
-        // The object is held to the registration of the client that issued it, and RFC 9101 section 6.3 has that
-        // client be the one the request names. Both ids are the registered ones, whatever spelling was sent.
+        // The object is held to the registration of the client that issued it, so that client has to be the one the
+        // request names. Both ids are the registered ones, whatever spelling was sent.
         if (context.Request.RequestObjectIssuer is { } issuer &&
             !string.Equals(issuer, clientInfo.ClientId, StringComparison.Ordinal))
         {
