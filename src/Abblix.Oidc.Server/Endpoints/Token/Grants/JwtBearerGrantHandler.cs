@@ -368,7 +368,7 @@ public partial class JwtBearerGrantHandler(
 		if (invalidScopes.Length == 0)
 			return ctx;
 
-		LogScopesNotAllowed(string.Join(", ", invalidScopes).Sanitized(), ctx.Issuer);
+		LogScopesNotAllowed(Sanitized.Values(invalidScopes), ctx.Issuer);
 
 		return new OidcError(
 			ErrorCodes.InvalidScope,
@@ -444,7 +444,7 @@ public partial class JwtBearerGrantHandler(
 		if (isValid)
 			return Task.FromResult(true);
 
-		var actualAudiences = string.Join(", ", audienceList);
+		var actualAudiences = Sanitized.Values(audienceList);
 		if (options.StrictAudienceValidation)
 		{
 			LogAudienceFailedStrict(tokenEndpoint, actualAudiences);
