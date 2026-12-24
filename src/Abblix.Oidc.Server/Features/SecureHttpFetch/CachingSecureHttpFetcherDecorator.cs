@@ -103,7 +103,8 @@ public class CachingSecureHttpFetcherDecorator(
 				cache.TryGetValue<T>(cacheKey, out var before);
 				var result = await inner.FetchAsync<T>(uri, refetch: true);
 
-				// An inner fetcher without the refetch may answer with the copy itself, which its own expiry still ends
+				// An inner fetcher may answer with the copy itself, having no refetch or one that failed, and the copy
+				// keeps its expiry
 				if (!result.TryGetSuccess(out var fetched) || !ReferenceEquals(fetched, before))
 					Store(cacheKey, result);
 

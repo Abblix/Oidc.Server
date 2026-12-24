@@ -368,18 +368,23 @@ public class CachingSecureHttpFetcherDecoratorTests
         Assert.Equal("new-set", (await outer.FetchAsync<string>(KeySetUri, refetch: true)).GetSuccess());
     }
 
-    // A fetcher without the refetch answers it with the copy it holds, so that copy expires when it would have.
-    [Fact]
-    public async Task ARefetchAnsweredFromTheCopy_LeavesItToItsExpiry()
+    // A fetcher below answers a refetch with the copy when it has no refetch or when that failed, so the copy expires
+    // when it would have.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARefetchAnsweredFromTheCopy_LeavesItToItsExpiry(bool wrapped)
     {
         var time = new FakeTimeProvider();
         var cache = new MemoryCache(new MemoryCacheOptions { Clock = new StoreClock(time) });
         var inner = FetcherHoldingNoCopy();
-        inner
+        var fetches = inner
             .SetupSequence(f => f.FetchAsync<string>(KeySetUri))
-            .ReturnsAsync((Result<string, OidcError>)"old-set")
-            .ReturnsAsync((Result<string, OidcError>)"new-set");
-        var outer = Over(new HostsOwnFetcher(Over(inner.Object)));
+            .ReturnsAsync((Result<string, OidcError>)"old-set");
+        if (!wrapped)
+            fetches = fetches.ReturnsAsync(new OidcError(ErrorCodes.ServerError, "unreachable"));
+        fetches.ReturnsAsync((Result<string, OidcError>)"new-set");
+        var outer = Over(Wrapped(Over(inner.Object), wrapped));
 
         await outer.FetchAsync<string>(KeySetUri);
         time.Advance(TimeSpan.FromMinutes(59));
