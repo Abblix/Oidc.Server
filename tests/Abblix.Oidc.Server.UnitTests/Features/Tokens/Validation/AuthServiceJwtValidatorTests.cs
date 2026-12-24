@@ -15,6 +15,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Abblix.Utils;
 using Moq;
 using Xunit;
 using JsonWebKey = Abblix.Jwt.JsonWebKey;
@@ -600,6 +601,59 @@ public class AuthServiceJwtValidatorTests
         Assert.NotNull(capturedParams.ResolveIssuerSigningKeys);
         Assert.NotNull(capturedParams.ResolveTokenDecryptionKeys);
         Assert.Equal(ValidationOptions.Default, capturedParams.Options);
+    }
+
+    #endregion
+
+    #region Token Types
+
+    /// <summary>
+    /// The accepted types reach the core validator, which judges them before anything recorded about the token is
+    /// read, and are judged here too, as a core validator of a host need not know them.
+    /// </summary>
+    [Theory]
+    [InlineData(JsonWebTokenTypes.AccessToken, true)]
+    [InlineData(JsonWebTokenTypes.LogoutToken, false)]
+    [InlineData(null, false)]
+    public async Task ValidateAsync_WithTokenTypes_TakesOnlyThose(string? type, bool taken)
+    {
+        var accepted = TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken);
+        var token = CreateValidToken();
+        token.Header.Type = type;
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.Is<ValidationParameters>(p => p.TokenTypes == accepted)))
+            .ReturnsAsync(token);
+
+        var result = await _validator.ValidateAsync(ValidJwt, accepted);
+
+        Assert.Equal(taken, result.TryGetSuccess(out _));
+        if (!taken)
+            Assert.Equal(JwtError.InvalidTokenType, result.GetFailure().Error);
+    }
+
+    /// <summary>
+    /// A class derived from the library's keeps its own verdict where the caller states the types it accepts.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_WithTokenTypes_AsksTheDerivedValidator()
+    {
+        IAuthServiceJwtValidator derived = new DerivedValidator();
+
+        var result = await derived.ValidateAsync(ValidJwt, TokenTypePolicy.OrUntyped());
+
+        Assert.Same(DerivedValidator.Verdict, result.GetFailure());
+    }
+
+    private sealed class DerivedValidator() : AuthServiceJwtValidator(
+        Mock.Of<IJsonWebTokenValidator>(MockBehavior.Strict),
+        Mock.Of<IIssuerProvider>(MockBehavior.Strict),
+        Mock.Of<IAuthServiceKeysProvider>(MockBehavior.Strict)), IAuthServiceJwtValidator
+    {
+        public static readonly JwtValidationError Verdict = new(JwtError.TokenRevoked, "refused by the host");
+
+        Task<Result<JsonWebToken, JwtValidationError>> IAuthServiceJwtValidator.ValidateAsync(
+            string jwt, ValidationOptions options)
+            => Task.FromResult<Result<JsonWebToken, JwtValidationError>>(Verdict);
     }
 
     #endregion

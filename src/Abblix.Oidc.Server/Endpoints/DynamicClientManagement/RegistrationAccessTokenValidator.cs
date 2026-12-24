@@ -39,11 +39,7 @@ public class RegistrationAccessTokenValidator(IAuthServiceJwtValidator jwtValida
         // The audience is required and checked: it names this server, which is what reads the token. Which
         // registration the token is about is a separate question, and the subject answers it - see below.
         var result = await jwtValidator.ValidateAsync(
-            header.Parameter,
-            ValidationOptions.Default,
-            token => token.Header.Type == JwtTypes.RegistrationAccessToken
-                ? null
-                : new JwtValidationError(JwtError.InvalidTokenType, $"Invalid token type: {token.Header.Type}"));
+            header.Parameter, TokenTypePolicy.Exactly(JwtTypes.RegistrationAccessToken));
 
         if (result.TryGetFailure(out var error))
             return error.ErrorDescription;

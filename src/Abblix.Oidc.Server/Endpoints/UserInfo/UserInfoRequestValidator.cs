@@ -81,10 +81,8 @@ public class UserInfoRequestValidator(
 		// testing for equality against one of them.
 		var result = await jwtValidator.ValidateAsync(
 			jwtAccessToken,
-			ValidationOptions.Default | ValidationOptions.RequireExpirationTime,
-			token => JwtTypeName.Matches(token.Header.Type, JsonWebTokenTypes.AccessToken)
-				? null
-				: new JwtValidationError(JwtError.InvalidTokenType, $"Invalid token type: {token.Header.Type}"));
+			TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken),
+			ValidationOptions.Default | ValidationOptions.RequireExpirationTime);
 
 		if (result.TryGetFailure(out var error))
 			return new OidcError(ErrorCodes.InvalidToken, error.ToString());

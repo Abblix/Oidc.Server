@@ -41,15 +41,38 @@ public class AuthServiceJwtValidator(
 		=> ReadAsync(jwt, options, refuse: null);
 
 	/// <summary>
+	/// Validates a JWT, refusing one of a type the caller does not accept before anything recorded about it is read.
+	/// </summary>
+	/// <param name="jwt">The JWT string to validate.</param>
+	/// <param name="tokenTypes">The token types the caller accepts.</param>
+	/// <param name="options">Validation options to apply. Defaults to <see cref="ValidationOptions.Default"/>.</param>
+	/// <returns>The validated token, or why it was refused.</returns>
+	public async Task<Result<JsonWebToken, JwtValidationError>> ValidateAsync(
+		string jwt,
+		TokenTypePolicy tokenTypes,
+		ValidationOptions options = ValidationOptions.Default)
+	{
+		// A derived class may have put its own ValidateAsync behind the interface, and a host's core validator need
+		// not know TokenTypes, so the type is judged here as well
+		var result = GetType() == typeof(AuthServiceJwtValidator)
+			? await ReadAsync(jwt, options, refuse: null, tokenTypes)
+			: await ((IAuthServiceJwtValidator)this).ValidateAsync(jwt, options);
+
+		return result.Bind(token => JwtTypeValidator.Validate(token, tokenTypes));
+	}
+
+	/// <summary>
 	/// Validates a JWT for a reader that takes only some of the tokens this server issued.
 	/// </summary>
 	/// <param name="jwt">The JWT string to validate.</param>
 	/// <param name="options">Validation options to apply.</param>
 	/// <param name="refuse">The reason the reader does not take a token, or null when it does.</param>
+	/// <param name="tokenTypes">The token types the reader accepts, or null when it judges them itself.</param>
 	internal Task<Result<JsonWebToken, JwtValidationError>> ReadAsync(
 		string jwt,
 		ValidationOptions options,
-		Func<JsonWebToken, JwtValidationError?>? refuse)
+		Func<JsonWebToken, JwtValidationError?>? refuse,
+		TokenTypePolicy? tokenTypes = null)
 	{
 		return validator.ValidateAsync(
 			jwt,
@@ -57,6 +80,7 @@ public class AuthServiceJwtValidator(
 			{
 				Options = options,
 				Refuse = refuse,
+				TokenTypes = tokenTypes,
 				ValidateIssuer = ValidateIssuerAsync,
 				ValidateAudience = ValidateAudienceAsync,
 				ResolveIssuerSigningKeys = _ => serviceKeysProvider.GetSigningKeys(),

@@ -51,22 +51,21 @@ public class IdTokenHintParser(IAuthServiceJwtValidator jwtValidator) : IIdToken
     private const ValidationOptions HintOptions =
         ValidationOptions.Default & ~ValidationOptions.ValidateLifetime & ~ValidationOptions.ValidateAudience;
 
+    /// <summary>
+    /// What an ID token may carry, and the type versions before 2.4 wrote, whose sessions may still be open.
+    /// </summary>
+    private static readonly TokenTypePolicy HintTypes = TokenTypePolicy.OrUntyped(
+        [.. JwtTypes.IdTokens.Types, "id_token+jwt"]);
+
     /// <inheritdoc />
     public async Task<Result<JsonWebToken, string>> ParseAsync(string idTokenHint)
     {
         // RFC 8725 Section 3.12 on the header this time: another own-issued token whose audience happens to
         // match - an access or refresh token - must not be replayable here, which signature alone would not
         // catch.
-        JwtValidationError? refusal = null;
-        var result = await jwtValidator.ValidateAsync(
-            idTokenHint,
-            HintOptions,
-            token => refusal = JwtTypes.IsPermitted(token.Header.Type)
-                ? null
-                : new JwtValidationError(JwtError.InvalidTokenType, "The id token hint is not an ID Token"));
-
+        var result = await jwtValidator.ValidateAsync(idTokenHint, HintTypes, HintOptions);
         if (result.TryGetFailure(out var validationError))
-            return refusal?.ErrorDescription ?? $"The id token hint contains an invalid token: {validationError}";
+            return $"The id token hint contains an invalid token: {validationError}";
 
         var idToken = result.GetSuccess();
 

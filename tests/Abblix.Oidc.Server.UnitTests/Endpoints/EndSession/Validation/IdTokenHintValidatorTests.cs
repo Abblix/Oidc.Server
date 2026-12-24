@@ -32,7 +32,7 @@ public class IdTokenHintValidatorTests
 
     public IdTokenHintValidatorTests()
     {
-        _jwtValidator = new Mock<IAuthServiceJwtValidator>(MockBehavior.Strict);
+        _jwtValidator = HostJwtValidator.Create();
 
         // The audience client resolves by default: these cases are about the hint's own rules, and the
         // registration check has its own case below.
@@ -222,7 +222,6 @@ public class IdTokenHintValidatorTests
         // Assert
         Assert.NotNull(error);
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
-        Assert.Equal("The id token hint is not an ID Token", error.ErrorDescription);
     }
 
     // The signed-UserInfo case used to live here, driving a token with no exp through this validator. It

@@ -42,7 +42,7 @@ public class UserInfoRequestValidatorTests
 
     public UserInfoRequestValidatorTests()
     {
-        _jwtValidator = new Mock<IAuthServiceJwtValidator>(MockBehavior.Strict);
+        _jwtValidator = HostJwtValidator.Create();
         _accessTokenService = new Mock<IAccessTokenService>(MockBehavior.Strict);
         _clientInfoProvider = new Mock<IClientInfoProvider>(MockBehavior.Strict);
         _dpopValidator = new Mock<IDPoPUserInfoValidator>(MockBehavior.Strict);
@@ -352,8 +352,6 @@ public class UserInfoRequestValidatorTests
         // Assert
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidToken, error.Error);
-        Assert.Contains("Invalid token type", error.ErrorDescription);
-        Assert.Contains("id+jwt", error.ErrorDescription);
     }
 
     /// <summary>
