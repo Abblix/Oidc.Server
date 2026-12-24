@@ -51,6 +51,17 @@ public class EventDispatcherTests
             => Task.FromResult(false);
     }
 
+    private sealed class FailingPolicy(string failingStreamId) : IEventSharingPolicy
+    {
+        public Task<bool> IsSharingPermittedAsync(
+            StreamState stream,
+            SecurityEventDescriptor descriptor,
+            CancellationToken cancellationToken = default)
+            => stream.StreamId != failingStreamId
+                ? Task.FromResult(true)
+                : throw new InvalidOperationException("The policy could not decide.");
+    }
+
     private static StreamState CreateStream(
         string streamId,
         string status = StreamStatuses.Enabled,
@@ -202,6 +213,20 @@ public class EventDispatcherTests
             Descriptor(subject), TestContext.Current.CancellationToken));
         Assert.Empty(await outbox.PendingAsync("receiver-a", "s-1", null, TestContext.Current.CancellationToken));
         Assert.Empty(signer.Signed);
+    }
+
+    // The sharing policy is the host's code, so it can fail like the outbox can.
+    [Fact]
+    public async Task ASharingPolicyThatFails_CostsTheOtherStreamsNothing()
+    {
+        var subject = new EmailSubject("jdoe@example.com");
+        var (dispatcher, outbox, _) = await CreateDispatcherAsync(
+            new FailingPolicy("s-1"),
+            CreateStream("s-1", added: [new StreamSubject(subject, Verified: true)]),
+            CreateStream("s-2", added: [new StreamSubject(subject, Verified: true)]));
+
+        Assert.Equal(1, await dispatcher.DispatchAsync(Descriptor(subject), TestContext.Current.CancellationToken));
+        Assert.Single(await outbox.PendingAsync("receiver-a", "s-2", null, TestContext.Current.CancellationToken));
     }
 
     [Fact]

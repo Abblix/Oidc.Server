@@ -70,7 +70,7 @@ public static class SubjectMatcher
         foreach (var (name, firstValue) in first)
         {
             if (second.TryGetValue(name, out var secondValue)
-                && !JsonElement.DeepEquals(firstValue, secondValue))
+                && !Same(firstValue, secondValue))
             {
                 return false;
             }
@@ -88,7 +88,29 @@ public static class SubjectMatcher
     /// undoes exactly what was added, where the wildcard matching would over-reach.
     /// </summary>
     public static bool Identical(SubjectIdentifier first, SubjectIdentifier second)
-        => JsonElement.DeepEquals(
-            JsonSerializer.SerializeToElement<SubjectIdentifier>(first),
-            JsonSerializer.SerializeToElement<SubjectIdentifier>(second));
+        => Same(first, second);
+
+    /// <summary>
+    /// Whether two values are the same JSON. Both are written out first, since an element read from bytes that are not
+    /// valid UTF-8 keeps them and may throw when compared, while the writer replaces them.
+    /// </summary>
+    private static bool Same<TValue>(TValue first, TValue second)
+        => JsonElement.DeepEquals(JsonSerializer.SerializeToElement(first), JsonSerializer.SerializeToElement(second));
+
+    /// <summary>
+    /// Whether a subject can be compared at all. A member kept as raw JSON may hold an escaped half of a surrogate
+    /// pair or a number whose exponent does not fit an <see cref="int"/>, and a comparison that reads it throws.
+    /// </summary>
+    /// <param name="subject">The subject a receiver asked to add or remove.</param>
+    internal static bool CanCompare(SubjectIdentifier subject)
+    {
+        try
+        {
+            return Identical(subject, subject);
+        }
+        catch (Exception exception) when (exception is JsonException or ArgumentOutOfRangeException)
+        {
+            return false;
+        }
+    }
 }
