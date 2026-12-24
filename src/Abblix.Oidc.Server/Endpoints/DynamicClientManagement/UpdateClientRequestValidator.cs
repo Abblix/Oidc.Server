@@ -56,16 +56,16 @@ public class UpdateClientRequestValidator(
                 "The client_id in the request body must match the authenticated client");
         }
 
-        // Validate the registration request metadata using update-specific validator
-        var registrationValidation = await registrationRequestValidator.ValidateAsync(request.RegistrationRequest);
+        // Validate the registration request metadata using update-specific validator, against the registration the
+        // request is authenticated for, which the update is then built from
+        var storedClient = clientInfo.ClientInfo;
+        var registrationValidation = await registrationRequestValidator.ValidateAsync(
+            request.RegistrationRequest, storedClient);
 
         if (registrationValidation.TryGetFailure(out var registrationError))
             return registrationError;
 
-        // Built from the copy of the client the metadata was judged against. A validator the host registered in
-        // place of the update one may hand no copy back, and then the authenticated one serves.
         var validRegistration = registrationValidation.GetSuccess();
-        var storedClient = validRegistration.StoredClient ?? clientInfo.ClientInfo;
 
         // The identifiers of the client's end users follow from its subject type and its sector, so both stay
         var isPairwise = storedClient.SubjectType == SubjectTypes.Pairwise;

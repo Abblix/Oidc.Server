@@ -282,19 +282,26 @@ public class ClientIdValidatorTests
     }
 
     /// <summary>
-    /// An update hands the client it found to the later steps, which judge the update under the profile that client
-    /// is held to, and to the update, which is built from the same copy.
+    /// The later steps judge an update against the registration it is authenticated for, and against the one found
+    /// here when none was handed over.
     /// </summary>
-    [Fact]
-    public async Task AnUpdate_HandsTheStoredClientToTheLaterSteps()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnUpdate_IsJudgedByTheLaterStepsAgainstItsRegistration(bool handedOver)
     {
+        var authenticated = new ClientInfo(TestConstants.DefaultClientId);
         var stored = new ClientInfo(TestConstants.DefaultClientId) { SecurityProfile = ClientSecurityProfile.Fapi2 };
-        var context = CreateContext(TestConstants.DefaultClientId) with { Operation = DynamicClientOperation.Update };
+        var context = CreateContext(TestConstants.DefaultClientId) with
+        {
+            Operation = DynamicClientOperation.Update,
+            StoredClient = handedOver ? authenticated : null,
+        };
         _clientInfoProvider
             .Setup(p => p.TryFindClientAsync(TestConstants.DefaultClientId))
             .ReturnsAsync(stored);
 
         Assert.Null(await _validator.ValidateAsync(context));
-        Assert.Same(stored, context.StoredClient);
+        Assert.Same(handedOver ? authenticated : stored, context.StoredClient);
     }
 }

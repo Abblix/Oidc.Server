@@ -35,9 +35,9 @@ public partial class ClientIdValidator(
         var clientInfo = await clientInfoProvider.TryFindClientAsync(clientId);
         switch (context.Operation)
         {
-            // For UPDATE: client MUST exist, and the later steps and the update itself work on this copy of it
+            // For UPDATE: client MUST exist. A validator of the host that judges the metadata alone hands none over
             case DynamicClientOperation.Update when clientInfo is not null:
-                context.StoredClient = clientInfo;
+                context.StoredClient ??= clientInfo;
                 break;
 
             // For new registration: client must NOT exist
