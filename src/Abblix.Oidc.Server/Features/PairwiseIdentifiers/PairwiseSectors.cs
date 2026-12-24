@@ -258,7 +258,7 @@ internal static class PairwiseSectors
     /// </summary>
     public static bool AdmitsCodeDeliveredTo(ClientInfo client, Uri? redirectUri)
         => IsHeldToNoSector(client) ||
-           redirectUri is not null && UriValidatorFactory.Create(client.RedirectUris).IsValid(redirectUri);
+           redirectUri is not null && UriValidatorFactory.CreateForRedirectUris(client.RedirectUris).IsValid(redirectUri);
 
     /// <summary>
     /// Whether the stored client may be sent the tokens of a push request taken for <paramref name="endpoint"/>.

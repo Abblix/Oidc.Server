@@ -11,6 +11,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Grants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
+using Abblix.Oidc.Server.Features.UriValidation;
 
 namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 
@@ -75,10 +76,10 @@ public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler
 
         var grant = result.GetSuccess();
 
-        // RFC 6749 section 4.1.3 has a code redeemed only with the redirect_uri of its authorization request. Any
+        // RFC 6749 section 4.1.3: a code is redeemed only with the "identical" redirect_uri of its request. Any
         // other grant without one ignores the parameter, as section 3.2 has the server ignore unrecognized parameters.
         if ((context.Request.GrantType == GrantTypes.AuthorizationCode || grant.Context.RedirectUri is not null) &&
-            grant.Context.RedirectUri != context.Request.RedirectUri)
+            !RedirectUriComparison.AreIdentical(grant.Context.RedirectUri, context.Request.RedirectUri))
         {
             return new OidcError(
                 ErrorCodes.InvalidGrant,
