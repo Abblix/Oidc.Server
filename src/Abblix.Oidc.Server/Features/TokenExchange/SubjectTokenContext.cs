@@ -77,4 +77,11 @@ public sealed record SubjectTokenContext(
     /// was issued to proves to exchange it. <c>null</c> when the subject_token is bound to no DPoP key.
     /// </summary>
     public string? ProofKeyThumbprint { get; init; }
+
+    /// <summary>
+    /// The SHA-256 thumbprint of the client certificate the subject_token is bound to (its <c>cnf.x5t#S256</c>), which
+    /// the client the token was issued to presents to exchange it. <c>null</c> when the subject_token is bound to no
+    /// certificate.
+    /// </summary>
+    public string? CertificateSha256Thumbprint { get; init; }
 }

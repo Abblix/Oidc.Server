@@ -496,6 +496,10 @@ public class TokenExchangeGrantHandler(
             }
         }
 
+        // The client a bound token was issued to holds its key or certificate, so the token endpoint requires it.
+        // A broker exchanging another client's token never had it.
+        var requesterIsTheHolder = string.Equals(subject.OriginalClientId, clientInfo.ClientId, StringComparison.Ordinal);
+
         // propagate the requested resource(s) (RFC 8707) through the ctor and audience(s)
         // (RFC 8693 §2.1) through the initializer into the issued token's claims rather than
         // silently dropping them
@@ -504,12 +508,8 @@ public class TokenExchangeGrantHandler(
             AuthorizationDetails = subject.AuthorizationDetails,
             Actor = actorClaim,
             Audiences = request.Audiences is { Length: > 0 } ? request.Audiences : null,
-
-            // The client a DPoP-bound token was issued to holds its key, so the token endpoint requires the proof of it.
-            // A broker exchanging another client's token never had that key.
-            ProofKeyThumbprint = string.Equals(subject.OriginalClientId, clientInfo.ClientId, StringComparison.Ordinal)
-                ? subject.ProofKeyThumbprint
-                : null,
+            ProofKeyThumbprint = requesterIsTheHolder ? subject.ProofKeyThumbprint : null,
+            CertificateSha256Thumbprint = requesterIsTheHolder ? subject.CertificateSha256Thumbprint : null,
         };
 
         var authSession = new AuthSession(

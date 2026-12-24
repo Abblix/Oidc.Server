@@ -254,13 +254,20 @@ public class JwtSubjectTokenResolverTests
     }
 
     [Theory]
-    [InlineData("the-key")]
-    [InlineData(null)]
-    public async Task TheKeyTheTokenIsBoundTo_IsReported(string? thumbprint)
+    [InlineData("the-key", null)]
+    [InlineData(null, "the-certificate")]
+    [InlineData(null, null)]
+    public async Task WhatTheTokenIsBoundTo_IsReported(string? key, string? certificate)
     {
         var jwt = NewJwt(subject: "user-1", issuer: null);
-        if (thumbprint is not null)
-            jwt.Payload.Confirmation = new JsonWebTokenConfirmation { JwkThumbprint = thumbprint };
+        if (key is not null || certificate is not null)
+        {
+            jwt.Payload.Confirmation = new JsonWebTokenConfirmation
+            {
+                JwkThumbprint = key,
+                CertificateSha256Thumbprint = certificate,
+            };
+        }
         _jwtValidator
             .Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation))
             .ReturnsAsync(jwt);
@@ -268,6 +275,7 @@ public class JwtSubjectTokenResolverTests
         var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
 
         Assert.True(result.TryGetSuccess(out var context));
-        Assert.Equal(thumbprint, context.ProofKeyThumbprint);
+        Assert.Equal(key, context.ProofKeyThumbprint);
+        Assert.Equal(certificate, context.CertificateSha256Thumbprint);
     }
 }
