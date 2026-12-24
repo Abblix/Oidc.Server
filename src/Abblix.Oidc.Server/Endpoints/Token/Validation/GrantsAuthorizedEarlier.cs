@@ -11,9 +11,9 @@ using Abblix.Oidc.Server.Common.Constants;
 namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 
 /// <summary>
-/// The grants an authorization made before the token request settled: the request may narrow their scope and audience.
-/// Any other grant type, a host's own included, is one the request itself authorizes, its grant built from what the
-/// request names.
+/// The grants an authorization made before the token request settled: the request may narrow their audience, and the
+/// scope of a code or a refresh token. Any other grant type, a host's own included, is one the request itself
+/// authorizes, its grant built from what the request names.
 /// </summary>
 internal static class GrantsAuthorizedEarlier
 {
