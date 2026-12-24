@@ -20,8 +20,8 @@ namespace Abblix.Oidc.Server.Features.SecureHttpFetch;
 /// Caches successful responses for the configured duration to reduce network calls
 /// and improve performance.
 /// </summary>
-/// <param name="inner">The inner fetcher to decorate. Over another instance of this decorator on the same cache, a refetch
-/// is answered with the copy held until that copy expires.</param>
+/// <param name="inner">The inner fetcher to decorate. A refetch reaches it as a refetch, so a fetcher that holds copies of
+/// its own reads past them where it implements <see cref="ISecureHttpFetcher.FetchAsync{T}(Uri, bool)"/>.</param>
 /// <param name="cache">The memory cache to store responses.</param>
 /// <param name="cacheDuration">How long a successfully fetched document is held. Supplied per consumer at
 /// registration rather than read from a shared setting, so each one states the staleness it can live with:
@@ -44,7 +44,8 @@ public class CachingSecureHttpFetcherDecorator(
 	private static readonly ConditionalWeakTable<
 		IMemoryCache, ConcurrentDictionary<Type, CoalescingLoader<string, object>>> FetchesByCache = [];
 
-	// Apart by the type of the inner fetcher, or an instance over another would wait for its own fetch
+	// Apart by the type of the inner fetcher, so an instance over another does not wait for its own fetch unless the
+	// fetchers below both are of one type
 	private readonly CoalescingLoader<string, object> _fetches =
 		fetches ?? FetchesByCache.GetOrCreateValue(cache).GetOrAdd(
 			inner.GetType(), _ => new CoalescingLoader<string, object>(TimeProvider.System));
@@ -100,9 +101,9 @@ public class CachingSecureHttpFetcherDecorator(
 			async _ =>
 			{
 				cache.TryGetValue<T>(cacheKey, out var before);
-				var result = await inner.FetchAsync<T>(uri);
+				var result = await inner.FetchAsync<T>(uri, refetch: true);
 
-				// An inner fetcher over the same cache answers with the copy, which its own expiry still ends
+				// An inner fetcher without the refetch may answer with the copy itself, which its own expiry still ends
 				if (!result.TryGetSuccess(out var fetched) || !ReferenceEquals(fetched, before))
 					Store(cacheKey, result);
 

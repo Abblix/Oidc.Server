@@ -26,12 +26,21 @@ public class CachingSecureHttpFetcherDecoratorTests
 {
     private static readonly Uri KeySetUri = new("https://issuer.example.com/.well-known/jwks.json");
 
+    private static Mock<ISecureHttpFetcher> FetcherHoldingNoCopy()
+    {
+        var fetcher = new Mock<ISecureHttpFetcher>(MockBehavior.Strict);
+        fetcher
+            .Setup(f => f.FetchAsync<string>(It.IsAny<Uri>(), true))
+            .Returns((Uri uri, bool _) => fetcher.Object.FetchAsync<string>(uri));
+        return fetcher;
+    }
+
     private static (CachingSecureHttpFetcherDecorator Decorator, Mock<ISecureHttpFetcher> Inner) Create(
         TimeSpan cacheDuration,
         TimeSpan? refetchInterval = null,
         TimeProvider? time = null)
     {
-        var inner = new Mock<ISecureHttpFetcher>(MockBehavior.Strict);
+        var inner = FetcherHoldingNoCopy();
         time ??= new FakeTimeProvider();
         var cache = new MemoryCache(new MemoryCacheOptions { Clock = new StoreClock(time) });
         var options = new Mock<IOptionsMonitor<SecureHttpFetchOptions>>();
@@ -111,7 +120,7 @@ public class CachingSecureHttpFetcherDecoratorTests
     public async Task AFailureHeldForOneConsumer_DoesNotAnswerAConsumerThatHoldsNothing()
     {
         var time = new FakeTimeProvider();
-        var inner = new Mock<ISecureHttpFetcher>(MockBehavior.Strict);
+        var inner = FetcherHoldingNoCopy();
         inner
             .Setup(f => f.FetchAsync<string>(KeySetUri))
             .ReturnsAsync(new OidcError(ErrorCodes.ServerError, "unreachable"));
@@ -144,6 +153,7 @@ public class CachingSecureHttpFetcherDecoratorTests
         Assert.Equal("new-set", refetched.GetSuccess());
         Assert.Equal("new-set", after.GetSuccess());
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Exactly(2));
+        inner.Verify(f => f.FetchAsync<string>(KeySetUri, true), Times.Once);
     }
 
     // Anyone able to send a token can force a refetch with a made-up kid, hence the limit.
@@ -301,7 +311,7 @@ public class CachingSecureHttpFetcherDecoratorTests
     [Fact]
     public async Task ConstructedWithoutOptionsOrLoader_RefetchesReachTheUriOnceWithinTheDefaultInterval()
     {
-        var inner = new Mock<ISecureHttpFetcher>(MockBehavior.Strict);
+        var inner = FetcherHoldingNoCopy();
         inner
             .Setup(f => f.FetchAsync<string>(KeySetUri))
             .ReturnsAsync((Result<string, OidcError>)"key-set");
@@ -324,7 +334,7 @@ public class CachingSecureHttpFetcherDecoratorTests
     [InlineData(true, true)]
     public async Task ConstructedOverAnotherInstanceWithoutALoader_FetchesTheUri(bool refetch, bool wrapped)
     {
-        var inner = new Mock<ISecureHttpFetcher>(MockBehavior.Strict);
+        var inner = FetcherHoldingNoCopy();
         inner
             .Setup(f => f.FetchAsync<string>(KeySetUri))
             .ReturnsAsync((Result<string, OidcError>)"key-set");
@@ -341,20 +351,35 @@ public class CachingSecureHttpFetcherDecoratorTests
         inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Once);
     }
 
-    // The instance below answers a refetch with the copy both hold, so that copy expires when it would have without it.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ARefetchAnsweredFromTheCopy_LeavesItToItsExpiry(bool wrapped)
+    [Fact]
+    public async Task ARefetchOverAnotherInstance_ReachesTheUri()
     {
-        var time = new FakeTimeProvider();
-        var cache = new MemoryCache(new MemoryCacheOptions { Clock = new StoreClock(time) });
-        var inner = new Mock<ISecureHttpFetcher>(MockBehavior.Strict);
+        var inner = FetcherHoldingNoCopy();
         inner
             .SetupSequence(f => f.FetchAsync<string>(KeySetUri))
             .ReturnsAsync((Result<string, OidcError>)"old-set")
             .ReturnsAsync((Result<string, OidcError>)"new-set");
-        var outer = Over(Wrapped(Over(inner.Object), wrapped));
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var outer = new CachingSecureHttpFetcherDecorator(
+            new CachingSecureHttpFetcherDecorator(inner.Object, cache, TimeSpan.FromHours(1)), cache, TimeSpan.FromHours(1));
+
+        await outer.FetchAsync<string>(KeySetUri);
+
+        Assert.Equal("new-set", (await outer.FetchAsync<string>(KeySetUri, refetch: true)).GetSuccess());
+    }
+
+    // A fetcher without the refetch answers it with the copy it holds, so that copy expires when it would have.
+    [Fact]
+    public async Task ARefetchAnsweredFromTheCopy_LeavesItToItsExpiry()
+    {
+        var time = new FakeTimeProvider();
+        var cache = new MemoryCache(new MemoryCacheOptions { Clock = new StoreClock(time) });
+        var inner = FetcherHoldingNoCopy();
+        inner
+            .SetupSequence(f => f.FetchAsync<string>(KeySetUri))
+            .ReturnsAsync((Result<string, OidcError>)"old-set")
+            .ReturnsAsync((Result<string, OidcError>)"new-set");
+        var outer = Over(new HostsOwnFetcher(Over(inner.Object)));
 
         await outer.FetchAsync<string>(KeySetUri);
         time.Advance(TimeSpan.FromMinutes(59));
