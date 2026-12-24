@@ -16,9 +16,8 @@ namespace Abblix.Oidc.Server.Features.Tokens.Validation;
 internal static class UnsecuredToken
 {
     /// <summary>
-    /// RFC 7519 section 6: "An Unsecured JWT is a JWS using the "alg" Header Parameter value "none"", which a JWE
-    /// carrying a claims set rather than a signed JWT is given once decrypted. Compared ordinally, as a case variant of
-    /// "none" names no algorithm and is refused as such.
+    /// RFC 7519 section 6: "An Unsecured JWT is a JWS using the "alg" Header Parameter value "none"".
+    /// Compared ordinally, as a case variant of "none" names no algorithm and is refused as such.
     /// </summary>
     public static bool Is(JsonWebToken token)
         => string.Equals(token.Header.Algorithm, SigningAlgorithms.None, StringComparison.Ordinal);

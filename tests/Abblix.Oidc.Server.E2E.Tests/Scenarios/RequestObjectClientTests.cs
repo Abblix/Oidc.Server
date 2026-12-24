@@ -17,6 +17,9 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
+using Abblix.Oidc.Server.Endpoints.PushedAuthorization;
+using Abblix.Oidc.Server.Endpoints.PushedAuthorization.Interfaces;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
@@ -97,6 +100,48 @@ public class RequestObjectClientTests(TestFactory factory) : RequestObjectTestBa
         using var request = new HttpRequestMessage(HttpMethod.Post, discovery.PushedAuthorizationRequestEndpoint!)
         {
             Content = new FormUrlEncodedContent(form),
+        };
+        request.Headers.Authorization = BasicAuthenticationOf(poster);
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await AssertAnsweredAsync(response, expectedError, HttpStatusCode.Created);
+    }
+
+    /// <summary>
+    /// RFC 9126 section 3: "request" alone is a complete pushed request, also for a host whose handler leaves the
+    /// authentication to the validation.
+    /// </summary>
+    [Theory]
+    [InlineData(false, Named.Poster, Named.Poster, null)]
+    [InlineData(true, Named.Poster, Named.Poster, null)]
+    [InlineData(false, Named.Other, Named.Poster, ErrorCodes.InvalidRequestObject)]
+    [InlineData(false, Named.Nobody, Named.Poster, ErrorCodes.InvalidRequestObject)]
+    // Another client's own object, which only the comparison with the authenticated client refuses
+    [InlineData(false, Named.Other, Named.Other, ErrorCodes.InvalidRequest)]
+    [InlineData(true, Named.Other, Named.Other, ErrorCodes.InvalidRequest)]
+    public async Task A_pushed_object_alone_is_read_by_a_handler_built_without_an_authenticator(
+        bool strict, Named claimClientId, Named signer, string? expectedError)
+    {
+        await using var library = StartHost(strict);
+        await using var host = library.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Replace(ServiceDescriptor.Scoped<IPushedAuthorizationHandler>(provider =>
+                new PushedAuthorizationHandler(
+                    provider.GetRequiredService<IAuthorizationRequestFetcher>(),
+                    provider.GetRequiredService<IPushedAuthorizationRequestValidator>(),
+                    provider.GetRequiredService<IPushedAuthorizationRequestProcessor>())))));
+        var client = CreateClientOf(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var other = await RegisterBasicClientAsync(client, discovery);
+        var claim = claimClientId == Named.Other ? other.ClientId : null;
+        var poster = await RegisterBasicClientAsync(client, discovery, claim, claimClientId != Named.Nobody);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, discovery.PushedAuthorizationRequestEndpoint!)
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                [AuthorizationRequest.Parameters.Request] =
+                    (signer == Named.Other ? other : poster).RequestObject,
+            }),
         };
         request.Headers.Authorization = BasicAuthenticationOf(poster);
         using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);

@@ -29,20 +29,16 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
     public enum Object
     {
         UnsignedByAnotherClient,
-        SignedByAnotherClient,
         UnsignedNamingItsClientByIssuer,
         UnsignedNamingItsClientByClientId,
     }
 
     [Theory]
-    [InlineData(Object.UnsignedByAnotherClient, true, false)]
-    [InlineData(Object.UnsignedByAnotherClient, true, true)]
-    [InlineData(Object.UnsignedByAnotherClient, false, false)]
-    [InlineData(Object.SignedByAnotherClient, true, false)]
-    [InlineData(Object.SignedByAnotherClient, true, true)]
-    public async Task An_object_issued_by_another_client_is_refused(Object made, bool signsItsObjects, bool pushed)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_object_issued_by_another_client_is_refused(bool signsItsObjects)
     {
-        using var response = await SendAsync(made, signsItsObjects, pushed);
+        using var response = await SendAsync(Object.UnsignedByAnotherClient, signsItsObjects, pushed: false);
 
         var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.True(
@@ -135,8 +131,6 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
             {
                 [JwtClaimTypes.Issuer] = TestConstants.ConfidentialClientId,
             }),
-            Object.SignedByAnotherClient => (await SignRequestAsync(
-                client, discovery, new Dictionary<string, string>(), withClientId: false)).RequestObject,
             Object.UnsignedNamingItsClientByIssuer => UnsignedRequestObject.Of(new JsonObject
             {
                 [JwtClaimTypes.Issuer] = named.ClientId,

@@ -194,8 +194,7 @@ public partial class RequestObjectFetcher(
                 // RFC 9101 §10.5: a client registered with require_signed_request_object committed
                 // to SIGNED request objects - an unsigned (alg=none) object satisfies the
                 // structural check but not the commitment.
-                if (validJwt.Client.RequireSignedRequestObject &&
-                    string.Equals(validJwt.Token.Header.Algorithm, SigningAlgorithms.None, StringComparison.Ordinal))
+                if (validJwt.Client.RequireSignedRequestObject && UnsecuredToken.Is(validJwt.Token))
                 {
                     return new OidcError(
                         ErrorCodes.InvalidRequestObject,

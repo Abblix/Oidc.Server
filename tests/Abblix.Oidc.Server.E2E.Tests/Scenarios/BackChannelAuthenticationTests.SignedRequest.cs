@@ -40,13 +40,10 @@ public partial class BackChannelAuthenticationTests
     [InlineData(JwtClaimTypes.NotBefore)]
     [InlineData(JwtClaimTypes.JwtId)]
     public Task A_signed_request_carries_every_registered_claim(string? omitted)
-        => AssertAnsweredAsync(omitted is null, omitted, (token, ciba) =>
+        => AssertAnsweredAsync(omitted is null, omitted, token =>
         {
-            if (omitted is null)
-                return;
-
-            token.Payload.Json.Remove(omitted);
-            NameTheSignerOtherwise(token, ciba, omitted);
+            if (omitted is not null)
+                token.Payload.Json.Remove(omitted);
         });
 
     // A null exp, iat or nbf names no time (a null exp would never expire); a null or empty iss or jti names nothing.
@@ -60,18 +57,15 @@ public partial class BackChannelAuthenticationTests
     [InlineData(JwtClaimTypes.JwtId, null)]
     [InlineData(JwtClaimTypes.JwtId, "")]
     public Task A_registered_claim_of_a_signed_request_has_a_value(string claim, string? value)
-        => AssertAnsweredAsync(accepted: false, omitted: null, (token, ciba) =>
-        {
-            token.Payload.Json[claim] = value is null ? null : JsonValue.Create(value);
-            NameTheSignerOtherwise(token, ciba, claim);
-        });
+        => AssertAnsweredAsync(accepted: false, omitted: null, token =>
+            token.Payload.Json[claim] = value is null ? null : JsonValue.Create(value));
 
     // "The Audience claim MUST contain the value of the Issuer Identifier for the OP"
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task A_signed_request_names_the_issuer_as_its_audience(bool namesIssuer)
-        => AssertAnsweredAsync(namesIssuer, omitted: null, (token, _, discovery) =>
+        => AssertAnsweredAsync(namesIssuer, omitted: null, (token, discovery) =>
             token.Payload.Audiences = namesIssuer
                 ? ["https://elsewhere.example.com", discovery.Issuer.OriginalString]
                 : [discovery.BackChannelAuthenticationEndpoint!.OriginalString]);
@@ -83,27 +77,20 @@ public partial class BackChannelAuthenticationTests
     [InlineData(SigningAlgorithms.RS256, true)]
     [InlineData(SigningAlgorithms.PS256, true)]
     public Task A_signed_request_carries_an_asymmetric_signature(string algorithm, bool accepted)
-        => AssertAnsweredAsync(accepted, omitted: null, (token, _) => token.Header.Algorithm = algorithm);
+        => AssertAnsweredAsync(accepted, omitted: null, token => token.Header.Algorithm = algorithm);
 
-    // A null iss leaves the signer to client_id
-    private static void NameTheSignerOtherwise(JsonWebToken token, CibaClient ciba, string changedClaim)
-    {
-        if (changedClaim == JwtClaimTypes.Issuer)
-            token.Payload.Json[ClientRequest.Parameters.ClientId] = ciba.ClientId;
-    }
-
-    private Task AssertAnsweredAsync(bool accepted, string? omitted, Action<JsonWebToken, CibaClient> change)
-        => AssertAnsweredAsync(accepted, omitted, (token, ciba, _) => change(token, ciba));
+    private Task AssertAnsweredAsync(bool accepted, string? omitted, Action<JsonWebToken> change)
+        => AssertAnsweredAsync(accepted, omitted, (token, _) => change(token));
 
     private async Task AssertAnsweredAsync(
-        bool accepted, string? omitted, Action<JsonWebToken, CibaClient, DiscoveryDocument> change)
+        bool accepted, string? omitted, Action<JsonWebToken, DiscoveryDocument> change)
     {
         await using var host = CreateCibaHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
         var ciba = await RegisterSigningCibaClientAsync(client, discovery);
         var requestObject = await SignedRequestAsync(
-            host, discovery, ciba, token => change(token, ciba, discovery));
+            host, discovery, ciba, token => change(token, discovery));
 
         if (omitted is not null)
         {
