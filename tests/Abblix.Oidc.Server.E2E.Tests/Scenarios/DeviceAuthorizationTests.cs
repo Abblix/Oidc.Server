@@ -285,10 +285,49 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
     }
 
     /// <summary>
+    /// A request for offline access alone, from a client that may not receive a refresh token, is approved and answered
+    /// with an access token alone.
+    /// </summary>
+    [Fact]
+    public async Task An_ignored_offline_access_does_not_stand_between_the_approval_and_the_token()
+    {
+        await using var host = CreateHostWithoutPollingDelay();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var device = await RegisterDeviceClientAsync(client, discovery, "ignored-offline-access");
+
+        var authorization = await StartDeviceFlowAsync(client, discovery, device, scope: Scopes.OfflineAccess);
+        var userCode = authorization[DeviceResponse.Parameters.UserCode]!.GetValue<string>();
+        var requested = await host.Services.GetRequiredService<IDeviceAuthorizationStorage>()
+            .TryGetByUserCodeAsync(userCode);
+        Assert.NotNull(requested);
+        await ApproveAsync(
+            host, authorization, new AuthorizationContext(device.ClientId, requested.Value.Request.Scope, null));
+
+        var response = await PollAsync(
+            client, discovery, device, authorization[DeviceResponse.Parameters.DeviceCode]!.GetValue<string>());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var issued = await ReadJsonAsync(response);
+        Assert.NotNull(issued[ResponseParameters.AccessToken]);
+        Assert.Null(issued[TokenRequest.Parameters.RefreshToken]);
+    }
+
+    /// <summary>
     /// Approves the user code with the authorization details given, as a host's verification page does.
     /// </summary>
     private static async Task ApproveAsync(
         WebApplicationFactory<Program> host, DeviceClient device, JsonObject authorization, string grantedDetails)
+        => await ApproveAsync(
+            host,
+            authorization,
+            new AuthorizationContext(device.ClientId, [new ScopeDefinition(Scopes.OpenId)], [], null)
+            {
+                AuthorizationDetails = JsonNode.Parse(grantedDetails)!.AsArray(),
+            });
+
+    private static async Task ApproveAsync(
+        WebApplicationFactory<Program> host, JsonObject authorization, AuthorizationContext context)
     {
         using var scope = host.Services.CreateScope();
         var session = new AuthSession(
@@ -296,10 +335,6 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
             SessionId: Guid.NewGuid().ToString("N"),
             AuthenticationTime: scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow(),
             IdentityProvider: "e2e-test");
-        var context = new AuthorizationContext(device.ClientId, [new ScopeDefinition(Scopes.OpenId)], [], null)
-        {
-            AuthorizationDetails = JsonNode.Parse(grantedDetails)!.AsArray(),
-        };
 
         Assert.True(await scope.ServiceProvider.GetRequiredService<IUserCodeVerificationService>().ApproveAsync(
             authorization[DeviceResponse.Parameters.UserCode]!.GetValue<string>(),
@@ -361,13 +396,17 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
     /// succeeded so a negative test downstream cannot pass against a flow that never started.
     /// </summary>
     private static async Task<JsonObject> StartDeviceFlowAsync(
-        HttpClient client, DiscoveryDocument discovery, DeviceClient device, string? authorizationDetails = null)
+        HttpClient client,
+        DiscoveryDocument discovery,
+        DeviceClient device,
+        string? authorizationDetails = null,
+        string scope = Scopes.OpenId)
     {
         Assert.NotNull(discovery.DeviceAuthorizationEndpoint);
 
         var form = new Dictionary<string, string>
         {
-            [DeviceRequest.Parameters.Scope] = Scopes.OpenId,
+            [DeviceRequest.Parameters.Scope] = scope,
             [ClientRequest.Parameters.ClientId] = device.ClientId,
             [ClientRequest.Parameters.ClientSecret] = device.ClientSecret,
         };

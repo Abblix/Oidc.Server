@@ -24,7 +24,7 @@ public class ScopeValidator(IScopeManager scopeManager) : IDeviceAuthorizationCo
 
     private OidcError? Validate(DeviceAuthorizationValidationContext context)
     {
-        var scopes = context.Request.Scope ?? [];
+        var scopes = context.ClientInfo.ReceivableScope(context.Request.Scope ?? []);
 
         if (scopes.Contains(Scopes.OfflineAccess) &&
             context.ClientInfo.OfflineAccessAllowed != true)

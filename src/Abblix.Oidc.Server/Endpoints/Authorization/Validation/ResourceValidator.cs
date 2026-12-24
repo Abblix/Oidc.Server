@@ -40,7 +40,7 @@ public class ResourceValidator(IResourceManager resourceManager) : SyncAuthoriza
         {
             if (!resourceManager.Validate(
                     request.Resources,
-                    request.Scope,
+                    context.ClientInfo.ReceivableScope(request.Scope),
                     out var resources,
                     out var errorDescription))
             {

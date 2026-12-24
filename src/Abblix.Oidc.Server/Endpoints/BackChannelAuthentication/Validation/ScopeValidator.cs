@@ -51,7 +51,9 @@ public class ScopeValidator(IScopeManager scopeManager) : IBackChannelAuthentica
 	/// </returns>
 	private OidcError? Validate(BackChannelAuthenticationValidationContext context)
 	{
-		if (context.Request.Scope.Contains(Scopes.OfflineAccess) &&
+		var scope = context.ClientInfo.ReceivableScope(context.Request.Scope);
+
+		if (scope.Contains(Scopes.OfflineAccess) &&
 		    context.ClientInfo.OfflineAccessAllowed != true)
 		{
 			return new OidcError(
@@ -60,7 +62,7 @@ public class ScopeValidator(IScopeManager scopeManager) : IBackChannelAuthentica
 		}
 
 		if (!scopeManager.Validate(
-			    context.Request.Scope,
+			    scope,
 			    context.Resources,
 			    context.ClientInfo.AllowedScopes,
 			    out var scopeDefinitions,
