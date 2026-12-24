@@ -13,7 +13,6 @@ using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Formatters;
 
@@ -55,7 +54,6 @@ public class TokenRequestProcessor(
 	public async Task<Result<TokenIssued, OidcError>> ProcessAsync(ValidTokenRequest request)
 	{
 		var clientInfo = request.ClientInfo;
-		clientInfo.CheckClientLicense();
 
 		var authContext = OfflineAccessIgnoredUnlessAllowed(
 			clientInfo,

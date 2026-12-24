@@ -11,7 +11,6 @@ using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Endpoints.DeviceAuthorization.Interfaces;
 using Abblix.Oidc.Server.Features.DeviceAuthorization;
 using Abblix.Oidc.Server.Features.DeviceAuthorization.Interfaces;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.Options;
@@ -38,8 +37,6 @@ public class DeviceAuthorizationRequestProcessor(
     public async Task<Result<DeviceAuthorizationResponse, OidcError>> ProcessAsync(
         ValidDeviceAuthorizationRequest request)
     {
-        request.ClientInfo.CheckClientLicense();
-
         var deviceAuthOptions = options.Value.DeviceAuthorization.NotNull(nameof(OidcOptions.DeviceAuthorization));
 
         var deviceCode = deviceCodeGenerator.GenerateDeviceCode();

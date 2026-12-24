@@ -12,7 +12,6 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Endpoints.UserInfo.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
@@ -110,7 +109,7 @@ public class UserInfoRequestValidator(
 		// the real subject with the client's sector, so AuthenticateByAccessTokenAsync needs the ClientInfo.
 		var clientId = token.Payload.ClientId;
 		var clientInfo = clientId is not null
-			? await clientInfoProvider.TryFindClientAsync(clientId).WithLicenseCheck()
+			? await clientInfoProvider.TryFindClientAsync(clientId)
 			: null;
 
 		if (clientInfo == null)

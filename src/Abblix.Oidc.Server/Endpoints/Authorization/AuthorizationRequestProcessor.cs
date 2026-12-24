@@ -13,7 +13,6 @@ using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Consents;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
@@ -61,9 +60,6 @@ public class AuthorizationRequestProcessor(
 	/// </returns>
 	public async Task<AuthorizationResponse> ProcessAsync(ValidAuthorizationRequest request)
 	{
-		// Ensures the client is permitted to make requests by the current license.
-		request.ClientInfo.CheckClientLicense();
-
 		var selected = await _sessionSelector.SelectAsync(request);
 		return await selected.MatchAsync(
 			authSession => AuthorizeAsync(request, authSession),
