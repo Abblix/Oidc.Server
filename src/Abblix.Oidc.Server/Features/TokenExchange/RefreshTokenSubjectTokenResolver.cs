@@ -56,8 +56,10 @@ public sealed class RefreshTokenSubjectTokenResolver(
         CancellationToken cancellationToken)
     {
         JwtValidationError? refusal = null;
+
+        // The audience holds the resources of the grant the token continues, so it need not name this server
         var validation = await jwtValidator.ValidateAsync(
-            subjectToken, ValidationOptions.Default, token => refusal = RefusalOf(token, presenter));
+            subjectToken, ServiceTokenValidation.AnyAudience, token => refusal = RefusalOf(token, presenter));
 
         if (!validation.TryGetSuccess(out var jwt))
         {
