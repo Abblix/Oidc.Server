@@ -89,8 +89,9 @@ public class RegisterClientRequestProcessor(
             clientInfo.ExpiresAfter,
             registrationAccessTokenId);
 
-        await clientInfoManager.AddClientAsync(clientInfo);
+        // The token identifier goes first: were it to fail after the client is stored, no token could manage the client.
         await registrationAccessTokenStore.SetTokenIdAsync(credentials.ClientId, registrationAccessTokenId);
+        await clientInfoManager.AddClientAsync(clientInfo);
 
         var response = new ClientRegistrationSuccessResponse(
             credentials.ClientId,

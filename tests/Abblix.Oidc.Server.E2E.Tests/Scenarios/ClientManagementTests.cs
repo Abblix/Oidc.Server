@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -21,6 +22,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -865,6 +867,71 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
         metadata[RequestMembers.BackChannelClientNotificationEndpoint] = "https://client.example.com/ciba";
         metadata[RequestMembers.BackChannelLogoutUri] = "https://client.example.com/bc-logout";
         var registered = await RegisterClientAsync(client, discovery, metadata);
+
+        AssertEchoed(metadata, await SendBackWhatIsReadAsync(client, registered));
+    }
+
+    [Fact]
+    public async Task A_registration_whose_token_is_not_recorded_leaves_the_client_id_free()
+    {
+        var tokenIds = new RefusingOnceTokenStore();
+        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IRegistrationAccessTokenStore>(tokenIds);
+            services.PostConfigure<OidcOptions>(options =>
+                options.NewClientOptions = options.NewClientOptions with { AcceptProposedClientId = true });
+        }));
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
+        var discovery = await FetchDiscoveryAsync(client);
+        var metadata = NewClientMetadata("proposed");
+        metadata[RequestMembers.ClientId] = "proposed-client";
+
+        await Assert.ThrowsAsync<IOException>(() => client.PostAsJsonAsync(
+            discovery.RegistrationEndpoint!, metadata, TestContext.Current.CancellationToken));
+
+        Assert.Null(await host.Services.GetRequiredService<IClientInfoProvider>().TryFindClientAsync("proposed-client"));
+        var registered = await RegisterClientAsync(client, discovery, metadata);
+        AssertEchoed(metadata, await SendBackWhatIsReadAsync(client, registered));
+    }
+
+    /// <summary>Fails its first write, and works as the built-in store does after it.</summary>
+    private sealed class RefusingOnceTokenStore : IRegistrationAccessTokenStore
+    {
+        private readonly ConcurrentDictionary<string, string> _tokenIds = new();
+        private bool _refused;
+
+        public Task SetTokenIdAsync(string clientId, string tokenId)
+        {
+            if (!_refused)
+            {
+                _refused = true;
+                throw new IOException("The token store is away");
+            }
+
+            _tokenIds[clientId] = tokenId;
+            return Task.CompletedTask;
+        }
+
+        public Task<string?> GetTokenIdAsync(string clientId)
+            => Task.FromResult(_tokenIds.GetValueOrDefault(clientId));
+
+        public Task RemoveAsync(string clientId)
+        {
+            _tokenIds.TryRemove(clientId, out _);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// Reads the client's registration and updates it with what was read, less the members the server assigns.
+    /// </summary>
+    /// <returns>What was read, once the update returned the same.</returns>
+    private static async Task<JsonObject> SendBackWhatIsReadAsync(HttpClient client, JsonObject registered)
+    {
         var configurationUri = new Uri(
             registered[ResponseMembers.RegistrationClientUri]!.GetValue<string>(), UriKind.RelativeOrAbsolute);
         var token = registered[ResponseMembers.RegistrationAccessToken]!.GetValue<string>();
@@ -880,7 +947,6 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
             Request(HttpMethod.Get, configurationUri, token), TestContext.Current.CancellationToken));
         foreach (var member in assigned)
             read.Remove(member);
-        AssertEchoed(metadata, read);
 
         var update = Request(HttpMethod.Put, configurationUri, token);
         update.Content = JsonContent.Create(read);
@@ -888,6 +954,7 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         AssertEchoed(read, await ReadJsonAsync(updated));
+        return read;
     }
 
     private static void AssertEchoed(JsonObject sent, JsonObject returned, string? except = null)
