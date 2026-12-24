@@ -82,5 +82,5 @@ public class AuthenticationCompletionRouterTests
             new AuthorizedGrant(
                 new AuthSession("user-1", "session-1", DateTimeOffset.UnixEpoch, "test"),
                 new AuthorizationContext(clientId, [Scopes.OpenId], null)),
-            DateTimeOffset.UnixEpoch.AddHours(1));
+            TimeProvider.System.GetUtcNow().AddHours(1));
 }
