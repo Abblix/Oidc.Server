@@ -1450,4 +1450,25 @@ public class BackChannelAuthenticationGrantHandlerTests
         // Refused before the request is consumed, so a client that polls again is told the same thing.
         storage.Verify(s => s.TryRemoveAsync(It.IsAny<string>()), Times.Never);
     }
+
+    // CIBA Core 1.0 section 10.1: the client MUST be authenticated at the token endpoint, so the "none" method
+    // is refused before the lookup.
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Poll)]
+    [InlineData(BackchannelTokenDeliveryModes.Ping)]
+    public async Task AuthorizeAsync_WithAPublicClient_ReturnsUnauthorizedClientBeforeTheLookup(string deliveryMode)
+    {
+        var tokenRequest = new TokenRequest { AuthenticationRequestId = AuthReqId };
+        var clientInfo = new ClientInfo(ClientId)
+        {
+            BackChannelTokenDeliveryMode = deliveryMode,
+            TokenEndpointAuthMethod = ClientAuthenticationMethods.None,
+        };
+
+        var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
+        _storage.Verify(s => s.TryGetAsync(It.IsAny<string>()), Times.Never);
+    }
 }

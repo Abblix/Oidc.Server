@@ -463,10 +463,15 @@ public partial class BackChannelAuthenticationGrantHandler(
     /// "none" is not. The delivery mode then decides whether its tokens are fetched here at all.
     /// </remarks>
     private static OidcError? TokenEndpointRefusal(ClientInfo clientInfo, IBackChannelGrantProcessor processor)
-        => clientInfo is { ClientType: ClientType.Public }
-            ? new OidcError(
-                ErrorCodes.UnauthorizedClient, "The Client is not authorized to use this authentication flow")
-            : processor.ValidateTokenEndpointAccess();
+    {
+        if (ConfidentialGrantTypes.Refuses(clientInfo.TokenEndpointAuthMethod, GrantTypes.Ciba))
+        {
+            return new OidcError(
+                ErrorCodes.UnauthorizedClient, "The Client is not authorized to use this authentication flow");
+        }
+
+        return processor.ValidateTokenEndpointAccess();
+    }
 
     /// <summary>
     /// The refusal for a client whose backchannel token delivery mode is missing or unsupported, worded as

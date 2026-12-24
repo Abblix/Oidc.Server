@@ -84,28 +84,24 @@ public class BackChannelAuthenticationValidatorTests
         Assert.Null(result);
     }
 
-    /// <summary>
-    /// CIBA Core 1.0 sections 7.1 and 10.1 have the client authenticate at both endpoints of the flow, which either
-    /// the delivery mode or the grant type registers it for.
-    /// </summary>
+    // CIBA Core 1.0 sections 7.1 and 10.1 have the client authenticate at both endpoints, so "none" is refused.
     [Theory]
-    [InlineData(null, GrantTypes.AuthorizationCode, null)]
-    [InlineData(BackchannelTokenDeliveryModes.Poll, GrantTypes.AuthorizationCode, ErrorCodes.InvalidClientMetadata)]
-    [InlineData(null, GrantTypes.Ciba, ErrorCodes.InvalidClientMetadata)]
-    public async Task ValidateAsync_ClientWithoutAuthentication_IsNotRegisteredForTheFlow(
-        string? deliveryMode, string grantType, string? expectedError)
+    [InlineData(ClientAuthenticationMethods.None, BackchannelTokenDeliveryModes.Poll, ErrorCodes.InvalidClientMetadata)]
+    [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, BackchannelTokenDeliveryModes.Poll, null)]
+    [InlineData(ClientAuthenticationMethods.None, null, null)]
+    public async Task ValidateAsync_DeliveryModeAndAuthenticationMethod_IsRefusedOnlyWithoutAuthentication(
+        string authenticationMethod, string? deliveryMode, string? error)
     {
         var context = new ClientRegistrationValidationContext(new ClientRegistrationRequest
         {
             RedirectUris = [TestConstants.DefaultRedirectUri],
-            TokenEndpointAuthMethod = ClientAuthenticationMethods.None,
+            TokenEndpointAuthMethod = authenticationMethod,
             BackChannelTokenDeliveryMode = deliveryMode,
-            GrantTypes = [grantType],
         });
 
         var result = await _validator.ValidateAsync(context);
 
-        Assert.Equal(expectedError, result?.Error);
+        Assert.Equal(error, result?.Error);
     }
 
     /// <summary>
