@@ -35,4 +35,8 @@
         <ProjectReference Include="..\..\src\Abblix.SecurityEvents.MinimalApi\Abblix.SecurityEvents.MinimalApi.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Include="../Shared/WrappingStreamStore.cs" Link="Shared/WrappingStreamStore.cs" />
+    </ItemGroup>
+
 </Project>

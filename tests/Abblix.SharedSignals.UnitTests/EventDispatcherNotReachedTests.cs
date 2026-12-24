@@ -12,6 +12,7 @@ using Abblix.SecurityEvents.Subjects;
 using Abblix.SharedSignals.Model;
 using Abblix.SharedSignals.Model.Delivery;
 using Abblix.SharedSignals.Transmitter;
+using Abblix.Tests.Shared;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -252,30 +253,13 @@ public class EventDispatcherNotReachedTests
     private sealed class FailingStreamStore(
         IStreamStore inner,
         string failingStreamId,
-        Func<Exception>? failure = null) : IStreamStore
+        Func<Exception>? failure = null) : WrappingStreamStore(inner)
     {
-        public Task<bool> TryCreateAsync(StreamState stream, CancellationToken cancellationToken = default)
-            => inner.TryCreateAsync(stream, cancellationToken);
-
-        public Task<StreamState?> FindAsync(
+        public override Task<StreamState?> FindAsync(
             string receiverId, string streamId, CancellationToken cancellationToken = default)
             => streamId == failingStreamId
                 ? throw failure?.Invoke() ?? new HttpRequestException("The stream store did not answer.")
-                : inner.FindAsync(receiverId, streamId, cancellationToken);
-
-        public Task<IReadOnlyList<StreamState>> ListAsync(
-            string receiverId, CancellationToken cancellationToken = default)
-            => inner.ListAsync(receiverId, cancellationToken);
-
-        public Task<IReadOnlyList<StreamState>> ListAllAsync(CancellationToken cancellationToken = default)
-            => inner.ListAllAsync(cancellationToken);
-
-        public Task<bool> UpdateAsync(StreamState stream, CancellationToken cancellationToken = default)
-            => inner.UpdateAsync(stream, cancellationToken);
-
-        public Task<bool> DeleteAsync(
-            string receiverId, string streamId, CancellationToken cancellationToken = default)
-            => inner.DeleteAsync(receiverId, streamId, cancellationToken);
+                : base.FindAsync(receiverId, streamId, cancellationToken);
     }
 
     private sealed class FailingPolicy(string failingStreamId) : IEventSharingPolicy

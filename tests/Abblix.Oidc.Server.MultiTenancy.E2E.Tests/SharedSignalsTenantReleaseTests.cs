@@ -24,6 +24,7 @@ using Abblix.SharedSignals.MinimalApi;
 using Abblix.SharedSignals.Model;
 using Abblix.SharedSignals.Model.Delivery;
 using Abblix.SharedSignals.Transmitter;
+using Abblix.Tests.Shared;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -361,32 +362,15 @@ public sealed partial class SharedSignalsTenantReleaseTests
         SigningKeys = [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)],
     };
 
-    private sealed class FirstDeleteFails(IStreamStore inner) : IStreamStore
+    private sealed class FirstDeleteFails(IStreamStore inner) : WrappingStreamStore(inner)
     {
         public int Deletions { get; private set; }
 
-        public Task<bool> TryCreateAsync(StreamState stream, CancellationToken cancellationToken = default)
-            => inner.TryCreateAsync(stream, cancellationToken);
-
-        public Task<StreamState?> FindAsync(
-            string receiverId, string streamId, CancellationToken cancellationToken = default)
-            => inner.FindAsync(receiverId, streamId, cancellationToken);
-
-        public Task<IReadOnlyList<StreamState>> ListAsync(
-            string receiverId, CancellationToken cancellationToken = default)
-            => inner.ListAsync(receiverId, cancellationToken);
-
-        public Task<IReadOnlyList<StreamState>> ListAllAsync(CancellationToken cancellationToken = default)
-            => inner.ListAllAsync(cancellationToken);
-
-        public Task<bool> UpdateAsync(StreamState stream, CancellationToken cancellationToken = default)
-            => inner.UpdateAsync(stream, cancellationToken);
-
-        public Task<bool> DeleteAsync(
+        public override Task<bool> DeleteAsync(
             string receiverId, string streamId, CancellationToken cancellationToken = default)
             => ++Deletions == 1
                 ? throw new InvalidOperationException("the store lost its connection")
-                : inner.DeleteAsync(receiverId, streamId, cancellationToken);
+                : base.DeleteAsync(receiverId, streamId, cancellationToken);
     }
 
     private sealed class RecordingLoggerProvider : ILoggerProvider
