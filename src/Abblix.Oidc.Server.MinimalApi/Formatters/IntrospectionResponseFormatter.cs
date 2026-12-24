@@ -25,8 +25,8 @@ namespace Abblix.Oidc.Server.MinimalApi.Formatters;
 
 /// <summary>
 /// Formats introspection results as <see cref="IResult"/>: a plain RFC 7662 JSON document, or, when the client
-/// registered <c>introspection_signed_response_alg</c> and requests it via
-/// <c>Accept: application/token-introspection+jwt</c>, a signed/encrypted JWT (RFC 9701); the OAuth error otherwise.
+/// registered <c>introspection_signed_response_alg</c> or <c>introspection_encrypted_response_alg</c> and requests it
+/// via <c>Accept: application/token-introspection+jwt</c>, a signed/encrypted JWT (RFC 9701); the OAuth error otherwise.
 /// </summary>
 public class IntrospectionResponseFormatter(
     IIssuerProvider issuerProvider,
@@ -51,48 +51,21 @@ public class IntrospectionResponseFormatter(
 
         var clientInfo = success.ClientInfo;
 
-        // RFC 9701 §4: a JWT response is returned only when the client registered a signing algorithm AND requested
-        // the JWT media type via Accept; otherwise the plain RFC 7662 JSON document is returned.
-        if (clientInfo.IntrospectionSignedResponseAlgorithm == SigningAlgorithms.None || !AcceptsTokenIntrospectionJwt())
+        // RFC 9701 section 4: a JWT response is returned only when the client registered an algorithm for it AND
+        // requested the JWT media type via Accept; otherwise the plain RFC 7662 JSON document is returned.
+        if (clientInfo is
+            {
+                IntrospectionSignedResponseAlgorithm: SigningAlgorithms.None,
+                IntrospectionEncryptedResponseAlgorithm: null,
+            } || !AcceptsTokenIntrospectionJwt())
             return Results.Json(introspectionResponse);
 
-        var now = clock.GetUtcNow();
-        var token = new JsonWebToken
-        {
-            Header =
-            {
-                Type = JsonWebTokenTypes.TokenIntrospection,
-                Algorithm = clientInfo.IntrospectionSignedResponseAlgorithm,
-            },
-            Payload =
-            {
-                IssuedAt = now,
-                Issuer = issuerProvider.GetIssuer(),
-                Audiences = [clientInfo.ClientId],
+        var jwt = await clientJwtFormatter.FormatIntrospectionAsync(
+            clientInfo, introspectionResponse, issuerProvider.GetIssuer(), clock.GetUtcNow(), options.Value);
 
-                // RFC 9701 §5: the introspection response object is carried as the token_introspection claim. The
-                // object is cloned because it is otherwise still parented to the introspected token's payload.
-                [IanaClaimTypes.TokenIntrospection] = introspectionResponse.DeepClone(),
-            },
-        };
-
-        string jwt;
-        try
-        {
-            jwt = await clientJwtFormatter.FormatAsync(
-                token,
-                clientInfo,
-                ClientJwtEncryption.ForIntrospection(clientInfo, options.Value));
-        }
-        catch (ClientEncryptionKeyNotFoundException exception)
-        {
-            // Not invalid_client (RFC 6749 section 5.2): the client is who it says, and the response it asked to have
-            // encrypted cannot be sent to it
-            return new OidcError(ErrorCodes.UnauthorizedClient, exception.Message)
-                .Format(StatusCodes.Status400BadRequest, issuerProvider.GetIssuer());
-        }
-
-        return Results.Content(jwt, MediaTypes.TokenIntrospectionJwt);
+        return jwt.Match(
+            onSuccess: content => Results.Content(content, MediaTypes.TokenIntrospectionJwt),
+            onFailure: error => error.Format(StatusCodes.Status400BadRequest, issuerProvider.GetIssuer()));
     }
 
     private bool AcceptsTokenIntrospectionJwt()

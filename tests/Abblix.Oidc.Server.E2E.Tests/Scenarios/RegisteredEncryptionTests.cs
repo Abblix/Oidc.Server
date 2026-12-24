@@ -216,6 +216,54 @@ public class RegisteredEncryptionTests(TestFactory factory) : TestBase(factory)
             client.IntrospectionEncryptedResponseAlgorithm = KeyManagement.RsaOaep;
         });
         var (http, discovery) = await EndpointsAsync(host);
+
+        await AssertRefusedAsync(ErrorCodes.UnauthorizedClient, await IntrospectionJwtAsync(http, discovery));
+    }
+
+    /// <summary>
+    /// RFC 9701 section 6 on <c>introspection_signed_response_alg</c>: "The default, if omitted, is RS256".
+    /// </summary>
+    [Fact]
+    public async Task Introspection_IsSignedWithTheDefaultAndEncrypted_WhereOnlyEncryptionIsRegistered()
+    {
+        await using var host = CreateHost(client =>
+        {
+            client.IntrospectionEncryptedResponseAlgorithm = KeyManagement.RsaOaep;
+            client.Jwks = Published(RsaKey);
+        });
+        var (http, discovery) = await EndpointsAsync(host);
+
+        using var response = await IntrospectionJwtAsync(http, discovery);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(MediaTypes.TokenIntrospectionJwt, response.Content.Headers.ContentType?.MediaType);
+
+        var signed = await DecryptAsync(await BodyAsync(response), RsaKey);
+        var header = JsonNode.Parse(Base64Url.DecodeFromChars(signed.Split('.')[0]))!;
+        Assert.Equal(SigningAlgorithms.RS256, header[JwtClaimTypes.Algorithm]!.GetValue<string>());
+
+        var claims = DecodeJwtPayload(signed);
+        Assert.Equal(ClientId, claims[IanaClaimTypes.Aud]!.GetValue<string>());
+        Assert.True(claims[IanaClaimTypes.TokenIntrospection]!["active"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Introspection_IsPlainJson_WhereTheClientRegisteredNoAlgorithm()
+    {
+        await using var host = CreateHost(client => client.Jwks = Published(RsaKey));
+        var (http, discovery) = await EndpointsAsync(host);
+
+        using var response = await IntrospectionJwtAsync(http, discovery);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(JsonNode.Parse(await BodyAsync(response))!["active"]!.GetValue<bool>());
+    }
+
+    /// <summary>
+    /// The answer to the client asking for the introspection of its own token as a JWT.
+    /// </summary>
+    private static async Task<HttpResponseMessage> IntrospectionJwtAsync(HttpClient http, DiscoveryDocument discovery)
+    {
         var tokens = await ReadTokensAsync(await PasswordAsync(http, discovery));
 
         using var request = new HttpRequestMessage(HttpMethod.Post, discovery.IntrospectionEndpoint);
@@ -227,8 +275,7 @@ public class RegisteredEncryptionTests(TestFactory factory) : TestBase(factory)
             [IntrospectionRequest.Parameters.Token] = tokens[ResponseParameters.AccessToken]!.GetValue<string>(),
         });
 
-        await AssertRefusedAsync(
-            ErrorCodes.UnauthorizedClient, await http.SendAsync(request, TestContext.Current.CancellationToken));
+        return await http.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
     private static JsonWebKeySet Published(params JsonWebKey[] keys)

@@ -70,35 +70,11 @@ public class UserInfoResponseFormatter(
             return new JsonResult(found.User);
         }
 
-        var token = new JsonWebToken
-        {
-            Header = { Algorithm = found.ClientInfo.UserInfoSignedResponseAlgorithm },
-            Payload = new JsonWebTokenPayload(found.User)
-            {
-                Issuer = found.Issuer,
-                IssuedAt = clock.GetUtcNow(),
-                Audiences = [found.ClientInfo.ClientId],
-            }
-        };
+        var jwt = await clientJwtFormatter.FormatUserInfoAsync(
+            found.ClientInfo, found.User, found.Issuer, clock.GetUtcNow(), options.Value);
 
-        // A UserInfo response is encrypted with the client's userinfo_encrypted_response_* metadata.
-        string jwt;
-        try
-        {
-            jwt = await clientJwtFormatter.FormatAsync(
-                token,
-                found.ClientInfo,
-                ClientJwtEncryption.ForUserInfo(found.ClientInfo, options.Value));
-        }
-        catch (ClientEncryptionKeyNotFoundException exception)
-        {
-            return FormatError(new OidcError(ErrorCodes.InvalidToken, exception.Message));
-        }
-
-        return new ContentResult
-        {
-            ContentType = MediaTypes.Jwt,
-            Content = jwt,
-        };
+        return jwt.Match<ActionResult>(
+            onSuccess: content => new ContentResult { ContentType = MediaTypes.Jwt, Content = content },
+            onFailure: FormatError);
     }
 }
