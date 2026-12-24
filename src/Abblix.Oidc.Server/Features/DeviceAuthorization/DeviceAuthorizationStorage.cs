@@ -36,9 +36,8 @@ public partial class DeviceAuthorizationStorage(
     /// <inheritdoc />
     public async Task StoreAsync(string deviceCode, DeviceAuthorizationRequest request, TimeSpan expiresIn)
     {
-        // Persist the absolute expiry so a regularly-polling client cannot extend the code: the token
-        // endpoint derives the remaining cache TTL from this fixed instant instead of resetting the full
-        // lifetime on every poll (RFC 8628 section 3.2)
+        // Persist the absolute expiry, so whatever is written for this request later derives its remaining
+        // lifetime from this fixed instant (RFC 8628 section 3.2)
         request.ExpiresAt = timeProvider.GetUtcNow() + expiresIn;
 
         var cacheOptions = new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = expiresIn };
@@ -82,7 +81,7 @@ public partial class DeviceAuthorizationStorage(
     public Task UpdateAsync(string deviceCode, DeviceAuthorizationRequest request, TimeSpan expiresIn)
     {
         // Apply the caller-computed remaining lifetime as the cache TTL. The caller derives it once from the
-        // record's fixed ExpiresAt (RFC 8628 section 3.2) and gates on expiry first, so polling cannot extend the
+        // record's fixed ExpiresAt (RFC 8628 section 3.2) and gates on expiry first, so a decision cannot extend the
         // code and the TTL here is always positive - no second clock read that could race the expiry boundary
         return cache.SetAsync(
             keyFactory.DeviceAuthorizationRequestKey(deviceCode),

@@ -90,7 +90,8 @@ public interface IEntityStorageKeyFactory
     /// <summary>
     /// Generates a storage key for rate limiting by IP address or client identifier.
     /// </summary>
-    /// <param name="clientIdentifier">The client identifier (typically IP address).</param>
+    /// <param name="clientIdentifier">The client identifier (typically IP address). The default poll schedule keys pass
+    /// other identifiers too, and each must keep a key of its own.</param>
     /// <returns>A formatted storage key for the IP rate limit state.</returns>
     string IpRateLimitKey(string clientIdentifier);
 

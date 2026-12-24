@@ -12,8 +12,8 @@ namespace Abblix.Oidc.Server.Features.Storages;
 /// Remembers, per polled request, the earliest moment its client may ask again.
 /// </summary>
 /// <remarks>
-/// Kept apart from the request, so a poll writes nothing the end user's answer owns. Absence means the client may ask
-/// now.
+/// Kept apart from the request, so a poll writes nothing the end user's answer owns. With nothing recorded
+/// here, the instant set on the request itself decides.
 /// </remarks>
 public interface IPollScheduleStore
 {

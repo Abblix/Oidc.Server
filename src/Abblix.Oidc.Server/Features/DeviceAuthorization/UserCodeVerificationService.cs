@@ -193,8 +193,7 @@ public partial class UserCodeVerificationService(
     /// against a REMOVED record would miss.
     /// </para>
     /// <para>
-    /// The same shape <c>DeviceCodeGrantHandler.TryBumpNextPollAsync</c> already uses on this store, and
-    /// with the same limit: re-reading NARROWS the window to the store round trip and does not close it.
+    /// Re-reading NARROWS the window to the store round trip and does not close it.
     /// Closing it needs a compare-and-swap the entity storage does not expose, which is issue 194.
     /// </para>
     /// </remarks>

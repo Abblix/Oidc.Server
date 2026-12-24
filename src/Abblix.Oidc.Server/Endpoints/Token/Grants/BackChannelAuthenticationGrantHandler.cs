@@ -196,7 +196,8 @@ public partial class BackChannelAuthenticationGrantHandler(
     ///   then re-checks storage to return grant or appropriate error</item>
     ///   <item><term>Denied:</term> Returns access_denied error</item>
     ///   <item><term>Expired/Not Found:</term> Returns expired_token error</item>
-    ///   <item><term>Rate Limited:</term> Returns slow_down when asked before the instant the last poll set</item>
+    ///   <item><term>Rate Limited:</term> Returns slow_down when asked before the instant the last poll set, or the
+    ///   request itself before any poll</item>
     /// </list>
     /// <para>
     /// Long-polling reduces latency (0-1s vs 0-5s) and server load (1-4 req/min vs 12 req/min) by holding the

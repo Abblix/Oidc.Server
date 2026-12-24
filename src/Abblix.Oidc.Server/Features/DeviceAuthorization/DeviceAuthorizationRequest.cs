@@ -34,8 +34,8 @@ public record DeviceAuthorizationRequest(
 
     /// <summary>
     /// The absolute time when this device authorization request expires (RFC 8628 Section 3.2 fixed lifetime).
-    /// Seeded by the storage on <c>StoreAsync</c> and used to cap the refreshed cache TTL at the remaining
-    /// lifetime, so regular polling cannot extend the code.
+    /// Seeded by the storage on <c>StoreAsync</c> and used to cap whatever is written for this request later at
+    /// the remaining lifetime, so nothing extends the code.
     /// </summary>
     public DateTimeOffset ExpiresAt { get; set; }
 

@@ -105,6 +105,24 @@ public class BackChannelPollAnswerTests
         Assert.Equal(expected, error.Error);
     }
 
+    /// <summary>
+    /// A poll told to slow down leaves the pace where the last answered poll set it.
+    /// </summary>
+    [Fact]
+    public async Task AnEarlyPoll_DoesNotMoveThePace()
+    {
+        await RequestAsync();
+        await PollAsync();
+
+        _clock.Advance(TimeSpan.FromSeconds(4));
+        Assert.True((await PollAsync()).TryGetFailure(out var early));
+        Assert.Equal(ErrorCodes.SlowDown, early.Error);
+
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.True((await PollAsync()).TryGetFailure(out var onTime));
+        Assert.Equal(ErrorCodes.AuthorizationPending, onTime.Error);
+    }
+
     private BackChannelRequestStorage Requests => new(
         new DistributedCacheStorage(_cache, new ProtobufSerializer()),
         Mock.Of<IAuthenticationRequestIdGenerator>(generator => generator.GenerateAuthenticationRequestId() == AuthReqId),
