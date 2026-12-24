@@ -101,7 +101,11 @@ public class AuthorizationRequestProcessor(
 
 			// A request asking for consent is stamped, so the consent the host records on that page answers it.
 			var consentPage = PromptPages.Asks(model, Prompts.Consent)
-				? PromptPages.Stamped(model, Prompts.Consent, clock.GetUtcNow())
+				? await PromptPages.SentToAsync(
+					model,
+					clock,
+					(sent, prompt) => PromptPages.AnsweredBy(sent, prompt, userConsents.GivenAt),
+					Prompts.Consent)
 				: model;
 			return new ConsentRequired(consentPage, authSession, userConsents.Pending);
 		}

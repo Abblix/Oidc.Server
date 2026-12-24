@@ -98,9 +98,8 @@ public partial class PromptReturnTripTests
 
         var sentTo = await RedirectOf(client, QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters));
 
-        // The session the hint came from may be as young as the page, so an unanswered return would count as answered
         await WalkPagesAsync(
-            client, discovery, TestConstants.ConfidentialClientId, sentTo, false,
+            client, discovery, TestConstants.ConfidentialClientId, sentTo, returnWithoutAnswerFirst: true,
             (RegistrationPath, () =>
             {
                 endUser.Subject = "created";
@@ -125,7 +124,7 @@ public partial class PromptReturnTripTests
     public async Task PromptCreate_ReturningFromTheLoginPageWithoutTheLevel_AsksWhetherAnEarlierAccountGoesOn()
     {
         const string level = "urn:example:loa:2";
-        var (client, endUser, host) = StartHoldingSessions();
+        var (client, endUser, _, host) = StartHoldingSessions();
         using var _ = host;
         endUser.SignIn("held", authenticate: true, level);
         var discovery = await FetchDiscoveryAsync(client);
@@ -145,7 +144,7 @@ public partial class PromptReturnTripTests
     [Fact]
     public async Task PromptCreate_WithTwoAccountsCreated_AsksWhichOneGoesOn()
     {
-        var (client, endUser, host) = StartHoldingSessions();
+        var (client, endUser, _, host) = StartHoldingSessions();
         using var _ = host;
         var discovery = await FetchDiscoveryAsync(client);
         var sentTo = await RedirectOf(client, QueryHelpers.BuildUri(
@@ -173,8 +172,13 @@ public partial class PromptReturnTripTests
     {
         private readonly Dictionary<string, AuthSession> _sessions = [];
 
+        public Action WhenRead { get; init; } = () => { };
+
+        public bool RoundsToTheSecond { get; set; }
+
         public async IAsyncEnumerable<AuthSession> GetAvailableAuthSessions()
         {
+            WhenRead();
             foreach (var session in _sessions.Values.ToArray())
                 yield return session;
 
@@ -188,34 +192,27 @@ public partial class PromptReturnTripTests
 
         public Task SignOutAsync() => Task.CompletedTask;
 
-        public void SignIn(string subject, bool authenticate, string? level = null)
+        // The page returns at once, so the server sees a sign-in within the second it happened in
+        public void SignIn(string subject, bool authenticate, string? level = null, bool withoutDelay = false)
         {
-            // Moments are compared to the second, so every sign-in gets seconds of its own
-            clock.Advance(TimeSpan.FromSeconds(2));
-            var now = clock.GetUtcNow();
+            if (!withoutDelay)
+                clock.Advance(TimeSpan.FromSeconds(2));
+            var now = RoundsToTheSecond ? RoundedToTheSecond(clock.GetUtcNow()) : clock.GetUtcNow();
             var session = authenticate
                 ? new AuthSession(subject, subject, now, "local") { AuthContextClassRef = level }
                 : _sessions[subject];
             _sessions[subject] = session with { SignedInAt = now };
-            clock.Advance(TimeSpan.FromSeconds(2));
         }
     }
 
-    private (HttpClient Client, EndUserHoldingSessions EndUser, IDisposable Host) StartHoldingSessions()
+    private (HttpClient Client, EndUserHoldingSessions EndUser, RecordedConsents Consents, IDisposable Host)
+        StartHoldingSessions()
     {
-        var clock = new FakeTimeProvider(TimeProvider.System.GetUtcNow());
-        var endUser = new EndUserHoldingSessions(clock);
-        var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
-            services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(endUser));
-            services.Replace(ServiceDescriptor.Singleton<IUserConsentsProvider>(new RecordedConsents()));
-        }));
-        var client = host.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false,
-            BaseAddress = TestServerAddress.BaseAddress,
-        });
-        return (client, endUser, host);
+        var clock = ClockPastMidSecond();
+        var seconds = new SecondsPassing(clock);
+        var endUser = new EndUserHoldingSessions(clock) { WhenRead = seconds.SessionsRead };
+        var consents = new RecordedConsents(clock);
+        var (client, host) = StartOn(clock, seconds, endUser, consents);
+        return (client, endUser, consents, host);
     }
 }

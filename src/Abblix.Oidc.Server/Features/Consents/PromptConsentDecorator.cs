@@ -52,6 +52,7 @@ public class PromptConsentDecorator(IUserConsentsProvider inner) : IUserConsents
             {
                 AuthorizationDetails = request.AuthorizationDetails,
             },
+            GivenAt = consents.GivenAt,
         };
     }
 }

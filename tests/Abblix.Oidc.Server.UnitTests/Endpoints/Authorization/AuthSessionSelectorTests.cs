@@ -77,8 +77,9 @@ public class AuthSessionSelectorTests
             ClientInfo = clientInfo,
         });
 
-        return new AuthSessionSelector(service.Object, cutoff.Object, new SubjectTypeConverter(), _clock)
-            .SelectAsync(request);
+        return _clock.RunWhileAsync(
+            new AuthSessionSelector(service.Object, cutoff.Object, new SubjectTypeConverter(), _clock)
+                .SelectAsync(request));
     }
 
     private static AuthSession Session(string id, DateTimeOffset authenticatedAt, DateTimeOffset? signedInAt)
