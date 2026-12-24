@@ -77,11 +77,12 @@ internal sealed class JsonWebTokenCreator(
 
         if (encryptionKey != null)
         {
-            // The encryptor is byte-oriented; wrap the inner JWS as its UTF-8 plaintext.
+            // RFC 7519 section 5.2: in nested signing or encryption "cty" MUST be present, with the value "JWT".
             jwtString = await encryptor.EncryptAsync(
                 Encoding.UTF8.GetBytes(jwtString),
                 encryptionKey,
                 token.Header.Type,
+                JsonWebTokenTypes.Jwt,
                 keyEncryptionAlgorithm,
                 contentEncryptionAlgorithm,
                 CancellationToken.None);

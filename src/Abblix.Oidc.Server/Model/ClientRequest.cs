@@ -10,6 +10,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using Abblix.Oidc.Server.DeclarativeBinding;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using HttpRequestHeaders = Abblix.Oidc.Server.Common.Constants.HttpRequestHeaders;
 
 namespace Abblix.Oidc.Server.Model;
@@ -99,4 +100,10 @@ public record ClientRequest
     [JsonIgnore]
     [RequestHeader(HttpRequestHeaders.DPoP)]
     public string? DPoPProof { get; set; }
+
+    /// <summary>
+    /// The client these credentials authenticated, set by an endpoint that authenticates before it validates, so that
+    /// credentials valid only once are not presented again.
+    /// </summary>
+    internal ClientInfo? AuthenticatedClient { get; init; }
 }

@@ -78,7 +78,18 @@ public partial class RequestObjectFetcher(
                         .RequireStrictRequestObjectProcessing;
                 var target = strict ? Activator.CreateInstance<T>() : request;
 
-                var updatedRequest = await jsonObjectBinder.BindModelAsync(payload, target);
+                T? updatedRequest;
+                try
+                {
+                    updatedRequest = await jsonObjectBinder.BindModelAsync(payload, target);
+                }
+                catch (JsonException)
+                {
+                    // A member in a shape its parameter cannot take is the client's malformed object rather than a
+                    // fault of the server.
+                    return InvalidRequestObject("The request object carries a parameter of the wrong shape");
+                }
+
                 if (updatedRequest == null)
                     return InvalidRequestObject("Unable to bind request object");
 
@@ -212,6 +223,16 @@ public partial class RequestObjectFetcher(
             },
             error => InvalidRequestObject(error));
     }
+
+    /// <summary>
+    /// Why an object issued by another client than the one the request names is refused, or null. CIBA Core 1.0
+    /// section 7.1.1: "The Issuer claim MUST be the client_id of the OAuth Client"; RFC 9101 section 6.3: "The client
+    /// ID values in the "client_id" request parameter and in the Request Object "client_id" claim MUST be identical".
+    /// </summary>
+    internal static OidcError? IssuedByAnotherClient(ClientInfo? namedClient, ClientInfo issuer)
+        => namedClient != null && !string.Equals(issuer.ClientId, namedClient.ClientId, StringComparison.Ordinal)
+            ? InvalidRequestObject("The request object is issued by a client other than the one the request names")
+            : null;
 
     private OidcError InvalidRequestObject(JwtValidationError error)
     {

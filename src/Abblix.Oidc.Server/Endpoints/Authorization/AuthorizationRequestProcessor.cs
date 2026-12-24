@@ -39,6 +39,13 @@ public class AuthorizationRequestProcessor(
 	IEnumerable<IAuthorizationResponseBuilder> responseProcessors,
 	IConsentConstraintEnforcer consentConstraintEnforcer) : IAuthorizationRequestProcessor
 {
+	// The ID token hashes the code and access token (OpenID Connect Core 1.0 sections 3.3.2.11 and 3.2.2.10), so
+	// it is built last, whatever order the host enabled the flows in.
+	private readonly IAuthorizationResponseBuilder[] _responseBuilders =
+	[
+		..responseProcessors.OrderBy(builder => builder.ResponseType == ResponseTypes.IdToken),
+	];
+
 	/// <summary>
 	/// Orchestrates the flow for handling a valid authorization request, considering the user's session state,
 	/// the need for user consent, and generating appropriate tokens. This method serves as the central logic for
@@ -222,22 +229,17 @@ public class AuthorizationRequestProcessor(
 
 		var authorizedGrant = new AuthorizedGrant(authSession, authContext);
 
-		// Dispatch each requested response-type part to its registered builder. The DI
-		// registration order - AuthorizationCodeBuilder in the core registration, then
-		// TokenResponseBuilder and IdTokenResponseBuilder added by EnableImplicitFlow -
-		// preserves the dependency IdTokenResponseBuilder has on the code and access-token
-		// fields populated by earlier builders (used to compute c_hash / at_hash). Parts
-		// whose builders are not registered (e.g. token / id_token when Implicit Flow is not
-		// enabled) cannot reach this point: FlowTypeValidator rejects the request earlier
-		// with unsupported_response_type.
-		foreach (var processor in responseProcessors)
+		// Dispatch each requested response-type part to its registered builder. Parts whose builders are not
+		// registered (e.g. token / id_token when Implicit Flow is not enabled) cannot reach this point:
+		// FlowTypeValidator rejects the request earlier with unsupported_response_type.
+		foreach (var builder in _responseBuilders)
 		{
-			if (!request.Model.ResponseType.HasFlag(processor.ResponseType))
+			if (!request.Model.ResponseType.HasFlag(builder.ResponseType))
 				continue;
 
 			try
 			{
-				await processor.BuildResponseAsync(request, authorizedGrant, result);
+				await builder.BuildResponseAsync(request, authorizedGrant, result);
 			}
 			catch (ClientJwtRefusedException refused)
 			{

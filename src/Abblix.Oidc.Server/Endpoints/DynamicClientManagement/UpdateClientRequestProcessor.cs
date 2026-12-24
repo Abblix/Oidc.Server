@@ -150,6 +150,7 @@ public class UpdateClientRequestProcessor(
             ResourceLocations = existingClient.ResourceLocations,
             AllowCrossClientSubjectTokenExchange = existingClient.AllowCrossClientSubjectTokenExchange,
             AllowCrossClientIntrospection = existingClient.AllowCrossClientIntrospection,
+            ClientAssertionAudiences = existingClient.ClientAssertionAudiences,
             ParseLoginHintTokenAsJwt = existingClient.ParseLoginHintTokenAsJwt,
             ExpiresAfter = existingClient.ExpiresAfter,
         };

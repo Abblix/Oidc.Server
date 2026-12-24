@@ -337,6 +337,25 @@ public record ClientInfo(string ClientId)
     public bool AllowCrossClientIntrospection { get; set; } = false;
 
     /// <summary>
+    /// What this client's authentication assertions may name as their audience, as a string: the issuer identifier
+    /// RFC 10070 section 4 requires (<see cref="ClientAssertionAudiences.Issuer"/>), and for a client the host lets keep
+    /// an older form, the token endpoint URL (<see cref="ClientAssertionAudiences.TokenEndpoint"/>) or the backchannel
+    /// authentication endpoint URL CIBA Core 1.0 section 7.1 names
+    /// (<see cref="ClientAssertionAudiences.BackChannelAuthenticationEndpoint"/>). Unset, the default, an assertion
+    /// is accepted whose audiences include the issuer identifier or the URL of the requested endpoint, unless the
+    /// security profile of the client accepts the issuer identifier alone.
+    /// </summary>
+    /// <remarks>
+    /// An assertion naming the issuer alone can be used at this server only, so set it for a client that
+    /// authenticates to other authorization servers with the same key. A client that names an endpoint URL is refused
+    /// once it is set without that endpoint. A set without the issuer is refused at startup. The issuer is the one
+    /// <see cref="Issuer.IIssuerProvider"/> names: the default provider takes it from
+    /// <see cref="OidcOptions.Issuer"/>, or from the request where that is not configured. The host grants the setting,
+    /// never dynamic client registration, and an update of a registered client keeps it.
+    /// </remarks>
+    public ClientAssertionAudiences? ClientAssertionAudiences { get; set; }
+
+    /// <summary>
     /// Describes how the client authenticates to the token endpoint per RFC 6749 §2.3 / OIDC Core §9.
     /// Common values include <c>client_secret_basic</c>, <c>client_secret_post</c>, <c>private_key_jwt</c>,
     /// <c>client_secret_jwt</c>, <c>tls_client_auth</c> (RFC 8705), and <c>none</c> (public clients).

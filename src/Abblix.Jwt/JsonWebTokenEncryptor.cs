@@ -32,6 +32,23 @@ internal class JsonWebTokenEncryptor(
     IServiceProvider serviceProvider,
     IContentKeyDecryptor contentKeyDecryptor) : IJsonWebTokenEncryptor
 {
+    /// <inheritdoc />
+    public Task<string> EncryptAsync(
+        byte[] plaintext,
+        JsonWebKey encryptionKey,
+        string? tokenType,
+        string keyEncryptionAlgorithm,
+        string contentEncryptionAlgorithm,
+        CancellationToken cancellationToken = default)
+        => EncryptAsync(
+            plaintext,
+            encryptionKey,
+            tokenType,
+            contentType: null,
+            keyEncryptionAlgorithm,
+            contentEncryptionAlgorithm,
+            cancellationToken);
+
     /// <summary>
     /// Encrypts an inner JWS token to create a JWE token.
     /// Implements RFC 7516 (JWE) encryption.
@@ -40,6 +57,7 @@ internal class JsonWebTokenEncryptor(
         byte[] plaintext,
         JsonWebKey encryptionKey,
         string? tokenType,
+        string? contentType,
         string keyEncryptionAlgorithm,
         string contentEncryptionAlgorithm,
         CancellationToken cancellationToken = default)
@@ -54,6 +72,7 @@ internal class JsonWebTokenEncryptor(
             Algorithm = keyEncryptionAlgorithm,
             EncryptionAlgorithm = contentEncryptionAlgorithm,
             Type = tokenType,
+            ContentType = contentType,
             KeyId = encryptionKey.KeyId
         };
 
