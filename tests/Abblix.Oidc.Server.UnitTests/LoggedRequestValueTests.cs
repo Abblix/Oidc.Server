@@ -58,6 +58,12 @@ public class LoggedRequestValueTests
     [InlineData("ConfiguredReplayCache", "LogMarkedAsUsed", "JwtId")]
     [InlineData("RequestObjectFetcher", "LogSigningAlgorithmMismatch", "Algorithm")]
     [InlineData("RequestObjectFetcher", "LogParametersOutsideRequestObjectIgnored", "Parameters")]
+    [InlineData("SecureHttpFetcherExtensions", "LogFetchingJwks", "EntityId")]
+    [InlineData("SecureHttpFetcherExtensions", "LogFetchingJwks", "JwksUri")]
+    [InlineData("SecureHttpFetcherExtensions", "LogJwksEmpty", "EntityId")]
+    [InlineData("SecureHttpFetcherExtensions", "LogJwksEmpty", "JwksUri")]
+    [InlineData("SecureHttpFetcherExtensions", "LogJwksFetchFailed", "EntityId")]
+    [InlineData("SecureHttpFetcherExtensions", "LogJwksFetchFailed", "JwksUri")]
     [InlineData("SecureHttpFetcherExtensions", "LogJwksFetchFailed", "Error")]
     [InlineData("ClientJwtValidator", "LogClientIdMismatch", "IssuerClientId")]
     [InlineData("ClientJwtValidator", "LogClientIdMismatch", "ClaimClientId")]
@@ -65,6 +71,10 @@ public class LoggedRequestValueTests
     [InlineData("ClientJwtValidator", "LogAudienceValidationFailed", "RequestUri")]
     [InlineData("ClientJwtValidator", "LogAudienceValidationFailed", "Issuer")]
     [InlineData("ClientJwtValidator", "LogTimestampUnreadable", "WhyUnreadable")]
+    [InlineData("HttpNotificationDeliveryService", "LogSendingNotification", "Endpoint")]
+    [InlineData("HttpNotificationDeliveryService", "LogNotificationError", "Endpoint")]
+    [InlineData("BackChannelLogoutTokenSender", "LogRequestSent", "Uri")]
+    [InlineData("BackChannelLogoutTokenSender", "LogSendFailed", "Uri")]
     public void AValueARequestBrought_StaysOnOneLineAndIsCut(string type, string record, string parameter)
     {
         using var loggers = new RecordingLoggerFactory();
@@ -124,7 +134,8 @@ public class LoggedRequestValueTests
             _ when type == typeof(Sanitized) => Sanitized.Value(text),
             _ when type == typeof(Sanitized[]) => Sanitized.Values([text]),
             _ when type.IsAssignableFrom(typeof(string[])) => new[] { text },
-            _ when type == typeof(Uri) => new Uri("https://server.example.com"),
+            _ when type == typeof(Uri) => new Uri(
+                brought ? "https://rp.example.com/?\r\n" + Tail : "https://server.example.com"),
             _ when type == typeof(Uri[]) => new[] { new Uri("https://rp.example.com/" + Tail) },
             _ => type.IsValueType ? Activator.CreateInstance(type) : null,
         };
