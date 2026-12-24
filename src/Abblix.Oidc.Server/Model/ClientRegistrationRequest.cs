@@ -471,7 +471,8 @@ public record ClientRegistrationRequest
 
     /// <summary>
     /// The <c>default_acr_values</c>: an ordered list of ACR values the OP should use as defaults for this
-    /// client when the authorization request omits <c>acr_values</c>.
+    /// client when the authorization request names no levels itself, by <c>acr_values</c> or by an essential <c>acr</c>
+    /// claim.
     /// </summary>
     [JsonPropertyName(Parameters.DefaultAcrValues)]
     public string[]? DefaultAcrValues { get; init; }
@@ -931,7 +932,7 @@ public record ClientRegistrationRequest
         public const string RequireAuthTime = "require_auth_time";
 
         /// <summary>The <c>default_acr_values</c> registration parameter listing default Authentication
-        /// Context Class Reference values applied when the request omits <c>acr_values</c>.</summary>
+        /// Context Class Reference values applied when the request names no levels itself.</summary>
         public const string DefaultAcrValues = "default_acr_values";
 
         /// <summary>The <c>initiate_login_uri</c> registration parameter pointing to a URL the OP may

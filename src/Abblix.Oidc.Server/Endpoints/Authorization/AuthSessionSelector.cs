@@ -225,6 +225,20 @@ internal sealed class AuthSessionSelector(
 		   PromptPages.AnsweredBy(model, Prompts.Create, AnswerOf(Prompts.Create, session));
 
 	/// <summary>
+	/// The authentication levels of the request's acr_values, or else of the client's default_acr_values.
+	/// </summary>
+	/// <remarks>
+	/// An essential acr naming levels overrides the default as acr_values do (OpenID Connect Dynamic Client
+	/// Registration 1.0 section 2). A voluntary one leaves it in force.
+	/// </remarks>
+	private static string[]? AcceptedLevels(ValidAuthorizationRequest request) => request switch
+	{
+		{ Model.AcrValues: { Length: > 0 } requested } => requested,
+		{ RequiredAuthContextClassRefs: { Length: > 0 } } => null,
+		_ => request.ClientInfo.DefaultAcrValues,
+	};
+
+	/// <summary>
 	/// Retrieves the available authentication sessions based on the request's constraints (e.g., max age, ACR values).
 	/// This function ensures that only sessions meeting the request's criteria (e.g., recency, security level)
 	/// are used.
@@ -254,12 +268,7 @@ internal sealed class AuthSessionSelector(
 		if ((model.MaxAge ?? clientInfo.DefaultMaxAge) is { } maxAge)
 			authSessions = WithinMaxAge(model, maxAge, authSessions);
 
-		// Filter by required ACR values. When the request omits acr_values, fall back to the client's
-		// registered default_acr_values (OpenID Connect Dynamic Client Registration 1.0 section 2).
-		var acrValues = model.AcrValues is { Length: > 0 } requestedAcrValues
-			? requestedAcrValues
-			: clientInfo.DefaultAcrValues;
-		if (acrValues is { Length: > 0 })
+		if (AcceptedLevels(request) is { Length: > 0 } acrValues)
 		{
 			authSessions = authSessions.Where(
 				session => AuthenticationLevels.Accept(acrValues, session.AuthContextClassRef));

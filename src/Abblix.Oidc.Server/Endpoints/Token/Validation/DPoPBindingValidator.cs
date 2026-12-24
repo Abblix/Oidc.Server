@@ -10,8 +10,8 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
-using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.MultiTenancy;
+using Abblix.Oidc.Server.Features.Tokens;
 using Microsoft.Extensions.Logging;
 
 namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
@@ -44,17 +44,14 @@ public partial class DPoPBindingValidator(ILogger<DPoPBindingValidator> logger) 
 
     /// <summary>
     /// RFC 8705 section 4: a grant issued with a certificate-bound token is redeemed (e.g. on refresh) by
-    /// re-presenting the same certificate. A refresh by a client that authenticates via mutual TLS is not checked:
-    /// its authentication proves possession of its certificate on this connection, and its refresh token is bound to
-    /// the client rather than to one certificate. For every other authentication method (including public 'none') this
-    /// is where the binding is checked. A token exchange is checked for every client: the binding is that of the
-    /// tokens exchanged, which the client proves by presenting that very certificate.
+    /// re-presenting the same certificate, by the clients
+    /// <see cref="CertificateBoundAccessTokens.IsHeldToGrantCertificate"/> names.
     /// </summary>
     private static OidcError? ValidateCertificateBinding(TokenValidationContext context)
     {
         var committedCertThumbprint = context.AuthorizedGrant.Context.CertificateSha256Thumbprint;
         if (committedCertThumbprint is null ||
-            (AuthenticatesByMutualTls(context.ClientInfo) && context.Request.GrantType != GrantTypes.TokenExchange))
+            !CertificateBoundAccessTokens.IsHeldToGrantCertificate(context.ClientInfo, context.Request.GrantType))
         {
             return null;
         }
@@ -97,15 +94,4 @@ public partial class DPoPBindingValidator(ILogger<DPoPBindingValidator> logger) 
             ErrorCodes.InvalidDPoPProof,
             "The grant is bound to a DPoP key, and no proof of that key was presented.");
     }
-
-    /// <summary>
-    /// Whether the client authenticates with mutual TLS (<c>tls_client_auth</c> /
-    /// <c>self_signed_tls_client_auth</c>). Such a client has already proved possession of its
-    /// certificate as part of authentication, so the RFC 8705 section 4 certificate-binding check is skipped for it
-    /// on every grant but a token exchange.
-    /// </summary>
-    private static bool AuthenticatesByMutualTls(ClientInfo clientInfo)
-        => clientInfo.TokenEndpointAuthMethod
-            is ClientAuthenticationMethods.TlsClientAuth
-            or ClientAuthenticationMethods.SelfSignedTlsClientAuth;
 }
