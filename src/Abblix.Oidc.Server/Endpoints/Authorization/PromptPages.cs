@@ -16,6 +16,9 @@ namespace Abblix.Oidc.Server.Endpoints.Authorization;
 /// </summary>
 internal static class PromptPages
 {
+    // Two seconds, with a timer ending early in each. On a clock standing still this alone ends the wait
+    private const int MaxWaits = 4;
+
     /// <summary>
     /// Whether <paramref name="model"/> asks for <paramref name="prompt"/>.
     /// </summary>
@@ -38,19 +41,20 @@ internal static class PromptPages
         params string[] prompts)
     {
         var sentAt = clock.GetUtcNow();
-        var nextSecond = DateTimeOffset.FromUnixTimeSeconds(sentAt.ToUnixTimeSeconds() + 1);
+        var lastSecond = sentAt.ToUnixTimeSeconds() + 2;
 
-        foreach (var later in new[] { nextSecond, nextSecond.AddSeconds(1) })
+        // A timer may end before the moment it is set for, so the clock is read again after each
+        for (var waits = 0; waits < MaxWaits && sentAt.ToUnixTimeSeconds() < lastSecond && Answered(sentAt); waits++)
         {
-            if (!Array.Exists(prompts, prompt => answeredAlready(Stamped(model, prompt, sentAt), prompt)))
-                break;
-
-            // A timer drops what is less than a millisecond, and would end before that second begins
-            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling((later - sentAt).TotalMilliseconds)), clock);
-            sentAt = later;
+            var untilNextSecond = DateTimeOffset.FromUnixTimeSeconds(sentAt.ToUnixTimeSeconds() + 1) - sentAt;
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(untilNextSecond.TotalMilliseconds)), clock);
+            sentAt = clock.GetUtcNow();
         }
 
         return prompts.Aggregate(model, (sent, prompt) => Stamped(sent, prompt, sentAt));
+
+        bool Answered(DateTimeOffset moment)
+            => Array.Exists(prompts, prompt => answeredAlready(Stamped(model, prompt, moment), prompt));
     }
 
     private static Model.AuthorizationRequest Stamped(Model.AuthorizationRequest model, string prompt, DateTimeOffset now)

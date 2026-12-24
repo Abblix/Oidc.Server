@@ -15,7 +15,6 @@ using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.Consents;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Features.UserAuthentication;
-using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Moq;
 using Xunit;
 
@@ -256,28 +255,56 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { held }.ToAsyncEnumerable());
 
-        var result = await _timeProvider.RunWhileAsync(
-            _processor.ProcessAsync(SingleIssuer.Tenant, CreateRequest(prompt: [prompt])));
+        var sending = _processor.ProcessAsync(SingleIssuer.Tenant, CreateRequest(prompt: [prompt]));
+        for (var second = 0; second < sentInSeconds; second++)
+        {
+            Assert.False(sending.IsCompleted);
+            _timeProvider.Advance(TimeSpan.FromSeconds(1));
+        }
 
-        var sentAt = result.Model.Prompted![prompt];
-        Assert.Equal(start.AddSeconds(sentInSeconds), sentAt);
-        Assert.True(sentAt <= _timeProvider.GetUtcNow(), "the end user was sent before the moment stamped");
+        var result = await sending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal(start.AddSeconds(sentInSeconds), result.Model.Prompted![prompt]);
     }
 
-    [Fact]
-    public async Task PromptLogin_IsNotSentWithinTheLastMillisecondOfASecondAlreadyAnswered()
+    // A timer counts whole milliseconds, and may end before the moment it was set for, as with the clock put back.
+    [Theory]
+    [InlineData(600_500, 0, 399, 1)]
+    [InlineData(600_000, 5, 400, 5)]
+    public async Task PromptLogin_IsNotSentBeforeTheNextSecondBegins(
+        int askedAtMicroseconds, int putBackMilliseconds, int waitedMilliseconds, int leftMilliseconds)
     {
-        _timeProvider.Advance(TimeSpan.FromMicroseconds(600_500));
+        _timeProvider.Advance(TimeSpan.FromMicroseconds(askedAtMicroseconds));
         var held = CreateAuthSession(authTime: _timeProvider.GetUtcNow());
         _authSessionService
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { held }.ToAsyncEnumerable());
 
         var sending = _processor.ProcessAsync(SingleIssuer.Tenant, CreateRequest(prompt: [Prompts.Login]));
-        _timeProvider.Advance(TimeSpan.FromMilliseconds(399));
-        Assert.False(sending.IsCompleted);
+        _timeProvider.AdjustTime(_timeProvider.GetUtcNow().AddMilliseconds(-putBackMilliseconds));
+        _timeProvider.Advance(TimeSpan.FromMilliseconds(waitedMilliseconds));
+        Assert.False(sending.IsCompleted, "the end user was sent within the second already answered");
 
-        _timeProvider.Advance(TimeSpan.FromMilliseconds(1));
+        _timeProvider.Advance(TimeSpan.FromMilliseconds(leftMilliseconds));
+        var result = await sending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.True(result.Model.Prompted![Prompts.Login] <= _timeProvider.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task PromptLogin_OnAClockStandingStill_IsSentAfterAFewTimers()
+    {
+        var held = CreateAuthSession(authTime: _timeProvider.GetUtcNow());
+        _authSessionService
+            .Setup(s => s.GetAvailableAuthSessions())
+            .Returns(new[] { held }.ToAsyncEnumerable());
+
+        var sending = _processor.ProcessAsync(SingleIssuer.Tenant, CreateRequest(prompt: [Prompts.Login]));
+        for (var timer = 0; timer < 4; timer++)
+        {
+            Assert.False(sending.IsCompleted);
+            _timeProvider.AdjustTime(_timeProvider.GetUtcNow().AddSeconds(-1));
+            _timeProvider.Advance(TimeSpan.FromSeconds(1));
+        }
+
         var result = await sending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.IsType<LoginRequired>(result);
     }
