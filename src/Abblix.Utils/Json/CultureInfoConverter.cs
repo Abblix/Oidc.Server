@@ -33,9 +33,21 @@ public class CultureInfoConverter : JsonConverter<CultureInfo>
         return reader.TokenType switch
         {
             JsonTokenType.Null => CultureInfo.InvariantCulture,
-            JsonTokenType.String => new CultureInfo(reader.GetString().NotNull("reader.GetString() != null")),
+            JsonTokenType.String => FromName(reader.GetString().NotNull("reader.GetString() != null")),
             _ => throw new JsonException(),
         };
+    }
+
+    private static CultureInfo FromName(string name)
+    {
+        try
+        {
+            return new CultureInfo(name);
+        }
+        catch (CultureNotFoundException exception)
+        {
+            throw new JsonException($"'{name}' is not a valid culture identifier", exception);
+        }
     }
 
     /// <summary>

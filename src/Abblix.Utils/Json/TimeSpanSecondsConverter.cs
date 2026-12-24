@@ -24,13 +24,21 @@ public class TimeSpanSecondsConverter : JsonConverter<TimeSpan>
     /// <returns>A TimeSpan object representing the value read from the JSON.</returns>
     public override TimeSpan Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        return TimeSpan.FromSeconds(
-            reader.TokenType switch
-            {
-                JsonTokenType.String when long.TryParse(reader.GetString(), out var parsed) => parsed,
-                JsonTokenType.Number => reader.GetInt64(),
-                _ => throw new JsonException(),
-            });
+        var seconds = reader.TokenType switch
+        {
+            JsonTokenType.String when long.TryParse(reader.GetString(), out var parsed) => parsed,
+            JsonTokenType.Number when reader.TryGetInt64(out var number) => number,
+            _ => throw new JsonException(),
+        };
+
+        try
+        {
+            return TimeSpan.FromSeconds(seconds);
+        }
+        catch (ArgumentOutOfRangeException exception)
+        {
+            throw new JsonException($"{seconds} is not a number of seconds a duration can have", exception);
+        }
     }
 
     /// <summary>

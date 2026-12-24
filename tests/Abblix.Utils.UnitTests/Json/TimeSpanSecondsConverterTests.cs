@@ -48,6 +48,7 @@ public class TimeSpanSecondsConverterTests
     [InlineData("true")]
     [InlineData("null")]
     [InlineData("[3600]")]
+    [InlineData("9223372036854775807")]
     public void Read_AValueThatIsNotACountOfSeconds_IsRefused(string json)
         => Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<TimeSpan>(json, Options));
 

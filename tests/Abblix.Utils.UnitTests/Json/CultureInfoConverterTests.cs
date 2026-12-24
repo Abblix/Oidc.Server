@@ -90,6 +90,10 @@ public class CultureInfoConverterTests
         => Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<CultureInfo>(json, Options));
 
     [Fact]
+    public void Read_AStringThatIsNoCultureIdentifier_IsRefused()
+        => Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<CultureInfo>("\"!!\"", Options));
+
+    [Fact]
     public void Write_ACulture_EmitsItsName()
         => Assert.Equal("\"en-US\"", JsonSerializer.Serialize(new CultureInfo("en-US"), Options));
 

@@ -54,4 +54,40 @@ public partial class BackChannelAuthenticationTests
         if (byAnotherClient)
             Assert.Equal(ErrorCodes.InvalidRequest, body[ResponseParameters.Error]!.GetValue<string>());
     }
+
+    [Fact]
+    public async Task A_null_scope_in_a_request_object_is_answered_as_a_request_naming_none()
+    {
+        await using var host = CreateCibaHost();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var ciba = await RegisterCibaClientAsync(client, discovery);
+
+        var withNull = await AnswerToAsync(CibaParameters.Request, UnsignedRequestObject.Of(new JsonObject
+        {
+            [JwtClaimTypes.Issuer] = ciba.ClientId,
+            [CibaParameters.Scope] = null,
+        }));
+        var withNone = await AnswerToAsync(null, null);
+
+        Assert.Equal(withNone, withNull);
+        return;
+
+        async Task<(HttpStatusCode, string?)> AnswerToAsync(string? name, string? value)
+        {
+            var parameters = new Dictionary<string, string>
+            {
+                [CibaParameters.LoginHint] = LoginHint,
+                [ClientRequest.Parameters.ClientId] = ciba.ClientId,
+                [ClientRequest.Parameters.ClientSecret] = ciba.ClientSecret,
+            };
+            if (name is not null)
+                parameters[name] = value!;
+
+            using var response = await FormPostHelpers.PostFormAsync(
+                client, discovery.BackChannelAuthenticationEndpoint!, parameters);
+            var body = await ReadJsonAsync(response);
+            return (response.StatusCode, body[ResponseParameters.Error]?.GetValue<string>());
+        }
+    }
 }
