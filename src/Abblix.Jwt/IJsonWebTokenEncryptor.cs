@@ -41,6 +41,33 @@ public interface IJsonWebTokenEncryptor
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Encrypts a plaintext payload into a JWE token whose header names what the plaintext is.
+    /// </summary>
+    /// <param name="plaintext">The bytes to encrypt; a JWS-wrapping caller UTF-8 encodes the inner JWS.</param>
+    /// <param name="encryptionKey">The JSON Web Key to use for encryption.</param>
+    /// <param name="tokenType">The token type to set in the JWE header.</param>
+    /// <param name="contentType">The <c>cty</c> of the JWE header, or <c>null</c> to leave it out: <c>JWT</c> when
+    /// the plaintext is a JWT, which RFC 7519 section 5.2 requires of a Nested JWT.</param>
+    /// <param name="keyEncryptionAlgorithm">The key encryption algorithm (e.g. RSA-OAEP-256).</param>
+    /// <param name="contentEncryptionAlgorithm">The content encryption algorithm (e.g. A256CBC-HS512).</param>
+    /// <param name="cancellationToken">Cancels a network-backed external key-management round-trip.</param>
+    /// <returns>The JWE compact serialization string.</returns>
+    /// <remarks>
+    /// The default body leaves <paramref name="contentType"/> out, so an implementation written before this member
+    /// issues the tokens it always did.
+    /// </remarks>
+    Task<string> EncryptAsync(
+        byte[] plaintext,
+        JsonWebKey encryptionKey,
+        string? tokenType,
+        string? contentType,
+        string keyEncryptionAlgorithm,
+        string contentEncryptionAlgorithm,
+        CancellationToken cancellationToken = default)
+        => EncryptAsync(
+            plaintext, encryptionKey, tokenType, keyEncryptionAlgorithm, contentEncryptionAlgorithm, cancellationToken);
+
+    /// <summary>
     /// Validates and decrypts a JWE token.
     /// Implements RFC 7516 (JWE) decryption.
     /// </summary>

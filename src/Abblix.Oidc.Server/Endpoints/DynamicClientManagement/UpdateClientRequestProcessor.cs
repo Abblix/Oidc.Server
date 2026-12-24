@@ -7,12 +7,15 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.RandomGenerators;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement;
 
@@ -20,13 +23,30 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement;
 /// Processes requests to update existing client configurations per RFC 7592 Section 2.2.
 /// Updates client metadata while preserving credentials and system-managed fields.
 /// </summary>
+[method: ActivatorUtilitiesConstructor]
 public class UpdateClientRequestProcessor(
     IClientInfoManager clientInfoManager,
     IRegistrationAccessTokenService registrationAccessTokenService,
     IRegistrationAccessTokenStore registrationAccessTokenStore,
     ITokenIdGenerator tokenIdGenerator,
-    TimeProvider clock) : IUpdateClientRequestProcessor
+    TimeProvider clock,
+    IOptionsMonitor<OidcOptions>? options) : IUpdateClientRequestProcessor
 {
+    /// <summary>
+    /// Creates a processor giving an updated client the offline access a server gives new clients by default.
+    /// </summary>
+    public UpdateClientRequestProcessor(
+        IClientInfoManager clientInfoManager,
+        IRegistrationAccessTokenService registrationAccessTokenService,
+        IRegistrationAccessTokenStore registrationAccessTokenStore,
+        ITokenIdGenerator tokenIdGenerator,
+        TimeProvider clock)
+        : this(
+            clientInfoManager, registrationAccessTokenService, registrationAccessTokenStore, tokenIdGenerator, clock,
+            options: null)
+    {
+    }
+
     /// <summary>
     /// Processes a valid update client request, updating client metadata and returning updated configuration.
     /// </summary>
@@ -61,7 +81,8 @@ public class UpdateClientRequestProcessor(
             Jwks = model.Jwks,
             JwksUri = model.JwksUri,
             PkceRequired = model.PkceRequired,
-            OfflineAccessAllowed = model.OfflineAccessAllowed,
+            OfflineAccessAllowed = model.StatedOfflineAccessAllowed ??
+                (options?.CurrentValue.NewClientOptions ?? new NewClientOptions()).OfflineAccessAllowed,
             // RFC 9449 section 5.2: dpop_bound_access_tokens - when omitted, defaults to false.
             RequireDPoP = model.DpopBoundAccessTokens ?? false,
             // RFC 9126 section 6 / RFC 9101 section 10.5 / RFC 8705 section 3.4: per-client FAPI-grade enforcement
@@ -81,6 +102,7 @@ public class UpdateClientRequestProcessor(
             InitiateLoginUri = model.InitiateLoginUri,
             SubjectType = model.SubjectType,
             SectorIdentifier = existingClient.SectorIdentifier, // Preserve existing sector identifier
+            SectorIdentifierUri = model.SectorIdentifierUri,
             PostLogoutRedirectUris = model.PostLogoutRedirectUris,
             BackChannelTokenDeliveryMode = model.BackChannelTokenDeliveryMode,
             BackChannelClientNotificationEndpoint = model.BackChannelClientNotificationEndpoint,
@@ -128,6 +150,7 @@ public class UpdateClientRequestProcessor(
             ResourceLocations = existingClient.ResourceLocations,
             AllowCrossClientSubjectTokenExchange = existingClient.AllowCrossClientSubjectTokenExchange,
             AllowCrossClientIntrospection = existingClient.AllowCrossClientIntrospection,
+            ClientAssertionAudiences = existingClient.ClientAssertionAudiences,
             ParseLoginHintTokenAsJwt = existingClient.ParseLoginHintTokenAsJwt,
             ExpiresAfter = existingClient.ExpiresAfter,
         };
@@ -224,7 +247,7 @@ public class UpdateClientRequestProcessor(
             ClientName = updatedClient.ClientName,
             LogoUri = updatedClient.LogoUri,
             SubjectType = updatedClient.SubjectType,
-            SectorIdentifierUri = Uri.TryCreate(updatedClient.SectorIdentifier, UriKind.Absolute, out var uri) ? uri : null,
+            SectorIdentifierUri = updatedClient.SectorIdentifierUri,
             JwksUri = updatedClient.JwksUri,
             UserInfoEncryptedResponseAlg = updatedClient.UserInfoEncryptedResponseAlgorithm,
             UserInfoEncryptedResponseEnc = updatedClient.UserInfoEncryptedResponseEncryption,
@@ -240,6 +263,7 @@ public class UpdateClientRequestProcessor(
             // RFC 9449 section 5.2: echo dpop_bound_access_tokens so the client can confirm the
             // current binding state.
             DpopBoundAccessTokens = updatedClient.RequireDPoP,
+            OfflineAccessAllowed = updatedClient.OfflineAccessAllowed,
             // RFC 9396 section 10: echo authorization_details_types so the client confirms its allowlist.
             AuthorizationDetailsTypes = updatedClient.AuthorizationDetailsTypes,
             // Non-standard extension: echo token_exchange_subject_token_types.

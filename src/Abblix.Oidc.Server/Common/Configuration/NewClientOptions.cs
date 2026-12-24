@@ -6,6 +6,8 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Features.ClientInformation;
+
 namespace Abblix.Oidc.Server.Common.Configuration;
 
 /// <summary>
@@ -33,7 +35,31 @@ public record NewClientOptions
     public bool AcceptProposedClientId { get; set; }
 
     /// <summary>
+    /// The offline access a dynamically registered client receives
+    /// (<see cref="Features.ClientInformation.ClientInfo.OfflineAccessAllowed"/>): what a client registering without an
+    /// <c>offline_access_allowed</c> member is given, and the most a value it sends may raise it to. On by default.
+    /// </summary>
+    /// <remarks>
+    /// A client may ask for less, never for more. It governs new registrations and any value an RFC 7592 update
+    /// raises, and an update omitting the member takes it, since an update builds the client anew. A client already
+    /// stored keeps what it was given, and an update restating that value keeps it, so turning this setting off takes
+    /// nothing from a client registered before: the host changes such clients in its client store.
+    /// </remarks>
+    public bool OfflineAccessAllowed { get; set; } = true;
+
+    /// <summary>
     /// Generation parameters and lifetime policy for the client secret issued to a newly registered client.
     /// </summary>
     public ClientSecretOptions ClientSecret { get; init; } = new();
+
+    /// <summary>
+    /// What a newly registered client's authentication assertions may name as their audience
+    /// (<see cref="ClientInfo.ClientAssertionAudiences"/>). Unset by default.
+    /// </summary>
+    /// <remarks>
+    /// RFC 7591 metadata has no member for it, so it is the host's to grant, never the client's to ask for. A set
+    /// without the issuer, or naming a value the enumeration does not define, is refused at startup.
+    /// Applied on registration only: an RFC 7592 update keeps what the client has.
+    /// </remarks>
+    public ClientAssertionAudiences? ClientAssertionAudiences { get; set; }
 }

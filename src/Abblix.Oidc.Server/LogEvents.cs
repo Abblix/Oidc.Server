@@ -204,9 +204,11 @@ internal static class LogEvents
             public const int MissingExpiration = Base + 9;
             public const int ReplayDetected = Base + 10;
             public const int OtherKindPresentedAsAssertion = Base + 11;
-            public const int AudienceIsNotTheIssuerAlone = Base + 12;
+            public const int AudienceIsNotOneTheClientMayName = Base + 12;
             public const int TimestampsOutsideTheClientsProfile = Base + 13;
             public const int TimestampUnreadable = Base + 14;
+            public const int TokenEndpointAudienceAccepted = Base + 15;
+            public const int BackChannelAuthenticationEndpointAudienceAccepted = Base + 16;
         }
 
         /// <summary>
@@ -531,6 +533,8 @@ internal static class LogEvents
             public const int AuthenticatedUserNotTheOneRequested = Base + 2;
             public const int GrantedAuthorizationDetailsExceedTheRequest = Base + 3;
             public const int NotPendingOnCompletion = Base + 4;
+            public const int AuthenticationLevelNotTheOneRequired = Base + 5;
+            public const int GrantNamesAnotherClient = Base + 6;
         }
 
         /// <summary>

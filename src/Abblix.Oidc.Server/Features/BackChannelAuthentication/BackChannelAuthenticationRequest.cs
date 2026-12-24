@@ -92,4 +92,15 @@ public record BackChannelAuthenticationRequest(AuthorizedGrant AuthorizedGrant, 
     /// </para>
     /// </remarks>
     public JsonArray? RequestedAuthorizationDetails { get; set; }
+
+    /// <summary>
+    /// The authentication levels an essential <c>acr</c> in the request's <c>claims</c> parameter requires of the ID
+    /// token, empty when it requires none. <c>null</c> leaves the requirement to the grant's <c>claims</c>, as on a
+    /// request stored by a build that did not record the levels.
+    /// </summary>
+    /// <remarks>
+    /// Recorded apart from the grant because a host expressing partial consent replaces the grant's context, and one it
+    /// builds afresh carries no <c>claims</c>.
+    /// </remarks>
+    public string[]? RequiredAuthContextClassRefs { get; set; }
 }

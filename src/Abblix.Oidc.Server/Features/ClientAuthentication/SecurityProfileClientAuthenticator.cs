@@ -44,6 +44,10 @@ internal partial class SecurityProfileClientAuthenticator(
 
     public async Task<ClientInfo?> TryAuthenticateClientAsync(ClientRequest request)
     {
+        // A host's own validator asks again after the endpoint did, and a client assertion can be presented only once
+        if (request.AuthenticatedClient is { } authenticatedClient)
+            return authenticatedClient;
+
         var clientInfo = await inner.TryAuthenticateClientAsync(request);
         if (clientInfo == null)
             return null;
@@ -74,7 +78,8 @@ internal partial class SecurityProfileClientAuthenticator(
         [
             ..SecurityProfileConsistency.FindViolations(
                 clientInfo.EffectiveResponseTypes, clientInfo.TokenEndpointAuthMethod, requirements),
-            ..SecurityProfileConsistency.FindTokenDeliveryViolations(clientInfo, requirements),
+            ..SecurityProfileConsistency.FindTokenDeliveryViolations(
+                clientInfo.BackChannelTokenDeliveryMode, requirements),
         ];
 
         if (violations.Count == 0)

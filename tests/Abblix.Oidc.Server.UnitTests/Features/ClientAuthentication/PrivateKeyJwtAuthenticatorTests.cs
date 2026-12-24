@@ -12,6 +12,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Jwt.ReplayPrevention;
@@ -19,6 +20,7 @@ using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Model;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 using Microsoft.Extensions.Options;
@@ -37,6 +39,12 @@ public class PrivateKeyJwtAuthenticatorTests
 {
     private const string ClientId = "test_client_789";
     private const string JwtAssertion = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.test.signature";
+    private const string IssuerIdentifier = "https://issuer.example.com";
+    private const string TokenPath = "/connect/token";
+    private const string BackChannelAuthenticationPath = "/connect/bc-authorize";
+
+    // Before the expiry of every assertion below
+    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-12-31T23:30:00Z", CultureInfo.InvariantCulture);
 
     public PrivateKeyJwtAuthenticatorTests()
     {
@@ -644,6 +652,44 @@ public class PrivateKeyJwtAuthenticatorTests
     }
 
     /// <summary>
+    /// Under a set of the host an audience list is refused whatever stands in it, a member holding text no encoder
+    /// accepts included. Where only a security profile asks for the issuer, a list with no other string in it
+    /// is accepted.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientSecurityProfile.Fapi2, null,
+        """["https://issuer.example.com", "https://another.example.com", {"x":"\ud800"}]""", false)]
+    [InlineData(ClientSecurityProfile.None, ClientAssertionAudiences.Issuer,
+        """["https://issuer.example.com", {"x":"\ud800"}]""", false)]
+    [InlineData(ClientSecurityProfile.Fapi2, ClientAssertionAudiences.Issuer, """["https://issuer.example.com"]""", false)]
+    [InlineData(ClientSecurityProfile.Fapi2, null, """["https://issuer.example.com"]""", true)]
+    [InlineData(ClientSecurityProfile.Fapi2, null, """["https://issuer.example.com", 5]""", true)]
+    [InlineData(ClientSecurityProfile.Fapi2, null, """["https://another.example.com"]""", false)]
+    public async Task AssertionAudienceIsAListWhereTheIssuerAloneIsAccepted_IsAcceptedOnlyWithoutASet(
+        ClientSecurityProfile profile, ClientAssertionAudiences? audiences, string audience, bool accepted)
+    {
+        var (authenticator, mocks) = CreateAuthenticator(profile);
+        var clientInfo = CreateClientInfo(ClientId);
+        clientInfo.ClientAssertionAudiences = audiences;
+        var token = CreateValidJwtTokenWithJtiAndExp(
+            ClientId, ClientId, "audience-list",
+            DateTimeOffset.Parse("2027-01-01T00:00:00Z", CultureInfo.InvariantCulture));
+        token.Payload.Json[JwtClaimTypes.Audience] = JsonNode.Parse(audience);
+
+        mocks.ClientJwtValidator
+            .Setup(v => v.ValidateAsync(JwtAssertion, It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new ValidJsonWebToken(token, clientInfo));
+
+        var result = await authenticator.TryAuthenticateClientAsync(new ClientRequest
+        {
+            ClientAssertionType = ClientAssertionTypes.JwtBearer,
+            ClientAssertion = JwtAssertion,
+        });
+
+        Assert.Equal(accepted, result is not null);
+    }
+
+    /// <summary>
     /// Without the profile the wider reading stands, so an assertion naming the token endpoint keeps
     /// working. This is what makes the three cases above statements about the profile rather than
     /// about the authenticator.
@@ -672,11 +718,175 @@ public class PrivateKeyJwtAuthenticatorTests
     }
 
     /// <summary>
+    /// Each value of a client's assertion audiences opens exactly its own form, as a string. A set without the issuer
+    /// refuses the issuer, FAPI 2.0 leaves the issuer alone of any set, and where no transport maps the endpoint
+    /// nothing matches.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(AudiencesUnderTheClientsSet))]
+    public async Task AssertionAudience_IsAcceptedOnlyInTheFormsTheClientsSetOpens(
+        ClientAssertionAudiences audiences, ClientSecurityProfile profile, bool mapped, string audience, bool accepted)
+        => Assert.Equal(accepted, await AuthenticatesAsync(
+            audiences, profile, mapped ? IssuerIdentifier : null, IssuerIdentifier, new DiscoveryOptions(), audience));
+
+    public static TheoryData<ClientAssertionAudiences, ClientSecurityProfile, bool, string, bool>
+        AudiencesUnderTheClientsSet()
+    {
+        const ClientAssertionAudiences issuer = ClientAssertionAudiences.Issuer;
+        const ClientAssertionAudiences withTokenEndpoint = issuer | ClientAssertionAudiences.TokenEndpoint;
+        const ClientAssertionAudiences withBackChannel =
+            issuer | ClientAssertionAudiences.BackChannelAuthenticationEndpoint;
+        const ClientSecurityProfile none = ClientSecurityProfile.None;
+        const string tokenEndpoint = $"\"{IssuerIdentifier}{TokenPath}\"";
+        const string backChannelEndpoint = $"\"{IssuerIdentifier}{BackChannelAuthenticationPath}\"";
+        const string issuerIdentifier = $"\"{IssuerIdentifier}\"";
+
+        return new TheoryData<ClientAssertionAudiences, ClientSecurityProfile, bool, string, bool>
+        {
+            { issuer, none, true, tokenEndpoint, false },
+            { issuer, none, true, backChannelEndpoint, false },
+            { withTokenEndpoint, none, true, tokenEndpoint, true },
+            { withTokenEndpoint, none, true, issuerIdentifier, true },
+            { withTokenEndpoint, none, true, backChannelEndpoint, false },
+            { withTokenEndpoint, none, true, $"[{tokenEndpoint}]", false },
+            { withTokenEndpoint, none, true, $"[{issuerIdentifier}, {tokenEndpoint}]", false },
+            { withTokenEndpoint, none, true, $"\"{IssuerIdentifier}/connect/par\"", false },
+            { withTokenEndpoint, none, false, tokenEndpoint, false },
+            { withTokenEndpoint, ClientSecurityProfile.Fapi2, true, tokenEndpoint, false },
+            { withTokenEndpoint, ClientSecurityProfile.Fapi2, true, issuerIdentifier, true },
+            { withBackChannel, none, true, backChannelEndpoint, true },
+            { withBackChannel, none, true, issuerIdentifier, true },
+            { withBackChannel, none, true, tokenEndpoint, false },
+            { withBackChannel, none, false, backChannelEndpoint, false },
+            { withBackChannel, ClientSecurityProfile.Fapi2, true, backChannelEndpoint, false },
+            { ClientAssertionAudiences.TokenEndpoint, none, true, issuerIdentifier, false },
+            { ClientAssertionAudiences.TokenEndpoint, none, true, tokenEndpoint, true },
+        };
+    }
+
+    /// <summary>
+    /// The registered validator judges every assertion by its own rules first. It is asked again, apart from the
+    /// audience, only about an invalid token, and its answer counts only for a client whose audiences the host set.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientAssertionAudiences.Issuer, JwtError.InvalidToken, true)]
+    [InlineData(null, JwtError.InvalidToken, false)]
+    [InlineData(ClientAssertionAudiences.Issuer, JwtError.TokenRevoked, false)]
+    public async Task AssertionRefusedByTheValidator_IsJudgedAgainOnlyForItsAudience(
+        ClientAssertionAudiences? audiences, JwtError refusal, bool accepted)
+    {
+        var (authenticator, mocks) = CreateAuthenticator();
+        var clientInfo = CreateClientInfo(ClientId);
+        clientInfo.ClientAssertionAudiences = audiences;
+        var token = CreateValidJwtTokenWithJtiAndExp(
+            ClientId, ClientId, "audience-of-the-set",
+            DateTimeOffset.Parse("2027-01-01T00:00:00Z", CultureInfo.InvariantCulture));
+        token.Payload.Json[JwtClaimTypes.Audience] = IssuerIdentifier;
+
+        const ValidationOptions everything = ValidationOptions.Default | ValidationOptions.RequireExpirationTime;
+        mocks.ClientJwtValidator
+            .Setup(v => v.ValidateAsync(JwtAssertion, everything))
+            .ReturnsAsync(new JwtValidationError(refusal, "refused"));
+        mocks.ClientJwtValidator
+            .Setup(v => v.ValidateAsync(JwtAssertion, everything & ~ValidationOptions.ValidateAudience))
+            .ReturnsAsync(new ValidJsonWebToken(token, clientInfo));
+
+        var authenticated = await authenticator.TryAuthenticateClientAsync(new ClientRequest
+        {
+            ClientAssertionType = ClientAssertionTypes.JwtBearer,
+            ClientAssertion = JwtAssertion,
+        });
+
+        Assert.Equal(accepted, authenticated is not null);
+    }
+
+    /// <summary>
+    /// The URL a client may name is the endpoint on the issuer's own scheme, host and port, whatever host the request
+    /// names, normalized or as the issuer writes it, with the path once; or its mutual-TLS alias, which RFC 8705
+    /// section 5 has a client on mutual TLS use in preference to the ordinary endpoint.
+    /// </summary>
+    [Theory]
+    [InlineData("https://issuer.example.com/connect/token", true)]
+    [InlineData("https://ISSUER.example.com:443/connect/token", true)]
+    [InlineData("https://issuer.example.com:443/connect/token", false)]
+    [InlineData("https://other-as.example/connect/token", false)]
+    [InlineData("https://issuer.example.com/acme/connect/token", true, "/acme")]
+    [InlineData("https://ISSUER.example.com:443/acme/connect/token", true, "/acme")]
+    [InlineData("https://ISSUER.example.com:443/acme/acme/connect/token", false, "/acme")]
+    [InlineData("https://mtls.example.com/connect/token", false)]
+    [InlineData("https://mtls.example.com/connect/token", true, "", "https://MTLS.example.com:443")]
+    [InlineData("https://MTLS.example.com:443/connect/token", true, "", "https://MTLS.example.com:443")]
+    [InlineData("https://mtls.example.com:443/connect/token", true, "", "https://mtls.example.com")]
+    [InlineData("https://mtls.example.com/base/connect/token", true, "", "https://mtls.example.com/base")]
+    [InlineData("https://alias.example.com/token", true, "", null, "https://alias.example.com/token")]
+    [InlineData("https://mtls.example.com/connect/token", false, "", "https://mtls.example.com", "https://alias.example.com/token")]
+    public async Task TokenEndpointAudience_IsAcceptedOnTheIssuersAuthorityAndOnTheMtlsAlias(
+        string audience, bool accepted, string path = "", string? mtlsBaseUri = null, string? alias = null)
+    {
+        var discovery = new DiscoveryOptions
+        {
+            MtlsBaseUri = mtlsBaseUri is null ? null : new Uri(mtlsBaseUri),
+            MtlsEndpointAliases = alias is null ? null : new MtlsAliasesOptions { TokenEndpoint = new Uri(alias) },
+        };
+
+        Assert.Equal(accepted, await AuthenticatesAsync(
+            ClientAssertionAudiences.Issuer | ClientAssertionAudiences.TokenEndpoint,
+            ClientSecurityProfile.None,
+            "https://other-as.example" + path,
+            "https://ISSUER.example.com:443" + path,
+            discovery,
+            $"\"{audience}\""));
+    }
+
+    /// <summary>
+    /// Whether an assertion carrying <paramref name="audience"/> authenticates a client with the given set, where the
+    /// transport serves the endpoints under <paramref name="servedAt"/>, or none when it is null.
+    /// </summary>
+    private async Task<bool> AuthenticatesAsync(
+        ClientAssertionAudiences audiences,
+        ClientSecurityProfile profile,
+        string? servedAt,
+        string issuer,
+        DiscoveryOptions discovery,
+        string audience)
+    {
+        var resolver = new Mock<IOidcEndpointResolver>();
+        if (servedAt is not null)
+        {
+            resolver.Setup(r => r.Resolve(OidcEndpoints.Token)).Returns(new Uri(servedAt + TokenPath));
+            resolver
+                .Setup(r => r.Resolve(OidcEndpoints.BackChannelAuthentication))
+                .Returns(new Uri(servedAt + BackChannelAuthenticationPath));
+        }
+
+        var (authenticator, mocks) = CreateAuthenticator(profile, issuer, resolver.Object, discovery);
+        var clientInfo = CreateClientInfo(ClientId);
+        clientInfo.ClientAssertionAudiences = audiences;
+        var token = CreateValidJwtTokenWithJtiAndExp(
+            ClientId, ClientId, "audience-of-the-set",
+            DateTimeOffset.Parse("2027-01-01T00:00:00Z", CultureInfo.InvariantCulture));
+        token.Payload.Json[JwtClaimTypes.Audience] = JsonNode.Parse(audience);
+
+        mocks.ClientJwtValidator
+            .Setup(v => v.ValidateAsync(JwtAssertion, It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new ValidJsonWebToken(token, clientInfo));
+
+        return await authenticator.TryAuthenticateClientAsync(new ClientRequest
+        {
+            ClientAssertionType = ClientAssertionTypes.JwtBearer,
+            ClientAssertion = JwtAssertion,
+        }) is not null;
+    }
+
+    /// <summary>
     /// Creates a new instance of PrivateKeyJwtAuthenticator with mocked dependencies for testing.
     /// </summary>
     /// <returns>A tuple containing the authenticator instance and the mock objects.</returns>
     private (PrivateKeyJwtAuthenticator authenticator, Mocks mocks) CreateAuthenticator(
-        ClientSecurityProfile profile = ClientSecurityProfile.None)
+        ClientSecurityProfile profile = ClientSecurityProfile.None,
+        string issuer = IssuerIdentifier,
+        IOidcEndpointResolver? endpointResolver = null,
+        DiscoveryOptions? discovery = null)
     {
         var logger = new Mock<ILogger<PrivateKeyJwtAuthenticator>>();
         var replayCache = new Mock<IReplayCache>(MockBehavior.Strict);
@@ -690,15 +900,21 @@ public class PrivateKeyJwtAuthenticatorTests
         // Create service provider with scoped services
         var services = new ServiceCollection();
         services.AddScoped<IClientJwtValidator>(_ => clientJwtValidator.Object);
+        if (endpointResolver is not null)
+            services.AddScoped(_ => endpointResolver);
         var serviceProvider = services.BuildServiceProvider();
 
         var authenticator = new PrivateKeyJwtAuthenticator(
             logger.Object,
             replayCache.Object,
             serviceProvider,
-            Mock.Of<IIssuerProvider>(p => p.GetIssuer() == "https://issuer.example.com"),
-            Options.Create(new OidcOptions { DefaultSecurityProfile = profile }),
-            TimeProvider.System);
+            Mock.Of<IIssuerProvider>(p => p.GetIssuer() == issuer),
+            Options.Create(new OidcOptions
+            {
+                DefaultSecurityProfile = profile,
+                Discovery = discovery ?? new DiscoveryOptions(),
+            }),
+            new FakeTimeProvider(Now));
 
         var mocks = new Mocks
         {

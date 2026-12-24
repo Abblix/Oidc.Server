@@ -11,17 +11,8 @@ using Abblix.Utils.Json;
 
 namespace Abblix.Utils.UnitTests.Json;
 
-/// <summary>
-/// The converter behind <c>ui_locales</c> and <c>claims_locales</c>, which arrive as a space-separated list of
-/// BCP 47 language tags (OpenID Connect Core 1.0 section 3.1.2.1) and are bound one element at a time through
-/// <see cref="ArrayConverter{TElement,TConverter}"/>.
-/// </summary>
-/// <remarks>
-/// The cases are the token shapes a real request produces: a language tag, a language-region tag, an absent
-/// value, and a token of the wrong JSON type. The round trip matters as much as either direction on its own,
-/// because the converter maps the invariant culture to <c>null</c> and back, and that pair has to agree with
-/// itself or a value survives one leg and not the other.
-/// </remarks>
+// The converter maps the invariant culture to null and back, and the two directions must agree or a value survives
+// one leg and not the other.
 public class CultureInfoConverterTests
 {
     private static readonly JsonSerializerOptions Options = new() { Converters = { new CultureInfoConverter() } };
@@ -38,17 +29,8 @@ public class CultureInfoConverterTests
         Assert.Equal(expectedName, culture.Name);
     }
 
-    /// <summary>
-    /// An absent element is not an error: the invariant culture is how this converter spells "no preference".
-    /// </summary>
-    /// <remarks>
-    /// Driven through the converter directly rather than through <see cref="JsonSerializer"/>, because the
-    /// serializer answers <c>null</c> for a reference type before it ever calls a converter that has not
-    /// opted into handling null. Production reaches this arm the other way: <c>ui_locales</c> is bound by
-    /// <see cref="ArrayConverter{TElement,TConverter}"/>, which reads each element through the element
-    /// converter itself. Testing it through the serializer would have asserted the serializer's behaviour and
-    /// left this arm as dark as it was.
-    /// </remarks>
+    // Called directly: JsonSerializer answers null for a reference type before calling a converter that does not
+    // handle null, while ArrayConverter reaches this arm by calling the element converter itself.
     [Fact]
     public void Read_ANullElement_ProducesTheInvariantCulture()
     {
@@ -60,10 +42,6 @@ public class CultureInfoConverterTests
         Assert.Same(CultureInfo.InvariantCulture, culture);
     }
 
-    /// <summary>
-    /// The production path end to end: a space-separated list of language tags reaches this converter one
-    /// element at a time through the array converter that binds <c>ui_locales</c>.
-    /// </summary>
     [Fact]
     public void Read_ThroughTheArrayConverter_BindsEveryTag()
     {
@@ -78,10 +56,7 @@ public class CultureInfoConverterTests
         Assert.Equal(["en-US", "ru-RU"], cultures.Select(c => c.Name));
     }
 
-    /// <summary>
-    /// A number where a language tag belongs is a malformed request rather than an unknown culture, so it is
-    /// refused at the parse rather than resolved to something.
-    /// </summary>
+    // A wrong JSON type is a malformed request, not an unknown culture.
     [Theory]
     [InlineData("42")]
     [InlineData("true")]
@@ -93,10 +68,7 @@ public class CultureInfoConverterTests
     public void Write_ACulture_EmitsItsName()
         => Assert.Equal("\"en-US\"", JsonSerializer.Serialize(new CultureInfo("en-US"), Options));
 
-    /// <summary>
-    /// The mirror of the null read: the invariant culture is the absence of a preference, so it goes back on
-    /// the wire as an absent value rather than as the empty name it carries in memory.
-    /// </summary>
+    // The invariant culture is the absence of a preference, so it is written as null, not as its empty name.
     [Fact]
     public void Write_TheInvariantCulture_EmitsNull()
         => Assert.Equal("null", JsonSerializer.Serialize(CultureInfo.InvariantCulture, Options));
