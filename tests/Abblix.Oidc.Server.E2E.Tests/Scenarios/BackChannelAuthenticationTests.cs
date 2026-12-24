@@ -382,6 +382,40 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
             ReadAuthorizationDetails(issued[ResponseParameters.AccessToken]!.GetValue<string>()).ToJsonString());
     }
 
+    /// <summary>
+    /// A granted entry that repeats a member inside a nested object, which JSON allows, is issued as the client sent
+    /// it, however the client receives its tokens.
+    /// </summary>
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Poll)]
+    [InlineData(BackchannelTokenDeliveryModes.Ping)]
+    [InlineData(BackchannelTokenDeliveryModes.Push)]
+    public async Task A_granted_entry_repeating_a_nested_member_is_issued_as_the_client_sent_it(string deliveryMode)
+    {
+        var deliveries = new NotificationRecorder();
+        await using var host = CreateCibaHost(deliveries);
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var ciba = await RegisterCibaClientWithDetailsAsync(client, discovery, deliveryMode);
+
+        var authRequestId = await InitiateAsync(
+            client,
+            discovery,
+            ciba,
+            DetailRepeatingANestedMember,
+            deliveryMode == BackchannelTokenDeliveryModes.Poll ? null : NotificationToken);
+        await CompleteAsync(host, authRequestId, DetailRepeatingANestedMember);
+
+        var issued = deliveryMode == BackchannelTokenDeliveryModes.Push
+            ? Assert.Single(deliveries.Received).Payload
+            : await ReadJsonAsync(await RedeemAsync(client, discovery, ciba, authRequestId));
+
+        Assert.Null(issued[ResponseParameters.Error]);
+        Assert.Equal(
+            DetailRepeatingANestedMember,
+            ReadAuthorizationDetails(issued[ResponseParameters.AccessToken]!.GetValue<string>()).ToJsonString());
+    }
+
     /// <summary>The identifier the client passes to name the end-user to be contacted.</summary>
     private const string LoginHint = "e2e-subject";
 
@@ -420,6 +454,12 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     /// <summary><see cref="RequestedDetails"/> with the amount lowered, as the end user may approve it.</summary>
     private const string DetailWithALowerAmount =
         """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"100.00"}}]""";
+
+    /// <summary>
+    /// <see cref="RequestedDetails"/> with an object that carries one of its members twice.
+    /// </summary>
+    private const string DetailRepeatingANestedMember =
+        """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"},"remittance":{"reference":"A","reference":"B"}}]""";
 
     private sealed record CibaClient(string ClientId, string ClientSecret);
 

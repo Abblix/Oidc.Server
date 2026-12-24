@@ -257,6 +257,34 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
     }
 
     /// <summary>
+    /// A granted entry that repeats a member inside a nested object, which JSON allows, is issued as the client sent
+    /// it.
+    /// </summary>
+    [Fact]
+    public async Task A_granted_entry_repeating_a_nested_member_is_issued_as_the_client_sent_it()
+    {
+        const string requested =
+            """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"},"remittance":{"reference":"A","reference":"B"}}]""";
+
+        await using var host = CreateHostWithoutPollingDelay();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var device = await RegisterDeviceClientAsync(
+            client, discovery, "repeated-member", TestConstants.PaymentInitiationType);
+
+        var authorization = await StartDeviceFlowAsync(client, discovery, device, requested);
+        await ApproveAsync(host, device, authorization, requested);
+        var response = await PollAsync(
+            client, discovery, device, authorization[DeviceResponse.Parameters.DeviceCode]!.GetValue<string>());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var accessToken = (await ReadJsonAsync(response))[ResponseParameters.AccessToken]!.GetValue<string>();
+        Assert.Equal(
+            requested,
+            DecodeJwtPayload(accessToken)[AuthorizationRequest.Parameters.AuthorizationDetails]!.ToJsonString());
+    }
+
+    /// <summary>
     /// Approves the user code with the authorization details given, as a host's verification page does.
     /// </summary>
     private static async Task ApproveAsync(
