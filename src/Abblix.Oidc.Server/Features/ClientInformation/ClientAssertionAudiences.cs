@@ -15,8 +15,10 @@ namespace Abblix.Oidc.Server.Features.ClientInformation;
 /// <remarks>
 /// RFC 10070 section 4 makes the authorization server "reject any JWT that does not contain its issuer identifier as
 /// its sole audience value", so every set holds <see cref="Issuer"/>, and one without it is refused at startup.
-/// <see cref="TokenEndpoint"/> and <see cref="BackChannelAuthenticationEndpoint"/> each depart from that for the client
-/// granted them, which section 6 of the same RFC foresees for a client that cannot change yet.
+/// <see cref="TokenEndpoint"/> and <see cref="BackChannelAuthenticationEndpoint"/> each depart from that MUST for the
+/// client granted them. Section 6 of the same RFC permits no such departure; it only warns that "some clients
+/// implementing earlier versions may not interoperate with authorization servers that strictly enforce the updated
+/// requirements", which is the reason a host may choose to grant one to a client that cannot change yet.
 /// </remarks>
 [Flags]
 public enum ClientAssertionAudiences
@@ -30,9 +32,10 @@ public enum ClientAssertionAudiences
     /// <summary>
     /// The token endpoint URL, as a string, as OpenID Connect Core 1.0 section 9 recommends: the path the
     /// endpoint is served at on the issuer identifier's scheme, host and port, written either as the issuer identifier
-    /// writes them or normalized, never the host a request names. For a server with a mutual-TLS address, the endpoint's
-    /// alias is accepted too, which RFC 8705 section 5 has a client doing mutual TLS use in preference to the ordinary
-    /// endpoint.
+    /// writes them or normalized. Where <see cref="Common.Configuration.OidcOptions.Issuer"/> is not
+    /// configured, the issuer identifier, and so this URL, follows the host of the request. For a server with a
+    /// mutual-TLS address, the endpoint's alias is accepted too, which RFC 8705 section 5 has a client doing mutual TLS
+    /// use in preference to the ordinary endpoint.
     /// </summary>
     /// <remarks>
     /// Granting it reopens, for this client, the audience confusion RFC 10070 closes, so it belongs to a client that

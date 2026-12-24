@@ -7,7 +7,6 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Jwt;
-using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Features.Tokens.Validation;
@@ -35,21 +34,4 @@ public interface IClientJwtValidator
     /// </returns>
     public Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAsync(
         string jwt, ValidationOptions options = ValidationOptions.Default);
-
-    /// <summary>
-    /// Asynchronously validates a client authentication assertion, whose audience is left to the caller where the host
-    /// set <see cref="ClientInfo.ClientAssertionAudiences"/> for its client.
-    /// </summary>
-    /// <remarks>
-    /// RFC 7521 section 5.2 requires the assertion to carry an "Expires At entity that limits the time window during
-    /// which the assertion can be used", which RFC 7523 section 3 item 4 spells as a MUST on exp. An implementation
-    /// without its own judges the audience of every assertion.
-    /// </remarks>
-    /// <param name="jwt">The assertion to validate.</param>
-    /// <returns>
-    /// A task that returns a Result containing either a ValidJsonWebToken on success,
-    /// or a JwtValidationError on failure.
-    /// </returns>
-    public Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAssertionAsync(string jwt)
-        => ValidateAsync(jwt, ValidationOptions.Default | ValidationOptions.RequireExpirationTime);
 }

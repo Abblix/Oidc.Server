@@ -61,6 +61,20 @@ public class PrivateKeyJwtAuthenticator(
         using var scope = Services.NotNull(nameof(Services)).CreateScope();
         var tokenValidator = scope.ServiceProvider.GetRequiredService<IClientJwtValidator>();
 
-        return await tokenValidator.ValidateAssertionAsync(jwt);
+        // Stated rather than left to the default, because the requirement is this grant's and not
+        // the validator's: RFC 7521 Section 5.2 requires the assertion to carry an "Expires At
+        // entity that limits the time window during which the assertion can be used", which
+        // RFC 7523 Section 3 item 4 spells as a MUST on exp.
+        const ValidationOptions required = ValidationOptions.Default | ValidationOptions.RequireExpirationTime;
+        var result = await tokenValidator.ValidateAsync(jwt, required);
+        if (!result.TryGetFailure(out var error) || error.Error != JwtError.InvalidToken)
+            return result;
+
+        // The validator knows no audiences set for a client: what it refuses is judged again apart from the audience,
+        // which the base class then holds to that set
+        var apartFromAudience = await tokenValidator.ValidateAsync(jwt, required & ~ValidationOptions.ValidateAudience);
+        return apartFromAudience.TryGetSuccess(out var valid) && valid.Client.ClientAssertionAudiences is not null
+            ? apartFromAudience
+            : result;
     }
 }

@@ -18,10 +18,9 @@ namespace Abblix.Oidc.Server.Features.ClientAuthentication;
 /// <remarks>
 /// Every spelling is compared as written: the path the transport serves the endpoint at on the issuer identifier's
 /// scheme, host and port normalized as a URI authority is, and on them as the issuer identifier writes them, a default
-/// port or a host's case included. The issuer's authority rather than the request's, because a request names its own
-/// host. The mutual-TLS alias is the same path on the address discovery publishes the token endpoint's alias at, which
-/// a client doing mutual TLS "MUST use ... in preference to the endpoint URL of the same name at the top level of
-/// metadata" (RFC 8705 section 5): to that client the alias is the endpoint URL.
+/// port or a host's case included. The mutual-TLS alias is the same path on the address discovery publishes the token
+/// endpoint's alias at, which a client doing mutual TLS "MUST use ... in preference to the endpoint URL of the same
+/// name at the top level of metadata" (RFC 8705 section 5): to that client the alias is the endpoint URL.
 /// </remarks>
 internal static class EndpointAddresses
 {
@@ -50,13 +49,26 @@ internal static class EndpointAddresses
             { MtlsEndpointAliases.TokenEndpoint: { } alias } when endpoint == OidcEndpoints.Token
                 => [..onTheIssuer, ..Spellings(alias.OriginalString)],
             { MtlsBaseUri: { } mtlsBaseUri }
-                => [..onTheIssuer, ..Spellings(mtlsBaseUri.OriginalString.TrimEnd('/') + resolved.AbsolutePath)],
+                =>
+                [
+                    ..onTheIssuer,
+                    ..Spellings(mtlsBaseUri.OriginalString.TrimEnd('/') + resolved.AbsolutePath),
+                    AsPublished(mtlsBaseUri, resolved),
+                ],
             _ => onTheIssuer,
         };
     }
 
     /// <summary>
-    /// <paramref name="written"/> normalized, as discovery publishes an address, and as written.
+    /// The alias of <paramref name="resolved"/> on <paramref name="mtlsBaseUri"/> as the Minimal API discovery document
+    /// writes it, a default port included.
+    /// </summary>
+    private static string AsPublished(Uri mtlsBaseUri, Uri resolved)
+        => new System.UriBuilder(mtlsBaseUri) { Path = mtlsBaseUri.AbsolutePath.TrimEnd('/') + resolved.AbsolutePath }
+            .Uri.OriginalString;
+
+    /// <summary>
+    /// <paramref name="written"/> normalized and as written.
     /// </summary>
     private static string[] Spellings(string written) => [new Uri(written).AbsoluteUri, written];
 

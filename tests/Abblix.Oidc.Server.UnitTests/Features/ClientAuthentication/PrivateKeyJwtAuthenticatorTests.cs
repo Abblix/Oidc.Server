@@ -760,6 +760,42 @@ public class PrivateKeyJwtAuthenticatorTests
     }
 
     /// <summary>
+    /// The registered validator judges every assertion by its own rules first. It is asked again, apart from the
+    /// audience, only about an invalid token, and its answer counts only for a client whose audiences the host set.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientAssertionAudiences.Issuer, JwtError.InvalidToken, true)]
+    [InlineData(null, JwtError.InvalidToken, false)]
+    [InlineData(ClientAssertionAudiences.Issuer, JwtError.TokenRevoked, false)]
+    public async Task AssertionRefusedByTheValidator_IsJudgedAgainOnlyForItsAudience(
+        ClientAssertionAudiences? audiences, JwtError refusal, bool accepted)
+    {
+        var (authenticator, mocks) = CreateAuthenticator();
+        var clientInfo = CreateClientInfo(ClientId);
+        clientInfo.ClientAssertionAudiences = audiences;
+        var token = CreateValidJwtTokenWithJtiAndExp(
+            ClientId, ClientId, "audience-of-the-set",
+            DateTimeOffset.Parse("2027-01-01T00:00:00Z", CultureInfo.InvariantCulture));
+        token.Payload.Json[JwtClaimTypes.Audience] = IssuerIdentifier;
+
+        const ValidationOptions everything = ValidationOptions.Default | ValidationOptions.RequireExpirationTime;
+        mocks.ClientJwtValidator
+            .Setup(v => v.ValidateAsync(JwtAssertion, everything))
+            .ReturnsAsync(new JwtValidationError(refusal, "refused"));
+        mocks.ClientJwtValidator
+            .Setup(v => v.ValidateAsync(JwtAssertion, everything & ~ValidationOptions.ValidateAudience))
+            .ReturnsAsync(new ValidJsonWebToken(token, clientInfo));
+
+        var authenticated = await authenticator.TryAuthenticateClientAsync(new ClientRequest
+        {
+            ClientAssertionType = ClientAssertionTypes.JwtBearer,
+            ClientAssertion = JwtAssertion,
+        });
+
+        Assert.Equal(accepted, authenticated is not null);
+    }
+
+    /// <summary>
     /// The URL a client may name is the endpoint on the issuer's own scheme, host and port, whatever host the request
     /// names, normalized or as the issuer writes it, with the path once; or its mutual-TLS alias, which RFC 8705
     /// section 5 has a client on mutual TLS use in preference to the ordinary endpoint.
@@ -775,6 +811,7 @@ public class PrivateKeyJwtAuthenticatorTests
     [InlineData("https://mtls.example.com/connect/token", false)]
     [InlineData("https://mtls.example.com/connect/token", true, "", "https://MTLS.example.com:443")]
     [InlineData("https://MTLS.example.com:443/connect/token", true, "", "https://MTLS.example.com:443")]
+    [InlineData("https://mtls.example.com:443/connect/token", true, "", "https://mtls.example.com")]
     [InlineData("https://mtls.example.com/base/connect/token", true, "", "https://mtls.example.com/base")]
     [InlineData("https://alias.example.com/token", true, "", null, "https://alias.example.com/token")]
     [InlineData("https://mtls.example.com/connect/token", false, "", "https://mtls.example.com", "https://alias.example.com/token")]
@@ -849,7 +886,6 @@ public class PrivateKeyJwtAuthenticatorTests
         var logger = new Mock<ILogger<PrivateKeyJwtAuthenticator>>();
         var replayCache = new Mock<IReplayCache>(MockBehavior.Strict);
         var clientJwtValidator = new Mock<IClientJwtValidator>(MockBehavior.Strict);
-        clientJwtValidator.Setup(v => v.ValidateAssertionAsync(It.IsAny<string>())).CallBase();
 
         // Setup default behavior for the replay cache: every jti is fresh
         replayCache
