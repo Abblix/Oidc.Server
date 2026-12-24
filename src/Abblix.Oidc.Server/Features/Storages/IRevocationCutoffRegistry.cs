@@ -42,8 +42,8 @@ public interface IRevocationCutoffRegistry
     /// Records a cutoff for a principal, keeping the later of the one already recorded and this one.
     /// </summary>
     /// <remarks>
-    /// A cutoff only ever moves forward: one earlier than the recorded cutoff changes nothing, however late it
-    /// arrives. The record is kept until the later of the two expiries, so a revocation repeated later keeps it
+    /// A cutoff only ever moves forward: one earlier than the recorded cutoff does not move it back, however late
+    /// it arrives. The record is kept until the later of the two expiries, so a revocation repeated later keeps it
     /// longer either way. Implementations must decide this between concurrent callers, so of two racing writes the
     /// later cutoff stays. The one supplied decides it between the callers of one process.
     /// </remarks>

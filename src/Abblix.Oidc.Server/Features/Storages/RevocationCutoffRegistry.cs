@@ -81,12 +81,11 @@ public class RevocationCutoffRegistry(IEntityStorage storage, IEntityStorageKeyF
         var keptCutoff = Later(stored?.Cutoff, cutoff);
         var cutoffKept = keptCutoff == stored?.Cutoff?.ToDateTimeOffset();
 
-        // A record with no stored expiry already outlasts this call when its cutoff is ahead of now; only a later
-        // cutoff replaces it.
-        if (stored is { ExpiresAt: null } && cutoffKept)
-            return null;
-
-        var keptExpiry = Later(stored?.ExpiresAt, expiresAt);
+        // When a record with no stored expiry lapses is unknown. Counted from its own cutoff, the span this call asks
+        // for ends no earlier than that, unless the retention was lowered since.
+        var keptExpiry = stored is { ExpiresAt: null } && cutoffKept
+            ? keptCutoff + (expiresAt - cutoff)
+            : Later(stored?.ExpiresAt, expiresAt);
         if (cutoffKept && keptExpiry == stored?.ExpiresAt?.ToDateTimeOffset())
             return null;
 
