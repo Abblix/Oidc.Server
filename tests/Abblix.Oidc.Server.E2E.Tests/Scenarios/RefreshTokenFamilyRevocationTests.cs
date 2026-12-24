@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
@@ -79,6 +80,37 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         // rt3 - the token an attacker who had rotated forward would be holding.
         await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, rt2));
         await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, rt3));
+    }
+
+    /// <summary>
+    /// An access token issued at a refresh belongs to the grant it was refreshed from, so it is refused once the
+    /// family is revoked.
+    /// </summary>
+    [Fact]
+    public async Task Revoking_the_family_refuses_the_access_token_issued_at_a_refresh()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var initial = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var rt1 = initial[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
+        var rotated = await ReadJsonAsync(await RefreshAsync(client, discovery, rt1));
+        var accessToken = rotated[ResponseParameters.AccessToken]!.GetValue<string>();
+
+        Assert.Equal(HttpStatusCode.OK, await UserInfoStatusAsync(client, discovery, accessToken));
+
+        await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, rt1));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await UserInfoStatusAsync(client, discovery, accessToken));
+    }
+
+    private static async Task<HttpStatusCode> UserInfoStatusAsync(
+        HttpClient client, DiscoveryDocument discovery, string accessToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, discovery.UserInfoEndpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue(TokenTypes.Bearer, accessToken);
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        return response.StatusCode;
     }
 
     private static async Task<HttpResponseMessage> RefreshAsync(

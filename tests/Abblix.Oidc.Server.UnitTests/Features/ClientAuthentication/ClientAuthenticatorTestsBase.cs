@@ -14,11 +14,13 @@ using System.Threading.Tasks;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Hashing;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
+using HashAlgorithm = Abblix.Oidc.Server.Features.Hashing.HashAlgorithm;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.ClientAuthentication;
 
@@ -360,6 +362,46 @@ public abstract class ClientAuthenticatorTestsBase<TAuthenticator>
         // Assert
         Assert.NotNull(result);
         Assert.Equal(ClientId, result.ClientId);
+    }
+
+    /// <summary>
+    /// Verifies that a secret with a non-ASCII character authenticates against the digest a standard tool computes.
+    /// </summary>
+    [Fact]
+    public async Task NonAsciiSecret_AuthenticatesAgainstItsUtf8Digest()
+    {
+        Assert.NotNull(await AuthenticateAsync(SHA512.HashData(Encoding.UTF8.GetBytes(NonAsciiSecret)), NonAsciiSecret));
+    }
+
+    /// <summary>
+    /// Verifies that a secret hashed by the server's own hash service authenticates that secret alone.
+    /// </summary>
+    [Theory]
+    [InlineData(NonAsciiSecret, true)]
+    [InlineData("pass€", false)]
+    [InlineData("pass?", false)]
+    public async Task NonAsciiSecret_AuthenticatesOnlyItself(string presentedSecret, bool authenticates)
+    {
+        var storedHash = new HashService().Sha(HashAlgorithm.Sha512, NonAsciiSecret);
+
+        Assert.Equal(authenticates, await AuthenticateAsync(storedHash, presentedSecret) is not null);
+    }
+
+    private const string NonAsciiSecret = "pass£";
+
+    private async Task<ClientInfo?> AuthenticateAsync(byte[] storedHash, string presentedSecret)
+    {
+        var clientInfoProvider = new Mock<IClientInfoProvider>(MockBehavior.Strict);
+        clientInfoProvider
+            .Setup(p => p.TryFindClientAsync(ClientId))
+            .ReturnsAsync(new ClientInfo(ClientId)
+            {
+                TokenEndpointAuthMethod = ExpectedAuthenticationMethod,
+                ClientSecrets = [new ClientSecret { Sha512Hash = storedHash }],
+            });
+
+        return await CreateAuthenticator(clientInfoProvider)
+            .TryAuthenticateClientAsync(PrepareValidRequest(ClientId, presentedSecret));
     }
 
     /// <summary>
