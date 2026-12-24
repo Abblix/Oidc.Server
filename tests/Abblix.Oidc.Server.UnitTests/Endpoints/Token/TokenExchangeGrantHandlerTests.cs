@@ -422,8 +422,12 @@ public class TokenExchangeGrantHandlerTests
         Assert.Contains("together", error.ErrorDescription);
     }
 
-    [Fact]
-    public async Task ActorResolverFailure_PropagatedWithPrefix()
+    [Theory]
+    [InlineData(ErrorCodes.InvalidRequest, ErrorCodes.InvalidRequest)]
+    [InlineData(ErrorCodes.InvalidGrant, ErrorCodes.InvalidRequest)]
+    [InlineData(ErrorCodes.ServerError, ErrorCodes.ServerError)]
+    [InlineData(ErrorCodes.TemporarilyUnavailable, ErrorCodes.TemporarilyUnavailable)]
+    public async Task ActorResolverFailure_PropagatedWithPrefix(string resolverError, string expectedError)
     {
         // actor_token resolution failure is wrapped so the wire client can distinguish actor
         // problems from subject problems even though both map to invalid_request.
@@ -432,7 +436,7 @@ public class TokenExchangeGrantHandlerTests
         var (handler, resolverMock) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
         resolverMock
             .Setup(r => r.ResolveAsync(actorWire, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OidcError(ErrorCodes.InvalidRequest, "actor expired"));
+            .ReturnsAsync(new OidcError(resolverError, "actor expired"));
 
         var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken);
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken) with
@@ -444,26 +448,31 @@ public class TokenExchangeGrantHandlerTests
         var result = await handler.AuthorizeAsync(request, clientInfo, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        Assert.Equal(expectedError, error.Error);
         Assert.Contains("actor_token", error.ErrorDescription);
         Assert.Contains("actor expired", error.ErrorDescription);
     }
 
-    [Fact]
-    public async Task ResolverFailure_Propagated()
+    // RFC 8693 section 2.2.2 requires invalid_request for a subject_token that is invalid or unacceptable. A
+    // resolver that could not judge it (server_error, temporarily_unavailable) passes through unchanged.
+    [Theory]
+    [InlineData(ErrorCodes.InvalidRequest, ErrorCodes.InvalidRequest)]
+    [InlineData(ErrorCodes.InvalidGrant, ErrorCodes.InvalidRequest)]
+    [InlineData(ErrorCodes.ServerError, ErrorCodes.ServerError)]
+    [InlineData(ErrorCodes.TemporarilyUnavailable, ErrorCodes.TemporarilyUnavailable)]
+    public async Task ResolverFailure_Propagated(string resolverError, string expectedError)
     {
-        // The resolver's error reaches the client with its own code, and a description naming the parameter it is about.
         var (handler, resolverMock) = CreateHandlerWithResolverMock(TokenExchangeTokenTypes.AccessToken);
         resolverMock
             .Setup(r => r.ResolveAsync(SubjectTokenWire, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OidcError(ErrorCodes.TemporarilyUnavailable, "subject expired"));
+            .ReturnsAsync(new OidcError(resolverError, "subject expired"));
         var clientInfo = ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken);
         var request = ExchangeRequest(TokenExchangeTokenTypes.AccessToken);
 
         var result = await handler.AuthorizeAsync(request, clientInfo, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.TemporarilyUnavailable, error.Error);
+        Assert.Equal(expectedError, error.Error);
         Assert.StartsWith(TokenRequest.Parameters.SubjectToken, error.ErrorDescription, StringComparison.Ordinal);
     }
 
