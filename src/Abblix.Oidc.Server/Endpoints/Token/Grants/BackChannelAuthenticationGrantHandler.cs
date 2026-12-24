@@ -291,29 +291,38 @@ public partial class BackChannelAuthenticationGrantHandler(
             return new OidcError(ErrorCodes.ExpiredToken, "The authentication request has expired");
         }
 
+        // Before the first poll is noted, the instant the request itself names decides
         var pollKey = keyFactory?.BackChannelAuthenticationNextPollKey(authenticationRequestId);
-        var setByLastPoll = pollSchedule != null && pollKey != null
-            ? await pollSchedule.TryGetNextPollAtAsync(pollKey)
-            : null;
+        var nextPollAt = pollSchedule != null && pollKey != null
+            ? await pollSchedule.TryGetNextPollAtAsync(pollKey) ?? authenticationRequest.NextPollAt
+            : authenticationRequest.NextPollAt;
 
-        if (now < (setByLastPoll ?? authenticationRequest.NextPollAt))
+        var askedEarly = nextPollAt is { } earliest && now < earliest;
+
+        // Read again so the answer is current; nothing on this path writes the request, so a poll overwrites nothing.
+        if (await storage.TryGetAsync(authenticationRequestId) is
+            { Status: not BackChannelAuthenticationStatus.Pending } advanced)
+        {
+            return await ProcessUpdatedRequest(advanced, authenticationRequestId, clientInfo, cancellationToken);
+        }
+
+        // Asking early pushes the instant further out, so ignoring the interval earns no fresh one; the request's
+        // expiry bounds it.
+        if (pollSchedule != null && pollKey != null)
+        {
+            var pollingInterval = options.Value.BackChannelAuthentication.PollingInterval;
+            var pushedTo = (askedEarly ? nextPollAt!.Value : now) + pollingInterval;
+            await pollSchedule.SetNextPollAtAsync(
+                pollKey,
+                pushedTo < authenticationRequest.ExpiresAt ? pushedTo : authenticationRequest.ExpiresAt,
+                expiresIn);
+        }
+
+        if (askedEarly)
         {
             return new OidcError(
                 ErrorCodes.SlowDown,
                 "The token endpoint was polled before the minimum interval elapsed; reduce the polling rate.");
-        }
-
-        // Read again so the answer is current. Nothing on this path writes the request, so a poll overwrites nothing
-        if (await storage.TryGetAsync(authenticationRequestId) is
-            { Status: not BackChannelAuthenticationStatus.Pending } answered)
-        {
-            return await ProcessUpdatedRequest(answered, authenticationRequestId, clientInfo, cancellationToken);
-        }
-
-        if (pollSchedule != null && pollKey != null)
-        {
-            var pollingInterval = options.Value.BackChannelAuthentication.PollingInterval;
-            await pollSchedule.SetNextPollAtAsync(pollKey, now + pollingInterval, expiresIn);
         }
 
         if (options.Value.BackChannelAuthentication.UseLongPolling && statusNotifier != null)

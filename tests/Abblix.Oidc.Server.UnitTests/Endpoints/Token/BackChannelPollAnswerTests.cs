@@ -106,22 +106,60 @@ public class BackChannelPollAnswerTests
     }
 
     /// <summary>
-    /// A poll told to slow down leaves the pace where the last answered poll set it.
+    /// A poll sets the pace of the next one, and one that comes early moves the pace further out.
     /// </summary>
     [Fact]
-    public async Task AnEarlyPoll_DoesNotMoveThePace()
+    public async Task EachPoll_SetsThePaceOfTheNext()
+    {
+        await RequestAsync();
+
+        Assert.Equal(ErrorCodes.AuthorizationPending, await PollErrorAsync());
+        _clock.Advance(PollingInterval - TimeSpan.FromSeconds(1));
+        Assert.Equal(ErrorCodes.SlowDown, await PollErrorAsync());
+        _clock.Advance(PollingInterval);
+        Assert.Equal(ErrorCodes.SlowDown, await PollErrorAsync());
+        _clock.Advance(PollingInterval * 2);
+        Assert.Equal(ErrorCodes.AuthorizationPending, await PollErrorAsync());
+    }
+
+    /// <summary>
+    /// The instant a client is told to wait for never passes the expiry of its request.
+    /// </summary>
+    [Fact]
+    public async Task ThePaceOfAnEarlyPoll_IsBoundedByTheRequestsExpiry()
+    {
+        await RequestAsync();
+        var expiresAt = _clock.GetUtcNow() + Lifetime;
+        _clock.Advance(Lifetime - PollingInterval);
+        await PollAsync();
+
+        Assert.Equal(ErrorCodes.SlowDown, await PollErrorAsync());
+
+        Assert.Equal(expiresAt, await Schedule.TryGetNextPollAtAsync(
+            ((IEntityStorageKeyFactory)new EntityStorageKeyFactory()).BackChannelAuthenticationNextPollKey(AuthReqId)));
+    }
+
+    /// <summary>
+    /// An answer landing inside a poll that came early is what that poll answers with.
+    /// </summary>
+    [Fact]
+    public async Task AnAnswerLandingInsideAnEarlyPoll_ReachesTheClient()
     {
         await RequestAsync();
         await PollAsync();
+        _cache.OnRead(1, () => AnswerAsync(BackChannelAuthenticationStatus.Authenticated));
 
-        _clock.Advance(TimeSpan.FromSeconds(4));
-        Assert.True((await PollAsync()).TryGetFailure(out var early));
-        Assert.Equal(ErrorCodes.SlowDown, early.Error);
-
-        _clock.Advance(TimeSpan.FromSeconds(1));
-        Assert.True((await PollAsync()).TryGetFailure(out var onTime));
-        Assert.Equal(ErrorCodes.AuthorizationPending, onTime.Error);
+        Assert.True((await PollAsync()).TryGetSuccess(out var grant));
+        Assert.Equal("end-user", grant.AuthSession.Subject);
     }
+
+    private async Task<string> PollErrorAsync()
+    {
+        Assert.True((await PollAsync()).TryGetFailure(out var error));
+        return error.Error;
+    }
+
+    private PollScheduleStore Schedule => new(new DistributedCacheStorage(_cache, new ProtobufSerializer()));
 
     private BackChannelRequestStorage Requests => new(
         new DistributedCacheStorage(_cache, new ProtobufSerializer()),
@@ -167,7 +205,7 @@ public class BackChannelPollAnswerTests
             }),
             services.BuildServiceProvider(),
             subjects.Object,
-            pollSchedule: new PollScheduleStore(new DistributedCacheStorage(_cache, new ProtobufSerializer())),
+            pollSchedule: Schedule,
             keyFactory: new EntityStorageKeyFactory());
 
         return handler.AuthorizeAsync(

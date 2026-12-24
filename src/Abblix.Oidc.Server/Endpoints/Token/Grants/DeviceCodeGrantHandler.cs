@@ -68,13 +68,38 @@ public partial class DeviceCodeGrantHandler(
 
         var deviceRequest = await storage.TryGetByDeviceCodeAsync(request.DeviceCode);
 
-        var deviceAuthOptions = options.Value.DeviceAuthorization
-            .NotNull(nameof(OidcOptions.DeviceAuthorization));
-        var pollingInterval = deviceAuthOptions.PollingInterval;
-
         // A single clock read shared by the expiry gate and the lifetime of the poll schedule, so that lifetime is
         // positive (RFC 8628 section 3.2)
         var now = timeProvider.GetUtcNow();
+
+        return await DecideAsync(request.DeviceCode, clientInfo, deviceRequest, now, cancellationToken);
+    }
+
+    /// <summary>
+    /// Decides the answer from one reading of the stored request.
+    /// </summary>
+    /// <remarks>
+    /// Apart from the entry point because the pending arm reads the record once more and decides again on
+    /// what it finds: the user's approval can land between the first read and the answer, and a poll that
+    /// says "still pending" while the record says otherwise costs the user a whole polling interval with the
+    /// device in front of them. The second decision is reached only for a record that is no longer pending,
+    /// so it cannot enter the arm that reads again.
+    /// </remarks>
+    /// <param name="deviceCode">The device code being redeemed, already known to be present.</param>
+    /// <param name="clientInfo">The client the answer goes to.</param>
+    /// <param name="deviceRequest">What the store held when it was read, or null when it held nothing.</param>
+    /// <param name="now">The one clock reading this answer is decided on.</param>
+    /// <param name="cancellationToken">Abandons the decision when the caller stops waiting.</param>
+    private async Task<Result<AuthorizedGrant, OidcError>> DecideAsync(
+        string deviceCode,
+        ClientInfo clientInfo,
+        Features.DeviceAuthorization.DeviceAuthorizationRequest? deviceRequest,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var deviceAuthOptions = options.Value.DeviceAuthorization
+            .NotNull(nameof(OidcOptions.DeviceAuthorization));
+        var pollingInterval = deviceAuthOptions.PollingInterval;
 
         switch (deviceRequest)
         {
@@ -92,12 +117,12 @@ public partial class DeviceCodeGrantHandler(
             // the token endpoint and those three cannot disagree about the instant a device code stops
             // being usable - one expression rather than two comparisons kept in step by hand.
             case { } when !deviceRequest.HasLifetimeLeft(now, out _):
-                await storage.RemoveAsync(request.DeviceCode);
+                await storage.RemoveAsync(deviceCode);
                 return new OidcError(ErrorCodes.ExpiredToken, "The device code has expired");
 
             // User has authorized the device - claim the authorization
             case { Status: DeviceAuthorizationStatus.Authorized }
-                when !await storage.TryRemoveAsync(request.DeviceCode, deviceRequest.UserCode):
+                when !await storage.TryRemoveAsync(deviceCode, deviceRequest.UserCode):
 
                 // Removed through the store's claim protocol, which is what keeps two polls from both
                 // being told they took the authorized grant, however many processes are polling. The
@@ -195,30 +220,32 @@ public partial class DeviceCodeGrantHandler(
             // Authorization still pending
             case { Status: DeviceAuthorizationStatus.Pending }:
 
-                var pollKey = keyFactory?.DeviceAuthorizationNextPollKey(request.DeviceCode);
+                var pollKey = keyFactory?.DeviceAuthorizationNextPollKey(deviceCode);
                 var nextPollAt = pollSchedule != null && pollKey != null
                     ? await pollSchedule.TryGetNextPollAtAsync(pollKey) ?? deviceRequest.NextPollAt
                     : deviceRequest.NextPollAt;
 
-                // Read again so the answer is current. Nothing on this path writes the record, so a poll overwrites
-                // nothing
-                if (await storage.TryGetByDeviceCodeAsync(request.DeviceCode) is not
-                    { Status: DeviceAuthorizationStatus.Pending })
+                var asked = nextPollAt is { } earliest && now < earliest;
+
+                // Read again so the answer is current; nothing on this path writes the record.
+                if (await storage.TryGetByDeviceCodeAsync(deviceCode) is
+                    { Status: not DeviceAuthorizationStatus.Pending } advanced)
                 {
-                    return await AuthorizeAsync(request, clientInfo, cancellationToken);
+                    return await DecideAsync(deviceCode, clientInfo, advanced, now, cancellationToken);
                 }
 
-                // Polling too fast moves the instant further out, per RFC 8628 section 3.5
-                var tooEarly = now < nextPollAt;
+                // Asking early pushes the instant further out, our enforcement of the RFC 8628 section 3.5 slowdown,
+                // which binds the client only; the code's expiry bounds it.
                 if (pollSchedule != null && pollKey != null)
                 {
+                    var pushedTo = (asked ? nextPollAt!.Value : now) + pollingInterval;
                     await pollSchedule.SetNextPollAtAsync(
                         pollKey,
-                        (tooEarly ? nextPollAt!.Value : now) + pollingInterval,
+                        pushedTo < deviceRequest.ExpiresAt ? pushedTo : deviceRequest.ExpiresAt,
                         deviceRequest.ExpiresAt - now);
                 }
 
-                return tooEarly
+                return asked
                     ? new OidcError(
                         ErrorCodes.SlowDown,
                         "Polling too frequently. Increase the interval between requests.")
@@ -228,7 +255,7 @@ public partial class DeviceCodeGrantHandler(
 
             // User denied the request
             case { Status: DeviceAuthorizationStatus.Denied }:
-                await storage.RemoveAsync(request.DeviceCode);
+                await storage.RemoveAsync(deviceCode);
                 return new OidcError(
                     ErrorCodes.AccessDenied,
                     "The user denied the authorization request.");

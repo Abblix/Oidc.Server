@@ -857,6 +857,54 @@ public class DeviceCodeGrantHandlerTests
     }
 
     /// <summary>
+    /// The instant a device is told to wait for never passes the expiry of its code.
+    /// </summary>
+    [Fact]
+    public async Task TheInstantToldToAClient_NeverPassesTheCodesExpiry()
+    {
+        var expiresAt = _currentTime.AddSeconds(2);
+        var deviceRequest = new StoredDeviceAuthorizationRequest(ClientId, [Scopes.OpenId], null, UserCode)
+        {
+            Status = DeviceAuthorizationStatus.Pending,
+            ExpiresAt = expiresAt,
+        };
+
+        _storage.Setup(s => s.TryGetByDeviceCodeAsync(DeviceCode)).ReturnsAsync(deviceRequest);
+        _pollSchedule.Setup(s => s.TryGetNextPollAtAsync(PollKey)).ReturnsAsync(_currentTime.AddSeconds(1));
+
+        var result = await _handler.AuthorizeAsync(
+            new TokenRequest { DeviceCode = DeviceCode }, new ClientInfo(ClientId), TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.SlowDown, error.Error);
+        _pollSchedule.Verify(s => s.SetNextPollAtAsync(PollKey, expiresAt, TimeSpan.FromSeconds(2)), Times.Once);
+    }
+
+    /// <summary>
+    /// A record gone between the two reads of one poll leaves that poll answered as pending.
+    /// </summary>
+    [Fact]
+    public async Task PendingPoll_RecordGoneByTheSecondRead_IsAnsweredAsPending()
+    {
+        var pending = new StoredDeviceAuthorizationRequest(ClientId, [Scopes.OpenId], null, UserCode)
+        {
+            Status = DeviceAuthorizationStatus.Pending,
+            ExpiresAt = _currentTime.AddMinutes(15),
+        };
+
+        _storage.SetupSequence(s => s.TryGetByDeviceCodeAsync(DeviceCode))
+            .ReturnsAsync(pending)
+            .ReturnsAsync((StoredDeviceAuthorizationRequest?)null)
+            .ReturnsAsync((StoredDeviceAuthorizationRequest?)null);
+
+        var result = await _handler.AuthorizeAsync(
+            new TokenRequest { DeviceCode = DeviceCode }, new ClientInfo(ClientId), TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.AuthorizationPending, error.Error);
+    }
+
+    /// <summary>
     /// A poll that races a just-completed approval must not overwrite the Authorized
     /// status with its stale Pending snapshot. The handler must re-read and surface the granted tokens
     /// instead of persisting authorization_pending forever.
@@ -886,11 +934,9 @@ public class DeviceCodeGrantHandlerTests
             ExpiresAt = _currentTime.AddMinutes(15),
         };
 
-        // First read (line 67) sees Pending; the re-read in the pending branch and the re-dispatch see
-        // the approval that landed in the window.
+        // The first read sees Pending, the second the approval that landed in between, and the answer is decided on it.
         _storage.SetupSequence(s => s.TryGetByDeviceCodeAsync(DeviceCode))
             .ReturnsAsync(pending)
-            .ReturnsAsync(approved)
             .ReturnsAsync(approved);
         _storage.Setup(s => s.TryRemoveAsync(DeviceCode, UserCode)).ReturnsAsync(true);
 
