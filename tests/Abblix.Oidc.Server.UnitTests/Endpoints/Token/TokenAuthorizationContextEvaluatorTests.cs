@@ -36,7 +36,8 @@ public class TokenAuthorizationContextEvaluatorTests
         // RFC 8705 section 4 keeps the refreshed token bound to the original certificate when none is re-presented.
         var request = CreateRefreshRequest(
             boundThumbprint: OriginalThumbprint,
-            clientCertificate: null);
+            clientCertificate: null,
+            authMethod: ClientAuthenticationMethods.None);
 
         var result = Evaluator.EvaluateAuthorizationContext(SingleIssuer.Tenant, request);
 
@@ -51,7 +52,8 @@ public class TokenAuthorizationContextEvaluatorTests
         using var rotatedCertificate = CreateCertificate();
         var request = CreateRefreshRequest(
             boundThumbprint: OriginalThumbprint,
-            clientCertificate: rotatedCertificate);
+            clientCertificate: rotatedCertificate,
+            authMethod: ClientAuthenticationMethods.None);
 
         var result = Evaluator.EvaluateAuthorizationContext(SingleIssuer.Tenant, request);
 

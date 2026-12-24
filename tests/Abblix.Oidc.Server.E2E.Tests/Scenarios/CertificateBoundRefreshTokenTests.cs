@@ -36,6 +36,8 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
 
     private static readonly TestCertificateAuthority Authority = TestCertificateAuthority.Create();
 
+    private ClientInfo? _publicClient;
+
     [Theory]
     [InlineData(PublicClientId, "A", "-", ErrorCodes.InvalidGrant)]
     [InlineData(PublicClientId, "A", "B", ErrorCodes.InvalidGrant)]
@@ -60,11 +62,13 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
         }
     }
 
-    [Fact]
-    public async Task ARenewedRefreshToken_KeepsTheCertificate()
+    [Theory]
+    [InlineData("A")]
+    [InlineData("-")]
+    public async Task ARenewedRefreshToken_IsBoundToTheCertificateItWasRenewedOver(string issuedOver)
     {
         using var session = new Session(HostWithClients(), PublicClientId);
-        var issued = await session.ObtainAsync("A");
+        var issued = await session.ObtainAsync(issuedOver);
         var renewed = await session.RefreshAsync(issued, "A");
 
         var withoutTheCertificate = await session.RefreshAsync(renewed, "-");
@@ -72,6 +76,21 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
 
         // The refused request has not spent the token
         Assert.Equal(session.ThumbprintOf("A"), BoundTo(await session.RefreshAsync(renewed, "A")));
+    }
+
+    // RFC 7592 and a host's own store both change a client's authentication method while its sessions live
+    [Fact]
+    public async Task AClientMovedToMutualTls_IsBoundToTheCertificateItAuthenticatesWith()
+    {
+        using var session = new Session(HostWithClients(), PublicClientId);
+        var issued = await session.ObtainAsync("A");
+
+        _publicClient!.TokenEndpointAuthMethod = ClientAuthenticationMethods.TlsClientAuth;
+        _publicClient.TlsClientAuth = new TlsClientAuthOptions { SubjectDn = SubjectDn };
+        var refreshed = await session.RefreshAsync(issued, "B");
+
+        Assert.Equal(session.ThumbprintOf("B"), BoundTo(refreshed));
+        Assert.Equal(session.ThumbprintOf("A"), BoundTo(await session.RefreshAsync(refreshed, "A")));
     }
 
     private static string? BoundTo(JsonObject response)
@@ -89,16 +108,17 @@ public class CertificateBoundRefreshTokenTests(TestFactory factory) : DPoPTestBa
                     ClientId = SecretClientId,
                     TlsClientCertificateBoundAccessTokens = true,
                 };
+                _publicClient = secretClient with
+                {
+                    ClientId = PublicClientId,
+                    ClientSecrets = [],
+                    TokenEndpointAuthMethod = ClientAuthenticationMethods.None,
+                };
                 tenant.Clients =
                 [
                     .. tenant.Clients,
                     secretClient,
-                    secretClient with
-                    {
-                        ClientId = PublicClientId,
-                        ClientSecrets = [],
-                        TokenEndpointAuthMethod = ClientAuthenticationMethods.None,
-                    },
+                    _publicClient,
                     secretClient with
                     {
                         ClientId = MutualTlsClientId,
