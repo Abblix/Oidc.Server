@@ -82,7 +82,9 @@ public class TokenRequestProcessor(
 	/// <para>
 	/// The response is assembled in sequential steps, one token at a time: the access token, then the refresh token,
 	/// then the ID token. That order is load-bearing - the ID token's push bindings read the refresh token
-	/// minted in the step before.
+	/// minted in the step before. A renewal has no push bindings and issues the ID token before the refresh token,
+	/// because an <see cref="IRefreshTokenService"/> without <see cref="IRefreshTokenService.TrySpendAsync"/> spends
+	/// the presented token while it issues the next one.
 	/// </para>
 	/// </remarks>
 	public async Task<Result<TokenIssued, OidcError>> ProcessAsync(ValidTokenRequest request)
@@ -133,6 +135,14 @@ public class TokenRequestProcessor(
 
 		var response = CreateResponse(accessToken, clientInfo.AccessTokenExpiresIn, grantedContext);
 
+		var issuesIdentityToken = mayIssueDerivedTokens && grantedContext.Scope.HasFlag(Scopes.OpenId);
+		if (issuesIdentityToken &&
+		    presentedRefreshToken is not null &&
+		    await AddIdentityTokenAsync(response, request, grantedContext) is { } refusedRenewal)
+		{
+			return refusedRenewal;
+		}
+
 		if (issuesRefreshToken)
 			await AddRefreshTokenAsync(response, request, grantedContext, presentedRefreshToken, grantId);
 
@@ -148,8 +158,8 @@ public class TokenRequestProcessor(
 
 		// A completion of a CIBA request in push mode mints the ID token in a request the client's key set was not
 		// judged in, so a refusal of that key set is answered here rather than thrown, before anything is spent
-		if (mayIssueDerivedTokens &&
-		    grantedContext.Scope.HasFlag(Scopes.OpenId) &&
+		if (issuesIdentityToken &&
+		    presentedRefreshToken is null &&
 		    await AddIdentityTokenAsync(response, request, grantedContext) is { } refusal)
 		{
 			return refusal;

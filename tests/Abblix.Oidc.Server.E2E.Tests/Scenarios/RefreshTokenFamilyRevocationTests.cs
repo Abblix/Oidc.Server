@@ -24,6 +24,7 @@ using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
 
@@ -113,6 +114,43 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         }));
     }
 
+    /// <summary>
+    /// A renewal refused for want of a key to encrypt the ID token to leaves the presented token usable, a host's own
+    /// service spending it while it issues the next one included.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_renewal_whose_id_token_is_refused_is_served_when_repeated(bool hostsOwnService)
+    {
+        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            if (hostsOwnService)
+                services.Decorate<IRefreshTokenService, WrappingRefreshTokenService>();
+        }));
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
+        var discovery = await FetchDiscoveryAsync(client);
+        var initial = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var refreshToken = initial[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
+        var clientInfo = await host.Services.GetRequiredService<IClientInfoProvider>()
+            .TryFindClientAsync(TestConstants.ConfidentialClientId);
+        Assert.NotNull(clientInfo);
+
+        clientInfo.IdentityTokenEncryptedResponseAlgorithm = EncryptionAlgorithms.KeyManagement.RsaOaep256;
+        var refused = await RefreshAsync(client, discovery, refreshToken);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal(
+            ErrorCodes.UnauthorizedClient,
+            (await ReadJsonAsync(refused))[ResponseParameters.Error]!.GetValue<string>());
+
+        clientInfo.IdentityTokenEncryptedResponseAlgorithm = null;
+        await RotateAsync(client, discovery, refreshToken);
+    }
+
     private static async Task RevokingTheFamilyRefusesItsAccessTokensAsync(HttpClient client)
     {
         var discovery = await FetchDiscoveryAsync(client);
@@ -174,6 +212,17 @@ public class RefreshTokenFamilyRevocationTests(TestFactory factory) : TestBase(f
         public Task<Result<AuthorizedGrant, OidcError>> AuthenticateByAccessTokenAsync(
             JsonWebToken accessToken, ClientInfo clientInfo)
             => inner.AuthenticateByAccessTokenAsync(accessToken, clientInfo);
+    }
+
+    private sealed class WrappingRefreshTokenService(IRefreshTokenService inner) : IRefreshTokenService
+    {
+        public Task<EncodedJsonWebToken?> CreateRefreshTokenAsync(
+            AuthSession authSession, AuthorizationContext authContext, ClientInfo clientInfo, JsonWebToken? refreshToken)
+            => inner.CreateRefreshTokenAsync(authSession, authContext, clientInfo, refreshToken);
+
+        public Task<Result<AuthorizedGrant, OidcError>> AuthorizeByRefreshTokenAsync(
+            JsonWebToken refreshToken, ClientInfo clientInfo)
+            => inner.AuthorizeByRefreshTokenAsync(refreshToken, clientInfo);
     }
 
     private static async Task<HttpStatusCode> UserInfoStatusAsync(

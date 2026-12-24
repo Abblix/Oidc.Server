@@ -1202,7 +1202,8 @@ public class TokenRequestProcessorTests
             s => s.TrySpendAsync(It.IsAny<Jwt.JsonWebToken>(), It.IsAny<ClientInfo>()), Times.Never);
     }
 
-    // The presented token stays unspent, so a response handing out nothing leaves the client a usable one.
+    // The presented token stays unspent, so a response handing out nothing leaves the client a usable one. The refresh
+    // token service is not called at all, as one without TrySpendAsync spends while it issues.
     [Fact]
     public async Task ProcessAsync_WhenTheIdentityTokenIsRefused_SpendsNothing()
     {
@@ -1217,7 +1218,6 @@ public class TokenRequestProcessorTests
             [],
             []);
         var accessToken = CreateAccessToken();
-        var refreshToken = CreateRefreshToken();
 
         _contextEvaluator
             .Setup(e => e.EvaluateAuthorizationContext(request))
@@ -1225,28 +1225,16 @@ public class TokenRequestProcessorTests
         _accessTokenService
             .Setup(s => s.CreateAccessTokenAsync(authSession, authContext, request.ClientInfo, ExistingGrantId, null))
             .ReturnsAsync(accessToken);
-        _refreshTokenService
-            .Setup(s => s.CreateRefreshTokenAsync(
-                authSession, authContext, request.ClientInfo, existingRefreshToken, ExistingGrantId))
-            .ReturnsAsync(refreshToken);
         _identityTokenService
             .Setup(s => s.CreateIdentityTokenAsync(It.IsAny<AuthSession>(), authContext, request.ClientInfo, false, null, accessToken.EncodedJwt, null))
             .ThrowsAsync(new ClientJwtRefusedException(
                 new ClientJwtRefusal(ClientJwtRefusalCause.NoClientEncryptionKey, "no key to encrypt to")));
-        _refreshTokenService
-            .Setup(s => s.TrySpendAsync(existingRefreshToken, request.ClientInfo))
-            .ReturnsAsync(true);
 
         var result = await _processor.ProcessAsync(request);
 
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
-        _refreshTokenService.Verify(
-            s => s.CreateRefreshTokenAsync(
-                authSession, authContext, request.ClientInfo, existingRefreshToken, ExistingGrantId),
-            Times.Once);
-        _refreshTokenService.Verify(
-            s => s.TrySpendAsync(It.IsAny<Jwt.JsonWebToken>(), It.IsAny<ClientInfo>()), Times.Never);
+        _refreshTokenService.VerifyNoOtherCalls();
     }
 
     [Fact]
