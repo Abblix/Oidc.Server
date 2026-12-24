@@ -46,6 +46,8 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
     private const string RequestHeaderMarkerName = "RequestHeaderAttribute";
     private const string AuthorizationHeaderMarkerName = "AuthorizationHeaderAttribute";
     private const string ClientCertificateMarkerName = "ClientCertificateAttribute";
+    private const string QueryParameterMarkerName = "QueryParameterAttribute";
+    private const string FormParameterMarkerName = "FormParameterAttribute";
 
     // Validation markers - translated to the executable Minimal API validation attributes of the same name, so a
     // Validator pass over the bound model enforces the rule the core declared.
@@ -423,6 +425,21 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
                     _assignments.Add((property.Name, "clientCertificate"));
                     break;
 
+                // A wire parameter read from one part of the request alone. RequestValues with the other part left
+                // out reads it exactly as the query-or-form models read theirs
+                case QueryParameterMarkerName
+                    when sourceMarker.ConstructorArguments is [{ Value: string queryName }]:
+                    ClassifySingleSourceWire(property, queryName, $"new {known.RequestValues}(request.Query, null)");
+                    return;
+
+                case FormParameterMarkerName
+                    when sourceMarker.ConstructorArguments is [{ Value: string formName }]:
+                    ClassifySingleSourceWire(
+                        property,
+                        formName,
+                        $"new {known.RequestValues}(global::Microsoft.AspNetCore.Http.QueryCollection.Empty, form)");
+                    return;
+
                 default:
                     return;
             }
@@ -443,6 +460,17 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
             var type = property.Type.ToDisplayString(FullyQualifiedWithNullability);
             _properties.Add((property.Name, type, GetInitializer(property), CollectValidations(property)));
             _assignments.Add((property.Name, GetBindExpression(property, wireName)));
+        }
+
+        /// <summary>
+        /// Classifies a parameter that one source marker restricts to the query or the form: a copy in the other part
+        /// is never read.
+        /// </summary>
+        private void ClassifySingleSourceWire(IPropertySymbol property, string wireName, string sourceExpression)
+        {
+            var type = property.Type.ToDisplayString(FullyQualifiedWithNullability);
+            _properties.Add((property.Name, type, GetInitializer(property), CollectValidations(property)));
+            _assignments.Add((property.Name, ConvertByType(property, $"{sourceExpression}[{Literal(wireName)}]")));
         }
 
         /// <summary>
@@ -472,6 +500,14 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
                     return $"{known.FormValues}.Cultures({value})";
             }
 
+            return ConvertByType(property, value);
+        }
+
+        /// <summary>
+        /// The conversion the property's type selects for the value <paramref name="value"/> reads.
+        /// </summary>
+        private string ConvertByType(IPropertySymbol property, string value)
+        {
             if (property.Type is IArrayTypeSymbol array)
             {
                 return array.ElementType.SpecialType == SpecialType.System_String
@@ -636,7 +672,8 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
             => property.GetAttributes().FirstOrDefault(attribute =>
                 attribute.AttributeClass is
                 {
-                    Name: RequestHeaderMarkerName or AuthorizationHeaderMarkerName or ClientCertificateMarkerName,
+                    Name: RequestHeaderMarkerName or AuthorizationHeaderMarkerName or ClientCertificateMarkerName
+                        or QueryParameterMarkerName or FormParameterMarkerName,
                 } attributeClass &&
                 attributeClass.ContainingNamespace.ToDisplayString() == known.DeclarativeMarkerNamespace);
 
@@ -659,6 +696,7 @@ public class MinimalApiModelGenerator : IIncrementalGenerator
 
         private static bool IsRecognizedMarkerName(string name) => name is
             RequestHeaderMarkerName or AuthorizationHeaderMarkerName or ClientCertificateMarkerName or
+            QueryParameterMarkerName or FormParameterMarkerName or
             SpaceSeparatedStringMarkerName or TotalSecondsMarkerName or JsonObjectMarkerName or CultureListMarkerName or
             AllowedValuesMarkerName or AbsoluteUriMarkerName or ElementsRequiredMarkerName;
 
