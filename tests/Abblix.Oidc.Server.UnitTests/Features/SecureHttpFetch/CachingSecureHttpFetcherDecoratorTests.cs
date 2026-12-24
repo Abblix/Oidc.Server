@@ -259,6 +259,31 @@ public class CachingSecureHttpFetcherDecoratorTests
     }
 
     [Fact]
+    public async Task AFailedRefetch_ServesTheCopyHeldWhenItIsAsked()
+    {
+        var time = new FakeTimeProvider();
+        var (decorator, inner) = Create(TimeSpan.FromHours(1), refetchInterval: TimeSpan.FromMinutes(1), time: time);
+        inner
+            .SetupSequence(f => f.FetchAsync<string>(KeySetUri))
+            .ReturnsAsync((Result<string, OidcError>)"old-set")
+            .ReturnsAsync(new OidcError(ErrorCodes.ServerError, "unreachable"))
+            .ReturnsAsync((Result<string, OidcError>)"new-set");
+
+        await decorator.FetchAsync<string>(KeySetUri);
+        time.Advance(TimeSpan.FromMinutes(59.5));
+        Assert.Equal("old-set", (await decorator.FetchAsync<string>(KeySetUri, refetch: true)).GetSuccess());
+
+        // The old copy expires while the failed refetch is still held
+        time.Advance(TimeSpan.FromSeconds(40));
+        Assert.True((await decorator.FetchAsync<string>(KeySetUri, refetch: true)).TryGetFailure(out _));
+        await decorator.FetchAsync<string>(KeySetUri);
+        var refetched = await decorator.FetchAsync<string>(KeySetUri, refetch: true);
+
+        Assert.Equal("new-set", refetched.GetSuccess());
+        inner.Verify(f => f.FetchAsync<string>(KeySetUri), Times.Exactly(3));
+    }
+
+    [Fact]
     public async Task ZeroRefetchInterval_ReachesTheUriOnEveryRefetch()
     {
         var (decorator, inner) = Create(TimeSpan.FromHours(1), refetchInterval: TimeSpan.Zero);
