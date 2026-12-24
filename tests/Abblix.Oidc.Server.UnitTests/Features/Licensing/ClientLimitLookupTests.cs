@@ -8,17 +8,27 @@
 
 using System;
 using System.Threading.Tasks;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
+using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 using Abblix.Oidc.Server.Endpoints.EndSession;
 using Abblix.Oidc.Server.Endpoints.EndSession.Interfaces;
+using Abblix.Oidc.Server.Endpoints.EndSession.Validation;
+using Abblix.Oidc.Server.Endpoints.Introspection;
+using Abblix.Oidc.Server.Endpoints.Introspection.Interfaces;
+using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.LogoutNotification;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
+using Abblix.Oidc.Server.Features.TokenExchange;
+using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
+using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
@@ -35,9 +45,20 @@ namespace Abblix.Oidc.Server.UnitTests.Features.Licensing;
 [Collection(nameof(LicenseEnforcementTests))]
 public sealed class ClientLimitLookupTests : IDisposable
 {
-    private static readonly ClientInfo Client = new("turned-away");
+    private const string Subject = "subject";
+    private const string Token = "token";
+
+    private static readonly ClientInfo Client = new("turned-away")
+    {
+        SubjectType = SubjectTypes.Pairwise,
+        SectorIdentifier = "sector.example.com",
+        OfflineAccessAllowed = true,
+    };
 
     private readonly Mock<IClientInfoProvider> _clients = new();
+    private readonly Mock<IAuthServiceJwtValidator> _tokens = new();
+    private readonly SubjectTypeConverter _subjects = new(
+        new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) });
 
     public ClientLimitLookupTests()
     {
@@ -105,4 +126,103 @@ public sealed class ClientLimitLookupTests : IDisposable
         Assert.True(result.TryGetSuccess(out _));
         notifier.Verify(n => n.NotifyClientAsync(Client, It.IsAny<LogoutContext>()), Times.Once);
     }
+
+    /// <summary>
+    /// A logout it starts is carried out, whether the request names it or its ID token does.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_logout_it_starts_is_carried_out(bool namedByItsIdToken)
+    {
+        IssuedToIt(new JsonWebToken
+        {
+            Payload =
+            {
+                Audiences = [Client.ClientId],
+                IssuedAt = DateTimeOffset.UnixEpoch,
+                ExpiresAt = DateTimeOffset.UnixEpoch.AddMinutes(5),
+            },
+        });
+        var context = new EndSessionValidationContext(namedByItsIdToken
+            ? new EndSessionRequest { IdTokenHint = Token }
+            : new EndSessionRequest { ClientId = Client.ClientId });
+
+        Assert.Null(await new IdTokenHintValidator(new IdTokenHintParser(_tokens.Object), _clients.Object)
+            .ValidateAsync(context));
+        Assert.Null(await new ClientValidator(NullLogger<ClientValidator>.Instance, _clients.Object)
+            .ValidateAsync(context));
+
+        Assert.Same(Client, context.ClientInfo);
+    }
+
+    /// <summary>
+    /// The pairwise subject of a token issued to it is opened when another client exchanges the token.
+    /// </summary>
+    [Fact]
+    public async Task The_pairwise_subject_of_its_token_is_opened()
+    {
+        IssuedToIt(AccessToken());
+
+        var result = await new JwtSubjectTokenResolver(_tokens.Object, _subjects, _clients.Object)
+            .ResolveAsync(Token, TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out var context));
+        Assert.Equal(Subject, context.Subject);
+    }
+
+    /// <summary>
+    /// Its refresh token is resolved to the grant when another client exchanges the token.
+    /// </summary>
+    [Fact]
+    public async Task Its_refresh_token_is_resolved()
+    {
+        IssuedToIt(new JsonWebToken
+        {
+            Header = { Type = JwtTypes.RefreshToken },
+            Payload = { ClientId = Client.ClientId },
+        });
+        var grants = new Mock<IRefreshTokenService>();
+        grants
+            .Setup(g => g.AuthorizeByRefreshTokenAsync(It.IsAny<JsonWebToken>(), Client))
+            .ReturnsAsync(new AuthorizedGrant(
+                new AuthSession(Subject, "session", DateTimeOffset.UnixEpoch, "local"),
+                new AuthorizationContext(Client.ClientId, [], null)));
+
+        var result = await new RefreshTokenSubjectTokenResolver(_tokens.Object, grants.Object, _clients.Object)
+            .ResolveAsync(Token, TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out var context));
+        Assert.Equal(Subject, context.Subject);
+    }
+
+    /// <summary>
+    /// A pairwise caller of introspection learns the subject of a token issued to it under its own pseudonym.
+    /// </summary>
+    [Fact]
+    public async Task The_subject_of_its_token_is_introspected_under_the_pseudonym_of_the_caller()
+    {
+        var caller = new ClientInfo("caller")
+        {
+            SubjectType = SubjectTypes.Pairwise,
+            SectorIdentifier = "caller.example.com",
+        };
+
+        var result = await new IntrospectionRequestProcessor(_clients.Object, _subjects).ProcessAsync(
+            new ValidIntrospectionRequest(new IntrospectionRequest { Token = Token }, caller, AccessToken()));
+
+        Assert.True(result.TryGetSuccess(out var response));
+        Assert.Equal(
+            _subjects.Convert(Subject, caller), response.Claims?[IanaClaimTypes.Sub]?.GetValue<string>());
+    }
+
+    private void IssuedToIt(JsonWebToken token) => _tokens
+        .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
+        .ReturnsAsync(token);
+
+    private JsonWebToken AccessToken() => new()
+    {
+        Header = { Algorithm = SigningAlgorithms.RS256 },
+        Payload = { Subject = _subjects.Convert(Subject, Client), ClientId = Client.ClientId },
+    };
 }

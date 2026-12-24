@@ -42,7 +42,7 @@ public class RefreshTokenSubjectTokenResolverTests
     public RefreshTokenSubjectTokenResolverTests()
     {
         // The refresh token names its original client; the resolver looks that client up (its sector opens a
-        // pairwise subject) before recovering the grant. The permissive fixture lets the lookup pass licensing.
+        // pairwise subject) before recovering the grant.
         _clientInfoProvider
             .Setup(p => p.TryFindClientAsync(OriginalClientId))
             .ReturnsAsync(new ClientInfo(OriginalClientId) { OfflineAccessAllowed = true });

@@ -11,7 +11,6 @@ using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
@@ -85,7 +84,7 @@ public sealed class JwtSubjectTokenResolver(
         // it against that client's sector. id_tokens, plain JWTs and public-client tokens carry the real subject
         // and pass through unchanged.
         var originalClient = originalClientId is not null
-            ? await clientInfoProvider.TryFindClientAsync(originalClientId).WithLicenseCheck()
+            ? await clientInfoProvider.TryFindClientAsync(originalClientId)
             : null;
 
         if (originalClient is not null)
