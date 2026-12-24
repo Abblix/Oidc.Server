@@ -65,6 +65,24 @@ public class SharedSignalsSubjectFormatTests
     }
 
     [Fact]
+    public void ComplexSubject_WritesOnlyTheMembersItHolds()
+    {
+        // SSF 1.0 Section 3.3 asks for a format field and one or more Simple Subject Members, and RFC 9493
+        // Section 3 permits no member the format does not describe; this subject holds two.
+        SubjectIdentifier subject = new ComplexSubject
+        {
+            User = new EmailSubject("bar@example.com"),
+            Session = new OpaqueSubject("session-77"),
+        };
+
+        var written = JsonNode.Parse(JsonSerializer.Serialize(subject))!.AsObject();
+
+        Assert.Equal(
+            [SubjectMemberNames.Format, SubjectMemberNames.Session, SubjectMemberNames.User],
+            written.Select(member => member.Key).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void NestedComplexSubject_IsRefused_InCodeAndOnTheWire()
     {
         // "a format field, and one or more Simple Subject Members" (SSF 1.0 Section 3.3): the
