@@ -7,34 +7,25 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Collections.Concurrent;
-using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
+using Abblix.Oidc.Server.Features.Consents;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-// A session the user refused in answers its every request with access_denied (OpenID Connect Core 1.0
-// section 3.1.2.6): the suite's later requests arrive with no login page.
-public sealed class RefusedAuthorizations(
-    IAuthorizationRequestProcessor inner,
-    IAuthSessionService sessions) : IAuthorizationRequestProcessor
+// Refusing grants nothing to every request of that session, which the client is told as access_denied (OpenID
+// Connect Core 1.0 section 3.1.2.6): the suite's later requests arrive with no login page.
+public sealed class RefusedAuthorizations(IUserConsentsProvider inner, TimeProvider clock) : IUserConsentsProvider
 {
     private static readonly ConcurrentDictionary<string, bool> RefusingSessions = new(StringComparer.Ordinal);
 
     public static void RefuseIn(string sessionId) => RefusingSessions[sessionId] = true;
 
-    public async Task<AuthorizationResponse> ProcessAsync(ValidAuthorizationRequest request)
+    public Task<UserConsents> GetUserConsentsAsync(ValidAuthorizationRequest request, AuthSession authSession)
     {
-        if (await sessions.AuthenticateAsync() is { } session && RefusingSessions.ContainsKey(session.SessionId))
-        {
-            return new AuthorizationError(
-                request.Model,
-                ErrorCodes.AccessDenied,
-                "The end user refused the request",
-                request.ResponseMode,
-                request.Model.RedirectUri);
-        }
+        if (RefusingSessions.ContainsKey(authSession.SessionId))
+            return Task.FromResult(new UserConsents { GivenAt = clock.GetUtcNow() });
 
-        return await inner.ProcessAsync(request);
+        return inner.GetUserConsentsAsync(request, authSession);
     }
 }

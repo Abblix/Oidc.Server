@@ -35,8 +35,10 @@
     </PackageReference>
   </ItemGroup>
 
-  <!-- The certificate a test host serves TLS with -->
+  <!-- What a test host registers to have the errors of the clients it registers openly redirected, and the
+       certificate it serves TLS with. -->
   <ItemGroup>
+    <Compile Include="../Shared/EveryRedirectUriTrusted.cs" Link="Shared/EveryRedirectUriTrusted.cs" />
     <Compile Include="../Shared/SelfSignedServerCertificate.cs" Link="Shared/SelfSignedServerCertificate.cs" />
   </ItemGroup>
 

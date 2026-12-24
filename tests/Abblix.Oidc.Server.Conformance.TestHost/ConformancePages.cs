@@ -62,7 +62,8 @@ public static class ConformancePages
                     case "allow":
                         break;
 
-                    // Refusing still takes the user's sign-in: the refusal is kept by the session it was given in
+                    // Refusing still takes the user's sign-in: the server asks for consent only of a signed-in user,
+                    // and a consent granting nothing is how the refusal reaches the client
                     case "deny":
                         RefusedAuthorizations.RefuseIn(sessionId);
                         break;

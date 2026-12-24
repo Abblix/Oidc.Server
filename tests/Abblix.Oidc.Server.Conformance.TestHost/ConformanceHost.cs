@@ -11,7 +11,6 @@ using Abblix.DependencyInjection;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Endpoints;
-using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Features;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Consents;
@@ -19,10 +18,10 @@ using Abblix.Oidc.Server.Features.ImplicitFlow;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Oidc.Server.Features.UserInfo;
+using Abblix.Tests.Shared;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
@@ -48,6 +47,7 @@ public static class ConformanceHost
         var services = builder.Services;
         services.AddSingleton(user);
         services.AddSingleton<IUserInfoProvider>(user);
+        services.AddConsentGrantedForEveryClient();
         services.AddScoped<EndSessionPages>();
 
         // The certified profiles include the Implicit and Hybrid ones, whose response types are off unless a host asks
@@ -76,12 +76,11 @@ public static class ConformanceHost
 
         services.Decorate<IClientInfoManager, PkceOptionalForRegisteredClients>();
 
+        // The suite registers its clients openly and checks the error responses they are sent (RFC 9700 section 4.11.2
+        // has the server keep those at the server for an untrusted client)
+        EveryRedirectUriTrusted.Register(services);
         services.Decorate<IAuthServiceKeysProvider, RotatingSigningKeys>();
-
-        // The sign-in button is the user's agreement to every request, one asking prompt=consent included, so the host
-        // needs no consent page
-        services.Replace(ServiceDescriptor.Singleton<IUserConsentsProvider, NullConsentService>());
-        services.Decorate<IAuthorizationRequestProcessor, RefusedAuthorizations>();
+        services.Decorate<IUserConsentsProvider, RefusedAuthorizations>();
 
         // The suite's key sets, request objects and logout endpoints sit at a private address on this network:
         // name that one destination instead of lifting the refusal.
