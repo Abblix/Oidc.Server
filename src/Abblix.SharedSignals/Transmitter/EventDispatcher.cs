@@ -71,39 +71,15 @@ public sealed partial class EventDispatcher(
         var reached = 0;
         foreach (var stream in await streams.ListAllAsync(cancellationToken))
         {
-            // A disabled stream holds nothing (Section 8.1.2.1); a paused one is enqueued for -
-            // holding events IS the outbox waiting, and same-principal order is enqueue order.
-            if (stream.Status == StreamStatuses.Disabled)
-            {
-                continue;
-            }
-
-            if (stream.Configuration.EventsDelivered is not { } delivered
-                || !delivered.Contains(descriptor.EventType, StringComparer.Ordinal))
-            {
-                continue;
-            }
-
-            if (!CoversSubject(stream, descriptor.Subject))
-            {
-                continue;
-            }
-
-            // The sharing policy runs last, so it is consulted only about deliveries that would
-            // otherwise happen - its cost and its logs both scale with reality.
-            if (sharingPolicy is not null
-                && !await sharingPolicy.IsSharingPermittedAsync(stream, descriptor, cancellationToken))
-            {
-                continue;
-            }
-
-            // One stream's failure is one stream's. Letting it out of the loop would drop the
-            // fan-out to every stream after it AND lose the count with the exception, so a caller
-            // would learn neither who received the event nor that anybody had.
+            // One stream's failure is one stream's, sharing policy included. Letting it out of the loop
+            // would drop the fan-out to every stream after it AND lose the count with the exception, so
+            // a caller would learn neither who received the event nor that anybody had.
             try
             {
-                await MintAndEnqueueAsync(stream, descriptor, asStatusAnnouncement: false, cancellationToken);
-                reached++;
+                if (await DispatchIfMatchingAsync(stream, descriptor, cancellationToken))
+                {
+                    reached++;
+                }
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
@@ -112,6 +88,44 @@ public sealed partial class EventDispatcher(
         }
 
         return reached;
+    }
+
+    /// <summary>
+    /// Puts the event into the stream's outbox if the stream takes it, and says whether it did.
+    /// </summary>
+    private async Task<bool> DispatchIfMatchingAsync(
+        StreamState stream,
+        SecurityEventDescriptor descriptor,
+        CancellationToken cancellationToken)
+    {
+        // A disabled stream holds nothing (Section 8.1.2.1); a paused one is enqueued for -
+        // holding events IS the outbox waiting, and same-principal order is enqueue order.
+        if (stream.Status == StreamStatuses.Disabled)
+        {
+            return false;
+        }
+
+        if (stream.Configuration.EventsDelivered is not { } delivered
+            || !delivered.Contains(descriptor.EventType, StringComparer.Ordinal))
+        {
+            return false;
+        }
+
+        if (!CoversSubject(stream, descriptor.Subject))
+        {
+            return false;
+        }
+
+        // The sharing policy runs last, so it is consulted only about deliveries that would
+        // otherwise happen - its cost and its logs both scale with reality.
+        if (sharingPolicy is not null
+            && !await sharingPolicy.IsSharingPermittedAsync(stream, descriptor, cancellationToken))
+        {
+            return false;
+        }
+
+        await MintAndEnqueueAsync(stream, descriptor, asStatusAnnouncement: false, cancellationToken);
+        return true;
     }
 
     /// <summary>
