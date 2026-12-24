@@ -31,16 +31,52 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// one that polls before its notification arrives waits, and is woken from here.</param>
 /// <param name="fingerprints">Names a CIBA request id in a record by its fingerprint. Without it the fingerprints of
 /// this component match only one another.</param>
+/// <param name="clock">Tells whether a request's expiry has come, the system clock when not given.</param>
 public partial class PingModeCompletionHandler(
     ILogger<PingModeCompletionHandler> logger,
     IBackChannelRequestStorage storage,
     ISubjectTypeConverter subjectTypeConverter,
     INotificationDeliveryService notificationService,
     IBackChannelLongPollingService? statusNotifier = null,
-    CredentialFingerprints? fingerprints = null)
-    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier, fingerprints)
+    CredentialFingerprints? fingerprints = null,
+    TimeProvider? clock = null)
+    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier, fingerprints, clock)
 {
     private readonly ILogger<AuthenticationCompletionHandler> _logger = logger;
+
+    /// <summary>
+    /// Denies the request and tells the client to come and read it, as for an approval.
+    /// </summary>
+    /// <remarks>
+    /// CIBA Core 1.0 section 10.2: the provider sends the ping "after a successful or failed end-user
+    /// authentication". A ping client polls only when told to, so a denial it is not told about is read only
+    /// when the request would have expired anyway. Nothing is sent where the client registered nowhere to
+    /// send it; the denial is still there for a poll.
+    /// </remarks>
+    /// <param name="authenticationRequestId">The request refused.</param>
+    /// <param name="request">The request as it is written back, carrying where the client is notified.</param>
+    /// <param name="expiresIn">How long the denied request stays readable.</param>
+    protected override async Task RefuseAsync(
+        string authenticationRequestId,
+        BackChannelAuthenticationRequest request,
+        TimeSpan expiresIn)
+    {
+        await DenyRequestAsync(authenticationRequestId, request, expiresIn);
+
+        if (ValidateNotificationConfiguration(
+                request.ClientNotificationEndpoint,
+                request.ClientNotificationToken,
+                BackchannelTokenDeliveryModes.Ping,
+                request.AuthorizedGrant.Context.ClientId,
+                authenticationRequestId))
+        {
+            await notificationService.SendAsync(
+                request.ClientNotificationEndpoint,
+                request.ClientNotificationToken,
+                new BackChannelPingNotificationRequest { AuthenticationRequestId = authenticationRequestId },
+                BackchannelTokenDeliveryModes.Ping);
+        }
+    }
 
     /// <summary>
     /// Handles ping mode delivery by storing the authenticated request and sending a notification to the client.

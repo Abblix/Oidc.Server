@@ -29,13 +29,15 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// notification nobody waits for is a no-op.</param>
 /// <param name="fingerprints">Names a CIBA request id in a record by its fingerprint. Without it the fingerprints of
 /// this component match only one another.</param>
+/// <param name="clock">Tells whether a request's expiry has come, the system clock when not given.</param>
 public partial class PollModeCompletionHandler(
     ILogger<PollModeCompletionHandler> logger,
     IBackChannelRequestStorage storage,
     ISubjectTypeConverter subjectTypeConverter,
     IBackChannelLongPollingService? statusNotifier,
-    CredentialFingerprints? fingerprints = null)
-    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier, fingerprints)
+    CredentialFingerprints? fingerprints = null,
+    TimeProvider? clock = null)
+    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier, fingerprints, clock)
 {
     /// <summary>
     /// Handles poll mode token delivery by storing the authenticated request in storage.

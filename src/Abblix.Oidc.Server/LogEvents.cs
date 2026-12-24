@@ -536,6 +536,7 @@ internal static class LogEvents
             public const int NotPendingOnCompletion = Base + 4;
             public const int AuthenticationLevelNotTheOneRequired = Base + 5;
             public const int GrantNamesAnotherClient = Base + 6;
+            public const int ExpiredBeforeAnswered = Base + 7;
         }
 
         /// <summary>
@@ -585,7 +586,10 @@ internal static class LogEvents
             public const int TokenGenerationFailed = Base + 3;
             public const int PushDeliveryFailed = Base + 4;
             public const int GrantedAuthorizationDetailsRefused = Base + 5;
+            public const int GrantedAuthorizationDetailsFaulted = Base + 6;
+            public const int TokenIssuanceFaulted = Base + 7;
             public const int GrantRevoked = Base + 8;
+            public const int RevocationCheckFaulted = Base + 9;
             public const int EndpointNotTheOneRequested = 7120;
         }
 

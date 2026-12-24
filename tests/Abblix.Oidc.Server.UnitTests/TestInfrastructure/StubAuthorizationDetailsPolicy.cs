@@ -45,7 +45,11 @@ internal sealed class StubAuthorizationDetailsPolicy : IAuthorizationDetailsPoli
     public static StubAuthorizationDetailsPolicy Capping(string member, string value) =>
         new() { _cap = (member, value) };
 
+    // Throws from the granted-phase question, as a validator does on an entry no end user could have produced
+    public static StubAuthorizationDetailsPolicy Throwing(string reason) => new() { _fault = reason };
+
     private string? _refusal;
+    private string? _fault;
     private (string Member, string Value)? _cap;
 
     /// <summary>What the last call was handed, so a test can see whether it was the live array.</summary>
@@ -81,6 +85,9 @@ internal sealed class StubAuthorizationDetailsPolicy : IAuthorizationDetailsPoli
         CancellationToken token)
     {
         GrantedCalls++;
+        if (_fault is not null)
+            throw new InvalidOperationException(_fault);
+
         return ApplyAsync(granted, client, token);
     }
 }

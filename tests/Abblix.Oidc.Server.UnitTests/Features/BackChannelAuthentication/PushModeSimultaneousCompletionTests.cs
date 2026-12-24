@@ -19,8 +19,8 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens;
-using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
+using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Abblix.Utils;
 using Microsoft.Extensions.Caching.Distributed;
@@ -29,6 +29,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
+using BackChannelAuthenticationRequest = Abblix.Oidc.Server.Features.BackChannelAuthentication.BackChannelAuthenticationRequest;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.BackChannelAuthentication;
 
@@ -69,22 +70,50 @@ public class PushModeSimultaneousCompletionTests
     }
 
     /// <summary>
-    /// A fault in a check leaves the request to be answered again, because nothing has been taken or minted yet.
+    /// A refusal arriving while a completion is under way sends no error beside the tokens.
     /// </summary>
     [Fact]
-    public async Task AFaultInACheck_LeavesTheRequestToBeAnswered()
+    public async Task ARefusalMeetingACompletion_SendsNoErrorBesideTheTokens()
     {
         await Requests.StoreAsync(NewRequest(), Lifetime);
         MintAndDeliver(delivered: true);
 
-        var failing = new Mock<IRevocationCutoffChecker>();
-        failing.Setup(c => c.IsSessionRefusedAsync(It.IsAny<AuthSession>())).ThrowsAsync(new TimeoutException());
+        _cache.OnRead(1, () => CompleteAsync());
 
-        await Assert.ThrowsAsync<TimeoutException>(() => CompleteAsync(failing.Object));
-        _tokens.VerifyNoOtherCalls();
+        var refusal = await Record.ExceptionAsync(() => CompleteAsync(grantedTo: "another-client"));
 
-        await CompleteAsync();
         VerifyDeliveredOnce();
+        Assert.IsType<InvalidOperationException>(refusal);
+    }
+
+    /// <summary>
+    /// A handler that puts a refused request away without looking whether it was still there sends no error either.
+    /// </summary>
+    [Fact]
+    public async Task ARefusalMeetingACompletion_ThroughAHandlerRemovingTheRequestItself_SendsNoErrorBesideTheTokens()
+    {
+        await Requests.StoreAsync(NewRequest(), Lifetime);
+        MintAndDeliver(delivered: true);
+
+        _cache.OnRead(1, () => CompleteAsync());
+
+        var refusal = await Record.ExceptionAsync(() => CompleteAsync(new RemovingHandler(this), "another-client"));
+
+        VerifyDeliveredOnce();
+        Assert.IsType<InvalidOperationException>(refusal);
+    }
+
+    private sealed class RemovingHandler(PushModeSimultaneousCompletionTests tests) : PushModeCompletionHandler(
+        NullLogger<PushModeCompletionHandler>.Instance,
+        tests.Requests,
+        new Mock<ISubjectTypeConverter>(MockBehavior.Strict).Object,
+        tests._notifications.Object,
+        tests._tokens.Object,
+        StubAuthorizationDetailsPolicy.Accepting)
+    {
+        protected override Task RefuseAsync(
+            string authenticationRequestId, BackChannelAuthenticationRequest request, TimeSpan expiresIn)
+            => TakeRequestAsync(authenticationRequestId);
     }
 
     private void MintAndDeliver(bool delivered)
@@ -112,9 +141,10 @@ public class PushModeSimultaneousCompletionTests
             s => s.SendAsync(
                 It.IsAny<Uri>(),
                 It.IsAny<string>(),
-                It.IsAny<IBackChannelNotificationRequest>(),
+                It.IsAny<BackChannelPushNotificationRequest>(),
                 BackchannelTokenDeliveryModes.Push),
             Times.Once);
+        _notifications.VerifyNoOtherCalls();
     }
 
     private BackChannelRequestStorage Requests => new(
@@ -122,10 +152,10 @@ public class PushModeSimultaneousCompletionTests
         Mock.Of<IAuthenticationRequestIdGenerator>(generator => generator.GenerateAuthenticationRequestId() == AuthReqId),
         new EntityStorageKeyFactory());
 
-    private static BackChannelAuthenticationRequest NewRequest() => new(
+    private static BackChannelAuthenticationRequest NewRequest(string grantedTo = ClientId) => new(
         new AuthorizedGrant(
             new AuthSession("end-user", "session", DateTimeOffset.UtcNow, "backchannel"),
-            new AuthorizationContext(ClientId, [Scopes.OpenId], null)),
+            new AuthorizationContext(grantedTo, [Scopes.OpenId], null)),
         DateTimeOffset.UtcNow + Lifetime)
     {
         Status = BackChannelAuthenticationStatus.Pending,
@@ -133,17 +163,21 @@ public class PushModeSimultaneousCompletionTests
         ClientNotificationToken = "notification-token",
     };
 
-    private Task CompleteAsync(IRevocationCutoffChecker? cutoffs = null)
-        => new PushModeCompletionHandler(
-            NullLogger<PushModeCompletionHandler>.Instance,
-            Requests,
-            new Mock<ISubjectTypeConverter>(MockBehavior.Strict).Object,
-            _notifications.Object,
-            _tokens.Object,
-            StubAuthorizationDetailsPolicy.Accepting,
-            cutoffChecker: cutoffs).CompleteAuthenticationAsync(
+    private Task CompleteAsync(string grantedTo = ClientId)
+        => CompleteAsync(
+            new PushModeCompletionHandler(
+                NullLogger<PushModeCompletionHandler>.Instance,
+                Requests,
+                new Mock<ISubjectTypeConverter>(MockBehavior.Strict).Object,
+                _notifications.Object,
+                _tokens.Object,
+                StubAuthorizationDetailsPolicy.Accepting),
+            grantedTo);
+
+    private static Task CompleteAsync(PushModeCompletionHandler handler, string grantedTo)
+        => handler.CompleteAuthenticationAsync(
             AuthReqId,
-            NewRequest(),
+            NewRequest(grantedTo),
             new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push },
             Lifetime);
 }

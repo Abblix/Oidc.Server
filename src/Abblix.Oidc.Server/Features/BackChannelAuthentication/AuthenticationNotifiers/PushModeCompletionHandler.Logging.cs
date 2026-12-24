@@ -34,18 +34,17 @@ partial class PushModeCompletionHandler
         EventId = LogEvents.Device.PushModeCompletionHandler.PushDeliveryFailed,
         Level = LogLevel.Warning,
         Message = "CIBA push delivery failed for auth_req_id: {AuthReqId}. The tokens were minted and " +
-                  "are gone - nothing retries them. The request was taken before they were minted, so it " +
-                  "cannot be completed again: recovering means asking the end user.")]
+                  "are gone - nothing retries them, and the request was taken before minting, so nothing " +
+                  "is left to complete again: recovering means asking the end user.")]
     private partial void LogPushDeliveryFailed(Fingerprint AuthReqId);
 
     /// <summary>
     /// The validator's own words, which the client never sees.
     /// </summary>
     /// <remarks>
-    /// A refusal here names a HOST-side defect: the end user approved something the deployment will not
-    /// issue, so whoever has to fix it is an operator rather than the client. The client is told nothing
-    /// at all, because a push outcome travels through a notification endpoint this server sends no error
-    /// payload to - which is why this record is the only account of the refusal anybody gets.
+    /// The grant holds an entry the deployment will not issue, and whoever has to act on it is an operator rather than the client. The client is sent access_denied with a fixed
+    /// description, never these words - which is why this record is the only account of the reason anybody
+    /// gets.
     /// </remarks>
     [LoggerMessage(
         EventId = LogEvents.Device.PushModeCompletionHandler.GrantedAuthorizationDetailsRefused,
@@ -55,13 +54,13 @@ partial class PushModeCompletionHandler
     private partial void LogGrantedAuthorizationDetailsRefused(
         Fingerprint AuthReqId, string ClientId, string Reason);
 
-    // Warning: the client's profile was raised while the request was pending, and the client has to move to the
-    // poll or ping mode.
+    // Warning: the host raised the deployment's or the client's profile while the request was pending, and the client
+    // has to move to the poll or ping mode
     [LoggerMessage(
         EventId = LogEvents.Device.PushModeCompletionHandler.DeliveryRefusedByProfile,
         Level = LogLevel.Warning,
         Message = "The security profile of client {ClientId} does not admit the push mode, so the request " +
-                  "auth_req_id {AuthReqId} was removed and no tokens were issued")]
+                  "auth_req_id {AuthReqId} was answered with transaction_failed and no tokens were issued")]
     private partial void LogDeliveryRefusedByProfile(Fingerprint AuthReqId, string ClientId);
 
     // Warning: the client was registered again with another notification endpoint while the request was pending.
@@ -69,14 +68,44 @@ partial class PushModeCompletionHandler
         EventId = LogEvents.Device.PushModeCompletionHandler.EndpointNotTheOneRequested,
         Level = LogLevel.Warning,
         Message = "Client {ClientId} no longer holds the notification endpoint auth_req_id {AuthReqId} was taken for, " +
-                  "so the request was removed and no tokens were issued")]
+                  "so the request was answered with transaction_failed and no tokens were issued")]
     private partial void LogEndpointNotTheOneRequested(Fingerprint AuthReqId, string ClientId);
 
-    // Information: a revoked grant refused is the control working.
+    // Information: a revoked grant refused is the control working. The request is named, since the revocation
+    // checker's own line names the session or the client and not the request a client complains about.
     [LoggerMessage(
         EventId = LogEvents.Device.PushModeCompletionHandler.GrantRevoked,
         Level = LogLevel.Information,
-        Message = "A revocation refused the grant completing auth_req_id {AuthReqId} of client {ClientId}, so " +
-                  "no tokens were issued and the request was removed")]
+        Message = "A revocation refused the grant completing auth_req_id {AuthReqId} of client {ClientId}, so the " +
+                  "client was sent access_denied and no tokens were issued")]
     private partial void LogGrantRevoked(Fingerprint AuthReqId, string ClientId);
+
+    /// <summary>
+    /// The check of the granted authorization_details failed with an exception, a fault in the host's code,
+    /// and the client was told the transaction failed.
+    /// </summary>
+    [LoggerMessage(
+        EventId = LogEvents.Device.PushModeCompletionHandler.GrantedAuthorizationDetailsFaulted,
+        Level = LogLevel.Error,
+        Message = "Checking the authorization_details completing auth_req_id {AuthReqId} failed, so the " +
+                  "client was told the transaction failed. ClientId: {ClientId}")]
+    private partial void LogGrantedAuthorizationDetailsFaulted(
+        Exception exception, Fingerprint AuthReqId, string ClientId);
+
+    /// <summary>
+    /// Issuing the tokens of a taken push request threw, and the client was told the transaction failed.
+    /// </summary>
+    [LoggerMessage(
+        EventId = LogEvents.Device.PushModeCompletionHandler.TokenIssuanceFaulted,
+        Level = LogLevel.Error,
+        Message = "Issuing the tokens of auth_req_id {AuthReqId} failed, so the client was told the transaction " +
+                  "failed. ClientId: {ClientId}")]
+    private partial void LogTokenIssuanceFaulted(Exception exception, Fingerprint AuthReqId, string ClientId);
+
+    [LoggerMessage(
+        EventId = LogEvents.Device.PushModeCompletionHandler.RevocationCheckFaulted,
+        Level = LogLevel.Error,
+        Message = "Checking whether a revocation refuses the grant completing auth_req_id {AuthReqId} failed, so the " +
+                  "client {ClientId} was told the transaction failed")]
+    private partial void LogRevocationCheckFaulted(Exception exception, Fingerprint AuthReqId, string ClientId);
 }

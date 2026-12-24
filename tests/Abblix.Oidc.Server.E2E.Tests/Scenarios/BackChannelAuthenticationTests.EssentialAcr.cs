@@ -115,8 +115,12 @@ public partial class BackChannelAuthenticationTests
 
         await AnswerAsync(host, authRequestId, answer, SessionAt(level));
 
-        Assert.Equal(delivered ? 1 : 0, deliveries.Received.Count);
-        Assert.All(deliveries.Received, delivery => Assert.Equal(NotificationToken, delivery.BearerToken));
+        var delivery = Assert.Single(deliveries.Received);
+        Assert.Equal(NotificationToken, delivery.BearerToken);
+        if (delivered)
+            Assert.NotNull(delivery.Payload[ResponseParameters.AccessToken]);
+        else
+            AssertRefused(delivery.Payload, authRequestId);
         Assert.Null(await StoredAsync(host, authRequestId));
     }
 
