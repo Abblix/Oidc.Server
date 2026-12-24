@@ -56,7 +56,7 @@ public class RefreshTokenSubjectTokenResolverTests
     {
         var jwt = NewRefreshJwt();
         _jwtValidator
-            .Setup(v => v.ValidateAsync(TokenWire, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(jwt);
 
         var grant = new AuthorizedGrant(
@@ -91,7 +91,7 @@ public class RefreshTokenSubjectTokenResolverTests
     {
         var jwt = NewRefreshJwt();
         _jwtValidator
-            .Setup(v => v.ValidateAsync(TokenWire, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(jwt);
         _refreshTokenService
             .Setup(s => s.AuthorizeByRefreshTokenAsync(jwt, It.IsAny<ClientInfo>()))
@@ -112,7 +112,7 @@ public class RefreshTokenSubjectTokenResolverTests
     {
         var jwt = NewRefreshJwt();
         _jwtValidator
-            .Setup(v => v.ValidateAsync(TokenWire, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(jwt);
 
         const string adWire = """[{"type":"payment_initiation"}]""";
@@ -136,7 +136,7 @@ public class RefreshTokenSubjectTokenResolverTests
     public async Task JwtValidationFailure_Rejected()
     {
         _jwtValidator
-            .Setup(v => v.ValidateAsync(TokenWire, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(new JwtValidationError(JwtError.InvalidToken, "expired"));
 
         var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
@@ -152,7 +152,7 @@ public class RefreshTokenSubjectTokenResolverTests
         var jwt = NewRefreshJwt();
         jwt.Header.Type = JsonWebTokenTypes.AccessToken;  // mismatch -- this is supposed to be rt+jwt
         _jwtValidator
-            .Setup(v => v.ValidateAsync(TokenWire, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(jwt);
 
         var result = await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
@@ -167,7 +167,7 @@ public class RefreshTokenSubjectTokenResolverTests
     {
         var jwt = NewRefreshJwt();
         _jwtValidator
-            .Setup(v => v.ValidateAsync(TokenWire, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(TokenWire, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(jwt);
 
         _refreshTokenService

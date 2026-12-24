@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Features.RandomGenerators;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement;
 
@@ -23,13 +24,6 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement;
 /// Handles the registration of new clients by generating the necessary credentials and adding client information to
 /// the system. Ensures the secure and compliant registration of clients as per OAuth 2.0 and OpenID Connect standards.
 /// </summary>
-/// <param name="credentialFactory">Creates the client identifier and the client secret.</param>
-/// <param name="clientInfoManager">Stores the registered client.</param>
-/// <param name="clock">Stamps the moment of the registration.</param>
-/// <param name="tokenIdGenerator">Generates the identifier of the registration access token.</param>
-/// <param name="registrationAccessTokenService">Issues the registration access token.</param>
-/// <param name="registrationAccessTokenStore">Binds the registration access token to the client.</param>
-/// <param name="newClientOptions">What the host sets on every new client.</param>
 [method: ActivatorUtilitiesConstructor]
 public class RegisterClientRequestProcessor(
     IClientCredentialFactory credentialFactory,
@@ -38,17 +32,11 @@ public class RegisterClientRequestProcessor(
     ITokenIdGenerator tokenIdGenerator,
     IRegistrationAccessTokenService registrationAccessTokenService,
     IRegistrationAccessTokenStore registrationAccessTokenStore,
-    NewClientOptions? newClientOptions) : IRegisterClientRequestProcessor
+    IOptionsMonitor<OidcOptions>? options) : IRegisterClientRequestProcessor
 {
     /// <summary>
-    /// Creates a processor that gives a new client no settings of the host beyond the registered metadata.
+    /// Creates a processor giving new clients the settings a server gives them by default.
     /// </summary>
-    /// <param name="credentialFactory">Creates the client identifier and the client secret.</param>
-    /// <param name="clientInfoManager">Stores the registered client.</param>
-    /// <param name="clock">Stamps the moment of the registration.</param>
-    /// <param name="tokenIdGenerator">Generates the identifier of the registration access token.</param>
-    /// <param name="registrationAccessTokenService">Issues the registration access token.</param>
-    /// <param name="registrationAccessTokenStore">Binds the registration access token to the client.</param>
     public RegisterClientRequestProcessor(
         IClientCredentialFactory credentialFactory,
         IClientInfoManager clientInfoManager,
@@ -57,13 +45,8 @@ public class RegisterClientRequestProcessor(
         IRegistrationAccessTokenService registrationAccessTokenService,
         IRegistrationAccessTokenStore registrationAccessTokenStore)
         : this(
-            credentialFactory,
-            clientInfoManager,
-            clock,
-            tokenIdGenerator,
-            registrationAccessTokenService,
-            registrationAccessTokenStore,
-            newClientOptions: null)
+            credentialFactory, clientInfoManager, clock, tokenIdGenerator, registrationAccessTokenService,
+            registrationAccessTokenStore, options: null)
     {
     }
 
@@ -88,6 +71,9 @@ public class RegisterClientRequestProcessor(
         var issuedAt = clock.GetUtcNow();
         var credentials = credentialFactory.Create(model.TokenEndpointAuthMethod, model.ClientId);
         var clientInfo = ToClientInfo(model, credentials, request.SectorIdentifier);
+        var newClientOptions = options?.CurrentValue.NewClientOptions ?? new NewClientOptions();
+        clientInfo.OfflineAccessAllowed = model.StatedOfflineAccessAllowed ?? newClientOptions.OfflineAccessAllowed;
+        clientInfo.ClientAssertionAudiences = newClientOptions.ClientAssertionAudiences;
 
         await clientInfoManager.AddClientAsync(clientInfo);
 
@@ -123,7 +109,7 @@ public class RegisterClientRequestProcessor(
             ClientName = clientInfo.ClientName,
             LogoUri = clientInfo.LogoUri,
             SubjectType = clientInfo.SubjectType,
-            SectorIdentifierUri = Uri.TryCreate(clientInfo.SectorIdentifier, UriKind.Absolute, out var sectorUri) ? sectorUri : null,
+            SectorIdentifierUri = clientInfo.SectorIdentifierUri,
             JwksUri = clientInfo.JwksUri,
             UserInfoEncryptedResponseAlg = clientInfo.UserInfoEncryptedResponseAlgorithm,
             UserInfoEncryptedResponseEnc = clientInfo.UserInfoEncryptedResponseEncryption,
@@ -147,6 +133,7 @@ public class RegisterClientRequestProcessor(
             TlsClientAuthSanIp = clientInfo.TlsClientAuth?.SanIps,
             TlsClientAuthSanEmail = clientInfo.TlsClientAuth?.SanEmails,
             DpopBoundAccessTokens = clientInfo.RequireDPoP,
+            OfflineAccessAllowed = clientInfo.OfflineAccessAllowed,
             RequirePushedAuthorizationRequests = clientInfo.RequirePushedAuthorizationRequests,
             RequireSignedRequestObject = clientInfo.RequireSignedRequestObject,
             TlsClientCertificateBoundAccessTokens = clientInfo.TlsClientCertificateBoundAccessTokens,
@@ -161,7 +148,7 @@ public class RegisterClientRequestProcessor(
     /// <summary>
     /// Converts the registration request and credentials into a ClientInfo entity for storage.
     /// </summary>
-    private ClientInfo ToClientInfo(
+    private static ClientInfo ToClientInfo(
         ClientRegistrationRequest model,
         ClientCredentials credentials,
         string? sectorIdentifier)
@@ -179,7 +166,6 @@ public class RegisterClientRequestProcessor(
             Jwks = model.Jwks,
             JwksUri = model.JwksUri,
             PkceRequired = model.PkceRequired,
-            OfflineAccessAllowed = model.OfflineAccessAllowed,
             // RFC 9449 §5.2: dpop_bound_access_tokens - when omitted, defaults to false.
             RequireDPoP = model.DpopBoundAccessTokens ?? false,
             // RFC 9126 §6 / RFC 9101 §10.5 / RFC 8705 §3.4: per-client FAPI-grade enforcement
@@ -199,6 +185,7 @@ public class RegisterClientRequestProcessor(
             InitiateLoginUri = model.InitiateLoginUri,
             SubjectType = model.SubjectType,
             SectorIdentifier = sectorIdentifier,
+            SectorIdentifierUri = model.SectorIdentifierUri,
             PostLogoutRedirectUris = model.PostLogoutRedirectUris,
             BackChannelTokenDeliveryMode = model.BackChannelTokenDeliveryMode,
             BackChannelClientNotificationEndpoint = model.BackChannelClientNotificationEndpoint,
@@ -226,7 +213,6 @@ public class RegisterClientRequestProcessor(
             RequestObjectEncryptionAlgorithm = model.RequestObjectEncryptionAlg,
             RequestObjectEncryptionMethod = model.RequestObjectEncryptionEnc,
             TokenEndpointAuthSigningAlgorithm = model.TokenEndpointAuthSigningAlg,
-            ClientAssertionAudiences = newClientOptions?.ClientAssertionAudiences,
         };
 
         // Map tls_client_auth metadata if selected

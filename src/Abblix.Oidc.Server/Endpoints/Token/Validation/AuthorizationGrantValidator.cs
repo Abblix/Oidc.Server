@@ -9,6 +9,7 @@
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Grants;
+using Abblix.Oidc.Server.Features.ClientInformation;
 
 namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 
@@ -44,6 +45,16 @@ public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler
             return new OidcError(
                 ErrorCodes.UnauthorizedClient,
                 "The grant type is not allowed for this client");
+        }
+
+        // RFC 6749 section 4.4.2: a client authenticating with none is refused, since one from the host's own store
+        // never passed the registration checks.
+        if (ConfidentialGrantTypes.RefusedTo(context.ClientInfo.TokenEndpointAuthMethod, [context.Request.GrantType])
+            is { Length: > 0 })
+        {
+            return new OidcError(
+                ErrorCodes.UnauthorizedClient,
+                "The grant type is only for a client that authenticates itself");
         }
 
         var result = await grantHandler.AuthorizeAsync(context.Request, context.ClientInfo, cancellationToken);

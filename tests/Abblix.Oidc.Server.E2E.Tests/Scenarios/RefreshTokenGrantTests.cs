@@ -189,7 +189,7 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         var failure = new OneTimeFailure();
         await using var host = CreateHost(failure: failure);
         var (client, discovery) = await EndpointsAsync(host);
-        var refreshToken = RefreshTokenOf(await PasswordTokensAsync(client, discovery, clientId, OfflineScope));
+        var refreshToken = RefreshTokenOf(await TokensAsync(client, discovery, clientId));
 
         failure.Arm(failing);
         await AssertFailsAsync(() => RefreshAsync(client, discovery, refreshToken, clientId));
@@ -265,7 +265,7 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
     {
         await using var host = CreateHost();
         var (client, discovery) = await EndpointsAsync(host);
-        var refreshToken = RefreshTokenOf(await PasswordTokensAsync(client, discovery, clientId, OfflineScope));
+        var refreshToken = RefreshTokenOf(await TokensAsync(client, discovery, clientId));
 
         var renewed = await ReadTokensAsync(await RefreshAsync(client, discovery, refreshToken, clientId, scope));
         Assert.Equal(scope ?? OfflineScope, renewed[TokenRequest.Parameters.Scope]!.GetValue<string>());
@@ -305,8 +305,7 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
     {
         await using var host = CreateHost();
         var (client, discovery) = await EndpointsAsync(host);
-        var refreshToken = RefreshTokenOf(
-            await PasswordTokensAsync(client, discovery, PublicReusingClientId, OfflineScope));
+        var refreshToken = RefreshTokenOf(await PublicClientTokensAsync(client, discovery));
 
         await AssertRefusedAsync(
             ErrorCodes.InvalidRequest,
@@ -317,12 +316,12 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
     /// Obtains an authorization code and returns its redemption.
     /// </summary>
     private static async Task<Func<Task<HttpResponseMessage>>> ObtainCodeAsync(
-        HttpClient client, DiscoveryDocument discovery)
+        HttpClient client, DiscoveryDocument discovery, string clientId = ClientId)
     {
         var (verifier, challenge) = GeneratePkcePair();
         var code = await AuthorizeAndExtractCodeAsync(client, discovery, new()
         {
-            [AuthorizationRequest.Parameters.ClientId] = ClientId,
+            [AuthorizationRequest.Parameters.ClientId] = clientId,
             [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
             [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
             [AuthorizationRequest.Parameters.Scope] = OfflineScope,
@@ -331,6 +330,7 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
         });
         return () => PostTokenAsync(client, discovery, GrantTypes.AuthorizationCode, new()
         {
+            [ClientRequest.Parameters.ClientId] = clientId,
             [TokenRequest.Parameters.Code] = code,
             [TokenRequest.Parameters.CodeVerifier] = verifier,
             [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
@@ -352,6 +352,18 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
             // Raised by OneTimeFailure
         }
     }
+
+    // A public client does not use the password grant
+    private static async Task<JsonObject> PublicClientTokensAsync(HttpClient client, DiscoveryDocument discovery)
+    {
+        var redeemAsync = await ObtainCodeAsync(client, discovery, PublicReusingClientId);
+        return await ReadTokensAsync(await redeemAsync());
+    }
+
+    private static Task<JsonObject> TokensAsync(HttpClient client, DiscoveryDocument discovery, string clientId)
+        => clientId == PublicReusingClientId
+            ? PublicClientTokensAsync(client, discovery)
+            : PasswordTokensAsync(client, discovery, clientId, OfflineScope);
 
     private static async Task<JsonObject> PasswordTokensAsync(
         HttpClient client, DiscoveryDocument discovery, string clientId, string scope)
@@ -477,6 +489,8 @@ public class RefreshTokenGrantTests(TestFactory factory) : TestBase(factory)
                 {
                     ClientSecrets = [],
                     TokenEndpointAuthMethod = ClientAuthenticationMethods.None,
+                    AllowedGrantTypes =
+                        [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken, GrantTypes.TokenExchange],
                     RefreshToken = new RefreshTokenOptions { AllowReuse = true },
                 },
             ]);

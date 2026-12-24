@@ -14,6 +14,7 @@ using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Model;
+using Abblix.Utils;
 using Moq;
 using Xunit;
 
@@ -25,6 +26,47 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 public class UpdateClientRequestValidatorTests
 {
     private const string ClientId = "client";
+    private const string StoredSector = "client.example.com";
+
+    [Theory]
+    [InlineData("other.example.com")]
+    [InlineData(null)]
+    public async Task AnUpdateDerivingAnotherSector_IsRefused(string? derivedSector)
+    {
+        var result = await UpdatePairwiseAsync(derivedSector);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidClientMetadata, error.Error);
+    }
+
+    [Fact]
+    public async Task AnUpdateKeepingTheSector_IsAccepted()
+    {
+        var result = await UpdatePairwiseAsync(StoredSector);
+
+        Assert.True(result.TryGetSuccess(out _));
+    }
+
+    private static async Task<Result<ValidUpdateClientRequest, OidcError>> UpdatePairwiseAsync(string? derivedSector)
+    {
+        var stored = new ClientInfo(ClientId) { SubjectType = SubjectTypes.Pairwise, SectorIdentifier = StoredSector };
+
+        var clientValidator = new Mock<IClientRequestValidator>();
+        clientValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<ClientRequest>()))
+            .ReturnsAsync((ClientRequest request) => new ValidClientRequest(request, stored));
+
+        var registrationValidator = new Mock<IRegisterClientRequestValidator>();
+        registrationValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<ClientRegistrationRequest>()))
+            .ReturnsAsync((ClientRegistrationRequest request) =>
+                new ValidClientRegistrationRequest(request, derivedSector) { StoredClient = stored });
+
+        return await new UpdateClientRequestValidator(clientValidator.Object, registrationValidator.Object)
+            .ValidateAsync(new UpdateClientRequest(
+                new ClientRequest { ClientId = ClientId },
+                new ClientRegistrationRequest { ClientId = ClientId, SubjectType = SubjectTypes.Pairwise }));
+    }
 
     /// <summary>
     /// A metadata validator of the host's own that hands no copy back leaves the authenticated client to build from.

@@ -78,6 +78,7 @@ public class RegisterClientResponseFormatter(RegistrationClientUriBuilder uriBui
             TlsClientAuthSanIp = success.TlsClientAuthSanIp,
             TlsClientAuthSanEmail = success.TlsClientAuthSanEmail,
             DpopBoundAccessTokens = success.DpopBoundAccessTokens,
+            OfflineAccessAllowed = success.OfflineAccessAllowed,
             RequirePushedAuthorizationRequests = success.RequirePushedAuthorizationRequests,
             RequireSignedRequestObject = success.RequireSignedRequestObject,
             TlsClientCertificateBoundAccessTokens = success.TlsClientCertificateBoundAccessTokens,

@@ -66,7 +66,8 @@ public class OidcOptionsSecurityProfileValidator : IValidateOptions<OidcOptions>
             [
                 ..SecurityProfileConsistency.FindViolations(
                     client.EffectiveResponseTypes, client.TokenEndpointAuthMethod, requirements),
-                ..SecurityProfileConsistency.FindTokenDeliveryViolations(client, requirements),
+                ..SecurityProfileConsistency.FindTokenDeliveryViolations(
+                    client.BackChannelTokenDeliveryMode, requirements),
             ];
 
             failures.AddRange(violations.Select(violation => $"Client '{client.ClientId}': {violation}."));

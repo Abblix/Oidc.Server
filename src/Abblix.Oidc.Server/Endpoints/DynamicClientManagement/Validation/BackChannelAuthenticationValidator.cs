@@ -12,6 +12,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Utils;
 
 using static Abblix.Oidc.Server.Model.ClientRegistrationRequest;
+using Abblix.Oidc.Server.Features.ClientInformation;
 
 namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 
@@ -69,9 +70,10 @@ public class BackChannelAuthenticationValidator(IJsonWebTokenValidator jwtValida
                     ErrorCodes.InvalidClientMetadata,
                     "The specified token delivery mode is not supported");
 
-            // CIBA Core 1.0 sections 7.1 and 10.1 have the client authenticate at both endpoints of the flow.
-            case { TokenEndpointAuthMethod: ClientAuthenticationMethods.None } request
-                when request.BackChannelTokenDeliveryMode is not null || request.GrantTypes.Contains(GrantTypes.Ciba):
+            // CIBA Core 1.0 sections 7.1 and 10.1 require client authentication, so naming a delivery mode is judged
+            // like asking for the grant.
+            case { BackChannelTokenDeliveryMode: not null }
+                when ConfidentialGrantTypes.Refuses(context.Request.TokenEndpointAuthMethod, GrantTypes.Ciba):
                 return new OidcError(
                     ErrorCodes.InvalidClientMetadata,
                     "A client using backchannel authentication must authenticate to the server");

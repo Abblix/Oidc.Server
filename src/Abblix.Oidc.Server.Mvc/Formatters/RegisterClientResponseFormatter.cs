@@ -103,6 +103,7 @@ public class RegisterClientResponseFormatter(IUriResolver uriResolver) : IRegist
             TlsClientAuthSanEmail = success.TlsClientAuthSanEmail,
             // RFC 9449 §5.2: dpop_bound_access_tokens echo.
             DpopBoundAccessTokens = success.DpopBoundAccessTokens,
+            OfflineAccessAllowed = success.OfflineAccessAllowed,
             // RFC 9126 §6 / RFC 9101 §10.5 / RFC 8705 §3.4: per-client enforcement flags echo.
             RequirePushedAuthorizationRequests = success.RequirePushedAuthorizationRequests,
             RequireSignedRequestObject = success.RequireSignedRequestObject,

@@ -23,10 +23,13 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// <param name="logger">Logger for tracking completion events.</param>
 /// <param name="clientInfoProvider">Provider for retrieving client information.</param>
 /// <param name="serviceProvider">Service provider for resolving mode-specific handlers using keyed services.</param>
+/// <param name="storage">Holds the stored request, whose client decides the route. A router built without it routes by
+/// the client the host's answer names, and the handler then refuses an answer for any other client.</param>
 public partial class AuthenticationCompletionRouter(
     ILogger<AuthenticationCompletionRouter> logger,
     IClientInfoProvider clientInfoProvider,
-    IServiceProvider serviceProvider) : IAuthenticationCompletionHandler
+    IServiceProvider serviceProvider,
+    IBackChannelRequestStorage? storage = null) : IAuthenticationCompletionHandler
 {
     private static readonly string[] AllDeliveryModes =
     [
@@ -55,7 +58,9 @@ public partial class AuthenticationCompletionRouter(
         BackChannelAuthenticationRequest request,
         TimeSpan expiresIn)
     {
-        var clientId = request.AuthorizedGrant.Context.ClientId;
+        // With nothing stored the host's copy is routed, so the handler refuses it with the reason it gives for that
+        var stored = storage is null ? null : await storage.TryGetAsync(authenticationRequestId);
+        var clientId = (stored ?? request).AuthorizedGrant.Context.ClientId;
         var clientInfo = await clientInfoProvider.TryFindClientAsync(clientId);
 
         if (clientInfo == null)
