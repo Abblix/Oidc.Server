@@ -14,7 +14,10 @@ using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
+using Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.RequestFetching;
+using Abblix.Oidc.Server.Endpoints.Configuration.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
@@ -120,10 +123,15 @@ public partial class RequestObjectFetcher(
     /// <summary>
     /// The rule the kind of <paramref name="request"/> has for its validated object: why it refuses it, or null.
     /// </summary>
-    private static string? WhyRefusedByTheRequestKind(object request, JsonWebToken token) => request switch
+    private string? WhyRefusedByTheRequestKind(object request, JsonWebToken token) => request switch
     {
         AuthorizationRequest authorizationRequest
             => AuthorizationRequestObjectRules.WhyRefused(authorizationRequest, token),
+        BackChannelAuthenticationRequest => SignedAuthenticationRequestRules.WhyRefused(
+            token,
+            serviceProvider.GetRequiredService<IIssuerProvider>().GetIssuer(),
+            serviceProvider.GetRequiredService<IJwtAlgorithmsProvider>()
+                .BackChannelAuthenticationRequestSigningAlgValuesSupported),
         _ => null,
     };
 
