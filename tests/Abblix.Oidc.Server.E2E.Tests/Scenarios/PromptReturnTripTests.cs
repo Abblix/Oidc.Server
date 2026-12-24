@@ -57,7 +57,15 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
 
         public bool HasSession { get; set; } = true;
 
-        private AuthSession Session => new("subject", "session", AuthenticatedAt, "local") { SignedInAt = SignedInAt };
+        public string Subject { get; set; } = "subject";
+
+        public string? Level { get; set; }
+
+        private AuthSession Session => new(Subject, "session", AuthenticatedAt, "local")
+        {
+            SignedInAt = SignedInAt,
+            AuthContextClassRef = Level,
+        };
 
         public async IAsyncEnumerable<AuthSession> GetAvailableAuthSessions()
         {
@@ -81,11 +89,19 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
             SignedInAt = AuthenticatedAt;
         }
 
+        // A login page may bring in a session from elsewhere: signed in now, authenticated before.
+        public void SignInWithoutAuthenticating(string subject)
+        {
+            Subject = subject;
+            AuthenticatedAt = TimeProvider.System.GetUtcNow().AddHours(-1);
+            SignedInAt = TimeProvider.System.GetUtcNow();
+        }
+
         // Picking a session signs it in again without authenticating: AuthenticatedAt stays.
         public void PickAgain() => SignedInAt = TimeProvider.System.GetUtcNow();
     }
 
-    private sealed class RecordedConsents : IUserConsentsProvider
+    private sealed class RecordedConsents(TimeProvider clock) : IUserConsentsProvider
     {
         public DateTimeOffset? GivenAt { get; private set; }
 
@@ -98,7 +114,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
                 GivenAt = GivenAt,
             });
 
-        public void Give() => GivenAt = TimeProvider.System.GetUtcNow();
+        public void Give() => GivenAt = clock.GetUtcNow();
 
         // A host records a refusal as an answer that grants nothing.
         public void Refuse()
@@ -118,7 +134,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
     private (HttpClient Client, SignedInEndUser EndUser, RecordedConsents Consents, IDisposable Host) StartWithConsents()
     {
         var endUser = new SignedInEndUser();
-        var consents = new RecordedConsents();
+        var consents = new RecordedConsents(TimeProvider.System);
         var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(endUser));
@@ -185,6 +201,13 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
     private static async Task<long> AuthTimeOfCodeAsync(
         HttpClient client, DiscoveryDocument discovery, Uri location, string verifier)
     {
+        var idToken = DecodeJwtPayload(await IdTokenOfCodeAsync(client, discovery, location, verifier));
+        return idToken[IanaClaimTypes.AuthTime]!.GetValue<long>();
+    }
+
+    private static async Task<string> IdTokenOfCodeAsync(
+        HttpClient client, DiscoveryDocument discovery, Uri location, string verifier)
+    {
         var tokens = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
@@ -194,8 +217,7 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
             [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
-        var idToken = DecodeJwtPayload(tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>());
-        return idToken[IanaClaimTypes.AuthTime]!.GetValue<long>();
+        return tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>();
     }
 
     // Unless told to answer at once, the end user first returns without answering and must reach the same page again.
@@ -259,6 +281,8 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
         ($"{Prompts.Create} {Prompts.Consent}", [RegistrationPath, ConsentPath]),
         ($"{Prompts.Consent} {Prompts.Create}", [RegistrationPath, ConsentPath]),
         ($"{Prompts.Create} {Prompts.SelectAccount}", [RegistrationPath]),
+        ($"{Prompts.Create} {Prompts.Login}", [RegistrationPath]),
+        ($"{Prompts.Create} {Prompts.SelectAccount} {Prompts.Login} {Prompts.Consent}", [RegistrationPath, ConsentPath]),
         ($"{Prompts.Login} {Prompts.Login}", [LoginPath]),
     ];
 
