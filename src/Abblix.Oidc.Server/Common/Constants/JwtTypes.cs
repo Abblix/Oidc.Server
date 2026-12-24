@@ -74,9 +74,9 @@ public static class JwtTypes
 	/// </summary>
 	/// <remarks>
 	/// Not replaceable by <see cref="JsonWebTokenTypes.AccessToken"/>, and the reason is a protection rather
-	/// than a preference. A refresh token carries the resources of its grant in the audience claim, exactly as
-	/// the access token of that grant does, so with a shared type nothing would separate the two and a resource
-	/// server presented with a refresh token would have no ground to refuse it. There is also nowhere standard
+	/// than a preference. Its audience names this server alone, which a resource server checking the audience
+	/// refuses; the type is the ground for refusing one issued by 2.4, whose audience holds the resources of its
+	/// grant as the access token's does, and the second ground for any other. There is also nowhere standard
 	/// to move to: the IANA media types registry holds no entry for a refresh token, which follows from
 	/// RFC 6749 Section 1.5 making it a value "intended for use only with authorization servers".
 	/// </remarks>
