@@ -23,9 +23,37 @@ internal static class PromptPages
         => model.Prompt?.Contains(prompt, StringComparer.Ordinal) is true;
 
     /// <summary>
-    /// The request stamped as sending the end user to the page of <paramref name="prompt"/> at <paramref name="now"/>.
+    /// The request sent to the page of <paramref name="prompts"/>, stamped so that only what the host writes from then
+    /// on answers it.
     /// </summary>
-    public static Model.AuthorizationRequest Stamped(Model.AuthorizationRequest model, string prompt, DateTimeOffset now)
+    /// <remarks>
+    /// Moments are compared to the second, so while the host already holds an answer the stamp would let through, as
+    /// <paramref name="answeredAlready"/> tells, the end user is not sent before the next second begins. A host rounding
+    /// its moments may hold the second after that too, and the wait goes no further.
+    /// </remarks>
+    public static async Task<Model.AuthorizationRequest> SentToAsync(
+        Model.AuthorizationRequest model,
+        TimeProvider clock,
+        Func<Model.AuthorizationRequest, string, bool> answeredAlready,
+        params string[] prompts)
+    {
+        var sentAt = clock.GetUtcNow();
+        var nextSecond = DateTimeOffset.FromUnixTimeSeconds(sentAt.ToUnixTimeSeconds() + 1);
+
+        foreach (var later in new[] { nextSecond, nextSecond.AddSeconds(1) })
+        {
+            if (!Array.Exists(prompts, prompt => answeredAlready(Stamped(model, prompt, sentAt), prompt)))
+                break;
+
+            // A timer drops what is less than a millisecond, and would end before that second begins
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling((later - sentAt).TotalMilliseconds)), clock);
+            sentAt = later;
+        }
+
+        return prompts.Aggregate(model, (sent, prompt) => Stamped(sent, prompt, sentAt));
+    }
+
+    private static Model.AuthorizationRequest Stamped(Model.AuthorizationRequest model, string prompt, DateTimeOffset now)
     {
         var prompted = new Dictionary<string, DateTimeOffset>(model.Prompted ?? new Dictionary<string, DateTimeOffset>())
         {

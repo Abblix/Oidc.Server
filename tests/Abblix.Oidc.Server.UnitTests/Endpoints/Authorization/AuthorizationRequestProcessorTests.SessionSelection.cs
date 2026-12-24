@@ -15,6 +15,7 @@ using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.Consents;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Features.UserAuthentication;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Moq;
 using Xunit;
 
@@ -238,20 +239,47 @@ public partial class AuthorizationRequestProcessorTests
         Assert.IsType<LoginRequired>(result);
     }
 
-    // The stamp lets the returning request tell a session opened for it from one already there.
+    // The end user is sent once no session held passes for one opened on that page, and no later than two seconds on.
     [Theory]
-    [InlineData(Prompts.Login)]
-    [InlineData(Prompts.Create)]
-    public async Task PromptLoginOrCreate_StampsRequestWhenSendingEndUser(string prompt)
+    [InlineData(Prompts.Login, -1, 0)]
+    [InlineData(Prompts.Login, 0, 1)]
+    [InlineData(Prompts.Login, 1, 2)]
+    [InlineData(Prompts.Login, 60, 2)]
+    [InlineData(Prompts.Create, -1, 0)]
+    [InlineData(Prompts.Create, 0, 1)]
+    public async Task PromptLoginOrCreate_StampsRequestWhenSendingEndUser(
+        string prompt, int heldFromNowInSeconds, int sentInSeconds)
     {
-        var request = CreateRequest(prompt: [prompt]);
+        var start = _timeProvider.GetUtcNow();
+        var held = CreateAuthSession(authTime: start.AddSeconds(heldFromNowInSeconds));
         _authSessionService
             .Setup(s => s.GetAvailableAuthSessions())
-            .Returns(new[] { CreateAuthSession() }.ToAsyncEnumerable());
+            .Returns(new[] { held }.ToAsyncEnumerable());
 
-        var result = await _processor.ProcessAsync(SingleIssuer.Tenant, request);
+        var result = await _timeProvider.RunWhileAsync(
+            _processor.ProcessAsync(SingleIssuer.Tenant, CreateRequest(prompt: [prompt])));
 
-        Assert.Equal(_timeProvider.GetUtcNow(), result.Model.Prompted![prompt]);
+        var sentAt = result.Model.Prompted![prompt];
+        Assert.Equal(start.AddSeconds(sentInSeconds), sentAt);
+        Assert.True(sentAt <= _timeProvider.GetUtcNow(), "the end user was sent before the moment stamped");
+    }
+
+    [Fact]
+    public async Task PromptLogin_IsNotSentWithinTheLastMillisecondOfASecondAlreadyAnswered()
+    {
+        _timeProvider.Advance(TimeSpan.FromMicroseconds(600_500));
+        var held = CreateAuthSession(authTime: _timeProvider.GetUtcNow());
+        _authSessionService
+            .Setup(s => s.GetAvailableAuthSessions())
+            .Returns(new[] { held }.ToAsyncEnumerable());
+
+        var sending = _processor.ProcessAsync(SingleIssuer.Tenant, CreateRequest(prompt: [Prompts.Login]));
+        _timeProvider.Advance(TimeSpan.FromMilliseconds(399));
+        Assert.False(sending.IsCompleted);
+
+        _timeProvider.Advance(TimeSpan.FromMilliseconds(1));
+        var result = await sending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.IsType<LoginRequired>(result);
     }
 
     [Theory]

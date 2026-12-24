@@ -116,6 +116,7 @@ public partial class AuthorizationRequestProcessorTests
     public async Task ProcessAsync_PromptConsentGivenOnItsPage_TakesTheHostsConsents()
     {
         var shownAt = _timeProvider.GetUtcNow();
+        _timeProvider.Advance(TimeSpan.FromSeconds(10));
         var request = CreateRequest(prompt: [Prompts.Consent], scope: [Scopes.OpenId, Scopes.Email], promptedAt: shownAt);
         var session = CreateAuthSession();
         var stillPending = new[] { new ScopeDefinition(Scopes.Email) };
