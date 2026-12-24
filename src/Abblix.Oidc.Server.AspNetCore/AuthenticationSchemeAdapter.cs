@@ -237,9 +237,14 @@ public class AuthenticationSchemeAdapter(
 	/// AffectedClientIds stored in properties as it's not needed in cookie events, and so is the moment of this
 	/// sign-in, which replaces <see cref="AuthSession.SignedInAt"/> of the session passed in.
 	/// </summary>
+	/// <remarks>
+	/// A call that adds clients to the session the cookie holds, with the same subject, session identifier and
+	/// authentication time, keeps the moment held there: the server records a client that way, and the end user picked
+	/// nothing.
+	/// </remarks>
 	/// <param name="authSession">The authentication session details to be used for signing in.</param>
 	/// <returns>A task that represents the asynchronous sign-in operation.</returns>
-	public Task SignInAsync(AuthSession authSession)
+	public async Task SignInAsync(AuthSession authSession)
 	{
 		// IdentityProvider becomes the authentication type of the issued identity. An empty value produces an
 		// unauthenticated principal: SignInAsync would appear to succeed, yet AuthenticateAsync would read it back as
@@ -290,13 +295,29 @@ public class AuthenticationSchemeAdapter(
 		var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, authSession.IdentityProvider));
 
 		var properties = new AuthenticationProperties();
-		properties.SetString(
-			SignedInAtProperty,
-			(clock ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds().ToString(InvariantCulture));
+		if (await SignedInAtForAsync(authSession) is { } signedInAt)
+			properties.SetString(SignedInAtProperty, signedInAt.ToUnixTimeSeconds().ToString(InvariantCulture));
 		if (authSession is { AffectedClientIds.Count: > 0 })
 			properties.SetString(nameof(AuthSession.AffectedClientIds), JsonSerializer.Serialize(authSession.AffectedClientIds));
 
-		return HttpContext.SignInAsync(authenticationScheme, principal, properties);
+		await HttpContext.SignInAsync(authenticationScheme, principal, properties);
+	}
+
+	/// <summary>
+	/// The moment to keep with the session: the one held in the cookie when the call only adds clients to that session,
+	/// null when the cookie holds none, and now for any other sign-in.
+	/// </summary>
+	private async Task<DateTimeOffset?> SignedInAtForAsync(AuthSession authSession)
+	{
+		if (authSession is { AffectedClientIds.Count: > 0 } &&
+		    await AuthenticateAsync() is { } held &&
+		    held.SessionId == authSession.SessionId &&
+		    held.Subject == authSession.Subject &&
+		    held.AuthenticationTime.ToUnixTimeSeconds() == authSession.AuthenticationTime.ToUnixTimeSeconds() &&
+		    authSession.AffectedClientIds.ToHashSet().IsProperSupersetOf(held.AffectedClientIds))
+			return held.SignedInAt;
+
+		return (clock ?? TimeProvider.System).GetUtcNow();
 	}
 
 	/// <summary>

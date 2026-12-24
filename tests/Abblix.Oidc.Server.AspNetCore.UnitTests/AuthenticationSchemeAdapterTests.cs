@@ -10,6 +10,7 @@ using System.Security.Claims;
 using System.Text.Json.Nodes;
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Features.UserAuthentication;
+using Abblix.Utils.Collections;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
@@ -77,13 +78,14 @@ public class AuthenticationSchemeAdapterTests
 	}
 
 	/// <summary>Sets up AuthenticateAsync to return the given principal, simulating an arbitrary cookie under the scheme.</summary>
-	private void SetupAuthenticate(ClaimsPrincipal principal, AuthenticationProperties? properties = null)
+	private Mock<IAuthenticationService> SetupAuthenticate(ClaimsPrincipal principal, AuthenticationProperties? properties = null)
 	{
 		var authService = new Mock<IAuthenticationService>();
 		authService
 			.Setup(x => x.AuthenticateAsync(It.IsAny<HttpContext>(), Scheme))
 			.ReturnsAsync(AuthenticateResult.Success(new AuthenticationTicket(principal, properties, Scheme)));
 		_httpContext.RequestServices = new ServiceCollection().AddSingleton(authService.Object).BuildServiceProvider();
+		return authService;
 	}
 
 	private void SetupSignIn()
@@ -219,6 +221,56 @@ public class AuthenticationSchemeAdapterTests
 
 		Assert.Equal(now, result!.SignedInAt);
 		Assert.Null(result.AdditionalClaims);
+	}
+
+	// Recording one more client on the session the cookie holds is the server's own doing, not the end user's.
+	[Theory]
+	[InlineData("user123", "session456", 1_700_000_000, new[] { "a", "b" }, true)]
+	[InlineData("user123", "session456", 1_700_000_000, new[] { "a" }, false)]
+	[InlineData("user123", "session456", 1_700_000_000, new[] { "b", "c" }, false)]
+	[InlineData("user123", "another", 1_700_000_000, new[] { "a", "b" }, false)]
+	[InlineData("another", "session456", 1_700_000_000, new[] { "a", "b" }, false)]
+	[InlineData("user123", "session456", 1_700_000_060, new[] { "a", "b" }, false)]
+	public async Task SignInAsync_KeepsTheMoment_OnlyWhenItRecordsAnotherClient(
+		string subject, string sessionId, long authenticatedAt, string[] clients, bool kept)
+	{
+		var signedInAt = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+		var now = signedInAt.AddMinutes(1);
+		var clock = new Mock<TimeProvider>();
+		clock.SetupSequence(c => c.GetUtcNow()).Returns(signedInAt).Returns(now);
+		var adapter = new AuthenticationSchemeAdapter(_httpContextAccessor.Object, Scheme, clock.Object);
+		await RoundTripAsync(Session() with { AffectedClientIds = new ConcurrentSet<string>(["a"]) }, adapter);
+
+		await adapter.SignInAsync(Session() with
+		{
+			Subject = subject,
+			SessionId = sessionId,
+			AuthenticationTime = DateTimeOffset.FromUnixTimeSeconds(authenticatedAt),
+			AffectedClientIds = new ConcurrentSet<string>(clients),
+		});
+
+		Assert.Equal(kept ? signedInAt : now, (await adapter.AuthenticateAsync())!.SignedInAt);
+	}
+
+	[Fact]
+	public async Task SignInAsync_RecordingAnotherClientOnASessionWithoutAMoment_InventsNone()
+	{
+		var identity = new ClaimsIdentity([
+			new Claim(JwtClaimTypes.Subject, "user123"),
+			new Claim(JwtClaimTypes.SessionId, "session456"),
+			new Claim(JwtClaimTypes.AuthenticationTime, "1700000000")
+		], Scheme);
+		var authentication = SetupAuthenticate(new ClaimsPrincipal(identity));
+		AuthenticationProperties? written = null;
+		authentication
+			.Setup(x => x.SignInAsync(It.IsAny<HttpContext>(), Scheme, It.IsAny<ClaimsPrincipal>(), It.IsAny<AuthenticationProperties>()))
+			.Callback<HttpContext, string, ClaimsPrincipal, AuthenticationProperties>((_, _, _, properties) => written = properties)
+			.Returns(Task.CompletedTask);
+
+		await _adapter.SignInAsync(Session() with { AffectedClientIds = new ConcurrentSet<string>(["a"]) });
+
+		Assert.NotNull(written);
+		Assert.DoesNotContain("abblix_signed_in_at", written.Items.Keys);
 	}
 
 	[Theory]

@@ -10,6 +10,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
@@ -107,14 +108,16 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
         }
     }
 
-    private (HttpClient Client, SignedInEndUser EndUser, IDisposable Host) Start()
+    private (HttpClient Client, SignedInEndUser EndUser, IDisposable Host) Start(
+        Action<IServiceCollection>? configure = null)
     {
-        var (client, endUser, _, host) = StartWithConsents();
+        var (client, endUser, _, host) = StartWithConsents(configure);
         return (client, endUser, host);
     }
 
     // Replaces the host's providers. The decorator is the one the server puts around a provider registered before it.
-    private (HttpClient Client, SignedInEndUser EndUser, RecordedConsents Consents, IDisposable Host) StartWithConsents()
+    private (HttpClient Client, SignedInEndUser EndUser, RecordedConsents Consents, IDisposable Host) StartWithConsents(
+        Action<IServiceCollection>? configure = null)
     {
         var endUser = new SignedInEndUser();
         var consents = new RecordedConsents();
@@ -122,6 +125,7 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
         {
             services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(endUser));
             services.Replace(ServiceDescriptor.Singleton<IUserConsentsProvider>(new PromptConsentDecorator(consents)));
+            configure?.Invoke(services);
         }));
         var client = host.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -423,6 +427,25 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
         var sentTo = await RedirectOf(
             client, QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, AuthorizeParameters(Prompts.SelectAccount)));
         Assert.Equal(AccountSelectionPath, PathOf(sentTo));
+        endUser.SignInAgain();
+
+        AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PromptSelectAccount_WithoutASelectionPage_IsAnsweredOnTheLoginPage(bool hasSession)
+    {
+        var (client, endUser, host) = Start(services => services.PostConfigure<OidcOptions>(
+            options => options.AccountSelectionUri = null));
+        using var _ = host;
+        endUser.HasSession = hasSession;
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var sentTo = await RedirectOf(
+            client, QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, AuthorizeParameters(Prompts.SelectAccount)));
+        Assert.Equal(LoginPath, PathOf(sentTo));
         endUser.SignInAgain();
 
         AssertCode(await ReturnFromPage(client, discovery, TestConstants.ConfidentialClientId, sentTo));
