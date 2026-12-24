@@ -21,6 +21,7 @@ using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Features.Tokens;
@@ -36,10 +37,12 @@ namespace Abblix.Oidc.Server.Features.Tokens;
 /// <param name="grantIdGenerator">Generator for unique refresh-token grant identifiers.</param>
 /// <param name="jwtFormatter">Formatter for encoding JWTs.</param>
 /// <param name="tokenRegistry">Registry for tracking token status.</param>
+/// <param name="grantRevocation">Revokes the grant of a token two requests present together.</param>
 /// <param name="subjectTypeConverter">Converts the real subject to the client-facing subject (pairwise pseudonym
 /// or real) on issuance, and opens it back when authorizing the token.</param>
 /// <param name="options">OIDC configuration options, source of the refresh token's signing and encryption settings.
 /// </param>
+[method: ActivatorUtilitiesConstructor]
 public class RefreshTokenService(
 	IIssuerProvider issuerProvider,
 	TimeProvider clock,
@@ -47,9 +50,43 @@ public class RefreshTokenService(
 	IGrantIdGenerator grantIdGenerator,
 	IAuthServiceJwtFormatter jwtFormatter,
 	ITokenRegistry tokenRegistry,
+	GrantRevocation grantRevocation,
 	ISubjectTypeConverter subjectTypeConverter,
 	IOptions<OidcOptions> options) : IRefreshTokenService
 {
+	/// <summary>
+	/// Creates a service that records a revoked grant in the given registry.
+	/// </summary>
+	/// <param name="issuerProvider">Provider for the issuer claim in tokens.</param>
+	/// <param name="clock">Time provider for token timestamps.</param>
+	/// <param name="tokenIdGenerator">Generator for unique token identifiers.</param>
+	/// <param name="grantIdGenerator">Generator for unique refresh-token grant identifiers.</param>
+	/// <param name="jwtFormatter">Formatter for encoding JWTs.</param>
+	/// <param name="tokenRegistry">Registry for tracking token status.</param>
+	/// <param name="subjectTypeConverter">Converts the real subject to the client-facing subject and back.</param>
+	/// <param name="options">OIDC configuration options.</param>
+	public RefreshTokenService(
+		IIssuerProvider issuerProvider,
+		TimeProvider clock,
+		ITokenIdGenerator tokenIdGenerator,
+		IGrantIdGenerator grantIdGenerator,
+		IAuthServiceJwtFormatter jwtFormatter,
+		ITokenRegistry tokenRegistry,
+		ISubjectTypeConverter subjectTypeConverter,
+		IOptions<OidcOptions> options)
+		: this(
+			issuerProvider,
+			clock,
+			tokenIdGenerator,
+			grantIdGenerator,
+			jwtFormatter,
+			tokenRegistry,
+			new GrantRevocation(tokenRegistry),
+			subjectTypeConverter,
+			options)
+	{
+	}
+
 	/// <inheritdoc />
 	public bool Rotates(JsonWebToken refreshToken, ClientInfo clientInfo)
 		// FAPI 2.0 section 5.3.2.1 forbids rotation for a client held to it, because a confidential
@@ -159,7 +196,7 @@ public class RefreshTokenService(
 		    !await tokenRegistry.TrySetStatusAsync(previousJwtId, JsonWebTokenStatus.Used, previousExpiresAt))
 		{
 			// Two requests presenting one token together cannot be told from a replay of it
-			await tokenRegistry.RevokeGrantAsync(previous, clientInfo);
+			await grantRevocation.RevokeAsync(previous, clientInfo);
 			return null;
 		}
 
