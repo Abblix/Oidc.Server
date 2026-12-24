@@ -159,10 +159,9 @@ internal class AccessTokenService(
 		if (options.Value.FilterAuthorizationDetailsByLocation)
 			NarrowAuthorizationDetailsToAudience(accessToken.Payload);
 
-		// For a pairwise client, replace the real subject in 'sub' with the client's reversible per-sector
-		// pseudonym (the id_token carries the same value); a public client is left untouched. The pseudonym itself
-		// carries the real subject, which the server opens back at UserInfo, refresh and token exchange.
-		accessToken.Payload.Subject = subjectTypeConverter.Convert(authSession.Subject, clientInfo);
+		// A pairwise client gets reversible per-sector pseudonyms in 'sub' and every 'act', which the server opens at
+		// UserInfo, refresh and exchange.
+		subjectTypeConverter.SealSubjects(accessToken.Payload, clientInfo);
 
 		var encryption = await ServiceJwtEncryption.ForAccessToken(options.Value)
 			.WithAudienceKeyAsync(audienceContext, audienceKeys);
@@ -263,13 +262,13 @@ internal class AccessTokenService(
 		var authSession = accessToken.Payload.ToAuthSession();
 		var authorizationContext = accessToken.Payload.ToAuthorizationContext();
 
-		// ConvertBack the real subject: for a pairwise token 'sub' is the per-sector pseudonym the server opens back to
-		// the real subject (its sector comes from clientInfo). A public client's 'sub' is already the real subject.
-		// A pairwise 'sub' that does not open (a foreign-sector or pre-change token) yields null, so reject the token
-		// at the protocol level instead of faulting.
-		var result = subjectTypeConverter.ConvertBack(authSession.Subject, clientInfo)
+		// Pairwise subjects open with the client's sector; one that does not (another sector or format) rejects the
+		// token instead of faulting.
+		var result = subjectTypeConverter.Open(TokenSubjects.Of(accessToken.Payload), clientInfo)
 			.FailIfNull(() => new OidcError(ErrorCodes.InvalidToken, "The access token subject could not be resolved for this client"))
-			.MapSuccess(recovered => new AuthorizedGrant(authSession with { Subject = recovered }, authorizationContext));
+			.MapSuccess(real => new AuthorizedGrant(
+				authSession with { Subject = real.Subject },
+				authorizationContext with { Actor = real.Actor }));
 
 		return Task.FromResult(result);
 	}

@@ -7,16 +7,19 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.TokenExchange;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
-using Microsoft.Extensions.Time.Testing;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Abblix.Utils;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -91,5 +94,56 @@ public class JwtSubjectTokenResolverPairwiseTests
         Assert.True(result.TryGetSuccess(out var ctx));
         Assert.Equal(RealSubject, ctx.Subject);
         Assert.Equal(OriginalClientId, ctx.OriginalClientId);
+    }
+
+    // The exchange seals the actors for the requesting client, so it starts from the real ones.
+    [Fact]
+    public async Task PairwiseDelegatedToken_OpensEveryActorBackToTheRealParty()
+    {
+        var result = await ResolveDelegatedAsync(_pairwiseClient);
+
+        Assert.True(result.TryGetSuccess(out var ctx));
+        Assert.Equal("current-actor", ctx.Act![IanaClaimTypes.Sub]!.GetValue<string>());
+        Assert.Equal("prior-actor", ctx.Act[IanaClaimTypes.Act]![IanaClaimTypes.Sub]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task PairwiseDelegatedToken_WithAnActorThatDoesNotOpen_IsRefused()
+    {
+        var result = await ResolveDelegatedAsync(new ClientInfo("other") { SubjectType = SubjectTypes.Pairwise });
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+    }
+
+    private async Task<Result<SubjectTokenContext, OidcError>> ResolveDelegatedAsync(ClientInfo sealedFor)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var jwt = new JsonWebToken
+        {
+            Header = { Algorithm = SigningAlgorithms.RS256 },
+            Payload =
+            {
+                Subject = _converter.Convert(RealSubject, _pairwiseClient),
+                SessionId = "session-1",
+                AuthenticationTime = now,
+                ClientId = OriginalClientId,
+                IssuedAt = now,
+                ExpiresAt = now.AddHours(1),
+            },
+        };
+        jwt.Payload.Json[IanaClaimTypes.Act] = new JsonObject
+        {
+            [IanaClaimTypes.Sub] = _converter.Convert("current-actor", _pairwiseClient),
+            [IanaClaimTypes.Act] = new JsonObject
+            {
+                [IanaClaimTypes.Sub] = _converter.Convert("prior-actor", sealedFor),
+            },
+        };
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, SubjectTokenValidation))
+            .ReturnsAsync(jwt);
+
+        return await _resolver.ResolveAsync(TokenWire, CancellationToken.None);
     }
 }

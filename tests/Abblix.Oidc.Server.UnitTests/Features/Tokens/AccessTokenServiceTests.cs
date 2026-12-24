@@ -894,4 +894,46 @@ public class AccessTokenServiceTests
         Assert.Equal(3, details.Count);
         Assert.Equal([OrdersApi.OriginalString], token.Payload.Audiences);
     }
+
+    // Every party of a token reaches a pairwise client under its pseudonym, the prior actors included.
+    [Fact]
+    public async Task APairwiseDelegatedToken_SealsEveryActorAsItsSubject_AndOpensThemBack()
+    {
+        var converter = new SubjectTypeConverter(
+            new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) });
+        var issuer = Mock.Of<IIssuerProvider>(provider => provider.GetIssuer() == Issuer);
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+        var service = new AccessTokenService(
+            issuer,
+            new FakeTimeProvider(_currentTime),
+            Mock.Of<ITokenIdGenerator>(),
+            _jwtFormatter.Object,
+            converter,
+            Options.Create(new OidcOptions()),
+            new AudienceKeyResolver(NoResources, NoResourceKeys),
+            ScopeClaims.Of());
+        var client = new ClientInfo(ClientId) { SubjectType = SubjectTypes.Pairwise };
+        var actor = new JsonObject
+        {
+            [IanaClaimTypes.Sub] = "current-actor",
+            [IanaClaimTypes.Act] = new JsonObject { [IanaClaimTypes.Sub] = "prior-actor" },
+        };
+
+        var issued = await service.CreateAccessTokenAsync(
+            CreateAuthSession(), CreateAuthorizationContext() with { Actor = actor }, client);
+
+        var act = Assert.IsType<JsonObject>(issued.Token.Payload.Json[IanaClaimTypes.Act]);
+        Assert.Equal(converter.Convert("current-actor", client), act[IanaClaimTypes.Sub]!.GetValue<string>());
+        Assert.Equal(
+            converter.Convert("prior-actor", client),
+            act[IanaClaimTypes.Act]![IanaClaimTypes.Sub]!.GetValue<string>());
+        Assert.Equal("current-actor", actor[IanaClaimTypes.Sub]!.GetValue<string>());
+
+        var authenticated = await service.AuthenticateByAccessTokenAsync(issued.Token, client);
+
+        Assert.True(authenticated.TryGetSuccess(out var grant));
+        Assert.True(JsonNode.DeepEquals(actor, grant.Context.Actor));
+    }
 }
