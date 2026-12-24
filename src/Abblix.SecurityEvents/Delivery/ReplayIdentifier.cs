@@ -38,6 +38,18 @@ public static class ReplayIdentifier
         => $"{Uri.EscapeDataString(issuer)}{Separator}{Uri.EscapeDataString(tokenId)}";
 
     /// <summary>
+    /// Whether a token can be remembered for <paramref name="window"/> past <paramref name="moment"/>.
+    /// </summary>
+    /// <param name="moment">The time claim of the token the window counts from.</param>
+    /// <param name="window">How long past it the token stays reserved.</param>
+    /// <remarks>
+    /// A day is left before the last instant a date can hold, because a cache reads the clock again and may add a
+    /// tolerance of its own.
+    /// </remarks>
+    internal static bool CanOutlast(DateTimeOffset moment, TimeSpan window)
+        => window <= DateTimeOffset.MaxValue - TimeSpan.FromDays(1) - moment;
+
+    /// <summary>
     /// Parts the two halves. Any character would do once both are escaped; this one is chosen
     /// because <see cref="Uri.EscapeDataString(string)"/> is documented to escape it, which is what
     /// makes the composition unambiguous.

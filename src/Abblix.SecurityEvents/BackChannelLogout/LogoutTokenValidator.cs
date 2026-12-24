@@ -99,6 +99,13 @@ public sealed class LogoutTokenValidator(
                         ?? throw new LogoutTokenValidationException(
                             "The Logout Token carries no expiry, so there is no window to remember it for.");
 
+        if (!ReplayIdentifier.CanOutlast(expiresAt, options.IssuedAtTolerance))
+        {
+            throw new LogoutTokenValidationException(
+                $"The '{JwtClaimTypes.ExpiresAt}' claim holds {expiresAt:O}, too far ahead for the Logout Token to be "
+                + "remembered until then.");
+        }
+
         // Remembered while still acceptable, past exp by the clock tolerance: until exp alone, a replay in that window
         // would succeed.
         var rememberUntil = expiresAt + options.IssuedAtTolerance;
