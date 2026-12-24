@@ -53,7 +53,7 @@ public partial class AuthenticationCompletionHandlerTests
                 BackchannelTokenDeliveryModes.Push),
             Times.Once);
         _notificationService.VerifyNoOtherCalls();
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
     }
 
     // The request is already taken and a push client never polls, so it must be told the transaction failed.

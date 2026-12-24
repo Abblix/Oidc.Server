@@ -84,24 +84,37 @@ public partial class PushModeCompletionHandler(
         OidcError refusal,
         TimeSpan expiresIn)
     {
-        await RefuseAsync(authenticationRequestId, request, expiresIn);
-        await SendErrorAsync(authenticationRequestId, request, refusal);
+        await ClaimAsync(authenticationRequestId);
+        await RefuseTakenAsync(authenticationRequestId, request, refusal, expiresIn);
     }
 
     /// <summary>
-    /// Takes the request and tells the client nothing.
+    /// Removes the request and tells the client nothing.
     /// </summary>
     /// <remarks>
-    /// The client is sent the error once this returns, so an override returns only when this call put the request away
-    /// and throws when somebody else had taken it, as the base does.
+    /// Called for every refusal once the request is taken, so it finds none to remove then, and the client is sent the
+    /// error after it returns.
     /// </remarks>
-    protected override async Task RefuseAsync(
+    protected override Task RefuseAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,
         TimeSpan expiresIn)
+        => TakeRequestAsync(authenticationRequestId);
+
+    private async Task ClaimAsync(string authenticationRequestId)
     {
         if (await TakeRequestAsync(authenticationRequestId) is null)
             throw ClaimLost(authenticationRequestId);
+    }
+
+    private async Task RefuseTakenAsync(
+        string authenticationRequestId,
+        BackChannelAuthenticationRequest request,
+        OidcError refusal,
+        TimeSpan expiresIn)
+    {
+        await RefuseAsync(authenticationRequestId, request, expiresIn);
+        await SendErrorAsync(authenticationRequestId, request, refusal);
     }
 
     /// <summary>
@@ -138,16 +151,16 @@ public partial class PushModeCompletionHandler(
         {
             // Removed rather than denied: this client never polls, so a denied request it cannot read is an
             // orphan waiting out its expiry, and with nowhere to send it no error reaches the client either.
+            await ClaimAsync(authenticationRequestId);
             await RefuseAsync(authenticationRequestId, request, expiresIn);
             return;
         }
 
-        if (await TakeRequestAsync(authenticationRequestId) is null)
-            throw ClaimLost(authenticationRequestId);
+        await ClaimAsync(authenticationRequestId);
 
         // Asked here, as a push client never redeems: otherwise a raised profile or a revocation would
         // refuse in poll or ping but not in push.
-        if (await RefusedBeforeRedeemingAsync(authenticationRequestId, request, clientInfo))
+        if (await RefusedBeforeRedeemingAsync(authenticationRequestId, request, clientInfo, expiresIn))
             return;
 
         // Per-type validators run here, as a push client never redeems. CIBA Core 1.0 section 12 limits the error
@@ -174,7 +187,7 @@ public partial class PushModeCompletionHandler(
             LogGrantedAuthorizationDetailsRefused(
                 authenticationRequestId, clientInfo.ClientId, refused.Reason);
 
-            await SendErrorAsync(authenticationRequestId, request, RefusedGrant);
+            await RefuseTakenAsync(authenticationRequestId, request, RefusedGrant, expiresIn);
             return;
         }
 
@@ -230,10 +243,11 @@ public partial class PushModeCompletionHandler(
     private async Task<bool> RefusedBeforeRedeemingAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,
-        ClientInfo clientInfo)
-        => await RefusedByProfileAsync(authenticationRequestId, request, clientInfo) ||
-           await RefusedAsMovedAsync(authenticationRequestId, request, clientInfo) ||
-           await RefusedAsRevokedAsync(authenticationRequestId, request, clientInfo);
+        ClientInfo clientInfo,
+        TimeSpan expiresIn)
+        => await RefusedByProfileAsync(authenticationRequestId, request, clientInfo, expiresIn) ||
+           await RefusedAsMovedAsync(authenticationRequestId, request, clientInfo, expiresIn) ||
+           await RefusedAsRevokedAsync(authenticationRequestId, request, clientInfo, expiresIn);
 
     /// <summary>
     /// Refuses a taken request whose notification endpoint its client no longer holds, telling the client the transaction
@@ -246,13 +260,14 @@ public partial class PushModeCompletionHandler(
     private async Task<bool> RefusedAsMovedAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,
-        ClientInfo clientInfo)
+        ClientInfo clientInfo,
+        TimeSpan expiresIn)
     {
         if (PairwiseSectors.AdmitsPushDeliveredTo(clientInfo, request.ClientNotificationEndpoint))
             return false;
 
         LogEndpointNotTheOneRequested(authenticationRequestId, clientInfo.ClientId);
-        await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
+        await RefuseTakenAsync(authenticationRequestId, request, TokensNotIssued, expiresIn);
         return true;
     }
 
@@ -272,7 +287,8 @@ public partial class PushModeCompletionHandler(
     private async Task<bool> RefusedByProfileAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,
-        ClientInfo clientInfo)
+        ClientInfo clientInfo,
+        TimeSpan expiresIn)
     {
         var requirements = SecurityProfileRequirements.For(
             clientInfo, options?.Value.DefaultSecurityProfile ?? ClientSecurityProfile.None);
@@ -283,7 +299,7 @@ public partial class PushModeCompletionHandler(
         }
 
         LogDeliveryRefusedByProfile(authenticationRequestId, clientInfo.ClientId);
-        await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
+        await RefuseTakenAsync(authenticationRequestId, request, TokensNotIssued, expiresIn);
         return true;
     }
 
@@ -294,7 +310,8 @@ public partial class PushModeCompletionHandler(
     private async Task<bool> RefusedAsRevokedAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,
-        ClientInfo clientInfo)
+        ClientInfo clientInfo,
+        TimeSpan expiresIn)
     {
         bool revoked;
         try
@@ -315,7 +332,7 @@ public partial class PushModeCompletionHandler(
             return false;
 
         LogGrantRevoked(authenticationRequestId, clientInfo.ClientId);
-        await SendErrorAsync(authenticationRequestId, request, RevokedGrant);
+        await RefuseTakenAsync(authenticationRequestId, request, RevokedGrant, expiresIn);
         return true;
     }
 

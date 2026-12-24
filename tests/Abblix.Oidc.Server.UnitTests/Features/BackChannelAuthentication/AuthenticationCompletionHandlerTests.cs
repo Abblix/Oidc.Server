@@ -619,7 +619,7 @@ public partial class AuthenticationCompletionHandlerTests
 
         await CreatePushModeHandler().CompleteAuthenticationAsync(AuthReqId, request, clientInfo, _expiresIn);
 
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
 
         // The half that separates this from ping, and the reason the override exists.
         _storage.Verify(
@@ -662,7 +662,7 @@ public partial class AuthenticationCompletionHandlerTests
 
         await CreatePushModeHandler().CompleteAuthenticationAsync(AuthReqId, request, clientInfo, _expiresIn);
 
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
         _storage.Verify(
             s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>()),
             Times.Never);
@@ -869,7 +869,7 @@ public partial class AuthenticationCompletionHandlerTests
         await CreatePushModeHandler().CompleteAuthenticationAsync(
             AuthReqId, request, PushClient(), _expiresIn);
 
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
         _tokenRequestProcessor.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Never);
         VerifyPushErrorSent(ErrorCodes.AccessDenied);
     }
@@ -906,16 +906,64 @@ public partial class AuthenticationCompletionHandlerTests
         _notificationService.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData(LaterRefusal.AuthorizationDetails, ErrorCodes.AccessDenied)]
+    [InlineData(LaterRefusal.Revocation, ErrorCodes.AccessDenied)]
+    [InlineData(LaterRefusal.SecurityProfile, ErrorCodes.TransactionFailed)]
+    [InlineData(LaterRefusal.MovedEndpoint, ErrorCodes.TransactionFailed)]
+    public async Task CompleteAuthenticationAsync_PushHandlerOverridingHowARequestIsPutAway_IsAskedForARefusalAfterTheTake(
+        LaterRefusal reason, string error)
+    {
+        var request = CreateRequestWithAuthorizationDetails(
+            requestedTypes: ["payment_initiation"],
+            grantedTypes: ["payment_initiation"],
+            deliverable: true);
+        NotificationsAreAccepted();
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+
+        var client = PushClient();
+        if (reason == LaterRefusal.SecurityProfile)
+            client.SecurityProfile = ClientSecurityProfile.Fapi2;
+        if (reason == LaterRefusal.MovedEndpoint)
+        {
+            client.BackChannelClientNotificationEndpoint = new Uri("https://app.b.example/notify");
+            client.SubjectType = SubjectTypes.Pairwise;
+            client.SectorIdentifier = "app.b.example";
+        }
+
+        var handler = new RecordingPushModeHandler(
+            Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
+            _notificationService.Object, _tokenRequestProcessor.Object,
+            reason == LaterRefusal.AuthorizationDetails
+                ? StubAuthorizationDetailsPolicy.Refusing("over the ceiling")
+                : StubAuthorizationDetailsPolicy.Accepting,
+            Cutoffs(sessionRefused: reason == LaterRefusal.Revocation));
+        await handler.CompleteAuthenticationAsync(AuthReqId, request, client, _expiresIn);
+
+        Assert.Equal([AuthReqId], handler.PutAway);
+        VerifyPushErrorSent(error);
+        _tokenRequestProcessor.VerifyNoOtherCalls();
+    }
+
+    public enum LaterRefusal
+    {
+        AuthorizationDetails,
+        Revocation,
+        SecurityProfile,
+        MovedEndpoint,
+    }
+
     private sealed class RecordingPushModeHandler(
         ILogger<PushModeCompletionHandler> logger,
         IBackChannelRequestStorage storage,
         ISubjectTypeConverter subjectTypeConverter,
         INotificationDeliveryService notificationService,
         ITokenRequestProcessor tokenRequestProcessor,
-        IAuthorizationDetailsPolicy authorizationDetailsPolicy)
+        IAuthorizationDetailsPolicy authorizationDetailsPolicy,
+        IRevocationCutoffChecker? cutoffs = null)
         : PushModeCompletionHandler(
             logger, storage, subjectTypeConverter, notificationService, tokenRequestProcessor,
-            authorizationDetailsPolicy)
+            authorizationDetailsPolicy, cutoffs)
     {
         public List<string> PutAway { get; } = [];
 
@@ -1311,7 +1359,7 @@ public partial class AuthenticationCompletionHandlerTests
         await CreatePushModeHandler().CompleteAuthenticationAsync(
             AuthReqId, request, PushClient(), _expiresIn);
 
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
         _tokenRequestProcessor.Verify(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), Times.Never);
         VerifyPushErrorSent(ErrorCodes.AccessDenied);
     }
@@ -1367,7 +1415,7 @@ public partial class AuthenticationCompletionHandlerTests
         await CreatePushModeHandler().CompleteAuthenticationAsync(
             AuthReqId, request, PushClient(), _expiresIn);
 
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
         _storage.Verify(
             s => s.UpdateAsync(It.IsAny<string>(), It.IsAny<BackChannelAuthenticationRequest>(), It.IsAny<TimeSpan>()),
             Times.Never);
@@ -1440,7 +1488,7 @@ public partial class AuthenticationCompletionHandlerTests
 
         _tokenRequestProcessor.Verify(
             p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), issues ? Times.Once() : Times.Never());
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
         VerifyPushErrorSent(ErrorCodes.TransactionFailed);
     }
 
@@ -1675,7 +1723,7 @@ public partial class AuthenticationCompletionHandlerTests
         // nothing of "instructedAmount exceeds the ceiling".
         VerifyPushErrorSent(ErrorCodes.AccessDenied);
         _notificationService.VerifyNoOtherCalls();
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
     }
 
     [Fact]

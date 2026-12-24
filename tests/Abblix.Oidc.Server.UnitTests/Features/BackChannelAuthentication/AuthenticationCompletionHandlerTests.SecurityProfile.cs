@@ -61,7 +61,7 @@ public partial class AuthenticationCompletionHandlerTests
                 BackchannelTokenDeliveryModes.Push),
             Times.Once);
         _notificationService.VerifyNoOtherCalls();
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
         var entry = Assert.Single(
             loggers.Entries,
             entry => entry.EventId.Id == LogEvents.Device.PushModeCompletionHandler.DeliveryRefusedByProfile);

@@ -86,6 +86,36 @@ public class PushModeSimultaneousCompletionTests
         Assert.IsType<InvalidOperationException>(refusal);
     }
 
+    /// <summary>
+    /// A handler that puts a refused request away without looking whether it was still there sends no error either.
+    /// </summary>
+    [Fact]
+    public async Task ARefusalMeetingACompletion_ThroughAHandlerRemovingTheRequestItself_SendsNoErrorBesideTheTokens()
+    {
+        await Requests.StoreAsync(NewRequest(), Lifetime);
+        MintAndDeliver(delivered: true);
+
+        _cache.OnRead(1, () => CompleteAsync());
+
+        var refusal = await Record.ExceptionAsync(() => CompleteAsync(new RemovingHandler(this), "another-client"));
+
+        VerifyDeliveredOnce();
+        Assert.IsType<InvalidOperationException>(refusal);
+    }
+
+    private sealed class RemovingHandler(PushModeSimultaneousCompletionTests tests) : PushModeCompletionHandler(
+        NullLogger<PushModeCompletionHandler>.Instance,
+        tests.Requests,
+        new Mock<ISubjectTypeConverter>(MockBehavior.Strict).Object,
+        tests._notifications.Object,
+        tests._tokens.Object,
+        StubAuthorizationDetailsPolicy.Accepting)
+    {
+        protected override Task RefuseAsync(
+            string authenticationRequestId, BackChannelAuthenticationRequest request, TimeSpan expiresIn)
+            => TakeRequestAsync(authenticationRequestId);
+    }
+
     private void MintAndDeliver(bool delivered)
     {
         _tokens
@@ -134,13 +164,18 @@ public class PushModeSimultaneousCompletionTests
     };
 
     private Task CompleteAsync(string grantedTo = ClientId)
-        => new PushModeCompletionHandler(
-            NullLogger<PushModeCompletionHandler>.Instance,
-            Requests,
-            new Mock<ISubjectTypeConverter>(MockBehavior.Strict).Object,
-            _notifications.Object,
-            _tokens.Object,
-            StubAuthorizationDetailsPolicy.Accepting).CompleteAuthenticationAsync(
+        => CompleteAsync(
+            new PushModeCompletionHandler(
+                NullLogger<PushModeCompletionHandler>.Instance,
+                Requests,
+                new Mock<ISubjectTypeConverter>(MockBehavior.Strict).Object,
+                _notifications.Object,
+                _tokens.Object,
+                StubAuthorizationDetailsPolicy.Accepting),
+            grantedTo);
+
+    private static Task CompleteAsync(PushModeCompletionHandler handler, string grantedTo)
+        => handler.CompleteAuthenticationAsync(
             AuthReqId,
             NewRequest(grantedTo),
             new ClientInfo(ClientId) { BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Push },

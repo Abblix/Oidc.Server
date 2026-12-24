@@ -55,8 +55,8 @@ public interface IAuthenticationCompletionHandler
     /// call.
     /// </para>
     /// <para>
-    /// Any other exception from a push-mode completion was raised after the request was taken, while its
-    /// authorization details were checked or its tokens issued, and the client has already been sent
+    /// When the check of the authorization details, the check for a revocation or the issuance of the tokens throws
+    /// during a push-mode completion, the exception comes after the request was taken and the client was sent
     /// <c>transaction_failed</c>. The request is gone, so here too the recovery is to ask the end user again.
     /// </para></exception>
     Task CompleteAsync(
