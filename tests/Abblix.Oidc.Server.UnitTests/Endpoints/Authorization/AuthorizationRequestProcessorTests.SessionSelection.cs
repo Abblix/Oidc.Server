@@ -50,7 +50,12 @@ public partial class AuthorizationRequestProcessorTests
             .Setup(s => s.GetAvailableAuthSessions())
             .Returns(new[] { session }.ToAsyncEnumerable());
         _consentsProvider
-            .Setup(p => p.GetUserConsentsAsync(request, session))
+            .Setup(p => p.GetUserConsentsAsync(
+                It.Is<ValidAuthorizationRequest>(asked =>
+                    asked.ClientInfo == request.ClientInfo &&
+                    asked.Model.Prompt == request.Model.Prompt &&
+                    asked.Model.Prompted!.ContainsKey(Prompts.Login)),
+                session))
             .ReturnsAsync(CreateConsents());
         _authSessionService.Setup(s => s.SignInAsync(It.IsAny<AuthSession>())).Returns(Task.CompletedTask);
         _authorizationCodeService

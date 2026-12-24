@@ -31,7 +31,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 
 // The login page sends the browser back with the request_uri, and a session opened since then answers
 // prompt=login or prompt=create, so the request ends in a code rather than on the page again.
-public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
+public partial class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
 {
     private const string LoginPath = "/login";
     private const string RegistrationPath = "/register";
@@ -58,7 +58,15 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
 
         public bool HasSession { get; set; } = true;
 
-        private AuthSession Session => new("subject", "session", AuthenticatedAt, "local") { SignedInAt = SignedInAt };
+        public string Subject { get; set; } = "subject";
+
+        public string? Level { get; set; }
+
+        private AuthSession Session => new(Subject, "session", AuthenticatedAt, "local")
+        {
+            SignedInAt = SignedInAt,
+            AuthContextClassRef = Level,
+        };
 
         public async IAsyncEnumerable<AuthSession> GetAvailableAuthSessions()
         {
@@ -79,6 +87,14 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
             HasSession = true;
             AuthenticatedAt = TimeProvider.System.GetUtcNow();
             SignedInAt = AuthenticatedAt;
+        }
+
+        // A login page may bring in a session from elsewhere: signed in now, authenticated before.
+        public void SignInWithoutAuthenticating(string subject)
+        {
+            Subject = subject;
+            AuthenticatedAt = TimeProvider.System.GetUtcNow().AddHours(-1);
+            SignedInAt = TimeProvider.System.GetUtcNow();
         }
 
         // Picking a session signs it in again without authenticating: AuthenticatedAt stays.
@@ -188,6 +204,13 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
     private static async Task<long> AuthTimeOfCodeAsync(
         HttpClient client, DiscoveryDocument discovery, Uri location, string verifier)
     {
+        var idToken = DecodeJwtPayload(await IdTokenOfCodeAsync(client, discovery, location, verifier));
+        return idToken[IanaClaimTypes.AuthTime]!.GetValue<long>();
+    }
+
+    private static async Task<string> IdTokenOfCodeAsync(
+        HttpClient client, DiscoveryDocument discovery, Uri location, string verifier)
+    {
         var tokens = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
         {
             [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
@@ -197,8 +220,7 @@ public class PromptReturnTripTests(TestFactory factory) : TestBase(factory)
             [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
-        var idToken = DecodeJwtPayload(tokens["id_token"]!.GetValue<string>());
-        return idToken[IanaClaimTypes.AuthTime]!.GetValue<long>();
+        return tokens["id_token"]!.GetValue<string>();
     }
 
     // Unless told to answer at once, the end user first returns without answering and must reach the same page again.
