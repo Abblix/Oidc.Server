@@ -17,8 +17,8 @@ namespace Abblix.Oidc.Server.Endpoints.Token;
 /// wraps has answered the request with tokens, and refuses the request when another one has spent it.
 /// </summary>
 /// <remarks>
-/// Spent after every validator of the token endpoint and after the processor, whose refusals (a resource the token
-/// cannot be encrypted to, a scope narrowed to none) are as correctable as theirs, as the authorization code is spent
+/// Spent after every validator of the token endpoint and after the processor, whose refusals (a scope narrowed to none,
+/// an ID token that cannot be encrypted to the client) are as correctable as theirs, as the authorization code is spent
 /// by <see cref="AuthorizationCodeReusePreventingDecorator"/>. The tokens of a request losing the spend are dropped
 /// unseen.
 /// </remarks>

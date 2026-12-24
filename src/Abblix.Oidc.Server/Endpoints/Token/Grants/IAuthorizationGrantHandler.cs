@@ -48,8 +48,8 @@ public interface IAuthorizationGrantHandler : IGrantTypeInformer
 	/// <param name="cancellationToken">
 	/// Abandons the resolution when the caller stops waiting. CIBA holds this call open for the configured
 	/// long-polling timeout, so a handler that never receives the token goes on polling storage for a client
-	/// that disconnected. Resolving a grant spends nothing: a device code or a backchannel authentication request is
-	/// spent after the processor has issued tokens, so giving up here loses the client nothing.
+	/// that disconnected. Resolving a device code or a backchannel authentication request does not spend it: that
+	/// happens after the processor has issued tokens, so a client that gave up here can redeem it later.
 	/// </param>
 	/// <remarks>
 	/// A handler that wraps another returns the grant it was handed, changed only through a <c>with</c> expression: a

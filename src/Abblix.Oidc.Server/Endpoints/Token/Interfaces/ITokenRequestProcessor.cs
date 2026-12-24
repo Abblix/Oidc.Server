@@ -28,6 +28,10 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 /// and only one is answered with what it issued. A processor registered in place of this one after the server's
 /// services has none of these decorators around it.
 /// </para>
+/// <para>
+/// A push delivery (<see cref="ValidTokenRequest.PushDeliveryOf"/>) takes its backchannel authentication request before
+/// it reaches the processor, so a processor spending such requests itself must not spend that one again.
+/// </para>
 /// </remarks>
 public interface ITokenRequestProcessor
 {
