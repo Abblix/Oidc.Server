@@ -352,6 +352,7 @@ public static class ServiceCollectionExtensions
     /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
     public static IServiceCollection AddRefreshToken(this IServiceCollection services)
     {
+        services.TryAddSingleton<GrantRevocation>();
         services.TryAddSingleton<IRefreshTokenService, RefreshTokenService>();
         return services;
     }
@@ -481,6 +482,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IRevocationCutoffRegistry, RevocationCutoffRegistry>();
         services.TryAddSingleton<IRevocationCutoffChecker, RevocationCutoffChecker>();
         services.TryAddSingleton<ITokenRevoker, TokenRevoker>();
+        services.TryAddSingleton<GrantRevocation>();
         services.TryAddSingleton(TimeProvider.System);
         return services
             .Decorate<IJsonWebTokenValidator, TokenStatusValidatorDecorator>();

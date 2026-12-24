@@ -29,6 +29,7 @@ namespace Abblix.Oidc.Server.Features.Tokens.Revocation;
 /// <param name="tokenRegistry">The token registry used to check token status.</param>
 /// <param name="cutoffChecker">Decides whether a revocation cutoff reaches this token.</param>
 /// <param name="innerValidator">The inner validator for initial token validation.</param>
+/// <param name="grantRevocation">Revokes the grant of a replayed refresh token.</param>
 /// <param name="clientInfoProvider">Finds the client of a replayed refresh token, whose lifetimes say how long its
 /// grant stays revoked; without it the grant is revoked until the replayed token expires.</param>
 /// <param name="issuerProvider">Names this server, whose tokens alone can revoke a grant; without it every token
@@ -38,6 +39,7 @@ public class TokenStatusValidatorDecorator(
 	ITokenRegistry tokenRegistry,
 	IRevocationCutoffChecker cutoffChecker,
 	IJsonWebTokenValidator innerValidator,
+	GrantRevocation grantRevocation,
 	IClientInfoProvider? clientInfoProvider,
 	IIssuerProvider? issuerProvider) : IJsonWebTokenValidator
 {
@@ -51,7 +53,13 @@ public class TokenStatusValidatorDecorator(
 		ITokenRegistry tokenRegistry,
 		IRevocationCutoffChecker cutoffChecker,
 		IJsonWebTokenValidator innerValidator)
-		: this(tokenRegistry, cutoffChecker, innerValidator, clientInfoProvider: null, issuerProvider: null)
+		: this(
+			tokenRegistry,
+			cutoffChecker,
+			innerValidator,
+			new GrantRevocation(tokenRegistry),
+			clientInfoProvider: null,
+			issuerProvider: null)
 	{
 	}
 
@@ -126,7 +134,7 @@ public class TokenStatusValidatorDecorator(
 					// Replay of a superseded (rotated) token. We cannot tell an attacker from a lagging client,
 					// so revoke the whole grant family; the active token dies with it on its next use.
 					if (IssuedHere(token, parameters))
-						await tokenRegistry.RevokeGrantAsync(token.Payload, await TokenClientAsync(token.Payload));
+						await grantRevocation.RevokeAsync(token.Payload, await TokenClientAsync(token.Payload));
 
 					return new JwtValidationError(JwtError.TokenAlreadyUsed, "Token was already used");
 
