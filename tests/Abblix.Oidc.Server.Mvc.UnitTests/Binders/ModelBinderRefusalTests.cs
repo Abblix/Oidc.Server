@@ -53,6 +53,50 @@ public class ModelBinderRefusalTests
         Assert.Equal(["en-US", "fr-FR"], Assert.IsType<List<CultureInfo>>(list.Model).Select(c => c.Name));
     }
 
+    // .NET builds a nameless culture from some tags and does not know others; neither names a language.
+    [Theory]
+    [InlineData("und")]
+    [InlineData("en und")]
+    [InlineData("!")]
+    [InlineData("en\t")]
+    [InlineData("\t")]
+    public async Task The_locale_binder_records_a_failure_for_a_tag_naming_no_language(string value)
+    {
+        var outcome = await ModelBinderRunner.BindAsync(new CultureInfoBinder(), typeof(CultureInfo[]), value);
+
+        Assert.False(outcome.IsModelSet);
+        Assert.False(outcome.ModelState.IsValid);
+    }
+
+    [Fact]
+    public async Task The_locale_binder_binds_spaces_alone_as_an_empty_list()
+    {
+        var outcome = await ModelBinderRunner.BindAsync(new CultureInfoBinder(), typeof(CultureInfo[]), "   ");
+
+        Assert.True(outcome.IsModelSet);
+        Assert.Empty(Assert.IsType<CultureInfo[]>(outcome.Model));
+    }
+
+    [Fact]
+    public async Task The_locale_binder_records_a_failure_for_a_single_tag_naming_no_language()
+    {
+        var outcome = await ModelBinderRunner.BindAsync(new CultureInfoBinder(), typeof(CultureInfo), "und");
+
+        Assert.False(outcome.IsModelSet);
+        Assert.False(outcome.ModelState.IsValid);
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("9223372036854775807")]
+    public async Task The_seconds_binder_records_a_failure_for_a_count_no_duration_holds(string value)
+    {
+        var outcome = await ModelBinderRunner.BindAsync(new SecondsToTimeSpanModelBinder(), typeof(TimeSpan), value);
+
+        Assert.False(outcome.IsModelSet);
+        Assert.False(outcome.ModelState.IsValid);
+    }
+
     /// <summary>
     /// Asking for one culture and receiving two: the two arrive joined, no culture is named "en-US,fr-FR", and
     /// the binder records the failure instead of binding one of them. Which one it might have picked is the
