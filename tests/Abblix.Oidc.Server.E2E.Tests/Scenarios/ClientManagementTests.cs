@@ -14,10 +14,12 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Abblix.DependencyInjection;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.Tests.Model;
+using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -755,6 +757,164 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
             discovery.RegistrationEndpoint!, metadata, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Every_registered_member_comes_back_from_registration_read_and_update()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+
+        // Every member, each set apart from the server's default and from every other member, so a value returned
+        // under the wrong name or left at its default fails
+        var metadata = new JsonObject
+        {
+            [RequestMembers.ClientName] = "described",
+            [RequestMembers.RedirectUris] = new JsonArray("com.example.client:/callback"),
+            [RequestMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.RefreshToken, GrantTypes.Ciba),
+            [RequestMembers.ResponseTypes] = new JsonArray(ResponseTypes.Code),
+            [RequestMembers.Scope] = $"{Scopes.OpenId} {Scopes.Profile}",
+            [RequestMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.PrivateKeyJwt,
+            [RequestMembers.TokenEndpointAuthSigningAlg] = SigningAlgorithms.PS256,
+            [RequestMembers.JwksUri] = "https://client.example.com/jwks",
+            [RequestMembers.ApplicationType] = ApplicationTypes.Native,
+            [RequestMembers.ClientUri] = "https://client.example.com/",
+            [RequestMembers.PolicyUri] = "https://client.example.com/privacy",
+            [RequestMembers.TosUri] = "https://client.example.com/terms",
+            [RequestMembers.LogoUri] = "https://client.example.com/logo.png",
+            [RequestMembers.Contacts] = new JsonArray("ops@client.example.com"),
+            [RequestMembers.PostLogoutRedirectUris] = new JsonArray("com.example.client:/signed-out"),
+            [RequestMembers.InitiateLoginUri] = "https://client.example.com/login",
+            [RequestMembers.RequestUris] = new JsonArray("https://client.example.com/request"),
+            [RequestMembers.DefaultMaxAge] = 300,
+            [RequestMembers.RequireAuthTime] = true,
+            [RequestMembers.DefaultAcrValues] = new JsonArray("urn:example:loa:2"),
+            [RequestMembers.IdTokenSignedResponseAlg] = SigningAlgorithms.ES256,
+            [RequestMembers.IdTokenEncryptedResponseAlg] = EncryptionAlgorithms.KeyManagement.RsaOaep256,
+            [RequestMembers.IdTokenEncryptedResponseEnc] = EncryptionAlgorithms.ContentEncryption.Aes256Gcm,
+            [RequestMembers.UserInfoSignedResponseAlg] = SigningAlgorithms.ES384,
+            [RequestMembers.UserInfoEncryptedResponseAlg] = EncryptionAlgorithms.KeyManagement.RsaOaep,
+            [RequestMembers.UserInfoEncryptedResponseEnc] = EncryptionAlgorithms.ContentEncryption.Aes128Gcm,
+            [RequestMembers.IntrospectionSignedResponseAlg] = SigningAlgorithms.PS384,
+            [RequestMembers.IntrospectionEncryptedResponseAlg] = EncryptionAlgorithms.KeyManagement.EcdhEs,
+            [RequestMembers.IntrospectionEncryptedResponseEnc] = EncryptionAlgorithms.ContentEncryption.Aes192Gcm,
+            [RequestMembers.AuthorizationSignedResponseAlg] = SigningAlgorithms.ES512,
+            [RequestMembers.AuthorizationEncryptedResponseAlg] = EncryptionAlgorithms.KeyManagement.EcdhEsAes128KW,
+            [RequestMembers.AuthorizationEncryptedResponseEnc] = EncryptionAlgorithms.ContentEncryption.Aes128CbcHmacSha256,
+            [RequestMembers.RequestObjectSigningAlg] = SigningAlgorithms.PS512,
+            [RequestMembers.RequestObjectEncryptionAlg] = EncryptionAlgorithms.KeyManagement.EcdhEsAes256KW,
+            [RequestMembers.RequestObjectEncryptionEnc] = EncryptionAlgorithms.ContentEncryption.Aes256CbcHmacSha512,
+            [RequestMembers.FrontChannelLogoutUri] = "https://client.example.com/fc-logout",
+            [RequestMembers.FrontChannelLogoutSessionRequired] = false,
+            [RequestMembers.BackChannelLogoutUri] = "https://client.example.com/bc-logout",
+            [RequestMembers.BackChannelLogoutSessionRequired] = false,
+            [RequestMembers.DpopBoundAccessTokens] = true,
+            [RequestMembers.RequirePushedAuthorizationRequests] = true,
+            [RequestMembers.RequireSignedRequestObject] = true,
+            [RequestMembers.PkceRequired] = false,
+            [RequestMembers.OfflineAccessAllowed] = false,
+            [RequestMembers.AuthorizationDetailsTypes] = new JsonArray(TestConstants.PaymentInitiationType),
+            [RequestMembers.TokenExchangeSubjectTokenTypes] = new JsonArray(TokenExchangeTokenTypes.AccessToken),
+            [RequestMembers.TokenExchangeAudiences] = new JsonArray("https://api.example.com"),
+            [RequestMembers.BackChannelTokenDeliveryMode] = BackchannelTokenDeliveryModes.Ping,
+            [RequestMembers.BackChannelClientNotificationEndpoint] = "https://client.example.com/ciba",
+            [RequestMembers.BackChannelAuthenticationRequestSigningAlg] = SigningAlgorithms.ES256,
+            [RequestMembers.BackChannelUserCodeParameter] = true,
+            [RequestMembers.SoftwareId] = "described-software",
+            [RequestMembers.SoftwareVersion] = "1.2.3",
+        };
+
+        var registered = await RegisterClientAsync(client, discovery, metadata);
+        AssertEchoed(metadata, registered);
+
+        var clientId = registered[ResponseMembers.ClientId]!.GetValue<string>();
+        var configurationUri = new Uri(
+            registered[ResponseMembers.RegistrationClientUri]!.GetValue<string>(), UriKind.RelativeOrAbsolute);
+
+        var read = await client.SendAsync(
+            Request(HttpMethod.Get, configurationUri, registered[ResponseMembers.RegistrationAccessToken]!.GetValue<string>()),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        AssertEchoed(metadata, await ReadJsonAsync(read));
+
+        var updated = metadata.DeepClone().AsObject();
+        updated[RequestMembers.ClientId] = clientId;
+        updated[RequestMembers.PolicyUri] = "https://client.example.com/privacy-v2";
+        var update = Request(
+            HttpMethod.Put, configurationUri, registered[ResponseMembers.RegistrationAccessToken]!.GetValue<string>());
+        update.Content = JsonContent.Create(updated);
+        var updateResponse = await client.SendAsync(update, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        AssertEchoed(updated, await ReadJsonAsync(updateResponse), except: RequestMembers.ClientId);
+    }
+
+    /// <summary>
+    /// RFC 7592 section 2.2 replaces the whole metadata set, so a client sends back what it read, less the members the
+    /// server assigns.
+    /// </summary>
+    [Fact]
+    public async Task A_client_sending_back_what_it_read_keeps_its_registration()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var metadata = NewClientMetadata("sent-back");
+        metadata[RequestMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.Ciba);
+        metadata[RequestMembers.PostLogoutRedirectUris] = new JsonArray("https://client.example.com/signed-out");
+        metadata[RequestMembers.DefaultMaxAge] = 300;
+        metadata[RequestMembers.BackChannelTokenDeliveryMode] = BackchannelTokenDeliveryModes.Ping;
+        metadata[RequestMembers.BackChannelClientNotificationEndpoint] = "https://client.example.com/ciba";
+        metadata[RequestMembers.BackChannelLogoutUri] = "https://client.example.com/bc-logout";
+        var registered = await RegisterClientAsync(client, discovery, metadata);
+        var configurationUri = new Uri(
+            registered[ResponseMembers.RegistrationClientUri]!.GetValue<string>(), UriKind.RelativeOrAbsolute);
+        var token = registered[ResponseMembers.RegistrationAccessToken]!.GetValue<string>();
+        string[] assigned =
+        [
+            ResponseMembers.RegistrationClientUri,
+            ResponseMembers.RegistrationAccessToken,
+            ResponseMembers.ClientSecretExpiresAt,
+            ResponseMembers.ClientIdIssuedAt,
+        ];
+
+        var read = await ReadJsonAsync(await client.SendAsync(
+            Request(HttpMethod.Get, configurationUri, token), TestContext.Current.CancellationToken));
+        foreach (var member in assigned)
+            read.Remove(member);
+        AssertEchoed(metadata, read);
+
+        var update = Request(HttpMethod.Put, configurationUri, token);
+        update.Content = JsonContent.Create(read);
+        var updated = await client.SendAsync(update, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        AssertEchoed(read, await ReadJsonAsync(updated));
+    }
+
+    [Theory]
+    [InlineData(long.MaxValue)]
+    [InlineData(-1L)]
+    public async Task A_maximum_authentication_age_no_duration_holds_is_refused(long seconds)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var metadata = NewClientMetadata("ageless");
+        metadata[RequestMembers.DefaultMaxAge] = seconds;
+
+        var response = await client.PostAsJsonAsync(
+            discovery.RegistrationEndpoint!, metadata, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    private static void AssertEchoed(JsonObject sent, JsonObject returned, string? except = null)
+    {
+        var differing = sent
+            .Where(member => member.Key != except && !JsonNode.DeepEquals(member.Value, returned[member.Key]))
+            .Select(member => $"{member.Key}: sent {member.Value?.ToJsonString()}, got {returned[member.Key]?.ToJsonString()}")
+            .ToArray();
+
+        Assert.Empty(differing);
     }
 
     [Fact]
