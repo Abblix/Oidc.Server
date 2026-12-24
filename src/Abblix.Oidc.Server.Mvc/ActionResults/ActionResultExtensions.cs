@@ -110,11 +110,8 @@ public static class ActionResultExtensions
 			(ErrorCodes.InsufficientScope, _) => new StatusCodeResult(StatusCodes.Status403Forbidden)
 				.WithHeader(HeaderNames.WWWAuthenticate, challenge),
 
-			// RFC 6749 §5.2: a 401 is REQUIRED when the client authenticated via the Authorization
-			// header and allowed otherwise, so the uniform 401 satisfies both cases. Basic is the
-			// only Authorization-header scheme the client-authenticating endpoints (token,
-			// introspection, revocation) support, hence the Basic challenge; the error itself stays
-			// in the JSON body because RFC 7617 defines no error attributes for the Basic scheme.
+			// RFC 6749 section 5.2: a 401 for every client authentication refusal, with a challenge for the only
+			// Authorization-header scheme these endpoints take; RFC 7617 has no error attributes, so the body names it.
 			(ErrorCodes.InvalidClient, _)
 				=> new UnauthorizedObjectResult(new ErrorResponse(error.Error, error.ErrorDescription))
 					.WithHeader(HeaderNames.WWWAuthenticate, WwwAuthenticateBuilder.BuildBasicChallenge(realm)),

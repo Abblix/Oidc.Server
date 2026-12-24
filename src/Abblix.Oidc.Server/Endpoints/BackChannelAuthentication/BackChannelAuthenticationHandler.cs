@@ -83,8 +83,8 @@ public class BackChannelAuthenticationHandler(
         var clientInfo = await clientAuthenticator.TryAuthenticateClientAsync(clientRequest);
         if (clientInfo == null)
         {
-            return new OidcError(
-                ErrorCodes.UnauthorizedClient, "The client is not authorized");
+            // CIBA Core 1.0 section 13 lists invalid_client under HTTP 401: "Client authentication failed"
+            return new OidcError(ErrorCodes.InvalidClient, "The client is not authorized");
         }
 
         // Judged before the request object is read too, so a caller naming a client the flow is not open to, a public
@@ -111,8 +111,10 @@ public class BackChannelAuthenticationHandler(
 
         if (string.IsNullOrEmpty(clientInfo.BackChannelTokenDeliveryMode))
         {
+            // The client has authenticated, so this is not invalid_client (a 401 challenging credentials that
+            // worked): CIBA Core 1.0 section 13, unauthorized_client
             return new OidcError(
-                ErrorCodes.InvalidClient,
+                ErrorCodes.UnauthorizedClient,
                 "The client is not properly configured for backchannel authentication. " +
                 "A token delivery mode (poll, ping, or push) must be specified.");
         }

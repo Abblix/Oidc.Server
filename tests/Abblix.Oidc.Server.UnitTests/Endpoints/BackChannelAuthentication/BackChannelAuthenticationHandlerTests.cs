@@ -62,7 +62,7 @@ public class BackChannelAuthenticationHandlerTests
         var result = await Handler().HandleAsync(_request, _clientRequest);
 
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
+        Assert.Equal(ErrorCodes.InvalidClient, error.Error);
     }
 
     /// <summary>
@@ -71,13 +71,13 @@ public class BackChannelAuthenticationHandlerTests
     /// with no token delivery mode.
     /// </summary>
     [Theory]
-    [InlineData(new[] { GrantTypes.AuthorizationCode, GrantTypes.RefreshToken }, ClientAuthenticationMethods.ClientSecretBasic, BackchannelTokenDeliveryModes.Poll, ErrorCodes.UnauthorizedClient)]
-    [InlineData(new string[0], ClientAuthenticationMethods.ClientSecretBasic, BackchannelTokenDeliveryModes.Poll, ErrorCodes.UnauthorizedClient)]
-    [InlineData(new[] { "urn:openid:params:grant-type:CIBA" }, ClientAuthenticationMethods.ClientSecretBasic, BackchannelTokenDeliveryModes.Poll, ErrorCodes.UnauthorizedClient)]
-    [InlineData(new[] { GrantTypes.Ciba }, ClientAuthenticationMethods.None, BackchannelTokenDeliveryModes.Poll, ErrorCodes.UnauthorizedClient)]
-    [InlineData(new[] { GrantTypes.Ciba }, ClientAuthenticationMethods.ClientSecretBasic, null, ErrorCodes.InvalidClient)]
+    [InlineData(new[] { GrantTypes.AuthorizationCode, GrantTypes.RefreshToken }, ClientAuthenticationMethods.ClientSecretBasic, BackchannelTokenDeliveryModes.Poll)]
+    [InlineData(new string[0], ClientAuthenticationMethods.ClientSecretBasic, BackchannelTokenDeliveryModes.Poll)]
+    [InlineData(new[] { "urn:openid:params:grant-type:CIBA" }, ClientAuthenticationMethods.ClientSecretBasic, BackchannelTokenDeliveryModes.Poll)]
+    [InlineData(new[] { GrantTypes.Ciba }, ClientAuthenticationMethods.None, BackchannelTokenDeliveryModes.Poll)]
+    [InlineData(new[] { GrantTypes.Ciba }, ClientAuthenticationMethods.ClientSecretBasic, null)]
     public async Task AClientTheFlowIsNotOpenTo_IsRefused_BeforeTheRequestIsRead(
-        string[] grantTypes, string authenticationMethod, string? deliveryMode, string expected)
+        string[] grantTypes, string authenticationMethod, string? deliveryMode)
     {
         _clientAuthenticator
             .Setup(a => a.TryAuthenticateClientAsync(_clientRequest))
@@ -91,7 +91,7 @@ public class BackChannelAuthenticationHandlerTests
         var result = await Handler().HandleAsync(_request, _clientRequest);
 
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(expected, error.Error);
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
     }
 
     /// <summary>

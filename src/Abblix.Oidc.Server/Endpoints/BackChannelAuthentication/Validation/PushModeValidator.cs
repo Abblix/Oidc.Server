@@ -29,11 +29,12 @@ public class PushModeValidator : IBackChannelAuthenticationContextValidator
         if (context.ClientInfo.BackChannelTokenDeliveryMode != BackchannelTokenDeliveryModes.Push)
             return Task.FromResult<OidcError?>(null);
 
-        // Push mode requires backchannel_client_notification_endpoint to be registered
+        // Push mode requires backchannel_client_notification_endpoint to be registered. The client has authenticated,
+        // so its registration is at fault: CIBA Core 1.0 section 13, unauthorized_client.
         if (context.ClientInfo.BackChannelClientNotificationEndpoint == null)
         {
             return Task.FromResult<OidcError?>(new OidcError(
-                ErrorCodes.InvalidClient,
+                ErrorCodes.UnauthorizedClient,
                 "The client is not configured with a backchannel_client_notification_endpoint"));
         }
 
@@ -48,7 +49,7 @@ public class PushModeValidator : IBackChannelAuthenticationContextValidator
             StringComparison.OrdinalIgnoreCase))
         {
             return Task.FromResult<OidcError?>(new OidcError(
-                ErrorCodes.InvalidClient,
+                ErrorCodes.UnauthorizedClient,
                 "The backchannel_client_notification_endpoint must use HTTPS for security"));
         }
 
