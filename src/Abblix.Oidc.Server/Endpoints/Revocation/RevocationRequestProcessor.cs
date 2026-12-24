@@ -12,6 +12,7 @@ using Abblix.Oidc.Server.Endpoints.Revocation.Interfaces;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Endpoints.Revocation;
 
@@ -22,6 +23,7 @@ namespace Abblix.Oidc.Server.Endpoints.Revocation;
 /// <param name="tokenRegistry">The token registry to be used by this processor for managing token statuses.</param>
 /// <param name="grantRevocation">Revokes the grant a refresh token was issued under.</param>
 /// <param name="clock">Provides the current time for timestamping the revocation operation.</param>
+[method: ActivatorUtilitiesConstructor]
 public class RevocationRequestProcessor(
 	ITokenRegistry tokenRegistry,
 	GrantRevocation grantRevocation,
