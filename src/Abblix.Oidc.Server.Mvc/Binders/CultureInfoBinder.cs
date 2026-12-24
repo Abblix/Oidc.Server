@@ -7,8 +7,6 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Globalization;
-using Abblix.Oidc.Server.DeclarativeBinding;
-using Abblix.Oidc.Server.Mvc.Attributes;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Primitives;
 using Abblix.Utils;
@@ -21,8 +19,9 @@ namespace Abblix.Oidc.Server.Mvc.Binders;
 /// <remarks>
 /// This binder is capable of handling culture-specific data by converting string values into <see cref="CultureInfo"/> objects.
 /// It supports binding single <see cref="CultureInfo"/> objects, arrays, and lists of <see cref="CultureInfo"/>.
+/// It serves the application's own models and reads a culture as .NET names it. The protocol parameters are read by
+/// <see cref="LanguageTagsBinder"/>.
 /// </remarks>
-[Binds(typeof(CultureListAttribute))]
 public class CultureInfoBinder : ModelBinderBase, IModelBinderProvider
 {
     /// <summary>
@@ -32,6 +31,10 @@ public class CultureInfoBinder : ModelBinderBase, IModelBinderProvider
     /// <returns>The model binder for <see cref="CultureInfo"/>, or null if the model type is not supported.</returns>
     public IModelBinder? GetBinder(ModelBinderProviderContext context)
     {
+        // Asked before MVC looks at the binder a property names. A provider derived from this one reads every culture
+        if (context.BindingInfo.BinderType == typeof(LanguageTagsBinder) && GetType() == typeof(CultureInfoBinder))
+            return new LanguageTagsBinder();
+
         var type = context.Metadata.ModelType;
 
         return type == typeof(CultureInfo) ||
@@ -83,8 +86,6 @@ public class CultureInfoBinder : ModelBinderBase, IModelBinderProvider
     /// <returns>An enumerable of <see cref="CultureInfo"/>.</returns>
     private static IEnumerable<CultureInfo> GetCultureInfos(StringValues values) =>
         from value in values.OfType<string>()
-        from culture in LanguageTag.TryParseList(value, out var cultures)
-            ? cultures
-            : throw new FormatException($"'{value}' has a tag that names no language")
-        select culture;
+        from culture in value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        select new CultureInfo(culture);
 }
