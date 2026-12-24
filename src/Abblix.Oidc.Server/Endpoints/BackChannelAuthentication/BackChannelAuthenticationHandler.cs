@@ -12,6 +12,7 @@ using Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.RequestFetching;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 
@@ -114,6 +115,14 @@ public class BackChannelAuthenticationHandler(
                 ErrorCodes.InvalidClient,
                 "The client is not properly configured for backchannel authentication. " +
                 "A token delivery mode (poll, ping, or push) must be specified.");
+        }
+
+        // A pairwise client is given an end user's identifier only within its sector
+        if (!PairwiseSectors.Admits(clientInfo, GrantTypes.Ciba))
+        {
+            return new OidcError(
+                ErrorCodes.UnauthorizedClient,
+                "The client is not authorized to use this authentication flow, as its sector is not proven for it");
         }
 
         return null;

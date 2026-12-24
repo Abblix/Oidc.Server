@@ -58,7 +58,11 @@ public partial class LogoutTokenService(
             throw new InvalidOperationException($"The client {clientInfo.ClientId} requires session id");
         }
 
-        var subjectId = subjectTypeConverter.Convert(logoutContext.SubjectId, clientInfo);
+        // Back-Channel Logout 1.0 section 2.4 asks for sub or sid: a logout URI outside the sector of a pairwise client
+        // is told sid alone.
+        var subjectId = PairwiseSectors.AdmitsLogoutSubject(clientInfo)
+            ? subjectTypeConverter.Convert(logoutContext.SubjectId, clientInfo)
+            : null;
         if (string.IsNullOrEmpty(subjectId) && string.IsNullOrEmpty(logoutContext.SessionId))
         {
             throw new InvalidOperationException(

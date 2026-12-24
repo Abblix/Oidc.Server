@@ -219,15 +219,38 @@ public partial class PushModeCompletionHandler(
     }
 
     /// <summary>
-    /// Refuses a taken request the token endpoint would refuse a poll or ping client redeeming it: its client's profile
-    /// first, then a revocation. Answers whether it refused.
+    /// Refuses a taken request the token endpoint would refuse a poll or ping client redeeming it, its client's profile
+    /// first, then a revocation, and between them one whose client moved its notification endpoint. Answers whether it
+    /// refused.
     /// </summary>
     private async Task<bool> RefusedBeforeRedeemingAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,
         ClientInfo clientInfo)
         => await RefusedByProfileAsync(authenticationRequestId, request, clientInfo) ||
+           await RefusedAsMovedAsync(authenticationRequestId, request, clientInfo) ||
            await RefusedAsRevokedAsync(authenticationRequestId, request, clientInfo);
+
+    /// <summary>
+    /// Refuses a taken request whose notification endpoint its client no longer holds, telling the client the transaction
+    /// failed; answers whether it refused.
+    /// </summary>
+    /// <remarks>
+    /// The identifier the tokens carry is sealed for the client as it is now, while they go to the endpoint it had when
+    /// the request was taken, so the two have to be one.
+    /// </remarks>
+    private async Task<bool> RefusedAsMovedAsync(
+        string authenticationRequestId,
+        BackChannelAuthenticationRequest request,
+        ClientInfo clientInfo)
+    {
+        if (PairwiseSectors.AdmitsPushDeliveredTo(clientInfo, request.ClientNotificationEndpoint))
+            return false;
+
+        LogEndpointNotTheOneRequested(authenticationRequestId, clientInfo.ClientId);
+        await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
+        return true;
+    }
 
     /// <summary>
     /// Refuses a taken request whose client its profile no longer admits in the push mode, telling the client the

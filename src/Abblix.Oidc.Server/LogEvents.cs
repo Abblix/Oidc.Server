@@ -573,7 +573,7 @@ internal static class LogEvents
 
         /// <summary>
         /// <c>Features/BackChannelAuthentication/AuthenticationNotifiers/PushModeCompletionHandler.cs</c> -
-        /// CIBA push mode token delivery (sub-range 7050-7059).
+        /// CIBA push mode token delivery (sub-range 7050-7059, and 7120).
         /// </summary>
         public static class PushModeCompletionHandler
         {
@@ -589,6 +589,7 @@ internal static class LogEvents
             public const int TokenIssuanceFaulted = Base + 7;
             public const int GrantRevoked = Base + 8;
             public const int RevocationCheckFaulted = Base + 9;
+            public const int EndpointNotTheOneRequested = 7120;
         }
 
         /// <summary>

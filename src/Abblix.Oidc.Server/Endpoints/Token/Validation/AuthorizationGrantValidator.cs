@@ -10,6 +10,7 @@ using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Grants;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 
 namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 
@@ -57,6 +58,14 @@ public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler
                 "The grant type is only for a client that authenticates itself");
         }
 
+        // A pairwise client is given an end user's identifier only through a URI or a key within its sector
+        if (!PairwiseSectors.Admits(context.ClientInfo, context.Request.GrantType))
+        {
+            return new OidcError(
+                ErrorCodes.UnauthorizedClient,
+                "The grant type is not allowed for this client, whose sector is not proven for it");
+        }
+
         var result = await grantHandler.AuthorizeAsync(context.Request, context.ClientInfo, cancellationToken);
 
         if (result.TryGetFailure(out var error))
@@ -73,6 +82,14 @@ public class AuthorizationGrantValidator(IAuthorizationGrantHandler grantHandler
             return new OidcError(
                 ErrorCodes.InvalidGrant,
                 "The redirect Uri value does not match to the value used before");
+        }
+
+        // The identifier a code names is sealed for the client at redemption, so the code is redeemed only when it was
+        // delivered to a redirect URI the client holds
+        if (context.Request.GrantType == GrantTypes.AuthorizationCode &&
+            !PairwiseSectors.AdmitsCodeDeliveredTo(context.ClientInfo, grant.Context.RedirectUri))
+        {
+            return new OidcError(ErrorCodes.InvalidGrant, "The authorization code was not delivered to a redirect URI of this client");
         }
 
         // Accept the request if the grant is valid, and securely store it in the validation context

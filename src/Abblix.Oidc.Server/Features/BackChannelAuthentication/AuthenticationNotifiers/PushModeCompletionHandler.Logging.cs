@@ -62,6 +62,14 @@ partial class PushModeCompletionHandler
                   "auth_req_id {AuthReqId} was answered with transaction_failed and no tokens were issued")]
     private partial void LogDeliveryRefusedByProfile(string AuthReqId, string ClientId);
 
+    // Warning: the client was registered again with another notification endpoint while the request was pending.
+    [LoggerMessage(
+        EventId = LogEvents.Device.PushModeCompletionHandler.EndpointNotTheOneRequested,
+        Level = LogLevel.Warning,
+        Message = "Client {ClientId} no longer holds the notification endpoint auth_req_id {AuthReqId} was taken for, " +
+                  "so the request was answered with transaction_failed and no tokens were issued")]
+    private partial void LogEndpointNotTheOneRequested(string AuthReqId, string ClientId);
+
     // Information: a revoked grant refused is the control working. The request is named, since the revocation
     // checker's own line names the session or the client and not the request a client complains about.
     [LoggerMessage(

@@ -1401,6 +1401,34 @@ public partial class AuthenticationCompletionHandlerTests
             Times.Never);
     }
 
+    // The identifier a push delivery carries is sealed for the client held at completion, so the request is completed
+    // only for a client holding the notification endpoint it was taken for
+    [Theory]
+    [InlineData("https://client.example.com/ciba/notify", true)]
+    [InlineData("https://app.b.example/notify", false)]
+    public async Task CompleteAuthenticationAsync_PushMode_ForAPairwiseClient_IssuesTokensOnlyWhileItHoldsTheEndpointTheRequestWasTakenFor(
+        string clientEndpoint, bool issues)
+    {
+        var request = CreateRequest(UserId, requested: null);
+        request.ClientNotificationEndpoint = _notificationEndpoint;
+        var client = PushClient();
+        client.BackChannelClientNotificationEndpoint = new Uri(clientEndpoint);
+        client.SubjectType = SubjectTypes.Pairwise;
+        client.SectorIdentifier = new Uri(clientEndpoint).Host;
+        _tokenRequestProcessor
+            .Setup(p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()))
+            .ReturnsAsync((Result<TokenIssued, OidcError>)new OidcError(ErrorCodes.InvalidRequest, "stop here"));
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+        NotificationsAreAccepted();
+
+        await CreatePushModeHandler().CompleteAuthenticationAsync(AuthReqId, request, client, _expiresIn);
+
+        _tokenRequestProcessor.Verify(
+            p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), issues ? Times.Once() : Times.Never());
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.Once);
+        VerifyPushErrorSent(ErrorCodes.TransactionFailed);
+    }
+
     private static ClientInfo PingClient() => new(ClientId)
     {
         BackChannelTokenDeliveryMode = BackchannelTokenDeliveryModes.Ping,
