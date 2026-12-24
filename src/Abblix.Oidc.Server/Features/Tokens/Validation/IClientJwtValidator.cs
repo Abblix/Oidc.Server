@@ -44,7 +44,7 @@ public interface IClientJwtValidator
     /// <param name="options">The checks to apply.</param>
     /// <returns>The token with its client, or why it is refused.</returns>
     /// <remarks>
-    /// The default body calls the other overload, which refuses such a token.
+    /// The default body calls the other overload, so the client named outside the token is not taken into account.
     /// </remarks>
     public Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAsync(
         string? clientId, string jwt, ValidationOptions options)

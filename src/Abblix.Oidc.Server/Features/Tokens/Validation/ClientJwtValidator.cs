@@ -28,6 +28,9 @@ namespace Abblix.Oidc.Server.Features.Tokens.Validation;
 /// The class is used for validating tokens like client authentication JWTs and request objects in OpenID Connect
 /// flows. It checks the authenticity of the JWT issuer, audience, and cryptographic signatures to ensure that
 /// only valid and authorized clients can interact with the authentication service.
+/// A class deriving from this one is asked through the overload without a client identifier, so a check it adds there
+/// always runs. A host that adds a check and has an unsecured token speak for the client named outside it wraps this
+/// class and forwards both overloads.
 /// </remarks>
 /// <param name="logger">The logger used for recording validation activities and outcomes.</param>
 /// <param name="requestInfoProvider">Provides information about the current request, including the request URI.</param>
