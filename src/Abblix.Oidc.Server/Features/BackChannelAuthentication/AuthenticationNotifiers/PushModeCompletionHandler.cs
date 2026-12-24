@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
@@ -15,6 +16,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Model;
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -23,7 +25,8 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// <summary>
 /// Handles CIBA push mode token delivery where tokens are sent directly to the client's notification endpoint
 /// immediately upon authentication completion.
-/// In push mode the request is taken from storage, then its tokens are generated and delivered via HTTP POST.
+/// In push mode the request is taken from storage, then tokens are generated and delivered via HTTP POST; a
+/// request that ends without tokens is answered with the error payload of CIBA Core 1.0 section 12.
 /// </summary>
 /// <param name="logger">Logger for tracking notification events.</param>
 /// <param name="storage">Storage for authentication requests.</param>
@@ -37,6 +40,7 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// endpoint asks for a poll or ping client. A derived handler that passes none does not get this check.</param>
 /// <param name="options">Carries the deployment's security profile. A derived handler that passes none is held to
 /// the client's own profile alone.</param>
+/// <param name="clock">Tells whether a request's expiry has come, the system clock when not given.</param>
 public partial class PushModeCompletionHandler(
     ILogger<PushModeCompletionHandler> logger,
     IBackChannelRequestStorage storage,
@@ -45,29 +49,68 @@ public partial class PushModeCompletionHandler(
     ITokenRequestProcessor tokenRequestProcessor,
     IAuthorizationDetailsPolicy authorizationDetailsPolicy,
     IRevocationCutoffChecker? cutoffChecker = null,
-    IOptions<OidcOptions>? options = null)
-    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter)
+    IOptions<OidcOptions>? options = null,
+    TimeProvider? clock = null)
+    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier: null, clock)
 {
     private readonly ILogger<AuthenticationCompletionHandler> _logger = logger;
 
+    private static readonly OidcError RefusedGrant =
+        new(ErrorCodes.AccessDenied, "The grant carries authorization_details that were refused");
+
+    private static readonly OidcError RevokedGrant =
+        new(ErrorCodes.AccessDenied, "The grant was revoked");
+
+    private static readonly OidcError TokensNotIssued =
+        new(ErrorCodes.TransactionFailed, "Tokens could not be issued for the authenticated request");
+
     /// <summary>
-    /// Removes the request rather than denying it, because a push client never polls.
+    /// Takes the request and sends the client the error, because a push client never polls.
     /// </summary>
     /// <remarks>
-    /// A denied request this client cannot read is an orphan sitting in storage until it expires. CIBA Core 1.0 Section 10.3.1 has the outcome
-    /// travel to a push client through the notification endpoint, and this server does not send an error
-    /// payload there - so nothing is delivered either way, and the difference is only what is left behind.
+    /// A denied request this client cannot read is an orphan sitting in storage until it expires. CIBA Core
+    /// 1.0 section 12 has the outcome travel to a push client through its notification endpoint, as an error
+    /// payload - sent only by whoever took the request, the same claim delivery makes before it mints, so a
+    /// refusal and a delivery racing each other answer the client once between them.
     /// </remarks>
+    /// <param name="authenticationRequestId">The request refused.</param>
+    /// <param name="request">The request, carrying where and with which token the client is notified.</param>
+    /// <param name="refusal">The error sent.</param>
+    /// <param name="expiresIn">Unused: nothing is left behind to expire.</param>
+    protected override async Task RefuseAsync(
+        string authenticationRequestId,
+        BackChannelAuthenticationRequest request,
+        OidcError refusal,
+        TimeSpan expiresIn)
+    {
+        if (await TakeRequestAsync(authenticationRequestId) is null)
+            throw ClaimLost(authenticationRequestId);
+
+        await SendErrorAsync(authenticationRequestId, request, refusal);
+    }
+
+    /// <inheritdoc />
     protected override Task RefuseAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,
         TimeSpan expiresIn)
-        => TakeRequestAsync(authenticationRequestId);
+        => RefuseAsync(authenticationRequestId, request, TokensNotIssued, expiresIn);
 
     /// <summary>
-    /// Handles push mode token delivery: takes the request, then mints the tokens and posts them to the client. The take
-    /// decides between two callers answering at once, and leaves no record behind, a failed delivery included.
+    /// Handles push mode token delivery: takes the request, then mints the tokens and posts them to the client.
     /// </summary>
+    /// <remarks>
+    /// The request is TAKEN before anything is minted, and the take is the claim. It is the one operation on
+    /// the store that decides between two callers, so of two completions arriving together exactly one proceeds
+    /// and the client is answered once: with tokens, or with an error, never both. Whoever finds the request already
+    /// gone - the rival, or a store that let the claim expire - is refused as not pending, so no host is told it
+    /// answered a request somebody else did.
+    /// <para>
+    /// Nothing is left behind on any path. A second completion finds no record and is refused the way every
+    /// answer to a missing request is; a delivery that fails drops the tokens just minted, and the recovery is
+    /// to ask the end user again.
+    /// </para>
+    /// </remarks>
     /// <param name="authenticationRequestId">The authentication request identifier.</param>
     /// <param name="request">The authenticated request containing the authorized grant.</param>
     /// <param name="clientInfo">Client information for token generation.</param>
@@ -85,85 +128,53 @@ public partial class PushModeCompletionHandler(
             clientInfo.ClientId,
             authenticationRequestId))
         {
-            // Removed rather than denied, for the reason RefuseAsync above states: this client never
-            // polls, so a denied request it cannot read is an orphan waiting out its expiry.
-            await RefuseAsync(authenticationRequestId, request, expiresIn);
+            // Removed rather than denied: this client never polls, so a denied request it cannot read is an
+            // orphan waiting out its expiry, and with nowhere to send it no error reaches the client either.
+            if (await TakeRequestAsync(authenticationRequestId) is null)
+                throw ClaimLost(authenticationRequestId);
+
             return;
         }
 
-        // The profile may have been raised since the client started the request. A poll or ping client meets it
-        // again at the token endpoint, a push client only here.
-        var requirements = SecurityProfileRequirements.For(
-            clientInfo, options?.Value.DefaultSecurityProfile ?? ClientSecurityProfile.None);
-        if (SecurityProfileConsistency.FindTokenDeliveryViolations(
-                BackchannelTokenDeliveryModes.Push, requirements).Count > 0)
-        {
-            LogDeliveryRefusedByProfile(authenticationRequestId, clientInfo.ClientId);
-            await RefuseAsync(authenticationRequestId, request, expiresIn);
-            return;
-        }
-
-        // Asked here because a push client never reaches the token endpoint, where RevokedSessionValidator
-        // asks the same of a poll or ping client.
-        if (cutoffChecker != null &&
-            await cutoffChecker.IsSessionRefusedAsync(request.AuthorizedGrant.AuthSession))
-        {
-            LogGrantRevoked(authenticationRequestId, clientInfo.ClientId);
-            await RefuseAsync(authenticationRequestId, request, expiresIn);
-            return;
-        }
-
-        // The per-type validators, asked HERE because this is where a push grant is spent. Poll and ping
-        // reach the same question at the token endpoint when their client redeems; a push client never
-        // goes there, so without this the content of an entry whose type was requested - a raised amount,
-        // a widened set of accounts - is never judged for push at all, while the identical client in
-        // another mode is refused.
-        //
-        // Asked after the configuration check rather than before it, so a client that cannot be delivered
-        // to does not spend a validator's round trip, and so the log names the fault an operator has to
-        // fix first. Both outcomes remove the request either way.
-        //
-        // The refusal's own error code is discarded, unlike at the token endpoint: nothing carries an
-        // error to a push client. CIBA Core 1.0 Section 10.3.1 has the outcome travel through the
-        // notification endpoint, and this server sends no error payload there.
-        //
-        // No cancellation token, because nothing on the path from the router down carries one.
-        if (await authorizationDetailsPolicy.RefuseAsync(
-                request.AuthorizedGrant, clientInfo, CancellationToken.None) is { } refusal)
-        {
-            LogGrantedAuthorizationDetailsRefused(
-                authenticationRequestId, clientInfo.ClientId, refusal.Reason);
-
-            await RefuseAsync(authenticationRequestId, request, expiresIn);
-            return;
-        }
-
-        // Taken before anything is minted, so of two callers answering at once one delivers and the other is refused.
-        // The checks above come first, so a fault in one of them leaves the request to be answered again
         if (await TakeRequestAsync(authenticationRequestId) is null)
             throw ClaimLost(authenticationRequestId);
 
+        // Asked here, as a push client never redeems: otherwise a raised profile or a revocation would
+        // refuse in poll or ping but not in push.
+        if (await RefusedBeforeRedeemingAsync(authenticationRequestId, request, clientInfo))
+            return;
+
+        // Per-type validators run here, as a push client never redeems. CIBA Core 1.0 section 12 limits the error
+        // codes, so their reason goes to the log. No cancellation token reaches this path.
+        GrantRefusal? refusal;
+        try
+        {
+            refusal = await authorizationDetailsPolicy.RefuseAsync(
+                request.AuthorizedGrant,
+                clientInfo,
+                CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            // A throwing validator is a host fault; the request is taken and never polled, so the client is told the
+            // transaction failed before the fault reaches the host.
+            LogGrantedAuthorizationDetailsFaulted(exception, authenticationRequestId, clientInfo.ClientId);
+            await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
+            throw;
+        }
+
+        if (refusal is { } refused)
+        {
+            LogGrantedAuthorizationDetailsRefused(
+                authenticationRequestId, clientInfo.ClientId, refused.Reason);
+
+            await SendErrorAsync(authenticationRequestId, request, RefusedGrant);
+            return;
+        }
+
         LogGeneratingTokens(authenticationRequestId);
 
-        var tokenRequest = new TokenRequest
-        {
-            GrantType = GrantTypes.Ciba,
-            AuthenticationRequestId = authenticationRequestId,
-        };
-
-        // Says out loud that this is a push delivery, and hands over the identifier in the same breath.
-        // It is what turns on the two bindings CIBA Core 1.0 Section 10.3.1 requires here and nowhere
-        // else. Stated rather than left to be derived downstream, for the reasons PushDeliveryBindings
-        // sets out.
-        var validTokenRequest = new ValidTokenRequest(
-            tokenRequest,
-            request.AuthorizedGrant,
-            clientInfo,
-            [],
-            [],
-            PushDeliveryOf: authenticationRequestId);
-
-        var tokenResult = await tokenRequestProcessor.ProcessAsync(validTokenRequest);
+        var tokenResult = await IssueTokensAsync(authenticationRequestId, request, clientInfo);
 
         await tokenResult.MatchAsync<object?>(
             async tokens =>
@@ -184,7 +195,7 @@ public partial class PushModeCompletionHandler(
                     payload,
                     BackchannelTokenDeliveryModes.Push);
 
-                // The tokens of a failed delivery are dropped with this lambda and nothing retries them
+                // The tokens of a failed delivery are dropped with this lambda and nothing retries them.
                 if (delivered)
                     LogTokensDelivered(authenticationRequestId);
                 else
@@ -192,10 +203,156 @@ public partial class PushModeCompletionHandler(
 
                 return null;
             },
-            error =>
+            async error =>
             {
                 LogTokenGenerationFailed(authenticationRequestId, error.Error);
-                return Task.FromResult<object?>(null);
+                await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
+                return null;
             });
+    }
+
+    /// <summary>
+    /// Refuses a taken request the token endpoint would refuse a poll or ping client redeeming it: its client's profile
+    /// first, then a revocation. Answers whether it refused.
+    /// </summary>
+    private async Task<bool> RefusedBeforeRedeemingAsync(
+        string authenticationRequestId,
+        BackChannelAuthenticationRequest request,
+        ClientInfo clientInfo)
+        => await RefusedByProfileAsync(authenticationRequestId, request, clientInfo) ||
+           await RefusedAsRevokedAsync(authenticationRequestId, request, clientInfo);
+
+    /// <summary>
+    /// Refuses a taken request whose client its profile no longer admits in the push mode, telling the client the
+    /// transaction failed; answers whether it refused.
+    /// </summary>
+    /// <remarks>
+    /// The client was admitted when it started the request, at the backchannel authentication endpoint, and the
+    /// deployment's default or the client's own profile can be raised before the end user approves. A poll or ping client
+    /// meets its profile again where it redeems the request; a push client never redeems, so this is where it does.
+    /// FAPI 2.0 Security Profile section 5.3.2.1 and FAPI 1.0 Part 2 section 5.2.2 have the server "only issue
+    /// sender-constrained access tokens", which a push delivery cannot bind. CIBA Core 1.0 section 12 keeps
+    /// access_denied for "The end-user denied the authorization request" and has transaction_failed for a transaction
+    /// "unsuccessful for reasons other than those explicitly defined by access_denied and expired_token".
+    /// </remarks>
+    private async Task<bool> RefusedByProfileAsync(
+        string authenticationRequestId,
+        BackChannelAuthenticationRequest request,
+        ClientInfo clientInfo)
+    {
+        var requirements = SecurityProfileRequirements.For(
+            clientInfo, options?.Value.DefaultSecurityProfile ?? ClientSecurityProfile.None);
+        if (SecurityProfileConsistency.FindTokenDeliveryViolations(
+                clientInfo.BackChannelTokenDeliveryMode, requirements).Count == 0)
+        {
+            return false;
+        }
+
+        LogDeliveryRefusedByProfile(authenticationRequestId, clientInfo.ClientId);
+        await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
+        return true;
+    }
+
+    /// <summary>
+    /// Refuses a taken request whose grant a revocation refuses, telling the client access_denied, or the
+    /// transaction failed when the check itself throws; answers whether it refused.
+    /// </summary>
+    private async Task<bool> RefusedAsRevokedAsync(
+        string authenticationRequestId,
+        BackChannelAuthenticationRequest request,
+        ClientInfo clientInfo)
+    {
+        bool revoked;
+        try
+        {
+            revoked = cutoffChecker != null &&
+                await cutoffChecker.IsSessionRefusedAsync(request.AuthorizedGrant.AuthSession);
+        }
+        catch (Exception exception)
+        {
+            // The store the cutoffs live in failing. The request is already taken and a push client never polls, so
+            // it is told the transaction failed before the fault goes on to the host that completed the request.
+            LogRevocationCheckFaulted(exception, authenticationRequestId, clientInfo.ClientId);
+            await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
+            throw;
+        }
+
+        if (!revoked)
+            return false;
+
+        LogGrantRevoked(authenticationRequestId, clientInfo.ClientId);
+        await SendErrorAsync(authenticationRequestId, request, RevokedGrant);
+        return true;
+    }
+
+    /// <summary>
+    /// Issues the tokens of a taken push request, telling the client the transaction failed when issuing throws.
+    /// </summary>
+    private async Task<Result<TokenIssued, OidcError>> IssueTokensAsync(
+        string authenticationRequestId,
+        BackChannelAuthenticationRequest request,
+        ClientInfo clientInfo)
+    {
+        var tokenRequest = new TokenRequest
+        {
+            GrantType = GrantTypes.Ciba,
+            AuthenticationRequestId = authenticationRequestId,
+        };
+
+        // Marking the delivery as push turns on the two bindings CIBA Core 1.0 section 10.3.1 requires here alone.
+        var validTokenRequest = new ValidTokenRequest(
+            tokenRequest,
+            request.AuthorizedGrant,
+            clientInfo,
+            [],
+            [],
+            PushDeliveryOf: authenticationRequestId);
+
+        try
+        {
+            return await tokenRequestProcessor.ProcessAsync(validTokenRequest);
+        }
+        catch (Exception exception)
+        {
+            // The request is already taken and a push client never polls, so it is told the transaction failed
+            // before the fault goes on to the host that completed the request.
+            LogTokenIssuanceFaulted(exception, authenticationRequestId, clientInfo.ClientId);
+            await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Sends the push error payload of CIBA Core 1.0 section 12, by a caller that has taken the request.
+    /// </summary>
+    /// <remarks>
+    /// The only way a push client learns its request ended without tokens. Nothing is sent where the client
+    /// registered nowhere to send it.
+    /// </remarks>
+    private async Task SendErrorAsync(
+        string authenticationRequestId,
+        BackChannelAuthenticationRequest request,
+        OidcError refusal)
+    {
+        if (!ValidateNotificationConfiguration(
+                request.ClientNotificationEndpoint,
+                request.ClientNotificationToken,
+                BackchannelTokenDeliveryModes.Push,
+                request.AuthorizedGrant.Context.ClientId,
+                authenticationRequestId))
+        {
+            return;
+        }
+
+        await notificationService.SendAsync(
+            request.ClientNotificationEndpoint,
+            request.ClientNotificationToken,
+            new BackChannelPushErrorNotificationRequest
+            {
+                AuthenticationRequestId = authenticationRequestId,
+                Error = refusal.Error,
+                ErrorDescription = refusal.ErrorDescription,
+            },
+            BackchannelTokenDeliveryModes.Push);
     }
 }

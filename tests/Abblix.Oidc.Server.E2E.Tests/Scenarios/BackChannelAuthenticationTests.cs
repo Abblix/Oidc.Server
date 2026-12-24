@@ -301,7 +301,7 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     }
 
     [Fact]
-    public async Task A_push_grant_the_per_type_validator_refuses_delivers_nothing()
+    public async Task A_push_grant_the_per_type_validator_refuses_delivers_an_error_and_no_tokens()
     {
         // The per-type gate for push exists because a push client is never judged at the token endpoint,
         // where the other two modes are. A gate that refuses and delivers anyway, or that lets a grant the
@@ -319,19 +319,13 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
 
         var authRequestId = await InitiateAsync(client, discovery, ciba, RequestedDetails, NotificationToken);
 
-        // What the request ASKED for has to be on it. With nothing requested, the type comparison one
-        // step earlier refuses first, removes the request and delivers nothing - the identical observable
-        // state, reached without the per-type validator ever being asked, and this rules that out.
-        //
-        // It rules out only that. The same comparison also refuses a granted type absent from a non-empty
-        // baseline, and no assertion here separates the two refusals: they differ in the log line and in
-        // nothing a client can see. The narrowing below keeps the type it asked for, so the comparison
-        // has no reason to fire - but that is an argument, not a measurement.
+        // With nothing requested, the type comparison one step earlier refuses first and the client
+        // sees the same error without the per-type validator being asked.
         await AssertTheRequestCarriesWhatWasAskedFor(host, authRequestId);
 
         await CompleteAsync(host, authRequestId, DetailWithoutAmount);
 
-        Assert.Empty(deliveries.Received);
+        AssertRefused(Assert.Single(deliveries.Received).Payload, authRequestId);
 
         // And the request does not sit there afterwards. A push client never polls, so a refused request
         // left in storage is an orphan nobody reads until it expires.

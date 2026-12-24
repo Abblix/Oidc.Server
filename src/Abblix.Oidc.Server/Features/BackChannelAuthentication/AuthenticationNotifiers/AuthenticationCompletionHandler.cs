@@ -8,6 +8,8 @@
 
 using System.Diagnostics.CodeAnalysis;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
@@ -34,11 +36,14 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// <param name="statusNotifier">Wakes a client waiting on a long poll. Optional, and defaulted so a
 /// handler outside this library keeps compiling - a deployment that registered none simply has nobody
 /// to wake.</param>
+/// <param name="clock">Tells whether a request's expiry has come. Optional for the same reason, the system clock
+/// when not given.</param>
 public abstract partial class AuthenticationCompletionHandler(
     ILogger<AuthenticationCompletionHandler> logger,
     IBackChannelRequestStorage storage,
     ISubjectTypeConverter subjectTypeConverter,
-    IBackChannelLongPollingService? statusNotifier = null)
+    IBackChannelLongPollingService? statusNotifier = null,
+    TimeProvider? clock = null)
 {
     /// <summary>
     /// Completes the authentication process by marking the request as authenticated and delegating
@@ -55,7 +60,7 @@ public abstract partial class AuthenticationCompletionHandler(
     /// <remarks>
     /// This method:
     /// <list type="bullet">
-    ///   <item>Refuses unless the STORED record reads Pending</item>
+    ///   <item>Refuses unless the STORED record reads Pending and its ExpiresAt has not come</item>
     ///   <item>Refuses an answer from somebody other than the end user the request named, by denying or
     ///   removing according to the mode</item>
     ///   <item>Sets the request status to Authenticated</item>
@@ -63,40 +68,18 @@ public abstract partial class AuthenticationCompletionHandler(
     /// </list>
     /// Called by AuthenticationCompletionRouter after determining the appropriate delivery mode handler.
     /// </remarks>
-    /// <exception cref="InvalidOperationException">The store does not hold a PENDING record under this
-    /// identifier. The full statement of the condition, and why it is stated that way rather than as a
-    /// list of causes, is on <see cref="IAuthenticationCompletionHandler.CompleteAsync"/>.</exception>
+    /// <exception cref="InvalidOperationException">The store does not hold, under this identifier, a
+    /// PENDING record whose expiry has not come. The full statement of the condition, and why it is stated that way
+    /// rather than as a list of causes, is on <see cref="IAuthenticationCompletionHandler.CompleteAsync"/>.</exception>
     public async Task CompleteAuthenticationAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,
         ClientInfo clientInfo,
         TimeSpan expiresIn)
     {
-        // One authentication, one completion. The end user answered once, so a second delivery of that
-        // answer is wrong whatever it carries - which is why this refuses rather than replaying the
-        // narrowed grant. Replaying would make the second attempt correctly scoped and no less of a
-        // second attempt.
-        //
-        // Read from STORAGE, not from the request the caller handed in. A host is free to set Status on
-        // its own copy - some do, and the end-to-end fixture here is one of them - so a guard reading
-        // that field would refuse those on their FIRST completion, and would be advisory besides:
-        // whether the refusal fires would be the choice of the caller it exists to constrain. The
-        // stored record is the one thing this seam owns.
-        //
-        // Stated as what must be TRUE rather than as the ways it can fail. A record that is gone is not
-        // a lesser case of one that is spent: a poll can have redeemed and removed it, and completing on
-        // top of that mints against a record nobody can check and writes it back into existence.
-        //
-        // And the refusal says only that, never WHY. Absence has more causes than this seam can tell
-        // apart - a poll redeemed it, a push delivered it, its lifetime ran out while the end user was
-        // deciding, or push's own refusal path removed it after a configuration fault, where nothing was
-        // answered at all. Naming one of them would send an operator who just fixed a client
-        // registration looking for a second completion that never happened.
-        var stored = await storage.TryGetAsync(authenticationRequestId);
-        if (stored is not { Status: BackChannelAuthenticationStatus.Pending })
-        {
-            throw NotPending(authenticationRequestId, stored);
-        }
+        // One authentication, one completion, read from STORAGE, as a host may set Status on its own copy. The refusal
+        // never says why: an absent record has many causes, and naming one would mislead an operator.
+        var stored = await ReadPendingAsync(authenticationRequestId, "completed");
 
         // The expiry the client was told is the stored record's, whatever the host's own copy names.
         request.ExpiresAt = stored.ExpiresAt;
@@ -112,7 +95,7 @@ public abstract partial class AuthenticationCompletionHandler(
             !subjectTypeConverter.Names(request.AuthorizedGrant.AuthSession, accepted, clientInfo))
         {
             LogAuthenticatedUserNotTheOneRequested(authenticationRequestId, clientInfo.ClientId);
-            await RefuseAsync(authenticationRequestId, request, expiresIn);
+            await RefuseAsync(authenticationRequestId, request, NotTheRequestedEndUser, expiresIn);
             return;
         }
 
@@ -136,7 +119,7 @@ public abstract partial class AuthenticationCompletionHandler(
             LogGrantedAuthorizationDetailsExceedTheRequest(
                 authenticationRequestId, clientInfo.ClientId, string.Join(", ", escaped));
 
-            await RefuseAsync(authenticationRequestId, request, expiresIn);
+            await RefuseAsync(authenticationRequestId, request, WidensTheRequest, expiresIn);
             return;
         }
 
@@ -146,7 +129,7 @@ public abstract partial class AuthenticationCompletionHandler(
         // asking it again here would pre-empt that one: the refusal would become a denial, and the
         // client would read access_denied where the redemption gate answers with the code RFC 9396
         // registers for it. Push has no token endpoint to reach, so PushModeCompletionHandler asks it
-        // there, before it mints.
+        // there, once it has taken the request and before it mints.
 
         // Update status to Authenticated before handling delivery
         request.Status = BackChannelAuthenticationStatus.Authenticated;
@@ -155,26 +138,69 @@ public abstract partial class AuthenticationCompletionHandler(
     }
 
     /// <summary>
-    /// Logs, and returns to be thrown, the refusal of a completion that found the request already taken, by another
-    /// caller or because the store let the claim expire.
+    /// The stored record, when it is still pending; otherwise the refusal every answer to a request gets.
+    /// </summary>
+    /// <param name="authenticationRequestId">The request being answered.</param>
+    /// <param name="answered">What the caller was doing, for the message.</param>
+    private async Task<BackChannelAuthenticationRequest> ReadPendingAsync(string authenticationRequestId, string answered)
+    {
+        // A pending record outlives its expiry so a late poll is told expired_token, so its presence no longer says it
+        // may still be answered: one whose ExpiresAt has come is refused as one that is gone
+        var stored = await storage.TryGetAsync(authenticationRequestId);
+        if (stored is { Status: BackChannelAuthenticationStatus.Pending })
+        {
+            if ((clock ?? TimeProvider.System).GetUtcNow() < stored.ExpiresAt)
+                return stored;
+
+            LogExpiredBeforeAnswered(authenticationRequestId, answered);
+            throw NotPending(answered, stored);
+        }
+
+        LogNotPendingOnCompletion(authenticationRequestId, answered, stored?.Status.ToString());
+        throw NotPending(answered, stored);
+    }
+
+    /// <summary>
+    /// Refuses, and logs, an answer that found the request already taken - by a rival answer, or because the
+    /// store let the claim expire - so a caller that lost is never told it succeeded.
     /// </summary>
     /// <param name="authenticationRequestId">The request that could not be taken.</param>
     protected InvalidOperationException ClaimLost(string authenticationRequestId)
-        => NotPending(authenticationRequestId, null);
-
-    private InvalidOperationException NotPending(
-        string authenticationRequestId, BackChannelAuthenticationRequest? stored)
     {
-        LogNotPendingOnCompletion(authenticationRequestId, stored?.Status.ToString());
-
-        return new InvalidOperationException(
-            "The authentication request cannot be completed: the stored record "
-            + (stored is null
-                ? "is not there"
-                : $"reads {stored.Status} rather than {BackChannelAuthenticationStatus.Pending}")
-            + ". Only a pending request can be answered. Recovering from a failed delivery means "
-            + "asking the end user again rather than completing the same request twice.");
+        LogNotPendingOnCompletion(authenticationRequestId, Answered, null);
+        return NotPending(Answered, null);
     }
+
+    private const string Answered = "answered";
+
+    /// <summary>
+    /// The refusal of an answer to a request that is not pending, worded once for every caller.
+    /// </summary>
+    /// <param name="answered">What the caller was doing.</param>
+    /// <param name="stored">The record found, or null when there was none. One still reading pending is refused
+    /// because its expiry has come.</param>
+    private static InvalidOperationException NotPending(string answered, BackChannelAuthenticationRequest? stored)
+        => new(
+            $"The authentication request cannot be {answered}: the stored record "
+            + stored switch
+            {
+                null => "is not there" + OnlyAPendingRequest,
+                { Status: BackChannelAuthenticationStatus.Pending } =>
+                    "has expired. The client has to make a new authentication request.",
+                _ => $"reads {stored.Status} rather than {BackChannelAuthenticationStatus.Pending}" + OnlyAPendingRequest,
+            });
+
+    private const string OnlyAPendingRequest =
+        ". Only a pending request can be answered. Recovering from a failed delivery means asking the end user " +
+        "again rather than answering the same request twice.";
+
+    // access_denied (CIBA Core 1.0); the descriptions stay within the printable ASCII of section 12,
+    // without a double quote or backslash.
+    private static readonly OidcError NotTheRequestedEndUser =
+        new(ErrorCodes.AccessDenied, "The authenticated end user is not the one the request named");
+
+    private static readonly OidcError WidensTheRequest =
+        new(ErrorCodes.AccessDenied, "The grant carries authorization_details the request did not ask for");
 
     /// <summary>
     /// The <c>authorization_details</c> types the grant carries and the request never asked for, empty when
@@ -218,13 +244,29 @@ public abstract partial class AuthenticationCompletionHandler(
     }
 
     /// <summary>
-    /// Refuses a request whose authenticated end user is not the one it named.
+    /// Refuses a request, for <paramref name="refusal"/>: the answer does not answer the request - another end user,
+    /// or authorization_details it did not ask for.
     /// </summary>
     /// <remarks>
     /// Denying and leaving the request behind is right for a mode whose client polls, since the poll is what
-    /// carries the outcome back. A mode that delivers instead of being polled overrides this, because a
-    /// denied request its client can never read is an orphan rather than an answer.
+    /// carries the outcome back. A mode that delivers overrides this, because its client learns of the outcome
+    /// only from what it is sent.
     /// </remarks>
+    /// <param name="authenticationRequestId">The request refused.</param>
+    /// <param name="request">The request as it is written back, carrying where the client is notified.</param>
+    /// <param name="refusal">Why, in the terms a push-mode client is sent.</param>
+    /// <param name="expiresIn">How long a denied request stays readable.</param>
+    protected virtual Task RefuseAsync(
+        string authenticationRequestId,
+        BackChannelAuthenticationRequest request,
+        OidcError refusal,
+        TimeSpan expiresIn)
+        => RefuseAsync(authenticationRequestId, request, expiresIn);
+
+    /// <summary>
+    /// Refuses a request for a reason the client is not told, which is how a handler without the overload taking the
+    /// reason refuses.
+    /// </summary>
     protected virtual Task RefuseAsync(
         string authenticationRequestId,
         BackChannelAuthenticationRequest request,

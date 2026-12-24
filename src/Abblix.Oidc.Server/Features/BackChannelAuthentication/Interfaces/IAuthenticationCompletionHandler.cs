@@ -40,21 +40,22 @@ public interface IAuthenticationCompletionHandler
     ///   <item>Delegates to the mode-specific implementation for token delivery</item>
     /// </list>
     /// </remarks>
-    /// <exception cref="InvalidOperationException">The store does not hold a PENDING record under this
-    /// identifier. Stated as what must be true rather than as a list of causes, because the causes are
-    /// more numerous than they look and this seam cannot tell them apart: the request may have been
-    /// answered, refused or expired, its record may have been redeemed and removed by a poll, removed by
-    /// push's own refusal path after a configuration fault where nothing was answered at all, evicted,
-    /// or never stored. A host that persists the status itself before calling lands here too, on its
+    /// <exception cref="InvalidOperationException">The store does not hold, under this identifier, a
+    /// PENDING record whose expiry has not come. Stated as what must be true rather than as a list of causes, because
+    /// the causes are more numerous than they look and this seam cannot tell them apart: the request may have been
+    /// answered, refused or expired, its record may have been redeemed and removed by a poll, taken by
+    /// push - by a rival answer, or by push itself after a configuration fault where nothing was answered
+    /// at all - evicted, or never stored. A host that persists the status itself before calling lands here too, on its
     /// FIRST completion and with nothing over-granted.
-    /// <para>
-    /// A push completion is also refused when it cannot take the request it read as pending: another completion took
-    /// it, or the store let the claim expire. In the second case the request is gone and nothing was delivered.
-    /// </para>
     /// <para>
     /// Completing a request that is not pending would deliver a second answer for one authentication.
     /// Recovering from a failed delivery therefore means asking the end user again, not repeating the
     /// call.
+    /// </para>
+    /// <para>
+    /// Any other exception from a push-mode completion was raised after the request was taken, while its
+    /// authorization details were checked or its tokens issued, and the client has already been sent
+    /// <c>transaction_failed</c>. The request is gone, so here too the recovery is to ask the end user again.
     /// </para></exception>
     Task CompleteAsync(
         string authenticationRequestId,

@@ -26,12 +26,14 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// register none, NOT because long-polling is off: the default registration is unconditional, so this is
 /// normally present even where the setting is disabled - the waiting is what the setting decides, and a
 /// notification nobody waits for is a no-op.</param>
+/// <param name="clock">Tells whether a request's expiry has come, the system clock when not given.</param>
 public partial class PollModeCompletionHandler(
     ILogger<PollModeCompletionHandler> logger,
     IBackChannelRequestStorage storage,
     ISubjectTypeConverter subjectTypeConverter,
-    IBackChannelLongPollingService? statusNotifier)
-    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier)
+    IBackChannelLongPollingService? statusNotifier,
+    TimeProvider? clock = null)
+    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier, clock)
 {
     /// <summary>
     /// Handles poll mode token delivery by storing the authenticated request in storage.

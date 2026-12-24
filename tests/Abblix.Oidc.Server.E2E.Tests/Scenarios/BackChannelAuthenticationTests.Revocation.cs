@@ -8,10 +8,12 @@
 
 
 using System.Net;
+using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
+using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -43,10 +45,11 @@ public partial class BackChannelAuthenticationTests
 
         await CompleteWithSessionAsync(host, authRequestId, sessionBegan);
 
+        var payload = Assert.Single(deliveries.Received).Payload;
         if (cutoffAfterTheSession)
-            Assert.Empty(deliveries.Received);
+            AssertRefused(payload, authRequestId);
         else
-            Assert.NotNull(Assert.Single(deliveries.Received).Payload[ResponseParameters.AccessToken]);
+            Assert.NotNull(payload[ResponseParameters.AccessToken]);
 
         await AssertTheRequestIsGoneAsync(host, authRequestId);
     }
@@ -67,7 +70,7 @@ public partial class BackChannelAuthenticationTests
 
         await CompleteWithSessionAsync(host, authRequestId, ClockOf(host).GetUtcNow().AddHours(-1));
 
-        Assert.Empty(deliveries.Received);
+        AssertRefused(Assert.Single(deliveries.Received).Payload, authRequestId);
         await AssertTheRequestIsGoneAsync(host, authRequestId);
     }
 
@@ -89,6 +92,14 @@ public partial class BackChannelAuthenticationTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(ErrorCodes.InvalidGrant, body[ResponseParameters.Error]!.GetValue<string>());
+    }
+
+    // The push error payload of CIBA Core 1.0 section 12, and no token beside it.
+    private static void AssertRefused(JsonObject payload, string authenticationRequestId)
+    {
+        Assert.Equal(ErrorCodes.AccessDenied, payload[BackChannelPushErrorNotificationRequest.Parameters.Error]!.GetValue<string>());
+        Assert.Equal(authenticationRequestId, payload[BackChannelPushErrorNotificationRequest.Parameters.AuthReqId]!.GetValue<string>());
+        Assert.False(payload.ContainsKey(BackChannelPushNotificationRequest.Parameters.AccessToken));
     }
 
     private static async Task<string> CompletingSessionIdAsync(
