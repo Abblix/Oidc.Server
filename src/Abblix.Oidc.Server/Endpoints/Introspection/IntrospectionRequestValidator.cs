@@ -80,7 +80,7 @@ public partial class IntrospectionRequestValidator(
 		// the authorization server to determine which of these checks (and any other checks) apply".
 		var result = await jwtValidator.ValidateAsync(
 			introspectionRequest.Token,
-			ValidationOptions.Default & ~ValidationOptions.RequireValidAudience,
+			ServiceTokenValidation.AnyAudience,
 			token => RefusalOf(token, clientInfo));
 
 		return result.Match(

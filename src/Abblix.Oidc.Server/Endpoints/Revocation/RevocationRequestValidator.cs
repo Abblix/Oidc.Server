@@ -86,7 +86,7 @@ public partial class RevocationRequestValidator(
 		// demanding otherwise would leave the client unable to revoke exactly the tokens most worth revoking.
 		var result = await jwtValidator.ValidateAsync(
 			revocationRequest.Token,
-			ValidationOptions.Default & ~ValidationOptions.RequireValidAudience,
+			ServiceTokenValidation.AnyAudience,
 			token =>
 			{
 				if (JwtTypes.RefuseIntrospectionOf(token) is { } refusal)

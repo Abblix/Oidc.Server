@@ -462,10 +462,23 @@ public record ClientRegistrationRequest
 
     /// <summary>
     /// When <c>true</c>, the client is permitted to request the <c>offline_access</c> scope and receive
-    /// refresh tokens. Server extension to RFC 7591 metadata; defaults to <c>true</c>.
+    /// refresh tokens. Server extension to RFC 7591 metadata; reads <c>true</c> when the request does not state it.
     /// </summary>
+    /// <remarks>
+    /// A registration or an update not stating it gets
+    /// <see cref="Common.Configuration.NewClientOptions.OfflineAccessAllowed"/>.
+    /// </remarks>
     [JsonPropertyName(Parameters.OfflineAccessAllowed)]
-    public bool? OfflineAccessAllowed { get; init; } = true;
+    public bool? OfflineAccessAllowed
+    {
+        get => StatedOfflineAccessAllowed ?? true;
+        init => StatedOfflineAccessAllowed = value;
+    }
+
+    /// <summary>
+    /// The offline access the request states, or <c>null</c> when it states none.
+    /// </summary>
+    internal bool? StatedOfflineAccessAllowed { get; private init; }
 
     /// <summary>
     /// The <c>dpop_bound_access_tokens</c> client metadata per RFC 9449 §5.2: when <c>true</c>,

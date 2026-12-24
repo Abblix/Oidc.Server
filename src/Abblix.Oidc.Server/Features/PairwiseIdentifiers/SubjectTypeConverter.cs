@@ -106,7 +106,7 @@ public class SubjectTypeConverter : ISubjectTypeConverter
             $"'{clientInfo.ClientId}' has {nameof(clientInfo.SubjectType)}={clientInfo.SubjectType}).");
 
     /// <summary>
-    /// The sector the pseudonym is bound to (OIDC Core Section 8.1), as associated-data bytes.
+    /// The sector the pseudonym is bound to (OIDC Core Section 8.1).
     /// </summary>
     /// <remarks>
     /// When no sector_identifier_uri was provided, the sector is the host component of the registered redirect_uri,
@@ -136,16 +136,13 @@ public class SubjectTypeConverter : ISubjectTypeConverter
     /// Scheme rather than fall through to anything.
     /// </para>
     /// </remarks>
-    private static byte[] Sector(ClientInfo clientInfo)
-    {
-        var sector =
-            clientInfo.SectorIdentifier ??
-            clientInfo.RedirectUris.FirstOrDefault(IsWebUri)?.Host ??
-            BackchannelSectorHost(clientInfo) ??
-            clientInfo.ClientId;
+    internal static string SectorOf(ClientInfo clientInfo)
+        => clientInfo.SectorIdentifier ??
+           clientInfo.RedirectUris.FirstOrDefault(IsWebUri)?.Host ??
+           BackchannelSectorHost(clientInfo) ??
+           clientInfo.ClientId;
 
-        return Encoding.UTF8.GetBytes(sector);
-    }
+    private static byte[] Sector(ClientInfo clientInfo) => Encoding.UTF8.GetBytes(SectorOf(clientInfo));
 
     /// <summary>
     /// Whether a URI's host names a sector at all: the web clients OIDC Core Section 8.1 had in mind, and

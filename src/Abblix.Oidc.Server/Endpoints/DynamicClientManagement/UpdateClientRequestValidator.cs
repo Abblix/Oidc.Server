@@ -9,6 +9,7 @@
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -58,12 +59,30 @@ public class UpdateClientRequestValidator(
         // Validate the registration request metadata using update-specific validator
         var registrationValidation = await registrationRequestValidator.ValidateAsync(request.RegistrationRequest);
 
+        if (registrationValidation.TryGetFailure(out var registrationError))
+            return registrationError;
+
         // Built from the copy of the client the metadata was judged against. A validator the host registered in
         // place of the update one may hand no copy back, and then the authenticated one serves.
-        return registrationValidation.MapSuccess(
-            validRegistration => new ValidUpdateClientRequest(
-                request,
-                validRegistration.StoredClient ?? clientInfo.ClientInfo,
-                validRegistration.Model));
+        var validRegistration = registrationValidation.GetSuccess();
+        var storedClient = validRegistration.StoredClient ?? clientInfo.ClientInfo;
+
+        // The identifiers of the client's end users follow from its subject type and its sector, so both stay
+        var isPairwise = storedClient.SubjectType == SubjectTypes.Pairwise;
+        if (isPairwise != (validRegistration.Model.SubjectType == SubjectTypes.Pairwise) ||
+            isPairwise && !string.Equals(
+                validRegistration.SectorIdentifier, SubjectTypeConverter.SectorOf(storedClient), StringComparison.Ordinal))
+        {
+            return new OidcError(
+                ErrorCodes.InvalidClientMetadata,
+                "The subject type and the sector of a registered client cannot change, since its end users would be given new " +
+                "identifiers; a client that needs others registers anew");
+        }
+
+        // A sector taken from the redirect URIs is stored, so that the URIs updated here do not decide it anew
+        if (isPairwise && storedClient.SectorIdentifier is null)
+            storedClient = storedClient with { SectorIdentifier = validRegistration.SectorIdentifier };
+
+        return new ValidUpdateClientRequest(request, storedClient, validRegistration.Model);
     }
 }

@@ -75,7 +75,7 @@ public class RefreshTokenGrantHandlerTests
         var refreshToken = CreateValidRefreshToken(ClientId);
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(refreshToken);
 
         var expectedGrant = new AuthorizedGrant(
@@ -108,7 +108,7 @@ public class RefreshTokenGrantHandlerTests
         var refreshToken = CreateValidRefreshToken(ClientId);
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(refreshToken);
 
         // Token belongs to different client
@@ -142,7 +142,7 @@ public class RefreshTokenGrantHandlerTests
         var accessToken = CreateTokenWithType(JsonWebTokenTypes.AccessToken);
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(accessToken);
 
         // Act
@@ -166,7 +166,7 @@ public class RefreshTokenGrantHandlerTests
         var idToken = CreateTokenWithType("JWT");
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(idToken);
 
         // Act
@@ -189,7 +189,7 @@ public class RefreshTokenGrantHandlerTests
         var tokenRequest = new TokenRequest { RefreshToken = "malformed.jwt" };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync("malformed.jwt", ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync("malformed.jwt", ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(new JwtValidationError(JwtError.InvalidToken, "Token is malformed"));
 
         // Act
@@ -212,7 +212,7 @@ public class RefreshTokenGrantHandlerTests
         var tokenRequest = new TokenRequest { RefreshToken = ValidRefreshToken };
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(new JwtValidationError(JwtError.InvalidToken, "Token has expired"));
 
         // Act
@@ -237,7 +237,7 @@ public class RefreshTokenGrantHandlerTests
         var refreshToken = CreateValidRefreshToken(ClientId);
 
         _jwtValidator
-            .Setup(v => v.ValidateAsync(ValidRefreshToken, ValidationOptions.Default))
+            .Setup(v => v.ValidateAsync(ValidRefreshToken, ServiceTokenValidation.AnyAudience))
             .ReturnsAsync(refreshToken);
 
         var serviceError = new OidcError(ErrorCodes.InvalidGrant, "Token has been revoked");

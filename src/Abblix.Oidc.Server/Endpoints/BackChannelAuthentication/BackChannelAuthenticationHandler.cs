@@ -102,7 +102,7 @@ public class BackChannelAuthenticationHandler(
         // CIBA Core 1.0 section 7.1: "The Client MUST authenticate to the Backchannel Authentication Endpoint",
         // which a client registered with the method "none" does not.
         if (!clientInfo.EffectiveGrantTypes.Contains(GrantTypes.Ciba) ||
-            clientInfo is { ClientType: ClientType.Public })
+            ConfidentialGrantTypes.Refuses(clientInfo.TokenEndpointAuthMethod, GrantTypes.Ciba))
         {
             return new OidcError(
                 ErrorCodes.UnauthorizedClient, "The Client is not authorized to use this authentication flow");
