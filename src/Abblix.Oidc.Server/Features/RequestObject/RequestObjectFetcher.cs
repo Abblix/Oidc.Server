@@ -67,7 +67,10 @@ public partial class RequestObjectFetcher(
         if (!requestObject.HasValue())
             return request;
 
-        var validationResult = await ValidateAsync(requestObject, requiredSigningAlgorithm);
+        // Read off the request, so a host's own fetcher deriving from this one or wrapping it passes the name on as well
+        var clientId = (request as AuthorizationRequest)?.ClientId;
+
+        var validationResult = await ValidateAsync(clientId, requestObject, requiredSigningAlgorithm);
         return await validationResult.BindAsync<T>(
             async validated =>
             {
@@ -139,6 +142,7 @@ public partial class RequestObjectFetcher(
     /// Validates the JWT request object to ensure it complies with the required signing algorithm
     /// and structure, based on the OIDC options.
     /// </summary>
+    /// <param name="clientId">The client the request names outside the object, or null.</param>
     /// <param name="requestObject">The JWT request object to be validated.</param>
     /// <param name="requiredSigningAlgorithm">An optional selector returning the signing algorithm the
     /// request object must use for a given client, or <c>null</c> to impose no per-client requirement.</param>
@@ -151,6 +155,7 @@ public partial class RequestObjectFetcher(
     /// it accordingly. It retrieves a validator service from the DI container to perform the validation.
     /// </remarks>
     private async Task<Result<(JsonWebToken Token, ClientInfo Client), OidcError>> ValidateAsync(
+        string? clientId,
         string requestObject,
         Func<ClientInfo, string?>? requiredSigningAlgorithm)
     {
@@ -171,7 +176,7 @@ public partial class RequestObjectFetcher(
 
         using var scope = serviceProvider.CreateScope();
         var tokenValidator = scope.ServiceProvider.GetRequiredService<IClientJwtValidator>();
-        var result = await tokenValidator.ValidateAsync(requestObject, validationOptions);
+        var result = await tokenValidator.ValidateAsync(clientId, requestObject, validationOptions);
 
         return result.Match<Result<(JsonWebToken Token, ClientInfo Client), OidcError>>(
             validJwt =>

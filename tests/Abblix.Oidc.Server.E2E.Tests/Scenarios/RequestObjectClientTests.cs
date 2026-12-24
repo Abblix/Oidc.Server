@@ -207,23 +207,28 @@ public class RequestObjectClientTests(TestFactory factory) : RequestObjectTestBa
 
     /// <summary>
     /// An unsecured object may leave its client to the client_id beside it: OpenID Connect Core 1.0 section 6.1 has
-    /// them match "if present". A pushed one may not (RFC 9126 section 3 step 3), nor one processed strictly, where the
-    /// parameter outside is ignored.
+    /// them match "if present", and asks for iss only "If signed". A pushed one may not (RFC 9126 section 3 step 3), nor
+    /// one processed strictly, where the parameter outside is ignored.
     /// </summary>
     [Theory]
-    [InlineData(false, false, false, null)]
-    [InlineData(false, true, false, ErrorCodes.InvalidRequestObject)]
-    [InlineData(false, true, true, null)]
-    [InlineData(true, false, false, ErrorCodes.InvalidRequestObject)]
+    [InlineData(false, false, true, false, null)]
+    [InlineData(false, true, true, false, ErrorCodes.InvalidRequestObject)]
+    [InlineData(false, true, true, true, null)]
+    [InlineData(true, false, true, false, ErrorCodes.InvalidRequestObject)]
+    [InlineData(false, false, false, false, null)]
+    [InlineData(false, true, false, false, ErrorCodes.InvalidRequestObject)]
+    [InlineData(true, false, false, false, ErrorCodes.InvalidRequestObject)]
     public async Task An_unsecured_request_object_may_name_no_client_only_at_the_authorization_endpoint(
-        bool strict, bool pushed, bool namesClient, string? expectedError)
+        bool strict, bool pushed, bool namesIssuer, bool namesClient, string? expectedError)
     {
         await using var host = StartHost(strict);
         var client = CreateClientOf(host);
         var discovery = await FetchDiscoveryAsync(client);
-        var claims = new JsonObject { [JwtClaimTypes.Issuer] = TestConstants.ConfidentialClientId };
+        var claims = new JsonObject();
         foreach (var (name, value) in CodeRequestParameters())
             claims[name] = value;
+        if (namesIssuer)
+            claims[JwtClaimTypes.Issuer] = TestConstants.ConfidentialClientId;
         if (namesClient)
             claims[AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId;
 
@@ -241,6 +246,58 @@ public class RequestObjectClientTests(TestFactory factory) : RequestObjectTestBa
 
         await AssertAnsweredAsync(
             response, expectedError, pushed ? HttpStatusCode.Created : HttpStatusCode.SeeOther);
+    }
+
+    /// <summary>
+    /// OpenID Connect Core 1.0 section 6.1: "parameters MAY also be passed using the OAuth 2.0 request syntax even when a
+    /// Request Object is used".
+    /// </summary>
+    [Fact]
+    public async Task An_unsecured_request_object_naming_only_the_state_is_served_for_the_client_beside_it()
+    {
+        const string state = "s";
+        await using var host = StartHost(strict: false);
+        var client = CreateClientOf(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var parameters = CodeFlowParameters(TestConstants.ConfidentialClientId, GeneratePkcePair().Challenge);
+        parameters.Remove(AuthorizationRequest.Parameters.State);
+        parameters[AuthorizationRequest.Parameters.Request] = UnsignedRequestObject.Of(
+            new JsonObject { [AuthorizationRequest.Parameters.State] = state });
+        using var response = await AuthorizeAsync(client, discovery, parameters);
+
+        await AssertAnsweredAsync(response, null, HttpStatusCode.SeeOther);
+        var answer = System.Web.HttpUtility.ParseQueryString(response.Headers.Location!.Query);
+        Assert.Equal(state, answer[ResponseParameters.State]);
+        Assert.NotNull(answer[ResponseParameters.Code]);
+    }
+
+    /// <summary>
+    /// The client beside such an object is held to what it committed to: RFC 9101 section 10.5 and OpenID Connect
+    /// Dynamic Client Registration 1.0 section 2 (request_object_signing_alg).
+    /// </summary>
+    [Theory]
+    [InlineData(false, null, null)]
+    [InlineData(true, null, ErrorCodes.InvalidRequestObject)]
+    [InlineData(false, SigningAlgorithms.RS256, ErrorCodes.InvalidRequestObject)]
+    public async Task An_unsecured_request_object_naming_nobody_is_held_to_what_its_client_registered(
+        bool requireSignedRequestObject, string? requestObjectSigningAlgorithm, string? expectedError)
+    {
+        await using var host = StartHost(strict: false);
+        var client = CreateClientOf(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var registered = await SignRequestAsync(client, discovery, CodeRequestParameters(), registeredWith: new JsonObject
+        {
+            [RegistrationMembers.RequireSignedRequestObject] = requireSignedRequestObject,
+            [RegistrationMembers.RequestObjectSigningAlg] = requestObjectSigningAlgorithm,
+        });
+
+        var parameters = CodeFlowParameters(registered.ClientId, GeneratePkcePair().Challenge);
+        parameters[AuthorizationRequest.Parameters.Request] = UnsignedRequestObject.Of(
+            new JsonObject { [AuthorizationRequest.Parameters.State] = "s" });
+        using var response = await AuthorizeAsync(client, discovery, parameters);
+
+        await AssertAnsweredAsync(response, expectedError, HttpStatusCode.SeeOther);
     }
 
     private static Task<HttpResponseMessage> AuthorizeAsync(

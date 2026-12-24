@@ -68,9 +68,28 @@ public partial class ClientJwtValidator(
     /// A task that returns a Result containing either a ValidJsonWebToken on success,
     /// or a JwtValidationError on failure.
     /// </returns>
-    public async Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAsync(
+    public Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAsync(
         string jwt,
         ValidationOptions options = ValidationOptions.Default)
+        => ValidateForAsync(null, jwt, options);
+
+    // C# maps this member of a host's deriving class here even where that class implements the other overload anew, so
+    // such a class is asked through its own
+    Task<Result<ValidJsonWebToken, JwtValidationError>> IClientJwtValidator.ValidateAsync(
+        string? clientId,
+        string jwt,
+        ValidationOptions options)
+        => GetType() == typeof(ClientJwtValidator)
+            ? ValidateForAsync(clientId, jwt, options)
+            : ((IClientJwtValidator)this).ValidateAsync(jwt, options);
+
+    /// <summary>
+    /// Validates the JWT as the public overload describes, for a request naming <paramref name="clientId"/> outside it.
+    /// </summary>
+    private async Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateForAsync(
+        string? clientId,
+        string jwt,
+        ValidationOptions options)
     {
         var context = new ValidationContext(clientInfoProvider, clientJwksProvider);
 
@@ -101,30 +120,11 @@ public partial class ClientJwtValidator(
 
         var validatedToken = result.GetSuccess();
 
-        var clientIdFromJwt = validatedToken.Payload.ClientId;
-        if (clientIdFromJwt != null)
-        {
-            if (context.ClientInfo == null)
-            {
-                // No client found by issuer, try client_id claim
-                context.ClientInfo = await clientInfoProvider.TryFindClientAsync(clientIdFromJwt);
-            }
-            else if (context.ClientInfo.ClientId != clientIdFromJwt)
-            {
-                // Both issuer and client_id present but don't match
-                LogClientIdMismatch(context.ClientInfo.ClientId, clientIdFromJwt);
+        var determined = await DetermineClientAsync(clientId, context, validatedToken);
+        if (determined.TryGetFailure(out var undetermined))
+            return undetermined;
 
-                return new JwtValidationError(
-                    JwtError.InvalidToken,
-                    $"Client ID mismatch: issuer resolves to '{context.ClientInfo.ClientId}', but client_id claim is '{clientIdFromJwt}'");
-            }
-        }
-
-        if (context.ClientInfo == null)
-        {
-            LogClientNotDetermined();
-            return new JwtValidationError(JwtError.InvalidToken, "Unable to determine client from JWT");
-        }
+        var tokenClient = determined.GetSuccess();
 
         // The pass above ran under the DEPLOYMENT's window, because the client is identified from the
         // token being validated and is not known until that has finished. A client naming a profile
@@ -144,24 +144,68 @@ public partial class ClientJwtValidator(
             if (!validatedToken.Payload.TryReadTimestamps(
                     out var notBefore, out var expiresAt, out var issuedAt, out var whyUnreadable))
             {
-                LogTimestampUnreadable(context.ClientInfo.ClientId, whyUnreadable);
+                LogTimestampUnreadable(tokenClient.ClientId, whyUnreadable);
                 return new JwtValidationError(JwtError.InvalidToken, whyUnreadable);
             }
 
             var refusal = SecurityProfileRequirements
-                .For(context.ClientInfo, oidcOptions.Value.DefaultSecurityProfile)
+                .For(tokenClient, oidcOptions.Value.DefaultSecurityProfile)
                 .ClockSkewOrDefault()
                 .WhyRefused(timeProvider.GetUtcNow(), notBefore, expiresAt, issuedAt);
 
             if (refusal != null)
             {
-                LogTimestampsOutsideTheClientsProfile(context.ClientInfo.ClientId, refusal);
+                LogTimestampsOutsideTheClientsProfile(tokenClient.ClientId, refusal);
                 return new JwtValidationError(JwtError.InvalidToken, refusal);
             }
         }
 
-        LogValidationSucceeded(context.ClientInfo.ClientId);
-        return new ValidJsonWebToken(validatedToken, context.ClientInfo);
+        LogValidationSucceeded(tokenClient.ClientId);
+        return new ValidJsonWebToken(validatedToken, tokenClient);
+    }
+
+    /// <summary>
+    /// Settles the client the token speaks for on <paramref name="context"/>: the one its issuer resolved to, else the
+    /// one its client_id claim names, else, for an unsecured token naming neither, the one the request names.
+    /// </summary>
+    /// <returns>The client, or the refusal when the token names two clients or none can be determined.</returns>
+    private async Task<Result<ClientInfo, JwtValidationError>> DetermineClientAsync(
+        string? clientId,
+        ValidationContext context,
+        JsonWebToken validatedToken)
+    {
+        var clientIdFromJwt = validatedToken.Payload.ClientId;
+        if (clientIdFromJwt != null)
+        {
+            if (context.ClientInfo == null)
+            {
+                // No client found by issuer, try client_id claim
+                context.ClientInfo = await clientInfoProvider.TryFindClientAsync(clientIdFromJwt);
+            }
+            else if (context.ClientInfo.ClientId != clientIdFromJwt)
+            {
+                // Both issuer and client_id present but don't match
+                LogClientIdMismatch(context.ClientInfo.ClientId, clientIdFromJwt);
+
+                return new JwtValidationError(
+                    JwtError.InvalidToken,
+                    $"Client ID mismatch: issuer resolves to '{context.ClientInfo.ClientId}', but client_id claim is '{clientIdFromJwt}'");
+            }
+        }
+
+        // OpenID Connect Core 1.0 section 6.1 wants iss only if signed, so an unsigned object naming no client speaks
+        // for the outer one; a signed one is keyed by it.
+        if (context.ClientInfo == null && clientIdFromJwt == null && clientId != null &&
+            string.IsNullOrEmpty(validatedToken.Payload.Issuer) && UnsecuredToken.Is(validatedToken))
+            context.ClientInfo = await clientInfoProvider.TryFindClientAsync(clientId);
+
+        if (context.ClientInfo == null)
+        {
+            LogClientNotDetermined();
+            return new JwtValidationError(JwtError.InvalidToken, "Unable to determine client from JWT");
+        }
+
+        return context.ClientInfo;
     }
 
     /// <summary>
@@ -207,7 +251,7 @@ public partial class ClientJwtValidator(
         /// <summary>
         /// Validates the issuer by attempting to match it with known client information. Ensures that the JWT issuer
         /// corresponds to an authorized client, and handles scenarios where client information is already known.
-        /// If issuer is not present (null or empty), validation succeeds to allow client identification via client_id claim.
+        /// If issuer is not present (null or empty), validation succeeds, and the client is determined after it.
         /// </summary>
         /// <param name="issuer">The issuer value to validate.</param>
         /// <returns>
@@ -220,7 +264,7 @@ public partial class ClientJwtValidator(
         /// </exception>
         public async Task<bool> ValidateIssuer(string issuer)
         {
-            // If issuer is not present, accept it - client will be identified by client_id claim
+            // If issuer is not present, accept it: DetermineClientAsync settles the client
             if (string.IsNullOrEmpty(issuer))
                 return true;
 

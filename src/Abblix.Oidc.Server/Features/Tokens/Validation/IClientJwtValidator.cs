@@ -34,4 +34,19 @@ public interface IClientJwtValidator
     /// </returns>
     public Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAsync(
         string jwt, ValidationOptions options = ValidationOptions.Default);
+
+    /// <summary>
+    /// Validates a JWT as the other overload does, for a request that names its client outside the token: an unsecured
+    /// token naming neither its issuer nor a client speaks for that one.
+    /// </summary>
+    /// <param name="clientId">The client the request names outside the token, or null.</param>
+    /// <param name="jwt">The JWT to validate.</param>
+    /// <param name="options">The checks to apply.</param>
+    /// <returns>The token with its client, or why it is refused.</returns>
+    /// <remarks>
+    /// The default body calls the other overload, which refuses such a token.
+    /// </remarks>
+    public Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateAsync(
+        string? clientId, string jwt, ValidationOptions options)
+        => ValidateAsync(jwt, options);
 }
