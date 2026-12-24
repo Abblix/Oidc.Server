@@ -1,0 +1,57 @@
+// Abblix OIDC Server Library
+// SPDX-FileCopyrightText: Copyright (c) Abblix LLP
+// SPDX-License-Identifier: LicenseRef-Abblix-EULA
+//
+// This software is provided 'as-is', without any express or implied warranty.
+// Licensing terms, including free-of-charge use, are stated in LICENSE.md
+// in the official repository at https://github.com/Abblix/Oidc.Server
+
+using System.Net;
+using System.Text.Json.Nodes;
+using Abblix.Jwt;
+using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
+using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.Model;
+using Xunit;
+using CibaParameters = Abblix.Oidc.Server.Model.BackChannelAuthenticationRequest.Parameters;
+using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
+
+namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
+
+// CIBA Core 1.0 section 7.1.1: "The Issuer claim MUST be the client_id of the OAuth Client".
+public partial class BackChannelAuthenticationTests
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_request_object_is_issued_by_the_client_that_authenticated(bool byAnotherClient)
+    {
+        await using var host = CreateCibaHost();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var ciba = await RegisterCibaClientAsync(client, discovery);
+
+        using var response = await FormPostHelpers.PostFormAsync(
+            client,
+            discovery.BackChannelAuthenticationEndpoint!,
+            new Dictionary<string, string>
+            {
+                [CibaParameters.Scope] = Scopes.OpenId,
+                [CibaParameters.LoginHint] = LoginHint,
+                [CibaParameters.Request] = UnsignedRequestObject.Of(new JsonObject
+                {
+                    [JwtClaimTypes.Issuer] = byAnotherClient ? TestConstants.ConfidentialClientId : ciba.ClientId,
+                }),
+                [ClientRequest.Parameters.ClientId] = ciba.ClientId,
+                [ClientRequest.Parameters.ClientSecret] = ciba.ClientSecret,
+            });
+
+        var body = await ReadJsonAsync(response);
+        Assert.True(
+            response.StatusCode == (byAnotherClient ? HttpStatusCode.BadRequest : HttpStatusCode.OK),
+            $"{(int)response.StatusCode}: {body}");
+        if (byAnotherClient)
+            Assert.Equal(ErrorCodes.InvalidRequest, body[ResponseParameters.Error]!.GetValue<string>());
+    }
+}

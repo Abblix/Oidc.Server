@@ -57,6 +57,15 @@ public class ClientValidator(IClientAuthenticator clientAuthenticator) : IBackCh
                 "A token delivery mode (poll, ping, or push) must be specified.");
         }
 
+        // CIBA Core 1.0 section 7.1.1: "The Issuer claim MUST be the client_id of the OAuth Client", and section 13
+        // lists invalid_request for a request that is otherwise malformed.
+        if (context.Request.RequestObjectIssuer is { } issuer &&
+            !string.Equals(issuer, clientInfo.ClientId, StringComparison.Ordinal))
+        {
+            return new OidcError(
+                ErrorCodes.InvalidRequest, "The request object is issued by a client other than the authenticated one");
+        }
+
         context.ClientInfo = clientInfo;
         return null;
     }

@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.RequestObject;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
@@ -24,9 +25,19 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
 {
     /// <summary>
     /// Delegates to the underlying request-object fetcher, passing <c>request.Request</c> as the JWT to
-    /// be validated and merged into the outer model.
+    /// be validated and merged into the outer model. The client that issued it is carried on, to be compared with
+    /// the one that authenticates.
     /// </summary>
-    public Task<Result<BackChannelAuthenticationRequest, OidcError>> FetchAsync(BackChannelAuthenticationRequest request)
-        => requestObjectFetcher.FetchAsync(
-            request, request.Request, client => client.BackChannelAuthenticationRequestSigningAlg);
+    public async Task<Result<BackChannelAuthenticationRequest, OidcError>> FetchAsync(
+        BackChannelAuthenticationRequest request)
+    {
+        ClientInfo? issuer = null;
+        var result = await requestObjectFetcher.FetchAsync(request, request.Request, client =>
+        {
+            issuer = client;
+            return client.BackChannelAuthenticationRequestSigningAlg;
+        });
+
+        return result.MapSuccess(merged => merged with { RequestObjectIssuer = issuer?.ClientId });
+    }
 }

@@ -106,6 +106,11 @@ public record BackChannelAuthenticationRequest
     public string? Request { get; init; }
 
     /// <summary>
+    /// The client that issued the validated <see cref="Request"/>, or null where there is none. Set by the fetcher.
+    /// </summary>
+    internal string? RequestObjectIssuer { get; init; }
+
+    /// <summary>
     /// Specifies the resource for which the access token is requested.
     /// As defined in RFC 8707, this parameter is used to request access tokens with a specific scope for a particular
     /// resource.
