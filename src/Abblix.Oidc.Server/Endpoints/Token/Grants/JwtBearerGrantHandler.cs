@@ -264,9 +264,16 @@ public partial class JwtBearerGrantHandler(
 	}
 
 	/// <summary>
-	/// Validates the JWT token type header against the allowed types, or, where none are configured, against the
-	/// other kinds of token this server names.
+	/// Validates the JWT token type header against the allowed types, or, when the deployment lists none, refuses a
+	/// type naming another kind of token.
 	/// </summary>
+	/// <remarks>
+	/// RFC 7523 defines no type for an assertion, so an assertion without one is accepted either way. Without a
+	/// list of its own a deployment also accepts the generic type or one this server does not know, while an
+	/// access token or a logout token of a trusted issuer is refused rather than taken as a grant (RFC 8725
+	/// Section 3.11). A listed type matches in either spelling of its <c>application/</c> prefix, as RFC 7515
+	/// Section 4.1.9 makes them one type.
+	/// </remarks>
 	private Result<ValidationContext, OidcError> ValidateTokenType(ValidationContext ctx, ClientInfo clientInfo)
 	{
 		var options = issuerProvider.Options;
@@ -280,10 +287,10 @@ public partial class JwtBearerGrantHandler(
 			return new OidcError(ErrorCodes.InvalidGrant, "The JWT assertion has an unsupported token type");
 		}
 
-		if (allowedTypes.Contains(tokenType, StringComparer.OrdinalIgnoreCase))
+		if (tokenType is null || allowedTypes.Any(allowed => JwtTypeName.Matches(tokenType, allowed)))
 			return ctx;
 
-		LogTokenTypeNotAllowed(tokenType ?? "(none)", string.Join(", ", allowedTypes), clientInfo.ClientId, ctx.Issuer);
+		LogTokenTypeNotAllowed(tokenType, string.Join(", ", allowedTypes), clientInfo.ClientId, ctx.Issuer);
 
 		return new OidcError(ErrorCodes.InvalidGrant, "The JWT assertion has an unsupported token type");
 	}
@@ -362,7 +369,7 @@ public partial class JwtBearerGrantHandler(
 		if (invalidScopes.Length == 0)
 			return ctx;
 
-		LogScopesNotAllowed(string.Join(", ", invalidScopes).Sanitized(), ctx.Issuer);
+		LogScopesNotAllowed(Sanitized.Values(invalidScopes), ctx.Issuer);
 
 		return new OidcError(
 			ErrorCodes.InvalidScope,
@@ -438,7 +445,7 @@ public partial class JwtBearerGrantHandler(
 		if (isValid)
 			return Task.FromResult(true);
 
-		var actualAudiences = string.Join(", ", audienceList);
+		var actualAudiences = Sanitized.Values(audienceList);
 		if (options.StrictAudienceValidation)
 		{
 			LogAudienceFailedStrict(tokenEndpoint, actualAudiences);

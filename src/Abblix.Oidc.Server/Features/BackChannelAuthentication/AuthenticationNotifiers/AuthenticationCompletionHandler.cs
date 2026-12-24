@@ -13,6 +13,7 @@ using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Model;
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
@@ -36,12 +37,22 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// <param name="statusNotifier">Wakes a client waiting on a long poll. Optional, and defaulted so a
 /// handler outside this library keeps compiling - a deployment that registered none simply has nobody
 /// to wake.</param>
+/// <param name="fingerprints">Names a CIBA request id in a record by its fingerprint. Without it the fingerprints of
+/// this component match only one another.</param>
 public abstract partial class AuthenticationCompletionHandler(
     ILogger<AuthenticationCompletionHandler> logger,
     IBackChannelRequestStorage storage,
     ISubjectTypeConverter subjectTypeConverter,
-    IBackChannelLongPollingService? statusNotifier = null)
+    IBackChannelLongPollingService? statusNotifier = null,
+    CredentialFingerprints? fingerprints = null)
 {
+    private readonly CredentialFingerprints _fingerprints = fingerprints ?? new CredentialFingerprints();
+
+    /// <summary>
+    /// The fingerprint that stands for a CIBA request id in this handler's and its delivery mode's records.
+    /// </summary>
+    protected Fingerprint FingerprintOf(string? authenticationRequestId) => _fingerprints.Of(authenticationRequestId);
+
     /// <summary>
     /// Completes the authentication process by marking the request as authenticated and delegating
     /// to the mode-specific delivery implementation.
@@ -116,7 +127,7 @@ public abstract partial class AuthenticationCompletionHandler(
         var askingClientId = stored.AuthorizedGrant.Context.ClientId;
         if (!string.Equals(request.AuthorizedGrant.Context.ClientId, askingClientId, StringComparison.Ordinal))
         {
-            LogGrantNamesAnotherClient(authenticationRequestId, askingClientId);
+            LogGrantNamesAnotherClient(FingerprintOf(authenticationRequestId), askingClientId);
             await RefuseAsync(authenticationRequestId, stored, expiresIn);
             return;
         }
@@ -131,7 +142,7 @@ public abstract partial class AuthenticationCompletionHandler(
         if (request.RequestedSubjects is { } accepted &&
             !subjectTypeConverter.Names(request.AuthorizedGrant.AuthSession, accepted, clientInfo))
         {
-            LogAuthenticatedUserNotTheOneRequested(authenticationRequestId, clientInfo.ClientId);
+            LogAuthenticatedUserNotTheOneRequested(FingerprintOf(authenticationRequestId), clientInfo.ClientId);
             await RefuseAsync(authenticationRequestId, request, expiresIn);
             return;
         }
@@ -143,7 +154,7 @@ public abstract partial class AuthenticationCompletionHandler(
                 stored.AuthorizedGrant.Context.RequestedClaims,
                 request.AuthorizedGrant.AuthSession.AuthContextClassRef))
         {
-            LogAuthenticationLevelNotTheOneRequired(authenticationRequestId, clientInfo.ClientId);
+            LogAuthenticationLevelNotTheOneRequired(FingerprintOf(authenticationRequestId), clientInfo.ClientId);
             await RefuseAsync(authenticationRequestId, request, expiresIn);
             return;
         }
@@ -166,7 +177,7 @@ public abstract partial class AuthenticationCompletionHandler(
         if (EscapedAuthorizationDetailTypes(request) is { Length: > 0 } escaped)
         {
             LogGrantedAuthorizationDetailsExceedTheRequest(
-                authenticationRequestId, clientInfo.ClientId, string.Join(", ", escaped));
+                FingerprintOf(authenticationRequestId), clientInfo.ClientId, string.Join(", ", escaped));
 
             await RefuseAsync(authenticationRequestId, request, expiresIn);
             return;
@@ -197,7 +208,7 @@ public abstract partial class AuthenticationCompletionHandler(
     private InvalidOperationException NotPending(
         string authenticationRequestId, BackChannelAuthenticationRequest? stored)
     {
-        LogNotPendingOnCompletion(authenticationRequestId, stored?.Status.ToString());
+        LogNotPendingOnCompletion(FingerprintOf(authenticationRequestId), stored?.Status.ToString());
 
         return new InvalidOperationException(
             "The authentication request cannot be completed: the stored record "
@@ -301,7 +312,7 @@ public abstract partial class AuthenticationCompletionHandler(
         LogMissingNotificationConfig(
             deliveryMode,
             clientId,
-            authenticationRequestId,
+            FingerprintOf(authenticationRequestId),
             endpoint?.ToString() ?? "null",
             hasToken);
 

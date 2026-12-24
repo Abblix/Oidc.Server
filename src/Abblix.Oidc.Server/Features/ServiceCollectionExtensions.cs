@@ -9,6 +9,7 @@
 using Abblix.DependencyInjection;
 using Abblix.Jwt;
 using Abblix.Jwt.ExternalKeys;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Implementation;
@@ -53,7 +54,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Http;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Features;
@@ -180,6 +180,8 @@ public static class ServiceCollectionExtensions
             ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, ClientAssertionAudiencesCheck>());
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, NewClientAssertionAudiencesValidator>());
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<OidcOptions>, FingerprintKeyValidator>());
 
         // Warn of a client whose refresh token reuse is not followed for every token.
         services.TryAddEnumerable(
@@ -203,6 +205,7 @@ public static class ServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IHashService, HashService>();
+        services.TryAddSingleton<CredentialFingerprints>();
         services.TryAddKeyedSingleton<IBinarySerializer, JsonBinarySerializer>(nameof(JsonBinarySerializer));
         services.TryAddKeyedSingleton<IBinarySerializer, ProtobufSerializer>(nameof(ProtobufSerializer));
         services.TryAddSingleton<IBinarySerializer, CompositeBinarySerializer>();
@@ -357,6 +360,7 @@ public static class ServiceCollectionExtensions
     /// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
     public static IServiceCollection AddRefreshToken(this IServiceCollection services)
     {
+        services.TryAddSingleton<GrantRevocation>();
         services.TryAddSingleton<IRefreshTokenService, RefreshTokenService>();
         return services;
     }
@@ -486,6 +490,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IRevocationCutoffRegistry, RevocationCutoffRegistry>();
         services.TryAddSingleton<IRevocationCutoffChecker, RevocationCutoffChecker>();
         services.TryAddSingleton<ITokenRevoker, TokenRevoker>();
+        services.TryAddSingleton<GrantRevocation>();
+        services.TryAddSingleton<TokenStatusCheck>();
         services.TryAddSingleton(TimeProvider.System);
         return services
             .Decorate<IJsonWebTokenValidator, TokenStatusValidatorDecorator>();
@@ -713,8 +719,7 @@ public static class ServiceCollectionExtensions
             // was promised was absent, an enumeration yields a null element, and GetRequiredService reports
             // the service as unregistered while a descriptor for it plainly exists. Constructing it when it
             // will not be used costs one object; the alternative costs a diagnosis.
-            var logger = sp.GetRequiredService<ILogger<InMemoryLongPollingService>>();
-            return new InMemoryLongPollingService(logger);
+            return ActivatorUtilities.CreateInstance<InMemoryLongPollingService>(sp);
         });
 
         // Register HTTP client for backchannel notifications (ping and push modes) with configurable handler lifetime

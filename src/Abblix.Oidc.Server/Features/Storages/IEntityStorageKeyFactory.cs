@@ -117,11 +117,12 @@ public interface IEntityStorageKeyFactory
     /// </summary>
     /// <remarks>
     /// The default is a rate limit key of this same factory, so it keeps the namespace of a factory written before this
-    /// member, and no identifier a client sends can name it.
+    /// member, and no identifier a client sends can name it. It carries a digest of the identifier.
     /// </remarks>
     /// <param name="requestId">The CIBA authentication request identifier.</param>
     /// <returns>A formatted storage key for that request's poll schedule.</returns>
-    string BackChannelAuthenticationNextPollKey(string requestId) => IpRateLimitKey($"NextPoll:CIBA:{requestId}");
+    string BackChannelAuthenticationNextPollKey(string requestId)
+        => IpRateLimitKey($"NextPoll:CIBA:{CredentialDigest.Of(requestId)}");
 
     /// <summary>
     /// Generates a storage key for the next-poll instant of a device authorization request.
@@ -131,5 +132,6 @@ public interface IEntityStorageKeyFactory
     /// </remarks>
     /// <param name="deviceCode">The device code identifier.</param>
     /// <returns>A formatted storage key for that request's poll schedule.</returns>
-    string DeviceAuthorizationNextPollKey(string deviceCode) => IpRateLimitKey($"NextPoll:Device:{deviceCode}");
+    string DeviceAuthorizationNextPollKey(string deviceCode)
+        => IpRateLimitKey($"NextPoll:Device:{CredentialDigest.Of(deviceCode)}");
 }

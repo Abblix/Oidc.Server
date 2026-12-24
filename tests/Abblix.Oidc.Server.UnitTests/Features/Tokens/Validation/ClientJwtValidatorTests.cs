@@ -41,14 +41,15 @@ public class ClientJwtValidatorTests
     private readonly Mock<IClientInfoProvider> _clientInfoProvider;
     private readonly Mock<IClientKeysProvider> _clientKeysProvider;
     private readonly Mock<IAuthServiceKeysProvider> _serviceKeysProvider;
+    private readonly Mock<IRequestInfoProvider> _requestInfoProvider;
+    private readonly Mock<IIssuerProvider> _issuerProvider;
     private readonly JsonWebKey _serverDecryptionKey;
     private readonly ClientJwtValidator _validator;
 
     public ClientJwtValidatorTests()
     {
-        var logger = new Mock<ILogger<ClientJwtValidator>>();
-        var requestInfoProvider = new Mock<IRequestInfoProvider>(MockBehavior.Strict);
-        var issuerProvider = new Mock<IIssuerProvider>(MockBehavior.Strict);
+        _requestInfoProvider = new Mock<IRequestInfoProvider>(MockBehavior.Strict);
+        _issuerProvider = new Mock<IIssuerProvider>(MockBehavior.Strict);
         _tokenValidator = new Mock<IJsonWebTokenValidator>(MockBehavior.Strict);
         _clientInfoProvider = new Mock<IClientInfoProvider>(MockBehavior.Strict);
         _clientKeysProvider = new Mock<IClientKeysProvider>(MockBehavior.Strict);
@@ -59,19 +60,10 @@ public class ClientJwtValidatorTests
             .Setup(p => p.GetEncryptionKeys(true))
             .Returns(new[] { _serverDecryptionKey }.ToAsyncEnumerable());
 
-        requestInfoProvider.Setup(p => p.RequestUri).Returns(RequestUri);
-        issuerProvider.Setup(p => p.GetIssuer()).Returns(Issuer);
+        _requestInfoProvider.Setup(p => p.RequestUri).Returns(RequestUri);
+        _issuerProvider.Setup(p => p.GetIssuer()).Returns(Issuer);
 
-        _validator = new ClientJwtValidator(
-            logger.Object,
-            requestInfoProvider.Object,
-            _tokenValidator.Object,
-            _clientInfoProvider.Object,
-            _clientKeysProvider.Object,
-            issuerProvider.Object,
-            _serviceKeysProvider.Object,
-            Options.Create(new OidcOptions()),
-            TimeProvider.System);
+        _validator = CreateValidator(Mock.Of<ILogger<ClientJwtValidator>>());
     }
 
     /// <summary>
@@ -99,6 +91,17 @@ public class ClientJwtValidatorTests
         _clientKeysProvider.Verify(p => p.GetSigningKeys(clientInfo), Times.Once);
         _clientKeysProvider.Verify(p => p.GetSigningKeys(clientInfo, true), Times.Once);
     }
+
+    private ClientJwtValidator CreateValidator(ILogger<ClientJwtValidator> logger) => new(
+        logger,
+        _requestInfoProvider.Object,
+        _tokenValidator.Object,
+        _clientInfoProvider.Object,
+        _clientKeysProvider.Object,
+        _issuerProvider.Object,
+        _serviceKeysProvider.Object,
+        Options.Create(new OidcOptions()),
+        TimeProvider.System);
 
     #region Audience Validation Tests
 
@@ -943,6 +946,25 @@ public class ClientJwtValidatorTests
     }
 
     #endregion
+
+    /// <summary>
+    /// The refusal of a token quotes what its sender wrote, its algorithm among it, so the record of it stays on one
+    /// line.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_OfAnInvalidToken_RecordsTheRefusalOnOneLine()
+    {
+        using var log = new RecordingLoggerFactory();
+        _tokenValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidAlgorithm, "The algorithm is sent\r\nnext"));
+
+        await CreateValidator(log.CreateLogger<ClientJwtValidator>()).ValidateAsync(ValidJwt);
+
+        var record = Assert.Single(log.Entries);
+        Assert.Contains("sent", record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(record.Message, char.IsControl);
+    }
 
     #region Helper Methods
 

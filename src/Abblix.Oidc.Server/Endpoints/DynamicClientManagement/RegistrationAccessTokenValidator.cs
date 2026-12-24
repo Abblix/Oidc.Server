@@ -8,6 +8,7 @@
 
 using System.Net.Http.Headers;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
@@ -33,17 +34,13 @@ public class RegistrationAccessTokenValidator(IAuthServiceJwtValidator jwtValida
         if (header?.Parameter == null)
             return $"The access token must be specified via '{HttpRequestHeaders.Authorization}' header";
 
-        if (header.Scheme != TokenTypes.Bearer)
+        if (!header.HasScheme(TokenTypes.Bearer))
             return $"The scheme name '{header.Scheme}' is not supported";
 
         // The audience is required and checked: it names this server, which is what reads the token. Which
         // registration the token is about is a separate question, and the subject answers it - see below.
         var result = await jwtValidator.ValidateAsync(
-            header.Parameter,
-            ValidationOptions.Default,
-            token => token.Header.Type == JwtTypes.RegistrationAccessToken
-                ? null
-                : new JwtValidationError(JwtError.InvalidTokenType, $"Invalid token type: {token.Header.Type}"));
+            header.Parameter, TokenTypePolicy.Exactly(JwtTypes.RegistrationAccessToken));
 
         if (result.TryGetFailure(out var error))
             return error.ErrorDescription;

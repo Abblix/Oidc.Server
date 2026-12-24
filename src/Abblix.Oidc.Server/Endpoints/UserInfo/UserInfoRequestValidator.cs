@@ -81,10 +81,8 @@ public class UserInfoRequestValidator(
 		// testing for equality against one of them.
 		var result = await jwtValidator.ValidateAsync(
 			jwtAccessToken,
-			ValidationOptions.Default | ValidationOptions.RequireExpirationTime,
-			token => JwtTypeName.Matches(token.Header.Type, JsonWebTokenTypes.AccessToken)
-				? null
-				: new JwtValidationError(JwtError.InvalidTokenType, $"Invalid token type: {token.Header.Type}"));
+			TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken),
+			ValidationOptions.Default | ValidationOptions.RequireExpirationTime);
 
 		if (result.TryGetFailure(out var error))
 			return new OidcError(ErrorCodes.InvalidToken, error.ToString());
@@ -124,7 +122,7 @@ public class UserInfoRequestValidator(
 		// A pairwise subject that does not open for this client (a foreign-sector or pre-change token) comes back as
 		// an error rather than faulting, so it surfaces as a normal invalid_token rejection.
 		return (await accessTokenService.AuthenticateByAccessTokenAsync(token, clientInfo))
-			.Bind(grant => Authorize(userInfoRequest, token, grant, clientInfo));
+			.Bind(grant => Authorize(userInfoRequest, grant, clientInfo));
 	}
 
 	/// <summary>
@@ -133,20 +131,17 @@ public class UserInfoRequestValidator(
 	/// </summary>
 	private static Result<ValidUserInfoRequest, OidcError> Authorize(
 		UserInfoRequest userInfoRequest,
-		JsonWebToken token,
 		AuthorizedGrant grant,
 		ClientInfo clientInfo)
 	{
-		var session = grant.AuthSession;
-
-		if (ClientCredentialsSession.IsClientItself(session.IdentityProvider, session.Subject, token.Payload))
+		if (ClientCredentialsSession.IsClientItself(grant.AuthSession.IdentityProvider))
 		{
 			return new OidcError(
 				ErrorCodes.InvalidToken,
 				"The access token was issued to the client itself and names no end user");
 		}
 
-		return new ValidUserInfoRequest(userInfoRequest, session, grant.Context, clientInfo);
+		return new ValidUserInfoRequest(userInfoRequest, grant.AuthSession, grant.Context, clientInfo);
 	}
 
 	/// <summary>
@@ -174,7 +169,7 @@ public class UserInfoRequestValidator(
 
 		// RFC 9449 §7.1: DPoP-bound access tokens are presented via the DPoP scheme. The actual scheme/binding
 		// compatibility check runs after JWT parse so we can inspect cnf.jkt - here we only reject unknown schemes.
-		if (authorizationHeader.Scheme is not (TokenTypes.Bearer or TokenTypes.DPoP))
+		if (!authorizationHeader.HasScheme(TokenTypes.Bearer) && !authorizationHeader.HasScheme(TokenTypes.DPoP))
 			return new OidcError(
 				ErrorCodes.InvalidToken,
 				$"The scheme name '{authorizationHeader.Scheme}' is not supported");

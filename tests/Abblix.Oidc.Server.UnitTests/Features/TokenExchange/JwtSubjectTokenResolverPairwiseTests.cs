@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.TokenExchange;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Microsoft.Extensions.Time.Testing;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Moq;
 using Xunit;
 
@@ -37,7 +38,7 @@ public class JwtSubjectTokenResolverPairwiseTests
     private const ValidationOptions SubjectTokenValidation =
         (ValidationOptions.Default & ~ValidationOptions.RequireValidAudience) | ValidationOptions.RequireExpirationTime;
 
-    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = new(MockBehavior.Strict);
+    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = HostJwtValidator.Create();
     private readonly Mock<IClientInfoProvider> _clientInfoProvider = new(MockBehavior.Strict);
     private readonly FakeTimeProvider _timeProvider = new();
     private readonly SubjectTypeConverter _converter =

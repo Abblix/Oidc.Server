@@ -44,7 +44,7 @@ public class InitialAccessTokenValidator(
                 $"The access token must be specified via '{HttpRequestHeaders.Authorization}' header");
         }
 
-        if (header.Scheme != TokenTypes.Bearer)
+        if (!header.HasScheme(TokenTypes.Bearer))
         {
             return new OidcError(ErrorCodes.InvalidToken,
                 $"The scheme name '{header.Scheme}' is not supported");
@@ -55,11 +55,7 @@ public class InitialAccessTokenValidator(
         // used to be off because the token carried no 'aud' at all - a token with no stated recipient, and
         // the one exception to the rule every other token here follows.
         var result = await jwtValidator.ValidateAsync(
-            header.Parameter,
-            ValidationOptions.Default,
-            token => token.Header.Type == JwtTypes.InitialAccessToken
-                ? null
-                : new JwtValidationError(JwtError.InvalidTokenType, $"Invalid token type: {token.Header.Type}"));
+            header.Parameter, TokenTypePolicy.Exactly(JwtTypes.InitialAccessToken));
 
         if (result.TryGetFailure(out var error))
             return new OidcError(ErrorCodes.InvalidToken, error.ErrorDescription);

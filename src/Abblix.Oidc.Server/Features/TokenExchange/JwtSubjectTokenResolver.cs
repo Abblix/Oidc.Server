@@ -13,7 +13,6 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
-using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Features.TokenExchange;
@@ -49,37 +48,64 @@ public sealed class JwtSubjectTokenResolver(
     private const ValidationOptions SubjectTokenValidation =
         ServiceTokenValidation.AnyAudience | ValidationOptions.RequireExpirationTime;
 
-    /// <inheritdoc/>
-    public async Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
+    /// <summary>
+    /// The token types a subject token presented under <paramref name="tokenType"/> may carry, so a token issued
+    /// for one purpose is not exchanged as another.
+    /// </summary>
+    /// <remarks>
+    /// An access token is typed <c>at+jwt</c> (RFC 9068 section 2.1); an ID token carries what
+    /// <see cref="JwtTypes.IdTokens"/> allows. The generic JWT type accepts either of those, and so does a type of the
+    /// host's own this resolver is registered under.
+    /// </remarks>
+    private static TokenTypePolicy? TokenTypesOf(string tokenType) => tokenType switch
+    {
+        TokenExchangeTokenTypes.AccessToken => TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken),
+        TokenExchangeTokenTypes.IdToken => JwtTypes.IdTokens,
+        TokenExchangeTokenTypes.RefreshToken => null,
+        _ => TokenTypePolicy.OrUntyped(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.Jwt),
+    };
+
+    /// <summary>
+    /// Resolves a token presented as the generic JWT.
+    /// </summary>
+    /// <param name="subjectToken">The raw token as it arrived on the wire.</param>
+    /// <param name="cancellationToken">A token to cancel the asynchronous operation.</param>
+    public Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
         string subjectToken,
         CancellationToken cancellationToken)
-    {
-        JwtValidationError? refusal = null;
-        var validation = await jwtValidator.ValidateAsync(
-            subjectToken,
-            SubjectTokenValidation,
-            token => refusal = JwtTypes.IsPermitted(token.Header.Type, JsonWebTokenTypes.AccessToken)
-                ? null
-                : new JwtValidationError(
-                    JwtError.InvalidTokenType,
-                    $"subject_token has typ '{token.Header.Type}', which is not a kind of token this type exchanges."));
+        => ResolveAsync(subjectToken, TokenExchangeTokenTypes.Jwt);
 
-        if (!validation.TryGetSuccess(out var jwt))
+    /// <inheritdoc/>
+    public Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(
+        ClientInfo client,
+        string subjectToken,
+        string tokenType,
+        CancellationToken cancellationToken)
+        => ResolveAsync(subjectToken, tokenType);
+
+    private async Task<Result<SubjectTokenContext, OidcError>> ResolveAsync(string subjectToken, string tokenType)
+    {
+        if (TokenTypesOf(tokenType) is not { } accepted)
         {
             return new OidcError(
-                ErrorCodes.InvalidRequest,
-                refusal?.ErrorDescription ?? "The subject_token is invalid or has expired.");
+                ErrorCodes.InvalidRequest, $"The token type '{tokenType}' is not a JWT this server reads.");
+        }
+
+        var validation = await jwtValidator.ValidateAsync(subjectToken, accepted, SubjectTokenValidation);
+        if (!validation.TryGetSuccess(out var jwt))
+        {
+            return new OidcError(ErrorCodes.InvalidRequest, "The token is invalid or has expired.");
         }
 
         var subject = jwt.Payload.Subject;
         if (string.IsNullOrWhiteSpace(subject))
         {
-            return new OidcError(ErrorCodes.InvalidRequest, "subject_token is missing the required 'sub' claim.");
+            return new OidcError(ErrorCodes.InvalidRequest, "The token is missing the required 'sub' claim.");
         }
 
-        // The client the subject_token names (client_id, else azp, else the sole audience): used both to open a
-        // pairwise 'sub' back to the real subject and as the confused-deputy origin below.
-        var originalClientId = jwt.Payload.ClientId ?? jwt.Payload.AuthorizedParty ?? SingleAudience(jwt);
+        // The client the subject_token belongs to: used both to open a pairwise 'sub' back to the real subject and as
+        // the confused-deputy origin below.
+        var originalClientId = jwt.OwnerOf();
 
         // When the subject_token was issued to a pairwise client, 'sub' is that client's per-sector pseudonym; open
         // it against that client's sector. id_tokens, plain JWTs and public-client tokens carry the real subject
@@ -95,7 +121,7 @@ public sealed class JwtSubjectTokenResolver(
             var recovered = subjectTypeConverter.ConvertBack(subject, originalClient);
             if (recovered is null)
                 return new OidcError(
-                    ErrorCodes.InvalidRequest, "The subject_token's subject could not be resolved.");
+                    ErrorCodes.InvalidRequest, "The token's subject could not be resolved.");
 
             subject = recovered;
         }
@@ -119,17 +145,10 @@ public sealed class JwtSubjectTokenResolver(
             AuthorizationDetails: authorizationDetails)
         {
             Act = act,
-            IdentityProvider = ClientCredentialsSession.IsClientItself(jwt.Payload.IdentityProvider, subject, jwt.Payload)
-                ? ClientCredentialsSession.IdentityProvider
-                : jwt.Payload.IdentityProvider,
+            IdentityProvider = jwt.Payload.IdentityProvider,
 
-            // Origin tracking for the confused-deputy guard. Access and refresh tokens name their
-            // client in the client_id claim, but an id_token carries no such claim -- it identifies
-            // its client through a sole audience, or through azp when several audiences are present.
-            // Without this fallback the guard would silently skip every id_token exchange, letting
-            // any client exchange any user's id_token. The preference order matches how each token
-            // shape encodes its client; a token with several audiences and neither client_id nor azp
-            // stays null, i.e. its origin is genuinely undeterminable.
+            // An ID token has no client_id, only a sole audience or azp; without these the cross-client guard would skip
+            // it. Several audiences and neither leave the origin undeterminable.
             OriginalClientId = originalClientId,
             ProofKeyThumbprint = jwt.Payload.Confirmation?.JwkThumbprint,
             CertificateSha256Thumbprint = jwt.Payload.Confirmation?.CertificateSha256Thumbprint,
@@ -141,23 +160,4 @@ public sealed class JwtSubjectTokenResolver(
 
     private static T? Extract<T>(JsonWebToken jwt, string name) where T: JsonNode
         => jwt.Payload.Json[name] is T node ? (T?)node.DeepClone() : null;
-
-    /// <summary>
-    /// Returns the sole audience of the token, or null when there is none or more than one. A
-    /// single-audience own-issued token (id_token, logout_token) puts the client there; multiple
-    /// audiences are ambiguous, so origin is determined from azp instead (handled by the caller).
-    /// </summary>
-    private static string? SingleAudience(JsonWebToken jwt)
-    {
-        string? single = null;
-        foreach (var audience in jwt.Payload.Audiences)
-        {
-            if (single is not null)
-                return null;
-
-            single = audience;
-        }
-
-        return single;
-    }
 }

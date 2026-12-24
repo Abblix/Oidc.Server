@@ -36,7 +36,7 @@ public class InitialAccessTokenValidatorTests
 
     public InitialAccessTokenValidatorTests()
     {
-        _jwtValidator = new Mock<IAuthServiceJwtValidator>(MockBehavior.Strict);
+        _jwtValidator = HostJwtValidator.Create();
         _revocationProvider = new Mock<IInitialAccessTokenRevocationProvider>(MockBehavior.Strict);
         _options = new OidcOptions { RequireInitialAccessToken = true };
 
@@ -145,7 +145,21 @@ public class InitialAccessTokenValidatorTests
 
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidToken, result.Error);
-        Assert.Contains("token type", result.ErrorDescription);
+    }
+
+    // RFC 7515 section 4.1.9: the short and the long form of a media type name one type.
+    [Fact]
+    public async Task ValidateAsync_WithTheLongFormOfTheTokenType_ShouldSucceed()
+    {
+        _jwtValidator
+            .Setup(v => v.ValidateAsync("jwt-token", It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(CreateValidToken(tokenType: "application/" + JwtTypes.InitialAccessToken));
+        _revocationProvider.Setup(p => p.IsRevokedAsync("registration-portal")).ReturnsAsync(false);
+
+        var result = await _validator.ValidateAsync(
+            CreateContext(new AuthenticationHeaderValue(TokenTypes.Bearer, "jwt-token")));
+
+        Assert.Null(result);
     }
 
     [Theory]
@@ -188,10 +202,17 @@ public class InitialAccessTokenValidatorTests
         Assert.Contains("revoked", result.ErrorDescription);
     }
 
-    [Fact]
-    public async Task ValidateAsync_WithValidToken_ShouldReturnNull()
+    /// <summary>
+    /// RFC 9110 section 11.1 identifies the scheme by a case-insensitive token, so the scheme in any case carries
+    /// the same token.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ValidateAsync_WithValidToken_ShouldReturnNull(bool schemeInLowerCase)
     {
-        var context = CreateContext(new AuthenticationHeaderValue(TokenTypes.Bearer, "valid-jwt"));
+        var scheme = schemeInLowerCase ? TokenTypes.Bearer.ToLowerInvariant() : TokenTypes.Bearer;
+        var context = CreateContext(new AuthenticationHeaderValue(scheme, "valid-jwt"));
         var token = CreateValidToken();
 
         _jwtValidator

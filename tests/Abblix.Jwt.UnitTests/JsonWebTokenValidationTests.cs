@@ -22,7 +22,7 @@ namespace Abblix.Jwt.UnitTests;
 /// issuer/audience validation, malformed token handling, and validation options per RFC 7519 (JWT),
 /// RFC 7515 (JWS), and RFC 7516 (JWE) specifications.
 /// </summary>
-public class JsonWebTokenValidationTests
+public partial class JsonWebTokenValidationTests
 {
     private const string IssuerUri = "https://issuer.example.com";
     private const string TestAudience = "test-audience";

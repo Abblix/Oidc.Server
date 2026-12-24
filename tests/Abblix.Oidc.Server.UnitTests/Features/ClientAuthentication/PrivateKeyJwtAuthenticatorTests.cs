@@ -18,6 +18,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Jwt.ReplayPrevention;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Model;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -230,6 +231,30 @@ public class PrivateKeyJwtAuthenticatorTests
 
         // Assert
         Assert.Null(result);
+    }
+
+    /// <summary>
+    /// The refusal of a token quotes what its sender wrote, its algorithm among it, so the record of it stays on one
+    /// line.
+    /// </summary>
+    [Fact]
+    public async Task InvalidJwt_RecordsTheRefusalOnOneLine()
+    {
+        using var log = new RecordingLoggerFactory();
+        var (authenticator, mocks) = CreateAuthenticator(logger: log.CreateLogger<PrivateKeyJwtAuthenticator>());
+        mocks.ClientJwtValidator
+            .Setup(v => v.ValidateAsync(JwtAssertion, It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidAlgorithm, "The algorithm is sent\r\nnext"));
+
+        await authenticator.TryAuthenticateClientAsync(new ClientRequest
+        {
+            ClientAssertionType = ClientAssertionTypes.JwtBearer,
+            ClientAssertion = JwtAssertion,
+        });
+
+        var record = Assert.Single(log.Entries);
+        Assert.Contains("sent", record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(record.Message, char.IsControl);
     }
 
     /// <summary>
@@ -886,9 +911,10 @@ public class PrivateKeyJwtAuthenticatorTests
         ClientSecurityProfile profile = ClientSecurityProfile.None,
         string issuer = IssuerIdentifier,
         IOidcEndpointResolver? endpointResolver = null,
-        DiscoveryOptions? discovery = null)
+        DiscoveryOptions? discovery = null,
+        ILogger<PrivateKeyJwtAuthenticator>? logger = null)
     {
-        var logger = new Mock<ILogger<PrivateKeyJwtAuthenticator>>();
+        var loggerMock = new Mock<ILogger<PrivateKeyJwtAuthenticator>>();
         var replayCache = new Mock<IReplayCache>(MockBehavior.Strict);
         var clientJwtValidator = new Mock<IClientJwtValidator>(MockBehavior.Strict);
 
@@ -905,7 +931,7 @@ public class PrivateKeyJwtAuthenticatorTests
         var serviceProvider = services.BuildServiceProvider();
 
         var authenticator = new PrivateKeyJwtAuthenticator(
-            logger.Object,
+            logger ?? loggerMock.Object,
             replayCache.Object,
             serviceProvider,
             Mock.Of<IIssuerProvider>(p => p.GetIssuer() == issuer),
@@ -918,7 +944,7 @@ public class PrivateKeyJwtAuthenticatorTests
 
         var mocks = new Mocks
         {
-            Logger = logger,
+            Logger = loggerMock,
             ReplayCache = replayCache,
             ClientJwtValidator = clientJwtValidator,
         };

@@ -5,6 +5,7 @@
 // Licensed under the Apache License, Version 2.0. You may obtain a copy at
 // http://www.apache.org/licenses/LICENSE-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace Abblix.Utils;
@@ -21,6 +22,15 @@ public readonly record struct Sanitized
     /// <param name="source">The source object to be sanitized when converted to string.</param>
     /// <returns>A new <see cref="Sanitized"/> instance.</returns>
     public static Sanitized Value(object? source) => new(source);
+
+    /// <summary>
+    /// Wraps each of <paramref name="sources"/>, so a list a sender chose is written as a list, each item sanitized
+    /// on its own and the separators left to the logging library.
+    /// </summary>
+    /// <param name="sources">The values to be sanitized when converted to string; null for an absent list.</param>
+    /// <returns>One <see cref="Sanitized"/> per source, in order; null for an absent list.</returns>
+    [return: NotNullIfNotNull(nameof(sources))]
+    public static Sanitized[]? Values(IEnumerable<object?>? sources) => sources?.Select(Value).ToArray();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Sanitized"/> struct with the specified source.

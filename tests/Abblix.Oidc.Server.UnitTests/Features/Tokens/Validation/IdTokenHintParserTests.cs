@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Abblix.Utils;
 using Moq;
 using Xunit;
@@ -30,7 +31,7 @@ public class IdTokenHintParserTests
 
     private static readonly DateTimeOffset Expiry = new(2024, 1, 15, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = new(MockBehavior.Strict);
+    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = HostJwtValidator.Create();
     private readonly IdTokenHintParser _parser;
 
     public IdTokenHintParserTests()
@@ -108,8 +109,7 @@ public class IdTokenHintParserTests
 
         var result = await _parser.ParseAsync(Hint);
 
-        Assert.True(result.TryGetFailure(out var reason));
-        Assert.Contains("not an ID Token", reason, StringComparison.Ordinal);
+        Assert.True(result.TryGetFailure(out _));
     }
 
     /// <summary>
@@ -122,6 +122,7 @@ public class IdTokenHintParserTests
     [Theory]
     [InlineData(null)]
     [InlineData(JsonWebTokenTypes.Jwt)]
+    [InlineData("id_token+jwt")]
     public async Task TheTypeAnIdTokenCarries_IsAccepted(string? type)
     {
         SetupToken(IdToken(type));

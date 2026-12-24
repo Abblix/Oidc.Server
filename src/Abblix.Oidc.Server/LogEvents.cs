@@ -176,6 +176,7 @@ internal static class LogEvents
 
             public const int TokenIssuedToAnotherClient = Base + 1;
             public const int TokenValidationFailed = Base + 2;
+            public const int TokenOfNoClient = Base + 6;
         }
     }
 
@@ -817,6 +818,7 @@ internal static class LogEvents
             public const int ProofRequiredButMissing = Base + 2;
             public const int ProofKeyMismatch = Base + 3;
             public const int ProofRejected = Base + 4;
+            public const int CertificateRequiredButMissing = Base + 5;
         }
     }
 

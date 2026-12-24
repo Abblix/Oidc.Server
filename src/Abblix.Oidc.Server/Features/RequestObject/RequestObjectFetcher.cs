@@ -15,6 +15,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
+using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -68,6 +69,11 @@ public partial class RequestObjectFetcher(
             {
                 var (payload, client) = validated;
 
+                // Judged on the members the object carries rather than on the bound model, which cannot tell one
+                // included with a null value, and whose merge carries an outer parameter of the same name the object lacks
+                if (ForbiddenMembersOf(request).FirstOrDefault(payload.ContainsKey) is { } included)
+                    return InvalidRequestObject($"The request object must not include the {included} parameter");
+
                 // Strict RFC 9101 §6.3 processing - only the request object's parameters are used and anything
                 // passed outside it is ignored - applies when the host turns it on globally or the client's
                 // security profile (FAPI 2.0) mandates it. Otherwise the OpenID Connect Core §6.1 merge
@@ -100,6 +106,30 @@ public partial class RequestObjectFetcher(
             }
         );
     }
+
+    /// <summary>
+    /// RFC 9101 section 4: ""request" and "request_uri" parameters MUST NOT be included in Request Objects", and
+    /// section 7 has "invalid_request_object The request parameter contains an invalid Request Object". Refused for
+    /// an object by value and for one fetched from a request_uri alike. The pushed authorization request endpoint
+    /// reads its object here too, since RFC 9126 section 2.1 step 3 has the server "Validate the pushed
+    /// request as it would an authorization request sent to the authorization endpoint" and section 3 has "The rules
+    /// for processing, signing, and encryption of the Request Object as defined in JAR [RFC9101] apply".
+    /// </summary>
+    private static readonly string[] AuthorizationRequestForbiddenMembers =
+    [
+        AuthorizationRequest.Parameters.Request,
+        AuthorizationRequest.Parameters.RequestUri,
+    ];
+
+    /// <summary>
+    /// Parameters the object of this request must not include. RFC 9101 section 4 speaks of an authorization request,
+    /// and the backchannel authentication endpoint forbids no member of its own.
+    /// </summary>
+    private static string[] ForbiddenMembersOf(object request) => request switch
+    {
+        AuthorizationRequest => AuthorizationRequestForbiddenMembers,
+        _ => [],
+    };
 
     /// <summary>
     /// In strict mode (RFC 9101 §6.3) parameters passed outside the request object are silently dropped.
@@ -236,7 +266,7 @@ public partial class RequestObjectFetcher(
 
     private OidcError InvalidRequestObject(JwtValidationError error)
     {
-        LogInvalidToken(error);
+        LogInvalidToken(Sanitized.Value(error));
         return new OidcError(ErrorCodes.InvalidRequestObject, "The request object is invalid.");
     }
 

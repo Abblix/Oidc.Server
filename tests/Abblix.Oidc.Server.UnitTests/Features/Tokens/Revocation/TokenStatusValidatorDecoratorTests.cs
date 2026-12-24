@@ -106,19 +106,34 @@ public class TokenStatusValidatorDecoratorTests
     }
 
     /// <summary>
-    /// A token its reader does not take is refused with nothing recorded about it read or written: the strict
-    /// registry has no setup.
+    /// A reader that asks for the records itself gets the authentic token with nothing recorded about it read or
+    /// written: the strict registry has no setup.
     /// </summary>
     [Fact]
-    public async Task ValidateAsync_TokenItsReaderRefuses_LeavesTheRecordsAlone()
+    public async Task ValidateAsync_ForAReaderOfTheRecords_LeavesThemAlone()
+    {
+        var token = RefreshToken(GrantId);
+        SetupInnerReturns(token);
+
+        var result = await _decorator.ValidateAsync("opaque.rt.jwt", new ReaderValidationParameters { RecordsReadBy = _decorator.StatusCheck });
+
+        Assert.Same(token, result.GetSuccess());
+        _cutoffs.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// A token of a type the caller does not accept is refused before anything recorded about it is read, whatever the
+    /// inner validator makes of the types: the strict registry has no setup.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_OfAnotherType_LeavesItsRecordsAlone()
     {
         SetupInnerReturns(RefreshToken(GrantId));
-        var refusal = new JwtValidationError(JwtError.InvalidToken, "not taken here");
 
         var result = await _decorator.ValidateAsync(
-            "opaque.rt.jwt", new ReaderValidationParameters { Refuse = _ => refusal });
+            "opaque.rt.jwt", new ValidationParameters { TokenTypes = JwtTypes.IntrospectableTokens });
 
-        Assert.Same(refusal, result.GetFailure());
+        Assert.Equal(JwtError.InvalidTokenType, result.GetFailure().Error);
         _cutoffs.VerifyNoOtherCalls();
     }
 
@@ -139,7 +154,12 @@ public class TokenStatusValidatorDecoratorTests
         _registry.Setup(r => r.GetStatusAsync(GrantId)).ReturnsAsync(JsonWebTokenStatus.Unknown);
         _registry.Setup(r => r.GetStatusAsync(ActiveJwtId)).ReturnsAsync(JsonWebTokenStatus.Used);
         var decorator = new TokenStatusValidatorDecorator(
-            _registry.Object, CutoffChecker(TimeSpan.Zero), _inner.Object, _clients.Object, _issuers.Object);
+            _registry.Object,
+            CutoffChecker(TimeSpan.Zero),
+            _inner.Object,
+            new GrantRevocation(_registry.Object),
+            _clients.Object,
+            _issuers.Object);
 
         var result = await decorator.ValidateAsync("opaque.jwt", new ValidationParameters
         {
@@ -152,11 +172,11 @@ public class TokenStatusValidatorDecoratorTests
     }
 
     /// <summary>
-    /// The family stays revoked until its last token can expire, which its first issuance and the client's absolute
-    /// lifetime decide, and never less than until the replayed token expires.
+    /// The family stays revoked until its last token can expire, which its first issuance and the client's lifetimes
+    /// decide, and never less than until the replayed token expires.
     /// </summary>
     [Theory]
-    [InlineData(480, 480)]
+    [InlineData(480, 490)]
     [InlineData(10, 60)]
     public async Task ValidateAsync_ReusedRefreshToken_RevokesFamilyUntilItsLastTokenExpires(
         int absoluteLifetimeMinutes, int expectedMinutes)
@@ -165,6 +185,7 @@ public class TokenStatusValidatorDecoratorTests
             .Setup(p => p.TryFindClientAsync(ClientId))
             .ReturnsAsync(new ClientInfo(ClientId)
             {
+                AccessTokenExpiresIn = TimeSpan.FromMinutes(10),
                 RefreshToken = new RefreshTokenOptions { AbsoluteExpiresIn = TimeSpan.FromMinutes(absoluteLifetimeMinutes) },
             });
         var token = RefreshToken(GrantId);
@@ -177,7 +198,12 @@ public class TokenStatusValidatorDecoratorTests
             .Setup(r => r.SetStatusAsync(GrantId, JsonWebTokenStatus.Revoked, revokedUntil))
             .Returns(Task.CompletedTask);
         var decorator = new TokenStatusValidatorDecorator(
-            _registry.Object, CutoffChecker(TimeSpan.Zero), _inner.Object, _clients.Object, _issuers.Object);
+            _registry.Object,
+            CutoffChecker(TimeSpan.Zero),
+            _inner.Object,
+            new GrantRevocation(_registry.Object),
+            _clients.Object,
+            _issuers.Object);
 
         await decorator.ValidateAsync("opaque.rt.jwt", new ValidationParameters());
 

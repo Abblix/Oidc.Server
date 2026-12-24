@@ -10,6 +10,7 @@ using System;
 using System.Linq;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
+using Moq;
 using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests.Features.Storages;
@@ -62,6 +63,61 @@ public class EntityStorageKeyFactoryTests
 
         Assert.Throws<ArgumentOutOfRangeException>(() => Factory.RevocationCutoffKey(unknown, "user_42"));
     }
+
+    /// <summary>
+    /// A key built from a credential holds the digest of it, under a name every node builds alike.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(IEntityStorageKeyFactory.AuthorizedGrantKey), "Grant:" + CredentialDigest)]
+    [InlineData(nameof(IEntityStorageKeyFactory.BackChannelAuthenticationRequestKey), "CIBA:" + CredentialDigest)]
+    [InlineData(
+        nameof(IEntityStorageKeyFactory.BackChannelAuthenticationNextPollKey),
+        "NextPoll:CIBA:" + CredentialDigest)]
+    [InlineData(nameof(IEntityStorageKeyFactory.DeviceAuthorizationRequestKey), "Device:" + CredentialDigest)]
+    [InlineData(
+        nameof(IEntityStorageKeyFactory.DeviceAuthorizationNextPollKey),
+        "NextPoll:Device:" + CredentialDigest)]
+    [InlineData(nameof(IEntityStorageKeyFactory.DeviceAuthorizationUserCodeKey), "UserCode:" + CredentialDigest)]
+    [InlineData(nameof(IEntityStorageKeyFactory.UserCodeRateLimitKey), "RateLimit:UserCode:" + CredentialDigest)]
+    public void AKeyBuiltFromACredential_NamesItsDigest(string method, string expected)
+    {
+        Func<string, string> key = method switch
+        {
+            nameof(IEntityStorageKeyFactory.AuthorizedGrantKey) => Factory.AuthorizedGrantKey,
+            nameof(IEntityStorageKeyFactory.BackChannelAuthenticationRequestKey)
+                => Factory.BackChannelAuthenticationRequestKey,
+            nameof(IEntityStorageKeyFactory.BackChannelAuthenticationNextPollKey)
+                => Factory.BackChannelAuthenticationNextPollKey,
+            nameof(IEntityStorageKeyFactory.DeviceAuthorizationRequestKey) => Factory.DeviceAuthorizationRequestKey,
+            nameof(IEntityStorageKeyFactory.DeviceAuthorizationNextPollKey) => Factory.DeviceAuthorizationNextPollKey,
+            nameof(IEntityStorageKeyFactory.DeviceAuthorizationUserCodeKey) => Factory.DeviceAuthorizationUserCodeKey,
+            nameof(IEntityStorageKeyFactory.UserCodeRateLimitKey) => Factory.UserCodeRateLimitKey,
+            _ => throw new ArgumentOutOfRangeException(nameof(method), method, "No such key in this test"),
+        };
+
+        Assert.Equal("Abblix.Oidc.Server:" + expected, key(Credential));
+    }
+
+    /// <summary>
+    /// A factory a host wrote without the polling keys still names those entries by a digest, among its own address
+    /// counters.
+    /// </summary>
+    [Fact]
+    public void AFactoryWithoutThePollingKeys_NamesThemByADigest()
+    {
+        var factory = new Mock<IEntityStorageKeyFactory> { CallBase = true };
+        factory.Setup(f => f.IpRateLimitKey(It.IsAny<string>())).Returns((string identifier) => $"host:{identifier}");
+
+        Assert.Equal(
+            $"host:NextPoll:CIBA:{CredentialDigest}", factory.Object.BackChannelAuthenticationNextPollKey(Credential));
+        Assert.Equal(
+            $"host:NextPoll:Device:{CredentialDigest}", factory.Object.DeviceAuthorizationNextPollKey(Credential));
+    }
+
+    private const string Credential = "SplxlOBeZQQYbYS6WxSbIA";
+
+    // SHA-256 of Credential in UTF-8, lower-case hexadecimal, computed outside the code under test
+    private const string CredentialDigest = "a35b81a7d7927b70ec99270dd2362b88580a28574af812f2c02f56469579186f";
 
     /// <summary>
     /// A host's factory written before the poll schedule keys has them in its own namespace, apart from the keys the

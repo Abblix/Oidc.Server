@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.TokenExchange;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Microsoft.Extensions.Time.Testing;
+using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Moq;
 using Xunit;
 
@@ -29,13 +30,15 @@ public class JwtSubjectTokenResolverTests
 {
     private const string TokenWire = "header.payload.signature";
 
+    private static readonly ClientInfo Requester = new("requester");
+
     // RFC 8693 subject tokens are not minted for this AS, so the resolver must validate them with
     // the audience constraint dropped and the expiry required. Strict mocks assert
     // this exact option set -- a regression that re-enables audience validation fails to match.
     private const ValidationOptions SubjectTokenValidation =
         (ValidationOptions.Default & ~ValidationOptions.RequireValidAudience) | ValidationOptions.RequireExpirationTime;
 
-    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = new(MockBehavior.Strict);
+    private readonly Mock<IAuthServiceJwtValidator> _jwtValidator = HostJwtValidator.Create();
     private readonly Mock<IClientInfoProvider> _clientInfoProvider = new(MockBehavior.Strict);
     private readonly FakeTimeProvider _timeProvider = new();
     private readonly JwtSubjectTokenResolver _resolver;
@@ -104,6 +107,47 @@ public class JwtSubjectTokenResolverTests
         Assert.True(result.TryGetFailure(out var error));
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
         Assert.Contains("invalid", error.ErrorDescription, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static TheoryData<string, TokenTypePolicy> TypesUnderEachUri => new()
+    {
+        { TokenExchangeTokenTypes.AccessToken, TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken) },
+        { TokenExchangeTokenTypes.IdToken, JwtTypes.IdTokens },
+        {
+            TokenExchangeTokenTypes.Jwt,
+            TokenTypePolicy.OrUntyped(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.Jwt)
+        },
+        {
+            "urn:example:token-type:partner",
+            TokenTypePolicy.OrUntyped(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.Jwt)
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(TypesUnderEachUri))]
+    public async Task ATokenOfAnotherType_IsRejected(string tokenType, TokenTypePolicy accepted)
+    {
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(TokenWire, TokenTypesArg.Is(accepted), SubjectTokenValidation))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidTokenType, "another type"));
+
+        var result = await _resolver.ResolveAsync(Requester, TokenWire, tokenType, CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        _jwtValidator.Verify(
+            v => v.ValidateAsync(TokenWire, TokenTypesArg.Is(accepted), SubjectTokenValidation), Times.Once);
+    }
+
+    [Fact]
+    public async Task AUriThisResolverDoesNotServe_IsRefused()
+    {
+        var result = await _resolver.ResolveAsync(
+            Requester, TokenWire, TokenExchangeTokenTypes.RefreshToken, CancellationToken.None);
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        _jwtValidator.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -204,17 +248,17 @@ public class JwtSubjectTokenResolverTests
     }
 
     /// <summary>
-    /// The resolver reads access tokens, ID tokens and other JWTs, and reports an untyped one as the generic JWT.
+    /// The resolver reads access tokens and ID tokens, and reports an untyped one as the generic JWT.
     /// </summary>
     [Theory]
     [InlineData(null, JsonWebTokenTypes.Jwt)]
     [InlineData(JsonWebTokenTypes.Jwt, JsonWebTokenTypes.Jwt)]
     [InlineData(JsonWebTokenTypes.AccessToken, JsonWebTokenTypes.AccessToken)]
-    [InlineData("custom+jwt", "custom+jwt")]
+    [InlineData("custom+jwt", null)]
     [InlineData(JwtTypes.RefreshToken, null)]
     [InlineData(JwtTypes.RegistrationAccessToken, null)]
     [InlineData(JwtTypes.InitialAccessToken, null)]
-    [InlineData("id_token+jwt", "id_token+jwt")]
+    [InlineData("id_token+jwt", null)]
     [InlineData("refresh+jwt", null)]
     [InlineData("registration+jwt", null)]
     [InlineData("initial_access+jwt", null)]

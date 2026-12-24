@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Features.DeviceAuthorization.Interfaces;
 using Abblix.Oidc.Server.Features.Storages;
@@ -26,13 +27,18 @@ namespace Abblix.Oidc.Server.Features.DeviceAuthorization;
 /// <param name="keyFactory">The factory for generating storage keys.</param>
 /// <param name="timeProvider">Provides access to the current time.</param>
 /// <param name="options">Configuration options containing device authorization settings.</param>
+/// <param name="fingerprints">Names a user code in a record by its fingerprint. Without it the fingerprints of
+/// this component match only one another.</param>
 public partial class UserCodeRateLimiter(
     ILogger<UserCodeRateLimiter> logger,
     IEntityStorage storage,
     IEntityStorageKeyFactory keyFactory,
     TimeProvider timeProvider,
-    IOptions<OidcOptions> options) : IUserCodeRateLimiter
+    IOptions<OidcOptions> options,
+    CredentialFingerprints? fingerprints = null) : IUserCodeRateLimiter
 {
+    private readonly CredentialFingerprints _fingerprints = fingerprints ?? new CredentialFingerprints();
+
     // Static, so that every instance in the process counts under one gate
     private static readonly StripedGate Gate = new();
 
@@ -53,7 +59,7 @@ public partial class UserCodeRateLimiter(
             {
                 var retryAfter = blockedUntil - now;
 
-                LogUserCodeRateLimited(userCode, blockedUntil, userCodeAttempts.FailureCount);
+                LogUserCodeRateLimited(_fingerprints.Of(userCode), blockedUntil, userCodeAttempts.FailureCount);
 
                 return retryAfter;
             }
@@ -94,7 +100,7 @@ public partial class UserCodeRateLimiter(
             userCodeKey, () => CountAgainstUserCodeAsync(userCodeKey, now, deviceAuthOptions));
 
         if (userCodeState.BlockedUntil is { } blockedUntil)
-            LogUserCodeBlocked(userCode, blockedUntil.ToDateTimeOffset(), userCodeState.FailureCount);
+            LogUserCodeBlocked(_fingerprints.Of(userCode), blockedUntil.ToDateTimeOffset(), userCodeState.FailureCount);
 
         var ipKey = keyFactory.IpRateLimitKey(clientIdentifier);
         var ipState = await Gate.HoldAsync(ipKey, () => CountAgainstAddressAsync(ipKey, now, deviceAuthOptions));
@@ -103,7 +109,8 @@ public partial class UserCodeRateLimiter(
         if (deviceAuthOptions.MaxFailuresBeforeBackoff <= userCodeState.FailureCount ||
             deviceAuthOptions.MaxIpFailuresPerMinute <= ipState.FailureCount)
         {
-            LogBruteForceDetected(userCode, clientIdentifier, userCodeState.FailureCount, ipState.FailureCount);
+            LogBruteForceDetected(
+                _fingerprints.Of(userCode), clientIdentifier, userCodeState.FailureCount, ipState.FailureCount);
         }
     }
 
@@ -168,6 +175,6 @@ public partial class UserCodeRateLimiter(
         var userCodeKey = keyFactory.UserCodeRateLimitKey(userCode);
         await storage.RemoveAsync(userCodeKey);
 
-        LogUserCodeVerified(userCode, clientIdentifier);
+        LogUserCodeVerified(_fingerprints.Of(userCode), clientIdentifier);
     }
 }
