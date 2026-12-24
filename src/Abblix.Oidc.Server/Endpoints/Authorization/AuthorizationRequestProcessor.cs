@@ -175,7 +175,9 @@ public class AuthorizationRequestProcessor(
 		{
 			RedirectUri = model.RedirectUri,
 			Nonce = model.Nonce,
-			CodeChallenge = model.CodeChallenge,
+			// An empty code_challenge, which a request object carries as written, is no challenge, and the code
+			// exchange asks for a verifier unless it is null
+			CodeChallenge = model.CodeChallenge.HasValue() ? model.CodeChallenge : null,
 			CodeChallengeMethod = model.CodeChallengeMethod,
 			ProofKeyThumbprint = model.ProofKeyThumbprint,
 			AuthorizationDetails = emittedAuthorizationDetails,
