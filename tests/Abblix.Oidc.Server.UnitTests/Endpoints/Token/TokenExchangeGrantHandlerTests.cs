@@ -233,6 +233,32 @@ public class TokenExchangeGrantHandlerTests
         Assert.Equal("prev-actor", nested!["sub"]!.GetValue<string>());
     }
 
+    // Without an actor the token still acts for somebody else, so its act chain must survive.
+    [Fact]
+    public async Task ADelegatedSubjectToken_ExchangedWithoutAnActor_KeepsItsActChain()
+    {
+        var existingChain = new JsonObject
+        {
+            [IanaClaimTypes.Sub] = "current-actor",
+            [IanaClaimTypes.Act] = new JsonObject { [IanaClaimTypes.Sub] = "prior-actor" },
+        };
+        var subject = new SubjectTokenContext("alice", null, [Scopes.OpenId], null)
+        {
+            Act = existingChain,
+            OriginalClientId = ClientId,
+        };
+        var (handler, _) = CreateHandlerWith(TokenExchangeTokenTypes.AccessToken, subject);
+
+        var result = await handler.AuthorizeAsync(
+            ExchangeRequest(TokenExchangeTokenTypes.AccessToken),
+            ClientWithAllowlist(TokenExchangeTokenTypes.AccessToken),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.TryGetSuccess(out var grant));
+        Assert.True(JsonNode.DeepEquals(existingChain, grant.Context.Actor));
+        Assert.NotSame(existingChain, grant.Context.Actor);
+    }
+
     [Fact]
     public async Task ActorTokenWithoutType_Rejected()
     {

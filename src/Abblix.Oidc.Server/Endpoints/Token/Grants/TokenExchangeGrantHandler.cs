@@ -435,19 +435,7 @@ public class TokenExchangeGrantHandler(
             scope = FilterToAllowedScopes(subject.Scope, clientInfo.AllowedScopes);
         }
 
-        // Delegation act chain (RFC 8693 §4.1): when an actor_token was supplied, the new actor's
-        // act object names the actor's subject; any prior act chain inherited from the
-        // subject_token becomes the new actor's nested act.act, preserving the full delegation
-        // path. Impersonation = no actor_token = no act emission.
-        JsonObject? actorClaim = null;
-        if (actor is not null)
-        {
-            actorClaim = new JsonObject { [IanaClaimTypes.Sub] = actor.Subject };
-            if (subject.Act is not null)
-            {
-                actorClaim[IanaClaimTypes.Act] = subject.Act.DeepClone();
-            }
-        }
+        var actorClaim = subject.ActorChainWith(actor);
 
         // propagate the requested resource(s) (RFC 8707) through the ctor and audience(s)
         // (RFC 8693 §2.1) through the initializer into the issued token's claims rather than
