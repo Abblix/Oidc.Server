@@ -41,12 +41,13 @@ internal sealed partial class ClientAssertionAudience(
     /// <remarks>
     /// RFC 10070 section 4 (case B, client authentication): the authorization server "MUST reject any JWT that
     /// does not contain its issuer identifier as its sole audience value", and "the token endpoint URL of the
-    /// authorization server MUST NOT be used as an audience value". The claim is read as written rather than through
-    /// the typed accessor, which skips members that are not strings and would read the issuer beside one as the sole
-    /// value. Compared by RFC 3986 section 6.2.1, as section 4 prescribes. A profile may narrow the set: FAPI 2.0
-    /// section 5.3.2.1 takes the issuer identifier alone, so under such a profile the endpoint URLs are refused
-    /// whatever the client was granted, and the client is refused here before its jti is spent. For a client without a
-    /// set and outside such a profile the audience was judged with the rest of the assertion.
+    /// authorization server MUST NOT be used as an audience value". Under a set the claim is read as written rather
+    /// than through the typed accessor, which skips members that are not strings and would read the issuer beside one
+    /// as the sole value. Compared by RFC 3986 section 6.2.1, as section 4 prescribes. A profile may narrow the set:
+    /// FAPI 2.0 section 5.3.2.1 takes the issuer identifier alone, so under such a profile the endpoint URLs are
+    /// refused whatever the client was granted, and the client is refused here before its jti is spent. For a client
+    /// without a set the issuer such a profile asks for may also stand in an array as its only string, and outside
+    /// such a profile the audience was judged with the rest of the assertion.
     /// </remarks>
     public bool IsAccepted(JsonWebToken token, ClientInfo clientInfo)
     {
@@ -58,8 +59,10 @@ internal sealed partial class ClientAssertionAudience(
         var audiences = (clientInfo.ClientAssertionAudiences ?? ClientAssertionAudiences.Issuer).AdmittedBy(requirements);
 
         var audience = token.Payload.Json[JwtClaimTypes.Audience];
-        if (audiences.HasFlag(ClientAssertionAudiences.Issuer) &&
-            AudienceClaim.Names(audience, IsIssuer))
+        var namesTheIssuer = clientInfo.ClientAssertionAudiences is null
+            ? token.Payload.Audiences.ToArray() is [var onlyAudience] && IsIssuer(onlyAudience)
+            : audiences.HasFlag(ClientAssertionAudiences.Issuer) && AudienceClaim.Names(audience, IsIssuer);
+        if (namesTheIssuer)
         {
             return true;
         }

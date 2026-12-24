@@ -652,16 +652,21 @@ public class PrivateKeyJwtAuthenticatorTests
     }
 
     /// <summary>
-    /// An audience list is refused whatever stands in it, a member holding text no encoder accepts included.
+    /// Under a set of the host an audience list is refused whatever stands in it, a member holding text no encoder
+    /// accepts included. Where only a security profile asks for the issuer, a list with no other string in it
+    /// is accepted.
     /// </summary>
     [Theory]
     [InlineData(ClientSecurityProfile.Fapi2, null,
-        """["https://issuer.example.com", "https://another.example.com", {"x":"\ud800"}]""")]
+        """["https://issuer.example.com", "https://another.example.com", {"x":"\ud800"}]""", false)]
     [InlineData(ClientSecurityProfile.None, ClientAssertionAudiences.Issuer,
-        """["https://issuer.example.com", {"x":"\ud800"}]""")]
-    [InlineData(ClientSecurityProfile.Fapi2, ClientAssertionAudiences.Issuer, """["https://issuer.example.com"]""")]
-    public async Task AssertionAudienceIsAListWhereTheIssuerAloneIsAccepted_ShouldReturnNull(
-        ClientSecurityProfile profile, ClientAssertionAudiences? audiences, string audience)
+        """["https://issuer.example.com", {"x":"\ud800"}]""", false)]
+    [InlineData(ClientSecurityProfile.Fapi2, ClientAssertionAudiences.Issuer, """["https://issuer.example.com"]""", false)]
+    [InlineData(ClientSecurityProfile.Fapi2, null, """["https://issuer.example.com"]""", true)]
+    [InlineData(ClientSecurityProfile.Fapi2, null, """["https://issuer.example.com", 5]""", true)]
+    [InlineData(ClientSecurityProfile.Fapi2, null, """["https://another.example.com"]""", false)]
+    public async Task AssertionAudienceIsAListWhereTheIssuerAloneIsAccepted_IsAcceptedOnlyWithoutASet(
+        ClientSecurityProfile profile, ClientAssertionAudiences? audiences, string audience, bool accepted)
     {
         var (authenticator, mocks) = CreateAuthenticator(profile);
         var clientInfo = CreateClientInfo(ClientId);
@@ -681,7 +686,7 @@ public class PrivateKeyJwtAuthenticatorTests
             ClientAssertion = JwtAssertion,
         });
 
-        Assert.Null(result);
+        Assert.Equal(accepted, result is not null);
     }
 
     /// <summary>
