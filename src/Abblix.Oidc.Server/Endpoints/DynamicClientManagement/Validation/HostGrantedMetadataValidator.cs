@@ -35,7 +35,10 @@ public class HostGrantedMetadataValidator(IOptionsMonitor<OidcOptions> options) 
         var granted = options.CurrentValue.NewClientOptions;
         var request = context.Request;
 
-        return WithinGranted(request.AllowedResources, granted.AllowedResources, Parameters.AllowedResources)
+        return WithinGranted(
+                   Whole(request.AllowedResources),
+                   Whole(granted.AllowedResources),
+                   Parameters.AllowedResources)
                ?? WithinGranted(
                    request.TokenExchangeAudiences,
                    granted.TokenExchangeAudiences,
@@ -62,15 +65,22 @@ public class HostGrantedMetadataValidator(IOptionsMonitor<OidcOptions> options) 
     }
 
     /// <summary>
+    /// Each of <paramref name="resources"/> with its user info and fragment, which <see cref="Uri"/> equality passes over.
+    /// </summary>
+    private static string?[]? Whole(Uri?[]? resources) => resources is null
+        ? null
+        : Array.ConvertAll(resources, uri => uri is { IsAbsoluteUri: true } ? uri.AbsoluteUri : uri?.OriginalString);
+
+    /// <summary>
     /// The refusal of a value of <paramref name="sent"/> outside <paramref name="granted"/>, or null.
     /// </summary>
-    private static OidcError? WithinGranted<T>(T[]? sent, T[]? granted, string member)
+    private static OidcError? WithinGranted(string?[]? sent, string?[]? granted, string member)
     {
         // Every value is read, one naming nothing included, which the host's set does not hold either
         var outside = (sent ?? []).Where(value => granted is null || !granted.Contains(value)).ToArray();
         return outside.Length > 0
             ? ErrorFactory.InvalidClientMetadata(
-                $"The server does not grant the {member} value {outside[0]?.ToString() ?? "null"}")
+                $"The server does not grant the {member} value {outside[0] ?? "null"}")
             : null;
     }
 }

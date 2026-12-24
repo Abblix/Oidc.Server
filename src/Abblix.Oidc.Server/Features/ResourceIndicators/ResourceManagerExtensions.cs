@@ -62,7 +62,9 @@ public static class ResourceManagerExtensions
                 return false;
             }
 
-            if (!resourceManager.TryGet(tenant, resource, out var definition))
+            // Uri equality passes over user info, which the audience of the token would repeat
+            if (!resourceManager.TryGet(tenant, resource, out var definition) ||
+                !HaveSameUserInfo(definition.Resource, resource))
             {
                 errorDescription = "The requested resource is unknown";
                 return false;
@@ -77,5 +79,17 @@ public static class ResourceManagerExtensions
 
         resourceDefinitions = resourceList.ToArray();
         return true;
+    }
+
+    /// <summary>
+    /// Whether two absolute URIs carry the same user info, an empty one told from none.
+    /// </summary>
+    private static bool HaveSameUserInfo(Uri registered, Uri requested)
+    {
+        const UriComponents parts = UriComponents.UserInfo | UriComponents.KeepDelimiter;
+        return string.Equals(
+            registered.GetComponents(parts, UriFormat.UriEscaped),
+            requested.GetComponents(parts, UriFormat.UriEscaped),
+            StringComparison.Ordinal);
     }
 }

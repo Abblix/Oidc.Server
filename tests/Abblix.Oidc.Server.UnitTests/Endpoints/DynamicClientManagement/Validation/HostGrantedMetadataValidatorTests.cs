@@ -122,6 +122,16 @@ public class HostGrantedMetadataValidatorTests
     public async Task AResourceWithinTheHostsSet_IsServed()
         => Assert.Null(await ValidateAsync(new NewClientOptions { AllowedResources = [Orders, Billing] }, [Orders]));
 
+    // User info takes part in the comparison, whichever side states it
+    [Theory]
+    [InlineData("https://someone@api.example.com", "https://someone@api.example.com", null)]
+    [InlineData("https://someone@api.example.com", "https://api.example.com", ErrorCodes.InvalidClientMetadata)]
+    [InlineData("https://api.example.com", "https://someone@api.example.com", ErrorCodes.InvalidClientMetadata)]
+    public async Task AResource_IsComparedWithItsUserInfo(string granted, string sent, string? expected)
+        => Assert.Equal(
+            expected,
+            await ValidateAsync(new NewClientOptions { AllowedResources = [new Uri(granted)] }, [new Uri(sent)]));
+
     [Fact]
     public async Task AResourceOutsideTheHostsSet_IsRefused()
         => Assert.Equal(
