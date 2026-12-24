@@ -98,6 +98,25 @@ public class RegisteredClientMetadataTests
         Assert.True(metadata.PkceRequired);
     }
 
+    // What a client states is returned as stated; the default, code, only beside the grant that redeems it
+    [Theory]
+    [InlineData(null, null, ResponseTypes.Code)]
+    [InlineData(GrantTypes.AuthorizationCode, null, ResponseTypes.Code)]
+    [InlineData(GrantTypes.ClientCredentials, null, null)]
+    [InlineData(GrantTypes.ClientCredentials, ResponseTypes.Code, ResponseTypes.Code)]
+    public void TheDefaultResponseType_ComesWithTheCodeGrant(string? grantType, string? stated, string? expected)
+    {
+        var client = new ClientInfo("client-1")
+        {
+            AllowedGrantTypes = grantType is null ? null : [grantType],
+            AllowedResponseTypes = stated is null ? null : [[stated]],
+        };
+
+        var returned = RegisteredClientMetadata.Of(client).ResponseTypes!;
+
+        Assert.Equal(expected is null ? [] : [expected], returned.SelectMany(combination => combination));
+    }
+
     [Fact]
     public void AClientWithoutACertificate_ReturnsNoCertificateMembers()
     {

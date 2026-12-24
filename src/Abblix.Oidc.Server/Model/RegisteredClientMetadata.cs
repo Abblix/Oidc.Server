@@ -60,7 +60,10 @@ public record RegisteredClientMetadata
     [JsonPropertyName(Parameters.GrantTypes)]
     public string[]? GrantTypes { get; init; }
 
-    /// <summary>The response type combinations, each space-separated, the server's default included.</summary>
+    /// <summary>
+    /// The response type combinations, each space-separated, the server's default included where the client has the
+    /// authorization code grant.
+    /// </summary>
     [JsonPropertyOrder(106)]
     [JsonPropertyName(Parameters.ResponseTypes)]
     [JsonConverter(typeof(ArrayConverter<string[], SpaceSeparatedValuesConverter>))]
@@ -382,7 +385,7 @@ public record RegisteredClientMetadata
         RedirectUris = client.RedirectUris,
         PostLogoutRedirectUris = client.PostLogoutRedirectUris,
         GrantTypes = client.EffectiveGrantTypes,
-        ResponseTypes = client.EffectiveResponseTypes,
+        ResponseTypes = ResponseTypesOf(client),
         ResponseModes = client.AllowedResponseModes is { Length: > 0 } modes ? modes : null,
         Scope = client.AllowedScopes,
         ClientName = client.ClientName,
@@ -437,6 +440,16 @@ public record RegisteredClientMetadata
         SoftwareVersion = client.SoftwareVersion,
         SoftwareStatement = client.SoftwareStatement,
     });
+
+    /// <summary>
+    /// The response types of <paramref name="client"/>, the default <c>code</c> only beside the grant that redeems it
+    /// (RFC 7591 section 2.1).
+    /// </summary>
+    private static string[][] ResponseTypesOf(ClientInfo client)
+        => client.AllowedResponseTypes is null &&
+           !client.MayUseGrantType(Abblix.Oidc.GrantTypes.AuthorizationCode)
+            ? []
+            : client.EffectiveResponseTypes;
 
     /// <summary>
     /// <paramref name="metadata"/> with the certificate the client authenticates with under mutual TLS, if it
