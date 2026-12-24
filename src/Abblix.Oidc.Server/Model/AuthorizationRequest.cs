@@ -222,6 +222,12 @@ public record AuthorizationRequest
 	public Uri? PushedRequestUri { get; init; }
 
 	/// <summary>
+	/// Whether the parameters were read from a validated request object (RFC 9101). Set by the fetcher and never
+	/// stored: a request read back from the store is recognized by <see cref="PushedRequestUri"/>.
+	/// </summary>
+	internal bool IsReadFromRequestObject { get; init; }
+
+	/// <summary>
 	/// Specifies the resource for which the access token is requested.
 	/// As defined in RFC 8707, this parameter is used to request access tokens with a specific scope for a particular
 	/// resource.

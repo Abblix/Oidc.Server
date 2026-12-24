@@ -51,12 +51,16 @@ public abstract class RequestObjectTestBase(TestFactory factory) : TestBase(fact
         };
     }
 
-    /// <summary>Registers a client and signs a request object carrying <paramref name="parameters"/> for it.</summary>
+    /// <summary>
+    /// Registers a client, with <paramref name="registeredWith"/> added to its metadata, and signs a request object
+    /// carrying <paramref name="parameters"/> for it.
+    /// </summary>
     protected static async Task<SignedRequest> SignRequestAsync(
         HttpClient client,
         DiscoveryDocument discovery,
         IReadOnlyDictionary<string, string> parameters,
-        string? hostedAt = null)
+        string? hostedAt = null,
+        JsonObject? registeredWith = null)
     {
         var key = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
         var publicKey = new RsaJsonWebKey
@@ -78,6 +82,9 @@ public abstract class RequestObjectTestBase(TestFactory factory) : TestBase(fact
         };
         if (hostedAt is not null)
             registration[RegistrationMembers.RequestUris] = new JsonArray { hostedAt };
+
+        foreach (var (name, value) in registeredWith ?? [])
+            registration[name] = value?.DeepClone();
 
         var registered = await RegisterClientAsync(client, discovery, registration);
         var clientId = registered[AuthorizationRequest.Parameters.ClientId]!.GetValue<string>();

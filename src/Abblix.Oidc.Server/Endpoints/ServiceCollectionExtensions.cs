@@ -151,7 +151,9 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable([
             ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, PushedRequestFetcher>(),
             ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, RequestUriFetcher>(),
-            ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, Authorization.RequestFetching.RequestObjectFetchAdapter>()
+            ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, Authorization.RequestFetching.RequestObjectFetchAdapter>(),
+            // After the request object is read: only then is the client known when the object alone names it.
+            ServiceDescriptor.Scoped<IAuthorizationRequestFetcher, PushedRequestRequirementFetcher>()
         ]);
 
         // Compose the individual fetchers into a composite fetcher

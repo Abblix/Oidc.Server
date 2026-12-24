@@ -88,25 +88,41 @@ public class PushedRequestFetcher(
             return ErrorFactory.InvalidRequestObject("The Pushed Authorization Request (PAR) is required");
         }
 
-        // RFC 9126 section 6: the per-client require_pushed_authorization_requests metadata makes PAR the
-        // only way for this client to start an authorization flow, independent of the server-wide
-        // flag. A code-only/high-assurance profile (FAPI 2.0) imposes the same requirement on the
-        // client even when neither the server-wide flag nor the per-client metadata is set - the
-        // profile tightens and the granular toggle cannot weaken it. Enforced here (not in the shared
-        // context-validator pipeline) because this fetcher participates only in the authorization
-        // endpoint's chain - the PAR endpoint itself runs a different fetcher set and must not trip
-        // over the requirement it is there to satisfy.
+        if (await WhyRefusedAsync(request, clientInfoProvider, options.Value) is { } refusal)
+            return refusal;
+
+        // If no URN is provided and PAR is not required, return the original request
+        return request;
+    }
+
+    /// <summary>
+    /// The refusal of a request that was not pushed although the client it names has to push, or null.
+    /// </summary>
+    /// <remarks>
+    /// RFC 9126 section 6: the per-client require_pushed_authorization_requests metadata makes PAR the
+    /// only way for this client to start an authorization flow, independent of the server-wide
+    /// flag. A code-only/high-assurance profile (FAPI 2.0) imposes the same requirement on the
+    /// client even when neither the server-wide flag nor the per-client metadata is set - the
+    /// profile tightens and the granular toggle cannot weaken it. Enforced by fetchers (not in the shared
+    /// context-validator pipeline) because they participate only in the authorization
+    /// endpoint's chain - the PAR endpoint itself runs a different fetcher set and must not trip
+    /// over the requirement it is there to satisfy.
+    /// </remarks>
+    internal static async Task<AuthorizationRequestValidationError?> WhyRefusedAsync(
+        AuthorizationRequest request,
+        IClientInfoProvider clientInfoProvider,
+        OidcOptions options)
+    {
         if (request.ClientId is { } clientId &&
             await clientInfoProvider.TryFindClientAsync(clientId).WithLicenseCheck() is { } clientInfo &&
             (clientInfo.RequirePushedAuthorizationRequests ||
-             SecurityProfileRequirements.For(clientInfo, options.Value.DefaultSecurityProfile)
+             SecurityProfileRequirements.For(clientInfo, options.DefaultSecurityProfile)
                  .RequirePushedAuthorizationRequests))
         {
             return ErrorFactory.InvalidRequestObject(
                 "The client is required to use Pushed Authorization Requests (PAR)");
         }
 
-        // If no URN is provided and PAR is not required, return the original request
-        return request;
+        return null;
     }
 }
