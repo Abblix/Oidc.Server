@@ -17,9 +17,9 @@ using Microsoft.Extensions.Logging;
 namespace Abblix.Oidc.Server.Endpoints.Token.Validation;
 
 /// <summary>
-/// Holds a token request to the key or certificate its grant was bound to: the dpop_jkt committed at the
-/// authorization request (RFC 9449 section 10) and the certificate a certificate-bound grant was issued to
-/// (RFC 8705 section 4).
+/// Holds a token request to the key or certificate its grant is bound to: the dpop_jkt committed at the authorization
+/// request (RFC 9449 section 10), the key of a public client's refresh token (RFC 9449 section 5), the certificate a
+/// certificate-bound grant was issued to (RFC 8705 section 4), and at a token exchange those of the tokens exchanged.
 /// </summary>
 /// <remarks>
 /// Runs AFTER <see cref="AuthorizationGrantValidator"/>, since every check here reads the grant it resolves,
@@ -47,8 +47,8 @@ public partial class DPoPBindingValidator(ILogger<DPoPBindingValidator> logger) 
     /// re-presenting the same certificate. A refresh by a client that authenticates via mutual TLS is not checked:
     /// its authentication proves possession of its certificate on this connection, and its refresh token is bound to
     /// the client rather than to one certificate. For every other authentication method (including public 'none') this
-    /// is where the binding is checked. A token exchange is checked for every client: the binding is the subject
-    /// token's, which the client proves by presenting that very certificate.
+    /// is where the binding is checked. A token exchange is checked for every client: the binding is that of the
+    /// tokens exchanged, which the client proves by presenting that very certificate.
     /// </summary>
     private static OidcError? ValidateCertificateBinding(TokenValidationContext context)
     {
@@ -71,8 +71,7 @@ public partial class DPoPBindingValidator(ILogger<DPoPBindingValidator> logger) 
     }
 
     /// <summary>
-    /// RFC 9449 section 10: a proof whose key is not the one the authorization request committed to via
-    /// dpop_jkt is refused.
+    /// A proof whose key is not the one the grant is bound to is refused.
     /// </summary>
     private OidcError? ValidatePresentedKey(string? committed, string presented)
     {
@@ -82,31 +81,28 @@ public partial class DPoPBindingValidator(ILogger<DPoPBindingValidator> logger) 
         LogProofKeyMismatch(committed, presented);
         return new OidcError(
             ErrorCodes.InvalidDPoPProof,
-            "DPoP proof key does not match the dpop_jkt committed at the authorization request.");
+            "The key of the DPoP proof is not the one the grant is bound to.");
     }
 
     /// <summary>
-    /// RFC 9449 section 10: a request that carried no DPoP proof is refused when the authorization request
-    /// committed a dpop_jkt.
+    /// A request that carried no DPoP proof is refused when the grant is bound to a key.
     /// </summary>
     private OidcError? ValidateMissingProof(string? committed)
     {
         if (committed is null)
             return null;
 
-        // The authorization request committed to a proof-of-possession key via the dpop_jkt parameter, so
-        // presenting the auth code without the proof is the very attack the carry-over closes.
-        LogProofRequiredButMissing("section 10 dpop_jkt carry-over");
+        LogProofRequiredButMissing("the grant is bound to a key");
         return new OidcError(
             ErrorCodes.InvalidDPoPProof,
-            "Authorization request committed to a DPoP key but no proof was presented.");
+            "The grant is bound to a DPoP key, and no proof of that key was presented.");
     }
 
     /// <summary>
     /// Whether the client authenticates with mutual TLS (<c>tls_client_auth</c> /
     /// <c>self_signed_tls_client_auth</c>). Such a client has already proved possession of its
-    /// certificate as part of authentication, so the RFC 8705 section 4 certificate-binding check on a
-    /// certificate-bound grant is redundant for it and is skipped.
+    /// certificate as part of authentication, so the RFC 8705 section 4 certificate-binding check is skipped for it
+    /// on every grant but a token exchange.
     /// </summary>
     private static bool AuthenticatesByMutualTls(ClientInfo clientInfo)
         => clientInfo.TokenEndpointAuthMethod
