@@ -8,6 +8,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Abblix.DependencyInjection;
 using Abblix.SecurityEvents.Subjects;
 using Abblix.SharedSignals.Model;
 using Abblix.SharedSignals.Model.Delivery;
@@ -401,5 +402,90 @@ public sealed class RedisStreamStoreTests(RedisFixture redis)
         after.AddSharedSignalsRedisStreamStore();
         Assert.IsType<RedisStreamStore>(
             after.BuildServiceProvider().GetRequiredService<IStreamStore>());
+    }
+
+    [Fact]
+    public async Task TheRegisteredStore_IsFoundByItsType()
+    {
+        await using var provider = Registered(logging: true)
+            .AddAlias<IPartitionedStreamStore, RedisStreamStore>()
+            .AddKeyedAlias<IStreamStore, RedisStreamStore>(InnerKey)
+            .BuildServiceProvider();
+
+        Assert.IsType<RedisStreamStore>(provider.GetRequiredService<IPartitionedStreamStore>());
+        Assert.IsType<RedisStreamStore>(provider.GetRequiredKeyedService<IStreamStore>(InnerKey));
+    }
+
+    [Fact]
+    public async Task TheRegisteredStore_CanBeWrapped_ThroughAKeyedAlias()
+    {
+        var services = Registered(logging: true);
+        services.AddKeyedAlias<IStreamStore, IStreamStore>(InnerKey);
+        services.AddSingleton<IStreamStore>(
+            provider => new Wrapper(provider.GetRequiredKeyedService<IStreamStore>(InnerKey)));
+        await using var provider = services.BuildServiceProvider();
+
+        var wrapper = Assert.IsType<Wrapper>(provider.GetRequiredService<IStreamStore>());
+        Assert.IsType<RedisStreamStore>(wrapper.Inner);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheContainer_BuildsTheStore_WithOrWithoutLogging(bool logging)
+    {
+        await using var provider = Registered(logging).BuildServiceProvider();
+
+        var store = Assert.IsType<RedisStreamStore>(provider.GetRequiredService<IStreamStore>());
+
+        Assert.Empty(await store.ListAsync(_receiver, TestContext.Current.CancellationToken));
+    }
+
+    // Two constructors fit, so the marked one decides.
+    [Fact]
+    public async Task ActivatorUtilities_BuildTheStore()
+    {
+        await using var provider = Registered(logging: true).BuildServiceProvider();
+
+        Assert.NotNull(ActivatorUtilities.CreateInstance<RedisStreamStore>(provider));
+        Assert.NotNull(provider.CreateService<RedisStreamStore>());
+    }
+
+    private const string InnerKey = "inner";
+
+    private IServiceCollection Registered(bool logging)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConnectionMultiplexer>(redis.Connection);
+        services.AddSingleton(Options);
+        if (logging)
+            services.AddLogging();
+        return services.AddSharedSignalsRedisStreamStore();
+    }
+
+    private sealed class Wrapper(IStreamStore inner) : IStreamStore
+    {
+        public IStreamStore Inner => inner;
+
+        public Task<bool> TryCreateAsync(StreamState stream, CancellationToken cancellationToken = default)
+            => inner.TryCreateAsync(stream, cancellationToken);
+
+        public Task<StreamState?> FindAsync(
+            string receiverId, string streamId, CancellationToken cancellationToken = default)
+            => inner.FindAsync(receiverId, streamId, cancellationToken);
+
+        public Task<IReadOnlyList<StreamState>> ListAsync(
+            string receiverId, CancellationToken cancellationToken = default)
+            => inner.ListAsync(receiverId, cancellationToken);
+
+        public Task<IReadOnlyList<StreamState>> ListAllAsync(CancellationToken cancellationToken = default)
+            => inner.ListAllAsync(cancellationToken);
+
+        public Task<bool> UpdateAsync(StreamState stream, CancellationToken cancellationToken = default)
+            => inner.UpdateAsync(stream, cancellationToken);
+
+        public Task<bool> DeleteAsync(
+            string receiverId, string streamId, CancellationToken cancellationToken = default)
+            => inner.DeleteAsync(receiverId, streamId, cancellationToken);
     }
 }

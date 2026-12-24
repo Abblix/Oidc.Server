@@ -52,6 +52,7 @@ public static class Enrolment
         new("README.md", 0, "ReadmeQuickstart.cs"),
         new("src/Abblix.Oidc.Server.SharedSignals/README.md", 0, "SharedSignalsMultiTenancy.cs"),
         new("src/Abblix.Oidc.Server.SharedSignals/README.md", 1, "SharedSignalsConfiguredStreams.cs"),
+        new("src/Abblix.SharedSignals/README.md", 1, "SharedSignalsSubjectFormat.cs"),
         new("src/Abblix.Oidc.Server.Mvc/README.md", 0, "MvcQuickstart.cs"),
         new("src/Abblix.Oidc.Server.MinimalApi/README.md", 0, "ReadmeQuickstart.cs"),
         new("src/Abblix.Oidc.Server.Mvc/README.md", 1, "MvcRoutes.cs"),
@@ -64,5 +65,5 @@ public static class Enrolment
     ];
 
     // Most of these are fragments, which need a wrapper supplying their ambient names to compile.
-    public const int ReadmeUnenrolled = 54;
+    public const int ReadmeUnenrolled = 55;
 }
