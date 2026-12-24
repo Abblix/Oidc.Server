@@ -20,6 +20,7 @@ using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -42,6 +43,8 @@ public class AuthorizationCodeReusePreventingDecoratorTests
 {
     private const string Code = "the-authorization-code";
 
+    private static readonly DateTimeOffset Now = new(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
+
     private readonly Mock<ITokenRequestProcessor> _inner = new(MockBehavior.Strict);
     private readonly Mock<ITokenRegistry> _tokenRegistry = new(MockBehavior.Strict);
     private readonly Mock<IAuthorizationCodeService> _codeService = new(MockBehavior.Strict);
@@ -49,7 +52,7 @@ public class AuthorizationCodeReusePreventingDecoratorTests
 
     public AuthorizationCodeReusePreventingDecoratorTests()
         => _decorator = new AuthorizationCodeReusePreventingDecorator(
-            _inner.Object, _tokenRegistry.Object, _codeService.Object);
+            _inner.Object, _tokenRegistry.Object, _codeService.Object, new FakeTimeProvider(Now));
 
     private static ValidTokenRequest CreateRequest(AuthorizedGrant grant)
     {
@@ -98,7 +101,7 @@ public class AuthorizationCodeReusePreventingDecoratorTests
     public async Task ReusedCode_RevokesPreviouslyIssuedTokens_AndRejects(bool readWithTheCode)
     {
         // Arrange
-        var expiresAt = DateTimeOffset.UnixEpoch.AddHours(1);
+        var expiresAt = Now.AddHours(1);
         var issued = new[] { new TokenInfo("access-jti", expiresAt), new TokenInfo("refresh-jti", expiresAt) };
         _codeService.Setup(s => s.RemoveAuthorizationCodeAsync(Code)).ReturnsAsync(CreateGrant(issued));
         _tokenRegistry
@@ -117,8 +120,40 @@ public class AuthorizationCodeReusePreventingDecoratorTests
     }
 
     /// <summary>
+    /// A store may refuse an entry that expires at the current moment or before it, so an expired token gets none,
+    /// and the grant and the tokens still in time are revoked.
+    /// </summary>
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public async Task ReusedCode_WhoseAccessTokenHasExpired_RevokesTheRestOfItsGrant(int secondsToExpiry)
+    {
+        var refreshExpiresAt = Now.AddHours(1);
+        var issued = new[]
+        {
+            new TokenInfo("grant", refreshExpiresAt),
+            new TokenInfo("access-jti", Now.AddSeconds(secondsToExpiry)),
+            new TokenInfo("refresh-jti", refreshExpiresAt),
+        };
+        _codeService.Setup(s => s.RemoveAuthorizationCodeAsync(Code)).ReturnsAsync(CreateGrant(issued));
+        _tokenRegistry
+            .Setup(r => r.SetStatusAsync(It.IsAny<string>(), JsonWebTokenStatus.Revoked, It.IsAny<DateTimeOffset>()))
+            .Returns(Task.CompletedTask);
+
+        var result = await _decorator.ProcessAsync(CreateRequest(CreateGrant(issued)));
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
+        _tokenRegistry.Verify(
+            r => r.SetStatusAsync("access-jti", It.IsAny<JsonWebTokenStatus>(), It.IsAny<DateTimeOffset>()), Times.Never);
+        _tokenRegistry.Verify(r => r.SetStatusAsync("grant", JsonWebTokenStatus.Revoked, refreshExpiresAt), Times.Once);
+        _tokenRegistry.Verify(
+            r => r.SetStatusAsync("refresh-jti", JsonWebTokenStatus.Revoked, refreshExpiresAt), Times.Once);
+    }
+
+    /// <summary>
     /// The first redemption records the refresh token grant ahead of its tokens, so a reuse ends the grant even when
-    /// a store refuses to record the status of an access token that has expired since.
+    /// a store fails to record the status of another token.
     /// </summary>
     [Fact]
     public async Task FirstRedemption_RecordsTheGrantAheadOfItsTokens()

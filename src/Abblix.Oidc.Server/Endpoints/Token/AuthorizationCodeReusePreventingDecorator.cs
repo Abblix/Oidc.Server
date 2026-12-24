@@ -13,6 +13,7 @@ using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Endpoints.Token;
 
@@ -40,11 +41,29 @@ namespace Abblix.Oidc.Server.Endpoints.Token;
 /// <param name="tokenRegistry">The registry used for managing token states and revocation.</param>
 /// <param name="authorizationCodeService">
 /// The service responsible for managing the lifecycle of authorization codes.</param>
+/// <param name="clock">Used to skip the issued tokens that have expired: they need no revocation mark.</param>
+[method: ActivatorUtilitiesConstructor]
 public class AuthorizationCodeReusePreventingDecorator(
     ITokenRequestProcessor processor,
     ITokenRegistry tokenRegistry,
-    IAuthorizationCodeService authorizationCodeService): ITokenRequestProcessor
+    IAuthorizationCodeService authorizationCodeService,
+    TimeProvider clock): ITokenRequestProcessor
 {
+    /// <summary>
+    /// Creates a decorator that reads the system clock.
+    /// </summary>
+    /// <param name="processor">The underlying token request processor to be enhanced.</param>
+    /// <param name="tokenRegistry">The registry used for managing token states and revocation.</param>
+    /// <param name="authorizationCodeService">
+    /// The service responsible for managing the lifecycle of authorization codes.</param>
+    public AuthorizationCodeReusePreventingDecorator(
+        ITokenRequestProcessor processor,
+        ITokenRegistry tokenRegistry,
+        IAuthorizationCodeService authorizationCodeService)
+        : this(processor, tokenRegistry, authorizationCodeService, TimeProvider.System)
+    {
+    }
+
     /// <summary>
     /// Processes a valid token request, including revoking existing tokens if necessary and registering new tokens.
     /// </summary>
@@ -113,7 +132,7 @@ public class AuthorizationCodeReusePreventingDecorator(
             }
 
             // RFC 6749 section 4.1.2: through the grant, a reuse also revokes the refresh tokens renewed since. It goes
-            // first: a store refusing to record an access token expired since must not keep the grant alive
+            // first: a store failing to record another token must not keep the grant alive
             if (tokenResponse.RefreshToken is { Token.Payload: var refreshToken } &&
                 GrantRevocation.GrantOf(refreshToken, request.ClientInfo) is { } grant)
             {
@@ -137,7 +156,10 @@ public class AuthorizationCodeReusePreventingDecorator(
 
     private async Task RevokeAsync(TokenInfo[] issuedTokens)
     {
-        foreach (var (jwtId, expiresAt) in issuedTokens)
+        var now = clock.GetUtcNow();
+
+        // A mark ends at its token's expiry: an expired token needs none, and a store may refuse one
+        foreach (var (jwtId, expiresAt) in issuedTokens.Where(token => now < token.ExpiresAt))
         {
             await tokenRegistry.SetStatusAsync(jwtId, JsonWebTokenStatus.Revoked, expiresAt);
         }
