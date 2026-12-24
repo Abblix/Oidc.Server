@@ -231,24 +231,10 @@ public class RequestedEndUserTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(ErrorCodes.LoginRequired, error);
     }
 
-    /// <summary>
-    /// One <c>claims</c> request whose own two qualifiers disagree accepts nobody.
-    /// </summary>
-    /// <remarks>
-    /// The unit tests assert that this records an empty constraint; only here is the empty constraint shown
-    /// to mean "accept nobody" at the point that decides. Both named users are signed in, so a filter that
-    /// read the empty array as "no constraint" would answer the request rather than refuse it, and would do
-    /// so for an end user the request explicitly ruled out - what
-    /// <see href="https://openid.net/specs/openid-connect-core-1_0.html">OpenID Connect Core 1.0</see>
-    /// Section 5.5.1 calls a mismatch that "MUST cause the authentication to fail".
-    /// <para>
-    /// This is the case the guard in the validator was written to survive: changing the filter's condition
-    /// from a null check to a length check would silently turn the refusal back into a positive response, and
-    /// every unit test would still pass.
-    /// </para>
-    /// </remarks>
+    // OpenID Connect Core 1.0 Section 5.5.1 mismatch: refused outright, since an empty set of acceptable subjects
+    // reaching the session filter is one condition away from being read as no condition at all.
     [Fact]
-    public async Task One_request_whose_qualifiers_disagree_answers_login_required()
+    public async Task One_request_whose_qualifiers_disagree_is_an_invalid_request()
     {
         await using var host = CreateHost(out var sessions);
         var client = CreateClientFor(host);
@@ -262,7 +248,7 @@ public class RequestedEndUserTests(TestFactory factory) : TestBase(factory)
         var error = await AuthorizeAndExtractErrorAsync(
             client, discovery, With(SilentRenewal(), AuthorizationRequest.Parameters.Claims, claims));
 
-        Assert.Equal(ErrorCodes.LoginRequired, error);
+        Assert.Equal(ErrorCodes.InvalidRequest, error);
     }
 
     /// <summary>

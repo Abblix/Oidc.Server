@@ -116,41 +116,44 @@ public class RequestedSubjectValidatorTests
         Assert.Equal(["alice"], context.RequestedSubjects);
     }
 
-    /// <summary>
-    /// Both qualifiers disagreeing accept nobody, which is a request that cannot be answered positively.
-    /// </summary>
-    /// <remarks>
-    /// Recorded as an empty constraint rather than discarded as nonsense, because Section 5.5.1 already
-    /// prescribes the outcome: "If the Claim was sub, a mismatch MUST cause the authentication to fail".
-    /// Discarding it would answer the request for whichever end user happened to be logged in - the exact
-    /// failure the requirement exists to prevent.
-    /// </remarks>
+    // The qualifiers are compared by the section 5.5.1 equality of claim values, which is case-sensitive.
     [Fact]
-    public async Task BothQualifiersDisagreeing_AcceptNobody()
+    public async Task BothQualifiersAgreeingOnlyInCase_IsAnInvalidRequest()
+    {
+        var context = Context("""{"id_token":{"sub":{"value":"ALICE","values":["alice"]}}}""");
+
+        var error = await _validator.ValidateAsync(context);
+
+        Assert.NotNull(error);
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+    }
+
+    // Section 5.5.1: "If the Claim was sub, a mismatch MUST cause the authentication to fail". Refusing here
+    // spares the end user signing in for a request no authentication could answer.
+    [Fact]
+    public async Task BothQualifiersDisagreeing_IsAnInvalidRequest()
     {
         var context = Context("""{"id_token":{"sub":{"value":"carol","values":["bob","alice"]}}}""");
 
-        Assert.Null(await _validator.ValidateAsync(context));
-        Assert.NotNull(context.RequestedSubjects);
-        Assert.Empty(context.RequestedSubjects);
+        var error = await _validator.ValidateAsync(context);
+
+        Assert.NotNull(error);
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        Assert.Null(context.RequestedSubjects);
     }
 
-    /// <summary>
-    /// An empty <c>values</c> array accepts nobody, rather than reading as no constraint.
-    /// </summary>
-    /// <remarks>
-    /// A client that wrote <c>"values": []</c> stated a constraint with nothing in it. Reading that as "no
-    /// constraint" would answer the request for whoever is logged in - the inversion this parameter exists
-    /// to prevent - so the fail-closed reading is the only safe one.
-    /// </remarks>
+    // "values": [] states a constraint with nothing in it, and reading it as none would serve whoever is
+    // logged in.
     [Fact]
-    public async Task AnEmptyValuesArray_AcceptsNobody()
+    public async Task AnEmptyValuesArray_IsAnInvalidRequest()
     {
         var context = Context("""{"id_token":{"sub":{"values":[]}}}""");
 
-        Assert.Null(await _validator.ValidateAsync(context));
-        Assert.NotNull(context.RequestedSubjects);
-        Assert.Empty(context.RequestedSubjects);
+        var error = await _validator.ValidateAsync(context);
+
+        Assert.NotNull(error);
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
+        Assert.Null(context.RequestedSubjects);
     }
 
     /// <summary>
