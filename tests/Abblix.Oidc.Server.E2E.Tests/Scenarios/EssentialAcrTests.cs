@@ -177,19 +177,7 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         var request = await RequestAsync(
             client, discovery, RequiringValue(Loa3), false, throughRequestUri: false, challenge);
 
-        var code = await AuthorizeAndExtractCodeAsync(client, discovery, request);
-        var tokens = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
-            [TokenRequest.Parameters.Code] = code,
-            [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [TokenRequest.Parameters.CodeVerifier] = verifier,
-            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
-        });
-
-        var idToken = tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>();
-        Assert.Equal(Loa3, DecodeJwtPayload(idToken)[IanaClaimTypes.Acr]!.GetValue<string>());
+        await AssertTokenStatesLevelAsync(client, discovery, request, verifier, Loa3);
     }
 
     // Section 5.5.1: a single value requires a level as much as a one-member values does.
@@ -272,22 +260,10 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         var request = await RequestAsync(
             client, discovery, RequiringLevels(Loa1, Loa3), false, throughRequestUri, challenge);
 
-        var code = await AuthorizeAndExtractCodeAsync(client, discovery, request);
-        var tokens = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
-            [TokenRequest.Parameters.Code] = code,
-            [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [TokenRequest.Parameters.CodeVerifier] = verifier,
-            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
-        });
-
-        var idToken = tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>();
-        Assert.Equal(Loa3, DecodeJwtPayload(idToken)[IanaClaimTypes.Acr]!.GetValue<string>());
+        await AssertTokenStatesLevelAsync(client, discovery, request, verifier, Loa3);
     }
 
-    // OpenID Connect Dynamic Client Registration 1.0 section 2: an individual acr request overrides
+    // OpenID Connect Dynamic Client Registration 1.0 section 2: an essential acr overrides
     // default_acr_values.
     [Theory]
     [InlineData(Loa1, true)]
@@ -337,6 +313,24 @@ public class EssentialAcrTests(TestFactory factory) : TestBase(factory)
         request[AuthorizationRequest.Parameters.AcrValues] = Loa1;
 
         Assert.Equal(ErrorCodes.LoginRequired, await AuthorizeAndExtractErrorAsync(client, discovery, request));
+    }
+
+    private static async Task AssertTokenStatesLevelAsync(
+        HttpClient client, DiscoveryDocument discovery, Dictionary<string, string> request, string verifier, string level)
+    {
+        var code = await AuthorizeAndExtractCodeAsync(client, discovery, request);
+        var tokens = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
+            [TokenRequest.Parameters.Code] = code,
+            [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
+            [TokenRequest.Parameters.CodeVerifier] = verifier,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
+
+        var idToken = tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>();
+        Assert.Equal(level, DecodeJwtPayload(idToken)[IanaClaimTypes.Acr]!.GetValue<string>());
     }
 
     private static string RequiringLevels(params string[] levels) =>

@@ -932,7 +932,7 @@ public record ClientRegistrationRequest
         public const string RequireAuthTime = "require_auth_time";
 
         /// <summary>The <c>default_acr_values</c> registration parameter listing default Authentication
-        /// Context Class Reference values applied when the request omits <c>acr_values</c>.</summary>
+        /// Context Class Reference values applied when the request names no levels itself.</summary>
         public const string DefaultAcrValues = "default_acr_values";
 
         /// <summary>The <c>initiate_login_uri</c> registration parameter pointing to a URL the OP may
