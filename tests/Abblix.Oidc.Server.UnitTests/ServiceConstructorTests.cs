@@ -11,27 +11,22 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Threading.Tasks;
 using Abblix.DependencyInjection;
-using Abblix.Jwt;
-using Abblix.Oidc.Server.Common;
-using Abblix.Oidc.Server.Common.Constants;
-using Abblix.Oidc.Server.Common.Interfaces;
+using Abblix.Oidc.Server.Endpoints;
 using Abblix.Oidc.Server.Endpoints.Revocation;
+using Abblix.Oidc.Server.Endpoints.Token;
+using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
+using Abblix.Oidc.Server.Features;
 using Abblix.Oidc.Server.Features.Tokens;
-using Abblix.Oidc.Server.Features.UserAuthentication;
-using Abblix.Oidc.Server.Features.UserInfo;
-using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
 namespace Abblix.Oidc.Server.UnitTests;
 
 /// <summary>
-/// A service with several public constructors names the one a container builds it through, so it is created with a
-/// dependency of the host's own as well.
+/// A service with several public constructors names the one <see cref="ActivatorUtilities"/> creates it through, so it
+/// is created with a dependency of the host's own as well.
 /// </summary>
 public class ServiceConstructorTests
 {
@@ -53,37 +48,40 @@ public class ServiceConstructorTests
         Assert.Empty(unmarked);
     }
 
-    [Theory]
-    [InlineData(typeof(RefreshTokenService))]
-    [InlineData(typeof(RevocationRequestProcessor))]
-    public async Task A_service_is_created_with_a_dependency_of_the_hosts_own(Type service)
-    {
-        await using var provider = BuildHost();
-        await using var scope = provider.CreateAsyncScope();
+    /// <summary>
+    /// The method registering a service leaves nothing to add for a host that has the service's dependencies and creates
+    /// it with one of its own.
+    /// </summary>
+    [Fact]
+    public void The_refresh_token_service_is_created_with_a_dependency_of_the_hosts_own()
+        => AssertCreated<RefreshTokenService, TimeProvider>(services => services.AddRefreshToken());
 
-        var created = scope.ServiceProvider.CreateService(
-            service, Dependency.Override<TimeProvider>(new FakeTimeProvider()));
+    /// <inheritdoc cref="The_refresh_token_service_is_created_with_a_dependency_of_the_hosts_own"/>
+    [Fact]
+    public void The_revocation_processor_is_created_with_a_dependency_of_the_hosts_own()
+        => AssertCreated<RevocationRequestProcessor, TimeProvider>(services => services.AddRevocationEndpoint());
 
-        Assert.IsType(service, created);
-    }
+    /// <inheritdoc cref="The_refresh_token_service_is_created_with_a_dependency_of_the_hosts_own"/>
+    [Fact]
+    public void The_code_reuse_decorator_is_created_with_a_dependency_of_the_hosts_own()
+        => AssertCreated<AuthorizationCodeReusePreventingDecorator, ITokenRequestProcessor>(
+            services => services.AddTokenEndpoint());
 
-    private static ServiceProvider BuildHost()
+    private static void AssertCreated<TService, TOwn>(Action<IServiceCollection> register) where TOwn : class
     {
         var services = new ServiceCollection();
-        services.AddDistributedMemoryCache();
-        services.AddMemoryCache();
-        services.AddSingleton(Mock.Of<IUserInfoProvider>());
-        services.AddSingleton(Mock.Of<IParameterValidator>());
-        services.AddSingleton(Mock.Of<IRequestInfoProvider>());
-        services.AddSingleton(Mock.Of<IAuthSessionService>());
-        services.AddHttpContextAccessor();
-        services.AddOidcCore(options =>
-        {
-            options.Issuer = TestConstants.DefaultIssuer.OriginalString;
-            options.SigningKeys = [JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature, SigningAlgorithms.RS256)];
-        });
-        return services.BuildServiceProvider();
+        register(services);
+
+        var dependencies = typeof(TService).GetConstructors().MinBy(constructor => constructor.GetParameters().Length)!
+            .GetParameters();
+        foreach (var dependency in dependencies)
+            services.AddSingleton(dependency.ParameterType, MockOf(dependency.ParameterType));
+
+        using var provider = services.BuildServiceProvider();
+        Assert.IsType<TService>(provider.CreateService<TService>(Dependency.Override(Mock.Of<TOwn>())));
     }
+
+    private static object MockOf(Type type) => ((Mock)Activator.CreateInstance(typeof(Mock<>).MakeGenericType(type))!).Object;
 
     // The walk is known to find services
     [Fact]
