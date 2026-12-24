@@ -897,6 +897,24 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
         Assert.False(read[RequestMembers.OfflineAccessAllowed]!.GetValue<bool>());
     }
 
+    // RFC 7591 section 2.1: the response type code goes with the authorization_code grant
+    [Fact]
+    public async Task A_client_the_host_gave_no_code_grant_reads_no_response_type()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var registered = await RegisterClientAsync(client, discovery, NewClientMetadata("machine"));
+        await RewriteStoredAsync(registered, stored => stored with
+        {
+            AllowedGrantTypes = [GrantTypes.ClientCredentials],
+            AllowedResponseTypes = null,
+        });
+
+        var read = await SendBackWhatIsReadAsync(client, registered);
+
+        Assert.Empty(read[RequestMembers.ResponseTypes]!.AsArray());
+    }
+
     [Fact]
     public async Task A_registration_whose_token_is_not_recorded_leaves_the_client_id_free()
     {

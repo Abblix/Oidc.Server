@@ -364,7 +364,7 @@ public record RegisteredClientMetadata
         RedirectUris = client.RedirectUris,
         PostLogoutRedirectUris = client.PostLogoutRedirectUris,
         GrantTypes = client.EffectiveGrantTypes,
-        ResponseTypes = client.EffectiveResponseTypes,
+        ResponseTypes = ResponseTypesOf(client),
         Scope = client.AllowedScopes,
         ClientName = client.ClientName,
         ClientUri = client.ClientUri,
@@ -416,6 +416,16 @@ public record RegisteredClientMetadata
         SoftwareId = client.SoftwareId,
         SoftwareVersion = client.SoftwareVersion,
     });
+
+    /// <summary>
+    /// The response types of <paramref name="client"/>, the default <c>code</c> only beside the grant that redeems it
+    /// (RFC 7591 section 2.1).
+    /// </summary>
+    private static string[][] ResponseTypesOf(ClientInfo client)
+        => client.AllowedResponseTypes is null &&
+           !client.EffectiveGrantTypes.Contains(Common.Constants.GrantTypes.AuthorizationCode)
+            ? []
+            : client.EffectiveResponseTypes;
 
     /// <summary>
     /// <paramref name="metadata"/> with the certificate the client authenticates with under mutual TLS, if it
