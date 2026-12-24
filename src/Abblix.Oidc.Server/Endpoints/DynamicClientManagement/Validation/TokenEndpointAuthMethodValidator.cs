@@ -10,7 +10,6 @@ using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientAuthentication;
-using Abblix.Utils;
 using Microsoft.Extensions.Options;
 
 namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
@@ -39,8 +38,7 @@ public class TokenEndpointAuthMethodValidator(
     {
         var request = context.Request;
 
-        if (request.TokenEndpointAuthMethod.HasValue() &&
-            !clientAuthenticator.ClientAuthenticationMethodsSupported.Contains(
+        if (!clientAuthenticator.ClientAuthenticationMethodsSupported.Contains(
                 request.TokenEndpointAuthMethod, StringComparer.Ordinal))
         {
             var reason = request.TokenEndpointAuthMethod == ClientAuthenticationMethods.TlsClientAuth &&

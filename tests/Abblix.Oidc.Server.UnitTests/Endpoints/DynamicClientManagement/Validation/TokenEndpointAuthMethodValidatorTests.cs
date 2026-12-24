@@ -53,6 +53,9 @@ public class TokenEndpointAuthMethodValidatorTests
     public async Task ValidateAsync_WithNoAuthMethod_ShouldReturnNull()
     {
         // Arrange
+        _clientAuthenticator
+            .Setup(a => a.ClientAuthenticationMethodsSupported)
+            .Returns([ClientAuthenticationMethods.ClientSecretBasic]);
         var context = CreateContext(tokenEndpointAuthMethod: null);
 
         // Act
@@ -63,20 +66,22 @@ public class TokenEndpointAuthMethodValidatorTests
     }
 
     /// <summary>
-    /// Verifies validation succeeds when auth method is empty string.
-    /// Empty string is treated as no value specified.
+    /// An empty string names no method the server supports, and is refused as any other such name.
     /// </summary>
     [Fact]
-    public async Task ValidateAsync_WithEmptyAuthMethod_ShouldReturnNull()
+    public async Task ValidateAsync_WithEmptyAuthMethod_ShouldReturnError()
     {
         // Arrange
+        _clientAuthenticator
+            .Setup(a => a.ClientAuthenticationMethodsSupported)
+            .Returns([ClientAuthenticationMethods.ClientSecretBasic]);
         var context = CreateContext(tokenEndpointAuthMethod: string.Empty);
 
         // Act
         var result = await _validator.ValidateAsync(context);
 
         // Assert
-        Assert.Null(result);
+        Assert.Equal(ErrorCodes.InvalidClientMetadata, result?.Error);
     }
 
     /// <summary>
