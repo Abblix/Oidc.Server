@@ -8,10 +8,17 @@
 
 using System.Net;
 using System.Text.Json.Nodes;
+using Abblix.DependencyInjection;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
+using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Model;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
@@ -40,6 +47,52 @@ public class TokenRevocationTests(TestFactory factory) : TestBase(factory)
 
         var afterRevocation = await RefreshAsync(client, discovery, rotated);
         await AssertInvalidGrantAsync(afterRevocation);
+    }
+
+    // RFC 7009 section 2.1: revoking a refresh token revokes its grant, also when the store fails in the middle and the
+    // client repeats the request.
+    [Fact]
+    public async Task A_repeated_revocation_completes_the_grant()
+    {
+        var failure = new OneTimeFailure();
+        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton(failure);
+            services.Decorate<ITokenRegistry, FailingTokenRegistry>();
+            services.PostConfigure<OidcOptions>(options =>
+            {
+                foreach (var tenantClient in options.Tenants.SelectMany(tenant => tenant.Clients))
+                {
+                    tenantClient.RefreshToken = tenantClient.RefreshToken with
+                    {
+                        ReusePolicy = RefreshTokenReusePolicy.Reuse,
+                    };
+                }
+            });
+        }));
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var first = tokens[TokenResponse.Parameters.RefreshToken]!.GetValue<string>();
+        using var renewal = await RefreshAsync(client, discovery, first);
+        Assert.Equal(HttpStatusCode.OK, renewal.StatusCode);
+        var second = (await ReadJsonAsync(renewal))[TokenResponse.Parameters.RefreshToken]!.GetValue<string>();
+
+        failure.JwtId = DecodeJwtPayload(tokens[TokenResponse.Parameters.AccessToken]!.GetValue<string>())
+            [OidcClaimTypes.GrantId]!.GetValue<string>();
+        failure.Armed = true;
+        await FailingTokenRegistry.AssertFailsAsync(() => RevokeAsync(client, discovery, second));
+        Assert.False(failure.Armed);
+
+        using var repeated = await RevokeAsync(client, discovery, second);
+        Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+
+        await AssertInvalidGrantAsync(await RefreshAsync(client, discovery, first));
     }
 
     [Fact]
