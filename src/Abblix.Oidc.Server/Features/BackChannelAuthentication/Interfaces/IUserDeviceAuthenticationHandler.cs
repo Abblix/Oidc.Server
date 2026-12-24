@@ -248,8 +248,8 @@ public interface IUserDeviceAuthenticationHandler
     /// required to initiate the authentication process.</param>
     /// <returns>
     /// The session naming the end user being reached, on which the request is stored as pending, or the error the
-    /// request is refused with, in which case nothing is stored. A session of an end user other than the one the
-    /// request names is refused too.
+    /// request is refused with, in which case nothing is stored. A session of an end user other than the one an
+    /// <c>id_token_hint</c> or a requested <c>sub</c> names is refused too.
     /// </returns>
     Task<Result<AuthSession, OidcError>> InitiateAuthenticationAsync(TenantDefinition tenant, ValidBackChannelAuthenticationRequest request);
 }
