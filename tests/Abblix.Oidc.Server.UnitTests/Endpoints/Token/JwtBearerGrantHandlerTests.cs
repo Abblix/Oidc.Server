@@ -1068,8 +1068,8 @@ public class JwtBearerGrantHandlerTests
 	[Theory]
 	[InlineData(JsonWebTokenTypes.AccessToken)]
 	[InlineData(JwtTypes.RefreshToken)]
-	[InlineData(null)]
-	public async Task TokenTypeValidation_WithDisallowedType_ShouldReject(string? tokenType)
+	[InlineData("text/jwt")]
+	public async Task TokenTypeValidation_WithDisallowedType_ShouldReject(string tokenType)
 	{
 		// Arrange
 		var (handler, mocks) = CreateHandler(allowedTokenTypes: ["JWT"]);
@@ -1092,14 +1092,14 @@ public class JwtBearerGrantHandlerTests
 		Assert.Equal(ErrorCodes.InvalidGrant, error.Error);
 	}
 
-	/// <summary>
-	/// Verifies that JWTs with allowed token types are accepted (case-insensitive).
-	/// </summary>
+	// RFC 7523 defines no type, so an assertion without one is accepted.
 	[Theory]
 	[InlineData("JWT")]
 	[InlineData("jwt")]
 	[InlineData("Jwt")]
-	public async Task TokenTypeValidation_WithAllowedType_ShouldSucceed(string tokenType)
+	[InlineData("application/JWT")]
+	[InlineData(null)]
+	public async Task TokenTypeValidation_WithAllowedType_ShouldSucceed(string? tokenType)
 	{
 		// Arrange
 		var (handler, mocks) = CreateHandler(allowedTokenTypes: ["JWT"]);
@@ -1120,6 +1120,27 @@ public class JwtBearerGrantHandlerTests
 		// Assert
 		Assert.True(result.TryGetSuccess(out var grant));
 		Assert.Equal(Subject, grant.AuthSession.Subject);
+	}
+
+	// RFC 7515 section 4.1.9 makes the short form and the application/ form one type.
+	[Fact]
+	public async Task TokenTypeValidation_WithPrefixedConfiguredType_AcceptsTheShortForm()
+	{
+		var (handler, mocks) = CreateHandler(allowedTokenTypes: ["application/JWT"]);
+		var jwt = CreateValidJwt();
+		jwt.Header.Type = JsonWebTokenTypes.Jwt;
+		SetupValidJwtValidation(mocks.JwtValidator, jwt);
+		SetupTrustedIssuer(mocks.IssuerProvider, Issuer);
+		var tokenRequest = new TokenRequest
+		{
+			GrantType = GrantTypes.JwtBearer,
+			Assertion = Assertion
+		};
+
+		var result = await handler.AuthorizeAsync(
+			tokenRequest, new ClientInfo(ClientId), TestContext.Current.CancellationToken);
+
+		Assert.True(result.TryGetSuccess(out _));
 	}
 
 	/// <summary>
