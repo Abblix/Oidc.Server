@@ -166,13 +166,10 @@ public class AuthorizationHandler(
 
     private async Task<bool> AnyoneSignedInAsync(IAuthSessionService sessions)
     {
-        await foreach (var session in sessions.GetAvailableAuthSessions())
-        {
-            if (cutoffChecker is null || !await cutoffChecker.IsSessionRefusedAsync(session))
-                return true;
-        }
-
-        return false;
+        var available = sessions.GetAvailableAuthSessions();
+        return cutoffChecker is null
+            ? await available.AnyAsync()
+            : await new UnrevokedSessions(cutoffChecker).AnyAsync(available);
     }
 
     private async Task<AuthorizationResponse> ProduceResponseAsync(Model.AuthorizationRequest request)

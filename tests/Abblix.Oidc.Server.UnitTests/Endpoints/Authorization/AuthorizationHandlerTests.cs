@@ -108,6 +108,23 @@ public class AuthorizationHandlerTests
     }
 
     /// <summary>
+    /// Without the revocation cutoffs every session the host holds is an end user signed in.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_AnErrorWithoutTheRevocationCutoffs_CountsEverySession()
+    {
+        var request = CreateRequest();
+        _fetcher.Setup(f => f.FetchAsync(request)).ReturnsAsync(request);
+        _validator.Setup(v => v.ValidateAsync(request)).ReturnsAsync(new AuthorizationRequestValidationError(
+            ErrorCodes.InvalidScope, "The scope is not available", request.RedirectUri, ResponseModes.Query));
+        _sessions.Setup(s => s.GetAvailableAuthSessions()).Returns(new[] { Session }.ToAsyncEnumerable());
+        var handler = new AuthorizationHandler(
+            _fetcher.Object, _validator.Object, _processor.Object, _encoder.Object, _sessions.Object);
+
+        Assert.IsType<AuthorizationError>(await handler.HandleAsync(request));
+    }
+
+    /// <summary>
     /// Answered at once: a silent request, which may show no page, an error no redirect URI receives, and one whose
     /// end user is signed in.
     /// </summary>
