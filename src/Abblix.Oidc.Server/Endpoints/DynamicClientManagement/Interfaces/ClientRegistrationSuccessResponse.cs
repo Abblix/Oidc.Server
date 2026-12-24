@@ -13,7 +13,7 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 
 /// <summary>
 /// Represents a successful response for a client registration in the context of OpenID Connect.
-/// Per RFC 7591 §3.2.1, the authorization server returns all registered metadata about the client
+/// Per RFC 7591 section 3.2.1, the authorization server returns all registered metadata about the client
 /// (including server-assigned defaults for omitted fields) so the client can confirm what was
 /// registered without a separate read round-trip. The shape mirrors
 /// <see cref="Abblix.Oidc.Server.Model.ReadClientSuccessfulResponse"/> by design - register and
@@ -33,6 +33,7 @@ public record ClientRegistrationSuccessResponse : RegisteredClientMetadata
     /// <param name="ClientId">The identifier assigned to the client.</param>
     /// <param name="ClientIdIssuedAt">When the identifier was issued.</param>
     /// <param name="RegistrationAccessToken">The access token of the client configuration endpoint.</param>
+    [JsonConstructor]
     public ClientRegistrationSuccessResponse(
         string ClientId,
         DateTimeOffset? ClientIdIssuedAt,
@@ -91,20 +92,20 @@ public record ClientRegistrationSuccessResponse : RegisteredClientMetadata
 
     /// <summary>
     /// The client secret assigned to the registered client.
-    /// Optional - only present for confidential clients. Per RFC 7591 §3.2.1.
+    /// Optional - only present for confidential clients. Per RFC 7591 section 3.2.1.
     /// </summary>
     public string? ClientSecret { get; init; }
 
     /// <summary>
     /// The expiration time of the client secret.
-    /// Required if <c>client_secret</c> is issued. Per RFC 7591 §3.2.1.
+    /// Required if <c>client_secret</c> is issued. Per RFC 7591 section 3.2.1.
     /// A value of 0 indicates the secret does not expire.
     /// </summary>
     public DateTimeOffset? ClientSecretExpiresAt { get; init; }
 
     /// <summary>
     /// The fully qualified URL of the client configuration endpoint for this client.
-    /// Required per RFC 7592 §3.
+    /// Required per RFC 7592 section 3.
     /// </summary>
     [JsonPropertyName(ResponseParameters.RegistrationClientUri)]
     public Uri? RegistrationClientUri { get; init; }

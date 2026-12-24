@@ -64,6 +64,21 @@ public class RegisteredClientMetadataTests
         Assert.Empty(differing);
     }
 
+    // The type reads back the JSON it serializes to; the body of the endpoint is ClientRegistrationResponse
+    [Fact]
+    public async Task ASuccessResponse_IsReadBackAsWritten()
+    {
+        var written = JsonSerializer.Serialize(new ClientRegistrationSuccessResponse(
+            "client-1",
+            DateTimeOffset.UnixEpoch,
+            "registration-token",
+            RegisteredClientMetadata.Of(await RegisteredAsync(FullRequest()))));
+
+        var read = JsonSerializer.Deserialize<ClientRegistrationSuccessResponse>(written);
+
+        Assert.Equal(written, JsonSerializer.Serialize(read));
+    }
+
     // Plain JSON is stored as the none algorithm and returned by leaving the member out
     [Fact]
     public async Task APlainJsonResponse_LeavesItsSigningAlgorithmOut()
