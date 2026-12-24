@@ -9,7 +9,6 @@
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.MultiTenancy;
-using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Endpoints.BackChannelAuthentication.Validation;
 
@@ -31,34 +30,6 @@ public class PingModeValidator : IBackChannelAuthenticationContextValidator
         if (context.ClientInfo.BackChannelTokenDeliveryMode != BackchannelTokenDeliveryModes.Ping)
             return Task.FromResult<OidcError?>(null);
 
-        if (!context.Request.ClientNotificationToken.HasValue())
-        {
-            return Task.FromResult<OidcError?>(new OidcError(
-                ErrorCodes.InvalidRequest,
-                "The client_notification_token parameter is required for ping mode"));
-        }
-
-        // The client has authenticated, so its registration is at fault: unauthorized_client (CIBA Core 1.0 section
-        // 13), not invalid_client, whose 401 would challenge credentials that worked.
-        if (context.ClientInfo.BackChannelClientNotificationEndpoint == null)
-        {
-            return Task.FromResult<OidcError?>(new OidcError(
-                ErrorCodes.UnauthorizedClient,
-                "The client is not configured with a backchannel_client_notification_endpoint"));
-        }
-
-        // CIBA Core 1.0 section 9 requires HTTPS and TLS; only the scheme is checkable here, TLS is the host's
-        // transport.
-        if (!string.Equals(
-            context.ClientInfo.BackChannelClientNotificationEndpoint.Scheme,
-            Uri.UriSchemeHttps,
-            StringComparison.OrdinalIgnoreCase))
-        {
-            return Task.FromResult<OidcError?>(new OidcError(
-                ErrorCodes.UnauthorizedClient,
-                "The backchannel_client_notification_endpoint must use HTTPS for security"));
-        }
-
-        return Task.FromResult<OidcError?>(null);
+        return Task.FromResult(ClientNotificationRules.WhyRefused(context, BackchannelTokenDeliveryModes.Ping));
     }
 }
