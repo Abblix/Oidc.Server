@@ -25,7 +25,8 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 /// OpenID Connect Core 1.0, section 11, waives <c>prompt=consent</c> only where "other conditions for processing the
 /// request permitting offline access" are in place, and stating those conditions for a client is the host's call,
 /// never the client's own. An update (RFC 7592 section 2.2) sends back the metadata the server returned, so a client
-/// the host already gave more than it grants new clients keeps it there, while one it did not cannot raise itself.
+/// the host already gave more than it grants new clients keeps it there, while one it did not cannot raise itself. An
+/// update that makes such a client public is judged as a registration is.
 /// </remarks>
 /// <param name="options">The server's settings, whose <see cref="NewClientOptions.OfflineAccess"/> is the offline
 /// access the host grants new clients, read at each request.</param>
@@ -33,8 +34,8 @@ public class OfflineAccessValidator(IOptionsMonitor<OidcOptions> options) : ICli
 {
     /// <summary>
     /// Returns an <c>invalid_client_metadata</c> error when the client asks for more offline access than the host
-    /// grants new clients and it does not already have, or states a value the enumeration does not define;
-    /// <c>null</c> otherwise, a request stating none included.
+    /// grants new clients and it may not keep as one that already has it, or states a value the enumeration does not
+    /// define; <c>null</c> otherwise, a request stating none included.
     /// </summary>
     public Task<OidcError?> ValidateAsync(TenantDefinition tenant, ClientRegistrationValidationContext context)
         => Task.FromResult(Validate(context));
@@ -57,7 +58,8 @@ public class OfflineAccessValidator(IOptionsMonitor<OidcOptions> options) : ICli
     }
 
     /// <summary>
-    /// Whether the request updates a client the host has already given the offline access it asks for.
+    /// Whether the request updates a client the host has already given the offline access it asks for, and leaves it
+    /// one that authenticates if it does now.
     /// </summary>
     private static bool AlreadyHas(ClientRegistrationValidationContext context, OfflineAccess asked)
     {
@@ -69,7 +71,8 @@ public class OfflineAccessValidator(IOptionsMonitor<OidcOptions> options) : ICli
             case DynamicClientOperation.Update:
                 var stored = context.StoredClient ?? throw new InvalidOperationException(
                     $"An update is judged without the {nameof(context.StoredClient)} it replaces");
-                return stored.OfflineAccess.Covers(asked);
+                return stored.OfflineAccess.Covers(asked) &&
+                       !stored.BecomesPublicWith(context.Request.TokenEndpointAuthMethod);
 
             default:
                 throw new InvalidOperationException($"Unsupported dynamic client operation: {context.Operation}");

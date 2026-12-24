@@ -514,7 +514,7 @@ public record ClientRegistrationRequest
     /// <remarks>
     /// A value beyond <see cref="Common.Configuration.NewClientOptions.OfflineAccess"/> is refused by
     /// <see cref="Endpoints.DynamicClientManagement.Validation.OfflineAccessValidator"/>, unless an RFC 7592 update
-    /// states what the client already has:
+    /// states what the client already has and does not make a client that authenticates public:
     /// <see cref="OfflineAccess.Allowed"/> waives <c>prompt=consent</c> for the client, which OpenID Connect Core 1.0,
     /// section 11, leaves to the conditions the host states, never to the client itself.
     /// </remarks>

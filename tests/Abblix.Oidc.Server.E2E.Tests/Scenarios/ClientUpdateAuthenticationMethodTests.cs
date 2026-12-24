@@ -121,9 +121,10 @@ public class ClientUpdateAuthenticationMethodTests(TestFactory factory) : TestBa
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
-        var registered = await RegisterAndUpdateAsync(
+        var (registered, status, _) = await RegisterAndUpdateAsync(
             client, discovery, registeredMethod, updatedMethod,
             stored => stored with { CrossClientSubjectTokenExchange = CrossClientSubjectTokenExchange.Any });
+        Assert.Equal(HttpStatusCode.OK, status);
 
         var anothers = await ObtainConfidentialOfflineTokensAsync(client, discovery);
         var form = new Dictionary<string, string>
@@ -154,8 +155,9 @@ public class ClientUpdateAuthenticationMethodTests(TestFactory factory) : TestBa
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
-        var registered = await RegisterAndUpdateAsync(
+        var (registered, status, _) = await RegisterAndUpdateAsync(
             client, discovery, registeredMethod, updatedMethod, stored => stored with { PlainPkceAllowed = true });
+        Assert.Equal(HttpStatusCode.OK, status);
         var clientId = registered[ResponseMembers.ClientId]!.GetValue<string>();
 
         var (verifier, _) = GeneratePkcePair();
@@ -183,12 +185,36 @@ public class ClientUpdateAuthenticationMethodTests(TestFactory factory) : TestBa
         Assert.Equal(issues ? null : ErrorCodes.InvalidRequest, answer[ResponseParameters.Error]);
     }
 
-    private async Task<JsonObject> RegisterAndUpdateAsync(
+    // The registration a client reads back states what the host gave it, and an update may repeat it.
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.ClientSecretPost, ClientAuthenticationMethods.None, "allowed", null)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretPost, ClientAuthenticationMethods.None, null, "consent_required")]
+    [InlineData(ClientAuthenticationMethods.ClientSecretPost, ClientAuthenticationMethods.ClientSecretPost, "allowed", "allowed")]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.None, "allowed", "allowed")]
+    public async Task A_client_that_becomes_public_receives_offline_access_as_a_newly_registered_one(
+        string registeredMethod, string updatedMethod, string? sent, string? expected)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var (_, status, answer) = await RegisterAndUpdateAsync(
+            client, discovery, registeredMethod, updatedMethod,
+            stored => stored with { OfflineAccess = OfflineAccess.Allowed },
+            sent);
+
+        Assert.Equal(expected, answer[RequestMembers.OfflineAccess]?.GetValue<string>());
+        Assert.Equal(
+            expected is null ? ErrorCodes.InvalidClientMetadata : null,
+            answer[ErrorResponse.Parameters.Error]?.GetValue<string>());
+        Assert.Equal(expected is null ? HttpStatusCode.BadRequest : HttpStatusCode.OK, status);
+    }
+
+    private async Task<(JsonObject Registered, HttpStatusCode Status, JsonObject Answer)> RegisterAndUpdateAsync(
         HttpClient client,
         DiscoveryDocument discovery,
         string registeredMethod,
         string updatedMethod,
-        Func<ClientInfo, ClientInfo> setByTheHost)
+        Func<ClientInfo, ClientInfo> setByTheHost,
+        string? offlineAccess = null)
     {
         var metadata = new JsonObject
         {
@@ -209,6 +235,8 @@ public class ClientUpdateAuthenticationMethodTests(TestFactory factory) : TestBa
 
         metadata[RequestMembers.ClientId] = clientId;
         metadata[RequestMembers.TokenEndpointAuthMethod] = updatedMethod;
+        if (offlineAccess != null)
+            metadata[RequestMembers.OfflineAccess] = offlineAccess;
         using var update = new HttpRequestMessage(
             HttpMethod.Put, registered[ResponseMembers.RegistrationClientUri]!.GetValue<string>())
         {
@@ -217,8 +245,7 @@ public class ClientUpdateAuthenticationMethodTests(TestFactory factory) : TestBa
         update.Headers.Authorization = new AuthenticationHeaderValue(
             TokenTypes.Bearer, registered[ResponseMembers.RegistrationAccessToken]!.GetValue<string>());
         using var updated = await client.SendAsync(update, TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
-        return registered;
+        return (registered, updated.StatusCode, await ReadJsonAsync(updated));
     }
 
     private static async Task<JsonObject> ReadJsonAsync(HttpResponseMessage response) =>

@@ -111,22 +111,20 @@ public class UpdateClientRequestProcessor(
 
     /// <summary>
     /// What the host set on <paramref name="existing"/>, as the client keeps it through <paramref name="update"/>: one
-    /// that becomes public holds the permissions of a newly registered client, since the host gave its own to a client
-    /// that authenticates.
+    /// that becomes public holds <see cref="ClientInfo.PlainPkceAllowed"/> and
+    /// <see cref="ClientInfo.CrossClientSubjectTokenExchange"/> as a newly registered client does, since the host set
+    /// them on a client that authenticates.
     /// </summary>
     private static ClientInfo HostSettingsKept(ClientInfo existing, ClientRegistrationRequest update)
     {
+        if (!existing.BecomesPublicWith(update.TokenEndpointAuthMethod))
+            return existing;
+
         var newlyRegistered = new ClientInfo(existing.ClientId);
-        return (existing.ClientType, ClientInfo.ClientTypeOf(update.TokenEndpointAuthMethod)) switch
+        return existing with
         {
-            (ClientType.Confidential, ClientType.Public) => existing with
-            {
-                PlainPkceAllowed = newlyRegistered.PlainPkceAllowed,
-                CrossClientSubjectTokenExchange = newlyRegistered.CrossClientSubjectTokenExchange,
-            },
-            (ClientType.Public, ClientType.Public) or (_, ClientType.Confidential) => existing,
-            var clientTypes => throw new InvalidOperationException(
-                $"Unexpected {nameof(ClientType)}: {clientTypes}"),
+            PlainPkceAllowed = newlyRegistered.PlainPkceAllowed,
+            CrossClientSubjectTokenExchange = newlyRegistered.CrossClientSubjectTokenExchange,
         };
     }
 }

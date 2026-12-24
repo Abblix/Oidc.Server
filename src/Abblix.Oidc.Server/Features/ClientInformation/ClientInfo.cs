@@ -82,6 +82,20 @@ public record ClientInfo(string ClientId)
     };
 
     /// <summary>
+    /// Whether an update to <paramref name="tokenEndpointAuthMethod"/> makes this client, which authenticates now,
+    /// public.
+    /// </summary>
+    /// <param name="tokenEndpointAuthMethod">The token endpoint authentication method the update states.</param>
+    internal bool BecomesPublicWith(string tokenEndpointAuthMethod)
+        => (ClientType, ClientTypeOf(tokenEndpointAuthMethod)) switch
+        {
+            (ClientType.Confidential, ClientType.Public) => true,
+            (ClientType.Public, ClientType.Public) or (_, ClientType.Confidential) => false,
+            var clientTypes => throw new InvalidOperationException(
+                $"Unexpected {nameof(ClientType)}: {clientTypes}"),
+        };
+
+    /// <summary>
     /// A collection of secrets associated with the client, used for authenticating the client to the authorization server.
     /// Multiple secrets can be provided for added security.
     /// </summary>
