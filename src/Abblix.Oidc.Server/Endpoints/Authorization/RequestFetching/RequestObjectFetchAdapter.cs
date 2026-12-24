@@ -13,6 +13,8 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.DeclarativeBinding;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Authorization.Validation;
+using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.RequestObject;
 using Abblix.Oidc.Server.Model;
 
@@ -24,7 +26,11 @@ namespace Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
 /// </summary>
 /// <param name="requestObjectFetcher">The request object fetcher responsible for fetching and processing
 /// the JWT request object.</param>
-public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetcher) : IAuthorizationRequestFetcher
+/// <param name="clientInfoProvider">Finds the client the request names outside the object. Without it the object is
+/// not compared with that client.</param>
+public class RequestObjectFetchAdapter(
+    IRequestObjectFetcher requestObjectFetcher,
+    IClientInfoProvider? clientInfoProvider = null) : IAuthorizationRequestFetcher
 {
     /// <summary>
     /// Fetches and processes the authorization request by delegating to the request object fetcher.
@@ -45,8 +51,18 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
         if (request.PushedRequestUri is not null)
             return request;
 
+        // RFC 9101 sections 5 and 6.3: the object's client_id must match this one, so the client is known before the
+        // object is read, and a request naming an unknown one has nothing decrypted
+        ClientInfo? namedClient = null;
+        if (clientInfoProvider is not null && request is { Request: not null, ClientId: { Length: > 0 } clientId })
+        {
+            namedClient = await clientInfoProvider.TryFindClientAsync(clientId).WithLicenseCheck();
+            if (namedClient is null)
+                return ErrorFactory.ValidationError(ErrorCodes.UnauthorizedClient, "The client is not authorized");
+        }
+
         var fetchResult = await requestObjectFetcher.FetchAsync(
-            request, request.Request, client => client.RequestObjectSigningAlgorithm);
+            namedClient, request, request.Request, client => client.RequestObjectSigningAlgorithm);
 
         // Strict processing (RFC 9101 section 6.3) starts from an empty request, which drops the object. Only the fact
         // that one was read is carried on, so the stored request holds nothing to be applied a second time.
@@ -54,9 +70,27 @@ public class RequestObjectFetchAdapter(IRequestObjectFetcher requestObjectFetche
             .Bind(merged => ValidateMergedParameters(request, merged with
             {
                 IsReadFromRequestObject = request.Request.HasValue(),
-                ResponseMode = string.IsNullOrWhiteSpace(merged.ResponseMode) ? null : merged.ResponseMode,
+                ResponseMode = ResponseModeOf(request, merged),
             }))
             .MapFailure(error => ErrorFactory.ValidationError(error.Error, error.ErrorDescription));
+    }
+
+    /// <summary>
+    /// The response mode the object names, or else the one outside it. A blank one is none (RFC 6749 section 3.1:
+    /// "Parameters sent without a value MUST be treated as if they were omitted from the request").
+    /// </summary>
+    /// <remarks>
+    /// Strict processing starts from an empty request, which leaves the merged one without the object that was sent
+    /// outside, and there an outside response mode is ignored as well.
+    /// </remarks>
+    private static string? ResponseModeOf(AuthorizationRequest outer, AuthorizationRequest merged)
+    {
+        if (!string.IsNullOrWhiteSpace(merged.ResponseMode))
+            return merged.ResponseMode;
+
+        return merged.Request == outer.Request && !string.IsNullOrWhiteSpace(outer.ResponseMode)
+            ? outer.ResponseMode
+            : null;
     }
 
     /// <summary>

@@ -11,6 +11,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Interfaces;
@@ -18,6 +19,7 @@ using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.RequestObject;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -911,5 +913,113 @@ public class RequestObjectFetcherTests
         Assert.True(result.TryGetSuccess(out var value));
         Assert.Same(boundRequest, value);
         Assert.Null(value.State);
+    }
+
+    /// <summary>
+    /// An object issued by a client other than the one the request names is refused.
+    /// A request naming no client has nothing to compare.
+    /// </summary>
+    [Theory]
+    [InlineData("c1", true)]
+    [InlineData("c2", false)]
+    [InlineData(null, true)]
+    public async Task FetchAsync_HoldsTheObjectToTheClientTheRequestNames(string? named, bool accepted)
+    {
+        SetUpObjectIssuedBy(new ClientInfo("c1"));
+        IRequestObjectFetcher fetcher = CreateFetcher();
+
+        var result = await fetcher.FetchAsync(
+            named is null ? null : new ClientInfo(named),
+            new JarTestRequest { ClientId = named },
+            "header.payload.signature",
+            requiredSigningAlgorithm: null);
+
+        AssertHeld(result, accepted);
+    }
+
+    /// <summary>
+    /// A fetcher of the host's own, which implements the first overload alone, is still called and held to the same rule.
+    /// </summary>
+    [Theory]
+    [InlineData("c1", true)]
+    [InlineData("c2", false)]
+    public async Task FetchAsync_OfAHostsOwnFetcher_HoldsTheObjectToTheClientTheRequestNames(string named, bool accepted)
+    {
+        IRequestObjectFetcher fetcher = new HostFetcher(new ClientInfo("c1") { RequestObjectSigningAlgorithm = "PS256" });
+
+        var result = await fetcher.FetchAsync(
+            new ClientInfo(named), new JarTestRequest(), "object", client => client.RequestObjectSigningAlgorithm);
+
+        AssertHeld(result, accepted);
+        if (accepted)
+            Assert.Equal("PS256", result.GetSuccess().State);
+    }
+
+    /// <summary>
+    /// A host's fetcher inheriting the library's and reading objects its own way is the one called, whether or not the
+    /// caller names the client.
+    /// </summary>
+    [Fact]
+    public async Task FetchAsync_OfAHostsFetcherInheritingTheLibrarys_IsTheOneCalled()
+    {
+        SetUpObjectIssuedBy(new ClientInfo("c1"));
+        IRequestObjectFetcher fetcher = new InheritingHostFetcher(
+            _logger.Object, _jsonObjectBinder.Object, _serviceProvider.Object, _options.Object);
+
+        var result = await fetcher.FetchAsync(
+            new ClientInfo("c1"), new JarTestRequest(), "object", requiredSigningAlgorithm: null);
+
+        Assert.Equal(InheritingHostFetcher.State, result.GetSuccess().State);
+    }
+
+    private void SetUpObjectIssuedBy(ClientInfo issuer)
+    {
+        var token = new JsonWebToken
+        {
+            Header = new JsonWebTokenHeader(new JsonObject()),
+            Payload = new JsonWebTokenPayload(new JsonObject()),
+        };
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new ValidJsonWebToken(token, issuer));
+        _jsonObjectBinder
+            .Setup(b => b.BindModelAsync(It.IsAny<JsonObject>(), It.IsAny<JarTestRequest>()))
+            .ReturnsAsync((JsonObject _, JarTestRequest bound) => bound);
+    }
+
+    private static void AssertHeld(Result<JarTestRequest, OidcError> result, bool accepted)
+    {
+        Assert.Equal(accepted, result.TryGetSuccess(out _));
+        if (result.TryGetFailure(out var error))
+            Assert.Equal(ErrorCodes.InvalidRequestObject, error.Error);
+    }
+
+    private sealed class HostFetcher(ClientInfo issuer) : IRequestObjectFetcher
+    {
+        public Task<Result<T, OidcError>> FetchAsync<T>(
+            T request, string? requestObject, Func<ClientInfo, string?>? requiredSigningAlgorithm = null)
+            where T : class
+        {
+            object fetched = new JarTestRequest { State = requiredSigningAlgorithm?.Invoke(issuer) };
+            return Task.FromResult<Result<T, OidcError>>((T)fetched);
+        }
+    }
+
+    private sealed class InheritingHostFetcher(
+        ILogger<RequestObjectFetcher> logger,
+        IJsonObjectBinder jsonObjectBinder,
+        IServiceProvider serviceProvider,
+        IOptionsSnapshot<OidcOptions> options)
+        : RequestObjectFetcher(logger, jsonObjectBinder, serviceProvider, options), IRequestObjectFetcher
+    {
+        public const string State = "read by the host";
+
+        public new Task<Result<T, OidcError>> FetchAsync<T>(
+            T request, string? requestObject, Func<ClientInfo, string?>? requiredSigningAlgorithm = null)
+            where T : class
+        {
+            object fetched = new JarTestRequest { State = State };
+            return Task.FromResult<Result<T, OidcError>>((T)fetched);
+        }
     }
 }
