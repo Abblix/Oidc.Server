@@ -7,6 +7,8 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 
+using Abblix.Oidc.Server.Common.Constants;
+
 namespace Abblix.Oidc.Server.Endpoints.Authorization;
 
 /// <summary>
@@ -33,6 +35,22 @@ internal static class PromptPages
         };
         return model with { Prompted = prompted };
     }
+
+    /// <summary>
+    /// The request once account creation is answered. The registration page stands for the login and the selection page
+    /// too, so they are stamped with the moment it was shown, and from then on those two alone are judged.
+    /// </summary>
+    public static Model.AuthorizationRequest CreationAnswered(Model.AuthorizationRequest model)
+    {
+        var shownAt = model.Prompted![Prompts.Create];
+        return Stamped(Stamped(model, Prompts.Login, shownAt), Prompts.SelectAccount, shownAt);
+    }
+
+    /// <summary>
+    /// Whether a request asking for account creation has had it answered: only then is its login stamped.
+    /// </summary>
+    public static bool IsCreationAnswered(Model.AuthorizationRequest model)
+        => model.Prompted?.ContainsKey(Prompts.Login) is true;
 
     /// <summary>
     /// Whether <paramref name="writtenAt"/>, the moment the host wrote what answers the page of
