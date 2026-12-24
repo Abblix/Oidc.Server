@@ -111,7 +111,11 @@ public class RequestObjectFetcherTests
 
         const string jwt = "eyJhbGciOiJSUzI1NiJ9.eyJjbGllbnRfaWQiOiJjMSJ9.signature";
         var request = new JarTestRequest { ClientId = "c1", State = "outside-only", Request = jwt };
-        var payload = new JsonObject { [RequestParameters.ClientId] = "c1" };
+        var payload = new JsonObject
+        {
+            [RequestParameters.ClientId] = "c1",
+            [RequestParameters.Scope] = Scopes.OpenId,
+        };
         var token = new JsonWebToken
         {
             Header = new JsonWebTokenHeader(new JsonObject()),
@@ -906,7 +910,11 @@ public class RequestObjectFetcherTests
         var fetcher = CreateFetcher();
         var outerRequest = new Abblix.Oidc.Server.Model.AuthorizationRequest { State = "outer-state" };
         var jwt = "eyJhbGciOiJSUzI1NiJ9.eyJjbGllbnRfaWQiOiJjbGllbnQxIn0.signature";
-        var payload = new JsonObject { [RequestParameters.ClientId] = TestConstants.DefaultClientId };
+        var payload = new JsonObject
+        {
+            [RequestParameters.ClientId] = TestConstants.DefaultClientId,
+            [RequestParameters.Scope] = Scopes.OpenId,
+        };
         var token = new JsonWebToken
         {
             Header = new JsonWebTokenHeader(new JsonObject()) { Algorithm = SigningAlgorithms.RS256 },

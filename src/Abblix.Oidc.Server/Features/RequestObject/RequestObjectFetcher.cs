@@ -82,6 +82,11 @@ public partial class RequestObjectFetcher(
                 var strict = options.Value.IgnoreParametersOutsideRequestObject
                     || SecurityProfileRequirements.For(client, options.Value.DefaultSecurityProfile)
                         .RequireStrictRequestObjectProcessing;
+
+                // Otherwise a scope named only outside would get the client's default
+                if (strict && StrictProcessing.WhyRefused(payload) is { } incomplete)
+                    return InvalidRequestObject(incomplete);
+
                 var target = strict ? Activator.CreateInstance<T>() : request;
 
                 T? updatedRequest;
@@ -100,7 +105,12 @@ public partial class RequestObjectFetcher(
                     return InvalidRequestObject("Unable to bind request object");
 
                 if (strict)
-                    WarnAboutIgnoredOutsideParameters(request, requestObject, payload);
+                {
+                    // Strict mode drops outside parameters silently, so an operator is told which never take effect
+                    var ignored = StrictProcessing.IgnoredOutsideParameters(request, requestObject, payload);
+                    if (ignored.Count > 0)
+                        LogParametersOutsideRequestObjectIgnored(string.Join(", ", ignored));
+                }
 
                 return updatedRequest;
             }
@@ -116,43 +126,6 @@ public partial class RequestObjectFetcher(
             => AuthorizationRequestObjectRules.WhyRefused(authorizationRequest, token),
         _ => null,
     };
-
-    /// <summary>
-    /// In strict mode (RFC 9101 §6.3) parameters passed outside the request object are silently dropped.
-    /// This surfaces them as a warning so an operator can see a client sending parameters that never take
-    /// effect. A parameter is reported only when it is absent from the object, is not the parameter that
-    /// carries the object itself, and differs from the request model's default (so it was actually supplied).
-    /// </summary>
-    private void WarnAboutIgnoredOutsideParameters<T>(T request, string? requestObject, JsonObject payload)
-        where T : class
-    {
-        var outer = JsonSerializer.SerializeToNode(request)?.AsObject();
-        if (outer is null)
-            return;
-
-        var defaults = JsonSerializer.SerializeToNode(Activator.CreateInstance<T>())?.AsObject();
-
-        var ignored = new List<string>();
-        foreach (var (name, value) in outer)
-        {
-            // Carried by the object as well - used, not dropped.
-            if (payload.ContainsKey(name))
-                continue;
-
-            // The parameter that carries the request object itself is expected to be outside it.
-            if (value?.GetValueKind() == JsonValueKind.String && value.GetValue<string>() == requestObject)
-                continue;
-
-            // Left at its type default - the client did not actually supply it.
-            if (JsonNode.DeepEquals(value, defaults?[name]))
-                continue;
-
-            ignored.Add(name);
-        }
-
-        if (ignored.Count > 0)
-            LogParametersOutsideRequestObjectIgnored(string.Join(", ", ignored));
-    }
 
     /// <summary>
     /// Validates the JWT request object to ensure it complies with the required signing algorithm
