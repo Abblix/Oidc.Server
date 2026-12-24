@@ -33,7 +33,7 @@ namespace Abblix.Oidc.Server.Features.ClientAuthentication;
 /// <param name="requestInfoProvider">Provider for retrieving request information.</param>
 /// <param name="clock">Time provider for checking secret expiration.</param>
 /// <param name="replayCache">Replay cache that records assertion jti values and atomically rejects reuse.</param>
-/// <param name="issuerProvider">Supplies the issuer identifier a profile-governed assertion must name.</param>
+/// <param name="issuerProvider">Supplies the issuer identifier an assertion may name as its audience.</param>
 /// <param name="options">Supplies the server-wide default security profile.</param>
 public partial class ClientSecretJwtAuthenticator(
     ILogger<ClientSecretJwtAuthenticator> logger,
@@ -100,7 +100,7 @@ public partial class ClientSecretJwtAuthenticator(
     }
 
     /// <summary>
-    /// Validates that the JWT's audience claim matches the current request URI.
+    /// Validates that the JWT's audience claim names the current request URI or the issuer identifier.
     /// </summary>
     /// <param name="audiences">The audiences from the JWT to validate.</param>
     /// <returns>True if the audience is valid; otherwise, false.</returns>
@@ -108,7 +108,7 @@ public partial class ClientSecretJwtAuthenticator(
     {
         var requestUri = requestInfoProvider.RequestUri;
         var materialized = audiences.Materialize();
-        var result = materialized.Contains(requestUri);
+        var result = materialized.Contains(requestUri) || materialized.Any(IsIssuer);
         if (!result)
         {
             LogAudienceValidationFailed(materialized, requestUri);

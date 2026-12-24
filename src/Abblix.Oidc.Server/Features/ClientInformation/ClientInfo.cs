@@ -330,6 +330,21 @@ public record ClientInfo(string ClientId)
     public bool AllowCrossClientIntrospection { get; set; } = false;
 
     /// <summary>
+    /// What this client's authentication assertions may name as their audience. Set, it holds the client to the issuer
+    /// identifier alone, as a string (<see cref="ClientAssertionAudiences.Issuer"/>). Unset, the default, an assertion
+    /// is accepted whose audiences include the issuer identifier or the URL of the requested endpoint, unless the
+    /// security profile of the client accepts the issuer identifier alone.
+    /// </summary>
+    /// <remarks>
+    /// An assertion naming the issuer alone can be used at this server only, so set it for a client that
+    /// authenticates to other authorization servers with the same key. A client that names the endpoint URL is
+    /// refused once it is set. The issuer is the one <see cref="Issuer.IIssuerProvider"/> names: the default provider
+    /// takes it from <see cref="OidcOptions.Issuer"/>, or from the request where that is not configured. The host
+    /// grants the setting, never dynamic client registration, and an update of a registered client keeps it.
+    /// </remarks>
+    public ClientAssertionAudiences? ClientAssertionAudiences { get; set; }
+
+    /// <summary>
     /// Describes how the client authenticates to the token endpoint per RFC 6749 §2.3 / OIDC Core §9.
     /// Common values include <c>client_secret_basic</c>, <c>client_secret_post</c>, <c>private_key_jwt</c>,
     /// <c>client_secret_jwt</c>, <c>tls_client_auth</c> (RFC 8705), and <c>none</c> (public clients).

@@ -644,6 +644,39 @@ public class PrivateKeyJwtAuthenticatorTests
     }
 
     /// <summary>
+    /// An audience list is refused whatever stands in it, a member holding text no encoder accepts included.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientSecurityProfile.Fapi2, null,
+        """["https://issuer.example.com", "https://another.example.com", {"x":"\ud800"}]""")]
+    [InlineData(ClientSecurityProfile.None, ClientAssertionAudiences.Issuer,
+        """["https://issuer.example.com", {"x":"\ud800"}]""")]
+    [InlineData(ClientSecurityProfile.Fapi2, ClientAssertionAudiences.Issuer, """["https://issuer.example.com"]""")]
+    public async Task AssertionAudienceIsAListWhereTheIssuerAloneIsAccepted_ShouldReturnNull(
+        ClientSecurityProfile profile, ClientAssertionAudiences? audiences, string audience)
+    {
+        var (authenticator, mocks) = CreateAuthenticator(profile);
+        var clientInfo = CreateClientInfo(ClientId);
+        clientInfo.ClientAssertionAudiences = audiences;
+        var token = CreateValidJwtTokenWithJtiAndExp(
+            ClientId, ClientId, "audience-list",
+            DateTimeOffset.Parse("2027-01-01T00:00:00Z", CultureInfo.InvariantCulture));
+        token.Payload.Json[JwtClaimTypes.Audience] = JsonNode.Parse(audience);
+
+        mocks.ClientJwtValidator
+            .Setup(v => v.ValidateAsync(JwtAssertion, It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new ValidJsonWebToken(token, clientInfo));
+
+        var result = await authenticator.TryAuthenticateClientAsync(new ClientRequest
+        {
+            ClientAssertionType = ClientAssertionTypes.JwtBearer,
+            ClientAssertion = JwtAssertion,
+        });
+
+        Assert.Null(result);
+    }
+
+    /// <summary>
     /// Without the profile the wider reading stands, so an assertion naming the token endpoint keeps
     /// working. This is what makes the three cases above statements about the profile rather than
     /// about the authenticator.

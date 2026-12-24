@@ -8,12 +8,14 @@
 
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.RandomGenerators;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement;
 
@@ -21,14 +23,50 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement;
 /// Handles the registration of new clients by generating the necessary credentials and adding client information to
 /// the system. Ensures the secure and compliant registration of clients as per OAuth 2.0 and OpenID Connect standards.
 /// </summary>
+/// <param name="credentialFactory">Creates the client identifier and the client secret.</param>
+/// <param name="clientInfoManager">Stores the registered client.</param>
+/// <param name="clock">Stamps the moment of the registration.</param>
+/// <param name="tokenIdGenerator">Generates the identifier of the registration access token.</param>
+/// <param name="registrationAccessTokenService">Issues the registration access token.</param>
+/// <param name="registrationAccessTokenStore">Binds the registration access token to the client.</param>
+/// <param name="newClientOptions">What the host sets on every new client.</param>
+[method: ActivatorUtilitiesConstructor]
 public class RegisterClientRequestProcessor(
     IClientCredentialFactory credentialFactory,
     IClientInfoManager clientInfoManager,
     TimeProvider clock,
     ITokenIdGenerator tokenIdGenerator,
     IRegistrationAccessTokenService registrationAccessTokenService,
-    IRegistrationAccessTokenStore registrationAccessTokenStore) : IRegisterClientRequestProcessor
+    IRegistrationAccessTokenStore registrationAccessTokenStore,
+    NewClientOptions? newClientOptions) : IRegisterClientRequestProcessor
 {
+    /// <summary>
+    /// Creates a processor that gives a new client no settings of the host beyond the registered metadata.
+    /// </summary>
+    /// <param name="credentialFactory">Creates the client identifier and the client secret.</param>
+    /// <param name="clientInfoManager">Stores the registered client.</param>
+    /// <param name="clock">Stamps the moment of the registration.</param>
+    /// <param name="tokenIdGenerator">Generates the identifier of the registration access token.</param>
+    /// <param name="registrationAccessTokenService">Issues the registration access token.</param>
+    /// <param name="registrationAccessTokenStore">Binds the registration access token to the client.</param>
+    public RegisterClientRequestProcessor(
+        IClientCredentialFactory credentialFactory,
+        IClientInfoManager clientInfoManager,
+        TimeProvider clock,
+        ITokenIdGenerator tokenIdGenerator,
+        IRegistrationAccessTokenService registrationAccessTokenService,
+        IRegistrationAccessTokenStore registrationAccessTokenStore)
+        : this(
+            credentialFactory,
+            clientInfoManager,
+            clock,
+            tokenIdGenerator,
+            registrationAccessTokenService,
+            registrationAccessTokenStore,
+            newClientOptions: null)
+    {
+    }
+
     /// <summary>
     /// Processes a valid client registration request, generating and storing the client's credentials and configuration.
     /// </summary>
@@ -123,7 +161,7 @@ public class RegisterClientRequestProcessor(
     /// <summary>
     /// Converts the registration request and credentials into a ClientInfo entity for storage.
     /// </summary>
-    private static ClientInfo ToClientInfo(
+    private ClientInfo ToClientInfo(
         ClientRegistrationRequest model,
         ClientCredentials credentials,
         string? sectorIdentifier)
@@ -188,6 +226,7 @@ public class RegisterClientRequestProcessor(
             RequestObjectEncryptionAlgorithm = model.RequestObjectEncryptionAlg,
             RequestObjectEncryptionMethod = model.RequestObjectEncryptionEnc,
             TokenEndpointAuthSigningAlgorithm = model.TokenEndpointAuthSigningAlg,
+            ClientAssertionAudiences = newClientOptions?.ClientAssertionAudiences,
         };
 
         // Map tls_client_auth metadata if selected

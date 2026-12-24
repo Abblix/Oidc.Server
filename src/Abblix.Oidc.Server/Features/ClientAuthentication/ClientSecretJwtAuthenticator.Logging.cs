@@ -15,7 +15,7 @@ partial class ClientSecretJwtAuthenticator
     [LoggerMessage(
         EventId = LogEvents.ClientAuth.ClientSecretJwtAuthenticator.AudienceValidationFailed,
         Level = LogLevel.Warning,
-        Message = "Audience validation failed, token audiences: {@Audiences}, actual requestUri: {RequestUri}")]
+        Message = "Audience validation failed, token audiences: {@Audiences} include neither the issuer nor the requestUri: {RequestUri}")]
     private partial void LogAudienceValidationFailed(IReadOnlyCollection<string> Audiences, string RequestUri);
 
     [LoggerMessage(

@@ -89,8 +89,9 @@ partial class JwtAssertionAuthenticatorBase
     [LoggerMessage(
         EventId = LogEvents.ClientAuth.JwtAssertionAuthenticatorBase.AudienceIsNotTheIssuerAlone,
         Level = LogLevel.Warning,
-        Message = "The client assertion for {ClientId} carries {@Audiences} where the profile "
-                  + "governing it accepts the issuer identifier {IssuerIdentifier} alone")]
+        Message = "The client assertion for {ClientId} carries {@Audiences} where the profile governing it accepts "
+                  + "the issuer identifier {IssuerIdentifier} alone, or its ClientAssertionAudiences accepts "
+                  + "that identifier as a string and not in a list")]
     private partial void LogAudienceIsNotTheIssuerAlone(
         string ClientId,
         string[] Audiences,
