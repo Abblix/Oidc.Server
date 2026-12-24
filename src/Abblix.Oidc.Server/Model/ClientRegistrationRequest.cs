@@ -364,7 +364,7 @@ public record ClientRegistrationRequest
     /// methods the server actually supports and announces in its discovery document.
     /// </remarks>
     [JsonPropertyName(Parameters.TokenEndpointAuthMethod)]
-    public string TokenEndpointAuthMethod { get; init; } = ClientAuthenticationMethods.ClientSecretBasic;
+    public string TokenEndpointAuthMethod { get => field ?? ClientAuthenticationMethods.ClientSecretBasic; init; }
 
     /// <summary>
     /// The <c>token_endpoint_auth_signing_alg</c>: the JWS algorithm the client uses when signing

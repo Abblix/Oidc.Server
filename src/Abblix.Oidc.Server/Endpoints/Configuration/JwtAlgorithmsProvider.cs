@@ -34,7 +34,7 @@ public sealed class JwtAlgorithmsProvider(
 	/// itself still supports HMAC signers - the constraint is about key availability here,
 	/// not signing capability.
 	/// </summary>
-	private static readonly string[] HmacAlgorithms =
+	internal static readonly string[] HmacAlgorithms =
 		[SigningAlgorithms.HS256, SigningAlgorithms.HS384, SigningAlgorithms.HS512];
 
 	private IEnumerable<string> ClientAddressedSigningAlgorithms
