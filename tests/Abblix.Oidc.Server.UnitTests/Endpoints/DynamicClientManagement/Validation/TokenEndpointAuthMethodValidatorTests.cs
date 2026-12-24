@@ -55,13 +55,16 @@ public class TokenEndpointAuthMethodValidatorTests
     }
 
     [Fact]
-    public async Task ValidateAsync_WithEmptyAuthMethod_ShouldReturnNull()
+    public async Task ValidateAsync_WithEmptyAuthMethod_ShouldReturnError()
     {
+        _clientAuthenticator
+            .Setup(a => a.ClientAuthenticationMethodsSupported)
+            .Returns([ClientAuthenticationMethods.ClientSecretBasic]);
         var context = CreateContext(tokenEndpointAuthMethod: string.Empty);
 
         var result = await _validator.ValidateAsync(SingleIssuer.Tenant, context);
 
-        Assert.Null(result);
+        Assert.Equal(ErrorCodes.InvalidClientMetadata, result?.Error);
     }
 
     [Fact]

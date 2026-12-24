@@ -16,8 +16,9 @@ namespace Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
 
 /// <summary>
 /// Validates that client authentication methods are consistent with the credentials provided during registration.
-/// Ensures clients using key-based or TLS authentication have the required credentials (JWKS for private_key_jwt,
-/// TLS metadata or JWKS for the TLS methods). JWKS may be provided by any client for encryption or request object signing.
+/// Ensures clients using key-based or TLS authentication have the required credentials (JWKS for private_key_jwt
+/// and self_signed_tls_client_auth, TLS metadata for tls_client_auth). JWKS may be provided by any client for encryption
+/// or request object signing.
 /// </summary>
 public class CredentialsValidator : SyncClientRegistrationContextValidator
 {
@@ -59,13 +60,12 @@ public class CredentialsValidator : SyncClientRegistrationContextValidator
                     "'tls_client_auth_subject_dn', 'tls_client_auth_san_dns', 'tls_client_auth_san_uri', " +
                     "'tls_client_auth_san_ip', or 'tls_client_auth_san_email'.");
 
-            case ClientAuthenticationMethods.SelfSignedTlsClientAuth
-                when !HasTlsMetadata(request) && !HasJwksCredentials(request):
-
+            // RFC 8705 section 2.2: the certificate is compared with the client's keys, never by the name it carries
+            case ClientAuthenticationMethods.SelfSignedTlsClientAuth when !HasJwksCredentials(request):
                 return new OidcError(
                     ErrorCodes.InvalidClientMetadata,
-                    "Clients using 'self_signed_tls_client_auth' authentication must provide either TLS metadata fields " +
-                    "('tls_client_auth_subject_dn', 'tls_client_auth_san_dns', etc.) or 'jwks'/'jwks_uri' to convey the client certificate.");
+                    "Clients using 'self_signed_tls_client_auth' authentication must provide either 'jwks' or 'jwks_uri' " +
+                    "to convey the client certificate.");
         }
 
         // RFC 7592 section 2.2 issues no new secret on update, so moving to a method the stored secrets cannot serve
