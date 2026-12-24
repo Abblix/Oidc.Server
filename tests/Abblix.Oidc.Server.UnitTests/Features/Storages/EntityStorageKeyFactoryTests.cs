@@ -145,6 +145,27 @@ public class EntityStorageKeyFactoryTests
         Assert.False(deviceKey.StartsWith(first.DeviceAuthorizationRequestKey(string.Empty), StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void ConsumedRequestUriKey_IsNeverSpelledLikeRequestKey()
+    {
+        var requestUri = new Uri("urn:ietf:params:oauth:request_uri:pushed");
+
+        Assert.NotEqual(Factory.AuthorizationRequestKey(requestUri), Factory.ConsumedRequestUriKey(requestUri));
+    }
+
+    [Fact]
+    public void ConsumedRequestUriKey_KeepsTheNamespaceOfAHostsOwnFactory()
+    {
+        var requestUri = new Uri("urn:ietf:params:oauth:request_uri:pushed");
+        IEntityStorageKeyFactory host = new HostKeyFactory("first");
+
+        var key = host.ConsumedRequestUriKey(requestUri);
+
+        Assert.StartsWith("first:", key, StringComparison.Ordinal);
+        Assert.NotEqual(host.AuthorizationRequestKey(requestUri), key);
+        Assert.NotEqual(host.ConsumedRequestUriKey(new Uri("urn:ietf:params:oauth:request_uri:another")), key);
+    }
+
     private sealed class HostKeyFactory(string prefix) : IEntityStorageKeyFactory
     {
         private string Named(string name) => $"{prefix}:{name}";

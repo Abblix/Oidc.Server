@@ -70,6 +70,7 @@ internal static class AuthorizationRequestMapper
         if (source.Request != null) proto.Request = source.Request;
         if (source.RequestUri != null) proto.RequestUri = source.RequestUri.OriginalString;
         if (source.ProofKeyThumbprint != null) proto.ProofKeyThumbprint = source.ProofKeyThumbprint;
+        if (source.OriginRequestUri != null) proto.OriginRequestUri = source.OriginRequestUri.OriginalString;
     }
 
     /// <summary>
@@ -107,6 +108,7 @@ internal static class AuthorizationRequestMapper
             Prompted = source.Prompted.Count > 0
                 ? source.Prompted.ToDictionary(entry => entry.Key, entry => entry.Value.ToDateTimeOffset())
                 : null,
+            OriginRequestUri = ProtoMapper.GetUri(source.OriginRequestUri, source.HasOriginRequestUri),
         };
     }
 }

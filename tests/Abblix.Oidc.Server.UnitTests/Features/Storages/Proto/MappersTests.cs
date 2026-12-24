@@ -304,6 +304,15 @@ public class MappersTests
     }
 
     [Fact]
+    public void AuthorizationRequestMapper_RoundTrips_OriginRequestUri()
+    {
+        var pushed = new Uri("urn:ietf:params:oauth:request_uri:pushed");
+        var request = new Abblix.Oidc.Server.Model.AuthorizationRequest { Scope = [TestConstants.DefaultScope], OriginRequestUri = pushed };
+
+        Assert.Equal(pushed, request.ToProto().FromProto().OriginRequestUri);
+    }
+
+    [Fact]
     public void AuthorizationRequestMapper_ReadsARequestStoredWithoutPages_AsNeverPrompted()
     {
         var request = new Abblix.Oidc.Server.Model.AuthorizationRequest { ClientId = "client-123", Prompt = "login" };

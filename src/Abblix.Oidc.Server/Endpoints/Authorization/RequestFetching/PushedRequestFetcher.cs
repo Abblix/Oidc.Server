@@ -27,10 +27,13 @@ namespace Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
 /// The storage system used to retrieve pushed authorization request objects.</param>
 /// <param name="clientInfoProvider">
 /// Resolves the requesting client's registration to enforce the per-client PAR requirement.</param>
+/// <param name="consumedRequestUris">The flows that ended, whose remaining pages are refused. None are when not
+/// given.</param>
 public class PushedRequestFetcher(
     IOptionsSnapshot<OidcOptions> options,
     IAuthorizationRequestStorage authorizationRequestStorage,
-    IClientInfoProvider clientInfoProvider) : IAuthorizationRequestFetcher
+    IClientInfoProvider clientInfoProvider,
+    IConsumedRequestUriRegistry? consumedRequestUris = null) : IAuthorizationRequestFetcher
 {
     /// <summary>
     /// Asynchronously retrieves the pushed authorization request object associated with the specified URN.
@@ -55,9 +58,18 @@ public class PushedRequestFetcher(
         if (request is { RequestUri: { } requestUrn } &&
             requestUrn.OriginalString.StartsWith(RequestUrn.Prefix))
         {
-            // Not consumed here, or a refresh mid-flow would fail. The decorator consumes this URN, and no other of the same
-            // flow, once it is answered with a code or token or the request comes back stamped for a page.
+            // Not consumed here (RFC 9126 section 7.3 one-time use), or a refresh or back button mid-flow would fail: the
+            // cache TTL and the single-use decorator enforce it.
             var requestObject = await authorizationRequestStorage.TryGetAsync(requestUrn, shouldRemove: false);
+
+            // A page of a flow that already ended with a code, as a refresh of the page made
+            if (consumedRequestUris is not null &&
+                requestObject?.OriginRequestUri is { } originRequestUri &&
+                await consumedRequestUris.IsConsumedAsync(originRequestUri))
+            {
+                return ErrorFactory.InvalidRequestUri($"The request by {requestUrn} has already been used");
+            }
+
             return requestObject switch
             {
                 null => ErrorFactory.InvalidRequestUri($"Can't find a request by {requestUrn}"),
@@ -69,8 +81,13 @@ public class PushedRequestFetcher(
 
                 // Carry the URN forward on a dedicated, non-wire field - not RequestUri, whose https
                 // validation a urn: value would fail in the next fetcher - so the validator can surface it
-                // on ValidAuthorizationRequest and the single-use decorator can consume it.
-                _ => requestObject with { PushedRequestUri = requestUrn },
+                // on ValidAuthorizationRequest and the single-use decorator can consume it. The first one is kept
+                // across stored pages, so it is consumed with the code too.
+                _ => requestObject with
+                {
+                    PushedRequestUri = requestUrn,
+                    OriginRequestUri = requestObject.OriginRequestUri ?? requestUrn,
+                },
             };
         }
 
