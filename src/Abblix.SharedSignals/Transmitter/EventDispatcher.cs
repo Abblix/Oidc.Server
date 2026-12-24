@@ -60,7 +60,8 @@ public sealed partial class EventDispatcher(
     /// <param name="descriptor">The event as the application states it.</param>
     /// <param name="cancellationToken">Cancels store reads, policy calls and signing.</param>
     /// <returns>How many streams the event was enqueued for - zero is a legitimate answer for
-    /// an event nobody subscribed to.</returns>
+    /// an event nobody subscribed to. A stream whose matching, sharing policy or enqueue failed is
+    /// logged and not counted.</returns>
     public async Task<int> DispatchAsync(
         SecurityEventDescriptor descriptor,
         CancellationToken cancellationToken = default)

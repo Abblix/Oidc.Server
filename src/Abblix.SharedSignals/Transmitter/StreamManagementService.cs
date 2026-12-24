@@ -360,9 +360,9 @@ public sealed class StreamManagementService(
                 + "would match every event on the stream.");
         }
 
-        if (!SubjectMatcher.CanCompare(request.Subject))
+        if (RefusalOfSubject(request.Subject) is { } refusal)
         {
-            return UncomparableSubject();
+            return refusal;
         }
 
         var subject = new StreamSubject(request.Subject, request.Verified ?? true);
@@ -411,9 +411,9 @@ public sealed class StreamManagementService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (!SubjectMatcher.CanCompare(request.Subject))
+        if (RefusalOfSubject(request.Subject) is { } refusal)
         {
-            return UncomparableSubject();
+            return refusal;
         }
 
         var (written, missing) = await MutateAsync(
@@ -818,11 +818,23 @@ public sealed class StreamManagementService(
             + "it again and repeat the call.");
 
     /// <summary>
-    /// The refusal of a subject that, once stored, would fail every later change to the stream's subjects.
+    /// The refusal of a subject that is absent or that, once stored, would fail every later change to the stream's
+    /// subjects; null for one the stream can keep.
     /// </summary>
-    private static ManagementResult<object> UncomparableSubject()
-        => ManagementResult<object>.BadRequest(
-            "A member of the subject holds text that is not valid Unicode or a number out of range.");
+    /// <param name="subject">The subject a receiver asked to add or remove.</param>
+    private static ManagementResult<object>? RefusalOfSubject(SubjectIdentifier? subject)
+    {
+        if (subject is null)
+        {
+            return ManagementResult<object>.BadRequest(
+                "A request to add or remove a subject names one (SSF 1.0 Section 8.1.3).");
+        }
+
+        return SubjectMatcher.CanCompare(subject)
+            ? null
+            : ManagementResult<object>.BadRequest(
+                "A member of the subject holds text that is not valid Unicode or a number out of range.");
+    }
 
     private static ManagementResult<TBody> NoSuchStream<TBody>(string streamId)
         => ManagementResult<TBody>.NotFound(
