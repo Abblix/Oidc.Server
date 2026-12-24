@@ -91,6 +91,48 @@ public class RefreshTokenService(
 	public bool Rotates(JsonWebToken refreshToken, ClientInfo clientInfo)
 		=> RefreshTokenRotationPolicy.Rotates(options.Value.DefaultSecurityProfile, clientInfo, refreshToken.Payload);
 
+	/// <inheritdoc />
+	public async Task<bool> TrySpendAsync(JsonWebToken refreshToken, ClientInfo clientInfo)
+	{
+		if (!Rotates(refreshToken, clientInfo) ||
+		    refreshToken.Payload is not { JwtId: { } jwtId, ExpiresAt: { } expiresAt } payload)
+		{
+			return true;
+		}
+
+		// Marked Used, not Revoked: presenting it again, or losing the race to spend it, revokes the whole family (RFC
+		// 9700 section 4.14.2).
+		if (await tokenRegistry.TrySetStatusAsync(jwtId, JsonWebTokenStatus.Used, expiresAt))
+			return true;
+
+		await grantRevocation.RevokeAsync(payload, clientInfo);
+		return false;
+	}
+
+	/// <summary>
+	/// Issues a refresh token as the overload naming its family does, deciding the family and spending the presented
+	/// token itself.
+	/// </summary>
+	/// <param name="authSession">The session details of the authenticated user.</param>
+	/// <param name="authContext">Contextual information from the authorization process.</param>
+	/// <param name="clientInfo">Details of the client application requesting the token.</param>
+	/// <param name="refreshToken">An existing refresh token to be renewed, if applicable.</param>
+	/// <returns>The refresh token, or null if the existing token cannot be renewed due to policy constraints or
+	/// expiration, or because another request has already spent it.</returns>
+	public async Task<EncodedJsonWebToken?> CreateRefreshTokenAsync(
+		AuthSession authSession,
+		AuthorizationContext authContext,
+		ClientInfo clientInfo,
+		JsonWebToken? refreshToken)
+	{
+		var grantId = refreshToken?.Payload.GrantId ?? grantIdGenerator.GenerateGrantId();
+		var issued = await CreateRefreshTokenAsync(authSession, authContext, clientInfo, refreshToken, grantId);
+
+		return issued is null || refreshToken is null || await TrySpendAsync(refreshToken, clientInfo)
+			? issued
+			: null;
+	}
+
 	/// <summary>
 	/// Generates a new refresh token based on the user's current authentication session and authorization context,
 	/// optionally renewing an existing refresh token. This facilitates prolonged access without re-authentication,
@@ -104,15 +146,16 @@ public class RefreshTokenService(
 	/// token policies.</param>
 	/// <param name="refreshToken">An existing refresh token to be renewed, if applicable. A new token is created
 	/// if this is null or expired.</param>
+	/// <param name="grantId">The family the new token joins, decided by the caller.</param>
 	/// <returns>A task that results in a new or renewed <see cref="EncodedJsonWebToken"/> representing
-	/// the refresh token, or null if the existing token cannot be renewed due to policy constraints or expiration, or
-	/// because another request has already spent it.
+	/// the refresh token, or null if the existing token cannot be renewed due to policy constraints or expiration.
 	/// </returns>
 	public async Task<EncodedJsonWebToken?> CreateRefreshTokenAsync(
 		AuthSession authSession,
 		AuthorizationContext authContext,
 		ClientInfo clientInfo,
-		JsonWebToken? refreshToken)
+		JsonWebToken? refreshToken,
+		string grantId)
 	{
 		var now = clock.GetUtcNow();
 		var issuedAt = refreshToken?.Payload.IssuedAt ?? now;
@@ -120,10 +163,6 @@ public class RefreshTokenService(
 			return null;
 
 		var expiresAt = CalculateExpiresAt(issuedAt, now, clientInfo.RefreshToken);
-
-		// A first-issued token starts a new grant lineage; a rotation carries the existing grant id forward. The
-		// grant id ties every refresh token of one authorization grant into a family a detected replay revokes whole.
-		var grantId = refreshToken?.Payload.GrantId ?? grantIdGenerator.GenerateGrantId();
 
 		// aud is this server, the only party a refresh token is presented to; its own type is a second guard (RFC 8725
 		// section 3.12), as encryption is optional.
@@ -158,19 +197,6 @@ public class RefreshTokenService(
 
 		var encoded = await jwtFormatter.FormatAsync(
 			newToken, ServiceJwtEncryption.ForRefreshToken(options.Value));
-
-		// Rotation marks the previous token Used ("superseded"), not Revoked ("killed"). A later
-		// presentation of a superseded token is the replay signal that TokenStatusValidatorDecorator
-		// turns into a whole-family revocation (RFC 9700 section 4.14.2). Running this last means a renewal
-		// refused, or failing to sign the new token, never consumes the presented one.
-		if (refreshToken is { Payload: { JwtId: { } previousJwtId, ExpiresAt: { } previousExpiresAt } previous } &&
-		    Rotates(refreshToken, clientInfo) &&
-		    !await tokenRegistry.TrySetStatusAsync(previousJwtId, JsonWebTokenStatus.Used, previousExpiresAt))
-		{
-			// Two requests presenting one token together cannot be told from a replay of it
-			await grantRevocation.RevokeAsync(previous, clientInfo);
-			return null;
-		}
 
 		return new EncodedJsonWebToken(newToken, encoded);
 	}

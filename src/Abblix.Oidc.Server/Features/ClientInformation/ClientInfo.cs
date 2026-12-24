@@ -284,6 +284,16 @@ public record ClientInfo(string ClientId)
     public string[]? TokenExchangeAllowedSubjectTokenTypes { get; set; }
 
     /// <summary>
+    /// Whether this client may receive a refresh token: whether it may redeem one, through the refresh token grant or
+    /// through a token exchange naming it as the subject token (RFC 8693 section 3) where its token types admit it.
+    /// </summary>
+    internal bool MayReceiveRefreshToken()
+        => EffectiveGrantTypes.Contains(GrantTypes.RefreshToken, StringComparer.Ordinal) ||
+           EffectiveGrantTypes.Contains(GrantTypes.TokenExchange, StringComparer.Ordinal) &&
+           TokenExchangeAllowedSubjectTokenTypes?
+               .Contains(TokenTypeIdentifiers.RefreshToken.OriginalString, StringComparer.Ordinal) != false;
+
+    /// <summary>
     /// RFC 8693 §2.1 per-client allowlist of <c>audience</c> values this client may request when
     /// exchanging a token. The requested audience is written into the issued token's <c>aud</c>
     /// claim, so without a constraint a client could mint a token for any target service it names.

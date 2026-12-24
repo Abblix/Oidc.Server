@@ -374,6 +374,38 @@ public class RefreshTokenServiceTests
     }
 
     /// <summary>
+    /// A token issued in the family its caller names joins it and leaves the presented token for
+    /// <see cref="IRefreshTokenService.TrySpendAsync"/>.
+    /// </summary>
+    [Fact]
+    public async Task CreateRefreshToken_InANamedFamily_JoinsItAndSpendsNothing()
+    {
+        var clientInfo = CreateClientInfo(refreshTokenOptions: new RefreshTokenOptions
+        {
+            AbsoluteExpiresIn = TimeSpan.FromHours(8),
+        });
+        var presented = new JsonWebToken
+        {
+            Payload =
+            {
+                JwtId = OldTokenId,
+                IssuedAt = _currentTime.AddHours(-4),
+                ExpiresAt = _currentTime.AddHours(4),
+            }
+        };
+        _jwtFormatter
+            .Setup(f => f.FormatAsync(It.IsAny<JsonWebToken>(), It.IsAny<ServiceJwtEncryption>()))
+            .ReturnsAsync(EncodedToken);
+
+        var renewed = await _service.CreateRefreshTokenAsync(
+            CreateAuthSession(), CreateAuthorizationContext(), clientInfo, presented, "named");
+
+        Assert.NotNull(renewed);
+        Assert.Equal("named", renewed.Token.Payload.GrantId);
+        _tokenRegistry.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
     /// A refresh token another request has already spent is not renewed, and its grant ends as on a replay.
     /// </summary>
     [Fact]
