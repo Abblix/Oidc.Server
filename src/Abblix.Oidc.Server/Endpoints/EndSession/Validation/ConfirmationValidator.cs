@@ -65,15 +65,39 @@ public class ConfirmationValidator(
            string.Equals(requestInfoProvider?.RequestMethod, HttpMethod.Post.Method, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Whether the hint names <paramref name="authSession"/> and its end user.
+    /// Whether the hint belongs to <paramref name="authSession"/>: issued to a client of that session, about its
+    /// end user.
     /// </summary>
     /// <remarks>
     /// Section 2 leaves a hint whose <c>sid</c> names another session "suspect" and lets the OP decline it. Asking
     /// instead keeps a logout working for an end user whose hint is merely stale.
+    /// <para>
+    /// This server states <c>sid</c> only to a client told the session at logout, so the ID tokens of every other
+    /// client name no session. Section 2 has the OP accept a hint when "the RP identified by the ID Token's aud claim
+    /// and/or sid claim has a current session", so such a hint belongs to the current session when its client is
+    /// one this session signed in to, as <see cref="AuthSession.AffectedClientIds"/> records, and when it was issued
+    /// for the authentication that began this session. The time tells this session apart from another of the same end
+    /// user that the same client signed in to, whose ID tokens are otherwise alike: <c>auth_time</c> is "Time when the
+    /// End-User authentication occurred" (OpenID Connect Core 1.0 section 2), stated in whole seconds, and this server
+    /// writes the session's own time into every ID token it issues. A hint issued before the end user authenticated
+    /// again within the same session is therefore asked about, which section 2 allows, since the OP "SHOULD ask" in
+    /// every case.
+    /// </para>
     /// </remarks>
     private bool BelongsToTheCurrentSession(EndSessionValidationContext context, AuthSession? authSession)
-        => authSession is not null &&
-           context is { IdToken.Payload: { Subject: { } subject } hint, ClientInfo: { } clientInfo } &&
-           subjectTypeConverter?.Names(authSession, [subject], clientInfo) == true &&
-           string.Equals(hint.SessionId, authSession.SessionId, StringComparison.Ordinal);
+    {
+        if (authSession is null ||
+            context is not { IdToken.Payload: { Subject: { } subject } hint, ClientInfo: { } clientInfo } ||
+            subjectTypeConverter?.Names(authSession, [subject], clientInfo) != true)
+        {
+            return false;
+        }
+
+        if (hint.SessionId is { } sessionId)
+            return string.Equals(sessionId, authSession.SessionId, StringComparison.Ordinal);
+
+        return hint.AuthenticationTime is { } authenticationTime &&
+               authenticationTime.ToUnixTimeSeconds() == authSession.AuthenticationTime.ToUnixTimeSeconds() &&
+               authSession.AffectedClientIds.Contains(clientInfo.ClientId);
+    }
 }

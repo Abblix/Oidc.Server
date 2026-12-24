@@ -13,6 +13,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Licensing;
+using Abblix.Oidc.Server.Features.LogoutNotification;
 using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Features.UserInfo;
@@ -119,7 +120,7 @@ internal class IdentityTokenService(
 				ExpiresAt = issuedAt + clientInfo.IdentityTokenExpiresIn,
 				Issuer = LicenseChecker.CheckLicense(issuerProvider.GetIssuer(), authContext.ClientId),
 
-				SessionId = authSession.SessionId,
+				SessionId = SessionIdDisclosure.InIdentityToken(clientInfo) ? authSession.SessionId : null,
 				AuthenticationTime = authSession.AuthenticationTime,
 				AuthContextClassRef = authSession.AuthContextClassRef,
 				AuthenticationMethodReferences = authSession.AuthenticationMethodReferences,

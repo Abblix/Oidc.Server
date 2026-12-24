@@ -9,7 +9,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Abblix.Jwt;
-using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.Model;
@@ -17,7 +16,6 @@ using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
 using Xunit;
@@ -150,7 +148,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task Ending_a_session_revokes_its_tokens_when_the_option_is_on()
     {
-        await using var host = CreateIsolatedHost(options => options.RevokeSessionTokensOnLogout = true);
+        await using var host = Factory.WithSessionLogout(options => options.RevokeSessionTokensOnLogout = true);
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -181,7 +179,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task Ending_a_session_leaves_its_tokens_alone_by_default()
     {
-        await using var host = CreateIsolatedHost();
+        await using var host = Factory.WithSessionLogout();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -238,7 +236,7 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
     [Fact]
     public async Task Revoking_a_session_stops_that_session_from_minting_more()
     {
-        await using var host = CreateIsolatedHost();
+        await using var host = Factory.WithSessionLogout();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
 
@@ -386,6 +384,64 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
         };
     }
 
+    /// <summary>
+    /// An ID token exchanged before its session was revoked cannot be exchanged after it: the session it names is
+    /// the one the revocation recorded.
+    /// </summary>
+    [Fact]
+    public async Task An_id_token_of_a_revoked_session_cannot_be_exchanged()
+    {
+        await using var host = Factory.WithSessionLogout();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var idToken = tokens[ResponseParameters.IdToken]!.GetValue<string>();
+
+        using var beforeRevocation = await ExchangeIdTokenAsync(client, discovery, idToken);
+        Assert.True(
+            beforeRevocation.IsSuccessStatusCode,
+            $"the ID token should be exchanged before the revocation, got {(int)beforeRevocation.StatusCode}");
+
+        await RevokerOf(host).RevokeSessionAsync(
+            SessionOf(tokens), cancellationToken: TestContext.Current.CancellationToken);
+
+        using var afterRevocation = await ExchangeIdTokenAsync(client, discovery, idToken);
+        Assert.Equal(HttpStatusCode.BadRequest, afterRevocation.StatusCode);
+    }
+
+    /// <summary>
+    /// An ID token of a client that does not use the session at logout names no session, so a revocation of its
+    /// session could not refuse it, and it is not accepted for exchange at all.
+    /// </summary>
+    [Fact]
+    public async Task An_id_token_naming_no_session_cannot_be_exchanged()
+    {
+        await using var host = CreateIsolatedHost();
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var idToken = tokens[ResponseParameters.IdToken]!.GetValue<string>();
+
+        using var response = await ExchangeIdTokenAsync(client, discovery, idToken);
+
+        var body = await ReadJsonAsync(response);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(ErrorCodes.InvalidRequest, body[ResponseParameters.Error]!.GetValue<string>());
+    }
+
+    private static Task<HttpResponseMessage> ExchangeIdTokenAsync(
+        HttpClient client, DiscoveryDocument discovery, string idToken)
+        => FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
+        {
+            [TokenRequest.Parameters.GrantType] = GrantTypes.TokenExchange,
+            [TokenRequest.Parameters.SubjectToken] = idToken,
+            [TokenRequest.Parameters.SubjectTokenType] = TokenExchangeTokenTypes.IdToken,
+            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
+            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
+        });
+
     private static string SessionOf(JsonObject tokens)
     {
         var payload = DecodeJwtPayload(tokens[ResponseParameters.IdToken]!.GetValue<string>());
@@ -394,10 +450,6 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
 
     private WebApplicationFactory<Program> CreateIsolatedHost()
         => Factory.WithWebHostBuilder(_ => { });
-
-    private WebApplicationFactory<Program> CreateIsolatedHost(Action<OidcOptions> configure)
-        => Factory.WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services => services.Configure(configure)));
 
     private static async Task EndSessionAsync(
         HttpClient client, DiscoveryDocument discovery, string idToken)
