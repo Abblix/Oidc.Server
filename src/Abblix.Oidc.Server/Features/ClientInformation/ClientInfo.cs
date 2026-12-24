@@ -30,6 +30,16 @@ public record ClientInfo(string ClientId)
     public string ClientId { get; set; } = ClientId;
 
     /// <summary>
+    /// Whether somebody answering for the deployment let the client in, decided when the client was created and kept
+    /// with it: <see cref="ClientTrust.Trusted"/>, the default, for a client the host declares, and the value the
+    /// server set for one it registered. A record naming none is trusted.
+    /// </summary>
+    /// <remarks>
+    /// A host changing it writes the client's record, and every replica answers from that record once it reads it again.
+    /// </remarks>
+    public ClientTrust Trust { get; set; }
+
+    /// <summary>
     /// Classifies the client based on its ability to securely maintain a client secret. Derived from
     /// <see cref="TokenEndpointAuthMethod"/>: <c>none</c> yields <see cref="ClientType.Public"/>; any
     /// other authentication method (secrets, keys, certificates) yields <see cref="ClientType.Confidential"/>.

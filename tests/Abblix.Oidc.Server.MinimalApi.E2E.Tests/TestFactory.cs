@@ -8,6 +8,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using Abblix.Oidc.Server.Common.Configuration;
+using Abblix.Tests.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -52,13 +53,16 @@ public class TestFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         builder.UseEnvironment("Test");
 
-        // Open dynamic client registration (no initial access token) is the only test-mode tweak a real
-        // consumer would not ship; everything else is the stock Abblix.Oidc.Server.MinimalApi behavior.
+        // Open dynamic client registration (no initial access token), with the errors of the clients registered so
+        // redirected to them, is the only test-mode tweak a real consumer would not ship.
         builder.ConfigureTestServices(services =>
+        {
+            EveryRedirectUriTrusted.Register(services);
             services.AddSingleton<IPostConfigureOptions<OidcOptions>>(_ =>
                 new PostConfigureOptions<OidcOptions>(
                     Options.DefaultName,
-                    options => options.RequireInitialAccessToken = false)));
+                    options => options.RequireInitialAccessToken = false));
+        });
     }
 
     protected override void ConfigureClient(HttpClient client) => client.BaseAddress = BaseAddress;

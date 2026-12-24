@@ -723,6 +723,40 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
     }
 #endif
 
+    // OpenID Connect Dynamic Client Registration 1.0 section 2: default_max_age is a number of seconds.
+    [Fact]
+    public async Task A_maximum_authentication_age_is_registered_in_seconds()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var metadata = NewClientMetadata("aged");
+        metadata[ClientRegistrationRequest.Parameters.DefaultMaxAge] = 300;
+
+        var registered = await RegisterClientAsync(client, discovery, metadata);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<IClientInfoProvider>().TryFindClientAsync(
+            registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>());
+        Assert.Equal(TimeSpan.FromMinutes(5), stored!.DefaultMaxAge);
+    }
+
+    [Theory]
+    [InlineData(long.MaxValue)]
+    [InlineData(-1L)]
+    public async Task A_maximum_authentication_age_no_duration_holds_is_refused(long seconds)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var metadata = NewClientMetadata("ageless");
+        metadata[ClientRegistrationRequest.Parameters.DefaultMaxAge] = seconds;
+
+        var response = await client.PostAsJsonAsync(
+            discovery.RegistrationEndpoint!, metadata, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Fact]
     public async Task A_client_can_read_its_own_registration()
     {

@@ -57,6 +57,12 @@ public class LocalisedAndTimedAuthorizationTests(TestFactory factory) : TestBase
         Assert.False(string.IsNullOrEmpty(code));
     }
 
+    // Asserts the HTTP shape the MVC pipeline produces. The Minimal API transport reaches the same
+    // outcome by a route the in-memory server does not translate: a binding throw propagates to the
+    // caller instead of becoming a status, and the request-size limit is endpoint metadata that only
+    // Kestrel enforces. Both are asserted for that transport in its own suite, against the mechanism
+    // it actually uses. Compiled out here rather than deleted, so the exclusion names its reason.
+#if !MINIMAL_API_TRANSPORT
     /// <summary>
     /// A <c>max_age</c> that is not a number is the caller's protocol error, so the endpoint owes an OAuth
     /// error rather than a server fault. This is also what proves the binder is in the path at all: were it
@@ -87,12 +93,6 @@ public class LocalisedAndTimedAuthorizationTests(TestFactory factory) : TestBase
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    // Asserts the HTTP shape the MVC pipeline produces. The Minimal API transport reaches the same
-    // outcome by a route the in-memory server does not translate: a binding throw propagates to the
-    // caller instead of becoming a status, and the request-size limit is endpoint metadata that only
-    // Kestrel enforces. Both are asserted for that transport in its own suite, against the mechanism
-    // it actually uses. Compiled out here rather than deleted, so the exclusion names its reason.
-#if !MINIMAL_API_TRANSPORT
     /// <summary>
     /// A language tag that is not a tag reaches the culture binder, which has to answer rather than throw.
     /// </summary>

@@ -41,6 +41,7 @@ public class UpdateClientMemberCoverageTests
     [
         nameof(ClientInfo.ClientId),
         nameof(ClientInfo.ClientSecrets),
+        nameof(ClientInfo.Trust),
         nameof(ClientInfo.SectorIdentifier),
         nameof(ClientInfo.SecurityProfile),
         nameof(ClientInfo.PlainPkceAllowed),
