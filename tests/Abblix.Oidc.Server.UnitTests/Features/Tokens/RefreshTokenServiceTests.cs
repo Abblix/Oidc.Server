@@ -355,6 +355,24 @@ public class RefreshTokenServiceTests
         Assert.Equal(rotates, _service.Rotates(refreshToken, clientInfo));
     }
 
+    // FAPI 2.0 checks the binding only at the token endpoint, so a client taking tokens elsewhere keeps rotating.
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Push, ResponseTypes.Code, true)]
+    [InlineData(BackchannelTokenDeliveryModes.Ping, ResponseTypes.Code, false)]
+    [InlineData(null, ResponseTypes.Token, true)]
+    [InlineData(null, ResponseTypes.Code, false)]
+    public void Rotates_UnderFapi2_WhenTokensArriveOutsideTheTokenEndpoint(
+        string? deliveryMode, string responseType, bool rotates)
+    {
+        var clientInfo = CreateClientInfo(refreshTokenOptions: new RefreshTokenOptions { AllowReuse = false });
+        clientInfo.TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt;
+        clientInfo.SecurityProfile = ClientSecurityProfile.Fapi2;
+        clientInfo.BackChannelTokenDeliveryMode = deliveryMode;
+        clientInfo.AllowedResponseTypes = [[responseType]];
+
+        Assert.Equal(rotates, _service.Rotates(new JsonWebToken(), clientInfo));
+    }
+
     /// <summary>
     /// A refresh token another request has already spent is not renewed, and its grant ends as on a replay.
     /// </summary>
