@@ -211,22 +211,21 @@ public class UpdateClientRequestProcessor(
             };
         }
 
-        // Update client in storage
-        await clientInfoManager.UpdateClientAsync(updatedClient);
-
         // RFC 7592 section 5: rotate the registration access token on update. Recording a fresh jti
         // invalidates every token issued before this update, limiting the exposure window of a
         // leaked token to the period between rotations.
         var registrationAccessTokenId = tokenIdGenerator.GenerateTokenId();
-        await registrationAccessTokenStore.SetTokenIdAsync(updatedClient.ClientId, registrationAccessTokenId);
 
-        // Generate response with new registration_access_token, embedding the freshly rotated jti.
+        // Issued before anything is stored, so a failed issue leaves the client's current token working.
         var issuedAt = clock.GetUtcNow();
         var registrationAccessToken = await registrationAccessTokenService.IssueTokenAsync(
             updatedClient.ClientId,
             issuedAt,
             null,
             registrationAccessTokenId);
+
+        await clientInfoManager.UpdateClientAsync(updatedClient);
+        await registrationAccessTokenStore.SetTokenIdAsync(updatedClient.ClientId, registrationAccessTokenId);
 
         return new ReadClientSuccessfulResponse(RegisteredClientMetadata.Of(updatedClient))
         {

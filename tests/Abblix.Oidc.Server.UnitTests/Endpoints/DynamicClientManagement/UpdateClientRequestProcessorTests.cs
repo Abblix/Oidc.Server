@@ -227,6 +227,32 @@ public class UpdateClientRequestProcessorTests
     }
 
     /// <summary>
+    /// A token that cannot be issued must not rotate away the one the client holds.
+    /// </summary>
+    [Fact]
+    public async Task Update_WhoseTokenCannotBeIssued_LeavesTheRegistrationAsItWas()
+    {
+        var (processor, manager, tokenService, tokenStore, idGenerator) = CreateProcessor(_ => { });
+        idGenerator.Setup(g => g.GenerateTokenId()).Returns("rotated-jti");
+        tokenService
+            .Setup(s => s.IssueTokenAsync(
+                It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<TimeSpan?>(), It.IsAny<string>()))
+            .ThrowsAsync(new InvalidOperationException("no signing key"));
+
+        var model = new ClientRegistrationRequest
+        {
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+        };
+        var request = new ValidUpdateClientRequest(
+            new UpdateClientRequest(new ClientRequest(), model), new ClientInfo("client-1"), model);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => processor.ProcessAsync(request));
+
+        manager.Verify(m => m.UpdateClientAsync(It.IsAny<ClientInfo>()), Times.Never);
+        tokenStore.Verify(s => s.SetTokenIdAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    /// <summary>
     /// Verifies the update response carries grant_types, response_types and scope per RFC 7592 section 3:
     /// the response must contain the full registered metadata (including DTO defaults), otherwise
     /// the client cannot confirm the result of the full-replacement update.
