@@ -66,6 +66,21 @@ public class RegistrationAccessTokenValidatorTests
         Assert.Null(error);
     }
 
+    /// <summary>
+    /// RFC 9110 section 11.1 identifies the scheme by a case-insensitive token, so the scheme in another case
+    /// carries the same token.
+    /// </summary>
+    [Fact]
+    public async Task MatchingJti_UnderTheSchemeInAnotherCase_IsAccepted()
+    {
+        var validator = CreateValidator(CreateToken("jti-current"));
+        var header = new AuthenticationHeaderValue(TokenTypes.Bearer.ToLowerInvariant(), "the.jwt.token");
+
+        var error = await validator.ValidateAsync(header, ClientId, "jti-current");
+
+        Assert.Null(error);
+    }
+
     [Fact]
     public async Task MismatchedJti_IsRejected()
     {

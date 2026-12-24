@@ -28,8 +28,11 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 /// </summary>
 public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
 {
-    [Fact]
-    public async Task UserInfo_with_dpop_bound_token_and_matching_proof_succeeds()
+    // RFC 9110 section 11.1 identifies the scheme by a case-insensitive token.
+    [Theory]
+    [InlineData(TokenTypes.DPoP)]
+    [InlineData("dpop")]
+    public async Task UserInfo_with_dpop_bound_token_and_matching_proof_succeeds(string scheme)
     {
         using var proofKey = new DPoPProofGenerator();
         var client = CreateClient();
@@ -41,10 +44,30 @@ public class DPoPUserInfoTests(TestFactory factory) : DPoPTestBase(factory)
             HttpMethods.Get, discovery.UserInfoEndpoint!, accessToken: accessToken);
 
         var response = await SendUserInfoAsync(
-            client, discovery, accessToken, userInfoProof, scheme: TokenTypes.DPoP);
+            client, discovery, accessToken, userInfoProof, scheme);
 
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.True(response.IsSuccessStatusCode, $"/userinfo failed: {(int)response.StatusCode} {body}");
+    }
+
+    [Fact]
+    public async Task UserInfo_with_an_unbound_token_under_the_bearer_scheme_in_another_case_succeeds()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var tokens = await DriveParAuthorizeTokenAsync(
+            client, discovery,
+            clientId: TestConstants.DPoPOpportunisticClientId,
+            parProof: null, tokenProof: null);
+
+        var response = await SendUserInfoAsync(
+            client,
+            discovery,
+            tokens[UserInfoRequest.Parameters.AccessToken]!.GetValue<string>(),
+            proofJwt: null,
+            scheme: "bearer");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
