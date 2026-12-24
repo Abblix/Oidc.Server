@@ -131,13 +131,13 @@ public class ConsentProviderCheckTests
 	}
 
 	[Theory]
-	[InlineData(null, true, Server)]
-	[InlineData(null, true, Server, GrantEverything)]
-	[InlineData(null, true, GrantEverything, Server)]
-	[InlineData(Prompts.Consent, false, Server)]
-	[InlineData(Prompts.Consent, false, Server, GrantEverything)]
-	[InlineData(Prompts.Consent, false, GrantEverything, Server)]
-	public async Task GrantingEverything_AnswersARequest_AsTheDefaultDoes(string? prompt, bool granted, params string[] steps)
+	[InlineData(null, Server)]
+	[InlineData(null, Server, GrantEverything)]
+	[InlineData(null, GrantEverything, Server)]
+	[InlineData(Prompts.Consent, Server)]
+	[InlineData(Prompts.Consent, Server, GrantEverything)]
+	[InlineData(Prompts.Consent, GrantEverything, Server)]
+	public async Task GrantingEverything_AnswersEveryRequest_AsTheDefaultDoes(string? prompt, params string[] steps)
 	{
 		using var provider = Build(steps);
 		var scope = new ScopeDefinition(Scopes.Profile);
@@ -153,8 +153,8 @@ public class ConsentProviderCheckTests
 		var consents = await provider.GetRequiredService<IUserConsentsProvider>()
 			.GetUserConsentsAsync(request, new AuthSession("subject", "session", DateTimeOffset.UnixEpoch, "local"));
 
-		Assert.Equal([scope], (granted ? consents.Granted : consents.Pending).Scopes);
-		Assert.Empty((granted ? consents.Pending : consents.Granted).Scopes);
+		Assert.Equal([scope], consents.Granted.Scopes);
+		Assert.Empty(consents.Pending.Scopes);
 	}
 
 	[Theory]

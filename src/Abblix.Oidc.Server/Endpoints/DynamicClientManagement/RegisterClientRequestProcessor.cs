@@ -35,7 +35,7 @@ public class RegisterClientRequestProcessor(
     IOptionsMonitor<OidcOptions>? options) : IRegisterClientRequestProcessor
 {
     /// <summary>
-    /// Creates a processor giving new clients the offline access a server gives them by default.
+    /// Creates a processor giving new clients the settings a server gives them by default.
     /// </summary>
     public RegisterClientRequestProcessor(
         IClientCredentialFactory credentialFactory,
@@ -71,8 +71,9 @@ public class RegisterClientRequestProcessor(
         var issuedAt = clock.GetUtcNow();
         var credentials = credentialFactory.Create(model.TokenEndpointAuthMethod, model.ClientId);
         var clientInfo = ToClientInfo(model, credentials, request.SectorIdentifier);
-        clientInfo.OfflineAccessAllowed = model.StatedOfflineAccessAllowed ??
-            (options?.CurrentValue.NewClientOptions ?? new NewClientOptions()).OfflineAccessAllowed;
+        var newClientOptions = options?.CurrentValue.NewClientOptions ?? new NewClientOptions();
+        clientInfo.OfflineAccessAllowed = model.StatedOfflineAccessAllowed ?? newClientOptions.OfflineAccessAllowed;
+        clientInfo.ClientAssertionAudiences = newClientOptions.ClientAssertionAudiences;
 
         await clientInfoManager.AddClientAsync(clientInfo);
 

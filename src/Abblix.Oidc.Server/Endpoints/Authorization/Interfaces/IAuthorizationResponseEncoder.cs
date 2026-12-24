@@ -29,5 +29,8 @@ public interface IAuthorizationResponseEncoder
 	/// delivered to the client's redirect URI.
 	/// </summary>
 	/// <param name="response">The processed authorization response to encode.</param>
+	/// <exception cref="Abblix.Oidc.Server.Features.Tokens.Formatters.ClientJwtRefusedException">The response JWT of a
+	/// success cannot be issued to the client; <see cref="ClientDeliveredResponse.ResponseMode"/> is by then the plain
+	/// mode an error is delivered in.</exception>
 	Task EncodeAsync(AuthorizationResponse response);
 }

@@ -15,6 +15,7 @@ using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 
 
 namespace Abblix.Oidc.Server.Endpoints.Token;
@@ -130,93 +131,135 @@ public class TokenRequestProcessor(
 			grantType != GrantTypes.ClientCredentials &&
 			grantType != GrantTypes.TokenExchange;
 
+		if (!mayIssueDerivedTokens)
+			return response;
+
 		var presentedRefreshToken =
 			request.AuthorizedGrant is RefreshTokenAuthorizedGrant { RefreshToken: var refreshToken }
 				? refreshToken
 				: null;
 
+		// Renewing spends the presented token, so that comes once every other token of the response is issued, and a
+		// request that failed to issue one is served when repeated
+		if (presentedRefreshToken is not null &&
+		    await AddIdentityTokenAsync(request, authContext, response) is { } refusedRenewal)
+		{
+			return refusedRenewal;
+		}
+
+		if (await AddRefreshTokenAsync(request, authContext, response, presentedRefreshToken) is { } notRenewed)
+			return notRenewed;
+
+		if (presentedRefreshToken is null &&
+		    await AddIdentityTokenAsync(request, authContext, response) is { } refusal)
+		{
+			return refusal;
+		}
+
+		return response;
+	}
+
+	/// <summary>
+	/// Adds the refresh token the granted scope or a rotating presented token calls for, or answers with the refusal of
+	/// a presented token that can no longer be renewed.
+	/// </summary>
+	private async Task<OidcError?> AddRefreshTokenAsync(
+		ValidTokenRequest request,
+		AuthorizationContext authContext,
+		TokenIssued response,
+		JsonWebToken? presentedRefreshToken)
+	{
+		var clientInfo = request.ClientInfo;
+
 		// A token that rotates (RFC 9700 sections 2.2.2 and 4.14.2) is renewed, and so spent, for any scope the request
 		// names. The successor keeps the scope of the presented token (RFC 6749 section 6).
 		var issuesRefreshToken =
-			mayIssueDerivedTokens &&
-			(authContext.Scope.HasFlag(Scopes.OfflineAccess) ||
-			 (presentedRefreshToken is not null && refreshTokenService.Rotates(presentedRefreshToken, clientInfo)));
+			authContext.Scope.HasFlag(Scopes.OfflineAccess) ||
+			(presentedRefreshToken is not null && refreshTokenService.Rotates(presentedRefreshToken, clientInfo));
 
-		// Renewing spends the presented token, so that comes once every other token of the response is issued, and a
-		// request that failed to issue one is served when repeated
-		if (presentedRefreshToken is not null)
-			await AddIdentityTokenAsync();
+		if (!issuesRefreshToken)
+			return null;
 
-		if (issuesRefreshToken)
+		var grantContext = request.AuthorizedGrant.Context;
+		var refreshContext = clientInfo.ClientType switch
 		{
-			var grantContext = request.AuthorizedGrant.Context;
-			var refreshContext = clientInfo.ClientType switch
+			// A confidential client's refresh token is bound by its authentication, so a refresh may use another key (RFC
+			// 9449 section 5) or another certificate, which RFC 8705 section 4 binds for a public client alone.
+			ClientType.Confidential => grantContext with
 			{
-				// A confidential client's refresh token is bound by its authentication, so a refresh may use another key (RFC
-				// 9449 section 5) or another certificate, which RFC 8705 section 4 binds for a public client alone.
-				ClientType.Confidential => grantContext with
-				{
-					ProofKeyThumbprint = null,
-					CertificateSha256Thumbprint = null,
-				},
+				ProofKeyThumbprint = null,
+				CertificateSha256Thumbprint = null,
+			},
 
-				// A public client's refresh token is bound as its access token is: to the live proof's key (RFC 9449
-				// section 5) and the certificate (RFC 8705 section 4), each null if absent.
-				ClientType.Public => grantContext with
-				{
-					ProofKeyThumbprint = authContext.ProofKeyThumbprint,
-					CertificateSha256Thumbprint = authContext.CertificateSha256Thumbprint,
-				},
-
-				_ => throw new ArgumentOutOfRangeException(
-					nameof(request), clientInfo.ClientType, "A client type without a refresh-token binding rule."),
-			};
-
-			response.RefreshToken = await refreshTokenService.CreateRefreshTokenAsync(
-				request.AuthorizedGrant.AuthSession,
-				refreshContext,
-				clientInfo,
-				presentedRefreshToken);
-
-			// A token that rotates is served once: a request that did not renew it hands over nothing it issued
-			if (response.RefreshToken is null &&
-			    presentedRefreshToken is not null &&
-			    refreshTokenService.Rotates(presentedRefreshToken, clientInfo))
+			// A public client's refresh token is bound as its access token is: to the live proof's key (RFC 9449
+			// section 5) and the certificate (RFC 8705 section 4), each null if absent.
+			ClientType.Public => grantContext with
 			{
-				return new OidcError(ErrorCodes.InvalidGrant, "The refresh token can no longer be renewed");
-			}
+				ProofKeyThumbprint = authContext.ProofKeyThumbprint,
+				CertificateSha256Thumbprint = authContext.CertificateSha256Thumbprint,
+			},
+
+			_ => throw new ArgumentOutOfRangeException(
+				nameof(request), clientInfo.ClientType, "A client type without a refresh-token binding rule."),
+		};
+
+		response.RefreshToken = await refreshTokenService.CreateRefreshTokenAsync(
+			request.AuthorizedGrant.AuthSession,
+			refreshContext,
+			clientInfo,
+			presentedRefreshToken);
+
+		// A token that rotates is served once: a request that did not renew it hands over nothing it issued
+		if (response.RefreshToken is null &&
+		    presentedRefreshToken is not null &&
+		    refreshTokenService.Rotates(presentedRefreshToken, clientInfo))
+		{
+			return new OidcError(ErrorCodes.InvalidGrant, "The refresh token can no longer be renewed");
 		}
 
-		if (presentedRefreshToken is null)
-			await AddIdentityTokenAsync();
+		return null;
+	}
 
-		return response;
+	/// <summary>
+	/// Adds the ID token the <c>openid</c> scope calls for, or answers with the refusal of a client it cannot be
+	/// encrypted to.
+	/// </summary>
+	private async Task<OidcError?> AddIdentityTokenAsync(
+		ValidTokenRequest request,
+		AuthorizationContext authContext,
+		TokenIssued response)
+	{
+		if (!authContext.Scope.HasFlag(Scopes.OpenId))
+			return null;
 
-		async Task AddIdentityTokenAsync()
+		// The bindings exist only when the caller says it IS the push path. The mode could be read
+		// off clientInfo instead, and is not, so that this method does not have to know CIBA's
+		// delivery rules to serve every other grant type - see PushDeliveryBindings.
+		//
+		// The refresh token is read from the RESPONSE because it was minted above. That order is
+		// load-bearing: assembling these bindings before the branch that mints it silently drops
+		// rt_hash from every push notification that carries one.
+		var pushBindings = request.PushDeliveryOf is { } authenticationRequestId
+			? new PushDeliveryBindings(authenticationRequestId, response.RefreshToken?.EncodedJwt)
+			: null;
+
+		try
 		{
-			if (!mayIssueDerivedTokens || !authContext.Scope.HasFlag(Scopes.OpenId))
-				return;
-
-			// The bindings exist only when the caller says it IS the push path. The mode could be read
-			// off clientInfo instead, and is not, so that this method does not have to know CIBA's
-			// delivery rules to serve every other grant type - see PushDeliveryBindings.
-			//
-			// The refresh token is read from the RESPONSE because it was minted above. That order is
-			// load-bearing: assembling these bindings before the branch that mints it silently drops
-			// rt_hash from every push notification that carries one.
-			var pushBindings = request.PushDeliveryOf is { } authenticationRequestId
-				? new PushDeliveryBindings(authenticationRequestId, response.RefreshToken?.EncodedJwt)
-				: null;
-
 			response.IdToken = await identityTokenService.CreateIdentityTokenAsync(
 				request.AuthorizedGrant.AuthSession,
 				authContext,
-				clientInfo,
+				request.ClientInfo,
 				false,
 				null,
-				accessToken.EncodedJwt,
+				response.AccessToken.EncodedJwt,
 				pushBindings);
 		}
+		catch (ClientJwtRefusedException refused)
+		{
+			return refused.Refusal;
+		}
+
+		return null;
 	}
 
 	/// <summary>

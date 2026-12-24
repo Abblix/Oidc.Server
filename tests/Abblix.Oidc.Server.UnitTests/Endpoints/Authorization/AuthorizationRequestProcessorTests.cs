@@ -29,6 +29,7 @@ using Abblix.Oidc.Server.Features.ImplicitFlow;
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
@@ -45,7 +46,7 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.Authorization;
 /// Unit tests for <see cref="AuthorizationRequestProcessor"/> verifying authorization
 /// request processing logic per OAuth 2.0 and OIDC specifications.
 /// </summary>
-public class AuthorizationRequestProcessorTests
+public partial class AuthorizationRequestProcessorTests
 {
     private readonly Mock<IAuthSessionService> _authSessionService;
     private readonly Mock<IUserConsentsProvider> _consentsProvider;
@@ -97,7 +98,7 @@ public class AuthorizationRequestProcessorTests
     private AuthorizationRequestProcessor ProcessorWith(IAuthorizationResponseBuilder[] responseBuilders)
         => new(
             _authSessionService.Object,
-            _consentsProvider.Object,
+            new PromptConsentDecorator(_consentsProvider.Object),
             _cutoffChecker.Object,
             new SubjectTypeConverter(),
             _timeProvider,
@@ -114,7 +115,9 @@ public class AuthorizationRequestProcessorTests
         TimeSpan? defaultMaxAge = null,
         string[]? defaultAcrValues = null,
         string? idTokenHintSubject = null,
-        string[]? requiredLevels = null)
+        string[]? requiredLevels = null,
+        ResourceDefinition[]? resources = null,
+        DateTimeOffset? promptedAt = null)
     {
         var authRequest = new AuthorizationRequest
         {
@@ -123,6 +126,9 @@ public class AuthorizationRequestProcessorTests
             RedirectUri = TestConstants.DefaultRedirectUri,
             Scope = scope ?? [Scopes.OpenId],
             Prompt = prompt,
+            Prompted = promptedAt is { } shownAt
+                ? new Dictionary<string, DateTimeOffset> { [prompt ?? Prompts.Login] = shownAt }
+                : null,
             MaxAge = maxAge,
             AcrValues = acrValues,
             AuthorizationDetails = authorizationDetails,
@@ -140,7 +146,7 @@ public class AuthorizationRequestProcessorTests
             ClientInfo = clientInfo,
             ResponseMode = ResponseModes.Query,
             Scope = scope?.Select(s => new ScopeDefinition(s)).ToArray() ?? [new ScopeDefinition(Scopes.OpenId)],
-            Resources = [],
+            Resources = resources ?? [],
             AuthorizationDetails = authorizationDetails,
             IdTokenHintSubject = idTokenHintSubject,
             RequiredAuthContextClassRefs = requiredLevels,
@@ -509,7 +515,8 @@ public class AuthorizationRequestProcessorTests
 
         // Assert
         var loginRequired = Assert.IsType<LoginRequired>(result);
-        Assert.Same(request.Model, loginRequired.Model);
+        Assert.Equal(request.Model with { Prompted = loginRequired.Model.Prompted }, loginRequired.Model);
+        Assert.Equal(_timeProvider.GetUtcNow(), loginRequired.Model.Prompted![Prompts.Login]);
     }
 
     /// <summary>
@@ -904,6 +911,32 @@ public class AuthorizationRequestProcessorTests
         Assert.Null(success.Code);
         Assert.Null(success.AccessToken);
         Assert.Same(expectedIdToken, success.IdToken);
+    }
+
+    /// <summary>
+    /// RFC 6749 section 4.2.2.1: a client that cannot be issued the ID token it asks for is answered at its redirect
+    /// URI, in the mode it asked for.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_AnIdTokenTheClientCannotBeIssued_IsUnauthorizedClient()
+    {
+        var request = CreateRequest(responseType: [ResponseTypes.IdToken]);
+        var session = CreateAuthSession();
+        _authSessionService.Setup(s => s.GetAvailableAuthSessions()).Returns(new[] { session }.ToAsyncEnumerable());
+        _authSessionService.Setup(s => s.SignInAsync(session)).Returns(Task.CompletedTask);
+        _consentsProvider.Setup(p => p.GetUserConsentsAsync(request, session)).ReturnsAsync(CreateConsents());
+        _identityTokenService
+            .Setup(s => s.CreateIdentityTokenAsync(
+                session, It.IsAny<AuthorizationContext>(), request.ClientInfo, true, null, null))
+            .ThrowsAsync(new ClientJwtRefusedException(
+                new ClientJwtRefusal(ClientJwtRefusalCause.NoClientEncryptionKey, "no key to encrypt to")));
+
+        var error = Assert.IsType<AuthorizationError>(await _processor.ProcessAsync(request));
+
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
+        Assert.Equal("no key to encrypt to", error.ErrorDescription);
+        Assert.Equal(request.ResponseMode, error.ResponseMode);
+        Assert.Equal(TestConstants.DefaultRedirectUri, error.RedirectUri);
     }
 
     /// <summary>

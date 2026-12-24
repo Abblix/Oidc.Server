@@ -62,7 +62,9 @@ public class AuthorizationResponseFormatter(
         {
             case AccountSelectionRequired:
                 return await RedirectAsync(
-                    options.Value.AccountSelectionUri.NotNull(nameof(OidcOptions.AccountSelectionUri)), response.Model);
+                    options.Value.AccountSelectionUri
+                        ?? options.Value.LoginUri.NotNull(nameof(OidcOptions.LoginUri)),
+                    response.Model);
 
             case ConsentRequired:
                 return await RedirectAsync(

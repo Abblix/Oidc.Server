@@ -14,6 +14,7 @@ using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
@@ -206,7 +207,12 @@ public partial class PushModeCompletionHandler(
             },
             async error =>
             {
-                LogTokenGenerationFailed(authenticationRequestId, error.Error);
+                // A JWT the formatter refused is logged there at the level of its cause, so this record only adds the
+                // request it was for; any other failure to issue keeps the error it was logged as before
+                LogTokenGenerationFailed(
+                    error is ClientJwtRefusal ? LogLevel.Information : LogLevel.Error,
+                    authenticationRequestId,
+                    error.Error);
                 await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
                 return null;
             });

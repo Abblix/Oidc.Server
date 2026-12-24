@@ -6,9 +6,12 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Net;
 using System.Text.Json;
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Configuration;
+using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -75,6 +78,62 @@ public sealed class DiscoveryMetadataTests(TestFactory factory) : IClassFixture<
 
         Assert.Equal(MtlsBaseUri.GetLeftPart(UriPartial.Authority), aliasedToken.GetLeftPart(UriPartial.Authority));
         Assert.Equal(token.AbsolutePath, aliasedToken.AbsolutePath);
+    }
+
+    /// <summary>
+    /// A client the host lets name the token endpoint may name the alias exactly as the document writes it, since a
+    /// client doing mutual TLS uses it "in preference to the endpoint URL of the same name at the top level of
+    /// metadata" (RFC 8705 section 5).
+    /// </summary>
+    [Fact]
+    public async Task The_token_alias_is_an_assertion_audience_as_the_document_writes_it()
+    {
+        const string clientId = "mtls-alias-audience";
+        var key = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
+        await using var host = HostWith(options =>
+        {
+            options.Discovery.MtlsBaseUri = MtlsBaseUri;
+            options.Clients =
+            [
+                ..options.Clients,
+                new ClientInfo(clientId)
+                {
+                    TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
+                    Jwks = new JsonWebKeySet([key.Sanitize(includePrivateKeys: false)]),
+                    AllowedGrantTypes = [GrantTypes.ClientCredentials],
+                    ClientAssertionAudiences = ClientAssertionAudiences.Issuer | ClientAssertionAudiences.TokenEndpoint,
+                },
+            ];
+        });
+        var client = CreateClientFor(host);
+        var discovery = await client.FetchDiscoveryAsync();
+        var aliases = discovery[ConfigurationResponse.Parameters.MtlsEndpointAliases]!.AsObject();
+        var now = TimeProvider.System.GetUtcNow();
+        var assertion = new JsonWebToken
+        {
+            Header = { Algorithm = SigningAlgorithms.RS256 },
+            Payload =
+            {
+                Issuer = clientId,
+                Subject = clientId,
+                JwtId = Guid.NewGuid().ToString("N"),
+                IssuedAt = now,
+                ExpiresAt = now.AddMinutes(1),
+                Audiences = [aliases[ConfigurationResponse.Parameters.TokenEndpoint]!.GetValue<string>()],
+            },
+        };
+
+        var response = await client.PostFormAsync(
+            OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.TokenEndpoint),
+            new Dictionary<string, string>
+            {
+                [TokenRequest.Parameters.GrantType] = GrantTypes.ClientCredentials,
+                [ClientRequest.Parameters.ClientAssertionType] = ClientAssertionTypes.JwtBearer,
+                [ClientRequest.Parameters.ClientAssertion] =
+                    await host.Services.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(assertion, key),
+            });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     /// <summary>

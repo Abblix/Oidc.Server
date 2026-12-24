@@ -26,7 +26,7 @@ namespace Abblix.Oidc.Server.Features.ClientAuthentication;
 /// <param name="logger">Logger for recording the authentication process and any issues encountered.</param>
 /// <param name="replayCache">Replay cache that records assertion jti values and atomically rejects reuse.</param>
 /// <param name="serviceProvider">Service provider used to resolve scoped dependencies.</param>
-/// <param name="issuerProvider">Supplies the issuer identifier a profile-governed assertion must name.</param>
+/// <param name="issuerProvider">Supplies the issuer identifier an assertion may name as its audience.</param>
 /// <param name="options">Supplies the server-wide default security profile.</param>
 /// <param name="timeProvider">Judges the assertion's timestamps against the client's own profile.</param>
 public class PrivateKeyJwtAuthenticator(
@@ -36,7 +36,7 @@ public class PrivateKeyJwtAuthenticator(
     IIssuerProvider issuerProvider,
     IOptions<OidcOptions> options,
     TimeProvider timeProvider)
-    : JwtAssertionAuthenticatorBase(logger, replayCache, issuerProvider, options, timeProvider)
+    : JwtAssertionAuthenticatorBase(logger, replayCache, issuerProvider, options, timeProvider, serviceProvider)
 {
     /// <summary>
     /// Indicates the client authentication method supported by this authenticator.
@@ -58,14 +58,23 @@ public class PrivateKeyJwtAuthenticator(
     /// </returns>
     protected override async Task<Result<ValidJsonWebToken, JwtValidationError>> ValidateJwtAsync(string jwt)
     {
-        using var scope = serviceProvider.CreateScope();
+        using var scope = Services.NotNull(nameof(Services)).CreateScope();
         var tokenValidator = scope.ServiceProvider.GetRequiredService<IClientJwtValidator>();
 
         // Stated rather than left to the default, because the requirement is this grant's and not
         // the validator's: RFC 7521 Section 5.2 requires the assertion to carry an "Expires At
         // entity that limits the time window during which the assertion can be used", which
         // RFC 7523 Section 3 item 4 spells as a MUST on exp.
-        return await tokenValidator.ValidateAsync(
-            jwt, ValidationOptions.Default | ValidationOptions.RequireExpirationTime);
+        const ValidationOptions required = ValidationOptions.Default | ValidationOptions.RequireExpirationTime;
+        var result = await tokenValidator.ValidateAsync(jwt, required);
+        if (!result.TryGetFailure(out var error) || error.Error != JwtError.InvalidToken)
+            return result;
+
+        // The validator knows no audiences set for a client: what it refuses is judged again apart from the audience,
+        // which the base class then holds to that set
+        var apartFromAudience = await tokenValidator.ValidateAsync(jwt, required & ~ValidationOptions.ValidateAudience);
+        return apartFromAudience.TryGetSuccess(out var valid) && valid.Client.ClientAssertionAudiences is not null
+            ? apartFromAudience
+            : result;
     }
 }

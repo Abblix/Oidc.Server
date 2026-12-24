@@ -8,6 +8,9 @@
 
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Abblix.Oidc.Server.Features.LogoutNotification;
 
@@ -19,10 +22,14 @@ namespace Abblix.Oidc.Server.Features.LogoutNotification;
 /// the details of the logout event.</param>
 /// <param name="logoutTokenSender">The service responsible for sending the logout tokens to the client
 /// applications via back-channel communication.</param>
-public class BackChannelLogoutNotifier(
+/// <param name="logger">Records a notification not sent because no logout token can be issued to the client.</param>
+public partial class BackChannelLogoutNotifier(
     ILogoutTokenService logoutTokenService,
-    ILogoutTokenSender logoutTokenSender) : ILogoutNotifier
+    ILogoutTokenSender logoutTokenSender,
+    ILogger<BackChannelLogoutNotifier>? logger = null) : ILogoutNotifier
 {
+    private readonly ILogger _logger = logger ?? NullLogger<BackChannelLogoutNotifier>.Instance;
+
     /// <summary>
     /// Asynchronously notifies a client of a logout event by creating a logout token and sending it to the client's
     /// back-channel logout endpoint. This ensures that the client application is informed about the logout event
@@ -41,7 +48,17 @@ public class BackChannelLogoutNotifier(
             return;
 
         // Create the logout token specific to the logout event and client
-        var logoutToken = await logoutTokenService.CreateLogoutTokenAsync(clientInfo, logoutContext);
+        EncodedJsonWebToken logoutToken;
+        try
+        {
+            logoutToken = await logoutTokenService.CreateLogoutTokenAsync(clientInfo, logoutContext);
+        }
+        catch (ClientJwtRefusedException refused)
+        {
+            // Not sent in the clear in its place, and the logout of the other clients does not fail
+            LogLogoutTokenNotIssued(clientInfo.ClientId, refused.Refusal.ErrorDescription);
+            return;
+        }
 
         // Send the logout token to the client's back-channel logout endpoint
         await logoutTokenSender.SendBackChannelLogoutAsync(clientInfo, logoutToken);

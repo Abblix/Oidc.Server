@@ -10,6 +10,7 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Exceptions;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 
@@ -67,8 +68,21 @@ public class AuthorizationHandler(
         if (await AuthenticationOwedAsync(response) is { } login)
             return login;
 
-        await responseEncoder.EncodeAsync(response);
-        return response;
+        try
+        {
+            await responseEncoder.EncodeAsync(response);
+            return response;
+        }
+        catch (ClientJwtRefusedException refused) when (response is SuccessfullyAuthenticated success)
+        {
+            // The error response of RFC 6749 section 4.1.2.1, in the plain mode the JARM mode delivers through
+            return new AuthorizationError(
+                success.Model,
+                ErrorCodes.UnauthorizedClient,
+                refused.Refusal.ErrorDescription,
+                success.ResponseMode,
+                success.Model.RedirectUri) { Issuer = success.Issuer };
+        }
     }
 
     /// <summary>
