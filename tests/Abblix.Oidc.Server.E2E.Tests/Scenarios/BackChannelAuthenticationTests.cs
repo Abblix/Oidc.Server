@@ -292,6 +292,37 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         Assert.False(delivered.Payload.ContainsKey(BackChannelPushNotificationRequest.Parameters.AccessToken));
     }
 
+    // JSON allows a member to be repeated, and nothing on the way to the token may fail on it
+    [Theory]
+    [InlineData(BackchannelTokenDeliveryModes.Poll)]
+    [InlineData(BackchannelTokenDeliveryModes.Ping)]
+    [InlineData(BackchannelTokenDeliveryModes.Push)]
+    public async Task A_granted_entry_repeating_a_nested_member_is_issued_as_the_client_sent_it(string deliveryMode)
+    {
+        var deliveries = new NotificationRecorder();
+        await using var host = CreateCibaHost(deliveries);
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var ciba = await RegisterCibaClientWithDetailsAsync(client, discovery, deliveryMode);
+
+        var authRequestId = await InitiateAsync(
+            client,
+            discovery,
+            ciba,
+            DetailRepeatingANestedMember,
+            deliveryMode == BackchannelTokenDeliveryModes.Poll ? null : NotificationToken);
+        await CompleteAsync(host, authRequestId, DetailRepeatingANestedMember);
+
+        var issued = deliveryMode == BackchannelTokenDeliveryModes.Push
+            ? Assert.Single(deliveries.Received).Payload
+            : await ReadJsonAsync(await RedeemAsync(client, discovery, ciba, authRequestId));
+
+        Assert.Null(issued[ErrorResponse.Parameters.Error]);
+        Assert.Equal(
+            DetailRepeatingANestedMember,
+            ReadAuthorizationDetails(issued[TokenResponse.Parameters.AccessToken]!.GetValue<string>()).ToJsonString());
+    }
+
     private const string LoginHint = ReachableUserDeviceHandler.Subject;
 
     // Absolute https because dynamic registration requires it; the recorder stands in, so it never resolves.
@@ -316,6 +347,9 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     // RequestedDetails with the amount raised, which the payment validator refuses as wider
     private const string DetailWithAHigherAmount =
         """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"900.00"}}]""";
+
+    private const string DetailRepeatingANestedMember =
+        """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"},"remittance":{"reference":"A","reference":"B"}}]""";
 
     private sealed record CibaClient(string ClientId, string ClientSecret);
 
@@ -418,20 +452,28 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     private static async Task<JsonObject> ReadJsonAsync(HttpResponseMessage response) =>
         JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
 
-    private static async Task<CibaClient> RegisterPushCibaClientAsync(
-        HttpClient client, DiscoveryDocument discovery)
+    private static Task<CibaClient> RegisterPushCibaClientAsync(HttpClient client, DiscoveryDocument discovery)
+        => RegisterCibaClientWithDetailsAsync(client, discovery, BackchannelTokenDeliveryModes.Push);
+
+    // A poll client is never notified, so it names no notification endpoint.
+    private static async Task<CibaClient> RegisterCibaClientWithDetailsAsync(
+        HttpClient client, DiscoveryDocument discovery, string deliveryMode)
     {
-        var registered = await RegisterClientAsync(client, discovery, new JsonObject
+        var metadata = new JsonObject
         {
-            [RegistrationMembers.ClientName] = $"ciba-push-{Guid.NewGuid():N}",
+            [RegistrationMembers.ClientName] = $"ciba-{deliveryMode}-{Guid.NewGuid():N}",
             [RegistrationMembers.ResponseTypes] = new JsonArray(),
             [RegistrationMembers.GrantTypes] = new JsonArray(GrantTypes.Ciba),
             [RegistrationMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost,
-            [RegistrationMembers.BackChannelTokenDeliveryMode] = BackchannelTokenDeliveryModes.Push,
-            [RegistrationMembers.BackChannelClientNotificationEndpoint] = NotificationEndpoint.AbsoluteUri,
+            [RegistrationMembers.BackChannelTokenDeliveryMode] = deliveryMode,
             [RegistrationMembers.AuthorizationDetailsTypes] =
                 new JsonArray(TestConstants.PaymentInitiationType),
-        });
+        };
+
+        if (deliveryMode != BackchannelTokenDeliveryModes.Poll)
+            metadata[RegistrationMembers.BackChannelClientNotificationEndpoint] = NotificationEndpoint.AbsoluteUri;
+
+        var registered = await RegisterClientAsync(client, discovery, metadata);
 
         return new CibaClient(
             registered[RegistrationResponse.ClientId]!.GetValue<string>(),

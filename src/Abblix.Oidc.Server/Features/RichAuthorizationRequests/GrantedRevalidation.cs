@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
@@ -92,10 +93,11 @@ internal static class GrantedRevalidation
             return Refusal(error.ErrorDescription);
 
         // A validator that changes the grant refuses it: edits in place and returned entries are both compared, by
-        // structure. .NET 8 compares numbers as text, so a rewritten 1.0 is refused there only (fail-closed).
+        // structure. JsonNode.DeepEquals would throw on a member repeated inside a nested object.
         var revalidated = result.GetSuccess();
-        var changed = !JsonNode.DeepEquals(probe, asStored) ||
-                      !JsonNode.DeepEquals(revalidated, asStored);
+        var stored = JsonSerializer.SerializeToElement(asStored);
+        var changed = !JsonElement.DeepEquals(JsonSerializer.SerializeToElement(probe), stored) ||
+                      !JsonElement.DeepEquals(JsonSerializer.SerializeToElement(revalidated), stored);
 
         return changed
             ? Refusal(
@@ -117,9 +119,9 @@ internal static class GrantedRevalidation
     ///
     /// It is also the only available code that is TRUE on the flows that answer a waiting client - CIBA
     /// Core section 11 defines <c>access_denied</c> as "The end-user denied the authorization request", and here
-    /// the end user approved while the deployment refused. The push mode answers nobody and discards this
-    /// code, which is why keeping poll and ping on the redemption path matters: they are the ones that can
-    /// still be told the truth.
+    /// the end user approved while the deployment refused. The push mode sends its client
+    /// <c>access_denied</c> in place of this code, which is why keeping poll and ping on the redemption path
+    /// matters: they are the ones that can still be told the truth.
     /// </remarks>
     private static GrantRefusal Refusal(string? reason)
         => new(

@@ -144,6 +144,22 @@ public class GrantedRevalidationTests
             TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task AnEntryRepeatingANestedMember_IsComparedLikeAnyOther()
+    {
+        const string wire =
+            """[{"type":"payment_initiation","instructedAmount":{"amount":"123.50"},"extra":{"key":1,"key":2}}]""";
+        var requested = JsonNode.Parse(wire)!.AsArray();
+
+        Assert.Null(await PolicyWith<PassThroughValidator>().RefuseAsync(
+            SingleIssuer.Tenant, GrantWith(wire), requested, new ClientInfo(ClientId), TestContext.Current.CancellationToken));
+
+        Assert.NotNull(await PolicyWith<CappingValidator>().RefuseAsync(
+            SingleIssuer.Tenant, GrantWith(wire), requested, new ClientInfo(ClientId), TestContext.Current.CancellationToken));
+        Assert.NotNull(await PolicyWith<CollapsingValidator>().RefuseAsync(
+            SingleIssuer.Tenant, GrantWith(wire), requested, new ClientInfo(ClientId), TestContext.Current.CancellationToken));
+    }
+
     private static IAuthorizationDetailsPolicy PolicyWith<TValidator>()
         where TValidator : class, IAuthorizationDetailValidator
     {
@@ -237,6 +253,29 @@ public class GrantedRevalidationTests
             capped["instructedAmount"]!["amount"] = "100.00";
 
             return Task.FromResult<Result<AuthorizationDetail, OidcError>>(new AuthorizationDetail(capped));
+        }
+
+        public Task<Result<AuthorizationDetail, OidcError>> ValidateGrantedAsync(
+            TenantDefinition tenant,
+            AuthorizationDetail detail,
+            IReadOnlyList<AuthorizationDetail> requested,
+            ClientInfo client,
+            CancellationToken token)
+            => ValidateAsync(tenant, detail, client, token);
+    }
+
+    private sealed class CollapsingValidator : IAuthorizationDetailValidator
+    {
+        public string Type => PaymentType;
+
+        public Task<Result<AuthorizationDetail, OidcError>> ValidateAsync(
+            TenantDefinition tenant,
+            AuthorizationDetail detail, ClientInfo client, CancellationToken token)
+        {
+            var collapsed = (JsonObject)detail.Json.DeepClone();
+            collapsed["extra"] = new JsonObject { ["key"] = 2 };
+
+            return Task.FromResult<Result<AuthorizationDetail, OidcError>>(new AuthorizationDetail(collapsed));
         }
 
         public Task<Result<AuthorizationDetail, OidcError>> ValidateGrantedAsync(

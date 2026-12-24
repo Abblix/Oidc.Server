@@ -7,7 +7,6 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Abblix.SecurityEvents.Subjects;
 
 namespace Abblix.SharedSignals.Transmitter;
@@ -77,9 +76,7 @@ public static class SubjectMatcher
         foreach (var (name, firstValue) in first)
         {
             if (second.TryGetValue(name, out var secondValue)
-                && !JsonNode.DeepEquals(
-                    JsonSerializer.SerializeToNode(firstValue),
-                    JsonSerializer.SerializeToNode(secondValue)))
+                && !JsonElement.DeepEquals(firstValue, secondValue))
             {
                 return false;
             }
@@ -97,7 +94,7 @@ public static class SubjectMatcher
     /// undoes exactly what was added, where the wildcard matching would over-reach.
     /// </summary>
     public static bool Identical(SubjectIdentifier first, SubjectIdentifier second)
-        => JsonNode.DeepEquals(
-            JsonSerializer.SerializeToNode<SubjectIdentifier>(first),
-            JsonSerializer.SerializeToNode<SubjectIdentifier>(second));
+        => JsonElement.DeepEquals(
+            JsonSerializer.SerializeToElement<SubjectIdentifier>(first),
+            JsonSerializer.SerializeToElement<SubjectIdentifier>(second));
 }
