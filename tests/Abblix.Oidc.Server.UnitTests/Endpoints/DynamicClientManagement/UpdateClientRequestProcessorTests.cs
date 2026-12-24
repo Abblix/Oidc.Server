@@ -23,7 +23,7 @@ namespace Abblix.Oidc.Server.UnitTests.Endpoints.DynamicClientManagement;
 /// <summary>
 /// Verifies RFC 7592 client-update behavior: the update (a full replacement) re-persists the
 /// per-client scope set, and it rotates the registration access token's jti so previously issued
-/// tokens are invalidated (RFC 7592 §5).
+/// tokens are invalidated (RFC 7592 section 5).
 /// </summary>
 public class UpdateClientRequestProcessorTests
 {
@@ -51,6 +51,67 @@ public class UpdateClientRequestProcessorTests
             clientInfoManager.Object, tokenService.Object, tokenStore.Object, idGenerator.Object, TimeProvider.System);
 
         return (processor, clientInfoManager, tokenService, tokenStore, idGenerator);
+    }
+
+    /// <summary>
+    /// RFC 7592 section 2.2 replaces the client metadata; what the host set and no metadata carries, the security
+    /// profile among it, stays with the client.
+    /// </summary>
+    [Fact]
+    public async Task AnUpdate_KeepsWhatTheHostSetOnTheClient()
+    {
+        ClientInfo? saved = null;
+        var (processor, _, _, _, idGenerator) = CreateProcessor(c => saved = c);
+        idGenerator.Setup(g => g.GenerateTokenId()).Returns("new-jti");
+        var hostSet = new ClientInfo("client-1")
+        {
+            SecurityProfile = ClientSecurityProfile.Fapi2,
+            PlainPkceAllowed = true,
+            AuthorizationCodeExpiresIn = TimeSpan.FromSeconds(17),
+            AccessTokenExpiresIn = TimeSpan.FromSeconds(19),
+            RefreshToken = new() { AbsoluteExpiresIn = TimeSpan.FromHours(2), SlidingExpiresIn = null },
+            IdentityTokenExpiresIn = TimeSpan.FromSeconds(23),
+            AllowedResponseModes = [ResponseModes.FormPost],
+            LogoutTokenSignedResponseAlgorithm = SigningAlgorithms.PS256,
+            ForceUserClaimsInIdentityToken = true,
+            ForceAuthorizationDetailsInIdentityToken = true,
+            ResourceLocations = [new Uri("https://payments.example.com/")],
+            AllowCrossClientSubjectTokenExchange = true,
+            AllowCrossClientIntrospection = true,
+            ParseLoginHintTokenAsJwt = false,
+            ExpiresAfter = TimeSpan.FromDays(3),
+            BackChannelLogout = new(new Uri("https://client.example.com/logout"))
+            {
+                LogoutTokenExpiresIn = TimeSpan.FromSeconds(29),
+            },
+        };
+        var model = new ClientRegistrationRequest
+        {
+            RedirectUris = [new Uri("https://client.example.com/cb")],
+            BackChannelLogoutUri = new Uri("https://client.example.com/logout"),
+        };
+        var request = new ValidUpdateClientRequest(new UpdateClientRequest(new ClientRequest(), model), hostSet, model);
+
+        await processor.ProcessAsync(request);
+
+        Assert.NotNull(saved);
+        Assert.Equal(hostSet.SecurityProfile, saved.SecurityProfile);
+        Assert.Equal(hostSet.PlainPkceAllowed, saved.PlainPkceAllowed);
+        Assert.Equal(hostSet.AuthorizationCodeExpiresIn, saved.AuthorizationCodeExpiresIn);
+        Assert.Equal(hostSet.AccessTokenExpiresIn, saved.AccessTokenExpiresIn);
+        Assert.Equal(hostSet.RefreshToken, saved.RefreshToken);
+        Assert.Equal(hostSet.IdentityTokenExpiresIn, saved.IdentityTokenExpiresIn);
+        Assert.Equal(hostSet.AllowedResponseModes, saved.AllowedResponseModes);
+        Assert.Equal(hostSet.LogoutTokenSignedResponseAlgorithm, saved.LogoutTokenSignedResponseAlgorithm);
+        Assert.Equal(hostSet.ForceUserClaimsInIdentityToken, saved.ForceUserClaimsInIdentityToken);
+        Assert.Equal(
+            hostSet.ForceAuthorizationDetailsInIdentityToken, saved.ForceAuthorizationDetailsInIdentityToken);
+        Assert.Equal(hostSet.ResourceLocations, saved.ResourceLocations);
+        Assert.Equal(hostSet.AllowCrossClientSubjectTokenExchange, saved.AllowCrossClientSubjectTokenExchange);
+        Assert.Equal(hostSet.AllowCrossClientIntrospection, saved.AllowCrossClientIntrospection);
+        Assert.Equal(hostSet.ParseLoginHintTokenAsJwt, saved.ParseLoginHintTokenAsJwt);
+        Assert.Equal(hostSet.ExpiresAfter, saved.ExpiresAfter);
+        Assert.Equal(hostSet.BackChannelLogout.LogoutTokenExpiresIn, saved.BackChannelLogout?.LogoutTokenExpiresIn);
     }
 
     [Fact]
@@ -82,7 +143,7 @@ public class UpdateClientRequestProcessorTests
     /// #27 regression: the update (a full replacement) must map the signed/encrypted response algorithms
     /// the register path maps, otherwise a resubmitted metadata set is silently reset to ClientInfo defaults
     /// (id_token → RS256, userinfo/introspection → none). A client registered with a non-default signing
-    /// algorithm would have its subsequent ID tokens fail signature validation after any update (RFC 7592 §2.2).
+    /// algorithm would have its subsequent ID tokens fail signature validation after any update (RFC 7592 section 2.2).
     /// </summary>
     [Fact]
     public async Task Update_PreservesSignedAndIntrospectionResponseAlgorithms()
@@ -120,7 +181,7 @@ public class UpdateClientRequestProcessorTests
     /// <summary>
     /// Verifies the update rotates the registration access token jti: a freshly generated id is
     /// recorded in the binding store and embedded in the issued token. Because the validator binds
-    /// the token to the stored jti, this invalidates every token issued before the update (RFC 7592 §5).
+    /// the token to the stored jti, this invalidates every token issued before the update (RFC 7592 section 5).
     /// </summary>
     [Fact]
     public async Task Update_RotatesRegistrationAccessTokenId()
@@ -148,7 +209,7 @@ public class UpdateClientRequestProcessorTests
     }
 
     /// <summary>
-    /// Verifies the update response carries grant_types, response_types and scope per RFC 7592 §3:
+    /// Verifies the update response carries grant_types, response_types and scope per RFC 7592 section 3:
     /// the response must contain the full registered metadata (including DTO defaults), otherwise
     /// the client cannot confirm the result of the full-replacement update.
     /// </summary>

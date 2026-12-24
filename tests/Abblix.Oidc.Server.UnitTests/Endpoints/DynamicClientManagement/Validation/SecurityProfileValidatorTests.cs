@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Microsoft.Extensions.Options;
@@ -101,5 +102,39 @@ public class SecurityProfileValidatorTests
 
         Assert.NotNull(result);
         Assert.Equal(ErrorCodes.InvalidClientMetadata, result.Error);
+    }
+
+    /// <summary>
+    /// An update is judged under the stored client's own profile on top of the server's; a client with none of its own
+    /// is judged by the server's alone.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientSecurityProfile.Fapi2, ErrorCodes.InvalidClientMetadata)]
+    [InlineData(null, null)]
+    public async Task AnUpdate_IsJudgedUnderTheStoredClientsOwnProfile(
+        ClientSecurityProfile? ownProfile,
+        string? expectedError)
+    {
+        var context = CreateContext([[ResponseTypes.IdToken]]) with
+        {
+            Operation = DynamicClientOperation.Update,
+            StoredClient = new ClientInfo(TestConstants.DefaultClientId) { SecurityProfile = ownProfile },
+        };
+
+        var result = await CreateValidator().ValidateAsync(context);
+
+        Assert.Equal(expectedError, result?.Error);
+    }
+
+    /// <summary>
+    /// An update reaching this step without the stored client it replaces comes from a pipeline missing the step that
+    /// finds it, and fails loudly rather than being judged under the server's profile alone.
+    /// </summary>
+    [Fact]
+    public async Task AnUpdateWithoutItsStoredClient_Throws()
+    {
+        var context = CreateContext([[ResponseTypes.Code]]) with { Operation = DynamicClientOperation.Update };
+
+        await Assert.ThrowsAsync<System.InvalidOperationException>(() => CreateValidator().ValidateAsync(context));
     }
 }

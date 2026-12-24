@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.TestHost;
 using System.Reflection;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Model;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -736,6 +737,134 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await ReadJsonAsync(response);
         Assert.Equal(registration.ClientId, body[ResponseMembers.ClientId]!.GetValue<string>());
+    }
+
+    /// <summary>
+    /// Holds the stored client to <paramref name="profile"/>, as a host does in its own client store.
+    /// </summary>
+    private async Task HoldToProfileAsync(
+        string clientId, ClientSecurityProfile? profile, IServiceProvider? services = null)
+    {
+        services ??= Factory.Services;
+        var stored = await services.GetRequiredService<IClientInfoProvider>().TryFindClientAsync(clientId);
+        Assert.NotNull(stored);
+        await services.GetRequiredService<IClientInfoManager>()
+            .UpdateClientAsync(stored with { SecurityProfile = profile });
+    }
+
+    /// <summary>
+    /// An update is judged under the profile the host holds the client to, and leaves that profile in place: FAPI 2.0
+    /// refuses the client secret in a header, no profile admits it.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientSecurityProfile.Fapi2, HttpStatusCode.BadRequest)]
+    [InlineData(null, HttpStatusCode.OK)]
+    [InlineData(ClientSecurityProfile.None, HttpStatusCode.OK)]
+    public async Task An_update_is_judged_under_the_profile_the_host_holds_the_client_to(
+        ClientSecurityProfile? hostHeldProfile,
+        HttpStatusCode expected)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var registration = await RegisterAsync(client, discovery, "held-by-the-host");
+        await HoldToProfileAsync(registration.ClientId, hostHeldProfile);
+
+        var updated = NewClientMetadata("held-by-the-host");
+        updated[RequestMembers.ClientId] = registration.ClientId;
+        updated[RequestMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretBasic;
+        var update = Request(HttpMethod.Put, registration.ConfigurationUri, registration.AccessToken);
+        update.Content = JsonContent.Create(updated);
+        var response = await client.SendAsync(update, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.BadRequest)
+        {
+            Assert.Equal(
+                ErrorCodes.InvalidClientMetadata,
+                (await ReadJsonAsync(response))[ErrorMember]!.GetValue<string>());
+        }
+
+        var stored = await Factory.Services.GetRequiredService<IClientInfoProvider>()
+            .TryFindClientAsync(registration.ClientId);
+        Assert.Equal(hostHeldProfile, stored?.SecurityProfile);
+    }
+
+    /// <summary>
+    /// A host running a step of its own in place of <see cref="ClientIdValidator"/> has its updates judged and
+    /// completed as with the built-in one.
+    /// </summary>
+    [Theory]
+    [InlineData(ClientSecurityProfile.Fapi2, HttpStatusCode.BadRequest)]
+    [InlineData(null, HttpStatusCode.OK)]
+    public async Task An_update_is_judged_under_the_clients_profile_with_the_hosts_own_client_id_step(
+        ClientSecurityProfile? hostHeldProfile,
+        HttpStatusCode expected)
+    {
+        await using var host = Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.Decompose<IClientRegistrationContextValidator>()
+                    .Replace<ClientIdValidator>(
+                        ServiceDescriptor.Singleton<IClientRegistrationContextValidator>(new CapturingValidator()))));
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
+        var discovery = await FetchDiscoveryAsync(client);
+        var registration = await RegisterAsync(client, discovery, "own-client-id-step");
+        await HoldToProfileAsync(registration.ClientId, hostHeldProfile, host.Services);
+
+        var updated = NewClientMetadata("own-client-id-step");
+        updated[RequestMembers.ClientId] = registration.ClientId;
+        updated[RequestMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretBasic;
+        var update = Request(HttpMethod.Put, registration.ConfigurationUri, registration.AccessToken);
+        update.Content = JsonContent.Create(updated);
+        var response = await client.SendAsync(update, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.StatusCode);
+        var stored = await host.Services.GetRequiredService<IClientInfoProvider>()
+            .TryFindClientAsync(registration.ClientId);
+        Assert.Equal(hostHeldProfile, stored?.SecurityProfile);
+    }
+
+    /// <summary>
+    /// A client the host holds to FAPI 2.0 at a server held to none updating to metadata that profile admits is
+    /// accepted, and the stored client is still held to the profile.
+    /// </summary>
+    [Fact]
+    public async Task A_conforming_update_keeps_the_profile_the_host_holds_the_client_to()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var metadata = new JsonObject
+        {
+            [RequestMembers.ClientName] = "held-to-fapi",
+            [RequestMembers.RedirectUris] = new JsonArray("https://client.example.com/callback"),
+            [RequestMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode),
+            [RequestMembers.ResponseTypes] = new JsonArray(ResponseTypes.Code),
+            [RequestMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.PrivateKeyJwt,
+            [RequestMembers.JwksUri] = "https://client.example.com/jwks",
+        };
+        var registered = await RegisterClientAsync(client, discovery, metadata);
+        var clientId = registered[ResponseMembers.ClientId]!.GetValue<string>();
+        await HoldToProfileAsync(clientId, ClientSecurityProfile.Fapi2);
+
+        var updated = metadata.DeepClone().AsObject();
+        updated[RequestMembers.ClientId] = clientId;
+        updated[RequestMembers.ClientName] = "held-to-fapi-renamed";
+        var update = Request(
+            HttpMethod.Put,
+            new Uri(registered[ResponseMembers.RegistrationClientUri]!.GetValue<string>(), UriKind.RelativeOrAbsolute),
+            registered[ResponseMembers.RegistrationAccessToken]!.GetValue<string>());
+        update.Content = JsonContent.Create(updated);
+        var response = await client.SendAsync(update, TestContext.Current.CancellationToken);
+
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var after = await Factory.Services.GetRequiredService<IClientInfoProvider>().TryFindClientAsync(clientId);
+        Assert.Equal("held-to-fapi-renamed", after?.ClientName);
+        Assert.Equal(ClientSecurityProfile.Fapi2, after?.SecurityProfile);
     }
 
     [Fact]

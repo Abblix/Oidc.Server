@@ -8,6 +8,7 @@
 
 
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -30,6 +31,7 @@ using Microsoft.Extensions.Options;
 using Xunit;
 using CibaParameters = Abblix.Oidc.Server.Model.BackChannelAuthenticationRequest.Parameters;
 using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.Parameters;
+using RegistrationResponse = Abblix.Oidc.Server.Model.ClientRegistrationResponse.Parameters;
 using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
 using StoredRequest = Abblix.Oidc.Server.Features.BackChannelAuthentication.BackChannelAuthenticationRequest;
 
@@ -133,22 +135,45 @@ public partial class BackChannelAuthenticationTests
 
         var response = await client.PostAsJsonAsync(
             discovery.RegistrationEndpoint!,
-            new JsonObject
-            {
-                [RegistrationMembers.RedirectUris] = new JsonArray(TestConstants.RedirectUri),
-                [RegistrationMembers.ResponseTypes] = new JsonArray(ResponseTypes.Code),
-                [RegistrationMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.Ciba),
-                [RegistrationMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.PrivateKeyJwt,
-                [RegistrationMembers.Jwks] = JsonSerializer.SerializeToNode(ProfiledClientJwks()),
-                [RegistrationMembers.BackChannelTokenDeliveryMode] = deliveryMode,
-                [RegistrationMembers.BackChannelClientNotificationEndpoint] = NotificationEndpoint.AbsoluteUri,
-            },
+            ProfiledClientMetadata(deliveryMode),
             TestContext.Current.CancellationToken);
 
         var body = await ReadJsonAsync(response);
         Assert.True(expected == response.StatusCode, $"{response.StatusCode}: {body}");
         if (expected == HttpStatusCode.BadRequest)
             Assert.Equal(ErrorCodes.InvalidClientMetadata, body[ResponseParameters.Error]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(null, HttpStatusCode.OK, BackchannelTokenDeliveryModes.Push)]
+    [InlineData(ClientSecurityProfile.Fapi2, HttpStatusCode.BadRequest, BackchannelTokenDeliveryModes.Ping)]
+    public async Task A_client_stays_held_to_the_profile_its_host_set_through_its_updates(
+        ClientSecurityProfile? hostHeldProfile, HttpStatusCode expected, string modeAfterwards)
+    {
+        await using var host = CreateProfiledHost(ClientSecurityProfile.None, new NotificationRecorder());
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var clients = host.Services.GetRequiredService<IClientInfoManager>();
+        var provider = host.Services.GetRequiredService<IClientInfoProvider>();
+
+        var registered = await ReadJsonAsync(await client.PostAsJsonAsync(
+            discovery.RegistrationEndpoint!,
+            ProfiledClientMetadata(BackchannelTokenDeliveryModes.Ping),
+            TestContext.Current.CancellationToken));
+        var clientId = registered[RegistrationResponse.ClientId]!.GetValue<string>();
+        await clients.UpdateClientAsync(
+            (await provider.TryFindClientAsync(clientId))! with { SecurityProfile = hostHeldProfile });
+
+        var conforming = await UpdateAsync(client, registered, BackchannelTokenDeliveryModes.Ping);
+        Assert.Equal(HttpStatusCode.OK, conforming.StatusCode);
+
+        var toPush = await UpdateAsync(client, await ReadJsonAsync(conforming), BackchannelTokenDeliveryModes.Push);
+        Assert.Equal(expected, toPush.StatusCode);
+
+        var stored = await provider.TryFindClientAsync(clientId);
+        Assert.Equal(hostHeldProfile, stored!.SecurityProfile);
+        Assert.Equal(modeAfterwards, stored.BackChannelTokenDeliveryMode);
+        Assert.Equal(HttpStatusCode.OK, (await StartWithAssertionAsync(host, client, clientId)).StatusCode);
     }
 
     [Theory]
@@ -232,8 +257,40 @@ public partial class BackChannelAuthenticationTests
         BackChannelClientNotificationEndpoint = NotificationEndpoint,
     };
 
+    /// <summary>The same client as registration metadata.</summary>
+    private static JsonObject ProfiledClientMetadata(string deliveryMode) => new()
+    {
+        [RegistrationMembers.RedirectUris] = new JsonArray(TestConstants.RedirectUri),
+        [RegistrationMembers.ResponseTypes] = new JsonArray(ResponseTypes.Code),
+        [RegistrationMembers.GrantTypes] = new JsonArray(GrantTypes.AuthorizationCode, GrantTypes.Ciba),
+        [RegistrationMembers.TokenEndpointAuthMethod] = ClientAuthenticationMethods.PrivateKeyJwt,
+        [RegistrationMembers.Jwks] = JsonSerializer.SerializeToNode(ProfiledClientJwks()),
+        [RegistrationMembers.BackChannelTokenDeliveryMode] = deliveryMode,
+        [RegistrationMembers.BackChannelClientNotificationEndpoint] = NotificationEndpoint.AbsoluteUri,
+    };
+
+    /// <summary>An RFC 7592 update by the registration access token the last answer carried.</summary>
+    private static async Task<HttpResponseMessage> UpdateAsync(
+        HttpClient client, JsonObject lastAnswer, string deliveryMode)
+    {
+        var metadata = ProfiledClientMetadata(deliveryMode);
+        metadata[RegistrationMembers.ClientId] =
+            lastAnswer[RegistrationResponse.ClientId]!.GetValue<string>();
+
+        var request = new HttpRequestMessage(
+            HttpMethod.Put, lastAnswer[RegistrationResponse.RegistrationClientUri]!.GetValue<string>())
+        {
+            Content = JsonContent.Create(metadata),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue(
+            TokenTypes.Bearer,
+            lastAnswer[RegistrationResponse.RegistrationAccessToken]!.GetValue<string>());
+
+        return await client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
     private static async Task<HttpResponseMessage> StartWithAssertionAsync(
-        WebApplicationFactory<Program> host, HttpClient client)
+        WebApplicationFactory<Program> host, HttpClient client, string clientId = ProfiledClientId)
     {
         var discovery = await FetchDiscoveryAsync(client);
         var now = ClockOf(host).GetUtcNow();
@@ -243,8 +300,8 @@ public partial class BackChannelAuthenticationTests
                 Header = { Algorithm = SigningAlgorithms.RS256, KeyId = ProfiledClientKey.KeyId },
                 Payload =
                 {
-                    Issuer = ProfiledClientId,
-                    Subject = ProfiledClientId,
+                    Issuer = clientId,
+                    Subject = clientId,
                     Audiences = [discovery.Issuer.OriginalString],
                     JwtId = Guid.NewGuid().ToString("N"),
                     IssuedAt = now,
@@ -261,7 +318,7 @@ public partial class BackChannelAuthenticationTests
                 [CibaParameters.Scope] = Scopes.OpenId,
                 [CibaParameters.LoginHint] = LoginHint,
                 [CibaParameters.ClientNotificationToken] = NotificationToken,
-                [ClientRequest.Parameters.ClientId] = ProfiledClientId,
+                [ClientRequest.Parameters.ClientId] = clientId,
                 [ClientRequest.Parameters.ClientAssertionType] = ClientAssertionTypes.JwtBearer,
                 [ClientRequest.Parameters.ClientAssertion] = assertion,
             });
