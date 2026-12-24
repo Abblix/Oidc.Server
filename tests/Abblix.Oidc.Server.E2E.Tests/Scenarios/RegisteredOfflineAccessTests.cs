@@ -110,6 +110,25 @@ public class RegisteredOfflineAccessTests(TestFactory factory) : TestBase(factor
         Assert.Equal(has, await GrantedAsync(host, registered));
     }
 
+    // The host gave it to a client that authenticates, so one that becomes public asks as a new client asks.
+    [Theory]
+    [InlineData(ClientAuthenticationMethods.ClientSecretPost, ClientAuthenticationMethods.None, true, HttpStatusCode.BadRequest, true)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretPost, ClientAuthenticationMethods.None, null, HttpStatusCode.OK, false)]
+    [InlineData(ClientAuthenticationMethods.ClientSecretPost, ClientAuthenticationMethods.ClientSecretPost, true, HttpStatusCode.OK, true)]
+    [InlineData(ClientAuthenticationMethods.None, ClientAuthenticationMethods.None, true, HttpStatusCode.OK, true)]
+    public async Task A_client_that_becomes_public_receives_offline_access_as_a_newly_registered_one(
+        string registeredMethod, string updatedMethod, bool? stated, HttpStatusCode expected, bool has)
+    {
+        await using var host = HostGranting(offlineAccess: false);
+        var client = ClientOf(host);
+        var registered = await RegisterAsync(client, stated: null, registeredMethod);
+        await SetAsync(host, registered, allowed: true);
+
+        Assert.Equal(expected, await UpdateAsync(client, registered, stated, updatedMethod));
+
+        Assert.Equal(has, await GrantedAsync(host, registered));
+    }
+
     private WebApplicationFactory<Program> HostGranting(bool offlineAccess)
         => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.PostConfigure<OidcOptions>(options =>
@@ -122,19 +141,20 @@ public class RegisteredOfflineAccessTests(TestFactory factory) : TestBase(factor
             BaseAddress = TestServerAddress.BaseAddress,
         });
 
-    private static async Task<JsonObject> RegisterAsync(HttpClient client, bool? stated)
-        => await RegisterClientAsync(client, await FetchDiscoveryAsync(client), Metadata(stated));
+    private static async Task<JsonObject> RegisterAsync(HttpClient client, bool? stated, string? method = null)
+        => await RegisterClientAsync(client, await FetchDiscoveryAsync(client), Metadata(stated, method));
 
-    private static async Task<HttpStatusCode> UpdateAsync(HttpClient client, JsonObject registered, bool? stated)
+    private static async Task<HttpStatusCode> UpdateAsync(
+        HttpClient client, JsonObject registered, bool? stated, string? method = null)
     {
-        using var request = Update(registered, stated);
+        using var request = Update(registered, stated, method);
         using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
         return response.StatusCode;
     }
 
-    private static HttpRequestMessage Update(JsonObject registered, bool? stated)
+    private static HttpRequestMessage Update(JsonObject registered, bool? stated, string? method = null)
     {
-        var metadata = Metadata(stated);
+        var metadata = Metadata(stated, method);
         metadata[RequestMembers.ClientId] = IdOf(registered);
         var request = Management(HttpMethod.Put, registered);
         request.Content = JsonContent.Create(metadata);
@@ -171,7 +191,7 @@ public class RegisteredOfflineAccessTests(TestFactory factory) : TestBase(factor
 
     private static string IdOf(JsonObject registered) => registered[ResponseMembers.ClientId]!.GetValue<string>();
 
-    private static JsonObject Metadata(bool? stated)
+    private static JsonObject Metadata(bool? stated, string? method = null)
     {
         var metadata = new JsonObject
         {
@@ -182,6 +202,8 @@ public class RegisteredOfflineAccessTests(TestFactory factory) : TestBase(factor
         };
         if (stated is { } value)
             metadata[RequestMembers.OfflineAccessAllowed] = value;
+        if (method != null)
+            metadata[RequestMembers.TokenEndpointAuthMethod] = method;
 
         return metadata;
     }
