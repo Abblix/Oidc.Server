@@ -36,8 +36,8 @@ public record OidcOptions
 	/// When unset, the issuer is the address each request arrived at, so every address the server is reachable under
 	/// becomes an issuer of its own. Under a license that limits their number, as the free one does, they are counted in
 	/// the order they are first used, and one beyond the limit is refused. A server with one issuer sets it here, and a
-	/// server with several registers its own <see cref="Features.Issuer.IIssuerProvider"/>, which names the issuer of
-	/// each request.
+	/// server with several registers a singleton <see cref="Features.Issuer.IIssuerProvider"/> of its own, which names the
+	/// issuer of each request.
 	/// </remarks>
 	public string? Issuer { get; set; }
 
