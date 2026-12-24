@@ -65,7 +65,8 @@ public class RefreshTokenGrantHandler(
 			return ErrorFactory.MissingParameter(TokenRequest.Parameters.RefreshToken);
 		}
 
-		// The audience holds the resources of the grant the token continues, so it need not name this server
+		// A refresh token issued by 2.4 holds the resources of the grant it continues in its audience
+		// (RefreshTokenResources), so the audience need not name this server
 		var authentic = await _jwtReader.ReadAuthenticAsync(
 			request.RefreshToken,
 			TokenTypePolicy.Exactly(JwtTypes.RefreshToken),

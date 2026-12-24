@@ -34,6 +34,9 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 /// </summary>
 public class RefreshTokenTamperingTests(TestFactory factory) : TestBase(factory)
 {
+    // The claim the server keeps a refresh token's resources under, which this project cannot reference
+    private const string ResourcesClaim = "abblix_resources";
+
     /// <summary>
     /// alg-stripping: rewrite the header 'alg' to 'none' and drop the signature.
     /// The library validates it through IAuthServiceJwtValidator with options that carry
@@ -102,33 +105,71 @@ public class RefreshTokenTamperingTests(TestFactory factory) : TestBase(factory)
     }
 
     /// <summary>
-    /// A refresh token of a grant for a resource, whose audience names the resource rather than this server, is still
-    /// renewed only under this server's issuer: its readers leave out the audience check and no other.
+    /// A refresh token of a grant for a resource names this server as its audience, so a resource server checking the
+    /// audience of a token presented to it refuses it, and keeps the resource in the server's own claim, from which
+    /// the access token renewed from it is issued for that resource.
+    /// </summary>
+    [Fact]
+    public async Task ARefreshTokenOfAResourceGrant_NamesThisServer_AndRenewsForTheResource()
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var tokens = await ObtainResourceGrantTokensAsync(client, discovery);
+        var refreshToken = tokens[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
+        var payload = DecodeJwtPayload(refreshToken);
+
+        using var response = await RefreshAsync(client, discovery, refreshToken);
+
+        Assert.Equal([discovery.Issuer.OriginalString], AudiencesOf(payload));
+        Assert.Equal(TestConstants.ApiResource, payload[ResourcesClaim]!.AsArray().Single()!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var renewed = await RenewedAccessTokenAsync(response);
+        Assert.Equal([TestConstants.ApiResource], AudiencesOf(renewed));
+        Assert.Null(renewed[ResourcesClaim]);
+    }
+
+    /// <summary>
+    /// A refresh token holding its grant's resource in the audience and carrying no claim of the server's for it, as
+    /// one issued by 2.4, is renewed for that resource, and only under this server's issuer: its readers leave out the
+    /// audience check and no other.
     /// </summary>
     [Theory]
     [InlineData(false, HttpStatusCode.OK)]
     [InlineData(true, HttpStatusCode.BadRequest)]
-    public async Task ARefreshTokenOfAResourceGrant_IsRenewedOnlyUnderThisIssuer(
+    public async Task ARefreshTokenHoldingItsResourceInTheAudience_IsRenewedForIt_OnlyUnderThisIssuer(
         bool anotherIssuer, HttpStatusCode expected)
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
         var tokens = await ObtainResourceGrantTokensAsync(client, discovery);
         var refreshToken = tokens[TokenRequest.Parameters.RefreshToken]!.GetValue<string>();
-        var audience = DecodeJwtPayload(refreshToken)[JwtClaimTypes.Audience];
-        Assert.Equal(
-            TestConstants.ApiResource,
-            (audience as JsonArray)?.Single()?.GetValue<string>() ?? audience?.GetValue<string>());
 
         var resigned = await ResignAsync(refreshToken, payload =>
         {
+            payload[JwtClaimTypes.Audience] = TestConstants.ApiResource;
+            payload.Remove(ResourcesClaim);
             if (anotherIssuer)
                 payload[IanaClaimTypes.Iss] = "https://another.example.com";
         });
         using var response = await RefreshAsync(client, discovery, resigned);
 
         Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.OK)
+            Assert.Equal([TestConstants.ApiResource], AudiencesOf(await RenewedAccessTokenAsync(response)));
     }
+
+    private static async Task<JsonObject> RenewedAccessTokenAsync(HttpResponseMessage response)
+    {
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
+        return DecodeJwtPayload(body[ResponseParameters.AccessToken]!.GetValue<string>());
+    }
+
+    private static string[] AudiencesOf(JsonObject payload) => payload[JwtClaimTypes.Audience] switch
+    {
+        JsonArray array => [.. array.Select(node => node!.GetValue<string>())],
+        { } single => [single.GetValue<string>()],
+        _ => [],
+    };
 
     private async Task<string> ResignAsync(string jwt, Action<JsonObject> edit)
     {

@@ -9,6 +9,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Features.Tokens;
 using Abblix.Utils;
 
 namespace Abblix.Oidc.Server.Features.UserAuthentication;
@@ -46,6 +47,8 @@ public static class AuthSessionExtensions
         JwtClaimTypes.JwtId,
         JwtClaimTypes.Scope,
         JwtClaimTypes.ClientId,
+        RefreshTokenResources.ClaimType,
+        RefreshTokenResources.AudiencesClaimType,
         JwtClaimTypes.Nonce,
         JwtClaimTypes.RequestedClaims,
         IanaClaimTypes.Cnf,
