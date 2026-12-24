@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
@@ -63,8 +64,19 @@ public class BackChannelAuthenticationRequestProcessor(
 	{
 		request.ClientInfo.CheckClientLicense();
 
-		// Read before the host's handler holds the request, which it may edit. Qualifiers no level satisfies are refused
-		// on arrival and record nothing here.
+		// Read before the handler sees the request: a host seam holding it may narrow it in place, erasing whom it
+		// named and what it asked for, which completion is checked against.
+		var namedSubjects = NamedSubjects(request);
+		var requestedDetails = request.AuthorizationDetails is { } asRequested
+			? (JsonArray)asRequested.DeepClone()
+			: null;
+		ScopeDefinition[] requestedScope = [..request.Scope];
+		ResourceDefinition[] requestedResources = [..request.Resources];
+		var requestedClaims = request.Model.Claims is { } claims
+			? JsonSerializer.Deserialize<RequestedClaims>(JsonSerializer.Serialize(claims))
+			: null;
+
+		// Qualifiers no level satisfies are refused on arrival and record nothing here.
 		var requiredLevels = request.Model.Claims.RequiredAuthContextClassRefs()
 			.Match<string[]?>(levels => levels, _ => null);
 
@@ -96,10 +108,6 @@ public class BackChannelAuthenticationRequestProcessor(
 		// The comparison belongs to the server rather than the host, because a host cannot perform it: the
 		// hint carries the pseudonym this client sees, and sealing a session to compare against it needs the
 		// pairwise settings. The same comparison serves the authorization endpoint.
-		// Two parameters can name an end user and OpenID Connect Core 1.0 Section 3.1.2.2 puts both under one
-		// requirement, so both bind. Their intersection is what survives, which is the same answer the
-		// authorization endpoint reaches by filtering candidate sessions through one and then the other.
-		var namedSubjects = NamedSubjects(request);
 
 		// Answered now, because the session a handler returns here names the end user it is about to reach,
 		// not one who has already answered - the request is stored Pending either way. A handler intending
@@ -121,14 +129,14 @@ public class BackChannelAuthenticationRequestProcessor(
 
 		var authContext = new AuthorizationContext(
 			request.ClientInfo.ClientId,
-			request.Scope,
-			request.Resources,
-			request.Model.Claims)
+			requestedScope,
+			requestedResources,
+			requestedClaims)
 		{
 			// RFC 9396 §3: authorization_details from the CIBA request carries onto the
 			// grant byte-exact, so the access token issued via the CIBA grant emits the
 			// claim through the same pipeline as the authorization-code flow.
-			AuthorizationDetails = request.AuthorizationDetails,
+			AuthorizationDetails = requestedDetails,
 		};
 
 		var authorizedGrant = new AuthorizedGrant(authSession, authContext);
@@ -164,7 +172,7 @@ public class BackChannelAuthenticationRequestProcessor(
 			// An EMPTY array when the request carried none, never null: null is what a request written by
 			// a build without this field reads back as, and the two must not be confused. Denying such a
 			// request would refuse, mid-upgrade, every in-flight authentication the user had approved.
-			RequestedAuthorizationDetails = request.AuthorizationDetails is { } requested
+			RequestedAuthorizationDetails = requestedDetails is { } requested
 				? (JsonArray)requested.DeepClone()
 				: [],
 
