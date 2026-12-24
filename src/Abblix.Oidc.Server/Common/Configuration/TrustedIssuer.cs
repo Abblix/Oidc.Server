@@ -27,7 +27,18 @@ public record TrustedIssuer
     /// </summary>
     internal bool Names(Uri issuer)
         => Uri.TryCreate(Issuer, UriKind.Absolute, out var trusted) &&
-           string.Equals(issuer.AbsoluteUri, trusted.AbsoluteUri, StringComparison.Ordinal);
+           string.Equals(issuer.Scheme, trusted.Scheme, StringComparison.OrdinalIgnoreCase) &&
+           string.Equals(issuer.Host, trusted.Host, StringComparison.OrdinalIgnoreCase) &&
+           issuer.Port == trusted.Port &&
+           issuer.AbsolutePath == trusted.AbsolutePath &&
+           string.Equals(BesideThePath(issuer), BesideThePath(trusted), StringComparison.Ordinal);
+
+    /// <summary>
+    /// The user info, query and fragment of <paramref name="uri"/>, each with its delimiter.
+    /// </summary>
+    private static string BesideThePath(Uri uri) => uri.GetComponents(
+        UriComponents.UserInfo | UriComponents.Query | UriComponents.Fragment | UriComponents.KeepDelimiter,
+        UriFormat.UriEscaped);
 
     /// <summary>
     /// The URL to the JSON Web Key Set (JWKS) endpoint for this issuer.
