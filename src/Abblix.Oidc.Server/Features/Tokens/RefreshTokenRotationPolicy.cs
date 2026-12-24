@@ -40,11 +40,10 @@ public static class RefreshTokenRotationPolicy
 	/// </summary>
 	/// <remarks>
 	/// RFC 9700 section 2.2.2: "Refresh tokens for public clients MUST be sender-constrained or use refresh token
-	/// rotation", and section 4.14.2 names the two ways. A public client authenticates no token request, so only a DPoP
-	/// key binds its refresh token: the token carries the key's thumbprint, and every refresh must present a proof of
-	/// that key (RFC 9449 section 5). The decision is the presented token's binding, which a client's current
-	/// registration does not change. A certificate binds nothing here, since a public client presenting none is issued
-	/// an unbound token.
+	/// rotation", and section 4.14.2 names the two ways. A public client's token bound to a DPoP key carries the key's
+	/// thumbprint, and every refresh must present a proof of that key (RFC 9449 section 5). The decision is the presented
+	/// token's binding, which a client's current registration does not change. A token bound to a certificate alone
+	/// rotates as well.
 	/// </remarks>
 	internal static bool MustRotate(ClientInfo clientInfo, JsonWebTokenPayload refreshToken)
 		=> clientInfo.ClientType == ClientType.Public &&
