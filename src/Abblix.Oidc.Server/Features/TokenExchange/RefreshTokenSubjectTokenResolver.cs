@@ -122,8 +122,6 @@ public sealed class RefreshTokenSubjectTokenResolver(
             ProofKeyThumbprint = grant.Context.ProofKeyThumbprint,
             CertificateSha256Thumbprint = grant.Context.CertificateSha256Thumbprint,
 
-            // Refresh tokens always have typ=rt+jwt (enforced above). Recording it here makes
-            // the typ-confusion check at the handler uniform across resolvers.
             JwtTokenType = jwt.Header.Type,
         };
     }

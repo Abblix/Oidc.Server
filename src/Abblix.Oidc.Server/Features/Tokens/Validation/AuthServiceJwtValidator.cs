@@ -6,12 +6,14 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Diagnostics.CodeAnalysis;
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Abblix.Oidc.Server.Features.Tokens.Validation;
 
@@ -27,11 +29,14 @@ namespace Abblix.Oidc.Server.Features.Tokens.Validation;
 /// <param name="statusCheck">Refuses a token revoked, rotated or cut off, where the core validator is not itself the
 /// <see cref="TokenStatusValidatorDecorator"/> that does; with neither, whatever the core validator checks of that is
 /// part of finding the token authentic.</param>
+[method: ActivatorUtilitiesConstructor]
+[method: SuppressMessage("Major Code Smell", "S3427:Method overloads with default parameter values should not overlap",
+	Justification = "The container reads the default: a host registering no TokenStatusCheck still builds the validator.")]
 public class AuthServiceJwtValidator(
 	IJsonWebTokenValidator validator,
 	IIssuerProvider issuerProvider,
 	IAuthServiceKeysProvider serviceKeysProvider,
-	TokenStatusCheck? statusCheck) : IAuthServiceJwtValidator, IAuthServiceJwtReader
+	TokenStatusCheck? statusCheck = null) : IAuthServiceJwtValidator, IAuthServiceJwtReader
 {
 	private readonly TokenStatusCheck? _statusCheck =
 		validator is TokenStatusValidatorDecorator decorator ? decorator.StatusCheck : statusCheck;

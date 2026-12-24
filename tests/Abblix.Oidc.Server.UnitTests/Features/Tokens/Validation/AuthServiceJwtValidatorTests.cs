@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Abblix.DependencyInjection;
 using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Interfaces;
@@ -20,6 +21,7 @@ using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Xunit;
 using JsonWebKey = Abblix.Jwt.JsonWebKey;
@@ -718,6 +720,46 @@ public class AuthServiceJwtValidatorTests
 
     /// <summary>The check of the records a validator is constructed with.</summary>
     public enum NamedCheck { None, OfTheSameRecords, OfOtherRecords }
+
+    /// <summary>
+    /// A host may register the validator with its core validator replaced.
+    /// </summary>
+    [Fact]
+    public async Task AValidatorRegisteredWithItsCoreReplaced_ReadsTheRecords()
+    {
+        var token = CreateValidToken();
+        token.Payload.JwtId = "jti";
+        await using var provider = new ServiceCollection()
+            .AddSingleton(Mock.Of<IIssuerProvider>())
+            .AddSingleton(_serviceKeysProvider.Object)
+            .AddSingleton(RegistryRecording(JsonWebTokenStatus.Revoked))
+            .AddSingleton(Mock.Of<IRevocationCutoffChecker>())
+            .AddSingleton(Mock.Of<IClientInfoProvider>())
+            .AddSingleton<TokenStatusCheck>()
+            .AddSingleton<IAuthServiceJwtValidator, AuthServiceJwtValidator>(Dependency.Override(_jwtValidator.Object))
+            .BuildServiceProvider();
+        var reader = Assert.IsAssignableFrom<IAuthServiceJwtReader>(
+            provider.GetRequiredService<IAuthServiceJwtValidator>());
+
+        var result = await reader.ReadRecordsAsync(token, ValidationOptions.Default);
+
+        Assert.Equal(JwtError.TokenRevoked, result.GetFailure().Error);
+    }
+
+    /// <summary>
+    /// A container holding no check of the records builds the validator without one.
+    /// </summary>
+    [Fact]
+    public void AValidatorRegisteredWithItsCoreReplaced_NeedsNoStatusCheck()
+    {
+        using var provider = new ServiceCollection()
+            .AddSingleton(Mock.Of<IIssuerProvider>())
+            .AddSingleton(_serviceKeysProvider.Object)
+            .AddSingleton<IAuthServiceJwtValidator, AuthServiceJwtValidator>(Dependency.Override(_jwtValidator.Object))
+            .BuildServiceProvider();
+
+        Assert.IsType<AuthServiceJwtValidator>(provider.GetRequiredService<IAuthServiceJwtValidator>());
+    }
 
     private static ITokenRegistry RegistryRecording(JsonWebTokenStatus status)
     {
