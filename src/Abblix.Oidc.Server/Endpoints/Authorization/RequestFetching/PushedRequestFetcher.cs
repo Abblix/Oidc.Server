@@ -56,15 +56,8 @@ public class PushedRequestFetcher(
         if (request is { RequestUri: { } requestUrn } &&
             requestUrn.OriginalString.StartsWith(RequestUrn.Prefix))
         {
-            // Do not consume the request_uri here. RFC 9126 section 7.3 says request_uri SHOULD be
-            // one-time-use, and the natural moment to consume is at authorization-code
-            // issuance - not at the first /authorize fetch. Consuming on fetch makes any
-            // multi-step UI flow brittle: page refresh during login, back-button after
-            // ConsentRequired, or the OIDF Conformance Suite's reuse-protection probes all
-            // produce a spurious "Can't find a request by urn:..." instead of the expected
-            // continuation. Single-use is still enforced - by the cache TTL upper bound and,
-            // when the flow completes, by PushedAuthorizationRequestProcessorDecorator, which
-            // consumes the request_uri carried forward below once a code or token is issued.
+            // Not consumed here, or a refresh mid-flow would fail. The decorator consumes this URN, and no other of the same
+            // flow, once it is answered with a code or token or the request comes back stamped for a page.
             var requestObject = await authorizationRequestStorage.TryGetAsync(requestUrn, shouldRemove: false);
             return requestObject switch
             {
@@ -77,7 +70,7 @@ public class PushedRequestFetcher(
 
                 // Carry the URN forward on a dedicated, non-wire field - not RequestUri, whose https
                 // validation a urn: value would fail in the next fetcher - so the validator can surface it
-                // on ValidAuthorizationRequest and the single-use decorator can consume it at code issuance.
+                // on ValidAuthorizationRequest and the single-use decorator can consume it.
                 _ => requestObject with { PushedRequestUri = requestUrn },
             };
         }

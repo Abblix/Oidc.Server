@@ -7,38 +7,51 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common.Constants;
+using Abblix.Oidc.Server.Endpoints.Authorization;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 
 namespace Abblix.Oidc.Server.Features.Consents;
 
 /// <summary>
-/// Honours the OIDC Core §3.1.2.1 <c>prompt=consent</c> parameter by short-circuiting the wrapped
-/// <see cref="IUserConsentsProvider"/>: when the client explicitly requests consent re-confirmation,
-/// every requested scope and resource is forced into the pending bucket so the consent UI is shown
-/// even if the user previously granted it. For any other prompt value the decorator delegates to the
-/// inner provider unchanged.
+/// Honors the OpenID Connect Core 1.0 section 3.1.2.1 <c>prompt=consent</c> parameter: the host's consents answer it
+/// only when the end user gave them on this request's consent page.
 /// </summary>
-/// <param name="inner">The wrapped consent provider used when <c>prompt=consent</c> is not requested.</param>
+/// <param name="inner">The host's consents.</param>
 public class PromptConsentDecorator(IUserConsentsProvider inner) : IUserConsentsProvider
 {
     /// <summary>
-    /// If the authorization request carries <c>prompt=consent</c>, returns all requested scopes and
-    /// resources as <see cref="UserConsents.Pending"/> to force a fresh consent prompt; otherwise
-    /// delegates to the wrapped provider.
+    /// The consents the request proceeds with, as its <c>prompt=consent</c> leaves them.
     /// </summary>
     /// <param name="request">The validated authorization request whose <c>prompt</c> parameter drives the decision.</param>
     /// <param name="authSession">The current authentication session forwarded to the inner provider.</param>
     public async Task<UserConsents> GetUserConsentsAsync(ValidAuthorizationRequest request, AuthSession authSession)
-        => request.Model.Prompt switch
+        => ConsentAskedOf(request, await inner.GetUserConsentsAsync(request, authSession));
+
+    /// <summary>
+    /// The host's consents, or everything the request asks for pending while it asks for consent (OIDC Core section
+    /// 3.1.2.1, <c>prompt=consent</c>) and the end user has not given it on this request's consent page, as
+    /// <see cref="UserConsents.GivenAt"/> tells.
+    /// </summary>
+    /// <remarks>
+    /// A consent the host records no moment for never answers the prompt, unless it is given without the end user,
+    /// which no consent page could change.
+    /// </remarks>
+    private static UserConsents ConsentAskedOf(ValidAuthorizationRequest request, UserConsents consents)
+    {
+        if (!PromptPages.Asks(request.Model, Prompts.Consent) ||
+            consents.GivenWithoutEndUser ||
+            PromptPages.AnsweredBy(request.Model, Prompts.Consent, consents.GivenAt))
         {
-            Prompts.Consent => new UserConsents
+            return consents;
+        }
+
+        return new UserConsents
+        {
+            Pending = new(request.Scope, request.Resources)
             {
-                Pending = new(request.Scope, request.Resources)
-                {
-                    AuthorizationDetails = request.AuthorizationDetails,
-                },
+                AuthorizationDetails = request.AuthorizationDetails,
             },
-            _ => await inner.GetUserConsentsAsync(request, authSession),
         };
+    }
 }

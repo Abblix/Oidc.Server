@@ -41,10 +41,7 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 /// handle, which the interaction page resolves. Asserting the handle is therefore asserting the thing the
 /// page actually depends on.
 ///
-/// The destinations are distinct paths in the test host on purpose. A host that configures only
-/// <c>LoginUri</c> - as this one did - cannot reach the other arms at all: they answer with a loud
-/// "not configured" failure rather than a redirect, so the branch stays dark and the omission looks like
-/// coverage rather than like a gap.
+/// The destinations are distinct paths in the test host on purpose, so a test can tell which one was chosen.
 /// </remarks>
 public class InteractionRedirectTests(TestFactory factory) : TestBase(factory)
 {

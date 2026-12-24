@@ -52,7 +52,7 @@ app.MapOidcEndpoints();
 app.Run();
 ```
 
-Without `AddConsentGrantedForEveryClient()` and without an `IUserConsentsProvider` of your own, the server still grants every client everything it asks for, and logs a warning at startup. With or without that call, a request with `prompt=consent` goes to the consent page of the host, set in `OidcOptions.ConsentUri`.
+Without `AddConsentGrantedForEveryClient()` and without an `IUserConsentsProvider` of your own, the server still grants every client everything it asks for, and logs a warning at startup. With or without that call, no end user is asked for consent, not even by `prompt=consent`.
 
 `MapOidcEndpoints()` maps all enabled endpoints onto a route group and returns the `RouteGroupBuilder`, so cross-cutting conventions can be applied to all OIDC endpoints at once:
 
