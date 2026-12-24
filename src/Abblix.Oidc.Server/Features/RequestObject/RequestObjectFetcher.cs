@@ -78,49 +78,62 @@ public partial class RequestObjectFetcher(
                 if (WhyRefusedByTheRequestKind(request, token) is { } refusal)
                     return InvalidRequestObject(refusal);
 
-                var payload = token.Payload.Json;
-
-                // Strict RFC 9101 §6.3 processing - only the request object's parameters are used and anything
-                // passed outside it is ignored - applies when the host turns it on globally or the client's
-                // security profile (FAPI 2.0) mandates it. Otherwise the OpenID Connect Core §6.1 merge
-                // semantics bind the payload over the outer request. The OAuth-syntax client_id/response_type
-                // duplicates are cross-checked against the result by the authorization-endpoint adapter in both.
-                var strict = options.Value.IgnoreParametersOutsideRequestObject
-                    || SecurityProfileRequirements.For(client, options.Value.DefaultSecurityProfile)
-                        .RequireStrictRequestObjectProcessing;
-
-                // Otherwise a scope named only outside would get the client's default
-                if (strict && StrictProcessing.WhyRefused(payload) is { } incomplete)
-                    return InvalidRequestObject(incomplete);
-
-                var target = strict ? Activator.CreateInstance<T>() : request;
-
-                T? updatedRequest;
-                try
-                {
-                    updatedRequest = await jsonObjectBinder.BindModelAsync(payload, target);
-                }
-                catch (JsonException)
-                {
-                    // A member in a shape its parameter cannot take is the client's malformed object rather than a
-                    // fault of the server.
-                    return InvalidRequestObject("The request object carries a parameter of the wrong shape");
-                }
-
-                if (updatedRequest == null)
-                    return InvalidRequestObject("Unable to bind request object");
-
-                if (strict)
-                {
-                    // Strict mode drops outside parameters silently, so an operator is told which never take effect
-                    var ignored = StrictProcessing.IgnoredOutsideParameters(request, requestObject, payload);
-                    if (ignored.Count > 0)
-                        LogParametersOutsideRequestObjectIgnored(string.Join(", ", ignored));
-                }
-
-                return updatedRequest;
+                return await BindPayloadAsync(client, request, requestObject, token.Payload.Json);
             }
         );
+    }
+
+    /// <summary>
+    /// Binds the request object's parameters to the request model, over the outer request or, under strict
+    /// processing, alone.
+    /// </summary>
+    /// <param name="issuer">The client the object resolved to, whose profile may demand strict processing.</param>
+    /// <param name="request">The request model as received outside the object.</param>
+    /// <param name="requestObject">The JWT that carried the object.</param>
+    /// <param name="payload">The object's parameters.</param>
+    private async Task<Result<T, OidcError>> BindPayloadAsync<T>(
+        ClientInfo issuer,
+        T request,
+        string requestObject,
+        JsonObject payload)
+        where T : class
+    {
+        // RFC 9101 section 6.3 strict processing ignores outside parameters when the host or the client's profile asks.
+        // Otherwise the OpenID Connect Core section 6.1 merge applies.
+        var strict = options.Value.IgnoreParametersOutsideRequestObject
+            || SecurityProfileRequirements.For(issuer, options.Value.DefaultSecurityProfile)
+                .RequireStrictRequestObjectProcessing;
+
+        // Otherwise a scope named only outside would get the client's default
+        if (strict && StrictProcessing.WhyRefused(payload) is { } incomplete)
+            return InvalidRequestObject(incomplete);
+
+        var target = strict ? Activator.CreateInstance<T>() : request;
+
+        T? updatedRequest;
+        try
+        {
+            updatedRequest = await jsonObjectBinder.BindModelAsync(payload, target);
+        }
+        catch (JsonException)
+        {
+            // A member in a shape its parameter cannot take is the client's malformed object rather than a
+            // fault of the server.
+            return InvalidRequestObject("The request object carries a parameter of the wrong shape");
+        }
+
+        if (updatedRequest == null)
+            return InvalidRequestObject("Unable to bind request object");
+
+        if (strict)
+        {
+            // Strict mode drops outside parameters silently, so an operator is told which never take effect
+            var ignored = StrictProcessing.IgnoredOutsideParameters(request, requestObject, payload);
+            if (ignored.Count > 0)
+                LogParametersOutsideRequestObjectIgnored(string.Join(", ", ignored));
+        }
+
+        return updatedRequest;
     }
 
     /// <summary>
