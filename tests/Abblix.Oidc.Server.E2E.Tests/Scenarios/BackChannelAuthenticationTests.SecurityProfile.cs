@@ -47,7 +47,7 @@ public partial class BackChannelAuthenticationTests
 
     [Theory]
     [InlineData(ClientSecurityProfile.None, BackchannelTokenDeliveryModes.Push, HttpStatusCode.OK)]
-    [InlineData(ClientSecurityProfile.Fapi2, BackchannelTokenDeliveryModes.Push, HttpStatusCode.BadRequest)]
+    [InlineData(ClientSecurityProfile.Fapi2, BackchannelTokenDeliveryModes.Push, HttpStatusCode.Unauthorized)]
     [InlineData(ClientSecurityProfile.Fapi2, BackchannelTokenDeliveryModes.Ping, HttpStatusCode.OK)]
     public async Task A_stored_client_starts_the_flow_in_a_mode_its_profile_admits(
         ClientSecurityProfile profile, string deliveryMode, HttpStatusCode expected)

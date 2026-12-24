@@ -71,7 +71,7 @@ public partial class BackChannelAuthenticationTests
     /// </summary>
     [Theory]
     [InlineData(true, ErrorCodes.InvalidRequest)]
-    [InlineData(false, ErrorCodes.UnauthorizedClient)]
+    [InlineData(false, ErrorCodes.InvalidClient)]
     public async Task An_unreadable_request_object_is_answered_after_the_client_authenticated(
         bool authenticated, string expected)
     {

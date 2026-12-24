@@ -156,7 +156,7 @@ public class BackChannelAuthenticationGrantHandlerTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("carrier-pigeon")]
-    public async Task AuthorizeAsync_WithNoUsableDeliveryMode_ReturnsInvalidClient(string? deliveryMode)
+    public async Task AuthorizeAsync_WithNoUsableDeliveryMode_ReturnsUnauthorizedClient(string? deliveryMode)
     {
         // Deliberately no storage stub. The refusal is decided from the client's registered metadata alone, so
         // the lookup must not happen, and the strict mock turns any attempt into a failure by itself. The
@@ -168,7 +168,7 @@ public class BackChannelAuthenticationGrantHandlerTests
         var result = await _handler.AuthorizeAsync(tokenRequest, clientInfo, TestContext.Current.CancellationToken);
 
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.InvalidClient, error.Error);
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
         _storage.Verify(s => s.TryGetAsync(It.IsAny<string>()), Times.Never);
     }
 

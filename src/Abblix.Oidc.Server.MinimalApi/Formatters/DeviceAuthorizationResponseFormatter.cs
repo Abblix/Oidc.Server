@@ -8,9 +8,11 @@
 
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
+using Abblix.Oidc.Server.Features.Issuer;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using CoreResponse = Abblix.Oidc.Server.Model.DeviceAuthorizationResponse;
 
@@ -24,9 +26,20 @@ namespace Abblix.Oidc.Server.MinimalApi.Formatters;
 /// configured device authorization options.
 /// </summary>
 /// <param name="options">Configuration options containing device authorization settings.</param>
+/// <param name="issuerProvider">Supplies the issuer used as the realm on client-authentication challenges.</param>
+[method: ActivatorUtilitiesConstructor]
 public class DeviceAuthorizationResponseFormatter(
-    IOptions<OidcOptions> options) : IDeviceAuthorizationResponseFormatter
+    IOptions<OidcOptions> options,
+    IIssuerProvider? issuerProvider) : IDeviceAuthorizationResponseFormatter
 {
+    /// <summary>
+    /// Creates a formatter whose client-authentication challenges name no realm.
+    /// </summary>
+    /// <param name="options">Configuration options containing device authorization settings.</param>
+    public DeviceAuthorizationResponseFormatter(IOptions<OidcOptions> options) : this(options, null)
+    {
+    }
+
     /// <inheritdoc />
     public Task<IResult> FormatResponseAsync(
         DeviceAuthorizationRequest request,
@@ -54,8 +67,8 @@ public class DeviceAuthorizationResponseFormatter(
 
                 return Results.Json(deviceResponse);
             },
-            onFailure: error => Results.Json(
-                new ErrorResponse(error.Error, error.ErrorDescription),
-                statusCode: StatusCodes.Status400BadRequest)));
+            // RFC 8628 section 3.2: an error is answered "in the same way as the token endpoint specified in
+            // Section 5.2 of [RFC6749]", so through the token endpoint's own policy (invalid_client -> 401).
+            onFailure: error => error.Format(StatusCodes.Status400BadRequest, issuerProvider?.GetIssuer())));
     }
 }
