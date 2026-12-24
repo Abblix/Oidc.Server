@@ -14,16 +14,16 @@ namespace Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 // Keeps every record a host writes; the records outlive the host.
 internal sealed class RecordingLoggerProvider : ILoggerProvider
 {
-    public ConcurrentQueue<(string Category, EventId Id, string Text, Exception? Exception)> Records { get; } = [];
+    public ConcurrentQueue<(EventId Id, string Text)> Records { get; } = [];
 
-    public ILogger CreateLogger(string categoryName) => new Recorder(categoryName, this);
+    public ILogger CreateLogger(string categoryName) => new Recorder(this);
 
     public void Dispose()
     {
         // Nothing is held
     }
 
-    private sealed class Recorder(string category, RecordingLoggerProvider provider) : ILogger
+    private sealed class Recorder(RecordingLoggerProvider provider) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -35,6 +35,6 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter)
-            => provider.Records.Enqueue((category, eventId, formatter(state, exception), exception));
+            => provider.Records.Enqueue((eventId, formatter(state, exception)));
     }
 }
