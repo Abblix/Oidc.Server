@@ -20,6 +20,7 @@ using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
 using Abblix.Oidc.Server.Features;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.ImplicitFlow;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
 using Abblix.Oidc.Server.Features.UserInfo;
@@ -70,6 +71,10 @@ public class RegisterClientHandlerIntegrationTests
         // Apply per-test opt-ins (e.g. EnablePasswordGrant) BEFORE AddOidcServices: a grant handler must be
         // registered before AddOidcCore composes the handlers, otherwise the ordering guard rejects it.
         configure?.Invoke(services);
+
+        // The key a pairwise client registers against
+        services.AddPairwiseSubjectIdentifiers(
+            new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) });
 
         services.AddOidcServices(opts =>
         {

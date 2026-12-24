@@ -225,6 +225,16 @@ public class SubjectTypeConverterTests
     }
 
     /// <summary>
+    /// The pairwise subject type is offered only with the key to seal its identifiers.
+    /// </summary>
+    [Fact]
+    public void ThePairwiseType_IsOfferedOnlyWithItsSettings()
+    {
+        Assert.Equal([SubjectTypes.Public, SubjectTypes.Pairwise], CreateConverter().SubjectTypesSupported);
+        Assert.Equal([SubjectTypes.Public], new SubjectTypeConverter().SubjectTypesSupported);
+    }
+
+    /// <summary>
     /// Pairwise identifiers require configuration: a converter built without pairwise settings fails loudly when a
     /// pairwise client asks to seal a subject, rather than silently leaking the real subject.
     /// </summary>

@@ -14,7 +14,9 @@ using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.Features;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Utils;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -47,7 +49,8 @@ public class RegisteredClientSectorTests(TestFactory factory) : TestBase(factory
     public async Task An_update_keeps_the_subject_type_and_the_sector(
         string registeredType, string updatedType, string updatedRedirectUri, HttpStatusCode expected)
     {
-        var client = CreateClient();
+        await using var host = CreateHost();
+        var client = CreateClientFor(host);
         var registered = await RegisterClientAsync(
             client, await FetchDiscoveryAsync(client), Metadata(registeredType, RedirectUri));
 
@@ -57,7 +60,7 @@ public class RegisteredClientSectorTests(TestFactory factory) : TestBase(factory
         if (expected == HttpStatusCode.BadRequest)
             Assert.Equal(ErrorCodes.InvalidClientMetadata, (await ReadJsonAsync(response))["error"]!.GetValue<string>());
 
-        var stored = await Factory.Services.GetRequiredService<IClientInfoProvider>()
+        var stored = await host.Services.GetRequiredService<IClientInfoProvider>()
             .TryFindClientAsync(registered[ResponseMembers.ClientId]!.GetValue<string>());
         Assert.Equal(
             expected == HttpStatusCode.OK ? updatedRedirectUri : RedirectUri,
@@ -74,14 +77,15 @@ public class RegisteredClientSectorTests(TestFactory factory) : TestBase(factory
     public async Task An_update_is_compared_with_what_the_stored_client_uses(
         string storedType, string? storedSector, string updatedType, string updatedRedirectUri, HttpStatusCode expected)
     {
-        var client = CreateClient();
+        await using var host = CreateHost();
+        var client = CreateClientFor(host);
         var registered = await RegisterClientAsync(
             client, await FetchDiscoveryAsync(client), Metadata(storedType, RedirectUri));
         var clientId = registered[ResponseMembers.ClientId]!.GetValue<string>();
-        var clients = Factory.Services.GetRequiredService<IClientInfoProvider>();
+        var clients = host.Services.GetRequiredService<IClientInfoProvider>();
         var stored = await clients.TryFindClientAsync(clientId);
         Assert.NotNull(stored);
-        await Factory.Services.GetRequiredService<IClientInfoManager>()
+        await host.Services.GetRequiredService<IClientInfoManager>()
             .UpdateClientAsync(stored with { SectorIdentifier = storedSector });
 
         using var response = await UpdateAsync(client, registered, Metadata(updatedType, updatedRedirectUri));
@@ -96,13 +100,9 @@ public class RegisteredClientSectorTests(TestFactory factory) : TestBase(factory
     [Fact]
     public async Task A_client_registered_through_a_sector_document_repeats_the_URI_it_is_told()
     {
-        await using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.Replace(ServiceDescriptor.Singleton<ISecureHttpFetcher>(new SectorDocument()))));
-        var client = host.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false,
-            BaseAddress = TestServerAddress.BaseAddress,
-        });
+        await using var host = CreateHost(services =>
+            services.Replace(ServiceDescriptor.Singleton<ISecureHttpFetcher>(new SectorDocument())));
+        var client = CreateClientFor(host);
         var metadata = Metadata(SubjectTypes.Pairwise, RedirectUri);
         metadata[RequestMembers.SectorIdentifierUri] = SectorDocumentUri;
 
@@ -120,6 +120,50 @@ public class RegisteredClientSectorTests(TestFactory factory) : TestBase(factory
         Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
         Assert.Equal(SectorDocumentUri, SectorUriOf(await ReadJsonAsync(updateResponse)));
     }
+
+    // A client the host stored as pairwise is updated only by a server that can seal its identifiers
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.BadRequest)]
+    public async Task An_update_of_a_pairwise_client_needs_the_key_to_seal_it(bool holdsAKey, HttpStatusCode expected)
+    {
+        await using var host = CreateHost(holdsAKey: holdsAKey);
+        var client = CreateClientFor(host);
+        var registered = await RegisterClientAsync(
+            client, await FetchDiscoveryAsync(client), Metadata(SubjectTypes.Public, RedirectUri));
+        var stored = await host.Services.GetRequiredService<IClientInfoProvider>()
+            .TryFindClientAsync(registered[ResponseMembers.ClientId]!.GetValue<string>());
+        Assert.NotNull(stored);
+        await host.Services.GetRequiredService<IClientInfoManager>().UpdateClientAsync(
+            stored with { SubjectType = SubjectTypes.Pairwise, SectorIdentifier = "client.example.com" });
+
+        using var response = await UpdateAsync(client, registered, Metadata(SubjectTypes.Pairwise, RedirectUri));
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.BadRequest)
+            Assert.Equal(ErrorCodes.InvalidClientMetadata, (await ReadJsonAsync(response))["error"]!.GetValue<string>());
+    }
+
+    // The shared host holds no pairwise salt, without which it registers no pairwise client
+    private WebApplicationFactory<Program> CreateHost(
+        Action<IServiceCollection>? configure = null, bool holdsAKey = true)
+        => Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            if (holdsAKey)
+            {
+                services.AddPairwiseSubjectIdentifiers(
+                    new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) });
+            }
+
+            configure?.Invoke(services);
+        }));
+
+    private static HttpClient CreateClientFor(WebApplicationFactory<Program> host)
+        => host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = TestServerAddress.BaseAddress,
+        });
 
     private static JsonObject Metadata(string subjectType, string redirectUri) => new()
     {
