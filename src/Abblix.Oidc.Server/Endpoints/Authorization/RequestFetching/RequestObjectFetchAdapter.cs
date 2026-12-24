@@ -51,13 +51,26 @@ public class RequestObjectFetchAdapter(
             return request;
 
         // RFC 9101 sections 5 and 6.3: the object's client_id must match this one, so the client is known before the
-        // object is read, and a request naming an unknown one has nothing decrypted
+        // object is read; one naming none at the authorization endpoint is refused before any decryption or key fetch
         ClientInfo? namedClient = null;
-        if (clientInfoProvider is not null && request is { Request: not null, ClientId: { Length: > 0 } clientId })
+        if (request.Request is not null)
         {
-            namedClient = await clientInfoProvider.TryFindClientAsync(clientId);
-            if (namedClient is null)
-                return ErrorFactory.ValidationError(ErrorCodes.UnauthorizedClient, "The client is not authorized");
+            if (request.ClientId is not { Length: > 0 } clientId)
+            {
+                // RFC 9126 section 3: a pushed object may come alone, and is held to naming the client that posted it
+                if (!request.IsBeingPushed)
+                {
+                    return ErrorFactory.ValidationError(
+                        ErrorCodes.InvalidRequest,
+                        $"The {AuthorizationRequest.Parameters.ClientId} parameter is required beside a request object");
+                }
+            }
+            else if (clientInfoProvider is not null)
+            {
+                namedClient = await clientInfoProvider.TryFindClientAsync(clientId);
+                if (namedClient is null)
+                    return ErrorFactory.ValidationError(ErrorCodes.UnauthorizedClient, "The client is not authorized");
+            }
         }
 
         var fetchResult = await requestObjectFetcher.FetchAsync(

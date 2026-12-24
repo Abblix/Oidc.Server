@@ -126,6 +126,23 @@ public class PushedAuthorizationRequestValidatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
+    /// <summary>
+    /// Credentials valid only once are not presented again after the handler authenticated the client by them.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_AClientAlreadyAuthenticated_IsNotAuthenticatedAgain()
+    {
+        var clientRequest = BuildClientRequest() with
+        {
+            AuthenticatedClient = new ClientInfo(TestConstants.DefaultClientId),
+        };
+
+        var result = await _validator.ValidateAsync(BuildRequest(), clientRequest);
+
+        Assert.True(result.TryGetSuccess(out _));
+        _clientAuthenticator.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task ValidateAsync_NoDPoPHeaderNoParameter_PassesThrough()
     {

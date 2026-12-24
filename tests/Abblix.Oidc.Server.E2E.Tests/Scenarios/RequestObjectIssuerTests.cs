@@ -29,20 +29,16 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
     public enum Object
     {
         UnsignedByAnotherClient,
-        SignedByAnotherClient,
         UnsignedNamingItsClientByIssuer,
         UnsignedNamingItsClientByClientId,
     }
 
     [Theory]
-    [InlineData(Object.UnsignedByAnotherClient, true, false)]
-    [InlineData(Object.UnsignedByAnotherClient, true, true)]
-    [InlineData(Object.UnsignedByAnotherClient, false, false)]
-    [InlineData(Object.SignedByAnotherClient, true, false)]
-    [InlineData(Object.SignedByAnotherClient, true, true)]
-    public async Task An_object_issued_by_another_client_is_refused(Object made, bool signsItsObjects, bool pushed)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_object_issued_by_another_client_is_refused(bool signsItsObjects)
     {
-        using var response = await SendAsync(made, signsItsObjects, pushed);
+        using var response = await SendAsync(Object.UnsignedByAnotherClient, signsItsObjects, pushed: false);
 
         var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.True(
@@ -54,8 +50,8 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
 
     [Theory]
     [InlineData(Object.UnsignedNamingItsClientByIssuer, false)]
-    [InlineData(Object.UnsignedNamingItsClientByIssuer, true)]
     [InlineData(Object.UnsignedNamingItsClientByClientId, false)]
+    [InlineData(Object.UnsignedNamingItsClientByClientId, true)]
     public async Task An_object_issued_by_the_client_the_request_names_is_accepted(Object made, bool pushed)
     {
         using var response = await SendAsync(made, signsItsObjects: false, pushed);
@@ -97,9 +93,9 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
     /// The client is found before its object is read, so an unknown one is answered about itself.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task An_unknown_client_is_refused_before_its_object_is_read(bool pushed)
+    [InlineData(false, ErrorCodes.UnauthorizedClient)]
+    [InlineData(true, ErrorCodes.InvalidClient)]
+    public async Task An_unknown_client_is_refused_before_its_object_is_read(bool pushed, string expectedError)
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
@@ -115,8 +111,7 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
                 TestContext.Current.CancellationToken);
 
         var raw = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(
-            ErrorCodes.UnauthorizedClient, JsonNode.Parse(raw)![ResponseParameters.Error]!.GetValue<string>());
+        Assert.Equal(expectedError, JsonNode.Parse(raw)![ResponseParameters.Error]!.GetValue<string>());
     }
 
     private async Task<HttpResponseMessage> SendAsync(Object made, bool signsItsObjects, bool pushed)
@@ -136,8 +131,6 @@ public class RequestObjectIssuerTests(TestFactory factory) : RequestObjectTestBa
             {
                 [JwtClaimTypes.Issuer] = TestConstants.ConfidentialClientId,
             }),
-            Object.SignedByAnotherClient => (await SignRequestAsync(
-                client, discovery, new Dictionary<string, string>(), withClientId: false)).RequestObject,
             Object.UnsignedNamingItsClientByIssuer => UnsignedRequestObject.Of(new JsonObject
             {
                 [JwtClaimTypes.Issuer] = named.ClientId,

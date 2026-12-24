@@ -242,6 +242,12 @@ public record AuthorizationRequest
 	public IReadOnlyDictionary<string, DateTimeOffset>? Prompted { get; init; }
 
 	/// <summary>
+	/// Whether the request arrived at the pushed authorization request endpoint, where every request object names its
+	/// client (RFC 9126 section 3 step 3).
+	/// </summary>
+	internal bool IsBeingPushed { get; init; }
+
+	/// <summary>
 	/// The request URN this request was first fetched under - the one the client pushed it under (RFC 9126), or that
 	/// of the first page a request sent by value was stored for - set by the server and kept with the request it
 	/// stores for each page the end user is sent to. The request comes back from a page under a URN of that page's

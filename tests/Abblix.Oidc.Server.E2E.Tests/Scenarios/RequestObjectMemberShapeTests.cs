@@ -113,6 +113,7 @@ public class RequestObjectMemberShapeTests(TestFactory factory) : RequestObjectT
         {
             var requestObject = JsonNode.Parse(members)!.AsObject();
             requestObject[JwtClaimTypes.Issuer] = TestConstants.ConfidentialClientId;
+            requestObject.TryAdd(AuthorizationRequest.Parameters.ClientId, TestConstants.ConfidentialClientId);
             parameters[AuthorizationRequest.Parameters.Request] = UnsignedRequestObject.Of(requestObject);
         }
 
