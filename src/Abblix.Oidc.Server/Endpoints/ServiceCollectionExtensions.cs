@@ -200,6 +200,7 @@ public static class ServiceCollectionExtensions
                 Authorization.Validation.RequestedSubjectValidator>(),
             ServiceDescriptor.Singleton<IAuthorizationContextValidator,
                 Authorization.Validation.RequiredAuthContextClassRefValidator>(),
+            ServiceDescriptor.Singleton<IAuthorizationContextValidator, DisplayValidator>(),
             ServiceDescriptor.Singleton<IAuthorizationContextValidator, NonceValidator>(),
             ServiceDescriptor.Singleton<IAuthorizationContextValidator, Authorization.Validation.ResourceValidator>(),
             ServiceDescriptor.Singleton<IAuthorizationContextValidator, Authorization.Validation.ScopeValidator>(),
