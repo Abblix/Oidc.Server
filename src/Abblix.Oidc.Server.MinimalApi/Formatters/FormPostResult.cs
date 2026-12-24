@@ -25,7 +25,8 @@ internal sealed class FormPostResult(IParametersProvider parametersProvider, obj
         var response = httpContext.Response;
         response.ContentType = "text/html; charset=utf-8";
 
-        var settings = new XmlWriterSettings { Async = true, Encoding = Encoding.UTF8 };
+        // The page is HTML: a character XML forbids, such as U+0001, is written as a character reference
+        var settings = new XmlWriterSettings { Async = true, Encoding = Encoding.UTF8, CheckCharacters = false };
         await using var writer = XmlWriter.Create(response.Body, settings);
 
         var parameters = parametersProvider.GetParameters(payload);
