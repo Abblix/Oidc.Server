@@ -62,9 +62,13 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 ///         // arrives outside any request to this server, where nothing else names the tenant.
 ///         await _pushService.SendAuthRequestAsync(tenant.Id, userIdentifier, bindingMessage, requiredLevels);
 ///
-///         // Return pending - authentication completes asynchronously
-///         // User will approve/deny on their device
-///         return new OidcError(ErrorCodes.AuthorizationPending, "Waiting for user approval");
+///         // Name the end user being reached. The request is stored as pending, and the end user approves or
+///         // denies it later on their device. An error returned here refuses the request, and nothing is stored.
+///         return new AuthSession(
+///             userIdentifier,
+///             SessionId: _sessionIdGenerator.GenerateSessionId(),
+///             AuthenticationTime: _clock.GetUtcNow(),
+///             IdentityProvider: "local");
 ///     }
 ///
 ///     // Called when user approves on their device
@@ -208,7 +212,8 @@ public interface IUserDeviceAuthenticationHandler
     /// <param name="request">The validated backchannel authentication request containing user and client information
     /// required to initiate the authentication process.</param>
     /// <returns>
-    /// A <see cref="Task"/> representing the asynchronous operation to initiate the authentication process.
+    /// The session naming the end user being reached, on which the request is stored as pending, or the error the
+    /// request is refused with, in which case nothing is stored.
     /// </returns>
     Task<Result<AuthSession, OidcError>> InitiateAuthenticationAsync(TenantDefinition tenant, ValidBackChannelAuthenticationRequest request);
 }

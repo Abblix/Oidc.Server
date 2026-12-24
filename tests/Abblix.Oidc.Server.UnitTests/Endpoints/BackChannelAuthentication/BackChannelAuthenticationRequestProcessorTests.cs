@@ -230,6 +230,23 @@ public class BackChannelAuthenticationRequestProcessorTests
             Times.Never);
     }
 
+    // authorization_pending is an error like any other here: the request is pending once the handler succeeds.
+    [Theory]
+    [InlineData(ErrorCodes.AuthorizationPending)]
+    [InlineData(ErrorCodes.UnknownUserId)]
+    public async Task AnErrorFromTheHandler_RefusesTheRequestAndStoresNothing(string code)
+    {
+        Result<AuthSession, OidcError> refusal = new OidcError(code, "refused by the host");
+        _handler.Setup(h => h.InitiateAuthenticationAsync(TestTenant.Matched, It.IsAny<ValidBackChannelAuthenticationRequest>()))
+            .Returns(Task.FromResult(refusal));
+
+        var result = await _processor.ProcessAsync(SingleIssuer.Tenant, Request(null));
+
+        Assert.True(result.TryGetFailure(out var error));
+        Assert.Equal(code, error.Error);
+        _storage.VerifyNoOtherCalls();
+    }
+
     // The control for AHintNamingSomebodyElse_IsRefusedBeforeAnythingIsStored: a processor refusing every
     // hint would pass that test too.
     [Fact]
