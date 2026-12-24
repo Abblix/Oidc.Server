@@ -62,4 +62,55 @@ public class EntityStorageKeyFactoryTests
 
         Assert.Throws<ArgumentOutOfRangeException>(() => Factory.RevocationCutoffKey(unknown, "user_42"));
     }
+
+    /// <summary>
+    /// A host's factory written before the poll schedule keys has them in its own namespace, apart from the keys the
+    /// polled requests are held under.
+    /// </summary>
+    [Fact]
+    public void ThePollScheduleKey_KeepsTheNamespaceOfAHostsOwnFactory()
+    {
+        IEntityStorageKeyFactory first = new HostKeyFactory("first");
+        IEntityStorageKeyFactory second = new HostKeyFactory("second");
+
+        var key = first.BackChannelAuthenticationNextPollKey("id");
+
+        Assert.StartsWith("first:", key, StringComparison.Ordinal);
+        Assert.NotEqual(second.BackChannelAuthenticationNextPollKey("id"), key);
+        Assert.NotEqual(first.BackChannelAuthenticationNextPollKey("another"), key);
+        Assert.False(key.StartsWith(first.BackChannelAuthenticationRequestKey(string.Empty), StringComparison.Ordinal));
+    }
+
+    private sealed class HostKeyFactory(string prefix) : IEntityStorageKeyFactory
+    {
+        private string Named(string name) => $"{prefix}:{name}";
+
+        public string JsonWebTokenStatusKey(string jwtId) => Named(Factory.JsonWebTokenStatusKey(jwtId));
+
+        public string RevocationCutoffKey(RevocationScope scope, string principal)
+            => Named(Factory.RevocationCutoffKey(scope, principal));
+
+        public string AuthorizationRequestKey(Uri requestUri) => Named(Factory.AuthorizationRequestKey(requestUri));
+
+        public string AuthorizedGrantKey(string authorizationCode)
+            => Named(Factory.AuthorizedGrantKey(authorizationCode));
+
+        public string BackChannelAuthenticationRequestKey(string requestId)
+            => Named(Factory.BackChannelAuthenticationRequestKey(requestId));
+
+        public string DeviceAuthorizationRequestKey(string deviceCode)
+            => Named(Factory.DeviceAuthorizationRequestKey(deviceCode));
+
+        public string DeviceAuthorizationUserCodeKey(string userCode)
+            => Named(Factory.DeviceAuthorizationUserCodeKey(userCode));
+
+        public string UserCodeRateLimitKey(string userCode) => Named(Factory.UserCodeRateLimitKey(userCode));
+
+        public string IpRateLimitKey(string clientIdentifier) => Named(Factory.IpRateLimitKey(clientIdentifier));
+
+        public string RegistrationAccessTokenKey(string clientId) => Named(Factory.RegistrationAccessTokenKey(clientId));
+
+        public string AuthorizationValueReuseKey(string clientId, string valueKind, string valueHash)
+            => Named(Factory.AuthorizationValueReuseKey(clientId, valueKind, valueHash));
+    }
 }

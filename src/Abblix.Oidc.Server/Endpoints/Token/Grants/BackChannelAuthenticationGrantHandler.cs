@@ -16,6 +16,7 @@ using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
+using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.Extensions.Logging;
@@ -45,6 +46,9 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// Seals the authenticated session's subject the way the requesting client sees it, so it can be compared
 /// against the end user the original request named.
 /// </param>
+/// <param name="pollSchedule">Holds the instant before which this request's client is told to slow down. A derived
+/// handler that passes none sets its clients no pace.</param>
+/// <param name="keyFactory">Names the key that instant lives under, and is passed together with it.</param>
 public partial class BackChannelAuthenticationGrantHandler(
     ILogger<BackChannelAuthenticationGrantHandler> logger,
     IBackChannelRequestStorage storage,
@@ -53,7 +57,9 @@ public partial class BackChannelAuthenticationGrantHandler(
     IOptions<OidcOptions> options,
     IServiceProvider serviceProvider,
     ISubjectTypeConverter subjectTypeConverter,
-    IBackChannelLongPollingService? statusNotifier = null) : IAuthorizationGrantHandler
+    IBackChannelLongPollingService? statusNotifier = null,
+    IPollScheduleStore? pollSchedule = null,
+    IEntityStorageKeyFactory? keyFactory = null) : IAuthorizationGrantHandler
 {
     /// <summary>
     /// Whether this grant belongs to the end user the request named, or the request named nobody.
@@ -190,7 +196,7 @@ public partial class BackChannelAuthenticationGrantHandler(
     ///   then re-checks storage to return grant or appropriate error</item>
     ///   <item><term>Denied:</term> Returns access_denied error</item>
     ///   <item><term>Expired/Not Found:</term> Returns expired_token error</item>
-    ///   <item><term>Rate Limited:</term> Returns slow_down error if polled before NextPollAt</item>
+    ///   <item><term>Rate Limited:</term> Returns slow_down when asked before the instant the last poll set</item>
     /// </list>
     /// <para>
     /// Long-polling reduces latency (0-1s vs 0-5s) and server load (1-4 req/min vs 12 req/min) by holding the
@@ -243,11 +249,6 @@ public partial class BackChannelAuthenticationGrantHandler(
                 => await RedeemUnlessExpiredAsync(
                     request.AuthenticationRequestId, authenticated, clientInfo, processor, cancellationToken),
 
-            // If the request is still pending and not yet time to poll again
-            { Status: BackChannelAuthenticationStatus.Pending, NextPollAt: { } nextPollAt }
-                when timeProvider.GetUtcNow() < nextPollAt
-                => new OidcError(ErrorCodes.SlowDown, "The token endpoint was polled before the minimum interval elapsed; reduce the polling rate."),
-
             // If the user has not yet been authenticated and the request is still pending,
             // either wait for status change (long-polling) or return immediately (short-polling)
             { Status: BackChannelAuthenticationStatus.Pending } pendingRequest
@@ -265,19 +266,11 @@ public partial class BackChannelAuthenticationGrantHandler(
 
     /// <summary>
     /// Handles pending authentication requests with optional long-polling support.
-    /// Updates NextPollAt to enforce rate limiting on subsequent polls, then attempts long-polling if enabled,
+    /// Notes when the client may ask again, then attempts long-polling if enabled,
     /// otherwise returns authorization_pending immediately.
     /// </summary>
-    /// <remarks>
-    /// Note: There is a benign race condition between TryGetAsync (line 106) and UpdateAsync where concurrent
-    /// poll requests could overwrite each other's NextPollAt updates. This is acceptable because:
-    /// 1. The rate limiting check (line 136) happens BEFORE this method is called
-    /// 2. Any concurrent update will set NextPollAt to approximately the same time (now + interval)
-    /// 3. The worst case is slightly inconsistent polling intervals, not security vulnerability
-    /// 4. Proper fix would require compare-and-swap or optimistic locking at storage layer
-    /// </remarks>
     /// <param name="authenticationRequestId">The authentication request identifier.</param>
-    /// <param name="authenticationRequest">The pending authentication request to update.</param>
+    /// <param name="authenticationRequest">The pending authentication request.</param>
     /// <param name="clientInfo">Client information for determining token delivery mode.</param>
     /// <param name="cancellationToken">Abandons the wait when the caller stops waiting.</param>
     /// <returns>Either an authorized grant if authentication completed during long-polling, or authorization_pending error.</returns>
@@ -288,7 +281,8 @@ public partial class BackChannelAuthenticationGrantHandler(
         CancellationToken cancellationToken)
     {
         // Calculate remaining time before expiration
-        var expiresIn = authenticationRequest.ExpiresAt - timeProvider.GetUtcNow();
+        var now = timeProvider.GetUtcNow();
+        var expiresIn = authenticationRequest.ExpiresAt - now;
         if (expiresIn <= TimeSpan.Zero)
         {
             // Request has expired, remove it
@@ -296,14 +290,30 @@ public partial class BackChannelAuthenticationGrantHandler(
             return new OidcError(ErrorCodes.ExpiredToken, "The authentication request has expired");
         }
 
-        // Update NextPollAt to enforce rate limiting for the next poll
-        // This prevents clients from spamming polls after the initial interval expires
-        var pollingInterval = options.Value.BackChannelAuthentication.PollingInterval;
-        authenticationRequest.NextPollAt = timeProvider.GetUtcNow() + pollingInterval;
+        var pollKey = keyFactory?.BackChannelAuthenticationNextPollKey(authenticationRequestId);
+        var setByLastPoll = pollSchedule != null && pollKey != null
+            ? await pollSchedule.TryGetNextPollAtAsync(pollKey)
+            : null;
 
-        // Update the request in storage with new NextPollAt
-        // Note: This update is not atomic with the read above, see method remarks
-        await storage.UpdateAsync(authenticationRequestId, authenticationRequest, expiresIn);
+        if (now < (setByLastPoll ?? authenticationRequest.NextPollAt))
+        {
+            return new OidcError(
+                ErrorCodes.SlowDown,
+                "The token endpoint was polled before the minimum interval elapsed; reduce the polling rate.");
+        }
+
+        // Read again so the answer is current. Nothing on this path writes the request, so a poll overwrites nothing
+        if (await storage.TryGetAsync(authenticationRequestId) is
+            { Status: not BackChannelAuthenticationStatus.Pending } answered)
+        {
+            return await ProcessUpdatedRequest(answered, authenticationRequestId, clientInfo, cancellationToken);
+        }
+
+        if (pollSchedule != null && pollKey != null)
+        {
+            var pollingInterval = options.Value.BackChannelAuthentication.PollingInterval;
+            await pollSchedule.SetNextPollAtAsync(pollKey, now + pollingInterval, expiresIn);
+        }
 
         if (options.Value.BackChannelAuthentication.UseLongPolling && statusNotifier != null)
         {

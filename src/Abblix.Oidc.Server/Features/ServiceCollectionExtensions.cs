@@ -542,6 +542,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddStorages(this IServiceCollection services)
     {
         services.TryAddSingleton<IEntityStorageKeyFactory, EntityStorageKeyFactory>();
+        services.TryAddSingleton<IPollScheduleStore, PollScheduleStore>();
         services.TryAddSingleton<IAuthorizationCodeService, AuthorizationCodeService>();
         services.TryAddSingleton<IAuthorizationValueReuseDetector, AuthorizationValueReuseDetector>();
         services.TryAddSingleton<IAuthorizationRequestStorage, AuthorizationRequestStorage>();

@@ -110,4 +110,15 @@ public interface IEntityStorageKeyFactory
     /// <param name="valueHash">A hash of the value; the raw value is never part of the key.</param>
     /// <returns>A formatted storage key for the recorded value.</returns>
     string AuthorizationValueReuseKey(string clientId, string valueKind, string valueHash);
+
+    /// <summary>
+    /// Generates a storage key for the next-poll instant of a backchannel authentication request.
+    /// </summary>
+    /// <remarks>
+    /// The default is a rate limit key of this same factory, so it keeps the namespace of a factory written before this
+    /// member, and no identifier a client sends can name it.
+    /// </remarks>
+    /// <param name="requestId">The CIBA authentication request identifier.</param>
+    /// <returns>A formatted storage key for that request's poll schedule.</returns>
+    string BackChannelAuthenticationNextPollKey(string requestId) => IpRateLimitKey($"NextPoll:CIBA:{requestId}");
 }
