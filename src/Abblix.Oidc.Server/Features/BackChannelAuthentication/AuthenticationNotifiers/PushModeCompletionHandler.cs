@@ -96,7 +96,7 @@ public partial class PushModeCompletionHandler(
     /// </summary>
     /// <remarks>
     /// Called for every refusal once the request is taken, so it finds none to remove then, and the client is sent the
-    /// error after it returns.
+    /// error after it returns or throws.
     /// </remarks>
     protected override Task RefuseAsync(
         string authenticationRequestId,
@@ -116,8 +116,15 @@ public partial class PushModeCompletionHandler(
         OidcError refusal,
         TimeSpan expiresIn)
     {
-        await RefuseAsync(authenticationRequestId, request, expiresIn);
-        await SendErrorAsync(authenticationRequestId, request, refusal);
+        try
+        {
+            await RefuseAsync(authenticationRequestId, request, expiresIn);
+        }
+        finally
+        {
+            // The request is gone by now, so a fault above leaves this the only answer the client can still get
+            await SendErrorAsync(authenticationRequestId, request, refusal);
+        }
     }
 
     /// <summary>

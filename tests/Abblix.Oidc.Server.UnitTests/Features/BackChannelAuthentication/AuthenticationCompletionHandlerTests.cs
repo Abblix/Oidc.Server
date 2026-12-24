@@ -937,12 +937,46 @@ public partial class AuthenticationCompletionHandlerTests
             reason == LaterRefusal.AuthorizationDetails
                 ? StubAuthorizationDetailsPolicy.Refusing("over the ceiling")
                 : StubAuthorizationDetailsPolicy.Accepting,
-            Cutoffs(sessionRefused: reason == LaterRefusal.Revocation));
+            Cutoffs(sessionRefused: reason == LaterRefusal.Revocation))
+        {
+            Refusing = () => Assert.Empty(_notificationService.Invocations),
+        };
         await handler.CompleteAuthenticationAsync(AuthReqId, request, client, _expiresIn);
 
         Assert.Equal([AuthReqId], handler.PutAway);
         VerifyPushErrorSent(error);
         _tokenRequestProcessor.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// The request is taken when a host's own step runs, so the client is told of the refusal though the step fails.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompleteAuthenticationAsync_PushHandlerWhoseOwnStepThrows_SendsTheErrorAndRethrows(bool anotherEndUser)
+    {
+        var request = anotherEndUser
+            ? CreateRequest("somebody-else", requested: UserId)
+            : CreateRequestWithAuthorizationDetails(
+                requestedTypes: ["payment_initiation"], grantedTypes: ["payment_initiation"], deliverable: true);
+        request.ClientNotificationEndpoint = _notificationEndpoint;
+        NotificationsAreAccepted();
+        _storage.Setup(s => s.TryRemoveAsync(AuthReqId)).ReturnsAsync(request);
+
+        var fault = new InvalidOperationException("the audit store is unavailable");
+        var handler = new RecordingPushModeHandler(
+            Mock.Of<ILogger<PushModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
+            _notificationService.Object, _tokenRequestProcessor.Object,
+            StubAuthorizationDetailsPolicy.Refusing("over the ceiling"))
+        {
+            Refusing = () => throw fault,
+        };
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => handler.CompleteAuthenticationAsync(AuthReqId, request, PushClient(), _expiresIn));
+
+        Assert.Same(fault, thrown);
+        VerifyPushErrorSent(ErrorCodes.AccessDenied);
     }
 
     public enum LaterRefusal
@@ -967,10 +1001,13 @@ public partial class AuthenticationCompletionHandlerTests
     {
         public List<string> PutAway { get; } = [];
 
+        public Action? Refusing { get; init; }
+
         protected override Task RefuseAsync(
             string authenticationRequestId, BackChannelAuthenticationRequest request, TimeSpan expiresIn)
         {
             PutAway.Add(authenticationRequestId);
+            Refusing?.Invoke();
             return base.RefuseAsync(authenticationRequestId, request, expiresIn);
         }
     }
@@ -1488,7 +1525,7 @@ public partial class AuthenticationCompletionHandlerTests
 
         _tokenRequestProcessor.Verify(
             p => p.ProcessAsync(It.IsAny<ValidTokenRequest>()), issues ? Times.Once() : Times.Never());
-        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), Times.AtLeastOnce);
+        _storage.Verify(s => s.TryRemoveAsync(AuthReqId), issues ? Times.Once() : Times.AtLeastOnce());
         VerifyPushErrorSent(ErrorCodes.TransactionFailed);
     }
 
