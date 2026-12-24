@@ -8,6 +8,7 @@
 
 using System.Net;
 using System.Text.Json.Nodes;
+using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
@@ -116,6 +117,63 @@ public class LogoutConfirmationTests(TestFactory factory) : TestBase(factory)
             await AssertAskedAsync(host, sessions, response);
     }
 
+    /// <summary>
+    /// A client registered with neither front-channel nor back-channel logout receives ID tokens naming no session,
+    /// and its own hint still ends the session it signed in to without a question: section 2 has the server accept a
+    /// hint when "the RP identified by the ID Token's aud claim and/or sid claim has a current session".
+    /// </summary>
+    [Fact]
+    public async Task A_hint_of_a_client_without_logout_notifications_ends_its_session_unasked()
+    {
+        await using var host = Factory.WithWebHostBuilder(_ => { });
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+
+        var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var hint = tokens[ResponseParameters.IdToken]!.GetValue<string>();
+        Assert.Null(DecodeJwtPayload(hint)[IanaClaimTypes.Sid]);
+
+        var response = await EndSessionAsync(client, discovery, hint: hint);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    /// <summary>
+    /// A hint naming no session is held to the session signed in now by its end user, its authentication and its
+    /// client. Each of them changed alone leaves the hint unproven to belong to that session, so the end user is asked;
+    /// the same hint with the session restored ends it unasked.
+    /// </summary>
+    [Fact]
+    public async Task A_hint_naming_no_session_that_does_not_match_the_current_one_is_asked_about()
+    {
+        // Whole seconds, as an ID token states the time of the authentication
+        var authenticatedAt = DateTimeOffset.FromUnixTimeSeconds(TimeProvider.System.GetUtcNow().ToUnixTimeSeconds());
+        var signedIn = new AuthSession(Alice, FirstSession, authenticatedAt, "e2e-test");
+
+        await using var host = CreateHost(Factory, out var sessions);
+        sessions.SignedIn(signedIn);
+        var client = CreateClientFor(host);
+        var discovery = await FetchDiscoveryAsync(client);
+        var tokens = await ObtainConfidentialOfflineTokensAsync(client, discovery);
+        var hint = tokens[ResponseParameters.IdToken]!.GetValue<string>();
+        Assert.Null(DecodeJwtPayload(hint)[IanaClaimTypes.Sid]);
+
+        // Another end user signed in to the session the client signed in to
+        sessions.SignedIn(signedIn with { Subject = Bob });
+        await AssertAskedAsync(host, sessions, await EndSessionAsync(client, discovery, hint: hint));
+
+        // The same end user, authenticated again
+        sessions.SignedIn(signedIn with { AuthenticationTime = authenticatedAt.AddSeconds(2) });
+        await AssertAskedAsync(host, sessions, await EndSessionAsync(client, discovery, hint: hint));
+
+        // The same end user and authentication, in a session the client never signed in to
+        sessions.SignedIn(new AuthSession(Alice, SecondSession, authenticatedAt, "e2e-test"));
+        await AssertAskedAsync(host, sessions, await EndSessionAsync(client, discovery, hint: hint));
+
+        sessions.SignedIn(signedIn);
+        await AssertEndedAsync(host, sessions, await EndSessionAsync(client, discovery, hint: hint));
+    }
+
     private static async Task<string> IssueHintAsync(
         HttpClient client, DiscoveryDocument discovery, MutableAuthSessionService sessions)
     {
@@ -181,13 +239,22 @@ public class LogoutConfirmationTests(TestFactory factory) : TestBase(factory)
                 TestContext.Current.CancellationToken);
     }
 
+    /// <summary>
+    /// A host whose client uses the session at logout, so the hint it is issued names the session.
+    /// </summary>
     private WebApplicationFactory<Program> CreateHost(
         out MutableAuthSessionService sessions, Action<OidcOptions>? configure = null)
+        => CreateHost(Factory.WithSessionLogout(), out sessions, configure);
+
+    private static WebApplicationFactory<Program> CreateHost(
+        WebApplicationFactory<Program> factory,
+        out MutableAuthSessionService sessions,
+        Action<OidcOptions>? configure = null)
     {
         var stub = new MutableAuthSessionService(TimeProvider.System);
         sessions = stub;
 
-        return Factory.WithWebHostBuilder(builder =>
+        return factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
                 services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(stub));

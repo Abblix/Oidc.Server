@@ -252,6 +252,6 @@ public sealed class ClientLimitLookupTests : IDisposable
     private JsonWebToken AccessToken() => new()
     {
         Header = { Algorithm = SigningAlgorithms.RS256 },
-        Payload = { Subject = _subjects.Convert(Subject, Client), ClientId = Client.ClientId },
+        Payload = { Subject = _subjects.Convert(Subject, Client), SessionId = "session", ClientId = Client.ClientId },
     };
 }

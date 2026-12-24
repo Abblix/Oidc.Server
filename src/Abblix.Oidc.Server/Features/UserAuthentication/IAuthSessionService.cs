@@ -38,6 +38,8 @@ public interface IAuthSessionService
 	/// <remarks>
 	/// The implementation records the moment of the call as <see cref="AuthSession.SignedInAt"/>, except when the call
 	/// only adds clients to a session already held, which is how the server records a client.
+	/// <see cref="AuthenticateAsync"/> returns <see cref="AuthSession.AffectedClientIds"/> as stored here: a client missing
+	/// from it is told of no logout, and the end user is asked about its logout request when its hint names no session.
 	/// </remarks>
 	/// <param name="authSession">Detailed information about the authentication session to be established.</param>
 	/// <returns>A task that signifies the completion of the user sign-in process.</returns>
