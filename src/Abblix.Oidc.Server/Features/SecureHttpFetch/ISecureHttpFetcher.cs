@@ -36,7 +36,8 @@ public interface ISecureHttpFetcher
     /// <param name="uri">The URI to fetch content from.</param>
     /// <param name="refetch">Whether to fetch the URI again past any copy held of it, as when a key set held no key a
     /// token names. A fetcher holding no copy fetches either way; one that holds copies refetches a URI at most once
-    /// per <see cref="SecureHttpFetchOptions.RefetchInterval"/>, serving its last refetch in between.</param>
+    /// per <see cref="SecureHttpFetchOptions.RefetchInterval"/>, serving its last refetch in between, or the copy it
+    /// holds when that refetch failed.</param>
     /// <returns>
     /// A Result containing either the deserialized content or an OidcError if the fetch operation fails.
     /// </returns>

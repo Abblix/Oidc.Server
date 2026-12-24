@@ -70,7 +70,7 @@ public class ClientKeyRotationTests(TestFactory factory) : TestBase(factory)
         }
 
         await AssertAuthenticatedAsync(client, discovery, clientId, published.Key);
-        Assert.InRange(published.Reads - readBefore, 0, 1);
+        Assert.Equal(1, published.Reads - readBefore);
     }
 
     /// <summary>
@@ -86,9 +86,11 @@ public class ClientKeyRotationTests(TestFactory factory) : TestBase(factory)
         var readBefore = published.Reads;
 
         await RequestTokenAsync(client, discovery, clientId, NewKey());
+        var readByTheFirst = published.Reads;
         await RequestTokenAsync(client, discovery, clientId, NewKey());
 
-        Assert.Equal(2, published.Reads - readBefore);
+        Assert.InRange(readByTheFirst, readBefore + 1, int.MaxValue);
+        Assert.InRange(published.Reads, readByTheFirst + 1, int.MaxValue);
     }
 
     /// <summary>

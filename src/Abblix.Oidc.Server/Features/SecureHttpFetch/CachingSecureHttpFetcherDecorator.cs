@@ -6,6 +6,8 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Abblix.Oidc.Server.Common;
 using Abblix.Utils;
 using Microsoft.Extensions.Caching.Memory;
@@ -18,27 +20,45 @@ namespace Abblix.Oidc.Server.Features.SecureHttpFetch;
 /// Caches successful responses for the configured duration to reduce network calls
 /// and improve performance.
 /// </summary>
-/// <param name="inner">The inner fetcher to decorate.</param>
+/// <param name="inner">The inner fetcher to decorate. Over another instance of this decorator on the same cache, a refetch
+/// is answered with the copy held until that copy expires.</param>
 /// <param name="cache">The memory cache to store responses.</param>
 /// <param name="cacheDuration">How long a successfully fetched document is held. Supplied per consumer at
 /// registration rather than read from a shared setting, so each one states the staleness it can live with:
 /// a key set backing token issuance and one backing an occasional signature check do not want the same
 /// lifetime, and the transport contract stays free of the caller's policy.</param>
-/// <param name="options">Supplies <see cref="SecureHttpFetchOptions.RefetchInterval"/>, read on each refetch so a
+/// <param name="options">Supplies <see cref="SecureHttpFetchOptions.RefetchInterval"/>, read on each fetch so a
 /// host changing it at runtime is honored. The default interval applies when omitted.</param>
+/// <param name="fetches">Shares one fetch of a URI among the callers asking for it at once, and serves a finished
+/// fetch, succeeded or failed, for the hold that follows it. Instances of this decorator are created per resolution,
+/// so the loader is the container's single one, and consumers asking for the same URI share its fetches whenever
+/// they hold it for the same time. Instances given none share their fetches with others given none over the
+/// same cache and the same type of inner fetcher.</param>
 public class CachingSecureHttpFetcherDecorator(
 	ISecureHttpFetcher inner,
 	IMemoryCache cache,
 	TimeSpan cacheDuration,
-	IOptionsMonitor<SecureHttpFetchOptions>? options = null) : ISecureHttpFetcher
+	IOptionsMonitor<SecureHttpFetchOptions>? options = null,
+	CoalescingLoader<string, object>? fetches = null) : ISecureHttpFetcher
 {
-	private static readonly Lock RefetchGate = new();
+	private static readonly ConditionalWeakTable<
+		IMemoryCache, ConcurrentDictionary<Type, CoalescingLoader<string, object>>> FetchesByCache = [];
+
+	// Apart by the type of the inner fetcher, or an instance over another would wait for its own fetch
+	private readonly CoalescingLoader<string, object> _fetches =
+		fetches ?? FetchesByCache.GetOrCreateValue(cache).GetOrAdd(
+			inner.GetType(), _ => new CoalescingLoader<string, object>(TimeProvider.System));
 
 	/// <inheritdoc />
 	public Task<Result<T, OidcError>> FetchAsync<T>(Uri uri, bool refetch)
 		=> refetch ? RefetchAsync<T>(uri) : FetchAsync<T>(uri);
 
 	/// <inheritdoc />
+	/// <remarks>
+	/// The URI is decided by whoever registered it and the number of fetches by whoever sends requests, so a document
+	/// that is not held is fetched once for all the requests arriving together, and a fetch that failed answers the
+	/// requests after it for the hold rather than sending each of them to a server that is down.
+	/// </remarks>
 	public async Task<Result<T, OidcError>> FetchAsync<T>(Uri uri)
 	{
 		var cacheKey = CacheKey(uri);
@@ -46,64 +66,68 @@ public class CachingSecureHttpFetcherDecorator(
 		if (cache.TryGetValue<T>(cacheKey, out var cached) && !ReferenceEquals(cached, null))
 			return cached;
 
-		var result = await inner.FetchAsync<T>(uri);
-		Store(cacheKey, result);
-		return result;
-	}
-
-	/// <summary>
-	/// Fetches the URI past the copy held, at most once per <see cref="SecureHttpFetchOptions.RefetchInterval"/>.
-	/// </summary>
-	private Task<Result<T, OidcError>> RefetchAsync<T>(Uri uri)
-	{
 		var hold = HoldFor();
-		if (hold <= TimeSpan.Zero)
-			return FetchAnewAsync<T>(uri);
-
-		// The fetch itself is held, so callers arriving together await the same one. The cache does not create an
-		// entry atomically and instances are per scope, so one gate shared by all keeps a burst to one fetch
-		lock (RefetchGate)
-		{
-			return cache.GetOrCreate(RefetchKey<T>(uri), entry =>
+		return (Result<T, OidcError>)await _fetches.LoadAsync(
+			FetchKey<T>(uri, hold),
+			async _ =>
 			{
-				entry.AbsoluteExpirationRelativeToNow = hold;
-				return FetchAnewAsync<T>(uri);
-			})!;
-		}
+				var result = await inner.FetchAsync<T>(uri);
+				Store(cacheKey, result);
+				return result;
+			},
+			hold);
 	}
 
 	/// <summary>
-	/// How long one refetch answers the next: the refetch interval, but never longer than the copy itself is held.
+	/// Fetches the URI past the copy held, at most once per <see cref="SecureHttpFetchOptions.RefetchInterval"/>,
+	/// replacing that copy only when the fetch succeeds.
+	/// </summary>
+	/// <remarks>
+	/// The fetch itself is what is held, so every caller inside the interval awaits the same one: requests arriving
+	/// together after a key rotation all see the new set. It is held apart from an ordinary fetch, so a fetch that just
+	/// read the old set does not answer the refetch a rotated key asks for.
+	/// <para>
+	/// Anyone able to send a token can cause a refetch, so a failed one serves the copy that worked rather than
+	/// dropping it: otherwise a caller could make a URI that is briefly unreachable cost its owner every key it has.
+	/// </para>
+	/// </remarks>
+	private async Task<Result<T, OidcError>> RefetchAsync<T>(Uri uri)
+	{
+		var cacheKey = CacheKey(uri);
+		var hold = HoldFor();
+		var refetched = (Result<T, OidcError>)await _fetches.LoadAsync(
+			RefetchKey<T>(uri, hold),
+			async _ =>
+			{
+				cache.TryGetValue<T>(cacheKey, out var before);
+				var result = await inner.FetchAsync<T>(uri);
+
+				// An inner fetcher over the same cache answers with the copy, which its own expiry still ends
+				if (!result.TryGetSuccess(out var fetched) || !ReferenceEquals(fetched, before))
+					Store(cacheKey, result);
+
+				return result;
+			},
+			hold);
+
+		// Each caller looks the copy up, since the one held when the fetch failed may expire within the hold
+		return refetched.TryGetFailure(out _) && cache.TryGetValue<T>(cacheKey, out var held) && !ReferenceEquals(held, null)
+			? held
+			: refetched;
+	}
+
+	/// <summary>
+	/// How long one fetch answers the next: the refetch interval, but never longer than the copy itself is held.
 	/// </summary>
 	/// <remarks>
 	/// A refetch held past the copy's own lifetime would serve a key set older than the copy, so a key its signer
 	/// removed, and that a fresh copy no longer carries, would verify again for whoever names an unknown key. With
-	/// caching off every fetch is already fresh, and nothing is held.
+	/// caching off every fetch is already fresh, and nothing is held past the callers sharing it.
 	/// </remarks>
 	private TimeSpan HoldFor()
 	{
 		var interval = (options?.CurrentValue ?? new SecureHttpFetchOptions()).RefetchInterval;
 		return interval < cacheDuration ? interval : cacheDuration;
-	}
-
-	/// <summary>
-	/// Fetches the URI past the copy held, replacing that copy only when the fetch succeeds.
-	/// </summary>
-	/// <remarks>
-	/// Anyone able to send a token can cause a refetch, so a failed one serves the copy that worked rather than
-	/// dropping it: otherwise a caller could make a URI that is briefly unreachable cost its owner every key it has.
-	/// </remarks>
-	private async Task<Result<T, OidcError>> FetchAnewAsync<T>(Uri uri)
-	{
-		var cacheKey = CacheKey(uri);
-		var result = await inner.FetchAsync<T>(uri);
-		if (result.TryGetSuccess(out _))
-		{
-			Store(cacheKey, result);
-			return result;
-		}
-
-		return cache.TryGetValue<T>(cacheKey, out var held) && !ReferenceEquals(held, null) ? held : result;
 	}
 
 	private void Store<T>(string cacheKey, Result<T, OidcError> result)
@@ -122,7 +146,11 @@ public class CachingSecureHttpFetcherDecorator(
 	private static string CacheKey(Uri uri)
 		=> $"{nameof(Abblix)}.{nameof(Oidc)}.{nameof(Server)}.{nameof(Features)}.{nameof(SecureHttpFetch)}:{uri}";
 
-	// Apart from the document itself, so the throttle lasts its interval whatever the document's lifetime, and typed,
-	// since one URI read as two types is two fetches
-	private static string RefetchKey<T>(Uri uri) => $"{CacheKey(uri)}:refetch:{typeof(T).FullName}";
+	// Typed and carrying the hold: the loader is shared, so a consumer caching for less must not get a fetch held
+	// for another's interval.
+	private static string FetchKey<T>(Uri uri, TimeSpan hold)
+		=> $"{CacheKey(uri)}:fetch:{typeof(T).FullName}:{hold.Ticks}";
+
+	private static string RefetchKey<T>(Uri uri, TimeSpan hold)
+		=> $"{CacheKey(uri)}:refetch:{typeof(T).FullName}:{hold.Ticks}";
 }
