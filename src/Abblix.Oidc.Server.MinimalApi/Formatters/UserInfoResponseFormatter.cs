@@ -44,9 +44,13 @@ public class UserInfoResponseFormatter(
             onSuccess: FormatSuccessAsync,
             onFailure: error => Task.FromResult(FormatError(error)));
 
+    /// <summary>
+    /// RFC 6750 section 3.1: invalid_token and insufficient_scope carry their own status, and what is left at a
+    /// protected resource is invalid_request, which SHOULD be a 400.
+    /// </summary>
     private IResult FormatError(OidcError error)
         => error.Format(
-            StatusCodes.Status401Unauthorized,
+            StatusCodes.Status400BadRequest,
             issuerProvider.GetIssuer(),
             DPoPAlgorithms.Allowed,
             advertiseBearer: true);

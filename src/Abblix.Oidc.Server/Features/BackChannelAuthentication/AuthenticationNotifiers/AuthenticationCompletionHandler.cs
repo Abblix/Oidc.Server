@@ -14,6 +14,7 @@ using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Model;
+using Abblix.Utils;
 using Microsoft.Extensions.Logging;
 
 using Abblix.Oidc.Server.Features.RichAuthorizationRequests;
@@ -37,6 +38,8 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// <param name="statusNotifier">Wakes a client waiting on a long poll. Optional, and defaulted so a
 /// handler outside this library keeps compiling - a deployment that registered none simply has nobody
 /// to wake.</param>
+/// <param name="fingerprints">Names a CIBA request id in a record by its fingerprint. Without it the fingerprints of
+/// this component match only one another.</param>
 /// <param name="clock">Tells whether a request's expiry has come. Optional for the same reason, the system clock
 /// when not given.</param>
 public abstract partial class AuthenticationCompletionHandler(
@@ -44,8 +47,16 @@ public abstract partial class AuthenticationCompletionHandler(
     IBackChannelRequestStorage storage,
     ISubjectTypeConverter subjectTypeConverter,
     IBackChannelLongPollingService? statusNotifier = null,
+    CredentialFingerprints? fingerprints = null,
     TimeProvider? clock = null)
 {
+    private readonly CredentialFingerprints _fingerprints = fingerprints ?? new CredentialFingerprints();
+
+    /// <summary>
+    /// The fingerprint that stands for a CIBA request id in this handler's and its delivery mode's records.
+    /// </summary>
+    protected Fingerprint FingerprintOf(string? authenticationRequestId) => _fingerprints.Of(authenticationRequestId);
+
     /// <summary>
     /// Completes the authentication process by marking the request as authenticated and delegating
     /// to the mode-specific delivery implementation.
@@ -98,7 +109,7 @@ public abstract partial class AuthenticationCompletionHandler(
         var askingClientId = stored.AuthorizedGrant.Context.ClientId;
         if (!string.Equals(request.AuthorizedGrant.Context.ClientId, askingClientId, StringComparison.Ordinal))
         {
-            LogGrantNamesAnotherClient(authenticationRequestId, askingClientId);
+            LogGrantNamesAnotherClient(FingerprintOf(authenticationRequestId), askingClientId);
             await RefuseAsync(authenticationRequestId, stored, GrantForAnotherClient, expiresIn);
             return;
         }
@@ -113,7 +124,7 @@ public abstract partial class AuthenticationCompletionHandler(
         if (request.RequestedSubjects is { } accepted &&
             !subjectTypeConverter.Names(request.AuthorizedGrant.AuthSession, accepted, clientInfo))
         {
-            LogAuthenticatedUserNotTheOneRequested(authenticationRequestId, clientInfo.ClientId);
+            LogAuthenticatedUserNotTheOneRequested(FingerprintOf(authenticationRequestId), clientInfo.ClientId);
             await RefuseAsync(authenticationRequestId, request, NotTheRequestedEndUser, expiresIn);
             return;
         }
@@ -125,7 +136,7 @@ public abstract partial class AuthenticationCompletionHandler(
                 stored.AuthorizedGrant.Context.RequestedClaims,
                 request.AuthorizedGrant.AuthSession.AuthContextClassRef))
         {
-            LogAuthenticationLevelNotTheOneRequired(authenticationRequestId, clientInfo.ClientId);
+            LogAuthenticationLevelNotTheOneRequired(FingerprintOf(authenticationRequestId), clientInfo.ClientId);
             await RefuseAsync(authenticationRequestId, request, NotTheRequiredLevel, expiresIn);
             return;
         }
@@ -148,7 +159,7 @@ public abstract partial class AuthenticationCompletionHandler(
         if (EscapedAuthorizationDetailTypes(request) is { Length: > 0 } escaped)
         {
             LogGrantedAuthorizationDetailsExceedTheRequest(
-                authenticationRequestId, clientInfo.ClientId, string.Join(", ", escaped));
+                FingerprintOf(authenticationRequestId), clientInfo.ClientId, string.Join(", ", escaped));
 
             await RefuseAsync(authenticationRequestId, request, WidensTheRequest, expiresIn);
             return;
@@ -183,11 +194,11 @@ public abstract partial class AuthenticationCompletionHandler(
             if ((clock ?? TimeProvider.System).GetUtcNow() < stored.ExpiresAt)
                 return stored;
 
-            LogExpiredBeforeAnswered(authenticationRequestId, answered);
+            LogExpiredBeforeAnswered(FingerprintOf(authenticationRequestId), answered);
             throw NotPending(answered, stored);
         }
 
-        LogNotPendingOnCompletion(authenticationRequestId, answered, stored?.Status.ToString());
+        LogNotPendingOnCompletion(FingerprintOf(authenticationRequestId), answered, stored?.Status.ToString());
         throw NotPending(answered, stored);
     }
 
@@ -198,7 +209,7 @@ public abstract partial class AuthenticationCompletionHandler(
     /// <param name="authenticationRequestId">The request that could not be taken.</param>
     protected InvalidOperationException ClaimLost(string authenticationRequestId)
     {
-        LogNotPendingOnCompletion(authenticationRequestId, Answered, null);
+        LogNotPendingOnCompletion(FingerprintOf(authenticationRequestId), Answered, null);
         return NotPending(Answered, null);
     }
 
@@ -348,7 +359,7 @@ public abstract partial class AuthenticationCompletionHandler(
         LogMissingNotificationConfig(
             deliveryMode,
             clientId,
-            authenticationRequestId,
+            FingerprintOf(authenticationRequestId),
             endpoint?.ToString() ?? "null",
             hasToken);
 

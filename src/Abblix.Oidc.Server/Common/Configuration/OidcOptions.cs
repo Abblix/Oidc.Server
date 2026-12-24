@@ -99,6 +99,17 @@ public record OidcOptions
 	public Uri? RegistrationUri { get; set; }
 
 	/// <summary>
+	/// A base64 secret of at least 32 bytes that keys the fingerprints standing for credentials - a device code, a
+	/// user code, a CIBA request id - in log records. Set the same value on every node so the records of one flow match
+	/// across nodes and restarts; left unset, each process draws its own key and records match within it only.
+	/// </summary>
+	/// <remarks>
+	/// It protects what the log would otherwise give away, so keep it out of the log's reach: anybody holding it can
+	/// try every user code against a fingerprint.
+	/// </remarks>
+	public string? FingerprintKey { get; set; }
+
+	/// <summary>
 	/// The name of the parameter used by the OIDC server to pass the authorization request identifier. This parameter
 	/// name is used in URLs and requests to reference specific authorization requests, especially in advanced features
 	/// like Pushed Authorization Requests (PAR). Customizing this parameter name can help align with specific client
@@ -150,7 +161,7 @@ public record OidcOptions
 	/// Configuration options for registering new clients dynamically in the OIDC server. These options define default
 	/// values and constraints for new client registrations, facilitating dynamic and secure client onboarding processes.
 	/// </summary>
-	public NewClientOptions NewClientOptions { get; init; } = new();
+	public NewClientOptions NewClientOptions { get; set; } = new();
 
 	/// <summary>
 	/// The collection of JSON Web Keys (JWK) used for encrypting tokens or sensitive information sent to the clients.
@@ -533,6 +544,17 @@ public record OidcOptions
 	/// </para>
 	/// </remarks>
 	public bool RevokeSessionTokensOnLogout { get; set; }
+
+	/// <summary>
+	/// Whether the end user's answer to the logout confirmation is taken only from a <c>POST</c>.
+	/// </summary>
+	/// <remarks>
+	/// Off, so <c>confirmed=true</c> ends the session whichever method carries it, a link or a redirect included.
+	/// On, a <c>GET</c> carrying it does not count as the answer, so the host's confirmation page has to submit
+	/// a form. Where the authentication cookie is <c>SameSite=Lax</c> or <c>Strict</c>, that form can
+	/// then only be one of the host's own site.
+	/// </remarks>
+	public bool RequirePostForLogoutConfirmation { get; set; }
 
 	/// <summary>
 	/// Configuration options for JWT Bearer grant type (RFC 7523).

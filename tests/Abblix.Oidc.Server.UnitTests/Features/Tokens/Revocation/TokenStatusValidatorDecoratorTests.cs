@@ -106,19 +106,34 @@ public class TokenStatusValidatorDecoratorTests
     }
 
     /// <summary>
-    /// A token its reader does not take is refused with nothing recorded about it read or written: the strict
-    /// registry has no setup.
+    /// A reader that asks for the records itself gets the authentic token with nothing recorded about it read or
+    /// written: the strict registry has no setup.
     /// </summary>
     [Fact]
-    public async Task ValidateAsync_TokenItsReaderRefuses_LeavesTheRecordsAlone()
+    public async Task ValidateAsync_ForAReaderOfTheRecords_LeavesThemAlone()
+    {
+        var token = RefreshToken(GrantId);
+        SetupInnerReturns(token);
+
+        var result = await _decorator.ValidateAsync("opaque.rt.jwt", new ReaderValidationParameters { RecordsReadBy = _decorator.StatusCheck });
+
+        Assert.Same(token, result.GetSuccess());
+        _cutoffs.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// A token of a type the caller does not accept is refused before anything recorded about it is read, whatever the
+    /// inner validator makes of the types: the strict registry has no setup.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_OfAnotherType_LeavesItsRecordsAlone()
     {
         SetupInnerReturns(RefreshToken(GrantId));
-        var refusal = new JwtValidationError(JwtError.InvalidToken, "not taken here");
 
         var result = await _decorator.ValidateAsync(
-            "opaque.rt.jwt", new ReaderValidationParameters { Refuse = _ => refusal });
+            "opaque.rt.jwt", new ValidationParameters { TokenTypes = JwtTypes.IntrospectableTokens });
 
-        Assert.Same(refusal, result.GetFailure());
+        Assert.Equal(JwtError.InvalidTokenType, result.GetFailure().Error);
         _cutoffs.VerifyNoOtherCalls();
     }
 

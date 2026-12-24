@@ -176,6 +176,7 @@ internal static class LogEvents
 
             public const int TokenIssuedToAnotherClient = Base + 1;
             public const int TokenValidationFailed = Base + 2;
+            public const int TokenOfNoClient = Base + 6;
         }
     }
 

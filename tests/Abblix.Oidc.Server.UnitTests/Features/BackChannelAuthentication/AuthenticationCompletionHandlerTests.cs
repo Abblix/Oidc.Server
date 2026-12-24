@@ -104,7 +104,7 @@ public partial class AuthenticationCompletionHandlerTests
 
     private PollModeCompletionHandler CreatePollModeHandler() =>
         new(Mock.Of<ILogger<PollModeCompletionHandler>>(), _storage.Object, PublicSubjects(), null,
-            new FakeTimeProvider(ApprovedAt));
+            clock: new FakeTimeProvider(ApprovedAt));
 
     private PingModeCompletionHandler CreatePingModeHandler() =>
         new(Mock.Of<ILogger<PingModeCompletionHandler>>(), _storage.Object, PublicSubjects(),
@@ -120,7 +120,7 @@ public partial class AuthenticationCompletionHandlerTests
             policy ?? StubAuthorizationDetailsPolicy.Accepting,
             cutoffs ?? Cutoffs(sessionRefused: false),
             Options.Create(new OidcOptions { DefaultSecurityProfile = defaultProfile }),
-            new FakeTimeProvider(ApprovedAt));
+            clock: new FakeTimeProvider(ApprovedAt));
 
     private static IRevocationCutoffChecker Cutoffs(bool sessionRefused)
     {

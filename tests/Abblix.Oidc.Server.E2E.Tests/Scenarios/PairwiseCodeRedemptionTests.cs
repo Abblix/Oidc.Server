@@ -41,7 +41,8 @@ public class PairwiseCodeRedemptionTests(TestFactory factory) : TestBase(factory
     {
         using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
-            services.PostConfigure<OidcOptions>(options => options.NewClientOptions.AcceptProposedClientId = true);
+            services.PostConfigure<OidcOptions>(options =>
+                options.NewClientOptions = options.NewClientOptions with { AcceptProposedClientId = true });
             services.AddPairwiseSubjectIdentifiers(
                 new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) });
         }));

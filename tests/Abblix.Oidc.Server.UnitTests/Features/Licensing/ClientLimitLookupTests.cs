@@ -56,7 +56,7 @@ public sealed class ClientLimitLookupTests : IDisposable
     };
 
     private readonly Mock<IClientInfoProvider> _clients = new();
-    private readonly Mock<IAuthServiceJwtValidator> _tokens = new();
+    private readonly Mock<IAuthServiceJwtValidator> _tokens = HostJwtValidator.Create();
     private readonly SubjectTypeConverter _subjects = new(
         new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) });
 

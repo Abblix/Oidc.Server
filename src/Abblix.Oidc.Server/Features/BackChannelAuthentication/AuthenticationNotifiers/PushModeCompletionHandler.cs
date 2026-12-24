@@ -41,6 +41,8 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// endpoint asks for a poll or ping client. A derived handler that passes none does not get this check.</param>
 /// <param name="options">Carries the deployment's security profile. A derived handler that passes none is held to
 /// the client's own profile alone.</param>
+/// <param name="fingerprints">Names a CIBA request id in a record by its fingerprint. Without it the fingerprints of
+/// this component match only one another.</param>
 /// <param name="clock">Tells whether a request's expiry has come, the system clock when not given.</param>
 public partial class PushModeCompletionHandler(
     ILogger<PushModeCompletionHandler> logger,
@@ -51,8 +53,9 @@ public partial class PushModeCompletionHandler(
     IAuthorizationDetailsPolicy authorizationDetailsPolicy,
     IRevocationCutoffChecker? cutoffChecker = null,
     IOptions<OidcOptions>? options = null,
+    CredentialFingerprints? fingerprints = null,
     TimeProvider? clock = null)
-    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier: null, clock)
+    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier: null, fingerprints, clock)
 {
     private readonly ILogger<AuthenticationCompletionHandler> _logger = logger;
 
@@ -177,7 +180,7 @@ public partial class PushModeCompletionHandler(
         {
             // A throwing validator is a host fault; the request is taken and never polled, so the client is told the
             // transaction failed before the fault reaches the host.
-            LogGrantedAuthorizationDetailsFaulted(exception, authenticationRequestId, clientInfo.ClientId);
+            LogGrantedAuthorizationDetailsFaulted(exception, FingerprintOf(authenticationRequestId), clientInfo.ClientId);
             await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
             throw;
         }
@@ -185,13 +188,13 @@ public partial class PushModeCompletionHandler(
         if (refusal is { } refused)
         {
             LogGrantedAuthorizationDetailsRefused(
-                authenticationRequestId, clientInfo.ClientId, refused.Reason);
+                FingerprintOf(authenticationRequestId), clientInfo.ClientId, refused.Reason);
 
             await RefuseTakenAsync(authenticationRequestId, request, RefusedGrant, expiresIn);
             return;
         }
 
-        LogGeneratingTokens(authenticationRequestId);
+        LogGeneratingTokens(FingerprintOf(authenticationRequestId));
 
         var tokenResult = await IssueTokensAsync(authenticationRequestId, request, clientInfo);
 
@@ -216,9 +219,9 @@ public partial class PushModeCompletionHandler(
 
                 // The tokens of a failed delivery are dropped with this lambda and nothing retries them.
                 if (delivered)
-                    LogTokensDelivered(authenticationRequestId);
+                    LogTokensDelivered(FingerprintOf(authenticationRequestId));
                 else
-                    LogPushDeliveryFailed(authenticationRequestId);
+                    LogPushDeliveryFailed(FingerprintOf(authenticationRequestId));
 
                 return null;
             },
@@ -228,7 +231,7 @@ public partial class PushModeCompletionHandler(
                 // request it was for; any other failure to issue keeps the error it was logged as before
                 LogTokenGenerationFailed(
                     error is ClientJwtRefusal ? LogLevel.Information : LogLevel.Error,
-                    authenticationRequestId,
+                    FingerprintOf(authenticationRequestId),
                     error.Error);
                 await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
                 return null;
@@ -266,7 +269,7 @@ public partial class PushModeCompletionHandler(
         if (PairwiseSectors.AdmitsPushDeliveredTo(clientInfo, request.ClientNotificationEndpoint))
             return false;
 
-        LogEndpointNotTheOneRequested(authenticationRequestId, clientInfo.ClientId);
+        LogEndpointNotTheOneRequested(FingerprintOf(authenticationRequestId), clientInfo.ClientId);
         await RefuseTakenAsync(authenticationRequestId, request, TokensNotIssued, expiresIn);
         return true;
     }
@@ -298,7 +301,7 @@ public partial class PushModeCompletionHandler(
             return false;
         }
 
-        LogDeliveryRefusedByProfile(authenticationRequestId, clientInfo.ClientId);
+        LogDeliveryRefusedByProfile(FingerprintOf(authenticationRequestId), clientInfo.ClientId);
         await RefuseTakenAsync(authenticationRequestId, request, TokensNotIssued, expiresIn);
         return true;
     }
@@ -323,7 +326,7 @@ public partial class PushModeCompletionHandler(
         {
             // The store the cutoffs live in failing. The request is already taken and a push client never polls, so
             // it is told the transaction failed before the fault goes on to the host that completed the request.
-            LogRevocationCheckFaulted(exception, authenticationRequestId, clientInfo.ClientId);
+            LogRevocationCheckFaulted(exception, FingerprintOf(authenticationRequestId), clientInfo.ClientId);
             await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
             throw;
         }
@@ -331,7 +334,7 @@ public partial class PushModeCompletionHandler(
         if (!revoked)
             return false;
 
-        LogGrantRevoked(authenticationRequestId, clientInfo.ClientId);
+        LogGrantRevoked(FingerprintOf(authenticationRequestId), clientInfo.ClientId);
         await RefuseTakenAsync(authenticationRequestId, request, RevokedGrant, expiresIn);
         return true;
     }
@@ -367,7 +370,7 @@ public partial class PushModeCompletionHandler(
         {
             // The request is already taken and a push client never polls, so it is told the transaction failed
             // before the fault goes on to the host that completed the request.
-            LogTokenIssuanceFaulted(exception, authenticationRequestId, clientInfo.ClientId);
+            LogTokenIssuanceFaulted(exception, FingerprintOf(authenticationRequestId), clientInfo.ClientId);
             await SendErrorAsync(authenticationRequestId, request, TokensNotIssued);
             throw;
         }

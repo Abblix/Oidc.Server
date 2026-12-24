@@ -57,7 +57,8 @@ public class DeviceAuthorizationStorageTests
             _cache.Object,
             _serializer.Object,
             keyFactory.Object,
-            new FakeTimeProvider(_now));
+            new FakeTimeProvider(_now),
+            TestFingerprints.Instance);
     }
 
     private static DeviceAuthorizationRequest NewRequest(DateTimeOffset expiresAt) =>
@@ -147,12 +148,10 @@ public class DeviceAuthorizationStorageTests
         Assert.Equal(
             LogEvents.Device.DeviceAuthorizationStorage.UserCodeIndexNotRemovedAfterClaim, entry.EventId.Id);
 
-        // The DEVICE code key, and the user code NOWHERE in the MESSAGE. TryRemoveAsync never reads the
-        // record, so it cannot establish that the user code it was handed is the spent one - and on the
-        // public interface a host can hand it a live code belonging to another request. Asserting the
-        // absence as well as the presence, because a message that named both would satisfy a check for
-        // the device code alone.
-        Assert.Contains(RequestKey, entry.Message);
+        // The message names the device code only by fingerprint and the user code not at all: the method never reads
+        // the record, so the user code it was handed may be a live one of another request.
+        Assert.Contains(TestFingerprints.Instance.Of(DeviceCode).ToString(), entry.Message);
+        Assert.DoesNotContain(DeviceCode, entry.Message);
         Assert.DoesNotContain(UserCodeKey, entry.Message);
         Assert.DoesNotContain(UserCode, entry.Message);
 
@@ -277,7 +276,8 @@ public class DeviceAuthorizationStorageTests
         Assert.Equal(
             LogEvents.Device.DeviceAuthorizationStorage.UserCodeIndexNotRemovedBeforeDiscard,
             entry.EventId.Id);
-        Assert.Contains(UserCodeKey, entry.Message);
+        Assert.Contains(TestFingerprints.Instance.Of(UserCode).ToString(), entry.Message);
+        Assert.DoesNotContain(UserCode, entry.Message);
 
         // And it really is the discard path: the request is gone by the time this returns, even
         // though the log fired while it was still there.
@@ -314,7 +314,8 @@ public class DeviceAuthorizationStorageTests
             cache,
             _serializer.Object,
             keyFactory.Object,
-            new FakeTimeProvider(_now));
+            new FakeTimeProvider(_now),
+            TestFingerprints.Instance);
     }
 
     /// <summary>

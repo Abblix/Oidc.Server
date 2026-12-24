@@ -50,7 +50,7 @@ public partial class AuthenticationCompletionHandlerTests
         logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
         var handler = new PollModeCompletionHandler(
             logger.Object, _storage.Object, PublicSubjects(), null,
-            new FakeTimeProvider(ApprovedAt));
+            clock: new FakeTimeProvider(ApprovedAt));
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => handler.CompleteAuthenticationAsync(AuthReqId, expired, PollClient(), _expiresIn));

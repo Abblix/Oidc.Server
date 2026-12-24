@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.BackChannelAuthentication.Interfaces;
@@ -28,6 +29,8 @@ namespace Abblix.Oidc.Server.Features.BackChannelAuthentication.AuthenticationNo
 /// <param name="statusNotifier">Wakes a client waiting on a long poll. A ping client polls the token
 /// endpoint the same way a poll client does, and the long-poll gate does not read the delivery mode - so
 /// one that polls before its notification arrives waits, and is woken from here.</param>
+/// <param name="fingerprints">Names a CIBA request id in a record by its fingerprint. Without it the fingerprints of
+/// this component match only one another.</param>
 /// <param name="clock">Tells whether a request's expiry has come, the system clock when not given.</param>
 public partial class PingModeCompletionHandler(
     ILogger<PingModeCompletionHandler> logger,
@@ -35,8 +38,9 @@ public partial class PingModeCompletionHandler(
     ISubjectTypeConverter subjectTypeConverter,
     INotificationDeliveryService notificationService,
     IBackChannelLongPollingService? statusNotifier = null,
+    CredentialFingerprints? fingerprints = null,
     TimeProvider? clock = null)
-    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier, clock)
+    : AuthenticationCompletionHandler(logger, storage, subjectTypeConverter, statusNotifier, fingerprints, clock)
 {
     private readonly ILogger<AuthenticationCompletionHandler> _logger = logger;
 
@@ -101,7 +105,7 @@ public partial class PingModeCompletionHandler(
 
         await StoreAsync(authenticationRequestId, request, expiresIn);
 
-        LogSendingPingNotification(authenticationRequestId);
+        LogSendingPingNotification(FingerprintOf(authenticationRequestId));
 
         var payload = new BackChannelPingNotificationRequest
         {

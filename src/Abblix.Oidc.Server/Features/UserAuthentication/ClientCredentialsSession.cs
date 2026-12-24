@@ -6,7 +6,6 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Constants;
 
 namespace Abblix.Oidc.Server.Features.UserAuthentication;
@@ -32,15 +31,4 @@ internal static class ClientCredentialsSession
     /// <param name="identityProvider">The session's identity provider, or a token's <c>idp</c> claim.</param>
     public static bool IsClientItself(string? identityProvider)
         => string.Equals(identityProvider, IdentityProvider, StringComparison.Ordinal);
-
-    /// <summary>
-    /// Whether a token is the client's own, one exchanged before the mark was carried included: that one names its
-    /// issuer as the identity provider and its client as the subject.
-    /// </summary>
-    /// <param name="identityProvider">The token's identity provider.</param>
-    /// <param name="subject">The token's subject, opened when the token carries a pairwise one.</param>
-    /// <param name="token">The claims naming the token's issuer and client.</param>
-    public static bool IsClientItself(string? identityProvider, string subject, JsonWebTokenPayload token)
-        => IsClientItself(identityProvider) ||
-           (identityProvider == token.Issuer && subject == token.ClientId);
 }

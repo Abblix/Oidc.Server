@@ -317,6 +317,29 @@ public class RequestObjectFetcherTests
     }
 
     /// <summary>
+    /// The refusal of a token quotes what its sender wrote, its algorithm among it, so the record of it stays on one
+    /// line.
+    /// </summary>
+    [Fact]
+    public async Task FetchAsync_WithInvalidJwt_RecordsTheRefusalOnOneLine()
+    {
+        const string jwt = "invalid.jwt.token";
+        using var log = new RecordingLoggerFactory();
+        var fetcher = new RequestObjectFetcher(
+            log.CreateLogger<RequestObjectFetcher>(), _jsonObjectBinder.Object, _serviceProvider.Object, _options.Object);
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(jwt, It.IsAny<ValidationOptions>()))
+            .ReturnsAsync(new JwtValidationError(JwtError.InvalidAlgorithm, "The algorithm is sent\r\nnext"));
+
+        await fetcher.FetchAsync(
+            new TestRequest(TestConstants.DefaultClientId, TestConstants.DefaultRedirectUri.OriginalString, null), jwt);
+
+        var record = Assert.Single(log.Entries);
+        Assert.Contains("sent", record.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(record.Message, char.IsControl);
+    }
+
+    /// <summary>
     /// Verifies error handling for invalid JWT.
     /// Per OIDC specification, invalid JWT should return InvalidRequestObject error.
     /// </summary>

@@ -32,7 +32,7 @@ public class RegistrationAccessTokenValidatorTests
 
     private static RegistrationAccessTokenValidator CreateValidator(JsonWebToken token)
     {
-        var jwtValidator = new Mock<IAuthServiceJwtValidator>(MockBehavior.Strict);
+        var jwtValidator = HostJwtValidator.Create();
         jwtValidator
             .Setup(v => v.ValidateAsync(It.IsAny<string>(), It.IsAny<ValidationOptions>()))
             .ReturnsAsync(token);
@@ -53,6 +53,22 @@ public class RegistrationAccessTokenValidatorTests
             [JwtClaimTypes.Audience] = audience ?? Issuer,
         }),
     };
+
+    // RFC 7515 section 4.1.9: the short and the long form of a media type name one type.
+    [Theory]
+    [InlineData(JwtTypes.RegistrationAccessToken, true)]
+    [InlineData("application/" + JwtTypes.RegistrationAccessToken, true)]
+    [InlineData(JsonWebTokenTypes.AccessToken, false)]
+    [InlineData(null, false)]
+    public async Task OnlyARegistrationAccessToken_IsAccepted(string? type, bool accepted)
+    {
+        var token = CreateToken("jti-current");
+        token.Header.Type = type;
+
+        var error = await CreateValidator(token).ValidateAsync(Bearer, ClientId, "jti-current");
+
+        Assert.Equal(accepted, error is null);
+    }
 
     private static AuthenticationHeaderValue Bearer => new(TokenTypes.Bearer, "the.jwt.token");
 

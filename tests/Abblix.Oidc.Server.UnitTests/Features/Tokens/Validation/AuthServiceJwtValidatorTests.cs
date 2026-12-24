@@ -7,14 +7,21 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Abblix.DependencyInjection;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Issuer;
+using Abblix.Oidc.Server.Features.Storages;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
+using Abblix.Utils;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Xunit;
 using JsonWebKey = Abblix.Jwt.JsonWebKey;
@@ -600,6 +607,289 @@ public class AuthServiceJwtValidatorTests
         Assert.NotNull(capturedParams.ResolveIssuerSigningKeys);
         Assert.NotNull(capturedParams.ResolveTokenDecryptionKeys);
         Assert.Equal(ValidationOptions.Default, capturedParams.Options);
+    }
+
+    #endregion
+
+    #region Token Types
+
+    /// <summary>
+    /// The accepted types reach the core validator, which judges them before anything recorded about the token is
+    /// read, and are judged here too, as a core validator of a host need not know them.
+    /// </summary>
+    [Theory]
+    [InlineData(JsonWebTokenTypes.AccessToken, true)]
+    [InlineData(JsonWebTokenTypes.LogoutToken, false)]
+    [InlineData(null, false)]
+    public async Task ValidateAsync_WithTokenTypes_TakesOnlyThose(string? type, bool taken)
+    {
+        var accepted = TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken);
+        var token = CreateValidToken();
+        token.Header.Type = type;
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.Is<ValidationParameters>(p => p.TokenTypes == accepted)))
+            .ReturnsAsync(token);
+
+        var result = await _validator.ValidateAsync(ValidJwt, accepted);
+
+        Assert.Equal(taken, result.TryGetSuccess(out _));
+        if (!taken)
+            Assert.Equal(JwtError.InvalidTokenType, result.GetFailure().Error);
+    }
+
+    /// <summary>
+    /// A class derived from the library's keeps its own verdict where the caller states the types it accepts.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_WithTokenTypes_AsksTheDerivedValidator()
+    {
+        IAuthServiceJwtValidator derived = new DerivedValidator();
+
+        var result = await derived.ValidateAsync(ValidJwt, TokenTypePolicy.OrUntyped());
+
+        Assert.Same(DerivedValidator.Verdict, result.GetFailure());
+    }
+
+    /// <summary>
+    /// The first half leaves the records to the second where that one reads the records of the core validator. Records
+    /// it does not read are checked in the first.
+    /// </summary>
+    [Theory]
+    [InlineData(false, NamedCheck.None, true)]
+    [InlineData(false, NamedCheck.OfOtherRecords, true)]
+    [InlineData(true, NamedCheck.OfTheSameRecords, true)]
+    [InlineData(true, NamedCheck.OfOtherRecords, false)]
+    [InlineData(true, NamedCheck.None, false)]
+    public async Task ReadAuthenticAsync_LeavesTheRecordsToReadRecords(bool wrapped, NamedCheck named, bool left)
+    {
+        var token = CreateValidToken();
+        token.Header.Type = JwtTypes.RefreshToken;
+        token.Payload.JwtId = "jti";
+        var cutoffs = Mock.Of<IRevocationCutoffChecker>();
+        var registry = RegistryRecording(JsonWebTokenStatus.Revoked);
+        IJsonWebTokenValidator core = new TokenStatusValidatorDecorator(registry, cutoffs, _jwtValidator.Object);
+        if (wrapped)
+            core = new WrappingValidator(core);
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(token);
+        IAuthServiceJwtReader reader = new AuthServiceJwtValidator(
+            core,
+            Mock.Of<IIssuerProvider>(),
+            _serviceKeysProvider.Object,
+            named switch
+            {
+                NamedCheck.OfTheSameRecords => StatusCheck(registry, cutoffs),
+                NamedCheck.OfOtherRecords => StatusCheck(RegistryRecording(JsonWebTokenStatus.Unknown), cutoffs),
+                _ => null,
+            });
+
+        var authentic = await reader.ReadAuthenticAsync(
+            ValidJwt, JwtTypes.IntrospectableTokens, ValidationOptions.Default);
+
+        Assert.Equal(left, authentic.TryGetSuccess(out _));
+        if (left)
+            authentic = await reader.ReadRecordsAsync(token, ValidationOptions.Default);
+        Assert.Equal(JwtError.TokenRevoked, authentic.GetFailure().Error);
+    }
+
+    /// <summary>
+    /// The second half reads the records for the options its caller validates with: a cutoff refuses a token only where
+    /// its lifetime is validated.
+    /// </summary>
+    [Theory]
+    [InlineData(ValidationOptions.Default, false)]
+    [InlineData(ValidationOptions.ValidateIssuer, true)]
+    public async Task ReadRecordsAsync_ReadsThemForTheOptionsOfItsCaller(ValidationOptions options, bool taken)
+    {
+        var cutoffs = new Mock<IRevocationCutoffChecker>(MockBehavior.Strict);
+        cutoffs
+            .Setup(c => c.CheckAsync(It.IsAny<JsonWebTokenPayload>()))
+            .ReturnsAsync(new JwtValidationError(JwtError.TokenRevoked, "cut off"));
+        IAuthServiceJwtReader reader = new AuthServiceJwtValidator(
+            _jwtValidator.Object,
+            Mock.Of<IIssuerProvider>(),
+            _serviceKeysProvider.Object,
+            StatusCheck(new Mock<ITokenRegistry>(MockBehavior.Strict).Object, cutoffs.Object));
+
+        var result = await reader.ReadRecordsAsync(CreateValidToken(), options);
+
+        Assert.Equal(taken, result.TryGetSuccess(out _));
+    }
+
+    /// <summary>The check of the records a validator is constructed with.</summary>
+    public enum NamedCheck { None, OfTheSameRecords, OfOtherRecords }
+
+    /// <summary>
+    /// A host may register the validator with its core validator replaced, and every way of validating a token reads
+    /// what is recorded about it all the same.
+    /// </summary>
+    [Theory]
+    [InlineData(Reading.Records)]
+    [InlineData(Reading.Whole)]
+    [InlineData(Reading.WholeOfAType)]
+    public async Task AValidatorRegisteredWithItsCoreReplaced_ReadsTheRecords(Reading reading)
+    {
+        var token = CreateValidToken();
+        token.Header.Type = JsonWebTokenTypes.AccessToken;
+        token.Payload.JwtId = "jti";
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(token);
+        await using var provider = new ServiceCollection()
+            .AddSingleton(Mock.Of<IIssuerProvider>())
+            .AddSingleton(_serviceKeysProvider.Object)
+            .AddSingleton(RegistryRecording(JsonWebTokenStatus.Revoked))
+            .AddSingleton(Mock.Of<IRevocationCutoffChecker>())
+            .AddSingleton(Mock.Of<IClientInfoProvider>())
+            .AddSingleton<GrantRevocation>()
+            .AddSingleton<TokenStatusCheck>()
+            .AddSingleton<IAuthServiceJwtValidator, AuthServiceJwtValidator>(Dependency.Override(_jwtValidator.Object))
+            .BuildServiceProvider();
+        var validator = provider.GetRequiredService<IAuthServiceJwtValidator>();
+
+        var result = await ReadAsync(validator, reading, token);
+
+        Assert.Equal(JwtError.TokenRevoked, result.GetFailure().Error);
+    }
+
+    /// <summary>
+    /// Validating a token whole asks for its records once, whether the validator is given the check of them, the core
+    /// validator holds it, or both do.
+    /// </summary>
+    [Theory]
+    [InlineData(Reading.Whole, true, false)]
+    [InlineData(Reading.Whole, false, true)]
+    [InlineData(Reading.Whole, true, true)]
+    [InlineData(Reading.WholeOfAType, true, false)]
+    [InlineData(Reading.WholeOfAType, false, true)]
+    [InlineData(Reading.WholeOfAType, true, true)]
+    public async Task ValidateAsync_ReadsTheRecordsOnce(Reading reading, bool heldByTheCore, bool given)
+    {
+        var token = CreateValidToken();
+        token.Header.Type = JsonWebTokenTypes.AccessToken;
+        token.Payload.JwtId = "jti";
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(token);
+        var registry = new Mock<ITokenRegistry>(MockBehavior.Strict);
+        registry.Setup(r => r.GetStatusAsync("jti")).ReturnsAsync(JsonWebTokenStatus.Unknown);
+        var cutoffs = Mock.Of<IRevocationCutoffChecker>();
+        var validator = new AuthServiceJwtValidator(
+            heldByTheCore
+                ? new WrappingValidator(
+                    new TokenStatusValidatorDecorator(registry.Object, cutoffs, _jwtValidator.Object))
+                : _jwtValidator.Object,
+            Mock.Of<IIssuerProvider>(),
+            _serviceKeysProvider.Object,
+            given ? StatusCheck(registry.Object, cutoffs) : null);
+
+        var result = await ReadAsync(validator, reading, token);
+
+        Assert.Same(token, result.GetSuccess());
+        registry.Verify(r => r.GetStatusAsync("jti"), Times.Once);
+    }
+
+    /// <summary>
+    /// The type is judged before the records are read, as reading those of a superseded token ends its grant.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_OfAnotherType_ReadsNoRecords()
+    {
+        var token = CreateValidToken();
+        token.Header.Type = JwtTypes.RefreshToken;
+        token.Payload.JwtId = "jti";
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(token);
+        var validator = new AuthServiceJwtValidator(
+            _jwtValidator.Object,
+            Mock.Of<IIssuerProvider>(),
+            _serviceKeysProvider.Object,
+            StatusCheck(
+                new Mock<ITokenRegistry>(MockBehavior.Strict).Object,
+                new Mock<IRevocationCutoffChecker>(MockBehavior.Strict).Object));
+
+        var result = await ReadAsync(validator, Reading.WholeOfAType, token);
+
+        Assert.Equal(JwtError.InvalidTokenType, result.GetFailure().Error);
+    }
+
+    /// <summary>How a caller has a token validated.</summary>
+    public enum Reading { Records, Whole, WholeOfAType }
+
+    private static Task<Result<JsonWebToken, JwtValidationError>> ReadAsync(
+        IAuthServiceJwtValidator validator, Reading reading, JsonWebToken token) => reading switch
+    {
+        Reading.Records => Assert.IsAssignableFrom<IAuthServiceJwtReader>(validator)
+            .ReadRecordsAsync(token, ValidationOptions.Default),
+        Reading.Whole => validator.ValidateAsync(ValidJwt),
+        Reading.WholeOfAType => validator.ValidateAsync(ValidJwt, TokenTypePolicy.Exactly(JsonWebTokenTypes.AccessToken)),
+        _ => throw new ArgumentOutOfRangeException(nameof(reading), reading, null),
+    };
+
+    /// <summary>
+    /// A container holding no check of the records builds the validator without one.
+    /// </summary>
+    [Fact]
+    public void AValidatorRegisteredWithItsCoreReplaced_NeedsNoStatusCheck()
+    {
+        using var provider = new ServiceCollection()
+            .AddSingleton(Mock.Of<IIssuerProvider>())
+            .AddSingleton(_serviceKeysProvider.Object)
+            .AddSingleton<IAuthServiceJwtValidator, AuthServiceJwtValidator>(Dependency.Override(_jwtValidator.Object))
+            .BuildServiceProvider();
+
+        Assert.IsType<AuthServiceJwtValidator>(provider.GetRequiredService<IAuthServiceJwtValidator>());
+    }
+
+    private static TokenStatusCheck StatusCheck(ITokenRegistry registry, IRevocationCutoffChecker cutoffs)
+        => new(registry, cutoffs, new GrantRevocation(registry), clientInfoProvider: null, issuerProvider: null);
+
+    private static ITokenRegistry RegistryRecording(JsonWebTokenStatus status)
+    {
+        var registry = new Mock<ITokenRegistry>(MockBehavior.Strict);
+        registry.Setup(r => r.GetStatusAsync("jti")).ReturnsAsync(status);
+        return registry.Object;
+    }
+
+    /// <summary>A host's own validator around the one that reads the records.</summary>
+    private sealed class WrappingValidator(IJsonWebTokenValidator inner) : IJsonWebTokenValidator
+    {
+        public IEnumerable<string> SigningAlgorithmsSupported => inner.SigningAlgorithmsSupported;
+        public IEnumerable<string> EncryptionAlgorithmsSupported => inner.EncryptionAlgorithmsSupported;
+        public IEnumerable<string> EncryptionMethodsSupported => inner.EncryptionMethodsSupported;
+
+        public Task<Result<JsonWebToken, JwtValidationError>> ValidateAsync(string jwt, ValidationParameters parameters)
+            => inner.ValidateAsync(jwt, parameters);
+    }
+
+    /// <summary>
+    /// The first half refuses a token of a type its caller does not accept, whichever core validator found it valid.
+    /// </summary>
+    [Fact]
+    public async Task ReadAuthenticAsync_OfAnotherType_IsRefused()
+    {
+        _jwtValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .ReturnsAsync(CreateValidToken());
+
+        var result = await _validator.ReadAuthenticAsync(
+            ValidJwt, JwtTypes.IntrospectableTokens, ValidationOptions.Default);
+
+        Assert.Equal(JwtError.InvalidTokenType, result.GetFailure().Error);
+    }
+
+    private sealed class DerivedValidator() : AuthServiceJwtValidator(
+        Mock.Of<IJsonWebTokenValidator>(MockBehavior.Strict),
+        Mock.Of<IIssuerProvider>(MockBehavior.Strict),
+        Mock.Of<IAuthServiceKeysProvider>(MockBehavior.Strict)), IAuthServiceJwtValidator
+    {
+        public static readonly JwtValidationError Verdict = new(JwtError.TokenRevoked, "refused by the host");
+
+        Task<Result<JsonWebToken, JwtValidationError>> IAuthServiceJwtValidator.ValidateAsync(
+            string jwt, ValidationOptions options)
+            => Task.FromResult<Result<JsonWebToken, JwtValidationError>>(Verdict);
     }
 
     #endregion
