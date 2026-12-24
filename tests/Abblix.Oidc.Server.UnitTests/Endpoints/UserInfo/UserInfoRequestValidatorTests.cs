@@ -62,11 +62,11 @@ public class UserInfoRequestValidatorTests
             _mtlsValidator.Object);
     }
 
-    private static UserInfoRequest CreateUserInfoRequest(string? accessToken = null)
+    private static UserInfoRequest CreateUserInfoRequest(string? inForm = null)
     {
         return new UserInfoRequest
         {
-            AccessToken = accessToken,
+            AccessTokenInForm = inForm,
         };
     }
 
@@ -247,16 +247,16 @@ public class UserInfoRequestValidatorTests
         Assert.Contains("'Basic' is not supported", error.ErrorDescription);
     }
 
-    /// <summary>
-    /// Verifies error when token provided in both header and parameter.
-    /// Per specification, token should be in one location only.
-    /// </summary>
-    [Fact]
-    public async Task ValidateAsync_WithTokenInBothSources_ShouldReturnError()
+    // RFC 6750 section 3.1: "uses more than one method for including an access token" is invalid_request, and a
+    // header of an unsupported scheme counts too: the request carries a token, so it is owed no bare challenge
+    [Theory]
+    [InlineData(TokenTypes.Bearer)]
+    [InlineData(TokenTypes.Basic)]
+    public async Task ValidateAsync_WithTokenInHeaderAndParameter_IsInvalidRequest(string scheme)
     {
         // Arrange
         var userInfoRequest = CreateUserInfoRequest("token_in_param");
-        var authHeader = new AuthenticationHeaderValue(TokenTypes.Bearer, "token_in_header");
+        var authHeader = new AuthenticationHeaderValue(scheme, "token_in_header");
         var clientRequest = CreateClientRequest(authHeader: authHeader);
 
         // Act
@@ -264,8 +264,7 @@ public class UserInfoRequestValidatorTests
 
         // Assert
         Assert.True(result.TryGetFailure(out var error));
-        Assert.Equal(ErrorCodes.InvalidToken, error.Error);
-        Assert.Contains("not in both sources", error.ErrorDescription);
+        Assert.Equal(ErrorCodes.InvalidRequest, error.Error);
     }
 
     /// <summary>
