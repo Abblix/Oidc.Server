@@ -12,6 +12,7 @@ using Abblix.Jwt;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Validation;
+using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.SecureHttpFetch;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.UnitTests.TestInfrastructure;
@@ -36,7 +37,32 @@ public class SubjectTypeValidatorTests
     {
         _secureHttpFetcher = new Mock<ISecureHttpFetcher>(MockBehavior.Strict);
         _logger = new Mock<ILogger<SubjectTypeValidator>>();
-        _validator = new SubjectTypeValidator(_logger.Object, _secureHttpFetcher.Object);
+        _validator = new SubjectTypeValidator(
+            _logger.Object,
+            _secureHttpFetcher.Object,
+            new SubjectTypeConverter(new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) }));
+    }
+
+    // A client registered for pseudonyms at a server holding no key to seal them would fail every token request
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APairwiseRegistration_IsAcceptedOnlyByAServerHoldingAKey(bool holdsAKey)
+    {
+        var settings = holdsAKey
+            ? new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) }
+            : null;
+        var validator = new SubjectTypeValidator(
+            _logger.Object, _secureHttpFetcher.Object, new SubjectTypeConverter(settings));
+        var context = new ClientRegistrationValidationContext(new ClientRegistrationRequest
+        {
+            SubjectType = SubjectTypes.Pairwise,
+            RedirectUris = [new Uri("https://client.example.com/callback")],
+        });
+
+        var error = await validator.ValidateAsync(context);
+
+        Assert.Equal(holdsAKey ? null : ErrorCodes.InvalidClientMetadata, error?.Error);
     }
 
     /// <summary>

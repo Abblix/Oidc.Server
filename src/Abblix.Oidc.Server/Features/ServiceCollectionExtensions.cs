@@ -49,6 +49,7 @@ using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.Tokens.Validation;
 using Abblix.Oidc.Server.Features.UserInfo;
+using Abblix.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -62,6 +63,10 @@ namespace Abblix.Oidc.Server.Features;
 /// </summary>
 public static class ServiceCollectionExtensions
 {
+    // Keyed so that only the cached fetchers below receive this loader: one the container hands out by its type alone
+    // would be whatever a host registered under that type for its own purposes
+    private const string FetchesKey = nameof(CachingSecureHttpFetcherDecorator);
+
     /// <summary>
     /// Registers client authentication services with the provided <see cref="IServiceCollection"/>.
     /// This setup includes various authenticators for supporting different client authentication methods
@@ -892,6 +897,15 @@ public static class ServiceCollectionExtensions
             optionsBuilder.Configure(configure);
         }
 
+        // A repeat call only configures options: decorating twice would nest cached fetchers sharing a loader key, the
+        // inner one awaiting its own load.
+        if (services.Any(descriptor =>
+                descriptor is { IsKeyedService: true, ServiceKey: FetchesKey, ServiceType: var serviceType }
+                && serviceType == typeof(CoalescingLoader<string, object>)))
+        {
+            return services;
+        }
+
         // The framework resolves every registered validator, so this joins the set rather than replacing
         // whatever a host registered for the same options.
         services.TryAddEnumerable(
@@ -905,6 +919,13 @@ public static class ServiceCollectionExtensions
             var options = serviceProvider.GetRequiredService<IOptions<SecureHttpFetchOptions>>().Value;
             client.Timeout = options.RequestTimeout;
         });
+
+        // The cached fetchers are created per resolution, so the fetches they share live in one loader of the
+        // container's, and every consumer asking for the same URI at once shares a single fetch
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddKeyedSingleton(
+            FetchesKey,
+            (serviceProvider, _) => new CoalescingLoader<string, object>(serviceProvider.GetRequiredService<TimeProvider>()));
 
         // One cached fetcher per consumer, each keyed by who asks and carrying its own lifetime. Caching used
         // to hang off a single service key that only the JWT bearer grant read, so client, software-statement
@@ -930,7 +951,8 @@ public static class ServiceCollectionExtensions
             KeySetOwners.Issuer,
             Dependency.Override(serviceProvider => serviceProvider
                 .GetRequiredService<IOptionsMonitor<OidcOptions>>()
-                .CurrentValue.JwtBearer.JwksCacheDuration));
+                .CurrentValue.JwtBearer.JwksCacheDuration),
+            SharedFetches());
 
         return services;
     }
@@ -950,7 +972,12 @@ public static class ServiceCollectionExtensions
         => services.DecorateKeyed<ISecureHttpFetcher, CachingSecureHttpFetcherDecorator>(
             consumer,
             Dependency.Override(serviceProvider => duration(
-                serviceProvider.GetRequiredService<IOptionsMonitor<SecureHttpFetchOptions>>().CurrentValue)));
+                serviceProvider.GetRequiredService<IOptionsMonitor<SecureHttpFetchOptions>>().CurrentValue)),
+            SharedFetches());
+
+    private static Dependency SharedFetches()
+        => Dependency.Override(serviceProvider =>
+            serviceProvider.GetRequiredKeyedService<CoalescingLoader<string, object>>(FetchesKey));
 
     /// <summary>
     /// Registers the generic stateless-nonce service. The default

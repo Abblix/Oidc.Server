@@ -101,7 +101,11 @@ public partial class JwtBearerIssuerProvider(
 	/// - Filters keys to return only those suitable for signature verification
 	/// - Logs warnings if JWKS fetching fails
 	/// </remarks>
-	public async IAsyncEnumerable<JsonWebKey> GetSigningKeysAsync(string issuer)
+	public IAsyncEnumerable<JsonWebKey> GetSigningKeysAsync(string issuer)
+		=> GetSigningKeysAsync(issuer, refetch: false);
+
+	/// <inheritdoc />
+	public async IAsyncEnumerable<JsonWebKey> GetSigningKeysAsync(string issuer, bool refetch)
 	{
 		var trustedIssuer = FindTrustedIssuer(issuer);
 
@@ -111,7 +115,7 @@ public partial class JwtBearerIssuerProvider(
 			yield break;
 		}
 
-		var keys = secureFetcher.FetchKeysAsync(trustedIssuer.JwksUri, logger, issuer, KeySetOwners.Issuer);
+		var keys = secureFetcher.FetchKeysAsync(trustedIssuer.JwksUri, logger, issuer, KeySetOwners.Issuer, refetch);
 		await foreach (var key in keys.Where(k => k.Usage is null or PublicKeyUsages.Signature))
 		{
 			yield return key;

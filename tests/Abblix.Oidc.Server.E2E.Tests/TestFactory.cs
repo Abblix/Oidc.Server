@@ -8,6 +8,7 @@
 
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Tests.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -46,6 +47,8 @@ public class TestFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         builder.ConfigureTestServices(services =>
         {
+            // The clients the tests register openly get their errors redirected; RedirectUriTrustTests covers the default
+            EveryRedirectUriTrusted.Register(services);
             services.AddSingleton<IPostConfigureOptions<OidcOptions>>(_ =>
                 new PostConfigureOptions<OidcOptions>(
                     Options.DefaultName,

@@ -66,6 +66,32 @@ public class ClientJwtValidatorTests
         _validator = CreateValidator(Mock.Of<ILogger<ClientJwtValidator>>());
     }
 
+    /// <summary>
+    /// The keys read again on an unfamiliar kid (OpenID Connect Core 1.0 section 10.1.1) are the client's own, asked
+    /// for past the copy held, while the keys first returned come from the copy.
+    /// </summary>
+    [Fact]
+    public async Task ValidateAsync_ReadsTheClientsKeysAgainOnlyForTheRefetch()
+    {
+        var clientInfo = CreateClientInfo(ValidClientId);
+        _tokenValidator
+            .Setup(v => v.ValidateAsync(ValidJwt, It.IsAny<ValidationParameters>()))
+            .Returns(async (string _, ValidationParameters p) =>
+            {
+                await p.ResolveIssuerSigningKeys!(ValidClientId).ToArrayAsync();
+                await p.RefetchIssuerSigningKeys!(ValidClientId).ToArrayAsync();
+                return CreateValidToken();
+            });
+        _clientInfoProvider.Setup(p => p.TryFindClientAsync(ValidClientId)).ReturnsAsync(clientInfo);
+        _clientKeysProvider.Setup(p => p.GetSigningKeys(clientInfo)).Returns(AsyncEnumerable.Empty<JsonWebKey>());
+        _clientKeysProvider.Setup(p => p.GetSigningKeys(clientInfo, true)).Returns(AsyncEnumerable.Empty<JsonWebKey>());
+
+        await _validator.ValidateAsync(ValidJwt);
+
+        _clientKeysProvider.Verify(p => p.GetSigningKeys(clientInfo), Times.Once);
+        _clientKeysProvider.Verify(p => p.GetSigningKeys(clientInfo, true), Times.Once);
+    }
+
     private ClientJwtValidator CreateValidator(ILogger<ClientJwtValidator> logger) => new(
         logger,
         _requestInfoProvider.Object,

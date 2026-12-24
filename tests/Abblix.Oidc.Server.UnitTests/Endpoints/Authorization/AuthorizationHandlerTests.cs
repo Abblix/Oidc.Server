@@ -15,6 +15,7 @@ using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Authorization.RequestFetching;
 using Abblix.Oidc.Server.Endpoints.Authorization.Validation;
 using Abblix.Oidc.Server.Features.ClientInformation;
+using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
@@ -36,6 +37,9 @@ public class AuthorizationHandlerTests
     private readonly Mock<IAuthorizationRequestValidator> _validator;
     private readonly Mock<IAuthorizationRequestProcessor> _processor;
     private readonly Mock<IAuthorizationResponseEncoder> _encoder;
+    private readonly Mock<IAuthSessionService> _sessions = new(MockBehavior.Strict);
+    private readonly Mock<IClientInfoProvider> _clients = new(MockBehavior.Strict);
+    private readonly Mock<IRedirectUriTrustPolicy> _redirectUriTrust = new(MockBehavior.Strict);
     private readonly AuthorizationHandler _handler;
 
     public AuthorizationHandlerTests()
@@ -50,6 +54,10 @@ public class AuthorizationHandlerTests
             _validator.Object,
             _processor.Object,
             _encoder.Object);
+        _clients
+            .Setup(c => c.TryFindClientAsync(TestConstants.DefaultClientId))
+            .ReturnsAsync(new ClientInfo(TestConstants.DefaultClientId));
+        _redirectUriTrust.Setup(t => t.IsTrustedAsync(It.IsAny<ClientInfo>())).ReturnsAsync(true);
     }
 
     private static readonly AuthSession Session = new(
@@ -65,8 +73,7 @@ public class AuthorizationHandlerTests
         _validator.Setup(v => v.ValidateAsync(fetched)).ReturnsAsync(new AuthorizationRequestValidationError(
             ErrorCodes.InvalidScope, "The scope is not available", redirectUri, ResponseModes.Query));
 
-        var sessionService = new Mock<IAuthSessionService>(MockBehavior.Strict);
-        sessionService.Setup(s => s.GetAvailableAuthSessions()).Returns(sessions.ToAsyncEnumerable());
+        _sessions.Setup(s => s.GetAvailableAuthSessions()).Returns(sessions.ToAsyncEnumerable());
         var cutoffs = new Mock<IRevocationCutoffChecker>(MockBehavior.Strict);
         cutoffs.Setup(c => c.IsSessionRefusedAsync(It.IsAny<AuthSession>())).ReturnsAsync(revoked);
 
@@ -75,8 +82,10 @@ public class AuthorizationHandlerTests
             _validator.Object,
             _processor.Object,
             _encoder.Object,
-            sessionService.Object,
-            cutoffs.Object);
+            _sessions.Object,
+            cutoffs.Object,
+            _clients.Object,
+            _redirectUriTrust.Object);
         return await handler.HandleAsync(received);
     }
 
@@ -99,6 +108,23 @@ public class AuthorizationHandlerTests
     }
 
     /// <summary>
+    /// Without the revocation cutoffs every session the host holds is an end user signed in.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_AnErrorWithoutTheRevocationCutoffs_CountsEverySession()
+    {
+        var request = CreateRequest();
+        _fetcher.Setup(f => f.FetchAsync(request)).ReturnsAsync(request);
+        _validator.Setup(v => v.ValidateAsync(request)).ReturnsAsync(new AuthorizationRequestValidationError(
+            ErrorCodes.InvalidScope, "The scope is not available", request.RedirectUri, ResponseModes.Query));
+        _sessions.Setup(s => s.GetAvailableAuthSessions()).Returns(new[] { Session }.ToAsyncEnumerable());
+        var handler = new AuthorizationHandler(
+            _fetcher.Object, _validator.Object, _processor.Object, _encoder.Object, _sessions.Object);
+
+        Assert.IsType<AuthorizationError>(await handler.HandleAsync(request));
+    }
+
+    /// <summary>
     /// Answered at once: a silent request, which may show no page, an error no redirect URI receives, and one whose
     /// end user is signed in.
     /// </summary>
@@ -117,6 +143,123 @@ public class AuthorizationHandlerTests
         Assert.Equal(ErrorCodes.InvalidScope, error.Error);
         Assert.Equal(redirectUri, error.RedirectUri);
         _encoder.Verify(e => e.EncodeAsync(error), Times.Once);
+    }
+
+    /// <summary>
+    /// An untrusted client's error is not redirected, so it owes no login.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_AnUntrustedClientsErrorWithoutAUser_IsAnsweredAtOnce()
+    {
+        var request = CreateRequest();
+        _redirectUriTrust.Setup(t => t.IsTrustedAsync(It.IsAny<ClientInfo>())).ReturnsAsync(false);
+
+        var error = Assert.IsType<AuthorizationError>(
+            await RefuseAsync(request, request, request.RedirectUri, revoked: false));
+
+        Assert.Null(error.RedirectUri);
+        _sessions.Verify(s => s.GetAvailableAuthSessions(), Times.Never);
+    }
+
+    /// <summary>
+    /// Trust is decided once per request: a policy whose answer changed meanwhile must not let an error skip the login
+    /// and still be redirected.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_AVerdictChangingDuringTheRequest_RedirectsNothingWithoutALogin()
+    {
+        var request = CreateRequest();
+        _redirectUriTrust
+            .SetupSequence(t => t.IsTrustedAsync(It.IsAny<ClientInfo>()))
+            .ReturnsAsync(false)
+            .ReturnsAsync(true);
+
+        var error = Assert.IsType<AuthorizationError>(
+            await RefuseAsync(request, request, request.RedirectUri, revoked: false));
+
+        Assert.Null(error.RedirectUri);
+        _redirectUriTrust.Verify(t => t.IsTrustedAsync(It.IsAny<ClientInfo>()), Times.Once);
+    }
+
+    /// <summary>
+    /// RFC 9700 section 4.11.2: the server "SHOULD only automatically redirect the user agent if it trusts the
+    /// redirection URI". A client the server cannot find is untrusted too, and so is an error naming none.
+    /// </summary>
+    [Theory]
+    [InlineData(TestConstants.DefaultClientId, true, true)]
+    [InlineData(TestConstants.DefaultClientId, false, false)]
+    [InlineData("unknown", true, false)]
+    [InlineData(null, true, false)]
+    public async Task HandleAsync_AnError_ReachesTheClientOnlyWhenItsRedirectUrisAreTrusted(
+        string? clientId, bool trusted, bool redirected)
+    {
+        var request = CreateRequest() with { ClientId = clientId };
+        _clients.Setup(c => c.TryFindClientAsync("unknown")).ReturnsAsync((ClientInfo?)null);
+        _redirectUriTrust.Setup(t => t.IsTrustedAsync(It.IsAny<ClientInfo>())).ReturnsAsync(trusted);
+        _encoder
+            .Setup(e => e.EncodeAsync(It.IsAny<Core.AuthorizationResponse>()))
+            .Callback((Core.AuthorizationResponse response) => ((ClientDeliveredResponse)response).ResponseJwt = "packed")
+            .Returns(Task.CompletedTask);
+
+        var error = Assert.IsType<AuthorizationError>(
+            await RefuseAsync(request, request, request.RedirectUri, revoked: false, Session));
+
+        Assert.Equal(ErrorCodes.InvalidScope, error.Error);
+        Assert.Equal(redirected ? request.RedirectUri : null, error.RedirectUri);
+        Assert.Equal(redirected ? "packed" : null, error.ResponseJwt);
+    }
+
+    /// <summary>
+    /// A success follows the end user's consent to the client, so it reaches an untrusted client too.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_ASuccess_ReachesAnUntrustedClient()
+    {
+        var request = CreateRequest();
+        var validRequest = new ValidAuthorizationRequest(new AuthorizationValidationContext(request)
+        {
+            ClientInfo = new ClientInfo(TestConstants.DefaultClientId),
+        });
+        var success = new SuccessfullyAuthenticated(request, ResponseModes.Query, "session", []);
+        _fetcher.Setup(f => f.FetchAsync(request)).ReturnsAsync(request);
+        _validator.Setup(v => v.ValidateAsync(request)).ReturnsAsync(validRequest);
+        _processor.Setup(p => p.ProcessAsync(validRequest)).ReturnsAsync(success);
+        var handler = new AuthorizationHandler(
+            _fetcher.Object, _validator.Object, _processor.Object, _encoder.Object, _sessions.Object,
+            clientInfoProvider: _clients.Object, redirectUriTrust: _redirectUriTrust.Object);
+
+        Assert.Same(success, await handler.HandleAsync(request));
+        _redirectUriTrust.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// A response no JWT can be issued for becomes an error, and is held to the same trust.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_AResponseThatCannotBePacked_IsAnErrorOnlyATrustedClientReceives(bool trusted)
+    {
+        var request = CreateRequest();
+        var validRequest = new ValidAuthorizationRequest(new AuthorizationValidationContext(request)
+        {
+            ClientInfo = new ClientInfo(TestConstants.DefaultClientId),
+        });
+        _fetcher.Setup(f => f.FetchAsync(request)).ReturnsAsync(request);
+        _validator.Setup(v => v.ValidateAsync(request)).ReturnsAsync(validRequest);
+        _processor.Setup(p => p.ProcessAsync(validRequest)).ReturnsAsync(
+            new SuccessfullyAuthenticated(request, ResponseModes.QueryJwt, "session", []));
+        _encoder.Setup(e => e.EncodeAsync(It.IsAny<Core.AuthorizationResponse>())).ThrowsAsync(
+            new ClientJwtRefusedException(new ClientJwtRefusal(ClientJwtRefusalCause.NoClientEncryptionKey, "no key")));
+        _redirectUriTrust.Setup(t => t.IsTrustedAsync(It.IsAny<ClientInfo>())).ReturnsAsync(trusted);
+        var handler = new AuthorizationHandler(
+            _fetcher.Object, _validator.Object, _processor.Object, _encoder.Object, _sessions.Object,
+            clientInfoProvider: _clients.Object, redirectUriTrust: _redirectUriTrust.Object);
+
+        var error = Assert.IsType<AuthorizationError>(await handler.HandleAsync(request));
+
+        Assert.Equal(ErrorCodes.UnauthorizedClient, error.Error);
+        Assert.Equal(trusted ? request.RedirectUri : null, error.RedirectUri);
     }
 
     private static AuthorizationRequest CreateRequest() => new()

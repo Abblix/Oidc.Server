@@ -99,6 +99,23 @@ public class RequestObjectFetchAdapterTests
     }
 
     /// <summary>
+    /// The result names the object that was validated, whether the merged request lost it (RFC 9101 section 6.3) or
+    /// names another one.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("other.payload.signature")]
+    public async Task FetchAsync_TheMergedRequest_KeepsTheValidatedObject(string? merged)
+    {
+        SetupFetcher(CreateRequest() with { Request = merged });
+
+        var result = await _adapter.FetchAsync(CreateRequest());
+
+        Assert.True(result.TryGetSuccess(out var fetched));
+        Assert.Equal(RequestJwt, fetched.Request);
+    }
+
+    /// <summary>
     /// A stored request had its object applied when it arrived, so the object is not read again.
     /// </summary>
     [Fact]

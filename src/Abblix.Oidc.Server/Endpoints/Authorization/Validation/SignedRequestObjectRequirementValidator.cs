@@ -24,7 +24,7 @@ public class SignedRequestObjectRequirementValidator : SyncAuthorizationContextV
     protected override AuthorizationRequestValidationError? Validate(AuthorizationValidationContext context)
     {
         if (context.ClientInfo.RequireSignedRequestObject &&
-            context.Request is { Request: null, IsReadFromRequestObject: false, PushedRequestUri: null })
+            context.Request is { Request: null, PushedRequestUri: null })
         {
             return context.InvalidRequest(
                 "The client is required to pass authorization request parameters as a signed request object");

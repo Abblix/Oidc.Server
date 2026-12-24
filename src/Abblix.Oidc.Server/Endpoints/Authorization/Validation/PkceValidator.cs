@@ -34,6 +34,13 @@ public class PkceValidator(
 	IAuthorizationValueReuseDetector reuseDetector) : IAuthorizationContextValidator
 {
 	/// <summary>
+	/// The code challenge methods the token endpoint can verify a code verifier against.
+	/// </summary>
+	private static readonly HashSet<string> SupportedMethods = new(
+		[CodeChallengeMethods.Plain, CodeChallengeMethods.S256, CodeChallengeMethods.S512],
+		StringComparer.Ordinal);
+
+	/// <summary>
 	/// Validates the PKCE-related parameters in the authorization request against the client's
 	/// configuration. This method checks for compliance with PKCE specifications as outlined in RFC 7636,
 	/// with particular attention to the guidelines in Section 4.3 of the document.
@@ -45,6 +52,15 @@ public class PkceValidator(
 	/// </returns>
 	public async Task<AuthorizationRequestValidationError?> ValidateAsync(AuthorizationValidationContext context)
 	{
+		// RFC 7636 section 4.4.1: an unsupported transformation is an authorization error response, so it is told at the
+		// redirect URI. Judged without a code_challenge too, and only where a code is issued.
+		if (context.Request.ResponseType.HasFlag(ResponseTypes.Code) &&
+		    context.Request.CodeChallengeMethod is { } method &&
+		    !SupportedMethods.Contains(method))
+		{
+			return context.InvalidRequest("The PKCE code challenge method is not supported");
+		}
+
 		var profile = SecurityProfileRequirements.For(context.ClientInfo, options.Value.DefaultSecurityProfile);
 
 		if (context.Request.CodeChallenge is { } codeChallenge && codeChallenge.HasValue())
