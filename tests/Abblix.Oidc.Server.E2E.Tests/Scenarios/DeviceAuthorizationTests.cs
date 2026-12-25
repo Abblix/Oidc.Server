@@ -189,12 +189,14 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
         Assert.Null(body[TokenResponse.Parameters.AccessToken]);
     }
 
-    // JSON allows a member to be repeated, and nothing on the way to the token may fail on it
+    // A request already stored is judged as it was when it was accepted, so nothing on its way to the token may fail
     [Fact]
-    public async Task A_granted_entry_repeating_a_nested_member_is_issued_as_the_client_sent_it()
+    public async Task A_stored_entry_repeating_a_nested_member_is_issued_as_it_is_stored()
     {
-        const string requested =
+        const string repeating =
             """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"},"remittance":{"reference":"A","reference":"B"}}]""";
+        const string requested =
+            """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"500.00"}}]""";
 
         await using var host = CreateHostWithoutPollingDelay();
         var client = CreateClientFor(host);
@@ -203,14 +205,30 @@ public partial class DeviceAuthorizationTests(TestFactory factory) : TestBase(fa
             client, discovery, "repeated-member", TestConstants.PaymentInitiationType);
 
         var authorization = await StartDeviceFlowAsync(client, discovery, device, requested);
-        await ApproveAsync(host, device, authorization, requested);
+        await StoreAsRequestedAsync(host, authorization, repeating);
+        await ApproveAsync(host, device, authorization, repeating);
         var response = await PollAsync(
             client, discovery, device, authorization[DeviceResponse.Parameters.DeviceCode]!.GetValue<string>());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var accessToken = (await ReadJsonAsync(response))[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
         Assert.Equal(
-            requested, DecodeJwtPayload(accessToken)[IanaClaimTypes.AuthorizationDetails]!.ToJsonString());
+            repeating, DecodeJwtPayload(accessToken)[IanaClaimTypes.AuthorizationDetails]!.ToJsonString());
+    }
+
+    private static async Task StoreAsRequestedAsync(
+        WebApplicationFactory<Program> host, JsonObject authorization, string details)
+    {
+        using var tenant = TestTenant.Enter(host.Services);
+        var storage = host.Services.GetRequiredService<IDeviceAuthorizationStorage>();
+
+        var stored = await storage.TryGetByUserCodeAsync(
+            TestTenant.Of(host.Services), authorization[DeviceResponse.Parameters.UserCode]!.GetValue<string>());
+        Assert.NotNull(stored);
+        stored.Value.Request.AuthorizationDetails = JsonNode.Parse(details)!.AsArray();
+
+        await storage.UpdateAsync(
+            TestTenant.Of(host.Services), stored.Value.Reference, stored.Value.Request, TimeSpan.FromMinutes(5));
     }
 
     // Approves the user code with the entries given, as a host's verification page does.
