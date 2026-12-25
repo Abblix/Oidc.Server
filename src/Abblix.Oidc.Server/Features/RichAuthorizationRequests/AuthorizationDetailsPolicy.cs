@@ -177,8 +177,7 @@ internal sealed class AuthorizationDetailsPolicy(
     /// Why the requested entries cannot be read, compared once granted or sent back with the grant, or null.
     /// </summary>
     /// <remarks>
-    /// Asked of a request alone: a grant made of its entries has answered it. A member repeated inside a nested
-    /// object is left to the validator of the type, which knows what the object means.
+    /// Asked of a request alone: a grant made of its entries has answered it.
     /// </remarks>
     private static string? WhyUnreadable(JsonArray? raw)
     {
@@ -186,7 +185,7 @@ internal sealed class AuthorizationDetailsPolicy(
             return null;
 
         var entries = JsonSerializer.SerializeToElement(raw);
-        if (entries.EnumerateArray().Any(RepeatsAMember))
+        if (RepeatsAMember(entries))
             return "An authorization_details entry repeats a member.";
 
         if (!entries.EnumerateArray().All(JsonNesting.IsWithinLimit))
@@ -197,8 +196,17 @@ internal sealed class AuthorizationDetailsPolicy(
             : null;
     }
 
-    private static bool RepeatsAMember(JsonElement entry)
-        => entry.ValueKind == JsonValueKind.Object && JsonMemberNames.FirstRepeated(entry) is not null;
+    /// <summary>
+    /// Whether an object in <paramref name="element"/>, at any depth, gives one name to more than one of its members.
+    /// </summary>
+    private static bool RepeatsAMember(JsonElement element)
+        => element.ValueKind switch
+        {
+            JsonValueKind.Object => JsonMemberNames.FirstRepeated(element) is not null ||
+                                    element.EnumerateObject().Any(member => RepeatsAMember(member.Value)),
+            JsonValueKind.Array => element.EnumerateArray().Any(RepeatsAMember),
+            _ => false,
+        };
 
     /// <summary>
     /// Whether a number in <paramref name="element"/>, at any depth, has an exponent no <see cref="int"/> holds: a grant
