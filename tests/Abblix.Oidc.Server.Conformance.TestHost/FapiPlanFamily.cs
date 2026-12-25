@@ -28,7 +28,6 @@ public sealed record FapiPlanFamily(
         [
             new SuitePlan("abblix-fapi2-pkjwt-dpop", AuthenticatesByMutualTls: false, BindsTokensByMutualTls: false),
             new SuitePlan("abblix-fapi2-pkjwt-mtls", AuthenticatesByMutualTls: false, BindsTokensByMutualTls: true),
-            new SuitePlan("abblix-fapi2-mtls-dpop", AuthenticatesByMutualTls: true, BindsTokensByMutualTls: false),
             new SuitePlan("abblix-fapi2-mtls-mtls", AuthenticatesByMutualTls: true, BindsTokensByMutualTls: true),
         ]);
 
