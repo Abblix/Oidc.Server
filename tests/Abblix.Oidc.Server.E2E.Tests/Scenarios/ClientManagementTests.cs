@@ -813,7 +813,9 @@ public class ClientManagementTests(TestFactory factory) : TestBase(factory)
             [RequestMembers.DpopBoundAccessTokens] = true,
             [RequestMembers.RequirePushedAuthorizationRequests] = true,
             [RequestMembers.RequireSignedRequestObject] = true,
-            [RequestMembers.PkceRequired] = false,
+            // A native client keeps PKCE (RFC 8252 section 8.1), so the false a confidential web client may state is
+            // echoed by PkceOptOutTests
+            [RequestMembers.PkceRequired] = true,
             [RequestMembers.OfflineAccessAllowed] = false,
             [RequestMembers.AuthorizationDetailsTypes] = new JsonArray(TestConstants.PaymentInitiationType),
             [RequestMembers.TokenExchangeSubjectTokenTypes] = new JsonArray(TokenExchangeTokenTypes.AccessToken),

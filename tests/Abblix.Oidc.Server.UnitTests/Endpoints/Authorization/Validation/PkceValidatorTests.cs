@@ -770,4 +770,32 @@ public class PkceValidatorTests
         Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
         Assert.Contains("requires PKCE", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
+
+    // RFC 8252 section 8.1 has a server reject a native app without PKCE, and RFC 9700 section 2.1.1 has public
+    // clients use it, so only a confidential web client keeps the opt-out, however it came to be registered.
+    [Theory]
+    [InlineData(ApplicationTypes.Native, ClientAuthenticationMethods.None, false)]
+    [InlineData(ApplicationTypes.Native, ClientAuthenticationMethods.ClientSecretBasic, false)]
+    [InlineData(ApplicationTypes.Web, ClientAuthenticationMethods.None, false)]
+    [InlineData(ApplicationTypes.Web, ClientAuthenticationMethods.ClientSecretBasic, true)]
+    [InlineData(ApplicationTypes.Web, ClientAuthenticationMethods.PrivateKeyJwt, true)]
+    public async Task ValidateAsync_WithoutPkceForAClientThatTurnedItOff_IsServedOnlyForAConfidentialWebClient(
+        string applicationType, string authMethod, bool served)
+    {
+        var context = CreateContext(pkceRequired: false);
+        context.ClientInfo.ApplicationType = applicationType;
+        context.ClientInfo.TokenEndpointAuthMethod = authMethod;
+
+        var result = await _validator.ValidateAsync(context);
+
+        if (served)
+        {
+            Assert.Null(result);
+        }
+        else
+        {
+            Assert.NotNull(result);
+            Assert.Equal(ErrorCodes.InvalidRequest, result.Error);
+        }
+    }
 }

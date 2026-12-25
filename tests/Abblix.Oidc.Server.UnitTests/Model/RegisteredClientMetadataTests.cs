@@ -217,7 +217,8 @@ public class RegisteredClientMetadataTests
         DefaultAcrValues = ["urn:example:loa:2"],
         InitiateLoginUri = new Uri("https://client.example.com/login"),
         RequestUris = [new Uri("https://client.example.com/request")],
-        PkceRequired = false,
+        // A native client uses PKCE whatever it states (ClientInfo.RequiresPkce), so its read-back is true
+        PkceRequired = true,
         OfflineAccessAllowed = false,
         DpopBoundAccessTokens = true,
         RequirePushedAuthorizationRequests = true,

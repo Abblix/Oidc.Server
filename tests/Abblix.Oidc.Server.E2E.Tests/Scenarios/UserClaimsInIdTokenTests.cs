@@ -66,6 +66,8 @@ public class UserClaimsInIdTokenTests(TestFactory factory) : TestBase(factory)
             [AuthorizationRequest.Parameters.Scope] = string.Join(
                 ' ', Scopes.OpenId, Scopes.Profile, Scopes.Email, Scopes.Address, Scopes.Phone),
             [AuthorizationRequest.Parameters.Nonce] = Guid.NewGuid().ToString("N"),
+            [AuthorizationRequest.Parameters.CodeChallenge] = GeneratePkcePair().Challenge,
+            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
         });
         using var response = await client.GetAsync(uri, TestContext.Current.CancellationToken);
 
@@ -86,7 +88,6 @@ public class UserClaimsInIdTokenTests(TestFactory factory) : TestBase(factory)
             AllowedResponseTypes = [[ResponseTypes.Code, ResponseTypes.IdToken], [ResponseTypes.IdToken]],
             AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.Implicit],
             RedirectUris = [new Uri(TestConstants.RedirectUri, UriKind.Absolute)],
-            PkceRequired = false,
         };
 
         return Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>

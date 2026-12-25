@@ -119,7 +119,7 @@ public class PkceValidator(
 		AuthorizationValidationContext context,
 		SecurityProfileRequirements profile)
 	{
-		var pkceRequired = profile.RequirePkce || (context.ClientInfo.PkceRequired ?? true);
+		var pkceRequired = profile.RequirePkce || context.ClientInfo.EffectivePkceRequired;
 
 		// A pure implicit request has no code for a code_challenge to protect, so its absence fails only with a code.
 		if (pkceRequired && context.Request.ResponseType.HasFlag(ResponseTypes.Code))
