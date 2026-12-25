@@ -37,6 +37,9 @@ public class ConfigurationResponseFormatter(
 		var revocationEndpoint = Resolve<TokenController>(nameof(TokenController.RevocationAsync), OidcEndpoints.Revocation);
 		var introspectionEndpoint = Resolve<TokenController>(nameof(TokenController.IntrospectionAsync), OidcEndpoints.Introspection);
 		var userInfoEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.UserInfoAsync), OidcEndpoints.UserInfo);
+		var pushedAuthorizationRequestEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.PushAuthorizeAsync), OidcEndpoints.PushedAuthorizationRequest);
+		var backChannelAuthenticationEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.BackChannelAuthenticationAsync), OidcEndpoints.BackChannelAuthentication);
+		var deviceAuthorizationEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.DeviceAuthorizationAsync), OidcEndpoints.DeviceAuthorization);
 
 		var mvcResponse = new ModelResponse
 		{
@@ -48,7 +51,7 @@ public class ConfigurationResponseFormatter(
 			UserInfoEndpoint = userInfoEndpoint,
 			EndSessionEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.EndSessionAsync), OidcEndpoints.EndSession),
 			CheckSessionIframe = Resolve<AuthenticationController>(nameof(AuthenticationController.CheckSessionAsync), OidcEndpoints.CheckSession),
-			PushedAuthorizationRequestEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.PushAuthorizeAsync), OidcEndpoints.PushedAuthorizationRequest),
+			PushedAuthorizationRequestEndpoint = pushedAuthorizationRequestEndpoint,
 
 			TokenEndpoint = tokenEndpoint,
 			RevocationEndpoint = revocationEndpoint,
@@ -56,9 +59,9 @@ public class ConfigurationResponseFormatter(
 
 			RegistrationEndpoint = Resolve<ClientManagementController>(nameof(ClientManagementController.RegisterClientAsync), OidcEndpoints.RegisterClient),
 
-			BackChannelAuthenticationEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.BackChannelAuthenticationAsync), OidcEndpoints.BackChannelAuthentication),
+			BackChannelAuthenticationEndpoint = backChannelAuthenticationEndpoint,
 
-			DeviceAuthorizationEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.DeviceAuthorizationAsync), OidcEndpoints.DeviceAuthorization),
+			DeviceAuthorizationEndpoint = deviceAuthorizationEndpoint,
 
 			FrontChannelLogoutSupported = response.FrontChannelLogoutSupported,
 			FrontChannelLogoutSessionSupported = response.FrontChannelLogoutSessionSupported,
@@ -126,6 +129,9 @@ public class ConfigurationResponseFormatter(
 					RevocationEndpoint = mtlsOptions?.RevocationEndpoint ?? Rebase(revocationEndpoint, mtlsBaseUri),
 					IntrospectionEndpoint = mtlsOptions?.IntrospectionEndpoint ?? Rebase(introspectionEndpoint, mtlsBaseUri),
 					UserInfoEndpoint = mtlsOptions?.UserInfoEndpoint ?? Rebase(userInfoEndpoint, mtlsBaseUri),
+					PushedAuthorizationRequestEndpoint = mtlsOptions?.PushedAuthorizationRequestEndpoint ?? Rebase(pushedAuthorizationRequestEndpoint, mtlsBaseUri),
+					BackChannelAuthenticationEndpoint = mtlsOptions?.BackChannelAuthenticationEndpoint ?? Rebase(backChannelAuthenticationEndpoint, mtlsBaseUri),
+					DeviceAuthorizationEndpoint = mtlsOptions?.DeviceAuthorizationEndpoint ?? Rebase(deviceAuthorizationEndpoint, mtlsBaseUri),
 				}
 			};
 		}

@@ -26,8 +26,10 @@ public sealed record FapiPlanFamily(
         ClientSecurityProfile.Fapi2,
         SuiteScope,
         [
-            new SuitePlan("abblix-fapi2-pkjwt-dpop", BindsTokensByMutualTls: false),
-            new SuitePlan("abblix-fapi2-pkjwt-mtls", BindsTokensByMutualTls: true),
+            new SuitePlan("abblix-fapi2-pkjwt-dpop", AuthenticatesByMutualTls: false, BindsTokensByMutualTls: false),
+            new SuitePlan("abblix-fapi2-pkjwt-mtls", AuthenticatesByMutualTls: false, BindsTokensByMutualTls: true),
+            new SuitePlan("abblix-fapi2-mtls-dpop", AuthenticatesByMutualTls: true, BindsTokensByMutualTls: false),
+            new SuitePlan("abblix-fapi2-mtls-mtls", AuthenticatesByMutualTls: true, BindsTokensByMutualTls: true),
         ]);
 
     public static FapiPlanFamily[] All { get; } = [Fapi2SecurityProfile];
@@ -65,8 +67,10 @@ public sealed record FapiPlanFamily(
         return new ClientInfo(clientId)
         {
             SecurityProfile = Profile,
-            TokenEndpointAuthMethod = ClientAuthenticationMethods.PrivateKeyJwt,
-            TokenEndpointAuthSigningAlgorithm = SigningAlgorithms.PS256,
+            TokenEndpointAuthMethod = plan.AuthenticatesByMutualTls
+                ? ClientAuthenticationMethods.SelfSignedTlsClientAuth
+                : ClientAuthenticationMethods.PrivateKeyJwt,
+            TokenEndpointAuthSigningAlgorithm = plan.AuthenticatesByMutualTls ? null : SigningAlgorithms.PS256,
             TlsClientCertificateBoundAccessTokens = plan.BindsTokensByMutualTls,
             RequireDPoP = !plan.BindsTokensByMutualTls,
 

@@ -48,4 +48,25 @@ public record MtlsAliases
     /// </summary>
     [JsonPropertyName("userinfo_endpoint")]
     public Uri? UserInfoEndpoint { get; init; }
+
+    /// <summary>
+    /// The mTLS-bound pushed authorization request endpoint URL (<c>pushed_authorization_request_endpoint</c>) per
+    /// RFC 9126, where a client authenticating with its certificate pushes its request.
+    /// </summary>
+    [JsonPropertyName(ConfigurationResponse.Parameters.PushedAuthorizationRequestEndpoint)]
+    public Uri? PushedAuthorizationRequestEndpoint { get; init; }
+
+    /// <summary>
+    /// The mTLS-bound backchannel authentication endpoint URL (<c>backchannel_authentication_endpoint</c>) of
+    /// OpenID Connect CIBA, where a client authenticating with its certificate starts an authentication.
+    /// </summary>
+    [JsonPropertyName(ConfigurationResponse.Parameters.BackchannelAuthenticationEndpoint)]
+    public Uri? BackChannelAuthenticationEndpoint { get; init; }
+
+    /// <summary>
+    /// The mTLS-bound device authorization endpoint URL (<c>device_authorization_endpoint</c>) per RFC 8628, where a
+    /// client authenticating with its certificate starts a device authorization.
+    /// </summary>
+    [JsonPropertyName(ConfigurationResponse.Parameters.DeviceAuthorizationEndpoint)]
+    public Uri? DeviceAuthorizationEndpoint { get; init; }
 }

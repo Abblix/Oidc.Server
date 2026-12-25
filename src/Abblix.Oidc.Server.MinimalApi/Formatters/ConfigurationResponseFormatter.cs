@@ -36,6 +36,9 @@ public class ConfigurationResponseFormatter(
         var revocationEndpoint = Resolve(EndpointNames.Revocation, OidcEndpoints.Revocation);
         var introspectionEndpoint = Resolve(EndpointNames.Introspection, OidcEndpoints.Introspection);
         var userInfoEndpoint = Resolve(EndpointNames.UserInfo, OidcEndpoints.UserInfo);
+        var pushedAuthorizationRequestEndpoint = Resolve(EndpointNames.PushedAuthorizationRequest, OidcEndpoints.PushedAuthorizationRequest);
+        var backChannelAuthenticationEndpoint = Resolve(EndpointNames.BackChannelAuthentication, OidcEndpoints.BackChannelAuthentication);
+        var deviceAuthorizationEndpoint = Resolve(EndpointNames.DeviceAuthorization, OidcEndpoints.DeviceAuthorization);
 
         var modelResponse = new ModelResponse
         {
@@ -47,7 +50,7 @@ public class ConfigurationResponseFormatter(
             UserInfoEndpoint = userInfoEndpoint,
             EndSessionEndpoint = Resolve(EndpointNames.EndSession, OidcEndpoints.EndSession),
             CheckSessionIframe = Resolve(EndpointNames.CheckSession, OidcEndpoints.CheckSession),
-            PushedAuthorizationRequestEndpoint = Resolve(EndpointNames.PushedAuthorizationRequest, OidcEndpoints.PushedAuthorizationRequest),
+            PushedAuthorizationRequestEndpoint = pushedAuthorizationRequestEndpoint,
 
             TokenEndpoint = tokenEndpoint,
             RevocationEndpoint = revocationEndpoint,
@@ -55,9 +58,9 @@ public class ConfigurationResponseFormatter(
 
             RegistrationEndpoint = Resolve(EndpointNames.Register, OidcEndpoints.RegisterClient),
 
-            BackChannelAuthenticationEndpoint = Resolve(EndpointNames.BackChannelAuthentication, OidcEndpoints.BackChannelAuthentication),
+            BackChannelAuthenticationEndpoint = backChannelAuthenticationEndpoint,
 
-            DeviceAuthorizationEndpoint = Resolve(EndpointNames.DeviceAuthorization, OidcEndpoints.DeviceAuthorization),
+            DeviceAuthorizationEndpoint = deviceAuthorizationEndpoint,
 
             FrontChannelLogoutSupported = response.FrontChannelLogoutSupported,
             FrontChannelLogoutSessionSupported = response.FrontChannelLogoutSessionSupported,
@@ -124,6 +127,9 @@ public class ConfigurationResponseFormatter(
                     RevocationEndpoint = mtlsOptions?.RevocationEndpoint ?? Rebase(revocationEndpoint, mtlsBaseUri),
                     IntrospectionEndpoint = mtlsOptions?.IntrospectionEndpoint ?? Rebase(introspectionEndpoint, mtlsBaseUri),
                     UserInfoEndpoint = mtlsOptions?.UserInfoEndpoint ?? Rebase(userInfoEndpoint, mtlsBaseUri),
+                    PushedAuthorizationRequestEndpoint = mtlsOptions?.PushedAuthorizationRequestEndpoint ?? Rebase(pushedAuthorizationRequestEndpoint, mtlsBaseUri),
+                    BackChannelAuthenticationEndpoint = mtlsOptions?.BackChannelAuthenticationEndpoint ?? Rebase(backChannelAuthenticationEndpoint, mtlsBaseUri),
+                    DeviceAuthorizationEndpoint = mtlsOptions?.DeviceAuthorizationEndpoint ?? Rebase(deviceAuthorizationEndpoint, mtlsBaseUri),
                 }
             };
         }
