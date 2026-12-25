@@ -2,6 +2,17 @@
 
 **Abblix OIDC Server** is a .NET library implementing the server side of OpenID Connect and OAuth 2.0: a certified provider you embed in your own ASP.NET Core application instead of running a separate identity product. It is certified by the OpenID Foundation across all login and logout profiles, builds on the standard .NET DI container, and uses its own JWT implementation built on .NET cryptographic primitives.
 
+## What's New in Version 2.5
+
+🚀 Features
+- Targets .NET 10 only
+- A new signing key of a client or issuer works before the cached key set expires: the set is read again when a token names an unknown key
+- Refresh tokens of public clients bound to the client certificate ([RFC 8705](https://datatracker.ietf.org/doc/html/rfc8705))
+- Token exchange with an actor token bound to a DPoP key or a client certificate ([RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693))
+- An optional check that a client's assertions name the issuer as their audience ([RFC 10070](https://www.rfc-editor.org/rfc/rfc10070.html))
+
+Upgrading from 2.4 needs action: see the [release notes](https://github.com/Abblix/Oidc.Server/releases/tag/v2.5).
+
 ## What's New in Version 2.4
 
 🚀 Features

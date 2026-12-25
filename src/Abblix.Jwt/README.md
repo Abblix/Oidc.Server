@@ -2,6 +2,14 @@
 
 A JWT and JOSE toolkit for .NET, built entirely on the platform's cryptographic primitives and `System.Text.Json.Nodes` - no dependency on `Microsoft.IdentityModel.Tokens`. It implements JWS ([RFC 7515](https://datatracker.ietf.org/doc/html/rfc7515)), JWE ([RFC 7516](https://datatracker.ietf.org/doc/html/rfc7516)), JWK ([RFC 7517](https://datatracker.ietf.org/doc/html/rfc7517)) and JWA ([RFC 7518](https://datatracker.ietf.org/doc/html/rfc7518)), and is the token layer behind Abblix OIDC Server, usable on its own.
 
+## What's New in Version 2.5
+
+- Targets .NET 10 only
+- `cty: JWT` in the header of signed and encrypted JWTs ([RFC 7519](https://datatracker.ietf.org/doc/html/rfc7519) section 5.2)
+- Keys the library does not understand are left out when a key set is read
+
+Upgrading from 2.4 needs action: see the [release notes](https://github.com/Abblix/Oidc.Server/releases/tag/v2.5).
+
 ## What's New in Version 2.4
 
 🚀 Features
