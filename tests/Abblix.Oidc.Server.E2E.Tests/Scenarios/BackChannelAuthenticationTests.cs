@@ -383,14 +383,14 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
     }
 
     /// <summary>
-    /// A granted entry that repeats a member inside a nested object, which JSON allows, is issued as the client sent
-    /// it, however the client receives its tokens.
+    /// A request already stored is judged as it was when it was accepted: an entry of it that repeats a member inside
+    /// a nested object is issued as it is stored, however the client receives its tokens.
     /// </summary>
     [Theory]
     [InlineData(BackchannelTokenDeliveryModes.Poll)]
     [InlineData(BackchannelTokenDeliveryModes.Ping)]
     [InlineData(BackchannelTokenDeliveryModes.Push)]
-    public async Task A_granted_entry_repeating_a_nested_member_is_issued_as_the_client_sent_it(string deliveryMode)
+    public async Task A_stored_entry_repeating_a_nested_member_is_issued_as_it_is_stored(string deliveryMode)
     {
         var deliveries = new NotificationRecorder();
         await using var host = CreateCibaHost(deliveries);
@@ -402,8 +402,9 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
             client,
             discovery,
             ciba,
-            DetailRepeatingANestedMember,
+            RequestedDetails,
             deliveryMode == BackchannelTokenDeliveryModes.Poll ? null : NotificationToken);
+        await StoreAsRequestedAsync(host, authRequestId, DetailRepeatingANestedMember);
         await CompleteAsync(host, authRequestId, DetailRepeatingANestedMember);
 
         var issued = deliveryMode == BackchannelTokenDeliveryModes.Push
@@ -645,6 +646,19 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         var stored = await storage.TryGetAsync(authenticationRequestId);
         Assert.NotNull(stored);
         Assert.NotEmpty(stored.RequestedAuthorizationDetails ?? []);
+    }
+
+    private static async Task StoreAsRequestedAsync(
+        WebApplicationFactory<Program> host, string authenticationRequestId, string details)
+    {
+        using var scope = host.Services.CreateScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IBackChannelRequestStorage>();
+
+        var stored = await storage.TryGetAsync(authenticationRequestId);
+        Assert.NotNull(stored);
+        stored.RequestedAuthorizationDetails = JsonNode.Parse(details)!.AsArray();
+
+        await storage.UpdateAsync(authenticationRequestId, stored, TimeSpan.FromMinutes(5));
     }
 
     /// <summary>

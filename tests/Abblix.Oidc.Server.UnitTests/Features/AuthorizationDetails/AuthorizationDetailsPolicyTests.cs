@@ -127,6 +127,26 @@ public class AuthorizationDetailsPolicyTests
         Assert.Contains("type", error.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
+    // RFC 8259 section 4: receivers of an object whose names repeat differ in the value they read for it
+    [Theory]
+    [InlineData("""{"k":1,"k":2}""", false)]
+    [InlineData("""{"k":1,"\u006b":1}""", false)]
+    [InlineData("""[{"k":1,"k":2}]""", false)]
+    [InlineData("""{"m":[[{"n":{"k":1,"k":2}}]]}""", false)]
+    [InlineData("""[{"k":1},{"k":{"k":1,"K":2}}]""", true)]
+    public async Task An_entry_names_each_member_of_an_object_once_at_any_depth(string value, bool accepted)
+    {
+        var sp = BuildProvider(registerValidators: services =>
+            services.AddAuthorizationDetailValidator<StubValidator>("payment_initiation"));
+        var composite = sp.GetRequiredService<IAuthorizationDetailsPolicy>();
+        var raw = JsonNode.Parse($$"""[{"type":"payment_initiation","n":{{value}}}]""")!.AsArray();
+
+        var result = await composite.ApplyAsync(raw, TestClient, TestContext.Current.CancellationToken);
+
+        Assert.Equal(accepted, !result.TryGetFailure(out var error));
+        Assert.Equal(accepted ? null : ErrorCodes.InvalidAuthorizationDetails, error?.Error);
+    }
+
     // JsonElement.DeepEquals, which compares a grant with what was approved, reads an exponent into an int
     [Theory]
     [InlineData("1e2147483647", true)]
