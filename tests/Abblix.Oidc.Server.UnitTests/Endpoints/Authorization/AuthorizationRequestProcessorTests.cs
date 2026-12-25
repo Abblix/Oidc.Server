@@ -1953,7 +1953,7 @@ public partial class AuthorizationRequestProcessorTests
     }
 
     /// <summary>
-    /// A member an entry repeats inside a nested object, which JSON allows, is issued as the client sent it.
+    /// An entry is issued as the validated request holds it, a member repeated inside a nested object included.
     /// </summary>
     [Fact]
     public async Task ProcessAsync_RequestedEntryRepeatsANestedMember_IsIssuedAsSent()

@@ -2,6 +2,14 @@
 
 **Abblix.OIDC.Server.MinimalAPI** integrates the Abblix OIDC Server with ASP.NET Core Minimal APIs, mapping the OpenID Connect and OAuth 2.0 endpoints as route handlers. It offers the same protocol coverage as `Abblix.OIDC.Server.MVC` without taking a dependency on the MVC framework. Both packages sit on top of the framework-neutral core (`Abblix.OIDC.Server`) and differ only in the transport layer.
 
+## What's New in Version 2.5
+
+- Targets .NET 10 only
+- Carries the features and fixes of Abblix.OIDC.Server 2.5
+- No longer brings System.Linq.Async, which an application using it references itself
+
+Upgrading from 2.4 needs action: see the [release notes](https://github.com/Abblix/Oidc.Server/releases/tag/v2.5).
+
 ## What's New in Version 2.4
 
 🚀 Features

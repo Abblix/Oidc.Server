@@ -89,7 +89,18 @@ Without `AddConsentGrantedForEveryClient()` and without an `IUserConsentsProvide
 
 ## ✨ What's New
 
-### Version 2.4 (Latest)
+### Version 2.5 (Latest)
+
+This version runs on .NET 10 only. Upgrading from 2.4 needs action, so read the breaking changes in the [release notes](https://github.com/Abblix/Oidc.Server/releases/tag/v2.5) first.
+
+🚀 **Features**
+- **Key rotation without waiting**: when a token names an unknown key, the client's or issuer's key set is read again, so a new signing key works before the cached copy expires
+- **Certificate-bound refresh tokens for public clients (RFC 8705)**: a public client can keep its refresh tokens tied to its TLS certificate
+- **Token exchange with a bound actor token (RFC 8693)**: the actor token may be bound to a DPoP key or a client certificate, which the request then proves
+- **Issuer as the audience of client assertions (RFC 10070)**: an optional setting per client that accepts only assertions addressed to the issuer
+- **Conformance runs before every release**: a 2.x release is published only after it passes the OpenID Foundation conformance plans for OpenID Connect and for the FAPI 2.0 Security Profile
+
+### Version 2.4
 
 🚀 **Features**
 - **Minimal API integration**: every OIDC endpoint as ASP.NET Core route handlers via the new [Abblix.OIDC.Server.MinimalAPI](https://www.nuget.org/packages/Abblix.OIDC.Server.MinimalAPI) package, with full protocol parity with the MVC integration
@@ -122,7 +133,7 @@ Without `AddConsentGrantedForEveryClient()` and without an `IUserConsentsProvide
 - JWT validation returns errors instead of throwing on unsupported algorithm or key combinations
 - Dependency-injection registrations normalized so host pre-registrations win the resolution race
 
-> See 📋[Release Notes](https://github.com/Abblix/Oidc.Server/releases/tag/v2.4) for full details of 2.4, and [2.3](https://github.com/Abblix/Oidc.Server/releases/tag/v2.3) for the release before it.
+> See 📋[Release Notes](https://github.com/Abblix/Oidc.Server/releases/tag/v2.5) for full details of 2.5, and those of [2.4](https://github.com/Abblix/Oidc.Server/releases/tag/v2.4) and [2.3](https://github.com/Abblix/Oidc.Server/releases/tag/v2.3) for the releases before it.
 
 ### ⚠️ Breaking Changes (upgrading from 2.2)
 

@@ -2,6 +2,13 @@
 
 **Abblix.OIDC.Server.MVC** integrates the Abblix OIDC Server with ASP.NET Core MVC, providing controller classes, model binding, and routing for the OpenID Connect endpoints. This is the recommended package for controller-based ASP.NET Core applications; hosts without MVC take [Abblix.OIDC.Server.MinimalAPI](https://www.nuget.org/packages/Abblix.OIDC.Server.MinimalAPI) instead.
 
+## What's New in Version 2.5
+
+- Targets .NET 10 only
+- Carries the features and fixes of Abblix.OIDC.Server 2.5
+
+Upgrading from 2.4 needs action: see the [release notes](https://github.com/Abblix/Oidc.Server/releases/tag/v2.5).
+
 ## What's New in Version 2.4
 
 🚀 Features
