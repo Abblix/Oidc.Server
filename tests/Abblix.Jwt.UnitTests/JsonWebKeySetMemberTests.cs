@@ -95,4 +95,21 @@ public class JsonWebKeySetMemberTests
 
 		Assert.Equal($$"""{"keys":[{{JsonSerializer.Serialize(key)}}]}""", json);
 	}
+
+	[Fact]
+	public void KeysWithTheirPrivateMembers_AreReadBackWhole()
+	{
+		var keys = new JsonWebKeySet(
+		[
+			JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature),
+			JsonWebKeyFactory.CreateEllipticCurve(EllipticCurveTypes.P256, SigningAlgorithms.ES256),
+			JsonWebKeyFactory.CreateHmac(SigningAlgorithms.HS256),
+		]);
+		var json = JsonSerializer.Serialize(keys);
+
+		var read = JsonSerializer.Deserialize<JsonWebKeySet>(json)!;
+
+		Assert.All(read.Keys, key => Assert.True(key.HasPrivateKey));
+		Assert.Equal(json, JsonSerializer.Serialize(read));
+	}
 }
