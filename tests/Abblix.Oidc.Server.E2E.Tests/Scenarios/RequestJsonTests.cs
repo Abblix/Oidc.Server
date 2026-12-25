@@ -44,11 +44,26 @@ public class RequestJsonTests(TestFactory factory) : TestBase(factory)
     private const string RepeatedMember =
         """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"1.00"},"k":1,"k":2}]""";
 
+    private const string RepeatedNestedMember =
+        """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"1.00"},"n":{"k":1,"k":2}}]""";
+
+    private const string RepeatedMemberInsideAnArray =
+        """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"1.00"},"n":[{"m":[{"k":1,"k":2}]}]}]""";
+
     private const string ExponentBeyondAnInteger =
         """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"1.00"},"limits":[{"k":1e99999999999}]}]""";
 
     public static readonly MatrixTheoryData<Endpoint, string> UnreadableDetails =
-        new(Enum.GetValues<Endpoint>(), [RepeatedMember, ExponentBeyondAnInteger, DetailNested(25), DetailNested(63)]);
+        new(
+            Enum.GetValues<Endpoint>(),
+            [
+                RepeatedMember,
+                RepeatedNestedMember,
+                RepeatedMemberInsideAnArray,
+                ExponentBeyondAnInteger,
+                DetailNested(25),
+                DetailNested(63),
+            ]);
 
     public static readonly MatrixTheoryData<Endpoint, string> UnkeptClaims = new(
         [Endpoint.Authorization, Endpoint.PushedAuthorization, Endpoint.BackChannelAuthentication],
@@ -69,17 +84,18 @@ public class RequestJsonTests(TestFactory factory) : TestBase(factory)
             ErrorCodes.InvalidAuthorizationDetails,
             await SendAsync(endpoint, AuthorizationRequest.Parameters.AuthorizationDetails, authorizationDetails));
 
-    // A member repeated inside a nested object is the business of the type the entry names
+    // The claims of a request object are read before its parameters, and a name repeated at any depth ends that reading
     [Theory]
-    [InlineData(Endpoint.Authorization)]
-    [InlineData(Endpoint.PushedAuthorization)]
-    [InlineData(Endpoint.DeviceAuthorization)]
-    [InlineData(Endpoint.BackChannelAuthentication)]
-    public async Task AnAuthorizationDetailRepeatingANestedMember_IsAccepted(Endpoint endpoint)
-        => Assert.Null(await SendAsync(
-            endpoint,
-            AuthorizationRequest.Parameters.AuthorizationDetails,
-            """[{"type":"payment_initiation","actions":["initiate"],"instructedAmount":{"currency":"EUR","amount":"1.00"},"n":{"k":1,"k":2}}]"""));
+    [InlineData(RepeatedMember)]
+    [InlineData(RepeatedNestedMember)]
+    [InlineData(RepeatedMemberInsideAnArray)]
+    public async Task ARequestObjectRepeatingAMemberOfAnAuthorizationDetail_IsAnInvalidRequestObject(string details)
+        => Assert.Equal(ErrorCodes.InvalidRequestObject, await SendRequestObjectAsync(details));
+
+    // The control of the rows above: the same request object with each name given once gets a code
+    [Fact]
+    public async Task ARequestObjectNamingEachMemberOnce_IsAccepted()
+        => Assert.Null(await SendRequestObjectAsync(DetailNested(2)));
 
     // RFC 8259 section 8.2: half of a surrogate pair is no Unicode character, so the parameter is refused as it is read
     [Theory]
@@ -179,11 +195,7 @@ public class RequestJsonTests(TestFactory factory) : TestBase(factory)
             QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, new Dictionary<string, string>
             {
                 [AuthorizationRequest.Parameters.ClientId] = clientId,
-                [AuthorizationRequest.Parameters.Request] = string.Join(
-                    '.',
-                    Base64Url.EncodeToString(Encoding.UTF8.GetBytes($$"""{"alg":"{{SigningAlgorithms.None}}"}""")),
-                    Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims.ToJsonString())),
-                    string.Empty),
+                [AuthorizationRequest.Parameters.Request] = UnsecuredObject(claims.ToJsonString()),
                 [parameter] = value,
             }),
             TestContext.Current.CancellationToken);
@@ -191,6 +203,37 @@ public class RequestJsonTests(TestFactory factory) : TestBase(factory)
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(ErrorCodes.InvalidRequestObject, await ErrorResponseReader.ErrorCodeOf(response));
     }
+
+    // The error of an authorization request whose request object holds the details alone
+    private async Task<string?> SendRequestObjectAsync(string authorizationDetails)
+    {
+        var client = CreateClient();
+        var discovery = await FetchDiscoveryAsync(client);
+        var registered = await RegisterClientAsync(client, discovery, new JsonObject
+        {
+            [RegistrationMembers.RedirectUris] = new JsonArray { TestConstants.RedirectUri },
+            [RegistrationMembers.RequestObjectSigningAlg] = SigningAlgorithms.None,
+        });
+        var parameters = CodeFlowParameters(
+            registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>(),
+            GeneratePkcePair().Challenge);
+        parameters[AuthorizationRequest.Parameters.Request] = UnsecuredObject(
+            $$"""{"{{AuthorizationRequest.Parameters.AuthorizationDetails}}":{{authorizationDetails}}}""");
+
+        using var response = await client.GetAsync(
+            QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters), TestContext.Current.CancellationToken);
+
+        return response.StatusCode == HttpStatusCode.SeeOther
+            ? HttpUtility.ParseQueryString(response.Headers.Location!.Query)[ResponseParameters.Error]
+            : await ErrorResponseReader.ErrorCodeOf(response);
+    }
+
+    private static string UnsecuredObject(string claims)
+        => string.Join(
+            '.',
+            Base64Url.EncodeToString(Encoding.UTF8.GetBytes($$"""{"alg":"{{SigningAlgorithms.None}}"}""")),
+            Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims)),
+            string.Empty);
 
     private static string AddressNested(int levels)
         => """{"userinfo":{"address":{"value":""" + Nested(levels) + "}}}";

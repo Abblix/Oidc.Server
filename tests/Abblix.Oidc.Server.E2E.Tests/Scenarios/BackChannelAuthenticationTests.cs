@@ -292,12 +292,12 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         Assert.False(delivered.Payload.ContainsKey(BackChannelPushNotificationRequest.Parameters.AccessToken));
     }
 
-    // JSON allows a member to be repeated, and nothing on the way to the token may fail on it
+    // A request already stored is judged as it was when it was accepted, so nothing on its way to the token may fail
     [Theory]
     [InlineData(BackchannelTokenDeliveryModes.Poll)]
     [InlineData(BackchannelTokenDeliveryModes.Ping)]
     [InlineData(BackchannelTokenDeliveryModes.Push)]
-    public async Task A_granted_entry_repeating_a_nested_member_is_issued_as_the_client_sent_it(string deliveryMode)
+    public async Task A_stored_entry_repeating_a_nested_member_is_issued_as_it_is_stored(string deliveryMode)
     {
         var deliveries = new NotificationRecorder();
         await using var host = CreateCibaHost(deliveries);
@@ -309,8 +309,9 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
             client,
             discovery,
             ciba,
-            DetailRepeatingANestedMember,
+            RequestedDetails,
             deliveryMode == BackchannelTokenDeliveryModes.Poll ? null : NotificationToken);
+        await StoreAsRequestedAsync(host, authRequestId, DetailRepeatingANestedMember);
         await CompleteAsync(host, authRequestId, DetailRepeatingANestedMember);
 
         var issued = deliveryMode == BackchannelTokenDeliveryModes.Push
@@ -489,6 +490,21 @@ public partial class BackChannelAuthenticationTests(TestFactory factory) : TestB
         var stored = await storage.TryGetAsync(TestTenant.Of(host.Services), authenticationRequestId);
         Assert.NotNull(stored);
         Assert.NotEmpty(stored.RequestedAuthorizationDetails ?? []);
+    }
+
+    private static async Task StoreAsRequestedAsync(
+        WebApplicationFactory<Program> host, string authenticationRequestId, string details)
+    {
+        using var tenant = TestTenant.Enter(host.Services);
+        using var scope = host.Services.CreateScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IBackChannelRequestStorage>();
+
+        var stored = await storage.TryGetAsync(TestTenant.Of(host.Services), authenticationRequestId);
+        Assert.NotNull(stored);
+        stored.RequestedAuthorizationDetails = JsonNode.Parse(details)!.AsArray();
+
+        await storage.UpdateAsync(
+            TestTenant.Of(host.Services), authenticationRequestId, stored, TimeSpan.FromMinutes(5));
     }
 
     // What an integrator does when the user answers. The approved authorization_details replace
