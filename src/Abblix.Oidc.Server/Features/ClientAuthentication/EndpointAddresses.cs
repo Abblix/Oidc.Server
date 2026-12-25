@@ -53,17 +53,17 @@ internal static class EndpointAddresses
                 [
                     ..onTheIssuer,
                     ..Spellings(mtlsBaseUri.OriginalString.TrimEnd('/') + resolved.AbsolutePath),
-                    AsPublished(mtlsBaseUri, resolved),
+                    WithPortWritten(mtlsBaseUri, resolved),
                 ],
             _ => onTheIssuer,
         };
     }
 
     /// <summary>
-    /// The alias of <paramref name="resolved"/> on <paramref name="mtlsBaseUri"/> as the Minimal API discovery document
-    /// writes it, a default port included.
+    /// The alias of <paramref name="resolved"/> on <paramref name="mtlsBaseUri"/> with its port written out, a default
+    /// one included.
     /// </summary>
-    private static string AsPublished(Uri mtlsBaseUri, Uri resolved)
+    private static string WithPortWritten(Uri mtlsBaseUri, Uri resolved)
         => new System.UriBuilder(mtlsBaseUri) { Path = mtlsBaseUri.AbsolutePath.TrimEnd('/') + resolved.AbsolutePath }
             .Uri.OriginalString;
 

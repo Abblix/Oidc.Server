@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.AspNetCore;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Endpoints.Configuration.Interfaces;
 using Abblix.Utils;
@@ -32,11 +33,6 @@ public class ConfigurationResponseFormatter(
     /// <inheritdoc />
     public async Task<IResult> FormatResponseAsync(EndpointResponse response)
     {
-        var tokenEndpoint = Resolve(EndpointNames.Token, OidcEndpoints.Token);
-        var revocationEndpoint = Resolve(EndpointNames.Revocation, OidcEndpoints.Revocation);
-        var introspectionEndpoint = Resolve(EndpointNames.Introspection, OidcEndpoints.Introspection);
-        var userInfoEndpoint = Resolve(EndpointNames.UserInfo, OidcEndpoints.UserInfo);
-
         var modelResponse = new ModelResponse
         {
             Issuer = response.Issuer,
@@ -44,14 +40,14 @@ public class ConfigurationResponseFormatter(
             JwksUri = Resolve(EndpointNames.Keys, OidcEndpoints.Keys),
 
             AuthorizationEndpoint = Resolve(EndpointNames.Authorize, OidcEndpoints.Authorize),
-            UserInfoEndpoint = userInfoEndpoint,
+            UserInfoEndpoint = Resolve(EndpointNames.UserInfo, OidcEndpoints.UserInfo),
             EndSessionEndpoint = Resolve(EndpointNames.EndSession, OidcEndpoints.EndSession),
             CheckSessionIframe = Resolve(EndpointNames.CheckSession, OidcEndpoints.CheckSession),
             PushedAuthorizationRequestEndpoint = Resolve(EndpointNames.PushedAuthorizationRequest, OidcEndpoints.PushedAuthorizationRequest),
 
-            TokenEndpoint = tokenEndpoint,
-            RevocationEndpoint = revocationEndpoint,
-            IntrospectionEndpoint = introspectionEndpoint,
+            TokenEndpoint = Resolve(EndpointNames.Token, OidcEndpoints.Token),
+            RevocationEndpoint = Resolve(EndpointNames.Revocation, OidcEndpoints.Revocation),
+            IntrospectionEndpoint = Resolve(EndpointNames.Introspection, OidcEndpoints.Introspection),
 
             RegistrationEndpoint = Resolve(EndpointNames.Register, OidcEndpoints.RegisterClient),
 
@@ -111,22 +107,7 @@ public class ConfigurationResponseFormatter(
             AuthorizationDetailsTypesSupported = response.AuthorizationDetailsTypesSupported,
         };
 
-        var mtlsOptions = options.Value.Discovery.MtlsEndpointAliases;
-        var mtlsBaseUri = options.Value.Discovery.MtlsBaseUri;
-
-        if (mtlsOptions != null || mtlsBaseUri != null)
-        {
-            modelResponse = modelResponse with
-            {
-                MtlsEndpointAliases = new Abblix.Oidc.Server.Model.MtlsAliases
-                {
-                    TokenEndpoint = mtlsOptions?.TokenEndpoint ?? Rebase(tokenEndpoint, mtlsBaseUri),
-                    RevocationEndpoint = mtlsOptions?.RevocationEndpoint ?? Rebase(revocationEndpoint, mtlsBaseUri),
-                    IntrospectionEndpoint = mtlsOptions?.IntrospectionEndpoint ?? Rebase(introspectionEndpoint, mtlsBaseUri),
-                    UserInfoEndpoint = mtlsOptions?.UserInfoEndpoint ?? Rebase(userInfoEndpoint, mtlsBaseUri),
-                }
-            };
-        }
+        modelResponse = MtlsEndpointAliasing.WithMtlsAliases(modelResponse, options.Value.Discovery);
 
         if (options.Value.Discovery.SignedMetadata)
         {
@@ -150,29 +131,5 @@ public class ConfigurationResponseFormatter(
         var httpContext = httpContextAccessor.HttpContext.NotNull(nameof(HttpContext));
         var url = linkGenerator.GetUriByName(httpContext, endpointName, values: null);
         return url is null ? null : new Uri(url, UriKind.Absolute);
-    }
-
-    /// <summary>
-    /// Rebases an original URI onto a different base URI, preserving the original's path. Used to generate mTLS
-    /// endpoint aliases with an alternative base URL.
-    /// </summary>
-    private static Uri? Rebase(Uri? original, Uri? baseUri)
-    {
-        if (baseUri == null)
-            return original;
-
-        if (original == null)
-            return null;
-
-        var basePath = baseUri.AbsolutePath.TrimEnd('/');
-        var origPath = original.AbsolutePath.TrimStart('/');
-
-        var ub = new System.UriBuilder(baseUri)
-        {
-            Path = string.IsNullOrEmpty(basePath) || basePath == "/"
-                ? $"/{origPath}"
-                : $"{basePath}/{origPath}",
-        };
-        return ub.Uri;
     }
 }

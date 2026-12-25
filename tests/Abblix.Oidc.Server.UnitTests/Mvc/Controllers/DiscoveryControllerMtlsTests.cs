@@ -41,7 +41,9 @@ public class DiscoveryControllerMtlsTests
                 AllowEndpointPathsDiscovery = true,
             },
             EnabledEndpoints = OidcEndpoints.Token | OidcEndpoints.Revocation |
-                              OidcEndpoints.Introspection | OidcEndpoints.UserInfo,
+                              OidcEndpoints.Introspection | OidcEndpoints.UserInfo |
+                              OidcEndpoints.PushedAuthorizationRequest |
+                              OidcEndpoints.BackChannelAuthentication | OidcEndpoints.DeviceAuthorization,
         };
 
         _optionsMock.Setup(x => x.Value).Returns(_oidcOptions);
@@ -107,6 +109,9 @@ public class DiscoveryControllerMtlsTests
         Assert.Equal(new Uri("https://mtls.example.com/revocation"), result.Value.MtlsEndpointAliases.RevocationEndpoint);
         Assert.Equal(new Uri("https://mtls.example.com/introspection"), result.Value.MtlsEndpointAliases.IntrospectionEndpoint);
         Assert.Equal(new Uri("https://mtls.example.com/userinfo"), result.Value.MtlsEndpointAliases.UserInfoEndpoint);
+        Assert.Equal(new Uri("https://mtls.example.com/par"), result.Value.MtlsEndpointAliases.PushedAuthorizationRequestEndpoint);
+        Assert.Equal(new Uri("https://mtls.example.com/bc-authorize"), result.Value.MtlsEndpointAliases.BackChannelAuthenticationEndpoint);
+        Assert.Equal(new Uri("https://mtls.example.com/device"), result.Value.MtlsEndpointAliases.DeviceAuthorizationEndpoint);
     }
 
     /// <summary>
@@ -326,5 +331,17 @@ public class DiscoveryControllerMtlsTests
         _endpointResolverMock
             .Setup(x => x.Resolve("Authentication", "UserInfo"))
             .Returns(new Uri("https://example.com/userinfo"));
+
+        _endpointResolverMock
+            .Setup(x => x.Resolve("Authentication", "PushAuthorize"))
+            .Returns(new Uri("https://example.com/par"));
+
+        _endpointResolverMock
+            .Setup(x => x.Resolve("Authentication", "BackChannelAuthentication"))
+            .Returns(new Uri("https://example.com/bc-authorize"));
+
+        _endpointResolverMock
+            .Setup(x => x.Resolve("Authentication", "DeviceAuthorization"))
+            .Returns(new Uri("https://example.com/device"));
     }
 }

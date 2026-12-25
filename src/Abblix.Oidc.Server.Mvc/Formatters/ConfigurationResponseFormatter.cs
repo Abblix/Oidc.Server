@@ -6,6 +6,7 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.AspNetCore;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Endpoints.Configuration.Interfaces;
 using Abblix.Oidc.Server.Mvc.Controllers;
@@ -33,11 +34,6 @@ public class ConfigurationResponseFormatter(
 	/// <returns>An action result with the MVC-enriched configuration response including URLs.</returns>
 	public async Task<ActionResult<ModelResponse>> FormatResponseAsync(EndpointResponse response)
 	{
-		var tokenEndpoint = Resolve<TokenController>(nameof(TokenController.TokenAsync), OidcEndpoints.Token);
-		var revocationEndpoint = Resolve<TokenController>(nameof(TokenController.RevocationAsync), OidcEndpoints.Revocation);
-		var introspectionEndpoint = Resolve<TokenController>(nameof(TokenController.IntrospectionAsync), OidcEndpoints.Introspection);
-		var userInfoEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.UserInfoAsync), OidcEndpoints.UserInfo);
-
 		var mvcResponse = new ModelResponse
 		{
 			Issuer = response.Issuer,
@@ -45,14 +41,14 @@ public class ConfigurationResponseFormatter(
 			JwksUri = Resolve<DiscoveryController>(nameof(DiscoveryController.KeysAsync), OidcEndpoints.Keys),
 
 			AuthorizationEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.AuthorizeAsync), OidcEndpoints.Authorize),
-			UserInfoEndpoint = userInfoEndpoint,
+			UserInfoEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.UserInfoAsync), OidcEndpoints.UserInfo),
 			EndSessionEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.EndSessionAsync), OidcEndpoints.EndSession),
 			CheckSessionIframe = Resolve<AuthenticationController>(nameof(AuthenticationController.CheckSessionAsync), OidcEndpoints.CheckSession),
 			PushedAuthorizationRequestEndpoint = Resolve<AuthenticationController>(nameof(AuthenticationController.PushAuthorizeAsync), OidcEndpoints.PushedAuthorizationRequest),
 
-			TokenEndpoint = tokenEndpoint,
-			RevocationEndpoint = revocationEndpoint,
-			IntrospectionEndpoint = introspectionEndpoint,
+			TokenEndpoint = Resolve<TokenController>(nameof(TokenController.TokenAsync), OidcEndpoints.Token),
+			RevocationEndpoint = Resolve<TokenController>(nameof(TokenController.RevocationAsync), OidcEndpoints.Revocation),
+			IntrospectionEndpoint = Resolve<TokenController>(nameof(TokenController.IntrospectionAsync), OidcEndpoints.Introspection),
 
 			RegistrationEndpoint = Resolve<ClientManagementController>(nameof(ClientManagementController.RegisterClientAsync), OidcEndpoints.RegisterClient),
 
@@ -112,23 +108,7 @@ public class ConfigurationResponseFormatter(
 			AuthorizationDetailsTypesSupported = response.AuthorizationDetailsTypesSupported,
 		};
 
-		// Add mTLS endpoint aliases if configured
-		var mtlsOptions = options.Value.Discovery.MtlsEndpointAliases;
-		var mtlsBaseUri = options.Value.Discovery.MtlsBaseUri;
-
-		if (mtlsOptions != null || mtlsBaseUri != null)
-		{
-			mvcResponse = mvcResponse with
-			{
-				MtlsEndpointAliases = new Abblix.Oidc.Server.Model.MtlsAliases
-				{
-					TokenEndpoint = mtlsOptions?.TokenEndpoint ?? Rebase(tokenEndpoint, mtlsBaseUri),
-					RevocationEndpoint = mtlsOptions?.RevocationEndpoint ?? Rebase(revocationEndpoint, mtlsBaseUri),
-					IntrospectionEndpoint = mtlsOptions?.IntrospectionEndpoint ?? Rebase(introspectionEndpoint, mtlsBaseUri),
-					UserInfoEndpoint = mtlsOptions?.UserInfoEndpoint ?? Rebase(userInfoEndpoint, mtlsBaseUri),
-				}
-			};
-		}
+		mvcResponse = MtlsEndpointAliasing.WithMtlsAliases(mvcResponse, options.Value.Discovery);
 
 		if (options.Value.Discovery.SignedMetadata)
 		{
@@ -151,32 +131,5 @@ public class ConfigurationResponseFormatter(
 		       options.Value.EnabledEndpoints.HasFlag(enablingFlag)
 			? endpointResolver.Resolve(MvcUtils.NameOf<T>(), MvcUtils.TrimAsync(actionName))
 			: null;
-	}
-
-	/// <summary>
-	/// Rebases an original URI to use a different base URI, preserving the original's path.
-	/// Used to generate mTLS endpoint aliases with alternative base URLs.
-	/// </summary>
-	/// <param name="original">The original URI to rebase.</param>
-	/// <param name="baseUri">The new base URI to use (scheme, host, port, and optionally base path).</param>
-	/// <returns>A new URI combining the base URI with the original's path, or null if either parameter is null.</returns>
-	private static Uri? Rebase(Uri? original, Uri? baseUri)
-	{
-		if (baseUri == null)
-			return original;
-
-		if (original == null)
-			return null;
-
-		var basePath = baseUri.AbsolutePath.TrimEnd('/');
-		var origPath = original.AbsolutePath.TrimStart('/');
-
-		var ub = new UriBuilder(baseUri)
-		{
-			Path = string.IsNullOrEmpty(basePath) || basePath == "/"
-				? $"/{origPath}"
-				: $"{basePath}/{origPath}",
-		};
-		return ub.Uri;
 	}
 }

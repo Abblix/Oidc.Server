@@ -8,4 +8,5 @@
 
 namespace Abblix.Oidc.Server.Conformance.TestHost;
 
-public sealed record SuitePlan(string Alias, bool BindsTokensByMutualTls);
+// The mutual-TLS flags mirror the plan variants client_auth_type=mtls and sender_constrain=mtls.
+public sealed record SuitePlan(string Alias, bool AuthenticatesByMutualTls, bool BindsTokensByMutualTls);

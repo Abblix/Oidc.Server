@@ -81,6 +81,26 @@ public sealed class DiscoveryMetadataTests(TestFactory factory) : IClassFixture<
     }
 
     /// <summary>
+    /// A client that authenticates with its certificate presents it wherever it authenticates, so the endpoints that
+    /// start a flow have an alias too, not only the ones that end it.
+    /// </summary>
+    [Theory]
+    [InlineData(ConfigurationResponse.Parameters.PushedAuthorizationRequestEndpoint)]
+    [InlineData(ConfigurationResponse.Parameters.BackchannelAuthenticationEndpoint)]
+    [InlineData(ConfigurationResponse.Parameters.DeviceAuthorizationEndpoint)]
+    public async Task An_endpoint_that_starts_a_flow_has_an_alias_on_the_mtls_host(string endpoint)
+    {
+        await using var host = HostWith(options => options.Discovery.MtlsBaseUri = MtlsBaseUri);
+        var client = CreateClientFor(host);
+
+        var discovery = await client.FetchDiscoveryAsync();
+
+        var published = new Uri(OidcFlows.Endpoint(discovery, endpoint));
+        var alias = discovery[ConfigurationResponse.Parameters.MtlsEndpointAliases]?[endpoint]?.GetValue<string>();
+        Assert.Equal(new Uri(MtlsBaseUri, published.AbsolutePath).AbsoluteUri, alias);
+    }
+
+    /// <summary>
     /// A client the host lets name the token endpoint may name the alias exactly as the document writes it, since a
     /// client doing mutual TLS uses it "in preference to the endpoint URL of the same name at the top level of
     /// metadata" (RFC 8705 section 5).
