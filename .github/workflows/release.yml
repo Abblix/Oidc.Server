@@ -106,6 +106,15 @@ jobs:
     needs: versioning
     uses: ./.github/workflows/test-shards.yml
 
+  # The OpenID Foundation conformance plans, the certified OpenID Connect ones and the FAPI 2.0 ones on each
+  # transport adapter, a job each, at once, against the release commit's own conformance hosts. create-release needs
+  # this job before it checks the tag, and for a pre-release creates it, and both publishes need it too; a stable
+  # release's tag is pushed by hand before this workflow starts, so a failed run leaves that tag in place. The called
+  # workflow is this commit's copy, so it needs no pin, and it is passed no secret.
+  conformance:
+    needs: versioning
+    uses: ./.github/workflows/conformance.yml
+
   build-and-pack:
     needs: [versioning, tests]
     runs-on: ubuntu-latest
@@ -273,7 +282,7 @@ jobs:
         timeout-minutes: 3
     timeout-minutes: 8
   create-release:
-    needs: [versioning, build-and-pack, test-getting-started]
+    needs: [versioning, build-and-pack, test-getting-started, conformance]
     runs-on: ubuntu-latest
     environment: release-approval
     permissions:
@@ -402,7 +411,7 @@ jobs:
         timeout-minutes: 3
     timeout-minutes: 5
   publish-github-packages:
-    needs: [versioning, build-and-pack, test-getting-started, create-release]
+    needs: [versioning, build-and-pack, test-getting-started, conformance, create-release]
     runs-on: ubuntu-latest
     # Same approval gate as NuGet.org: no package leaves the build for any
     # registry without passing the publish-packages environment reviewers.
@@ -458,7 +467,7 @@ jobs:
   # NuGet.org trusted publishing: GitHub's single-use OIDC token buys an API key valid for one hour. The
   # nuget.org policy names this repository, this workflow file and the publish-packages environment.
   publish-nuget-org:
-    needs: [versioning, build-and-pack, test-getting-started, create-release]
+    needs: [versioning, build-and-pack, test-getting-started, conformance, create-release]
     runs-on: ubuntu-latest
     environment: publish-packages
     permissions:

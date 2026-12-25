@@ -7,6 +7,7 @@
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
     <File Path=".gitattributes" />
+    <File Path=".github/workflows/conformance.yml" />
     <File Path=".github/workflows/release.yml" />
     <File Path=".github/workflows/pr-tests.yml" />
     <File Path=".gitignore" />
@@ -47,6 +48,9 @@
     <Project Path="tests/Abblix.Oidc.Server.E2E.Tests/Abblix.Oidc.Server.E2E.Tests.csproj" />
     <Project Path="tests/Abblix.Oidc.Server.MinimalApi.E2E.TestHost/Abblix.Oidc.Server.MinimalApi.E2E.TestHost.csproj" />
     <Project Path="tests/Abblix.Oidc.Server.MinimalApi.E2E.Tests/Abblix.Oidc.Server.MinimalApi.E2E.Tests.csproj" />
+    <Project Path="tests/Abblix.Oidc.Server.Conformance.TestHost/Abblix.Oidc.Server.Conformance.TestHost.csproj" />
+    <Project Path="tests/Abblix.Oidc.Server.MinimalApi.Conformance.TestHost/Abblix.Oidc.Server.MinimalApi.Conformance.TestHost.csproj" />
+    <Project Path="tests/Abblix.Oidc.Server.Mvc.Conformance.TestHost/Abblix.Oidc.Server.Mvc.Conformance.TestHost.csproj" />
     <Project Path="tests/Abblix.Oidc.Server.MinimalApi.UnitTests/Abblix.Oidc.Server.MinimalApi.UnitTests.csproj" />
     <Project Path="tests/Abblix.Jwt.Vault.UnitTests/Abblix.Jwt.Vault.UnitTests.csproj" />
     <Project Path="tests/Abblix.Jwt.Azure.UnitTests/Abblix.Jwt.Azure.UnitTests.csproj" />
