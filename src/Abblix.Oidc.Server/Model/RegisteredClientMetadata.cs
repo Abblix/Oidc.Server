@@ -408,7 +408,7 @@ public record RegisteredClientMetadata
         DpopBoundAccessTokens = client.RequireDPoP,
         RequirePushedAuthorizationRequests = client.RequirePushedAuthorizationRequests,
         RequireSignedRequestObject = client.RequireSignedRequestObject,
-        PkceRequired = client.PkceRequired ?? true,
+        PkceRequired = client.EffectivePkceRequired,
         OfflineAccessAllowed = client.OfflineAccessAllowed ?? false,
         AuthorizationDetailsTypes = client.AuthorizationDetailsTypes,
         TokenExchangeSubjectTokenTypes = client.TokenExchangeAllowedSubjectTokenTypes,
