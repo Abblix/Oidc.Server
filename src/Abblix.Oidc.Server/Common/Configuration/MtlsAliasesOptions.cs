@@ -38,22 +38,5 @@ public class MtlsAliasesOptions
     /// <c>mtls_endpoint_aliases.userinfo_endpoint</c>.
     /// </summary>
     public Uri? UserInfoEndpoint { get; set; }
-
-    /// <summary>
-    /// Mutual-TLS alias for the pushed authorization request endpoint, advertised in discovery as
-    /// <c>mtls_endpoint_aliases.pushed_authorization_request_endpoint</c>.
-    /// </summary>
-    public Uri? PushedAuthorizationRequestEndpoint { get; set; }
-
-    /// <summary>
-    /// Mutual-TLS alias for the backchannel authentication endpoint, advertised in discovery as
-    /// <c>mtls_endpoint_aliases.backchannel_authentication_endpoint</c>.
-    /// </summary>
-    public Uri? BackChannelAuthenticationEndpoint { get; set; }
-
-    /// <summary>
-    /// Mutual-TLS alias for the device authorization endpoint, advertised in discovery as
-    /// <c>mtls_endpoint_aliases.device_authorization_endpoint</c>.
-    /// </summary>
-    public Uri? DeviceAuthorizationEndpoint { get; set; }
 }
+

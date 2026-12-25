@@ -127,9 +127,6 @@ public class DiscoveryControllerMtlsTests
             RevocationEndpoint = new Uri("https://mtls.example.com/custom-revocation"),
             IntrospectionEndpoint = new Uri("https://mtls.example.com/custom-introspection"),
             UserInfoEndpoint = new Uri("https://mtls.example.com/custom-userinfo"),
-            PushedAuthorizationRequestEndpoint = new Uri("https://mtls.example.com/custom-par"),
-            BackChannelAuthenticationEndpoint = new Uri("https://mtls.example.com/custom-bc-authorize"),
-            DeviceAuthorizationEndpoint = new Uri("https://mtls.example.com/custom-device"),
         };
         var baseResponse = MinimalResponse();
 
@@ -143,9 +140,6 @@ public class DiscoveryControllerMtlsTests
         Assert.Equal(new Uri("https://mtls.example.com/custom-revocation"), result.Value.MtlsEndpointAliases.RevocationEndpoint);
         Assert.Equal(new Uri("https://mtls.example.com/custom-introspection"), result.Value.MtlsEndpointAliases.IntrospectionEndpoint);
         Assert.Equal(new Uri("https://mtls.example.com/custom-userinfo"), result.Value.MtlsEndpointAliases.UserInfoEndpoint);
-        Assert.Equal(new Uri("https://mtls.example.com/custom-par"), result.Value.MtlsEndpointAliases.PushedAuthorizationRequestEndpoint);
-        Assert.Equal(new Uri("https://mtls.example.com/custom-bc-authorize"), result.Value.MtlsEndpointAliases.BackChannelAuthenticationEndpoint);
-        Assert.Equal(new Uri("https://mtls.example.com/custom-device"), result.Value.MtlsEndpointAliases.DeviceAuthorizationEndpoint);
     }
 
     /// <summary>

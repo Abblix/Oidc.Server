@@ -97,7 +97,7 @@ public sealed class DiscoveryMetadataTests(TestFactory factory) : IClassFixture<
 
         var published = new Uri(OidcFlows.Endpoint(discovery, endpoint));
         var alias = discovery[ConfigurationResponse.Parameters.MtlsEndpointAliases]?[endpoint]?.GetValue<string>();
-        Assert.Equal(new Uri(MtlsBaseUri, published.AbsolutePath).AbsoluteUri, alias is null ? null : new Uri(alias).AbsoluteUri);
+        Assert.Equal(new Uri(MtlsBaseUri, published.AbsolutePath).AbsoluteUri, alias);
     }
 
     /// <summary>

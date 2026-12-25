@@ -8,6 +8,7 @@
 
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Model;
+using UriBuilder = Abblix.Utils.UriBuilder;
 
 namespace Abblix.Oidc.Server.AspNetCore;
 
@@ -40,12 +41,9 @@ internal static class MtlsEndpointAliasing
                 IntrospectionEndpoint = named?.IntrospectionEndpoint
                     ?? Rebase(document.IntrospectionEndpoint, baseUri),
                 UserInfoEndpoint = named?.UserInfoEndpoint ?? Rebase(document.UserInfoEndpoint, baseUri),
-                PushedAuthorizationRequestEndpoint = named?.PushedAuthorizationRequestEndpoint
-                    ?? Rebase(document.PushedAuthorizationRequestEndpoint, baseUri),
-                BackChannelAuthenticationEndpoint = named?.BackChannelAuthenticationEndpoint
-                    ?? Rebase(document.BackChannelAuthenticationEndpoint, baseUri),
-                DeviceAuthorizationEndpoint = named?.DeviceAuthorizationEndpoint
-                    ?? Rebase(document.DeviceAuthorizationEndpoint, baseUri),
+                PushedAuthorizationRequestEndpoint = Rebase(document.PushedAuthorizationRequestEndpoint, baseUri),
+                BackChannelAuthenticationEndpoint = Rebase(document.BackChannelAuthenticationEndpoint, baseUri),
+                DeviceAuthorizationEndpoint = Rebase(document.DeviceAuthorizationEndpoint, baseUri),
             },
         };
     }
@@ -55,13 +53,13 @@ internal static class MtlsEndpointAliasing
     /// </summary>
     /// <param name="endpoint">The endpoint to move.</param>
     /// <param name="baseUri">The scheme, host, port and optional base path to move it onto.</param>
-    /// <returns>The moved endpoint, or the endpoint itself when there is no base address.</returns>
+    /// <returns>The moved endpoint without a default port, or the endpoint itself when there is no base address.</returns>
     private static Uri? Rebase(Uri? endpoint, Uri? baseUri)
     {
         if (endpoint is null || baseUri is null)
             return endpoint;
 
-        return new System.UriBuilder(baseUri)
+        return new UriBuilder(baseUri)
         {
             Path = $"{baseUri.AbsolutePath.TrimEnd('/')}/{endpoint.AbsolutePath.TrimStart('/')}",
         }.Uri;
