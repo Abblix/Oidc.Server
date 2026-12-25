@@ -12,6 +12,7 @@ image, which carries Playwright and its Chromium:
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import io
 import json
@@ -245,6 +246,25 @@ SUITE_CALLBACK = """<!doctype html><title>Callback</title>
 <script>setTimeout(() => document.body.appendChild(Object.assign(document.createElement('span'),
   {id: 'submission_complete'})), 100);</script>"""
 
+# The suite's session check: its page frames the server's check_session_iframe and a page of its own, which asks the
+# first about the session once, 500 ms after it loads, and moves the page on with the answer
+SESSION_VERIFY = f"{SUITE}/test/a/fixture/session_verify"
+SESSION_RESULT = f"{SUITE}/test/a/fixture/session_result"
+SESSION_VERIFY_PAGE = f"""<!doctype html><title>Session verification</title>
+<iframe id="op_iframe" src="{SERVER}/checksession" hidden></iframe>
+<iframe id="rp_iframe" src="{SUITE}/test/a/fixture/rp_session_iframe" hidden></iframe>"""
+RP_SESSION_IFRAME = f"""<!doctype html><title></title>
+<script>
+window.addEventListener('message', (e) => {{ window.parent.location.href = '{SESSION_RESULT}?state=' + e.data; }});
+function checkSession() {{
+  window.parent.document.getElementById('op_iframe').contentWindow.postMessage('client state.salt', '*');
+}}
+setTimeout(checkSession, 500);
+</script>"""
+CHECK_SESSION_IFRAME = """<!doctype html><title></title>
+<script>window.addEventListener('message', (e) => e.source.postMessage('unchanged', e.origin));</script>"""
+TO_SESSION_VERIFY = f"<!doctype html><script>location.replace('{SESSION_VERIFY}')</script>"
+
 TWO_STEP_ENVIRONMENT = {
     "LOGIN_TWO_STEP": "1",
     "LOGIN_SECRET_SELECTOR": "input[name='code']",
@@ -288,7 +308,8 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         await self.browser.close()
         await self.playwright.stop()
 
-    async def walk(self, login_page: str, variables: dict[str, str], module: str = "oidcc-server", query: str = ""):
+    async def walk(self, login_page: str, variables: dict[str, str], module: str = "oidcc-server", query: str = "",
+                   check_session: str = CHECK_SESSION_IFRAME, check_session_delay: float = 0):
         """Opens the server's authorization page in a fresh context and walks it as the module would; the page
         the walk ended on and the result. self.verifications counts the secrets the two-step page sent for checking."""
         self.verifications = 0
@@ -315,6 +336,10 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
                 await route.fulfill(content_type="text/html",
                                     body=f"<script>location.replace('{SERVER}/signed-out')</script>")
                 return
+            if urlsplit(request.url).path == "/checksession":
+                await asyncio.sleep(check_session_delay)
+                await route.fulfill(content_type="text/html", body=check_session)
+                return
             if urlsplit(request.url).path == "/signed-out":
                 await route.fulfill(content_type="text/html", body=SIGNED_OUT)
                 return
@@ -329,7 +354,9 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
             await route.fulfill(content_type="text/html", body=body)
 
         async def serve_suite(route) -> None:
-            await route.fulfill(content_type="text/html", body=SUITE_CALLBACK)
+            pages = {"session_verify": SESSION_VERIFY_PAGE, "rp_session_iframe": RP_SESSION_IFRAME}
+            await route.fulfill(content_type="text/html",
+                                body=pages.get(urlsplit(route.request.url).path.rsplit("/", 1)[-1], SUITE_CALLBACK))
 
         async def serve_client(route) -> None:
             self.documents_opened += 1
@@ -521,6 +548,18 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         url, result = await self.walk(LOGOUT_CONFIRMATION, environment(), module="oidcc-rp-initiated-logout-no-params")
         self.assertEqual(f"{SERVER}/authorize", url)
         self.assertEqual("server page", result.last_server_page.kind)
+
+    async def test_session_check_is_reported(self) -> None:
+        url, _ = await self.walk(TO_SESSION_VERIFY, environment())
+        self.assertEqual(f"{SESSION_RESULT}?state=unchanged", url)
+
+    async def test_session_check_asked_before_the_servers_frame_loads_is_asked_again(self) -> None:
+        url, _ = await self.walk(TO_SESSION_VERIFY, environment(), check_session_delay=1.5)
+        self.assertEqual(f"{SESSION_RESULT}?state=unchanged", url)
+
+    async def test_session_check_the_server_never_answers_fails(self) -> None:
+        with self.assertRaisesRegex(driver.ModuleFailure, "never reported a session_result"):
+            await self.walk(TO_SESSION_VERIFY, environment(), check_session="<!doctype html><title></title>")
 
     async def test_two_step_unknown_email_fails(self) -> None:
         variables = environment(**TWO_STEP_ENVIRONMENT, LOGIN_EMAIL="other@example.test")
