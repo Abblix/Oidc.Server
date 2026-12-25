@@ -50,6 +50,9 @@ MAX_STEPS_PER_VISIT = 15
 # The most sign-ins one visit may perform: a third login form means the credentials are not accepted
 MAX_SIGN_INS_PER_VISIT = 2
 
+# How long a session check waits for its answer before the driver has the suite's page ask again
+SESSION_CHECK_INTERVAL_MS = 2000
+
 # Modules whose end user signs in and then refuses the request, which the host's login page offers as #deny and a
 # deployment asking for consent offers on its consent screen: the module expects access_denied back from the
 # authorization endpoint
@@ -695,14 +698,33 @@ class ModuleDriver:
             log(self.scope, "done", f"suite callback submitted at {current}")
             return
         if "session_verify" in current:
-            # The suite's page reads the session through the server's check_session_iframe and navigates on
-            try:
-                await page.wait_for_url(re.compile("session_result"))
-            except PlaywrightTimeoutError:
-                raise ModuleFailure(f"the session check page at {current} never reported a session_result") from None
+            await self.await_session_result(page, current)
             log(self.scope, "done", f"session check reported at {page.url}")
             return
         log(self.scope, "done", f"back on the suite at {current}")
+
+    async def await_session_result(self, page: Page, current: str) -> None:
+        """Waits for the suite's page to read the session through the server's check_session_iframe and navigate on.
+
+        The page asks once, 500 ms after its own frame loads, so a question put before the server's frame has loaded
+        is lost. A client polls (OpenID Connect Session Management 1.0 section 3.1), so the driver has the page ask
+        again."""
+        deadline = time.monotonic() + self.settings.page_timeout_ms / 1000
+        while True:
+            try:
+                await page.wait_for_url(re.compile("session_result"), timeout=SESSION_CHECK_INTERVAL_MS)
+                return
+            except PlaywrightTimeoutError:
+                if time.monotonic() > deadline:
+                    raise ModuleFailure(f"the session check page at {current} never reported a session_result") from None
+            for frame in page.frames:
+                if "rp_session_iframe" in frame.url:
+                    log(self.scope, "ask", f"the session check again on {current}")
+                    try:
+                        await frame.evaluate("checkSession()")
+                    except PlaywrightError as error:
+                        # The answer to the previous question may be taking the page away right now
+                        log(self.scope, "note", f"the session check was not asked: {error}")
 
     async def capture(self, page: Page, kind: str) -> Screenshot:
         facts = PageFacts(
