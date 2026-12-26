@@ -7,6 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.Common;
+using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.MultiTenancy;
@@ -21,11 +22,18 @@ namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 /// session an assertion opens, for example one of its own user in place of the subject the assertion names.
 /// </summary>
 /// <remarks>
-/// The assertion has passed every check by the time it gets here, and is still accepted only once whatever is returned.
+/// The assertion's signature, issuer, audience, lifetime and scopes are checked by the time it gets here. Whether it was
+/// used before is checked after, once tokens are issued, so an assertion presented again reaches the factory again, and an
+/// implementation that creates a user has to tolerate it. <see cref="JwtBearerOptions.RequireJti"/> decides whether a
+/// repeated assertion is refused at all.
 /// <para>
 /// A grant whose session keeps the assertion's subject and issuer rests on the word of that issuer, and
 /// <see cref="IUserInfoProvider"/> is not asked whether tokens may be issued for it. A session with another subject or
 /// identity provider belongs to a user of the host, who is asked about like any other.
+/// </para>
+/// <para>
+/// Registered as a singleton: the grant handler that takes it lives for the life of the process, so an implementation
+/// needing services of a request, such as a database context, opens a scope of its own.
 /// </para>
 /// </remarks>
 public interface IJwtBearerGrantFactory

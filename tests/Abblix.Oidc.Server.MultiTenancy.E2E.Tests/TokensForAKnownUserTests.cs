@@ -50,6 +50,7 @@ public sealed class TokensForAKnownUserTests
     private const string ClientSecret = "known-user-client-secret";
     private const string RedirectUri = "https://client.example.com/callback";
     private const string AssertionIssuer = "https://idp.example.com";
+    private const string AssertionSubject = "partner-user";
     private const string Api = "api";
     private const string ApiAndOffline = Api + " " + Scopes.OfflineAccess;
     private const string OpenIdAndOffline = Scopes.OpenId + " " + Scopes.OfflineAccess;
@@ -200,6 +201,37 @@ public sealed class TokensForAKnownUserTests
         Assert.All(users.AskedAbout, subject => Assert.Equal("alice", subject));
     }
 
+    // A user of the host may carry the very identifier the issuer uses, so the identity provider tells them apart.
+    [Fact]
+    public async Task AHostsUserSharingTheAssertionsSubject_IsStillTheHostsToAnswerFor()
+    {
+        var users = new HostUsers { Known = false };
+        await using var app = await StartAsync(users, grantFactory: new HostUserGrantFactory(AssertionSubject, "local"));
+
+        await AssertRefusedAsync(await AssertAsync(app, await IssueAssertionAsync(app)), ErrorCodes.InvalidGrant);
+    }
+
+    // AddAuthorizationGrant is open to the library's own handlers too, and the library adds this one again later.
+    [Fact]
+    public async Task AHandlerTheHostRegisteredFirst_AsksTheHostsFactory()
+    {
+        await using var app = await StartAsync(
+            new HostUsers(), grantFactory: new HostUserGrantFactory(user: null), registersHandlerFirst: true);
+
+        await AssertRefusedAsync(await AssertAsync(app, await IssueAssertionAsync(app)), ErrorCodes.InvalidGrant);
+    }
+
+    [Fact]
+    public async Task AHandlerTheHostRegisteredFirst_RemembersTheAssertionsSession()
+    {
+        await using var app = await StartAsync(new HostUsers { Known = false }, registersHandlerFirst: true);
+        var refreshToken = await RefreshTokenOf(await AssertAsync(app, await IssueAssertionAsync(app)));
+
+        using var refreshed = await RefreshAsync(app, refreshToken);
+
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+    }
+
     // RFC 7523 section 3 lets the server refuse a repeated jti, and that is not left to the host's factory.
     [Fact]
     public async Task AnAssertionTheHostsFactoryAccepted_IsStillAcceptedOnce()
@@ -233,7 +265,8 @@ public sealed class TokensForAKnownUserTests
     }
 
     private static async Task<WebApplication> StartAsync(
-        HostUsers? users, string signedInThrough = "local", IJwtBearerGrantFactory? grantFactory = null)
+        HostUsers? users, string signedInThrough = "local", IJwtBearerGrantFactory? grantFactory = null,
+        bool registersHandlerFirst = false)
     {
         await TestLicense.Loaded;
 
@@ -249,6 +282,8 @@ public sealed class TokensForAKnownUserTests
         builder.Services.AddSingleton<IJwtBearerIssuerProvider, InlineKeyIssuerProvider>();
         if (users is not null)
             builder.Services.AddSingleton<IUserInfoProvider>(users);
+        if (registersHandlerFirst)
+            builder.Services.AddAuthorizationGrant<JwtBearerGrantHandler>();
         if (grantFactory is not null)
             builder.Services.AddSingleton(grantFactory);
 
@@ -402,7 +437,7 @@ public sealed class TokensForAKnownUserTests
                 Payload =
                 {
                     Issuer = AssertionIssuer,
-                    Subject = "partner-user",
+                    Subject = AssertionSubject,
                     Audiences = [Host],
                     JwtId = Guid.NewGuid().ToString("N"),
                     IssuedAt = now,
@@ -429,7 +464,7 @@ public sealed class TokensForAKnownUserTests
     }
 
     // Opens a session of the host's own user for any assertion, or refuses it when there is none.
-    private sealed class HostUserGrantFactory(string? user) : IJwtBearerGrantFactory
+    private sealed class HostUserGrantFactory(string? user, string identityProvider = AssertionIssuer) : IJwtBearerGrantFactory
     {
         public Task<Result<AuthorizedGrant, OidcError>> CreateAsync(
             TenantDefinition tenant,
@@ -440,7 +475,7 @@ public sealed class TokensForAKnownUserTests
             => Task.FromResult<Result<AuthorizedGrant, OidcError>>(user is null
                 ? new OidcError(ErrorCodes.InvalidGrant, "The host has no user for this subject")
                 : new AuthorizedGrant(
-                    new AuthSession(user, Guid.NewGuid().ToString("N"), TimeProvider.System.GetUtcNow(), assertion.Issuer),
+                    new AuthSession(user, Guid.NewGuid().ToString("N"), TimeProvider.System.GetUtcNow(), identityProvider),
                     new AuthorizationContext(clientInfo.ClientId, request.Scope, null, request.Resources)));
     }
 

@@ -62,7 +62,15 @@ public static class AuthorizationGrantServiceCollectionExtensions
 
         services.TryAddSingleton<IJwtBearerGrantFactory, JwtBearerGrantFactory>();
 
-        // The container refuses to choose between the handler's two constructors, both of which it could satisfy
+        // Registered by its type, as a host may have done already, the handler would be built by the constructor that
+        // knows nothing of IJwtBearerGrantFactory, so that registration gives way to this one
+        var registeredByType = services.FirstOrDefault(descriptor =>
+            descriptor.ServiceType == typeof(JwtBearerGrantHandler) &&
+            !descriptor.IsKeyedService &&
+            descriptor.ImplementationType == typeof(JwtBearerGrantHandler));
+        if (registeredByType is not null)
+            services.Remove(registeredByType);
+
         services.TryAddSingleton(provider => ActivatorUtilities.CreateInstance<JwtBearerGrantHandler>(
             provider, ActivatorUtilities.CreateInstance<GuardedJwtBearerGrantFactory>(provider)));
 

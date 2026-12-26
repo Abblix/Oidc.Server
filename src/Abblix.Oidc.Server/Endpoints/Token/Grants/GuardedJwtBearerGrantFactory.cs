@@ -17,8 +17,8 @@ using Abblix.Utils;
 namespace Abblix.Oidc.Server.Endpoints.Token.Grants;
 
 /// <summary>
-/// Adds to the grant a factory created what is the server's to decide, whatever the factory returned: that its assertion
-/// is accepted once, and whether the host or the assertion's issuer answers for its user.
+/// Adds to the grant a factory created what is the server's to decide, whatever the factory returned: the record its
+/// assertion is spent with, and whether the host or the assertion's issuer answers for its user.
 /// </summary>
 /// <param name="factory">Creates the grant.</param>
 /// <param name="assertedSessions">Remembers the session opened for an assertion's subject, so a refresh or an exchange
