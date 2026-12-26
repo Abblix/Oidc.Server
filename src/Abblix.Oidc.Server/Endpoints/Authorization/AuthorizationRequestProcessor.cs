@@ -20,6 +20,7 @@ using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
 using Abblix.Oidc.Server.Features.Storages;
 using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
+using Abblix.Oidc.Server.Features.UserInfo;
 using Abblix.Oidc.Server.Features.UserInteraction;
 using Abblix.Utils;
 using AuthorizationResponse = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse;
@@ -43,18 +44,15 @@ public class AuthorizationRequestProcessor(
 	ISubjectTypeConverter subjectTypeConverter,
 	TimeProvider clock,
 	IEnumerable<IAuthorizationResponseBuilder> responseProcessors,
-	IConsentConstraintEnforcer consentConstraintEnforcer) : IAuthorizationRequestProcessor
+	IConsentConstraintEnforcer consentConstraintEnforcer,
+	IUserInfoProvider? userInfoProvider = null) : IAuthorizationRequestProcessor
 {
 	// Extracted collaborators, each answering one question of the authorization with its own dependencies, built
 	// here from the constructor's arguments so the processor's public constructor stays as hosts call it.
 	private readonly UserConsentsReader _consentsReader = new(consentsProvider, clock);
 
-	// The ID token hashes the code and access token (OpenID Connect Core 1.0 sections 3.3.2.11 and 3.2.2.10), so
-	// it is built last, whatever order the host enabled the flows in.
-	private readonly IAuthorizationResponseBuilder[] _responseBuilders =
-	[
-		..responseProcessors.OrderBy(builder => builder.ResponseType == ResponseTypes.IdToken),
-	];
+	private readonly AuthorizationResponseIssuer _responseIssuer =
+		new(sessionClients, clock, responseProcessors, userInfoProvider);
 
 	private readonly UserInteractionStep _interactionStep = new(interactionRequirement);
 
@@ -148,7 +146,7 @@ public class AuthorizationRequestProcessor(
 				model.RedirectUri);
 		}
 
-		return await IssueAsync(tenant, request, authSession, authContext.GetSuccess(), responseType);
+		return await _responseIssuer.IssueAsync(tenant, request, authSession, authContext.GetSuccess(), responseType);
 	}
 
 	/// <summary>
@@ -168,47 +166,5 @@ public class AuthorizationRequestProcessor(
 		return askedFor &&
 		       consents is { GivenAt: not null, Granted: { Scopes.Length: 0, Resources.Length: 0 } } &&
 		       (!askedForDetails || consents.Granted.AuthorizationDetails is null or { Count: 0 });
-	}
-
-	/// <summary>
-	/// Records the client for the session and issues what each requested response type asks for.
-	/// </summary>
-	private async Task<AuthorizationResponse> IssueAsync(
-		TenantDefinition tenant,
-		ValidAuthorizationRequest request,
-		AuthSession authSession,
-		AuthorizationContext authContext,
-		string[]? responseType)
-	{
-		// Recorded before anything is issued, so a store that refuses the record fails the authorization
-		// rather than following a code or a token already handed out.
-		await sessionClients.AddClientAsync(tenant, authSession.SessionId, request.ClientInfo.ClientId);
-
-		// GrantedScopes is the consent-narrowed set, so the encoder advertises what was granted (RFC 6749 section 3.3).
-		var result = new SuccessfullyAuthenticated(
-			request.Model,
-			request.ResponseMode,
-			authSession.SessionId,
-			[..await sessionClients.GetClientsAsync(tenant, authSession.SessionId)])
-		{
-			GrantedScopes = authContext.Scope,
-			SessionPersistence = authSession.Persistence,
-			Subject = authSession.Subject,
-		};
-
-		var authorizedGrant = new AuthorizedGrant(authSession, authContext) { AuthorizedAt = clock.GetUtcNow() };
-
-		// A part with no registered builder never gets here: FlowTypeValidator rejected it with
-		// unsupported_response_type.
-		foreach (var builder in _responseBuilders)
-		{
-			if (!responseType.HasFlag(builder.ResponseType))
-				continue;
-
-			if (await builder.BuildResponseAsync(tenant, request, authorizedGrant, result) is { } refusal)
-				return refusal;
-		}
-
-		return result;
 	}
 }

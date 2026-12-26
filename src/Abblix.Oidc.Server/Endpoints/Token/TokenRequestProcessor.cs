@@ -15,9 +15,11 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Issuer;
+using Abblix.Oidc.Server.Features.JwtBearer;
 using Abblix.Oidc.Server.Features.Licensing;
 using Abblix.Oidc.Server.Features.RandomGenerators;
 using Abblix.Oidc.Server.Features.Tokens;
+using Abblix.Oidc.Server.Features.UserInfo;
 
 
 namespace Abblix.Oidc.Server.Endpoints.Token;
@@ -34,13 +36,21 @@ namespace Abblix.Oidc.Server.Endpoints.Token;
 /// <param name="identityTokenService">Issues ID tokens.</param>
 /// <param name="tokenContextEvaluator">Narrows scopes/resources and computes mTLS confirmation binding.</param>
 /// <param name="grantIdGenerator">Starts a refresh token family for a grant that has none yet.</param>
+/// <param name="userInfoProvider">The host's word on whether the end user may still be issued tokens; nobody is asked
+/// when omitted.</param>
+/// <param name="issuerProvider">Names the issuers whose JWT Bearer assertions vouch for their own subjects, about whom
+/// the host is not asked.</param>
 public class TokenRequestProcessor(
 	IAccessTokenService accessTokenService,
 	IRefreshTokenService refreshTokenService,
 	IIdentityTokenService identityTokenService,
 	ITokenAuthorizationContextEvaluator tokenContextEvaluator,
-	IGrantIdGenerator grantIdGenerator) : ITokenRequestProcessor
+	IGrantIdGenerator grantIdGenerator,
+	IUserInfoProvider? userInfoProvider = null,
+	IJwtBearerIssuerProvider? issuerProvider = null) : ITokenRequestProcessor
 {
+	private readonly KnownUserCheck _knownUserCheck = new(userInfoProvider, issuerProvider);
+
 	/// <summary>
 	/// Asynchronously processes a valid token request, determining the necessary tokens to generate based on
 	/// the request's scope and grant type. It generates an access token for every request and, depending on the scope,
@@ -106,7 +116,7 @@ public class TokenRequestProcessor(
 		if (lifetime <= TimeSpan.Zero)
 		{
 			return new OidcError(
-				ExpiredGrantError(request.Model.GrantType),
+				UnusableGrantError(request.Model.GrantType),
 				"The grant expired before a token could be issued under it.");
 		}
 
@@ -119,7 +129,7 @@ public class TokenRequestProcessor(
 				"None of the requested scopes can be granted to this client for the resources the token is issued for.");
 		}
 
-		var response = CreateResponse(accessToken, lifetime, grantedContext);
+		var response = TokenIssuedFactory.Create(accessToken, lifetime, grantedContext);
 
 		if (issuesRefreshToken)
 			await AddRefreshTokenAsync(tenant, response, request, grantedContext, presentedRefreshToken, grantId);
@@ -242,43 +252,15 @@ public class TokenRequestProcessor(
 		   ?? (issuesRefreshToken ? grantIdGenerator.GenerateGrantId() : null);
 
 	/// <summary>
-	/// The response carrying the access token, before any derived token is added to it.
-	/// </summary>
-	private static TokenIssued CreateResponse(
-		EncodedJsonWebToken accessToken,
-		TimeSpan lifetime,
-		AuthorizationContext authContext)
-	{
-		// RFC 9449 section 7.1: a DPoP-bound access token (cnf.jkt populated by the evaluator
-		// from the proof key) advertises token_type "DPoP"; otherwise "Bearer".
-		var tokenType = !string.IsNullOrEmpty(authContext.ProofKeyThumbprint)
-			? TokenTypes.DPoP
-			: TokenTypes.Bearer;
-
-		return new TokenIssued(
-			accessToken,
-			tokenType,
-			lifetime,
-			new Uri(TokenExchangeTokenTypes.AccessToken))
-		{
-			// RFC 9396 section 7: read from the minted token, which location filtering may narrow below the context; cloned,
-			// as the array belongs to that token's payload.
-			AuthorizationDetails =
-				accessToken.Token.Payload.Json[IanaClaimTypes.AuthorizationDetails] is JsonArray issued
-					? (JsonArray)issued.DeepClone()
-					: null,
-		};
-	}
-
-	/// <summary>
-	/// The error a grant expired before a token could be issued under it is refused with.
+	/// The error a grant no token can be issued under is refused with: it expired first, or its end user may no longer
+	/// be issued tokens.
 	/// </summary>
 	/// <remarks>
 	/// Under token exchange the grant is the subject token, and RFC 8693 section 2.2.2 answers a subject token that is
 	/// invalid for any reason with <c>invalid_request</c>. Every other grant is answered as RFC 6749 section 5.2
-	/// answers an expired grant, with <c>invalid_grant</c>.
+	/// answers an invalid or expired grant, with <c>invalid_grant</c>.
 	/// </remarks>
-	private static string ExpiredGrantError(string? grantType) => grantType switch
+	private static string UnusableGrantError(string? grantType) => grantType switch
 	{
 		GrantTypes.TokenExchange => ErrorCodes.InvalidRequest,
 		_ => ErrorCodes.InvalidGrant,
@@ -293,7 +275,7 @@ public class TokenRequestProcessor(
 	/// resource server already refuses.
 	/// </remarks>
 	private static TimeSpan LifetimeOf(JsonWebToken accessToken)
-		=> accessToken.Payload is { IssuedAt: { } issuedAt, ExpiresAt: { } expiresAt }
+		=> accessToken is { Payload: { IssuedAt: { } issuedAt, ExpiresAt: { } expiresAt } }
 			? expiresAt - issuedAt
 			: throw new InvalidOperationException(
 				$"The access token service issued a token without {nameof(JsonWebTokenPayload.IssuedAt)} or {nameof(JsonWebTokenPayload.ExpiresAt)}.");
@@ -350,6 +332,10 @@ public class TokenRequestProcessor(
 			grantId.NotNull(nameof(grantId)));
 	}
 
+	/// <summary>
+	/// Adds the ID token when one is issued, and answers why the whole response is refused, or null when it is not: the
+	/// ID token cannot be issued to the client, or the host says the end user may no longer be issued tokens.
+	/// </summary>
 	private async Task<OidcError?> AddIdentityTokenAsync(
 		TenantDefinition tenant,
 		TokenIssued response,
@@ -358,18 +344,28 @@ public class TokenRequestProcessor(
 		EncodedJsonWebToken accessToken,
 		bool issues)
 	{
-		if (!issues)
-			return null;
+		if (issues)
+		{
+			var created = await identityTokenService.CreateIdentityTokenAsync(
+				tenant,
+				TokenResponseIdentityToken.For(
+					request, authContext, accessToken.EncodedJwt, response.RefreshToken?.EncodedJwt));
 
-		var created = await identityTokenService.CreateIdentityTokenAsync(
-			tenant,
-			TokenResponseIdentityToken.For(
-				request, authContext, accessToken.EncodedJwt, response.RefreshToken?.EncodedJwt));
+			if (created is { } issued && issued.TryGetFailure(out var refusal))
+				return refusal;
 
-		if (created is { } issued && issued.TryGetFailure(out var refusal))
-			return refusal;
+			response.IdToken = created?.GetSuccess();
+		}
 
-		response.IdToken = created?.GetSuccess();
+		// An ID token is issued only for a user the host has just answered for, so nobody is asked twice.
+		var grantType = request.Model.GrantType;
+		if (response.IdToken is null &&
+		    await _knownUserCheck.IsRefusedAsync(tenant, request.AuthorizedGrant.AuthSession, grantType))
+		{
+			return new OidcError(
+				UnusableGrantError(grantType), "Tokens are no longer issued for the end user of this grant.");
+		}
+
 		return null;
 	}
 
