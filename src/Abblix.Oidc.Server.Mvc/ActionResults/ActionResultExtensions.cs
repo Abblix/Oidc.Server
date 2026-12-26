@@ -6,13 +6,9 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using Abblix.Oidc.Server.AspNetCore;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common;
-using Abblix.Oidc.Server.Common.Constants;
-using Abblix.Oidc.Server.Model;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Net.Http.Headers;
 using CookieOptions = Microsoft.AspNetCore.Http.CookieOptions;
 
 namespace Abblix.Oidc.Server.Mvc.ActionResults;
@@ -33,7 +29,7 @@ public static class ActionResultExtensions
 	/// <param name="options">The <see cref="CookieOptions"/> to configure the cookie.</param>
 	/// <returns>A decorated <see cref="ActionResult"/> that appends the specified cookie.</returns>
 	public static ActionResult WithAppendCookie(this ActionResult innerResult, string name, string value, CookieOptions options)
-		=> new ActionResultDecorator(innerResult, response => response.Cookies.Append(name, value, options));
+		=> ActionResultFactory.Instance.WithAppendCookie(innerResult, name, value, options);
 
 	/// <summary>
 	/// Decorates an <see cref="ActionResult"/> to delete a cookie from the response.
@@ -43,7 +39,7 @@ public static class ActionResultExtensions
 	/// <param name="options">The <see cref="CookieOptions"/> to configure the deletion of the cookie.</param>
 	/// <returns>A decorated <see cref="ActionResult"/> that deletes the specified cookie.</returns>
 	public static ActionResult WithDeleteCookie(this ActionResult innerResult, string name, CookieOptions options)
-		=> new ActionResultDecorator(innerResult, response => response.Cookies.Delete(name, options));
+		=> ActionResultFactory.Instance.WithDeleteCookie(innerResult, name, options);
 
 	/// <summary>
 	/// Decorates an <see cref="ActionResult"/> to append a header to the response.
@@ -53,7 +49,7 @@ public static class ActionResultExtensions
 	/// <param name="value">The value of the header.</param>
 	/// <returns>A decorated <see cref="ActionResult"/> that appends the specified header.</returns>
 	public static ActionResult WithHeader(this ActionResult innerResult, string name, string value)
-		=> new ActionResultDecorator(innerResult, response => response.Headers[name] = value);
+		=> ActionResultFactory.Instance.WithHeader(innerResult, name, value);
 
 	/// <summary>
 	/// Decorates a self-rendered HTML result (the form_post auto-submit page) with the anti-framing headers so it
@@ -64,9 +60,7 @@ public static class ActionResultExtensions
 	/// <param name="innerResult">The HTML-producing <see cref="ActionResult"/> to protect.</param>
 	/// <returns>A decorated <see cref="ActionResult"/> that emits the anti-framing headers.</returns>
 	public static ActionResult WithAntiFramingHeaders(this ActionResult innerResult)
-		=> innerResult
-			.WithHeader(HeaderNames.ContentSecurityPolicy, AntiFramingHeaders.ContentSecurityPolicy)
-			.WithHeader(HeaderNames.XFrameOptions, AntiFramingHeaders.XFrameOptions);
+		=> ActionResultFactory.Instance.WithAntiFramingHeaders(innerResult);
 
 	/// <summary>
 	/// Decorates an <see cref="ActionResult"/> to append each value as a separate header line.
@@ -78,40 +72,7 @@ public static class ActionResultExtensions
 		this ActionResult innerResult,
 		string name,
 		IEnumerable<string> values)
-		=> new ActionResultDecorator(
-			innerResult,
-			response =>
-			{
-				foreach (var value in values)
-					response.Headers.Append(name, value);
-			});
-
-	/// <summary>
-	/// Answers a caller that has spent its budget of requests: 429, with the interval the limiter named and no
-	/// body, because the status says the whole of it and no registered error code means "you asked too often".
-	/// The header is left off when the limiter named no interval - one saying nothing is worse than none.
-	/// A client whose metadata document could not be had for now is answered 503 with no body, the status
-	/// draft-ietf-oauth-client-id-metadata-document-03 section 6.1 names (experimental).
-	/// </summary>
-	/// <remarks>
-	/// Every way of formatting an error passes through here first, so a refusal cannot take the status of
-	/// whichever endpoint it happened to arrive at.
-	/// </remarks>
-	private static ActionResult? FormatRefusal(OidcError error)
-		=> error switch
-		{
-			TooManyRequestsError { RetryAfter: { } interval }
-				=> new StatusOnlyResult(StatusCodes.Status429TooManyRequests)
-					.WithHeader(HeaderNames.RetryAfter, HttpResponseExtensions.RetryAfterHeaderValue(interval)),
-
-			TooManyRequestsError => new StatusOnlyResult(StatusCodes.Status429TooManyRequests),
-
-#pragma warning disable ABX9001 // The refusal of the experimental Client ID Metadata Documents
-			ClientTemporarilyUnavailableError => new StatusOnlyResult(StatusCodes.Status503ServiceUnavailable),
-#pragma warning restore ABX9001
-
-			_ => null,
-		};
+		=> ActionResultFactory.Instance.WithAppendHeader(innerResult, name, values);
 
 	/// <summary>
 	/// Formats an <see cref="OidcError"/> as an appropriate HTTP error response per RFC 6750 Section 3.
@@ -129,44 +90,7 @@ public static class ActionResultExtensions
 	/// <param name="realm">Optional realm value identifying the protection space (typically the issuer URI).</param>
 	/// <returns>An <see cref="ActionResult"/> with the appropriate status code and headers.</returns>
 	public static ActionResult Format(this OidcError error, int fallbackStatusCode, string? realm = null)
-	{
-		if (FormatRefusal(error) is { } refusal)
-			return refusal;
-
-		// The Bearer challenge is built only in arms that send it: building it refuses a code or scope outside
-		// RFC 6750 section 3, which an answer without that header must not fail on.
-		return (error.Error, fallbackStatusCode) switch
-		{
-			(ErrorCodes.InvalidToken, _) => new UnauthorizedResult()
-				.WithHeader(HeaderNames.WWWAuthenticate, WwwAuthenticateBuilder.BuildBearerChallenge(error, realm)),
-
-			(ErrorCodes.InsufficientScope, _) => new StatusCodeResult(StatusCodes.Status403Forbidden)
-				.WithHeader(HeaderNames.WWWAuthenticate, WwwAuthenticateBuilder.BuildBearerChallenge(error, realm)),
-
-			// draft-ietf-oauth-v2-1-17 section 3.2.4: 401 with a Basic challenge for a client that used HTTP Basic
-			// (RFC 7617 has no error attributes); other client authentication refusals take the endpoint's status.
-			(ErrorCodes.InvalidClient, _) when error.BasicChallengeOwed
-				=> new UnauthorizedObjectResult(new ErrorResponse(error.Error, error.ErrorDescription))
-					.WithHeader(HeaderNames.WWWAuthenticate, WwwAuthenticateBuilder.BuildBasicChallenge(realm)),
-
-			// RFC 6750 section 3: a Bearer-protected endpoint refusing how the token was included "MUST include the
-			// HTTP "WWW-Authenticate" response header field", and the Bearer challenge carries the error
-			(_, _) when error is BearerRequestError
-				=> new BadRequestObjectResult(new ErrorResponse(error.Error, error.ErrorDescription))
-					.WithHeader(HeaderNames.WWWAuthenticate, WwwAuthenticateBuilder.BuildBearerChallenge(error, realm)),
-
-			// RFC 6749 section 5.2 and RFC 6750 section 3.1 answer invalid_request with 400, whatever status the
-			// endpoint's other errors take.
-			(ErrorCodes.InvalidRequest, _) or (_, StatusCodes.Status400BadRequest)
-				=> new BadRequestObjectResult(new ErrorResponse(error.Error, error.ErrorDescription)),
-
-			(_, StatusCodes.Status401Unauthorized)
-				=> new UnauthorizedObjectResult(new ErrorResponse(error.Error, error.ErrorDescription)),
-
-			_ => new ObjectResult(new ErrorResponse(error.Error, error.ErrorDescription))
-				{ StatusCode = fallbackStatusCode },
-		};
-	}
+		=> ActionResultFactory.Instance.Format(error, fallbackStatusCode, realm);
 
 	/// <summary>
 	/// Formats an <see cref="OidcError"/> as an HTTP error response that advertises the DPoP
@@ -180,32 +104,5 @@ public static class ActionResultExtensions
 		string? realm,
 		IEnumerable<string> dpopAlgs,
 		bool advertiseBearer)
-	{
-		if (FormatRefusal(error) is { } refusal)
-			return refusal;
-
-		var challenges = WwwAuthenticateBuilder.BuildChallenges(error, realm, dpopAlgs, advertiseBearer);
-
-		ActionResult result = error switch
-		{
-			InvalidDPoPProofError or UseDPoPNonceError or { Error: ErrorCodes.InvalidToken } => new UnauthorizedResult(),
-			{ Error: ErrorCodes.InsufficientScope } => new StatusCodeResult(StatusCodes.Status403Forbidden),
-
-			_ when fallbackStatusCode == StatusCodes.Status400BadRequest
-				=> new BadRequestObjectResult(new ErrorResponse(error.Error, error.ErrorDescription)),
-
-			_ when fallbackStatusCode == StatusCodes.Status401Unauthorized
-				=> new UnauthorizedObjectResult(new ErrorResponse(error.Error, error.ErrorDescription)),
-
-			_ => new ObjectResult(new ErrorResponse(error.Error, error.ErrorDescription))
-				{ StatusCode = fallbackStatusCode },
-		};
-
-		result = result.WithAppendHeader(HeaderNames.WWWAuthenticate, challenges);
-
-		if (error is UseDPoPNonceError { Nonce: var nonce })
-			result = result.WithHeader(HttpRequestHeaders.DPoPNonce, nonce);
-
-		return result;
-	}
+		=> ActionResultFactory.Instance.Format(error, fallbackStatusCode, realm, dpopAlgs, advertiseBearer);
 }

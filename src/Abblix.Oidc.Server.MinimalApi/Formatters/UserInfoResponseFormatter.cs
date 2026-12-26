@@ -6,20 +6,14 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.Jwt;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common;
-using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Endpoints.UserInfo.Interfaces;
-using Abblix.Oidc.Server.Features.DPoP;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Features.Tokens.Formatters;
 using Abblix.Utils;
 using Microsoft.AspNetCore.Http;
-using Abblix.Oidc.Server.AspNetCore;
 using UserInfoRequest = Abblix.Oidc.Server.Model.UserInfoRequest;
-
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 
 namespace Abblix.Oidc.Server.MinimalApi.Formatters;
 
@@ -39,78 +33,16 @@ public class UserInfoResponseFormatter(
     ITenantAccessor tenantAccessor,
     IFapiInteractionIdResolver interactionIds) : IUserInfoResponseFormatter<IResult>
 {
+    private readonly UserInfoResponseFormatter<IResult> _shared = new(
+        HttpResultFactory.Instance,
+        clock,
+        clientJwtFormatter,
+        tenantAccessor,
+        interactionIds);
+
     /// <inheritdoc />
-    public async Task<IResult> FormatResponseAsync(
+    public Task<IResult> FormatResponseAsync(
         UserInfoRequest request,
         Result<UserInfoFoundResponse, OidcError> response)
-    {
-        var result = await response.MatchAsync(
-            onSuccess: FormatSuccessAsync,
-            onFailure: error => Task.FromResult(
-                // RFC 6750 section 3.1: invalid_token and insufficient_scope carry their own status, and what is
-                // left at a protected resource is invalid_request, which SHOULD be a 400
-                FormatError(error)));
-
-        var clientProfile = response.Match(found => found.ClientInfo.SecurityProfile, error => error.SecurityProfile);
-        return interactionIds.Resolve(tenantAccessor.CurrentTenant(), clientProfile, request.FapiInteractionId) is { } id
-            ? result.WithResponse(httpResponse => httpResponse.Headers[HttpRequestHeaders.FapiInteractionId] = id)
-            : result;
-    }
-
-    /// <summary>
-    /// RFC 6750 section 3.1: invalid_token and insufficient_scope carry their own status, and what is left at a
-    /// protected resource is invalid_request, which SHOULD be a 400.
-    /// </summary>
-    private IResult FormatError(OidcError error)
-        => error.Format(
-            StatusCodes.Status400BadRequest,
-            tenantAccessor.CurrentTenant().IssuerAsWritten(),
-            DPoPAlgorithms.Advertised(error, tenantAccessor.CurrentTenant()),
-            advertiseBearer: true);
-
-    private async Task<IResult> FormatSuccessAsync(UserInfoFoundResponse found)
-    {
-        // OpenID Connect Core 1.0 section 5.3.2: "If the UserInfo Response is signed and/or encrypted, then the Claims
-        // are returned in a JWT" and "The response MAY be encrypted without also being signed"
-        if (found.ClientInfo is
-            { UserInfoSignedResponseAlgorithm: SigningAlgorithms.None, UserInfoEncryptedResponseAlgorithm: null })
-        {
-            return Results.Json(found.User);
-        }
-
-        var token = new JsonWebToken
-        {
-            Header = { Algorithm = found.ClientInfo.UserInfoSignedResponseAlgorithm },
-            Payload = new JsonWebTokenPayload(found.User)
-            {
-                Issuer = found.Issuer,
-                IssuedAt = clock.GetUtcNow(),
-                Audiences = [found.ClientInfo.ClientId],
-            }
-        };
-
-        // A UserInfo response is encrypted with the client's userinfo_encrypted_response_* metadata.
-        var tenant = tenantAccessor.CurrentTenant();
-        var formatted = await clientJwtFormatter.FormatAsync(
-            tenant,
-            token,
-            found.ClientInfo,
-            ClientJwtEncryption.ForUserInfo(found.ClientInfo));
-
-        // RFC 6750 section 3.1 invalid_token: the client registered userinfo encryption but has no key for it, and a
-        // response in the clear would ignore that registration.
-        if (formatted.TryGetFailure(out var refusal))
-        {
-            return FormatError(new OidcError(ErrorCodes.InvalidToken, refusal.ErrorDescription)
-            {
-                DPoPAlgorithmsAdmitted =
-                    DPoPAlgorithms.AdmittedBy(SecurityProfileRequirements.For(tenant, found.ClientInfo)),
-                PresentedScheme = found.PresentedScheme,
-            });
-        }
-
-        var jwt = formatted.GetSuccess();
-
-        return Results.Content(jwt, MediaTypes.Jwt);
-    }
+        => _shared.FormatResponseAsync(request, response);
 }

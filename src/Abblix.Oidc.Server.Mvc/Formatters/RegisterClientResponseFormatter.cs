@@ -7,14 +7,13 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.AspNetCore;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common;
-using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
+using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.Mvc.ActionResults;
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Utils;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.Formatters;
@@ -28,6 +27,11 @@ public class RegisterClientResponseFormatter(
     RegistrationClientUriBuilder clientUriBuilder,
     ITenantAccessor tenantAccessor) : IRegisterClientResponseFormatter<ActionResult>
 {
+    private readonly RegisterClientResponseFormatter<ActionResult> _shared = new(
+        ActionResultFactory.Instance,
+        clientUriBuilder,
+        tenantAccessor);
+
     /// <summary>
     /// Formats a client registration response asynchronously, converting the response model to an appropriate
     /// <see cref="ActionResult"/> based on the nature of the response.
@@ -46,32 +50,5 @@ public class RegisterClientResponseFormatter(
     public Task<ActionResult> FormatResponseAsync(
         ClientRegistrationRequest request,
         Result<ClientRegistrationSuccessResponse, OidcError> response)
-    {
-        return Task.FromResult(response.Match(
-            onSuccess: FormatSuccess,
-            onFailure: error => error.Format(
-                StatusCodes.Status400BadRequest, ClientManagementRealm.Of(error, tenantAccessor))));
-    }
-
-    private ActionResult FormatSuccess(ClientRegistrationSuccessResponse success)
-    {
-        var modelResponse = new ClientRegistrationResponse(success.Metadata)
-        {
-            ClientId = success.ClientId,
-            ClientIdIssuedAt = success.ClientIdIssuedAt,
-
-            ClientSecret = success.ClientSecret,
-            ClientSecretExpiresAt = success.ClientSecretExpiresAt ?? DateTimeOffset.UnixEpoch,
-
-            RegistrationAccessToken = success.RegistrationAccessToken,
-
-            RegistrationClientUri = success.RegistrationAccessToken.HasValue()
-                ? GetClientReadUrl(success.ClientId)
-                : null,
-        };
-
-        return new ObjectResult(modelResponse) { StatusCode = StatusCodes.Status201Created };
-    }
-
-    private Uri GetClientReadUrl(string clientId) => clientUriBuilder.Build(clientId);
+        => _shared.FormatResponseAsync(request, response);
 }

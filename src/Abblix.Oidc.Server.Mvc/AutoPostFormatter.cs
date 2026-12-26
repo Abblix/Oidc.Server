@@ -8,7 +8,7 @@
 
 using System.Net.Mime;
 using System.Text;
-using System.Xml;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Microsoft.AspNetCore.Mvc.Formatters;
 
@@ -48,112 +48,9 @@ public class AutoPostFormatter : TextOutputFormatter
 	/// <param name="context">The context for the output formatter.</param>
 	/// <param name="selectedEncoding">The encoding to use for the response.</param>
 	/// <returns>A task that represents the asynchronous write operation.</returns>
-	public override async Task WriteResponseBodyAsync(OutputFormatterWriteContext context, Encoding selectedEncoding)
-	{
-		if (context.Object == null)
-			return;
-
-		// The page is HTML: a character XML forbids, such as U+0001, is written as a character reference
-		var settings = new XmlWriterSettings { Async = true, Encoding = selectedEncoding, CheckCharacters = false };
-		await using var writer = XmlWriter.Create(context.HttpContext.Response.Body, settings);
-
-		var parameters = _parametersProvider.GetParameters(context.Object);
-		
-		await WriteHtmlAsync(writer, parameters);
-	}
-
-	/// <summary>
-	/// Asynchronously writes the HTML form elements using the provided <see cref="XmlWriter"/>.
-	/// The form is auto-submitted using JavaScript when loaded in the browser.
-	/// </summary>
-	/// <param name="writer">The XML writer to write the HTML content.</param>
-	/// <param name="parameters">The collection of parameters to include in the form.</param>
-	/// <returns>A task that represents the asynchronous write operation.</returns>
-	private async Task WriteHtmlAsync(XmlWriter writer, IEnumerable<(string name, string? value)> parameters)
-	{
-		await writer.WriteDocTypeAsync("html", null, null, null);
-		writer.WriteStartElement("html");
-		await WriteHeadAsync(writer);
-		await WriteBodyAsync(writer, parameters);
-		await writer.WriteEndElementAsync();
-	}
-
-	/// <summary>
-	/// Asynchronously writes the HTML head element.
-	/// </summary>
-	/// <param name="writer">The XML writer to write the HTML content.</param>
-	/// <returns>A task that represents the asynchronous write operation.</returns>
-	private static async Task WriteHeadAsync(XmlWriter writer)
-	{
-		writer.WriteStartElement("head");
-		writer.WriteElementString("title", "Working...");
-		await writer.WriteEndElementAsync();
-	}
-
-	/// <summary>
-	/// Asynchronously writes the HTML body element with auto-submit form.
-	/// </summary>
-	/// <param name="writer">The XML writer to write the HTML content.</param>
-	/// <param name="parameters">The collection of parameters to include in the form.</param>
-	/// <returns>A task that represents the asynchronous write operation.</returns>
-	private async Task WriteBodyAsync(XmlWriter writer, IEnumerable<(string name, string? value)> parameters)
-	{
-		writer.WriteStartElement("body");
-		writer.WriteAttributeString("onload", "javascript:document.forms[0].submit()");
-		await WriteFormAsync(writer, parameters);
-		await writer.WriteEndElementAsync();
-	}
-
-	/// <summary>
-	/// Asynchronously writes the HTML form element with hidden inputs.
-	/// </summary>
-	/// <param name="writer">The XML writer to write the HTML content.</param>
-	/// <param name="parameters">The collection of parameters to include in the form.</param>
-	/// <returns>A task that represents the asynchronous write operation.</returns>
-	private async Task WriteFormAsync(XmlWriter writer, IEnumerable<(string name, string? value)> parameters)
-	{
-		writer.WriteStartElement("form");
-		writer.WriteAttributeString("method", "POST");
-		writer.WriteAttributeString("action", _action.OriginalString);
-		await WriteHiddenInputsAsync(writer, parameters);
-		await WriteNoScriptAsync(writer);
-		await writer.WriteEndElementAsync();
-	}
-
-	/// <summary>
-	/// Asynchronously writes hidden input elements for form parameters.
-	/// </summary>
-	/// <param name="writer">The XML writer to write the HTML content.</param>
-	/// <param name="parameters">The collection of parameters to include in the form.</param>
-	/// <returns>A task that represents the asynchronous write operation.</returns>
-	private static async Task WriteHiddenInputsAsync(XmlWriter writer, IEnumerable<(string name, string? value)> parameters)
-	{
-		foreach (var (name, value) in parameters)
-		{
-			if (string.IsNullOrEmpty(value))
-				continue;
-
-			writer.WriteStartElement("input");
-			writer.WriteAttributeString("type", "hidden");
-			writer.WriteAttributeString("name", name);
-			writer.WriteAttributeString("value", value);
-			await writer.WriteEndElementAsync();
-		}
-	}
-
-	/// <summary>
-	/// Asynchronously writes the noscript fallback element with submit button.
-	/// </summary>
-	/// <param name="writer">The XML writer to write the HTML content.</param>
-	/// <returns>A task that represents the asynchronous write operation.</returns>
-	private static async Task WriteNoScriptAsync(XmlWriter writer)
-	{
-		writer.WriteStartElement("noscript");
-		writer.WriteElementString("p", "JavaScript is disabled. Click Submit to continue.");
-		writer.WriteStartElement("input");
-		writer.WriteAttributeString("type", "submit");
-		writer.WriteAttributeString("value", "Submit");
-		await writer.WriteEndElementAsync();
-		await writer.WriteEndElementAsync();
-	}
+	public override Task WriteResponseBodyAsync(OutputFormatterWriteContext context, Encoding selectedEncoding)
+		=> context.Object is { } payload
+			? FormPostPage.WriteAsync(
+				context.HttpContext.Response.Body, selectedEncoding, _action, _parametersProvider.GetParameters(payload))
+			: Task.CompletedTask;
 }

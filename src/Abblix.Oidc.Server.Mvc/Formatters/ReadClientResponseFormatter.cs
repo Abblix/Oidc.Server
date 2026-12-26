@@ -7,13 +7,12 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.AspNetCore;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.Mvc.ActionResults;
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Utils;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.Formatters;
@@ -27,6 +26,11 @@ public class ReadClientResponseFormatter(
     RegistrationClientUriBuilder clientUriBuilder,
     ITenantAccessor tenantAccessor) : IReadClientResponseFormatter<ActionResult>
 {
+    private readonly ReadClientResponseFormatter<ActionResult> _shared = new(
+        ActionResultFactory.Instance,
+        clientUriBuilder,
+        tenantAccessor);
+
     /// <summary>
     /// Formats a response for reading a client asynchronously.
     /// </summary>
@@ -42,14 +46,5 @@ public class ReadClientResponseFormatter(
     public Task<ActionResult> FormatResponseAsync(
         ClientRequest request,
         Result<ReadClientSuccessfulResponse, OidcError> response)
-    {
-        return Task.FromResult(response.Match<ActionResult>(
-            success => new OkObjectResult(success with
-            {
-                RegistrationClientUri = success.RegistrationAccessToken.HasValue()
-                    ? clientUriBuilder.Build(success.ClientId)
-                    : null
-            }),
-            error => error.Format(StatusCodes.Status404NotFound, ClientManagementRealm.Of(error, tenantAccessor))));
-    }
+        => _shared.FormatResponseAsync(request, response);
 }

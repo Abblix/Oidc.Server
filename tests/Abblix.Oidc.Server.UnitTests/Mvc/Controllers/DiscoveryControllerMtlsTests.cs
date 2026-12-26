@@ -69,7 +69,7 @@ public class DiscoveryControllerMtlsTests
 
     private async Task<ModelResponse> FormatAsync(EndpointResponse response)
     {
-        var result = Assert.IsType<ObjectResult>(await _formatter.FormatResponseAsync(response));
+        var result = Assert.IsAssignableFrom<ObjectResult>(await _formatter.FormatResponseAsync(response));
         return Assert.IsType<ModelResponse>(result.Value);
     }
 

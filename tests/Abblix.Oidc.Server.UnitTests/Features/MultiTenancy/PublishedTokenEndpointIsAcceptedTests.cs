@@ -77,7 +77,7 @@ public class PublishedTokenEndpointIsAcceptedTests
                 TestSigningAlgorithms.Registered),
             SingleIssuer.AccessorOf(() => issuer));
 
-        var result = Assert.IsType<ObjectResult>(await formatter.FormatResponseAsync(new EndpointResponse
+        var result = Assert.IsAssignableFrom<ObjectResult>(await formatter.FormatResponseAsync(new EndpointResponse
         {
             Issuer = responseIssuer ?? issuer.Issuer,
             ResponseTypesSupported = [ResponseTypes.Code],

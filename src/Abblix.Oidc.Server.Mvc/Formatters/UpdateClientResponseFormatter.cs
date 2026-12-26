@@ -7,14 +7,13 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.AspNetCore;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common;
-using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
+using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.Mvc.ActionResults;
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Utils;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.Formatters;
@@ -28,6 +27,11 @@ public class UpdateClientResponseFormatter(
     RegistrationClientUriBuilder clientUriBuilder,
     ITenantAccessor tenantAccessor) : IUpdateClientResponseFormatter<ActionResult>
 {
+    private readonly UpdateClientResponseFormatter<ActionResult> _shared = new(
+        ActionResultFactory.Instance,
+        clientUriBuilder,
+        tenantAccessor);
+
     /// <summary>
     /// Formats a response for updating a client asynchronously.
     /// </summary>
@@ -38,15 +42,5 @@ public class UpdateClientResponseFormatter(
     /// Per RFC 7592, returns 200 OK with updated client configuration on success.
     /// </returns>
     public Task<ActionResult> FormatResponseAsync(UpdateClientRequest request, Result<ReadClientSuccessfulResponse, OidcError> response)
-    {
-        return Task.FromResult(response.Match<ActionResult>(
-            success => new OkObjectResult(
-                success with
-                {
-                    RegistrationClientUri = success.RegistrationAccessToken.HasValue()
-                        ? clientUriBuilder.Build(success.ClientId)
-                        : null
-                }),
-            error => error.Format(StatusCodes.Status400BadRequest, ClientManagementRealm.Of(error, tenantAccessor))));
-    }
+        => _shared.FormatResponseAsync(request, response);
 }

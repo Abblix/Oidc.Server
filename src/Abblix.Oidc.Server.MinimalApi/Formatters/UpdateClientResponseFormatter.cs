@@ -7,14 +7,13 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.AspNetCore;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common;
-using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
+using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.AspNetCore.Http;
-
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 
 namespace Abblix.Oidc.Server.MinimalApi.Formatters;
 
@@ -28,15 +27,12 @@ public class UpdateClientResponseFormatter(
     RegistrationClientUriBuilder uriBuilder,
     ITenantAccessor tenantAccessor) : IUpdateClientResponseFormatter<IResult>
 {
+    private readonly UpdateClientResponseFormatter<IResult> _shared = new(
+        HttpResultFactory.Instance,
+        uriBuilder,
+        tenantAccessor);
+
     /// <inheritdoc />
     public Task<IResult> FormatResponseAsync(UpdateClientRequest request, Result<ReadClientSuccessfulResponse, OidcError> response)
-        => Task.FromResult(response.Match(
-            onSuccess: IResult (success) => Results.Json(success with
-            {
-                RegistrationClientUri = success.RegistrationAccessToken.HasValue()
-                    ? uriBuilder.Build(success.ClientId)
-                    : null,
-            }),
-            onFailure: error => error.Format(
-                StatusCodes.Status400BadRequest, ClientManagementRealm.Of(error, tenantAccessor))));
+        => _shared.FormatResponseAsync(request, response);
 }

@@ -7,14 +7,13 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.AspNetCore;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common;
-using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
+using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.AspNetCore.Http;
-
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 
 namespace Abblix.Oidc.Server.MinimalApi.Formatters;
 
@@ -28,31 +27,13 @@ public class RegisterClientResponseFormatter(
     RegistrationClientUriBuilder uriBuilder,
     ITenantAccessor tenantAccessor) : IRegisterClientResponseFormatter<IResult>
 {
+    private readonly RegisterClientResponseFormatter<IResult> _shared = new(
+        HttpResultFactory.Instance,
+        uriBuilder,
+        tenantAccessor);
+
     /// <inheritdoc />
     public Task<IResult> FormatResponseAsync(
         ClientRegistrationRequest request, Result<ClientRegistrationSuccessResponse, OidcError> response)
-        => Task.FromResult(response.Match(
-            onSuccess: FormatSuccess,
-            onFailure: error => error.Format(
-                StatusCodes.Status400BadRequest, ClientManagementRealm.Of(error, tenantAccessor))));
-
-    private IResult FormatSuccess(ClientRegistrationSuccessResponse success)
-    {
-        var modelResponse = new ClientRegistrationResponse(success.Metadata)
-        {
-            ClientId = success.ClientId,
-            ClientIdIssuedAt = success.ClientIdIssuedAt,
-
-            ClientSecret = success.ClientSecret,
-            ClientSecretExpiresAt = success.ClientSecretExpiresAt ?? DateTimeOffset.UnixEpoch,
-
-            RegistrationAccessToken = success.RegistrationAccessToken,
-
-            RegistrationClientUri = success.RegistrationAccessToken.HasValue()
-                ? uriBuilder.Build(success.ClientId)
-                : null,
-        };
-
-        return Results.Json(modelResponse, statusCode: StatusCodes.Status201Created);
-    }
+        => _shared.FormatResponseAsync(request, response);
 }
