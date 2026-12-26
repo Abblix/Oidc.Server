@@ -55,6 +55,7 @@
              property it set rather than the resolution behind it. A visible internal beats making the
              resolution public, and beats a test asserting the same thing through a second door. -->
         <InternalsVisibleTo Include="Abblix.SecurityEvents.UnitTests" />
+        <InternalsVisibleTo Include="Abblix.Oidc.Server" />
     </ItemGroup>
 
 </Project>
