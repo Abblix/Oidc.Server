@@ -6,11 +6,9 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using System.Net.Mime;
-using System.Security.Cryptography;
-using Abblix.Oidc.Server.Endpoints.CheckSession.Interfaces;
 using Abblix.Oidc.Server.AspNetCore.Formatters;
-using Microsoft.AspNetCore.Http;
+using Abblix.Oidc.Server.Endpoints.CheckSession.Interfaces;
+using Abblix.Oidc.Server.Mvc.ActionResults;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.Formatters;
@@ -21,8 +19,7 @@ namespace Abblix.Oidc.Server.Mvc.Formatters;
 /// </summary>
 public class CheckSessionResponseFormatter : ICheckSessionResponseFormatter<ActionResult>
 {
-    private const string NoncePlaceholder = "{{nonce}}";
-    private const int NonceByteLength = 16;
+    private readonly CheckSessionResponseFormatter<ActionResult> _shared = new(ActionResultFactory.Instance);
 
     /// <summary>
     /// Formats a response for a Check Session frame asynchronously.
@@ -31,28 +28,5 @@ public class CheckSessionResponseFormatter : ICheckSessionResponseFormatter<Acti
     /// <returns>A <see cref="Task"/> representing the asynchronous operation,
     /// with the formatted response as an <see cref="ActionResult"/>.</returns>
     public Task<ActionResult> FormatResponseAsync(CheckSessionResponse response)
-        => Task.FromResult<ActionResult>(new CheckSessionHtmlResult(response.HtmlContent));
-
-    /// <summary>
-    /// An ActionResult that generates a fresh CSP nonce on each execution,
-    /// injects it into the HTML template, and sets the Content-Security-Policy header.
-    /// This allows the ActionResult to be cached while still producing unique nonces per request.
-    /// </summary>
-    private sealed class CheckSessionHtmlResult(string htmlTemplate) : ActionResult
-    {
-        public override Task ExecuteResultAsync(ActionContext context)
-        {
-            var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(NonceByteLength));
-            var htmlContent = htmlTemplate.Replace(NoncePlaceholder, nonce);
-
-            var response = context.HttpContext.Response;
-            response.StatusCode = StatusCodes.Status200OK;
-            response.ContentType = MediaTypeNames.Text.Html;
-            response.Headers.ContentSecurityPolicy = $"default-src 'none'; script-src 'nonce-{nonce}'";
-
-            // The token is the request's own: a browser that navigates away mid-write aborts the
-            // request, and without it the write goes on against a connection nobody is reading.
-            return response.WriteAsync(htmlContent, context.HttpContext.RequestAborted);
-        }
-    }
+        => _shared.FormatResponseAsync(response);
 }

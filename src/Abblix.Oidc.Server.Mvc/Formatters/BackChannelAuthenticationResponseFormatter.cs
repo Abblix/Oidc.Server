@@ -6,16 +6,13 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common;
-using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.Mvc.ActionResults;
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Utils;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Net.Http.Headers;
 
 namespace Abblix.Oidc.Server.Mvc.Formatters;
 
@@ -27,6 +24,10 @@ namespace Abblix.Oidc.Server.Mvc.Formatters;
 public class BackChannelAuthenticationResponseFormatter(
     ITenantAccessor tenantAccessor) : IBackChannelAuthenticationResponseFormatter<ActionResult>
 {
+    private readonly BackChannelAuthenticationResponseFormatter<ActionResult> _shared = new(
+        ActionResultFactory.Instance,
+        tenantAccessor);
+
     /// <summary>
     /// This method transforms the back-channel authentication response into a suitable HTTP response,
     /// ensuring that different outcomes (success or various types of errors) are appropriately represented
@@ -49,43 +50,5 @@ public class BackChannelAuthenticationResponseFormatter(
         BackChannelAuthenticationRequest request,
         ClientRequest clientRequest,
         Result<BackChannelAuthenticationSuccess, OidcError> response)
-    {
-        return Task.FromResult(response.Match<ActionResult>(
-            onSuccess: success => new OkObjectResult(success),
-            onFailure: error =>
-            {
-                return error switch
-                {
-                    BackChannelAuthenticationUnauthorized { Error: var err, ErrorDescription: var description }
-                        => new UnauthorizedObjectResult(new ErrorResponse(err, description))
-                            .WithHeader(HeaderNames.WWWAuthenticate, FormatClientChallenge(clientRequest)),
-
-                    BackChannelAuthenticationForbidden { Error: var err, ErrorDescription: var description }
-                        => new ObjectResult(new ErrorResponse(err, description))
-                            { StatusCode = StatusCodes.Status403Forbidden },
-
-                    // CIBA Core 1.0 section 13: invalid_client is HTTP 401 and the rest 400, even where no Basic challenge is
-                    // owed, as no other client authentication method has an HTTP scheme.
-                    { Error: ErrorCodes.InvalidClient }
-                        => error.Format(StatusCodes.Status401Unauthorized, tenantAccessor.CurrentTenant().IssuerAsWritten()),
-
-                    _ => error.Format(StatusCodes.Status400BadRequest, tenantAccessor.CurrentTenant().IssuerAsWritten()),
-                };
-            }));
-    }
-
-    /// <summary>
-    /// Builds the <c>WWW-Authenticate</c> challenge matching the client's authentication scheme.
-    /// Per RFC 6749 Section 5.2, the challenge scheme MUST match what the client attempted.
-    /// Falls back to <c>Bearer</c> when the client did not use the <c>Authorization</c> header
-    /// (e.g., <c>client_secret_post</c> or <c>private_key_jwt</c>).
-    /// </summary>
-    private string FormatClientChallenge(ClientRequest clientRequest)
-    {
-        var scheme = TokenTypes.Basic.Equals(clientRequest.AuthorizationHeader?.Scheme, StringComparison.OrdinalIgnoreCase)
-            ? TokenTypes.Basic
-            : TokenTypes.Bearer;
-
-        return $"{scheme} realm=\"{tenantAccessor.CurrentTenant().IssuerAsWritten()}\"";
-    }
+        => _shared.FormatResponseAsync(request, clientRequest, response);
 }

@@ -7,7 +7,7 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using System.Text;
-using System.Xml;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Microsoft.AspNetCore.Http;
 
@@ -20,76 +20,11 @@ namespace Abblix.Oidc.Server.MinimalApi.Formatters;
 /// </summary>
 internal sealed class FormPostResult(IParametersProvider parametersProvider, object payload, Uri action) : IResult
 {
-    public async Task ExecuteAsync(HttpContext httpContext)
+    public Task ExecuteAsync(HttpContext httpContext)
     {
         var response = httpContext.Response;
         response.ContentType = "text/html; charset=utf-8";
 
-        // The page is HTML: a character XML forbids, such as U+0001, is written as a character reference
-        var settings = new XmlWriterSettings { Async = true, Encoding = Encoding.UTF8, CheckCharacters = false };
-        await using var writer = XmlWriter.Create(response.Body, settings);
-
-        var parameters = parametersProvider.GetParameters(payload);
-        await WriteHtmlAsync(writer, parameters);
-    }
-
-    private async Task WriteHtmlAsync(XmlWriter writer, IEnumerable<(string name, string? value)> parameters)
-    {
-        await writer.WriteDocTypeAsync("html", null, null, null);
-        writer.WriteStartElement("html");
-        await WriteHeadAsync(writer);
-        await WriteBodyAsync(writer, parameters);
-        await writer.WriteEndElementAsync();
-    }
-
-    private static async Task WriteHeadAsync(XmlWriter writer)
-    {
-        writer.WriteStartElement("head");
-        writer.WriteElementString("title", "Working...");
-        await writer.WriteEndElementAsync();
-    }
-
-    private async Task WriteBodyAsync(XmlWriter writer, IEnumerable<(string name, string? value)> parameters)
-    {
-        writer.WriteStartElement("body");
-        writer.WriteAttributeString("onload", "javascript:document.forms[0].submit()");
-        await WriteFormAsync(writer, parameters);
-        await writer.WriteEndElementAsync();
-    }
-
-    private async Task WriteFormAsync(XmlWriter writer, IEnumerable<(string name, string? value)> parameters)
-    {
-        writer.WriteStartElement("form");
-        writer.WriteAttributeString("method", "POST");
-        writer.WriteAttributeString("action", action.OriginalString);
-        await WriteHiddenInputsAsync(writer, parameters);
-        await WriteNoScriptAsync(writer);
-        await writer.WriteEndElementAsync();
-    }
-
-    private static async Task WriteHiddenInputsAsync(XmlWriter writer, IEnumerable<(string name, string? value)> parameters)
-    {
-        foreach (var (name, value) in parameters)
-        {
-            if (string.IsNullOrEmpty(value))
-                continue;
-
-            writer.WriteStartElement("input");
-            writer.WriteAttributeString("type", "hidden");
-            writer.WriteAttributeString("name", name);
-            writer.WriteAttributeString("value", value);
-            await writer.WriteEndElementAsync();
-        }
-    }
-
-    private static async Task WriteNoScriptAsync(XmlWriter writer)
-    {
-        writer.WriteStartElement("noscript");
-        writer.WriteElementString("p", "JavaScript is disabled. Click Submit to continue.");
-        writer.WriteStartElement("input");
-        writer.WriteAttributeString("type", "submit");
-        writer.WriteAttributeString("value", "Submit");
-        await writer.WriteEndElementAsync();
-        await writer.WriteEndElementAsync();
+        return FormPostPage.WriteAsync(response.Body, Encoding.UTF8, action, parametersProvider.GetParameters(payload));
     }
 }

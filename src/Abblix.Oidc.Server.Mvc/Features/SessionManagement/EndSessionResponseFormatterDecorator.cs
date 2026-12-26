@@ -6,15 +6,14 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using Abblix.Oidc.Server.AspNetCore;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
+using Abblix.Oidc.Server.AspNetCore.SessionManagement;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Endpoints.EndSession.Interfaces;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Features.SessionManagement;
-using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.Mvc.ActionResults;
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Utils;
 using Microsoft.AspNetCore.Mvc;
 
@@ -31,6 +30,12 @@ public class EndSessionResponseFormatterDecorator(
     ISessionManagementService sessionManagementService,
     ITenantAccessor tenantAccessor): IEndSessionResponseFormatter<ActionResult>
 {
+    private readonly EndSessionResponseFormatterDecorator<ActionResult> _shared = new(
+        ActionResultFactory.Instance,
+        inner,
+        sessionManagementService,
+        tenantAccessor);
+
     /// <summary>
     /// Formats an End Session response, clearing the session-management cookie when the logout ended the session
     /// and the deployment serves that cookie.
@@ -41,19 +46,6 @@ public class EndSessionResponseFormatterDecorator(
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation. The task result contains
     /// the formatted ActionResult, with additional session management actions if enabled.
     /// </returns>
-    public async Task<ActionResult> FormatResponseAsync(EndSessionRequest request, Result<IEndSessionResponse, OidcError> response)
-    {
-        var result = await inner.FormatResponseAsync(request, response);
-
-        // Only where the session actually ended: clients read this cookie to tell whether someone is signed in, and an
-        // unanswered logout question leaves the session live.
-        if (sessionManagementService.Enabled && response.TryGetSuccess(out var succeeded) && succeeded is EndSessionSuccess)
-        {
-            // Written only to be removed, so it is given no expiry
-            var cookie = sessionManagementService.GetSessionCookie(tenantAccessor.CurrentTenant(), SessionPersistence.BrowserSession);
-            result = result.WithDeleteCookie(cookie.Name, cookie.Options.ConvertOptions());
-        }
-
-        return result;
-    }
+    public Task<ActionResult> FormatResponseAsync(EndSessionRequest request, Result<IEndSessionResponse, OidcError> response)
+        => _shared.FormatResponseAsync(request, response);
 }

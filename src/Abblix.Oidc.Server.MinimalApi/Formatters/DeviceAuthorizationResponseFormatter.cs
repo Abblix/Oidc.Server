@@ -6,14 +6,13 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Model;
 using Abblix.Utils;
 using Microsoft.AspNetCore.Http;
 using CoreResponse = Abblix.Oidc.Server.Model.DeviceAuthorizationResponse;
-
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 
 namespace Abblix.Oidc.Server.MinimalApi.Formatters;
 
@@ -24,17 +23,13 @@ namespace Abblix.Oidc.Server.MinimalApi.Formatters;
 /// <param name="tenantAccessor">Names the tenant the request is served at.</param>
 public class DeviceAuthorizationResponseFormatter(ITenantAccessor tenantAccessor) : IDeviceAuthorizationResponseFormatter<IResult>
 {
+    private readonly DeviceAuthorizationResponseFormatter<IResult> _shared = new(
+        HttpResultFactory.Instance,
+        tenantAccessor);
+
     /// <inheritdoc />
     public Task<IResult> FormatResponseAsync(
         DeviceAuthorizationRequest request,
         Result<CoreResponse, OidcError> response)
-    {
-        return Task.FromResult(response.Match<IResult>(
-            onSuccess: success => Results.Json(success),
-            // RFC 8628 section 3.2: errors are answered as at the token endpoint (RFC 6749 section 5.2), through its
-            // policy, Basic challenge included.
-            onFailure: error => error.Format(
-                StatusCodes.Status400BadRequest,
-                tenantAccessor.CurrentTenant().IssuerAsWritten())));
-    }
+        => _shared.FormatResponseAsync(request, response);
 }

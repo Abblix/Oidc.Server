@@ -6,17 +6,13 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
-using Abblix.Oidc.Server.Common;
-using Abblix.Oidc.Server.Common.Exceptions;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Mvc.ActionResults;
-using Abblix.Oidc.Server.AspNetCore.Formatters;
-using CoreModel = Abblix.Oidc.Server.Model;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using ParResponse = Abblix.Oidc.Server.Model.PushedAuthorizationResponse;
 using Core = Abblix.Oidc.Server.Endpoints.PushedAuthorization.Interfaces;
+using CoreModel = Abblix.Oidc.Server.Model;
 
 namespace Abblix.Oidc.Server.Mvc.Formatters;
 
@@ -32,6 +28,10 @@ namespace Abblix.Oidc.Server.Mvc.Formatters;
 /// <param name="tenantAccessor">Names the tenant the request is served at.</param>
 public class PushedAuthorizationResponseFormatter(ITenantAccessor tenantAccessor) : IPushedAuthorizationResponseFormatter<ActionResult>
 {
+    private readonly PushedAuthorizationResponseFormatter<ActionResult> _shared = new(
+        ActionResultFactory.Instance,
+        tenantAccessor);
+
     /// <summary>
     /// Asynchronously formats the response to a pushed authorization request.
     /// </summary>
@@ -45,34 +45,5 @@ public class PushedAuthorizationResponseFormatter(ITenantAccessor tenantAccessor
     public Task<ActionResult> FormatResponseAsync(
         CoreModel.AuthorizationRequest request,
         AuthorizationResponse response)
-    {
-        ActionResult result = response switch
-        {
-            Core.PushedAuthorizationResponse par => new JsonResult(
-                new ParResponse
-                {
-                    RequestUri = par.RequestUri,
-                    ExpiresIn = par.ExpiresIn,
-                })
-            {
-                StatusCode = StatusCodes.Status201Created,
-            },
-
-            // A refusal answered by its status, as a client whose metadata document could not be had for now is
-            // (draft-ietf-oauth-client-id-metadata-document-03 section 6.1, experimental)
-            AuthorizationError { Refusal: { } refusal } => refusal.Format(
-                StatusCodes.Status400BadRequest,
-                tenantAccessor.CurrentTenant().IssuerAsWritten()),
-
-            // RFC 9126 section 2.3: errors take the token endpoint's format (RFC 6749 section 5.2), through its policy,
-            // Basic challenge included.
-            AuthorizationError error => new OidcError(error.Error, error.ErrorDescription).Format(
-                StatusCodes.Status400BadRequest,
-                tenantAccessor.CurrentTenant().IssuerAsWritten()),
-
-            _ => throw new UnexpectedTypeException(nameof(response), response.GetType()),
-        };
-
-        return Task.FromResult(result);
-    }
+        => _shared.FormatResponseAsync(request, response);
 }

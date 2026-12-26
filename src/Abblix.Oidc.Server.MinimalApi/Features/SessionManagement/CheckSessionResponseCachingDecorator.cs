@@ -6,10 +6,10 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.AspNetCore.SessionManagement;
 using Abblix.Oidc.Server.Endpoints.CheckSession.Interfaces;
 using Abblix.Oidc.Server.Features.MultiTenancy;
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Microsoft.AspNetCore.Http;
 
 namespace Abblix.Oidc.Server.MinimalApi.Features.SessionManagement;
@@ -23,7 +23,9 @@ public class CheckSessionResponseCachingDecorator(
     ITenantAccessor tenantAccessor,
     ITenantCatalog catalog) : ICheckSessionResponseFormatter<IResult>
 {
+    private readonly CheckSessionResponseCachingDecorator<IResult> _shared = new(inner, cache, tenantAccessor, catalog);
+
     /// <inheritdoc />
     public Task<IResult> FormatResponseAsync(CheckSessionResponse response)
-        => cache.GetOrAddAsync(response.CacheKey, () => inner.FormatResponseAsync(response), StoreTenantCatalog.ReleasedOf(catalog, tenantAccessor.CurrentTenant()));
+        => _shared.FormatResponseAsync(response);
 }

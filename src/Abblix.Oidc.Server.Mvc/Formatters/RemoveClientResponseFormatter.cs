@@ -6,14 +6,13 @@
 // Licensing terms, including free-of-charge use, are stated in LICENSE.md
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common;
-using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Endpoints.DynamicClientManagement.Interfaces;
+using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Model;
 using Abblix.Oidc.Server.Mvc.ActionResults;
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Utils;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Abblix.Oidc.Server.Mvc.Formatters;
@@ -23,6 +22,10 @@ namespace Abblix.Oidc.Server.Mvc.Formatters;
 /// </summary>
 public class RemoveClientResponseFormatter(ITenantAccessor tenantAccessor) : IRemoveClientResponseFormatter<ActionResult>
 {
+    private readonly RemoveClientResponseFormatter<ActionResult> _shared = new(
+        ActionResultFactory.Instance,
+        tenantAccessor);
+
     /// <summary>
     /// Asynchronously formats the response for a client removal request.
     /// </summary>
@@ -34,8 +37,5 @@ public class RemoveClientResponseFormatter(ITenantAccessor tenantAccessor) : IRe
     public Task<ActionResult> FormatResponseAsync(
         ClientRequest request,
         Result<RemoveClientSuccessfulResponse, OidcError> response)
-        => Task.FromResult(response.Match<ActionResult>(
-            onSuccess: _ => new NoContentResult(),
-            onFailure: error => error.Format(
-                StatusCodes.Status400BadRequest, ClientManagementRealm.Of(error, tenantAccessor))));
+        => _shared.FormatResponseAsync(request, response);
 }

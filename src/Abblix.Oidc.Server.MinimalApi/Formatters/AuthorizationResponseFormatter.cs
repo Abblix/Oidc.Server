@@ -7,20 +7,16 @@
 // in the official repository at https://github.com/Abblix/Oidc.Server
 
 using Abblix.Oidc.Server.AspNetCore;
+using Abblix.Oidc.Server.AspNetCore.Formatters;
 using Abblix.Oidc.Server.Common.Configuration;
-using Abblix.Oidc.Server.Common.Constants;
-using Abblix.Oidc.Server.Common.Exceptions;
 using Abblix.Oidc.Server.Common.Interfaces;
 using Abblix.Oidc.Server.Endpoints.Authorization.Interfaces;
 using Abblix.Oidc.Server.Features.MultiTenancy;
 using Abblix.Oidc.Server.Features.SessionManagement;
 using Abblix.Oidc.Server.Features.Storages;
-using Abblix.Utils;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using CoreModel = Abblix.Oidc.Server.Model;
-
-using Abblix.Oidc.Server.AspNetCore.Formatters;
 
 namespace Abblix.Oidc.Server.MinimalApi.Formatters;
 
@@ -37,134 +33,16 @@ public class AuthorizationResponseFormatter(
     IParametersProvider parametersProvider,
     IHttpContextAccessor httpContextAccessor) : IAuthorizationResponseFormatter<IResult>
 {
+    private readonly AuthorizationResponseFormatter<IResult> _shared = new(
+        HttpResultFactory.Instance,
+        options,
+        tenantAccessor,
+        authorizationRequestStorage,
+        sessionManagementService,
+        httpContextAccessor.ResolveInteractionUri,
+        parametersProvider);
+
     /// <inheritdoc />
-    public async Task<IResult> FormatResponseAsync(CoreModel.AuthorizationRequest request, AuthorizationResponse response)
-    {
-        switch (response)
-        {
-            case AccountSelectionRequired:
-                return await RedirectAsync(
-                    tenantAccessor.CurrentTenant().AccountSelectionUri
-                        ?? tenantAccessor.CurrentTenant().LoginUri.NotNull(nameof(TenantDefinition.LoginUri)),
-                    response.Model);
-
-            case ConsentRequired:
-                return await RedirectAsync(
-                    tenantAccessor.CurrentTenant().ConsentUri.NotNull(nameof(TenantDefinition.ConsentUri)), response.Model);
-
-            case InteractionRequired:
-                return await RedirectAsync(
-                    tenantAccessor.CurrentTenant().InteractionUri.NotNull(nameof(TenantDefinition.InteractionUri)), response.Model);
-
-            case LoginRequired:
-                return await RedirectAsync(
-                    tenantAccessor.CurrentTenant().LoginUri.NotNull(nameof(TenantDefinition.LoginUri)), response.Model);
-
-            case RegistrationRequired:
-                return await RedirectAsync(
-                    tenantAccessor.CurrentTenant().RegistrationUri ?? tenantAccessor.CurrentTenant().LoginUri.NotNull(nameof(TenantDefinition.LoginUri)),
-                    response.Model);
-
-            // JARM (*.jwt): success and error alike deliver the single packed response JWT. Matched first so any
-            // JWT-bearing response takes this path.
-            case ClientDeliveredResponse { ResponseJwt: { } responseJwt } jarm:
-                return Deliver(jarm, new CoreModel.AuthorizationResponse { Response = responseJwt });
-
-            case SuccessfullyAuthenticated success:
-                return Deliver(success, MapSuccess(success));
-
-            case AuthorizationError error:
-                return Deliver(error, MapError(error));
-
-            default:
-                throw new UnexpectedTypeException(nameof(response), response.GetType());
-        }
-    }
-
-    private IResult Deliver(ClientDeliveredResponse response, CoreModel.AuthorizationResponse dto)
-    {
-        Uri redirectUri;
-
-        switch (response)
-        {
-            case SuccessfullyAuthenticated { Model.RedirectUri: { } successUri }:
-                redirectUri = successUri;
-                break;
-
-            case AuthorizationError { RedirectUri: { } errorUri }:
-                redirectUri = errorUri;
-                break;
-
-            // An error with no usable redirect URI (e.g. an invalid redirect_uri) is surfaced directly.
-            case AuthorizationError { RedirectUri: null, Error: var error, ErrorDescription: var description }:
-                return Results.Json(new CoreModel.ErrorResponse(error, description), statusCode: StatusCodes.Status400BadRequest);
-
-            default:
-                throw new UnexpectedTypeException(nameof(response), response.GetType());
-        }
-
-        IResult result = response.ResponseMode switch
-        {
-            ResponseModes.FormPost => new FormPostResult(parametersProvider, dto, redirectUri)
-                .WithAntiFramingHeaders()
-                .WithHeader(ReferrerPolicy.HeaderName, ReferrerPolicy.NoReferrer),
-            ResponseModes.Query => new SeeOtherResult(redirectUri.AddToQuery(GetParametersFrom(dto))),
-            ResponseModes.Fragment => new SeeOtherResult(redirectUri.AddToFragment(GetParametersFrom(dto))),
-            _ => throw new InvalidOperationException($"Response mode '{response.ResponseMode}' is not supported"),
-        };
-
-        // The session_state cookie is set for a successful authentication, keyed on the runtime type so a JARM
-        // success (matched by the *.jwt branch above) still receives it.
-        if (response is SuccessfullyAuthenticated authenticated &&
-            sessionManagementService.Enabled &&
-            authenticated.SessionId.HasValue() &&
-            authenticated.Model.Scope.Contains(Scopes.OpenId))
-        {
-            var cookie = sessionManagementService.GetSessionCookie(tenantAccessor.CurrentTenant(), authenticated.SessionPersistence);
-
-            result = result.WithAppendCookie(
-                cookie.Name,
-                authenticated.SessionId,
-                cookie.Options.ConvertOptions());
-        }
-
-        return result;
-    }
-
-    private static CoreModel.AuthorizationResponse MapSuccess(SuccessfullyAuthenticated success) => new()
-    {
-        State = success.Model.State,
-        Issuer = success.Issuer,
-        Scope = success.Scope,
-        Code = success.Code,
-        TokenType = success.TokenType,
-        // RFC 6749 section 4.2.2: expires_in is RECOMMENDED whenever an access token is delivered from the authorization
-        // endpoint; derived from the issued token's own iat/exp so the advertised lifetime matches the token.
-        ExpiresIn = success.AccessToken is { Token.Payload: { ExpiresAt: { } expiresAt, IssuedAt: { } issuedAt } }
-            ? expiresAt - issuedAt
-            : null,
-        AccessToken = success.AccessToken?.EncodedJwt,
-        IdToken = success.IdToken?.EncodedJwt,
-        SessionState = success.SessionState,
-    };
-
-    private static CoreModel.AuthorizationResponse MapError(AuthorizationError error) => new()
-    {
-        State = error.Model.State,
-        Issuer = error.Issuer,
-        Error = error.Error,
-        ErrorDescription = error.ErrorDescription,
-        ErrorUri = error.ErrorUri,
-    };
-
-    private (string name, string? value)[] GetParametersFrom(CoreModel.AuthorizationResponse response)
-        => parametersProvider.GetParameters(response).ToArray();
-
-    private async Task<IResult> RedirectAsync(Uri uri, CoreModel.AuthorizationRequest request)
-    {
-        var stored = await authorizationRequestStorage.StoreAsync(tenantAccessor.CurrentTenant(), request, options.Value.AuthenticationRequestExpiresIn);
-        var resolved = httpContextAccessor.ResolveInteractionUri(uri);
-        var target = resolved.AddToQuery([(options.Value.RequestUriParameterName, stored.RequestUri.OriginalString)]);
-        return new SeeOtherResult(target);
-    }
+    public Task<IResult> FormatResponseAsync(CoreModel.AuthorizationRequest request, AuthorizationResponse response)
+        => _shared.FormatResponseAsync(request, response);
 }
