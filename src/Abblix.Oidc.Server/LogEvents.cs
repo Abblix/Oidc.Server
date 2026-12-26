@@ -65,7 +65,6 @@ internal static class LogEvents
             public const int MissingExpiration = Base + 16;
             public const int TokenOfAnotherKind = Base + 17;
             public const int IssuerIsServedTenant = Base + 18;
-            public const int ExpirationTooFar = Base + 19;
         }
 
         /// <summary>

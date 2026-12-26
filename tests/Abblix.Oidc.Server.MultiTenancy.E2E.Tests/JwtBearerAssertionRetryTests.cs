@@ -135,32 +135,21 @@ public sealed class JwtBearerAssertionRetryTests
         Assert.Equal(ErrorCodes.InvalidGrant, await ErrorResponseReader.ErrorCodeOf(replayed));
     }
 
-    // RFC 7523 section 3 lets the server reject an unreasonably far expiry, and an issuer whose tokens never expire writes
-    // the last instant there is, past which nothing can be remembered.
+    // An issuer whose tokens never expire writes the last day or the last second there is.
     [Theory]
+    [InlineData(253402128000L)]
+    [InlineData(253402214400L)]
     [InlineData(253402300799L)]
-    [InlineData(253402300500L)]
-    public async Task AnAssertionThatCannotBeRememberedUntilItExpires_IsRefused(long expiration)
+    public async Task AnAssertionThatNeverExpires_IsGrantedOnce(long expiration)
     {
         await using var app = await StartAsync();
         var assertion = await IssueAssertionAsync(app, DateTimeOffset.FromUnixTimeSeconds(expiration));
-
-        using var refused = await PostGrantAsync(app, AnyResourceClient, assertion, Scopes.OpenId);
-
-        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-        Assert.Equal(ErrorCodes.InvalidGrant, await ErrorResponseReader.ErrorCodeOf(refused));
-    }
-
-    [Fact]
-    public async Task AnAssertionExpiringFarAhead_IsGrantedOnce()
-    {
-        await using var app = await StartAsync();
-        var assertion = await IssueAssertionAsync(app, DateTimeOffset.MaxValue.AddDays(-2));
 
         using var granted = await PostGrantAsync(app, AnyResourceClient, assertion, Scopes.OpenId);
         Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
 
         using var replayed = await PostGrantAsync(app, AnyResourceClient, assertion, Scopes.OpenId);
+        Assert.Equal(HttpStatusCode.BadRequest, replayed.StatusCode);
         Assert.Equal(ErrorCodes.InvalidGrant, await ErrorResponseReader.ErrorCodeOf(replayed));
     }
 

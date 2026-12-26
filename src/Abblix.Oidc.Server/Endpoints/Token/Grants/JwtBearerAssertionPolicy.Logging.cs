@@ -57,12 +57,6 @@ partial class JwtBearerAssertionPolicy
 	private partial void LogMissingJti(string ClientId, Sanitized Issuer);
 
 	[LoggerMessage(
-		EventId = LogEvents.Endpoints.JwtBearer.ExpirationTooFar,
-		Level = LogLevel.Warning,
-		Message = "JWT assertion rejected: it expires at {ExpiresAt}, too far ahead to be remembered as used until then, client {ClientId}, issuer {Issuer}")]
-	private partial void LogExpirationTooFar(DateTimeOffset ExpiresAt, string ClientId, Sanitized Issuer);
-
-	[LoggerMessage(
 		EventId = LogEvents.Endpoints.JwtBearer.ReplayDetected,
 		Level = LogLevel.Warning,
 		Message = "SECURITY: JWT replay attack detected - JTI: {JwtId}, Client: {ClientId}, Issuer: {Issuer}, KeyId: {KeyId}, IP: {ClientIp}")]

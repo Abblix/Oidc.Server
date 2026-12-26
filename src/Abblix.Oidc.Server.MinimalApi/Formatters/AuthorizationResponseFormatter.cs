@@ -60,8 +60,7 @@ public class AuthorizationResponseFormatter(
                 return await RedirectAsync(
                     tenantAccessor.CurrentTenant().LoginUri.NotNull(nameof(TenantDefinition.LoginUri)), response.Model);
 
-            // prompt=create: a dedicated registration UI when configured, otherwise the login UI. The
-            // redirect carries the request_uri of the stored request, from which a combined page can still tell them apart.
+            // prompt=create: a dedicated registration UI when configured, otherwise the login UI.
             case RegistrationRequired:
                 return await RedirectAsync(
                     tenantAccessor.CurrentTenant().RegistrationUri ?? tenantAccessor.CurrentTenant().LoginUri.NotNull(nameof(TenantDefinition.LoginUri)),

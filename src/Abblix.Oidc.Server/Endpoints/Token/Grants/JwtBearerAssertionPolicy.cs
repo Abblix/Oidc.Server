@@ -250,9 +250,8 @@ public sealed partial class JwtBearerAssertionPolicy(
 	}
 
 	/// <summary>
-	/// Validates that the JWT names the jti its replay protection (RFC 7523 Section 3) records and an expiry it can be
-	/// remembered until, and carries both on the context for <see cref="ReserveAsync"/>, which records it once the request
-	/// is answered with tokens.
+	/// Validates that the JWT names the jti its replay protection (RFC 7523 Section 3) records, and carries it on the
+	/// context for <see cref="ReserveAsync"/>, which records it once the request is answered with tokens.
 	/// </summary>
 	internal Result<JwtBearerValidationContext, OidcError> ValidateJwtId(
 		JwtBearerValidationContext ctx, ClientInfo clientInfo)
@@ -272,13 +271,6 @@ public sealed partial class JwtBearerAssertionPolicy(
 		// An assertion carrying no expiry names no window to remember it for, so the identifier is held for the
 		// fallback the cache publishes
 		var expiresAt = ctx.ExpiresAt ?? timeProvider.GetUtcNow() + ConfiguredReplayCache.DefaultExpiration;
-		if (!ConfiguredReplayCache.CanHoldPast(expiresAt, options))
-		{
-			LogExpirationTooFar(expiresAt, clientInfo.ClientId, ctx.Issuer);
-			return new OidcError(ErrorCodes.InvalidGrant,
-				"The JWT assertion expires too far ahead to be remembered as used until then");
-		}
-
 		return ctx with { SingleUse = new SingleUseAssertion(this, ctx.Issuer, jti, ctx.Jwt.Header.KeyId, expiresAt) };
 	}
 

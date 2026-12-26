@@ -12,7 +12,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.Features.ClientInformation;
-using Abblix.SecurityEvents.Delivery;
 
 namespace Abblix.Oidc.Server.Features.ReplayPrevention;
 
@@ -49,13 +48,8 @@ internal sealed partial class ConfiguredReplayCache(
     /// </summary>
     internal static readonly TimeSpan DefaultExpiration = TimeSpan.FromHours(1);
 
-    /// <summary>
-    /// Whether an identifier can be held for as long as a token expiring at <paramref name="expiresAt"/> is accepted.
-    /// </summary>
-    /// <param name="expiresAt">When the token expires.</param>
-    /// <param name="options">Where the clock skew is read from.</param>
-    internal static bool CanHoldPast(DateTimeOffset expiresAt, JwtBearerOptions options)
-        => ReplayIdentifier.CanOutlast(expiresAt, WidestSkew(options));
+    // The store adds the time left to a clock it reads later, so a day is kept before the last instant a date can hold.
+    private static readonly DateTimeOffset LatestDeadline = DateTimeOffset.MaxValue - TimeSpan.FromDays(1);
 
     /// <inheritdoc />
     public async Task<bool> TryReserveAsync(
@@ -63,7 +57,15 @@ internal sealed partial class ConfiguredReplayCache(
         DateTimeOffset expiresAt,
         CancellationToken cancellationToken = default)
     {
-        var skewed = expiresAt + WidestSkew(options.CurrentValue.JwtBearer);
+        // The LARGER window: the bearer grant honours the configured skew, client assertions only the profile's.
+        // Under-retention is a replay hole, over-retention only holds an entry longer.
+        var unprofiled = SecurityProfileRequirements.Resolve(ClientSecurityProfile.None);
+        var configured = options.CurrentValue.JwtBearer.ClockSkew ?? TimeSpan.Zero;
+        var widest = configured < unprofiled.DefaultClockSkew.Past
+            ? unprofiled.DefaultClockSkew.Past
+            : configured;
+
+        var skewed = expiresAt < LatestDeadline - widest ? expiresAt + widest : LatestDeadline;
 
         if (!await inner.TryReserveAsync(identifier, skewed, cancellationToken))
         {
@@ -80,14 +82,5 @@ internal sealed partial class ConfiguredReplayCache(
     {
         await inner.ReleaseAsync(identifier, cancellationToken);
         LogReleased(identifier);
-    }
-
-    private static TimeSpan WidestSkew(JwtBearerOptions options)
-    {
-        // The LARGER window: the bearer grant honours the configured skew, client assertions only the profile's.
-        // Under-retention is a replay hole, over-retention only holds an entry longer.
-        var unprofiled = SecurityProfileRequirements.Resolve(ClientSecurityProfile.None);
-        var configured = options.ClockSkew ?? TimeSpan.Zero;
-        return configured < unprofiled.DefaultClockSkew.Past ? unprofiled.DefaultClockSkew.Past : configured;
     }
 }
