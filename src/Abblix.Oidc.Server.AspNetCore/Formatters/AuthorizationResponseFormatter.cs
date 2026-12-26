@@ -38,7 +38,7 @@ namespace Abblix.Oidc.Server.AspNetCore.Formatters;
 /// <param name="resolvePage">Resolves relative interaction URIs to absolute ones for redirection.</param>
 /// <param name="parametersProvider">Flattens the wire DTO into name/value pairs for delivery.</param>
 internal sealed class AuthorizationResponseFormatter<TResult>(
-    IResultFactory<TResult> results,
+    ResultFactory<TResult> results,
     IOptions<OidcOptions> options,
     ITenantAccessor tenantAccessor,
     IAuthorizationRequestStorage authorizationRequestStorage,

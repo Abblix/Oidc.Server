@@ -15,37 +15,37 @@ namespace Abblix.Oidc.Server.MinimalApi.Formatters;
 /// <summary>
 /// Creates Minimal API results, whose objects are written by the HTTP JSON options of the host.
 /// </summary>
-internal sealed class HttpResultFactory : IResultFactory<IResult>
+internal sealed class HttpResultFactory : ResultFactory<IResult>
 {
     public static readonly HttpResultFactory Instance = new();
 
     /// <inheritdoc />
-    public IResult Object<TBody>(TBody body, int statusCode = StatusCodes.Status200OK) => Results.Json(body, statusCode: statusCode);
+    public override IResult Object<TBody>(TBody body, int statusCode = StatusCodes.Status200OK) => Results.Json(body, statusCode: statusCode);
 
     /// <inheritdoc />
-    public IResult Json<TBody>(TBody body, int? statusCode = null) => Results.Json(body, statusCode: statusCode);
+    public override IResult Json<TBody>(TBody body, int? statusCode = null) => Results.Json(body, statusCode: statusCode);
 
     /// <inheritdoc />
-    public IResult Content(string content, string contentType) => Results.Content(content, contentType);
+    public override IResult Content(string content, string contentType) => Results.Content(content, contentType);
 
     /// <inheritdoc />
-    public IResult Empty(int statusCode) => Results.StatusCode(statusCode);
+    public override IResult Empty(int statusCode) => Results.StatusCode(statusCode);
 
     /// <inheritdoc />
-    public IResult Redirect(string location) => Results.Redirect(location);
+    public override IResult Redirect(string location) => Results.Redirect(location);
 
     /// <inheritdoc />
-    public IResult SeeOther(string location) => new SeeOtherResult(location);
+    public override IResult SeeOther(string location) => new SeeOtherResult(location);
 
     /// <inheritdoc />
-    public IResult FormPost(IParametersProvider parametersProvider, object payload, Uri action)
+    public override IResult FormPost(IParametersProvider parametersProvider, object payload, Uri action)
         => new FormPostResult(parametersProvider, payload, action);
 
     /// <inheritdoc />
-    public IResult Execute(Func<HttpContext, Task> write) => new DelegateResult(write);
+    public override IResult Execute(Func<HttpContext, Task> write) => new DelegateResult(write);
 
     /// <inheritdoc />
-    public IResult Decorate(IResult inner, Action<HttpResponse> decorate) => new ResultDecorator(inner, decorate);
+    public override IResult Decorate(IResult inner, Action<HttpResponse> decorate) => new ResultDecorator(inner, decorate);
 
     private sealed class DelegateResult(Func<HttpContext, Task> write) : IResult
     {

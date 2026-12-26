@@ -21,7 +21,7 @@ namespace Abblix.Oidc.Server.AspNetCore.Formatters;
 /// <typeparam name="TResult">The transport's result type: an MVC action result or a Minimal API result.</typeparam>
 /// <param name="results">Creates the results of the transport.</param>
 /// <param name="tenantAccessor">Names the tenant the request is served at.</param>
-internal sealed class RemoveClientResponseFormatter<TResult>(IResultFactory<TResult> results, ITenantAccessor tenantAccessor)
+internal sealed class RemoveClientResponseFormatter<TResult>(ResultFactory<TResult> results, ITenantAccessor tenantAccessor)
     : IRemoveClientResponseFormatter<TResult>
     where TResult : class
 {

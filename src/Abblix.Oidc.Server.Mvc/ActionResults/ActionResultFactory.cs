@@ -16,12 +16,12 @@ namespace Abblix.Oidc.Server.Mvc.ActionResults;
 /// <summary>
 /// Creates MVC action results, whose objects are written by the output formatters and JSON options of the host's MVC.
 /// </summary>
-internal sealed class ActionResultFactory : IResultFactory<ActionResult>
+internal sealed class ActionResultFactory : ResultFactory<ActionResult>
 {
     public static readonly ActionResultFactory Instance = new();
 
     /// <inheritdoc />
-    public ActionResult Object<TBody>(TBody body, int statusCode = StatusCodes.Status200OK) => statusCode switch
+    public override ActionResult Object<TBody>(TBody body, int statusCode = StatusCodes.Status200OK) => statusCode switch
     {
         StatusCodes.Status200OK => new OkObjectResult(body),
         StatusCodes.Status400BadRequest => new BadRequestObjectResult(body),
@@ -30,14 +30,14 @@ internal sealed class ActionResultFactory : IResultFactory<ActionResult>
     };
 
     /// <inheritdoc />
-    public ActionResult Json<TBody>(TBody body, int? statusCode = null) => new JsonResult(body) { StatusCode = statusCode };
+    public override ActionResult Json<TBody>(TBody body, int? statusCode = null) => new JsonResult(body) { StatusCode = statusCode };
 
     /// <inheritdoc />
-    public ActionResult Content(string content, string contentType)
+    public override ActionResult Content(string content, string contentType)
         => new ContentResult { Content = content, ContentType = contentType };
 
     /// <inheritdoc />
-    public ActionResult Empty(int statusCode) => statusCode switch
+    public override ActionResult Empty(int statusCode) => statusCode switch
     {
         StatusCodes.Status200OK => new OkResult(),
         StatusCodes.Status204NoContent => new NoContentResult(),
@@ -45,20 +45,20 @@ internal sealed class ActionResultFactory : IResultFactory<ActionResult>
     };
 
     /// <inheritdoc />
-    public ActionResult Redirect(string location) => new RedirectResult(location);
+    public override ActionResult Redirect(string location) => new RedirectResult(location);
 
     /// <inheritdoc />
-    public ActionResult SeeOther(string location) => new SeeOtherResult(location);
+    public override ActionResult SeeOther(string location) => new SeeOtherResult(location);
 
     /// <inheritdoc />
-    public ActionResult FormPost(IParametersProvider parametersProvider, object payload, Uri action)
+    public override ActionResult FormPost(IParametersProvider parametersProvider, object payload, Uri action)
         => new OkObjectResult(payload) { Formatters = { new AutoPostFormatter(parametersProvider, action) } };
 
     /// <inheritdoc />
-    public ActionResult Execute(Func<HttpContext, Task> write) => new DelegateResult(write);
+    public override ActionResult Execute(Func<HttpContext, Task> write) => new DelegateResult(write);
 
     /// <inheritdoc />
-    public ActionResult Decorate(ActionResult inner, Action<HttpResponse> decorate)
+    public override ActionResult Decorate(ActionResult inner, Action<HttpResponse> decorate)
         => new ActionResultDecorator(inner, decorate);
 
     private sealed class DelegateResult(Func<HttpContext, Task> write) : ActionResult

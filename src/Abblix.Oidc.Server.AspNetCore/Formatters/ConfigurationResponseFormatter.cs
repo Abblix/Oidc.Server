@@ -25,7 +25,7 @@ namespace Abblix.Oidc.Server.AspNetCore.Formatters;
 /// <param name="signedMetadataProvider">Signs the document when signed metadata is enabled.</param>
 /// <param name="tenantAccessor">The tenant the document describes.</param>
 internal sealed class ConfigurationResponseFormatter<TResult>(
-    IResultFactory<TResult> results,
+    ResultFactory<TResult> results,
     IOptionsSnapshot<OidcOptions> options,
     Func<OidcEndpoints, Uri?> resolveEndpoint,
     ISignedMetadataProvider signedMetadataProvider,

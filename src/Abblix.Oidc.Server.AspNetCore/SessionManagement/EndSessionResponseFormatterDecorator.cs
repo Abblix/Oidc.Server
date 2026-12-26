@@ -26,7 +26,7 @@ namespace Abblix.Oidc.Server.AspNetCore.SessionManagement;
 /// <param name="sessionManagementService">The service responsible for session management.</param>
 /// <param name="tenantAccessor">Names the tenant whose session cookie is cleared.</param>
 internal sealed class EndSessionResponseFormatterDecorator<TResult>(
-    IResultFactory<TResult> results,
+    ResultFactory<TResult> results,
     IEndSessionResponseFormatter<TResult> inner,
     ISessionManagementService sessionManagementService,
     ITenantAccessor tenantAccessor)

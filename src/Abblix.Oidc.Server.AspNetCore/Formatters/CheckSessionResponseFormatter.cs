@@ -18,7 +18,7 @@ namespace Abblix.Oidc.Server.AspNetCore.Formatters;
 /// </summary>
 /// <typeparam name="TResult">The transport's result type: an MVC action result or a Minimal API result.</typeparam>
 /// <param name="results">Creates the results of the transport.</param>
-internal sealed class CheckSessionResponseFormatter<TResult>(IResultFactory<TResult> results)
+internal sealed class CheckSessionResponseFormatter<TResult>(ResultFactory<TResult> results)
     : ICheckSessionResponseFormatter<TResult>
     where TResult : class
 {

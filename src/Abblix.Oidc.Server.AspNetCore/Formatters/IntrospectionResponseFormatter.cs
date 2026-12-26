@@ -31,7 +31,7 @@ namespace Abblix.Oidc.Server.AspNetCore.Formatters;
 /// <param name="httpContextAccessor">Provides the current request so the formatter can honor the <c>Accept</c>
 /// header negotiation defined by RFC 9701 section 4.</param>
 internal sealed class IntrospectionResponseFormatter<TResult>(
-    IResultFactory<TResult> results,
+    ResultFactory<TResult> results,
     ITenantAccessor tenantAccessor,
     IIntrospectionResponseJwtBuilder jwtBuilder,
     IHttpContextAccessor httpContextAccessor)

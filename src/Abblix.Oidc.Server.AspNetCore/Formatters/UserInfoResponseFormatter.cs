@@ -30,7 +30,7 @@ namespace Abblix.Oidc.Server.AspNetCore.Formatters;
 /// <param name="tenantAccessor">Names the tenant the request is served at.</param>
 /// <param name="interactionIds">Decides the <c>x-fapi-interaction-id</c> the response carries.</param>
 internal sealed class UserInfoResponseFormatter<TResult>(
-    IResultFactory<TResult> results,
+    ResultFactory<TResult> results,
     TimeProvider clock,
     IClientJwtFormatter clientJwtFormatter,
     ITenantAccessor tenantAccessor,

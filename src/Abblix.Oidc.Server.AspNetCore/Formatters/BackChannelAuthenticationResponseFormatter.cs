@@ -24,7 +24,7 @@ namespace Abblix.Oidc.Server.AspNetCore.Formatters;
 /// <param name="results">Creates the results of the transport.</param>
 /// <param name="tenantAccessor">Names the tenant the request is served at.</param>
 internal sealed class BackChannelAuthenticationResponseFormatter<TResult>(
-    IResultFactory<TResult> results,
+    ResultFactory<TResult> results,
     ITenantAccessor tenantAccessor)
     : IBackChannelAuthenticationResponseFormatter<TResult>
     where TResult : class

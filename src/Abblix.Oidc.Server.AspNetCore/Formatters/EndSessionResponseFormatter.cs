@@ -28,7 +28,7 @@ namespace Abblix.Oidc.Server.AspNetCore.Formatters;
 /// <param name="tenantAccessor">Supplies the tenant whose confirmation page asks the end user.</param>
 /// <param name="resolvePage">Resolves a relative confirmation page to an absolute address.</param>
 internal sealed class EndSessionResponseFormatter<TResult>(
-    IResultFactory<TResult> results,
+    ResultFactory<TResult> results,
     IFrontChannelLogoutService frontChannelLogoutService,
     ITenantAccessor tenantAccessor,
     Func<Uri, Uri> resolvePage)

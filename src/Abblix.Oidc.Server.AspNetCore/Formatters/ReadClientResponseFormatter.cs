@@ -22,7 +22,7 @@ namespace Abblix.Oidc.Server.AspNetCore.Formatters;
 /// <param name="clientUriBuilder">Builds the URL of the client's configuration endpoint.</param>
 /// <param name="tenantAccessor">Names the tenant the request is served at, whose issuer is the realm of a bare challenge.</param>
 internal sealed class ReadClientResponseFormatter<TResult>(
-    IResultFactory<TResult> results,
+    ResultFactory<TResult> results,
     RegistrationClientUriBuilder clientUriBuilder,
     ITenantAccessor tenantAccessor)
     : IReadClientResponseFormatter<TResult>
