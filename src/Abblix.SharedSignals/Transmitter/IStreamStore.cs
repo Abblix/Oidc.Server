@@ -56,11 +56,16 @@ public interface IStreamStore
     Task<IReadOnlyList<StreamState>> ListAllAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Replaces a stream's state with a new snapshot, keyed by its receiver and identifier.
+    /// Replaces a stream's state with a new snapshot, keyed by its receiver and identifier, if the stored state still has
+    /// the version the new one carries.
     /// </summary>
-    /// <param name="stream">The new state.</param>
+    /// <remarks>
+    /// Comparing the version and writing are one indivisible step, and the state written gets a version of its own, or
+    /// one of two concurrent changes is lost.
+    /// </remarks>
+    /// <param name="stream">The new state, with the <see cref="StreamState.Version"/> it was read with.</param>
     /// <param name="cancellationToken">Cancels I/O a durable implementation performs.</param>
-    /// <returns>True when replaced; false when no such stream exists to replace.</returns>
+    /// <returns>True when replaced; false when no such stream exists or it has changed since it was read.</returns>
     Task<bool> UpdateAsync(StreamState stream, CancellationToken cancellationToken = default);
 
     /// <summary>

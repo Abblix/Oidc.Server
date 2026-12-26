@@ -135,6 +135,24 @@ public sealed class JwtBearerAssertionRetryTests
         Assert.Equal(ErrorCodes.InvalidGrant, await ErrorResponseReader.ErrorCodeOf(replayed));
     }
 
+    // An issuer whose tokens never expire writes the last day or the last second there is.
+    [Theory]
+    [InlineData(253402128000L)]
+    [InlineData(253402214400L)]
+    [InlineData(253402300799L)]
+    public async Task AnAssertionThatNeverExpires_IsGrantedOnce(long expiration)
+    {
+        await using var app = await StartAsync();
+        var assertion = await IssueAssertionAsync(app, DateTimeOffset.FromUnixTimeSeconds(expiration));
+
+        using var granted = await PostGrantAsync(app, AnyResourceClient, assertion, Scopes.OpenId);
+        Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
+
+        using var replayed = await PostGrantAsync(app, AnyResourceClient, assertion, Scopes.OpenId);
+        Assert.Equal(HttpStatusCode.BadRequest, replayed.StatusCode);
+        Assert.Equal(ErrorCodes.InvalidGrant, await ErrorResponseReader.ErrorCodeOf(replayed));
+    }
+
     [Fact]
     public async Task AnAssertionPresentedByConcurrentRequests_IsGrantedOnce()
     {
@@ -237,7 +255,7 @@ public sealed class JwtBearerAssertionRetryTests
         return client;
     }
 
-    private static async Task<string> IssueAssertionAsync(WebApplication app)
+    private static async Task<string> IssueAssertionAsync(WebApplication app, DateTimeOffset? expiresAt = null)
     {
         var now = TimeProvider.System.GetUtcNow();
         return await app.Services.GetRequiredService<IJsonWebTokenCreator>().IssueAsync(
@@ -251,7 +269,7 @@ public sealed class JwtBearerAssertionRetryTests
                     Audiences = [Host + Acme],
                     JwtId = Guid.NewGuid().ToString("N"),
                     IssuedAt = now,
-                    ExpiresAt = now.AddMinutes(5),
+                    ExpiresAt = expiresAt ?? now.AddMinutes(5),
                 },
             },
             AssertionKey);

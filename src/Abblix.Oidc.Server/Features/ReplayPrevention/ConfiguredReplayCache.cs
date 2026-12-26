@@ -48,6 +48,9 @@ internal sealed partial class ConfiguredReplayCache(
     /// </summary>
     internal static readonly TimeSpan DefaultExpiration = TimeSpan.FromHours(1);
 
+    // The store adds the time left to a clock it reads later, so a day is kept before the last instant a date can hold.
+    private static readonly DateTimeOffset LatestDeadline = DateTimeOffset.MaxValue - TimeSpan.FromDays(1);
+
     /// <inheritdoc />
     public async Task<bool> TryReserveAsync(
         string identifier,
@@ -62,7 +65,7 @@ internal sealed partial class ConfiguredReplayCache(
             ? unprofiled.DefaultClockSkew.Past
             : configured;
 
-        var skewed = expiresAt + widest;
+        var skewed = expiresAt < LatestDeadline - widest ? expiresAt + widest : LatestDeadline;
 
         if (!await inner.TryReserveAsync(identifier, skewed, cancellationToken))
         {
