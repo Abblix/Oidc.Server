@@ -81,7 +81,6 @@ public class AuthorizationResponseFormatter(
                 return await RedirectAsync(
                     tenantAccessor.CurrentTenant().LoginUri.NotNull(nameof(TenantDefinition.LoginUri)), response.Model);
 
-            // prompt=create (Initiating User Registration 1.0): the registration UI if configured, else the login UI.
             case RegistrationRequired:
                 return await RedirectAsync(
                     tenantAccessor.CurrentTenant().RegistrationUri
