@@ -38,8 +38,8 @@ namespace Abblix.Oidc.Server.Endpoints.Token;
 /// <param name="grantIdGenerator">Starts a refresh token family for a grant that has none yet.</param>
 /// <param name="userInfoProvider">The host's word on whether the end user may still be issued tokens; nobody is asked
 /// when omitted.</param>
-/// <param name="issuerProvider">Names the issuers whose JWT Bearer assertions vouch for their own subjects, about whom
-/// the host is not asked.</param>
+/// <param name="assertedSessions">Names the sessions JWT Bearer assertions opened, about whose subjects the host is not
+/// asked.</param>
 public class TokenRequestProcessor(
 	IAccessTokenService accessTokenService,
 	IRefreshTokenService refreshTokenService,
@@ -47,9 +47,9 @@ public class TokenRequestProcessor(
 	ITokenAuthorizationContextEvaluator tokenContextEvaluator,
 	IGrantIdGenerator grantIdGenerator,
 	IUserInfoProvider? userInfoProvider = null,
-	IJwtBearerIssuerProvider? issuerProvider = null) : ITokenRequestProcessor
+	IAssertedSessionRegistry? assertedSessions = null) : ITokenRequestProcessor
 {
-	private readonly KnownUserCheck _knownUserCheck = new(userInfoProvider, issuerProvider);
+	private readonly KnownUserCheck _knownUserCheck = new(userInfoProvider, assertedSessions);
 
 	/// <summary>
 	/// Asynchronously processes a valid token request, determining the necessary tokens to generate based on
@@ -359,8 +359,9 @@ public class TokenRequestProcessor(
 
 		// An ID token is issued only for a user the host has just answered for, so nobody is asked twice.
 		var grantType = request.Model.GrantType;
+		var grant = request.AuthorizedGrant;
 		if (response.IdToken is null &&
-		    await _knownUserCheck.IsRefusedAsync(tenant, request.AuthorizedGrant.AuthSession, grantType))
+		    await _knownUserCheck.IsRefusedAsync(tenant, grant.AuthSession, grantType, grant.NamesHostUser))
 		{
 			return new OidcError(
 				UnusableGrantError(grantType), "Tokens are no longer issued for the end user of this grant.");

@@ -58,6 +58,13 @@ public record AuthorizedGrant(AuthSession AuthSession, AuthorizationContext Cont
     internal ISingleUseRedemption? Redemption { get; init; }
 
     /// <summary>
+    /// Whether a JWT Bearer grant was created for a user of the host rather than for the subject its assertion names, so
+    /// the host is asked about that user.
+    /// </summary>
+    [NotStored("Set only by a JWT Bearer grant, which is never stored")]
+    internal bool NamesHostUser { get; init; }
+
+    /// <summary>
     /// When the end user authorized this grant: when the authorization code was issued, or when the device
     /// authorization was approved. <c>null</c> for a grant built elsewhere, such as one a host writes for a CIBA
     /// request, which is then taken to be authorized when its session was authenticated.

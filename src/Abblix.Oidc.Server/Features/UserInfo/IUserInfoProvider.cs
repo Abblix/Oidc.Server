@@ -62,8 +62,9 @@ public interface IUserInfoProvider
     /// null is for the user itself: unknown to the host, or one tokens may no longer be issued for, such as a
     /// deleted or a suspended one. It refuses the user everywhere: the user-information endpoint reports the
     /// caller's token invalid, the token endpoint redeems no code and renews or exchanges no token, and the
-    /// authorization endpoint returns no token in its response. The refusal spends nothing, so a user answered for
-    /// again goes on with the same grant. A token already issued stays valid until it expires, unless
+    /// authorization endpoint returns no token in its response. A code or a refresh token refused this way is not
+    /// spent, so a user answered for again goes on with it, while a backchannel request refused when it is completed
+    /// in push mode has to be started again. A token already issued stays valid until it expires, unless
     /// <see cref="ITokenRevoker"/> cuts it off.
     /// The provider is not asked about the client's own tokens, issued by the client credentials grant, nor about the
     /// subject of a JWT Bearer assertion, whom its trusted issuer vouches for, unless an ID token is issued for them.

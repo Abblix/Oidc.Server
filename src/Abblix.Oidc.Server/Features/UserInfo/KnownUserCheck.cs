@@ -20,10 +20,10 @@ namespace Abblix.Oidc.Server.Features.UserInfo;
 /// </summary>
 /// <param name="userInfoProvider">The host's provider. With none, or with the library's stand-in for one, nobody can
 /// be asked and nobody is refused.</param>
-/// <param name="issuerProvider">Tells which identity providers are trusted for JWT Bearer assertions.</param>
+/// <param name="assertedSessions">Tells which sessions JWT Bearer assertions opened.</param>
 internal sealed class KnownUserCheck(
     IUserInfoProvider? userInfoProvider,
-    IJwtBearerIssuerProvider? issuerProvider = null)
+    IAssertedSessionRegistry? assertedSessions = null)
 {
     private static readonly string[] SubjectOnly = [IanaClaimTypes.Sub];
 
@@ -34,11 +34,14 @@ internal sealed class KnownUserCheck(
     /// <param name="authSession">The session the tokens are issued from.</param>
     /// <param name="grantType">The grant type redeemed at the token endpoint, or null at the authorization endpoint.
     /// </param>
-    public async Task<bool> IsRefusedAsync(TenantDefinition tenant, AuthSession authSession, string? grantType)
+    /// <param name="namesHostUser">Whether the host put a user of its own in place of a JWT Bearer assertion's subject.
+    /// </param>
+    public async Task<bool> IsRefusedAsync(
+        TenantDefinition tenant, AuthSession authSession, string? grantType, bool namesHostUser = false)
     {
         if (userInfoProvider is null or NoUserInfoProvider ||
             ClientCredentialsSession.IsClientItself(authSession.IdentityProvider) ||
-            await IsVouchedForByAssertionIssuerAsync(tenant, authSession, grantType))
+            await IsVouchedForByAssertionIssuerAsync(tenant, authSession, grantType, namesHostUser))
         {
             return false;
         }
@@ -50,22 +53,13 @@ internal sealed class KnownUserCheck(
     /// Whether the subject comes from a JWT Bearer assertion (RFC 7523), directly or through a token issued for one:
     /// its trusted issuer vouches for it, and the host may never have heard of it.
     /// </summary>
-    /// <remarks>
-    /// The grant names the assertion's issuer as the session's identity provider, and a refresh or an exchange carries
-    /// that on. A session the host opened itself under the name of the same trusted issuer reads alike there.
-    /// </remarks>
     private async Task<bool> IsVouchedForByAssertionIssuerAsync(
-        TenantDefinition tenant, AuthSession authSession, string? grantType)
+        TenantDefinition tenant, AuthSession authSession, string? grantType, bool namesHostUser)
         => grantType switch
         {
-            GrantTypes.JwtBearer => true,
-
-            // Only an absolute URI can name a trusted issuer, and the provider logs any other name as a fault
+            GrantTypes.JwtBearer => !namesHostUser,
             GrantTypes.RefreshToken or GrantTypes.TokenExchange =>
-                issuerProvider is not null &&
-                Uri.IsWellFormedUriString(authSession.IdentityProvider, UriKind.Absolute) &&
-                await issuerProvider.GetTrustedIssuerAsync(tenant, authSession.IdentityProvider) is not null,
-
+                assertedSessions is not null && await assertedSessions.IsAssertedAsync(tenant, authSession),
             _ => false,
         };
 }

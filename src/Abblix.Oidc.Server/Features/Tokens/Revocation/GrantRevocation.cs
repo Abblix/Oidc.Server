@@ -76,6 +76,10 @@ public sealed class GrantRevocation(ITokenRegistry tokenRegistry)
     private static DateTimeOffset? LastValidMoment(JsonWebTokenPayload refreshToken, ClientInfo? client)
         => refreshToken.IssuedAt is { } issuedAt && client is not null ? LastValidMoment(client, issuedAt) : null;
 
-    private static DateTimeOffset LastValidMoment(ClientInfo client, DateTimeOffset issuedAt)
+    /// <summary>
+    /// The last moment any token of a grant first issued to <paramref name="client"/> at <paramref name="issuedAt"/>
+    /// could still be valid.
+    /// </summary>
+    internal static DateTimeOffset LastValidMoment(ClientInfo client, DateTimeOffset issuedAt)
         => issuedAt + client.RefreshToken.AbsoluteExpiresIn + client.AccessTokenExpiresIn;
 }

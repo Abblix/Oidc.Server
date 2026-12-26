@@ -13,10 +13,13 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Web;
 using Abblix.Jwt;
+using Abblix.Oidc.Server.Common;
 using Abblix.Oidc.Server.Common.Configuration;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Endpoints;
+using Abblix.Oidc.Server.Endpoints.Token.Grants;
+using Abblix.Oidc.Server.Endpoints.Token.Interfaces;
 using Abblix.Oidc.Server.Features;
 using Abblix.Oidc.Server.Features.ClientInformation;
 using Abblix.Oidc.Server.Features.Consents;
@@ -28,6 +31,7 @@ using Abblix.Oidc.Server.Features.UserAuthentication;
 using Abblix.Oidc.Server.Features.UserInfo;
 using Abblix.Oidc.Server.MinimalApi;
 using Abblix.Oidc.Server.Model;
+using Abblix.Utils;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -148,12 +152,7 @@ public sealed class TokensForAKnownUserTests
         var users = new HostUsers { Known = false };
         await using var app = await StartAsync(users);
 
-        using var granted = await PostAsync(app, new()
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.JwtBearer,
-            [TokenRequest.Parameters.Assertion] = await IssueAssertionAsync(app),
-            [TokenRequest.Parameters.Scope] = ApiAndOffline,
-        });
+        using var granted = await AssertAsync(app, await IssueAssertionAsync(app));
         Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
         var tokens = await ReadAsync(granted);
 
@@ -163,6 +162,62 @@ public sealed class TokensForAKnownUserTests
         using var refreshed = await RefreshAsync(app, tokens[TokenResponse.Parameters.RefreshToken]!.GetValue<string>());
         Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
         Assert.Empty(users.AskedAbout);
+    }
+
+    // The host's own user may sign in through the provider whose assertions the host also trusts, and stays the host's.
+    [Fact]
+    public async Task AUserSignedInThroughATrustedIssuer_IsStillTheHostsToAnswerFor()
+    {
+        var users = new HostUsers();
+        await using var app = await StartAsync(users, signedInThrough: AssertionIssuer);
+        var tokens = await ReadAsync(await RedeemAsync(app, await CodeAsync(app, ApiAndOffline)));
+
+        users.Known = false;
+
+        await AssertRefusedAsync(
+            await RefreshAsync(app, tokens[TokenResponse.Parameters.RefreshToken]!.GetValue<string>()),
+            ErrorCodes.InvalidGrant);
+        await AssertRefusedAsync(
+            await ExchangeAsync(app, tokens[TokenResponse.Parameters.AccessToken]!.GetValue<string>()),
+            ErrorCodes.InvalidRequest);
+    }
+
+    // A host that puts its own user in place of the assertion's subject answers for that user at every step.
+    [Fact]
+    public async Task AnAssertionOpeningASessionOfTheHostsUser_IsAnsweredOnlyWhileTheHostKnowsTheUser()
+    {
+        var users = new HostUsers();
+        await using var app = await StartAsync(users, grantFactory: new HostUserGrantFactory("alice"));
+
+        users.Known = false;
+        await AssertRefusedAsync(await AssertAsync(app, await IssueAssertionAsync(app)), ErrorCodes.InvalidGrant);
+
+        users.Known = true;
+        var refreshToken = await RefreshTokenOf(await AssertAsync(app, await IssueAssertionAsync(app)));
+
+        users.Known = false;
+        await AssertRefusedAsync(await RefreshAsync(app, refreshToken), ErrorCodes.InvalidGrant);
+        Assert.All(users.AskedAbout, subject => Assert.Equal("alice", subject));
+    }
+
+    // RFC 7523 section 3 lets the server refuse a repeated jti, and that is not left to the host's factory.
+    [Fact]
+    public async Task AnAssertionTheHostsFactoryAccepted_IsStillAcceptedOnce()
+    {
+        await using var app = await StartAsync(new HostUsers(), grantFactory: new HostUserGrantFactory("alice"));
+        var assertion = await IssueAssertionAsync(app);
+
+        using var first = await AssertAsync(app, assertion);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        await AssertRefusedAsync(await AssertAsync(app, assertion), ErrorCodes.InvalidGrant);
+    }
+
+    [Fact]
+    public async Task AnAssertionTheHostsFactoryRefuses_IsAnsweredWithItsError()
+    {
+        await using var app = await StartAsync(new HostUsers(), grantFactory: new HostUserGrantFactory(user: null));
+
+        await AssertRefusedAsync(await AssertAsync(app, await IssueAssertionAsync(app)), ErrorCodes.InvalidGrant);
     }
 
     // A host keeping its users to itself registers no provider and is still served.
@@ -177,7 +232,8 @@ public sealed class TokensForAKnownUserTests
         Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
     }
 
-    private static async Task<WebApplication> StartAsync(HostUsers? users)
+    private static async Task<WebApplication> StartAsync(
+        HostUsers? users, string signedInThrough = "local", IJwtBearerGrantFactory? grantFactory = null)
     {
         await TestLicense.Loaded;
 
@@ -193,6 +249,8 @@ public sealed class TokensForAKnownUserTests
         builder.Services.AddSingleton<IJwtBearerIssuerProvider, InlineKeyIssuerProvider>();
         if (users is not null)
             builder.Services.AddSingleton<IUserInfoProvider>(users);
+        if (grantFactory is not null)
+            builder.Services.AddSingleton(grantFactory);
 
         builder.Services.AddOidcServices(options =>
         {
@@ -211,7 +269,8 @@ public sealed class TokensForAKnownUserTests
                 Clients = [Client()],
             });
         });
-        builder.Services.Replace(ServiceDescriptor.Singleton<IAuthSessionService, SignedInUser>());
+        builder.Services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(
+            provider => new SignedInUser(provider.GetRequiredService<TimeProvider>(), signedInThrough)));
 
         var app = builder.Build();
         app.UseCors();
@@ -273,6 +332,13 @@ public sealed class TokensForAKnownUserTests
     {
         [TokenRequest.Parameters.GrantType] = GrantTypes.RefreshToken,
         [TokenRequest.Parameters.RefreshToken] = refreshToken,
+    });
+
+    private static Task<HttpResponseMessage> AssertAsync(WebApplication app, string assertion) => PostAsync(app, new()
+    {
+        [TokenRequest.Parameters.GrantType] = GrantTypes.JwtBearer,
+        [TokenRequest.Parameters.Assertion] = assertion,
+        [TokenRequest.Parameters.Scope] = ApiAndOffline,
     });
 
     private static Task<HttpResponseMessage> ExchangeAsync(WebApplication app, string accessToken) => PostAsync(app, new()
@@ -360,6 +426,22 @@ public sealed class TokensForAKnownUserTests
             _askedAbout.Enqueue(authSession.Subject);
             return Task.FromResult(Known ? new JsonObject() : null);
         }
+    }
+
+    // Opens a session of the host's own user for any assertion, or refuses it when there is none.
+    private sealed class HostUserGrantFactory(string? user) : IJwtBearerGrantFactory
+    {
+        public Task<Result<AuthorizedGrant, OidcError>> CreateAsync(
+            TenantDefinition tenant,
+            JwtBearerValidationContext assertion,
+            TokenRequest request,
+            ClientInfo clientInfo,
+            CancellationToken cancellationToken)
+            => Task.FromResult<Result<AuthorizedGrant, OidcError>>(user is null
+                ? new OidcError(ErrorCodes.InvalidGrant, "The host has no user for this subject")
+                : new AuthorizedGrant(
+                    new AuthSession(user, Guid.NewGuid().ToString("N"), TimeProvider.System.GetUtcNow(), assertion.Issuer),
+                    new AuthorizationContext(clientInfo.ClientId, request.Scope, null, request.Resources)));
     }
 
     // Holds the assertion key in memory in place of the issuer's JWKS URI.

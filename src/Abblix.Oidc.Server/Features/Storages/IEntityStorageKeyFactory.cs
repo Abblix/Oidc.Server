@@ -254,4 +254,14 @@ public interface IEntityStorageKeyFactory
     /// <param name="bucket">The rotation bucket the secret signs nonces for.</param>
     /// <returns>A formatted storage key for that bucket's secret.</returns>
     string NonceSecretKey(TenantDefinition tenant, long bucket);
+
+    /// <summary>
+    /// Generates a storage key for the record of a session a JWT Bearer assertion opened. A factory that names its keys
+    /// its own way overrides this default.
+    /// </summary>
+    /// <param name="tenant">The tenant whose space the key is in.</param>
+    /// <param name="sessionId">The session the assertion opened.</param>
+    /// <returns>A formatted storage key for that session's record.</returns>
+    string AssertedSessionKey(TenantDefinition tenant, string sessionId)
+        => TenantKey.Of(tenant, $"Abblix.Oidc.Server:AssertedSession:{sessionId}");
 }
