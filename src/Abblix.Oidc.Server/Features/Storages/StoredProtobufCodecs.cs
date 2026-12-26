@@ -28,6 +28,7 @@ internal static class StoredProtobufCodecs
         ProtobufCodecs.Stored(Proto.LogoutConfirmation.Parser),
         ProtobufCodecs.Stored(Proto.NonceSecret.Parser),
         ProtobufCodecs.Stored(Proto.ConsumedRequestUri.Parser),
+        ProtobufCodecs.Stored(Proto.AssertedSession.Parser),
         ProtobufCodecs.Text(),
     ];
 }

@@ -53,11 +53,26 @@ public static class AuthorizationGrantServiceCollectionExtensions
     public static IServiceCollection AddJwtBearerGrant(this IServiceCollection services)
     {
         services.TryAddSingleton<IJwtBearerIssuerProvider, JwtBearerIssuerProvider>();
+        services.TryAddSingleton<IAssertedSessionRegistry, AssertedSessionRegistry>();
 
         // The storage lives in Abblix.JWT so a Security Event Token receiver can share it without
         // reaching for the OpenID Connect server.
         services.AddReplayPrevention();
         services.TryAddSingleton<JwtBearerAssertionPolicy>();
+
+        services.TryAddSingleton<IJwtBearerGrantFactory, JwtBearerGrantFactory>();
+
+        // Registered by its type, as a host may have done already, the handler would be built by the constructor that
+        // knows nothing of IJwtBearerGrantFactory, so that registration gives way to this one
+        var registeredByType = services.FirstOrDefault(descriptor =>
+            descriptor.ServiceType == typeof(JwtBearerGrantHandler) &&
+            !descriptor.IsKeyedService &&
+            descriptor.ImplementationType == typeof(JwtBearerGrantHandler));
+        if (registeredByType is not null)
+            services.Remove(registeredByType);
+
+        services.TryAddSingleton(provider => ActivatorUtilities.CreateInstance<JwtBearerGrantHandler>(
+            provider, ActivatorUtilities.CreateInstance<GuardedJwtBearerGrantFactory>(provider)));
 
         return services.AddAuthorizationGrant<JwtBearerGrantHandler>();
     }

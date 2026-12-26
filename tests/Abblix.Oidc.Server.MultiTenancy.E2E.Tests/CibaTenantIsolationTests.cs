@@ -211,6 +211,23 @@ public sealed class CibaTenantIsolationTests : IAsyncLifetime
         Assert.Equal([acme.Id], _userInfo.AskedAt);
     }
 
+    // A push client never redeems anything, so the completion is where a user no longer answered for is refused.
+    [Fact]
+    public async Task ARequestPushedForAUserTheHostNoLongerKnows_DeliversAnErrorAndNoToken()
+    {
+        var acme = await TenantAsync("acme");
+        var authenticationRequestId = await InitiateAtAsync(Acme);
+
+        _userInfo.Known = false;
+        await CompleteAsync(authenticationRequestId, acme, completeAt: acme, servedIn: acme);
+
+        var delivery = Assert.Single(_deliveries.Received);
+        Assert.Equal(
+            ErrorCodes.TransactionFailed,
+            delivery.Payload[BackChannelPushErrorNotificationRequest.Parameters.Error]?.GetValue<string>());
+        Assert.Null(delivery.Payload[BackChannelPushNotificationRequest.Parameters.AccessToken]);
+    }
+
     private sealed class ReachableUserDeviceHandler(TimeProvider clock) : IUserDeviceAuthenticationHandler
     {
         public Task<Result<AuthSession, OidcError>> InitiateAuthenticationAsync(
@@ -224,13 +241,15 @@ public sealed class CibaTenantIsolationTests : IAsyncLifetime
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> _askedAt = new();
 
+        public bool Known { get; set; } = true;
+
         public IEnumerable<string> AskedAt => _askedAt;
 
         public Task<JsonObject?> GetUserInfoAsync(
             TenantDefinition tenant, AuthSession authSession, IEnumerable<string> requestedClaims)
         {
             _askedAt.Enqueue(tenant.Id);
-            return Task.FromResult<JsonObject?>(new JsonObject { [IanaClaimTypes.Sub] = authSession.Subject });
+            return Task.FromResult(Known ? new JsonObject { [IanaClaimTypes.Sub] = authSession.Subject } : null);
         }
     }
 

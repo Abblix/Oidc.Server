@@ -8,6 +8,7 @@
 
 using System.Text.Json.Nodes;
 using Abblix.Oidc.Server.Features.MultiTenancy;
+using Abblix.Oidc.Server.Features.Tokens.Revocation;
 using Abblix.Oidc.Server.Features.UserAuthentication;
 
 namespace Abblix.Oidc.Server.Features.UserInfo;
@@ -58,10 +59,15 @@ public interface IUserInfoProvider
     /// Implementers should ensure that the disclosure of user information complies with applicable privacy laws and
     /// the principles of data minimization. Sensitive or personal information must only be shared with explicit user
     /// consent and in a secure manner. A claim this provider does not hold is left out of the object it returns;
-    /// null is for the user itself being unknown, and it is costly: the user-information endpoint reports the
-    /// caller's token invalid, and everything that mints an ID token answers without a usable one - a
-    /// response body carries it as null, a redirect leaves the parameter out - while still carrying
-    /// whatever else that response holds and saying nothing about why.
+    /// null is for the user itself: unknown to the host, or one tokens may no longer be issued for, such as a
+    /// deleted or a suspended one. It refuses the user everywhere: the user-information endpoint reports the
+    /// caller's token invalid, the token endpoint redeems no code and renews or exchanges no token, and the
+    /// authorization endpoint returns no token in its response. A code or a refresh token refused this way is not
+    /// spent, so a user answered for again goes on with it, while a backchannel request refused when it is completed
+    /// in push mode has to be started again. A token already issued stays valid until it expires, unless
+    /// <see cref="ITokenRevoker"/> cuts it off.
+    /// The provider is not asked about the client's own tokens, issued by the client credentials grant, nor about the
+    /// subject of a JWT Bearer assertion, whom its trusted issuer vouches for, unless an ID token is issued for them.
     /// Answering null because one claim could not be released would refuse a request OpenID Connect Core 1.0
     /// section 5.5.1 says must be answered.
     /// Implementations should prioritize authentication session claims (such as authSession.Email) over database values

@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+option csharp_namespace = "Abblix.Oidc.Server.Features.Storages.Proto";
+
+import "google/protobuf/timestamp.proto";
+
+// A session opened by a JWT Bearer assertion, kept while a token issued from it can still be refreshed or exchanged,
+// so its subject is told from a user the host signed in itself.
+message AssertedSession {
+  // When the session was opened. Never read, and still what makes the record exist: a message with no field set is
+  // written as no bytes, which reads back as no record.
+  google.protobuf.Timestamp opened_at = 1;
+}

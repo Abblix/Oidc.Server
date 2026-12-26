@@ -183,6 +183,8 @@ public class ProtobufSerializerTests
             composite.Serialize(new NonceSecret { Value = ByteString.CopyFromUtf8("a-rotation-secret") }));
         composite.Deserialize<ConsumedRequestUri>(
             composite.Serialize(new ConsumedRequestUri { ConsumedAt = instant.ToTimestamp() }));
+        composite.Deserialize<AssertedSession>(
+            composite.Serialize(new AssertedSession { OpenedAt = instant.ToTimestamp() }));
 
         Assert.Empty(recorder.Entries);
     }
