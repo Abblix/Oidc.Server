@@ -5,8 +5,6 @@
 // Licensed under the Apache License, Version 2.0. You may obtain a copy at
 // http://www.apache.org/licenses/LICENSE-2.0
 
-using System.Diagnostics.CodeAnalysis;
-
 namespace Abblix.Jwt.Encryption;
 
 /// <summary>
@@ -23,12 +21,9 @@ namespace Abblix.Jwt.Encryption;
 /// the wrapped-CEK ciphertext, so the output interoperates with any conformant JOSE implementation.
 /// This is a stateless service that can be registered as a singleton in DI.
 /// </remarks>
-internal sealed class AesGcmKeyWrapEncryptor(string algorithm) : IKeyManagementAlgorithm<OctetJsonWebKey>
+internal sealed class AesGcmKeyWrapEncryptor(string algorithm) : SizedAesKeyEncryptor(algorithm, KeySizeOf(algorithm))
 {
-	/// <inheritdoc />
-	public string Algorithm => algorithm;
-
-	private readonly int _keySize = algorithm switch
+	private static int KeySizeOf(string algorithm) => algorithm switch
 	{
 		EncryptionAlgorithms.KeyManagement.Aes128Gcmkw => 16,
 
@@ -40,42 +35,15 @@ internal sealed class AesGcmKeyWrapEncryptor(string algorithm) : IKeyManagementA
 	};
 
 	/// <inheritdoc />
-	/// <remarks>RFC 7518 section 4.7: the key is of exactly the size the algorithm names. A key whose bytes a custodian
-	/// holds carries none here, and the custodian carries the algorithm out with them.</remarks>
-	public bool Accepts(OctetJsonWebKey key) => key.KeyValue is not { } keyValue || keyValue.Length == _keySize;
-
-	/// <inheritdoc />
 	/// <remarks>
 	/// Per RFC 7518 Section 4.7 the 96-bit IV and 128-bit authentication tag travel in the JOSE header
 	/// parameters 'iv' and 'tag' (base64url), and the returned JWE Encrypted Key holds only the
 	/// wrapped-CEK ciphertext, so a standard JOSE recipient can process the token.
 	/// </remarks>
-	public byte[] EncryptKey(JsonWebTokenHeader header, OctetJsonWebKey keyEncryptionKey, byte[] keyToEncrypt)
-	{
-		if (keyEncryptionKey.KeyValue == null)
-			throw new InvalidOperationException("Key Encryption Key (KEK) value is null");
-
-		if (keyEncryptionKey.KeyValue.Length != _keySize)
-		{
-			throw new InvalidOperationException(
-				$"Key Encryption Key (KEK) size must be {_keySize} bytes for {algorithm}. " +
-				$"Actual size: {keyEncryptionKey.KeyValue.Length} bytes.");
-		}
-
-		return AesGcmKeyWrap.Wrap(header, keyEncryptionKey.KeyValue, keyToEncrypt);
-	}
+	protected override byte[] Wrap(JsonWebTokenHeader header, byte[] keyEncryptionKey, byte[] keyToEncrypt)
+		=> AesGcmKeyWrap.Wrap(header, keyEncryptionKey, keyToEncrypt);
 
 	/// <inheritdoc />
-	public bool TryDecryptKey(
-		JsonWebTokenHeader header,
-		OctetJsonWebKey keyEncryptionKey,
-		byte[] encryptedKey,
-		[NotNullWhen(true)] out byte[]? decryptedKey)
-	{
-		decryptedKey = keyEncryptionKey.KeyValue is { } keyValue && keyValue.Length == _keySize
-			? AesGcmKeyWrap.TryUnwrap(header, keyValue, encryptedKey)
-			: null;
-
-		return decryptedKey != null;
-	}
+	protected override byte[]? TryUnwrap(JsonWebTokenHeader header, byte[] keyEncryptionKey, byte[] encryptedKey)
+		=> AesGcmKeyWrap.TryUnwrap(header, keyEncryptionKey, encryptedKey);
 }
