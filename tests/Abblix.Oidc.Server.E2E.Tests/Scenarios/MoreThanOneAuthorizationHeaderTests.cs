@@ -262,6 +262,9 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
         var discovery = await FetchDiscoveryAsync(client);
         var (endpoint, form) = RequestTo(endpointName, discovery, TestConstants.ClientSecretBasicClientId);
 
+        // This client has no redirect URI: named in a pushed request, it draws invalid_request on that ground alone.
+        form.Remove(ClientRequest.Parameters.ClientId);
+
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
             Content = new FormUrlEncodedContent(form),

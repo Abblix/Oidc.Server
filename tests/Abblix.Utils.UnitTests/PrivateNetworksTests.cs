@@ -6,11 +6,14 @@
 // http://www.apache.org/licenses/LICENSE-2.0
 
 using System.Net;
+using System.Diagnostics.CodeAnalysis;
 using Xunit;
 
 namespace Abblix.Utils.UnitTests;
 
 // Ranges are probed on both edges and just outside, so a range drawn one bit too wide or too narrow fails.
+[SuppressMessage("Minor Code Smell", "S1313:IP addresses should not be hardcoded",
+    Justification = "The addresses are the values the guard under test judges; none of them is reached.")]
 public class PrivateNetworksTests
 {
     public static readonly TheoryData<string> ReservedIPv4 =
