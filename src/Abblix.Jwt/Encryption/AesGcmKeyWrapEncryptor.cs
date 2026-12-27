@@ -21,7 +21,7 @@ namespace Abblix.Jwt.Encryption;
 /// the wrapped-CEK ciphertext, so the output interoperates with any conformant JOSE implementation.
 /// This is a stateless service that can be registered as a singleton in DI.
 /// </remarks>
-internal sealed class AesGcmKeyWrapEncryptor(string algorithm) : SizedAesKeyEncryptor(algorithm, KeySizeOf(algorithm))
+internal sealed class AesGcmKeyWrapEncryptor(string algorithm) : KeyWrapEncryptorBase(algorithm, KeySizeOf(algorithm))
 {
 	private static int KeySizeOf(string algorithm) => algorithm switch
 	{

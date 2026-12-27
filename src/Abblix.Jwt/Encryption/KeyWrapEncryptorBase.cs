@@ -10,12 +10,12 @@ using System.Diagnostics.CodeAnalysis;
 namespace Abblix.Jwt.Encryption;
 
 /// <summary>
-/// Wraps and unwraps Content Encryption Keys (CEK) under a shared AES key of exactly the size the algorithm names,
-/// leaving to each algorithm how the wrapping itself is done.
+/// The base of the AES Key Wrap and AES-GCM Key Wrap encryptors: checks that the Key Encryption Key is of exactly the
+/// size the algorithm names, and leaves the wrapping itself to the derived class.
 /// </summary>
 /// <param name="algorithm">The JWE key-management algorithm identifier.</param>
 /// <param name="keySize">The size of the Key Encryption Key the algorithm names, in bytes.</param>
-internal abstract class SizedAesKeyEncryptor(string algorithm, int keySize) : IKeyManagementAlgorithm<OctetJsonWebKey>
+internal abstract class KeyWrapEncryptorBase(string algorithm, int keySize) : IKeyManagementAlgorithm<OctetJsonWebKey>
 {
 	/// <inheritdoc />
 	public string Algorithm => algorithm;
