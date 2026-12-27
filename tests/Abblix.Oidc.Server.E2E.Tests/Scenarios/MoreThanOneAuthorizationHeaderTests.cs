@@ -260,18 +260,11 @@ public class MoreThanOneAuthorizationHeaderTests(TestFactory factory) : TestBase
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
-        var endpoint = (Uri?)typeof(DiscoveryDocument).GetProperty(endpointName)!.GetValue(discovery);
-        Assert.NotNull(endpoint);
+        var (endpoint, form) = RequestTo(endpointName, discovery, TestConstants.ClientSecretBasicClientId);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                [IntrospectionRequest.Parameters.Token] = "any",
-                [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
-                [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-                [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            }),
+            Content = new FormUrlEncodedContent(form),
         };
         AddAuthorizationLines(request, $"{TokenTypes.Basic} {BasicCredentials}", $"{TokenTypes.Basic} {BasicCredentials}");
 

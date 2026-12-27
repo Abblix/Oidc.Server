@@ -20,7 +20,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 
-using CibaParameters = Abblix.Oidc.Server.Model.BackChannelAuthenticationRequest.Parameters;
 using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.Parameters;
 
 namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
@@ -29,10 +28,10 @@ namespace Abblix.Oidc.Server.E2E.Tests.Scenarios;
 // value", at the endpoints authenticating a client besides the token and pushed authorization request endpoints.
 public class PrivateKeyJwtAudienceTests(TestFactory factory) : TestBase(factory)
 {
-    private const string Introspection = "introspection";
-    private const string Revocation = "revocation";
-    private const string BackChannelAuthentication = "backchannel_authentication";
-    private const string DeviceAuthorization = "device_authorization";
+    private const string Introspection = nameof(DiscoveryDocument.IntrospectionEndpoint);
+    private const string Revocation = nameof(DiscoveryDocument.RevocationEndpoint);
+    private const string BackChannelAuthentication = nameof(DiscoveryDocument.BackChannelAuthenticationEndpoint);
+    private const string DeviceAuthorization = nameof(DiscoveryDocument.DeviceAuthorizationEndpoint);
 
     // Each refusal is paired with the same request naming the issuer alone, which is served: the audience is the fault.
     [Theory]
@@ -55,7 +54,7 @@ public class PrivateKeyJwtAudienceTests(TestFactory factory) : TestBase(factory)
         var discovery = await FetchDiscoveryAsync(http);
         var clientKey = JsonWebKeyFactory.CreateRsa(PublicKeyUsages.Signature);
         var clientId = await RegisterAsync(http, discovery, clientKey);
-        var (endpoint, form) = RequestTo(endpointName, discovery);
+        var (endpoint, form) = RequestTo(endpointName, discovery, clientId);
         var issuer = discovery.Issuer.OriginalString;
 
         foreach (var audiences in new[]
@@ -78,24 +77,6 @@ public class PrivateKeyJwtAudienceTests(TestFactory factory) : TestBase(factory)
         var servedBody = await served.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.True(served.IsSuccessStatusCode, $"{(int)served.StatusCode}: {servedBody}");
     }
-
-    private static (Uri Endpoint, Dictionary<string, string> Form) RequestTo(
-        string endpointName, DiscoveryDocument discovery) => endpointName switch
-    {
-        Introspection => (discovery.IntrospectionEndpoint!,
-            new Dictionary<string, string> { [IntrospectionRequest.Parameters.Token] = "any-token" }),
-        Revocation => (discovery.RevocationEndpoint!,
-            new Dictionary<string, string> { [RevocationRequest.Parameters.Token] = "any-token" }),
-        BackChannelAuthentication => (discovery.BackChannelAuthenticationEndpoint!,
-            new Dictionary<string, string>
-            {
-                [CibaParameters.Scope] = Scopes.OpenId,
-                [CibaParameters.LoginHint] = ReachableUserDeviceHandler.Subject,
-            }),
-        DeviceAuthorization => (discovery.DeviceAuthorizationEndpoint!,
-            new Dictionary<string, string> { [DeviceAuthorizationRequest.Parameters.Scope] = Scopes.OpenId }),
-        _ => throw new ArgumentOutOfRangeException(nameof(endpointName), endpointName, null),
-    };
 
     // Registered as any new client is, so held to the issuer alone as its audience.
     private static async Task<string> RegisterAsync(HttpClient http, DiscoveryDocument discovery, RsaJsonWebKey clientKey)

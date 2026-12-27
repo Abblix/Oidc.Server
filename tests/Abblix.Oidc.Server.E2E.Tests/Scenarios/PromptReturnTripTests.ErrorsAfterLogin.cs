@@ -66,23 +66,7 @@ public partial class PromptReturnTripTests
         var (client, endUser, host) = StartErroneous(trustEveryClient: false);
         using var _ = host;
         endUser.HasSession = false;
-        var discovery = await FetchDiscoveryAsync(client);
-        var (clientId, clientSecret, requestObject) = await SignedRequestAsync(
-            client,
-            discovery,
-            prompt: null,
-            new Dictionary<string, string>
-            {
-                [AuthorizationRequest.Parameters.CodeChallengeMethod] = UnsupportedChallengeMethod,
-            });
-
-        using var response = await client.GetAsync(
-            await FirstLegAsync(client, discovery, clientId, clientSecret, requestObject, pushed: false),
-            TestContext.Current.CancellationToken);
-
-        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{(int)response.StatusCode}: {body}");
-        Assert.Null(response.Headers.Location);
+        var body = await ErrorAnsweredByTheServerAsync(client);
         Assert.Equal(ErrorCodes.InvalidRequest, JsonNode.Parse(body)![ErrorResponse.Parameters.Error]!.GetValue<string>());
     }
 
@@ -90,35 +74,12 @@ public partial class PromptReturnTripTests
     [Fact]
     public async Task AnErrorOfAClientWhoseRegistrationIsRemoved_IsAnsweredByTheServer()
     {
-        var endUser = new SignedInEndUser();
-        using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(endUser));
-            services.Replace(ServiceDescriptor.Singleton<IRedirectUriTrustPolicy, RedirectUriTrustPolicy>());
-            services.Decorate<IAuthorizationRequestValidator, RegistrationRemovingValidator>();
-        }));
-        var client = host.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false,
-            BaseAddress = TestServerAddress.BaseAddress,
-        });
-        var discovery = await FetchDiscoveryAsync(client);
-        var (clientId, clientSecret, requestObject) = await SignedRequestAsync(
-            client,
-            discovery,
-            prompt: null,
-            new Dictionary<string, string>
-            {
-                [AuthorizationRequest.Parameters.CodeChallengeMethod] = UnsupportedChallengeMethod,
-            });
+        var (client, _, host) = StartErroneous(
+            trustEveryClient: false,
+            services => services.Decorate<IAuthorizationRequestValidator, RegistrationRemovingValidator>());
+        using var _ = host;
 
-        using var response = await client.GetAsync(
-            await FirstLegAsync(client, discovery, clientId, clientSecret, requestObject, pushed: false),
-            TestContext.Current.CancellationToken);
-
-        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{(int)response.StatusCode}: {body}");
-        Assert.Null(response.Headers.Location);
+        await ErrorAnsweredByTheServerAsync(client);
     }
 
     // Stands in for the registrant deleting the client (RFC 7592 section 2.3) while the request is answered.
@@ -156,7 +117,31 @@ public partial class PromptReturnTripTests
         Assert.Equal(ErrorCodes.InvalidRequest, QueryValue(location, ResponseParameters.Error));
     }
 
-    private (HttpClient Client, SignedInEndUser EndUser, IDisposable Host) StartErroneous(bool trustEveryClient)
+    // Sends a request in error and returns the body of the answer, which is the server's own and not a redirect.
+    private static async Task<string> ErrorAnsweredByTheServerAsync(HttpClient client)
+    {
+        var discovery = await FetchDiscoveryAsync(client);
+        var (clientId, clientSecret, requestObject) = await SignedRequestAsync(
+            client,
+            discovery,
+            prompt: null,
+            new Dictionary<string, string>
+            {
+                [AuthorizationRequest.Parameters.CodeChallengeMethod] = UnsupportedChallengeMethod,
+            });
+
+        using var response = await client.GetAsync(
+            await FirstLegAsync(client, discovery, clientId, clientSecret, requestObject, pushed: false),
+            TestContext.Current.CancellationToken);
+
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{(int)response.StatusCode}: {body}");
+        Assert.Null(response.Headers.Location);
+        return body;
+    }
+
+    private (HttpClient Client, SignedInEndUser EndUser, IDisposable Host) StartErroneous(
+        bool trustEveryClient, Action<IServiceCollection>? configureServices = null)
     {
         var endUser = new SignedInEndUser();
         var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -164,6 +149,7 @@ public partial class PromptReturnTripTests
             services.Replace(ServiceDescriptor.Singleton<IAuthSessionService>(endUser));
             if (!trustEveryClient)
                 services.Replace(ServiceDescriptor.Singleton<IRedirectUriTrustPolicy, RedirectUriTrustPolicy>());
+            configureServices?.Invoke(services);
         }));
         var client = host.CreateClient(new WebApplicationFactoryClientOptions
         {

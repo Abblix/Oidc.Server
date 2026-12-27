@@ -903,28 +903,8 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
 
     // Pushed, it is refused by the pushed authorization endpoint itself (RFC 9126, section 2.3), issuing no request_uri.
     [Fact]
-    public async Task PromptNoneWithAnotherValue_InPushedRequestObject_IsRefusedWhenPushed()
-    {
-        var (client, _, host) = Start();
-        using var _ = host;
-        var discovery = await FetchDiscoveryAsync(client);
-        var (clientId, clientSecret, requestObject) =
-            await SignedRequestAsync(client, discovery, $"{Prompts.None} {Prompts.Login}");
-
-        var response = await FormPostHelpers.PostFormAsync(
-            client,
-            discovery.PushedAuthorizationRequestEndpoint!,
-            new Dictionary<string, string>
-            {
-                [AuthorizationRequest.Parameters.ClientId] = clientId,
-                [ClientRequest.Parameters.ClientSecret] = clientSecret,
-                [AuthorizationRequest.Parameters.Request] = requestObject,
-            });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
-        Assert.Equal(ErrorCodes.InvalidRequest, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
-    }
+    public Task PromptNoneWithAnotherValue_InPushedRequestObject_IsRefusedWhenPushed()
+        => AssertRefusedWhenPushedAsync($"{Prompts.None} {Prompts.Login}");
 
     [Fact]
     public async Task PromptLogin_RequestUriComeBackWith_IsRefusedOnceRequestMovedOn()
@@ -963,12 +943,15 @@ public partial class PromptReturnTripTests(TestFactory factory) : TestBase(facto
     }
 
     [Fact]
-    public async Task UnsupportedPromptValueInPushedRequestObject_IsRefusedWhenPushed()
+    public Task UnsupportedPromptValueInPushedRequestObject_IsRefusedWhenPushed()
+        => AssertRefusedWhenPushedAsync("unknown");
+
+    private async Task AssertRefusedWhenPushedAsync(string prompt)
     {
         var (client, _, host) = Start();
         using var _ = host;
         var discovery = await FetchDiscoveryAsync(client);
-        var (clientId, clientSecret, requestObject) = await SignedRequestAsync(client, discovery, "unknown");
+        var (clientId, clientSecret, requestObject) = await SignedRequestAsync(client, discovery, prompt);
 
         var response = await FormPostHelpers.PostFormAsync(
             client,

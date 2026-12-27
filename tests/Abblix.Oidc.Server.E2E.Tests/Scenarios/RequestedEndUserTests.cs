@@ -243,18 +243,9 @@ public class RequestedEndUserTests(TestFactory factory) : TestBase(factory)
     {
         var (verifier, challenge) = GeneratePkcePair();
 
-        return (new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
-            [AuthorizationRequest.Parameters.Prompt] = Prompts.None,
-            [AuthorizationRequest.Parameters.State] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.Nonce] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
-            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
-        }, verifier);
+        var request = CodeFlowParameters(TestConstants.ConfidentialClientId, challenge);
+        request[AuthorizationRequest.Parameters.Prompt] = Prompts.None;
+        return (request, verifier);
     }
 
     private static string IdTokenOf(JsonObject tokens) =>

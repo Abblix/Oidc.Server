@@ -52,15 +52,9 @@ public class LocalisedAndTimedAuthorizationTests(TestFactory factory) : TestBase
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
-        var uri = QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
-            [AuthorizationRequest.Parameters.State] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.MaxAge] = "not-a-number",
-        });
+        var parameters = CodeFlowParameters(TestConstants.ConfidentialClientId, GeneratePkcePair().Challenge);
+        parameters[AuthorizationRequest.Parameters.MaxAge] = "not-a-number";
+        var uri = QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters);
 
         await AssertInvalidRequestAsync(client, uri);
     }
@@ -73,15 +67,9 @@ public class LocalisedAndTimedAuthorizationTests(TestFactory factory) : TestBase
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
 
-        var uri = QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
-            [AuthorizationRequest.Parameters.State] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.UiLocales] = "!!not a tag!!",
-        });
+        var parameters = CodeFlowParameters(TestConstants.ConfidentialClientId, GeneratePkcePair().Challenge);
+        parameters[AuthorizationRequest.Parameters.UiLocales] = "!!not a tag!!";
+        var uri = QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, parameters);
 
         var response = await client.GetAsync(uri, TestContext.Current.CancellationToken);
 

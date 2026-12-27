@@ -13,8 +13,10 @@ using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
 using Abblix.Oidc.Server.Features.PairwiseIdentifiers;
+using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.Model;
 using Abblix.Tests.Shared;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using RegistrationMembers = Abblix.Oidc.Server.Model.ClientRegistrationRequest.Parameters;
@@ -31,20 +33,12 @@ public partial class ClientIdMetadataDocumentTests
     [Fact]
     public async Task ACodeDeliveredOutsideTheSectorOfTheDocumentNowServed_IsNotRedeemed()
     {
-        Serve(PairwiseCodeDocument(DeliveredTo), "no-store");
-        await using var host = CreateHost(configureServices: services => services
-            .PostConfigure<TestTenantSettings>(tenant =>
-                tenant.PairwiseSubject = new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) }));
+        await using var host = CreatePairwiseHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
-        var (verifier, challenge) = GeneratePkcePair();
-        var parameters = CodeFlowParameters(ClientId, challenge);
-        parameters[AuthorizationRequest.Parameters.RedirectUri] = DeliveredTo;
-        var code = await AuthorizeAndExtractCodeAsync(client, discovery, parameters);
+        var form = await TakeCodeUnderTheDocumentAsync(client, discovery);
 
         Serve(PairwiseCodeDocument(TestConstants.RedirectUri), "no-store");
-        var form = CodeExchange(code, verifier);
-        form[TokenRequest.Parameters.RedirectUri] = DeliveredTo;
         using var response = await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, form);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -55,12 +49,25 @@ public partial class ClientIdMetadataDocumentTests
     [Fact]
     public async Task ACodeDeliveredWithinTheSectorOfTheDocumentNowServed_IsRedeemed()
     {
-        Serve(PairwiseCodeDocument(DeliveredTo), "no-store");
-        await using var host = CreateHost(configureServices: services => services
-            .PostConfigure<TestTenantSettings>(tenant =>
-                tenant.PairwiseSubject = new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) }));
+        await using var host = CreatePairwiseHost();
         var client = CreateClientFor(host);
         var discovery = await FetchDiscoveryAsync(client);
+        var form = await TakeCodeUnderTheDocumentAsync(client, discovery);
+        var tokens = await ExchangeCodeForTokensAsync(client, discovery, form);
+
+        Assert.False(string.IsNullOrEmpty(DecodeJwtPayload(tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>())[JwtClaimTypes.Subject]?.GetValue<string>()));
+    }
+
+    private WebApplicationFactory<Program> CreatePairwiseHost()
+        => CreateHost(configureServices: services => services
+            .PostConfigure<TestTenantSettings>(tenant =>
+                tenant.PairwiseSubject = new PairwiseSubjectSettings { Salt = Convert.ToBase64String(new byte[32]) }));
+
+    // Takes a code delivered to the redirect URI of the document served, and returns the form that redeems it.
+    private async Task<Dictionary<string, string>> TakeCodeUnderTheDocumentAsync(
+        HttpClient client, DiscoveryDocument discovery)
+    {
+        Serve(PairwiseCodeDocument(DeliveredTo), "no-store");
         var (verifier, challenge) = GeneratePkcePair();
         var parameters = CodeFlowParameters(ClientId, challenge);
         parameters[AuthorizationRequest.Parameters.RedirectUri] = DeliveredTo;
@@ -68,9 +75,7 @@ public partial class ClientIdMetadataDocumentTests
 
         var form = CodeExchange(code, verifier);
         form[TokenRequest.Parameters.RedirectUri] = DeliveredTo;
-        var tokens = await ExchangeCodeForTokensAsync(client, discovery, form);
-
-        Assert.False(string.IsNullOrEmpty(DecodeJwtPayload(tokens[TokenResponse.Parameters.IdToken]!.GetValue<string>())[JwtClaimTypes.Subject]?.GetValue<string>()));
+        return form;
     }
 
     private static JsonObject PairwiseCodeDocument(string redirectUri)
