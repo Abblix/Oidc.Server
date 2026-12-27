@@ -177,33 +177,57 @@ public abstract class TestBase(TestFactory factory)
         return parsed;
     }
 
+    // An endpoint a client authenticates at, named as the discovery document names it, and a request it takes, before
+    // the client's credentials are added.
+    protected static (Uri Endpoint, Dictionary<string, string> Form) RequestTo(
+        string endpointName, DiscoveryDocument discovery, string clientId) => endpointName switch
+    {
+        nameof(DiscoveryDocument.TokenEndpoint) => (discovery.TokenEndpoint,
+            new() { [TokenRequest.Parameters.GrantType] = GrantTypes.ClientCredentials }),
+        nameof(DiscoveryDocument.IntrospectionEndpoint) => (discovery.IntrospectionEndpoint!,
+            new() { [IntrospectionRequest.Parameters.Token] = "any-token" }),
+        nameof(DiscoveryDocument.RevocationEndpoint) => (discovery.RevocationEndpoint!,
+            new() { [RevocationRequest.Parameters.Token] = "any-token" }),
+        nameof(DiscoveryDocument.PushedAuthorizationRequestEndpoint) => (discovery.PushedAuthorizationRequestEndpoint!,
+            CodeFlowParameters(clientId, GeneratePkcePair().Challenge)),
+        nameof(DiscoveryDocument.DeviceAuthorizationEndpoint) => (discovery.DeviceAuthorizationEndpoint!,
+            new() { [DeviceAuthorizationRequest.Parameters.Scope] = Scopes.OpenId }),
+        nameof(DiscoveryDocument.BackChannelAuthenticationEndpoint) => (discovery.BackChannelAuthenticationEndpoint!,
+            new()
+            {
+                [BackChannelAuthenticationRequest.Parameters.Scope] = Scopes.OpenId,
+                [BackChannelAuthenticationRequest.Parameters.LoginHint] = ReachableUserDeviceHandler.Subject,
+            }),
+        _ => throw new ArgumentOutOfRangeException(nameof(endpointName), endpointName, null),
+    };
+
+    protected static Dictionary<string, string> CodeExchangeForm(
+        string clientId, string clientSecret, string code, string verifier) => new()
+    {
+        [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
+        [TokenRequest.Parameters.Code] = code,
+        [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
+        [TokenRequest.Parameters.CodeVerifier] = verifier,
+        [ClientRequest.Parameters.ClientId] = clientId,
+        [ClientRequest.Parameters.ClientSecret] = clientSecret,
+    };
+
+    private static async Task<JsonObject> ObtainTokensAsync(
+        HttpClient client, DiscoveryDocument discovery, string clientId, string clientSecret, string scope)
+    {
+        var (verifier, challenge) = GeneratePkcePair();
+        var parameters = CodeFlowParameters(clientId, challenge);
+        parameters[AuthorizationRequest.Parameters.Scope] = scope;
+
+        var code = await AuthorizeAndExtractCodeAsync(client, discovery, parameters);
+        return await ExchangeCodeForTokensAsync(
+            client, discovery, CodeExchangeForm(clientId, clientSecret, code, verifier));
+    }
+
     protected static async Task<string> ObtainAccessTokenAsync(
         HttpClient client, DiscoveryDocument discovery, string clientId, string clientSecret)
     {
-        var (verifier, challenge) = GeneratePkcePair();
-
-        var code = await AuthorizeAndExtractCodeAsync(client, discovery, new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.ClientId] = clientId,
-            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
-            [AuthorizationRequest.Parameters.State] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.Nonce] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
-            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
-        });
-
-        var tokens = await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
-            [TokenRequest.Parameters.Code] = code,
-            [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [TokenRequest.Parameters.CodeVerifier] = verifier,
-            [ClientRequest.Parameters.ClientId] = clientId,
-            [ClientRequest.Parameters.ClientSecret] = clientSecret,
-        });
-
+        var tokens = await ObtainTokensAsync(client, discovery, clientId, clientSecret, Scopes.OpenId);
         return tokens[TokenResponse.Parameters.AccessToken]!.GetValue<string>();
     }
 
@@ -229,33 +253,14 @@ public abstract class TestBase(TestFactory factory)
             [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
         });
 
-    protected static async Task<JsonObject> ObtainConfidentialOfflineTokensAsync(
+    protected static Task<JsonObject> ObtainConfidentialOfflineTokensAsync(
         HttpClient client, DiscoveryDocument discovery)
-    {
-        var (verifier, challenge) = GeneratePkcePair();
-
-        var code = await AuthorizeAndExtractCodeAsync(client, discovery, new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = $"{Scopes.OpenId} {Scopes.OfflineAccess}",
-            [AuthorizationRequest.Parameters.State] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.Nonce] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
-            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
-        });
-
-        return await ExchangeCodeForTokensAsync(client, discovery, new Dictionary<string, string>
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
-            [TokenRequest.Parameters.Code] = code,
-            [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [TokenRequest.Parameters.CodeVerifier] = verifier,
-            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
-        });
-    }
+        => ObtainTokensAsync(
+            client,
+            discovery,
+            TestConstants.ConfidentialClientId,
+            TestConstants.ConfidentialClientSecret,
+            $"{Scopes.OpenId} {Scopes.OfflineAccess}");
 
     // RFC 7519 section 4.1.3: aud is in general an array, and a single audience MAY be carried as a string.
     protected static string[] ExtractAudiences(JsonObject payload) =>

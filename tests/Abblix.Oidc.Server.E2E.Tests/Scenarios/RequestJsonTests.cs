@@ -159,7 +159,7 @@ public class RequestJsonTests(TestFactory factory) : TestBase(factory)
                 [TokenRequest.Parameters.Code] =
                     HttpUtility.ParseQueryString(authorized.Headers.Location!.Query)[ResponseParameters.Code]!,
                 [TokenRequest.Parameters.CodeVerifier] = pkce.Verifier,
-                [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
+                [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
             });
 
         Assert.Equal(HttpStatusCode.OK, token.StatusCode);

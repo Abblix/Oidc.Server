@@ -180,8 +180,10 @@ public sealed class CallerBudgetShapeTests
         var discovery = await FetchDiscoveryAsync(client);
         Assert.NotNull(discovery.IntrospectionEndpoint);
 
-        using var first = await PostWrongSecretAsync(client, discovery.IntrospectionEndpoint);
-        using var second = await PostWrongSecretAsync(client, discovery.IntrospectionEndpoint);
+        using var first = await PostWrongSecretAsync(
+            client, discovery.IntrospectionEndpoint, IntrospectionRequest.Parameters.Token, "not-a-token");
+        using var second = await PostWrongSecretAsync(
+            client, discovery.IntrospectionEndpoint, IntrospectionRequest.Parameters.Token, "not-a-token");
 
         Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
@@ -200,8 +202,10 @@ public sealed class CallerBudgetShapeTests
         var discovery = await FetchDiscoveryAsync(client);
         Assert.NotNull(discovery.TokenEndpoint);
 
-        using var first = await PostWrongSecretAsync(client, discovery.TokenEndpoint);
-        using var second = await PostWrongSecretAsync(client, discovery.TokenEndpoint);
+        using var first = await PostWrongSecretAsync(
+            client, discovery.TokenEndpoint, TokenRequest.Parameters.GrantType, GrantTypes.ClientCredentials);
+        using var second = await PostWrongSecretAsync(
+            client, discovery.TokenEndpoint, TokenRequest.Parameters.GrantType, GrantTypes.ClientCredentials);
 
         // OAuth 2.1 section 3.2.4: a client authenticating without HTTP Basic, and not registered for it, is owed no
         // challenge, so the endpoint answers invalid_client with its own status
@@ -239,15 +243,15 @@ public sealed class CallerBudgetShapeTests
                 BaseAddress = TestServerAddress.BaseAddress,
             });
 
-    private static Task<HttpResponseMessage> PostWrongSecretAsync(HttpClient client, Uri endpoint)
+    private static Task<HttpResponseMessage> PostWrongSecretAsync(
+        HttpClient client, Uri endpoint, string parameter, string value)
         => client.PostAsync(
             endpoint,
             new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
                 [ClientRequest.Parameters.ClientSecret] = "not-the-secret",
-                [TokenRequest.Parameters.GrantType] = GrantTypes.ClientCredentials,
-                [IntrospectionRequest.Parameters.Token] = "not-a-token",
+                [parameter] = value,
             }),
             TestContext.Current.CancellationToken);
 

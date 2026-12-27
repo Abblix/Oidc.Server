@@ -494,50 +494,24 @@ public class SubjectRevocationTests(TestFactory factory) : TestBase(factory)
     {
         var (verifier, challenge) = GeneratePkcePair();
 
-        var code = await AuthorizeAndExtractCodeAsync(client, discovery, new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = $"{Scopes.OpenId} {Scopes.OfflineAccess}",
-            [AuthorizationRequest.Parameters.State] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.Nonce] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
-            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
-        });
+        var parameters = CodeFlowParameters(TestConstants.ConfidentialClientId, challenge);
+        parameters[AuthorizationRequest.Parameters.Scope] = $"{Scopes.OpenId} {Scopes.OfflineAccess}";
+        var code = await AuthorizeAndExtractCodeAsync(client, discovery, parameters);
 
         return (verifier, code);
     }
 
     private static async Task<HttpResponseMessage> RedeemAsync(
         HttpClient client, DiscoveryDocument discovery, string code, string verifier) =>
-        await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, new Dictionary<string, string>
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
-            [TokenRequest.Parameters.Code] = code,
-            [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [TokenRequest.Parameters.CodeVerifier] = verifier,
-            [ClientRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
-        });
+        await FormPostHelpers.PostFormAsync(client, discovery.TokenEndpoint, CodeExchangeForm(
+            TestConstants.ConfidentialClientId, TestConstants.ConfidentialClientSecret, code, verifier));
 
     // The code challenge matters: without it the PKCE client gets invalid_request before any session is looked at.
     private static Dictionary<string, string> SilentRenewal()
     {
-        var (_, challenge) = GeneratePkcePair();
-
-        return new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
-            [AuthorizationRequest.Parameters.Prompt] = Prompts.None,
-            [AuthorizationRequest.Parameters.State] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.Nonce] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
-            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
-        };
+        var parameters = CodeFlowParameters(TestConstants.ConfidentialClientId, GeneratePkcePair().Challenge);
+        parameters[AuthorizationRequest.Parameters.Prompt] = Prompts.None;
+        return parameters;
     }
 
     private static string SessionOf(JsonObject tokens)

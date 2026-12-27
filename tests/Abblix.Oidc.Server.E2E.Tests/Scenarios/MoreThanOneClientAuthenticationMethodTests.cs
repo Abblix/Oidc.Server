@@ -64,10 +64,8 @@ public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : T
     {
         var client = CreateClient();
         var discovery = await FetchDiscoveryAsync(client);
-        var endpoint = (Uri?)typeof(DiscoveryDocument).GetProperty(endpointName)!.GetValue(discovery);
-        Assert.NotNull(endpoint);
 
-        using var request = await RequestAsync(endpoint, discovery, pair);
+        using var request = await RequestAsync(endpointName, discovery, pair);
 
         var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
@@ -162,17 +160,12 @@ public class MoreThanOneClientAuthenticationMethodTests(TestFactory factory) : T
         return (context.Response.StatusCode, await reader.ReadToEndAsync(TestContext.Current.CancellationToken));
     }
 
-    private static async Task<HttpRequestMessage> RequestAsync(Uri endpoint, DiscoveryDocument discovery, MethodPair pair)
+    private static async Task<HttpRequestMessage> RequestAsync(
+        string endpointName, DiscoveryDocument discovery, MethodPair pair)
     {
         // Chosen so that a server reading only one of the two credentials never answers invalid_request on its own.
         // Check that again for any endpoint or pair added here.
-        var form = ClientCredentialsGrant();
-        form[IntrospectionRequest.Parameters.Token] = "any";
-        form[AuthorizationRequest.Parameters.Scope] = Scopes.OpenId;
-        form[AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code;
-        form[AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri;
-        form[AuthorizationRequest.Parameters.CodeChallenge] = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
-        form[AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256;
+        var (endpoint, form) = RequestTo(endpointName, discovery, TestConstants.ClientSecretJwtClientId);
 
         var basicHeader = false;
         switch (pair)

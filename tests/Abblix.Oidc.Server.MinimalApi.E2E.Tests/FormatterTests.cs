@@ -161,24 +161,8 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
 
         // RFC 9701: a client registered with introspection_signed_response_alg gets a signed JWT when
         // it accepts the +jwt media type, and plain RFC 7662 JSON otherwise.
-        var registerResponse = await client.PostAsync(
-            OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.RegistrationEndpoint),
-            JsonContent.Create(new JsonObject
-            {
-                [ClientRegistrationRequest.Parameters.RedirectUris] = new JsonArray { TestConstants.RedirectUri },
-                [ClientRegistrationRequest.Parameters.GrantTypes] = new JsonArray { GrantTypes.AuthorizationCode },
-                [ClientRegistrationRequest.Parameters.ResponseTypes] = new JsonArray { ResponseTypes.Code },
-                [ClientRegistrationRequest.Parameters.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost,
-                [ClientRegistrationRequest.Parameters.IntrospectionSignedResponseAlg] = SigningAlgorithms.RS256,
-            }),
-            TestContext.Current.CancellationToken);
-        var registered = JsonNode.Parse(
-            await registerResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
-        var clientId = registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>();
-        var clientSecret = registered[ClientRegistrationResponse.Parameters.ClientSecret]!.GetValue<string>();
-
-        var accessToken = (await client.AuthCodeTokensViaParAsync(discovery, clientId, clientSecret))
-            [TokenResponse.Parameters.AccessToken]!.GetValue<string>();
+        var (clientId, clientSecret, accessToken) = await RegisterAndObtainAccessTokenAsync(
+            client, discovery, introspectionSignedResponseAlg: SigningAlgorithms.RS256);
         var introspectionEndpoint = OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.IntrospectionEndpoint);
 
         var jwt = await IntrospectWithAcceptAsync(
@@ -202,23 +186,8 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
         var client = CreateClient();
         var discovery = await client.FetchDiscoveryAsync();
 
-        var registerResponse = await client.PostAsync(
-            OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.RegistrationEndpoint),
-            JsonContent.Create(new JsonObject
-            {
-                [ClientRegistrationRequest.Parameters.RedirectUris] = new JsonArray { TestConstants.RedirectUri },
-                [ClientRegistrationRequest.Parameters.GrantTypes] = new JsonArray { GrantTypes.AuthorizationCode },
-                [ClientRegistrationRequest.Parameters.ResponseTypes] = new JsonArray { ResponseTypes.Code },
-                [ClientRegistrationRequest.Parameters.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost,
-            }),
-            TestContext.Current.CancellationToken);
-        var registered = JsonNode.Parse(
-            await registerResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
-        var clientId = registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>();
-        var clientSecret = registered[ClientRegistrationResponse.Parameters.ClientSecret]!.GetValue<string>();
-
-        var accessToken = (await client.AuthCodeTokensViaParAsync(discovery, clientId, clientSecret))
-            [TokenResponse.Parameters.AccessToken]!.GetValue<string>();
+        var (clientId, clientSecret, accessToken) = await RegisterAndObtainAccessTokenAsync(
+            client, discovery, introspectionSignedResponseAlg: null);
         var introspectionEndpoint = OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.IntrospectionEndpoint);
 
         var response = await IntrospectWithAcceptAsync(
@@ -254,6 +223,33 @@ public sealed class FormatterTests(TestFactory factory) : IClassFixture<TestFact
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
         Assert.Equal(ErrorCodes.InvalidClient, body[ErrorResponse.Parameters.Error]!.GetValue<string>());
+    }
+
+    private static async Task<(string ClientId, string ClientSecret, string AccessToken)> RegisterAndObtainAccessTokenAsync(
+        HttpClient client, JsonObject discovery, string? introspectionSignedResponseAlg)
+    {
+        var metadata = new JsonObject
+        {
+            [ClientRegistrationRequest.Parameters.RedirectUris] = new JsonArray { TestConstants.RedirectUri },
+            [ClientRegistrationRequest.Parameters.GrantTypes] = new JsonArray { GrantTypes.AuthorizationCode },
+            [ClientRegistrationRequest.Parameters.ResponseTypes] = new JsonArray { ResponseTypes.Code },
+            [ClientRegistrationRequest.Parameters.TokenEndpointAuthMethod] = ClientAuthenticationMethods.ClientSecretPost,
+        };
+        if (introspectionSignedResponseAlg is not null)
+            metadata[ClientRegistrationRequest.Parameters.IntrospectionSignedResponseAlg] = introspectionSignedResponseAlg;
+
+        var registerResponse = await client.PostAsync(
+            OidcFlows.Endpoint(discovery, ConfigurationResponse.Parameters.RegistrationEndpoint),
+            JsonContent.Create(metadata),
+            TestContext.Current.CancellationToken);
+        var registered = JsonNode.Parse(
+            await registerResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
+        var clientId = registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>();
+        var clientSecret = registered[ClientRegistrationResponse.Parameters.ClientSecret]!.GetValue<string>();
+
+        var accessToken = (await client.AuthCodeTokensViaParAsync(discovery, clientId, clientSecret))
+            [TokenResponse.Parameters.AccessToken]!.GetValue<string>();
+        return (clientId, clientSecret, accessToken);
     }
 
     private static async Task<HttpResponseMessage> IntrospectWithAcceptAsync(

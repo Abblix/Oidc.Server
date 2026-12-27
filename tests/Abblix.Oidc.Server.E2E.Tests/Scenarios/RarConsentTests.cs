@@ -12,6 +12,7 @@ using Abblix.Jwt;
 using Abblix.Oidc.Server.Common.Constants;
 using Abblix.Oidc.Server.E2E.TestHost.TestInfrastructure;
 using Abblix.Oidc.Server.E2E.Tests.TestInfrastructure;
+using Abblix.Oidc.Server.E2E.Tests.Model;
 using Abblix.Oidc.Server.Model;
 using Xunit;
 using ResponseParameters = Abblix.Oidc.Server.Endpoints.Authorization.Interfaces.AuthorizationResponse.Parameters;
@@ -72,26 +73,13 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
         var client = CreateClient();
         using var _ = client.UseConsentOverride(JsonNode.Parse(granted)!.AsArray());
         var discovery = await FetchDiscoveryAsync(client);
-        var (_, challenge) = GeneratePkcePair();
-
-        var parResponse = await PushAuthorizationRequestAsync(client, discovery, new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
-            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
-            [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
-            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
-            [AuthorizationRequest.Parameters.AuthorizationDetails] = TransferOf200,
-        });
+        var requestUri = await PushAuthorizationDetailsAsync(client, discovery, TransferOf200);
 
         using var response = await client.GetAsync(
             QueryHelpers.BuildUri(discovery.AuthorizationEndpoint, new Dictionary<string, string>
             {
                 [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-                [AuthorizationRequest.Parameters.RequestUri] =
-                    parResponse[PushedAuthorizationResponse.Parameters.RequestUri]!.GetValue<string>(),
+                [AuthorizationRequest.Parameters.RequestUri] = requestUri,
             }),
             TestContext.Current.CancellationToken);
         var callback = System.Web.HttpUtility.ParseQueryString(response.Headers.Location!.Query);
@@ -119,20 +107,7 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
         var client = CreateClient();
         using var _ = client.UseConsentOverride(new JsonArray());
         var discovery = await FetchDiscoveryAsync(client);
-        var (_, challenge) = GeneratePkcePair();
-
-        var parResponse = await PushAuthorizationRequestAsync(client, discovery, new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.ClientId] = TestConstants.ConfidentialClientId,
-            [ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret,
-            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
-            [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
-            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
-            [AuthorizationRequest.Parameters.AuthorizationDetails] = PaymentInitiationWireJson,
-        });
-        var requestUri = parResponse[PushedAuthorizationResponse.Parameters.RequestUri]!.GetValue<string>();
+        var requestUri = await PushAuthorizationDetailsAsync(client, discovery, PaymentInitiationWireJson);
 
         var error = await AuthorizeAndExtractErrorAsync(client, discovery, new Dictionary<string, string>
         {
@@ -211,6 +186,17 @@ public class RarConsentTests(TestFactory factory) : RarTestBase(factory)
         var payload = DecodeJwtPayload(refreshed[TokenResponse.Parameters.AccessToken]!.GetValue<string>());
         var claim = (payload[IanaClaimTypes.AuthorizationDetails] as JsonArray)!;
         Assert.Equal(PaymentInitiationWireJson, claim.ToJsonString());
+    }
+
+    private static async Task<string> PushAuthorizationDetailsAsync(
+        HttpClient client, DiscoveryDocument discovery, string authorizationDetails)
+    {
+        var parameters = CodeFlowParameters(TestConstants.ConfidentialClientId, GeneratePkcePair().Challenge);
+        parameters[ClientRequest.Parameters.ClientSecret] = TestConstants.ConfidentialClientSecret;
+        parameters[AuthorizationRequest.Parameters.AuthorizationDetails] = authorizationDetails;
+
+        var pushed = await PushAuthorizationRequestAsync(client, discovery, parameters);
+        return pushed[PushedAuthorizationResponse.Parameters.RequestUri]!.GetValue<string>();
     }
 
     private async Task<JsonArray> AssertConsentNarrowSurvivesToAccessTokenAsync(

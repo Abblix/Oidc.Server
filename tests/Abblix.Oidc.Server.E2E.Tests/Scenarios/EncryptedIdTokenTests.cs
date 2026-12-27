@@ -63,27 +63,12 @@ public class EncryptedIdTokenTests(TestFactory factory) : TestBase(factory)
         var clientId = registered[ClientRegistrationResponse.Parameters.ClientId]!.GetValue<string>();
         var clientSecret = registered[ClientRegistrationResponse.Parameters.ClientSecret]!.GetValue<string>();
 
-        var code = await AuthorizeAndExtractCodeAsync(httpClient, discovery, new Dictionary<string, string>
-        {
-            [AuthorizationRequest.Parameters.ClientId] = clientId,
-            [AuthorizationRequest.Parameters.ResponseType] = ResponseTypes.Code,
-            [AuthorizationRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [AuthorizationRequest.Parameters.Scope] = Scopes.OpenId,
-            [AuthorizationRequest.Parameters.State] = Guid.NewGuid().ToString("N"),
-            [AuthorizationRequest.Parameters.Nonce] = nonce,
-            [AuthorizationRequest.Parameters.CodeChallenge] = challenge,
-            [AuthorizationRequest.Parameters.CodeChallengeMethod] = CodeChallengeMethods.S256,
-        });
+        var parameters = CodeFlowParameters(clientId, challenge);
+        parameters[AuthorizationRequest.Parameters.Nonce] = nonce;
+        var code = await AuthorizeAndExtractCodeAsync(httpClient, discovery, parameters);
 
-        var tokenResponse = await ExchangeCodeForTokensAsync(httpClient, discovery, new Dictionary<string, string>
-        {
-            [TokenRequest.Parameters.GrantType] = GrantTypes.AuthorizationCode,
-            [TokenRequest.Parameters.Code] = code,
-            [TokenRequest.Parameters.RedirectUri] = TestConstants.RedirectUri,
-            [TokenRequest.Parameters.CodeVerifier] = verifier,
-            [ClientRequest.Parameters.ClientId] = clientId,
-            [ClientRequest.Parameters.ClientSecret] = clientSecret,
-        });
+        var tokenResponse = await ExchangeCodeForTokensAsync(
+            httpClient, discovery, CodeExchangeForm(clientId, clientSecret, code, verifier));
 
         var idToken = tokenResponse[TokenResponse.Parameters.IdToken]!.GetValue<string>();
 
